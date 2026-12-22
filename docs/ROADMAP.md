@@ -1,8 +1,9 @@
 # AgentRelay roadmap
 
 The interview is complete. AR0 produced the design package. Avi authorized
-[AR1](milestones/AR1.md) only. Its [live proof](handoffs/AR1-live.md)
-is pending. Each milestone needs
+[AR1](milestones/AR1.md) only. The mixed-model live exchange passed
+AR1.2–5. [Same-window isolation](handoffs/AR1-live.md#remaining-isolation-check)
+remains open under AR1.1. Each milestone needs
 a bounded brief, acceptance evidence, review and a handoff before advancing.
 
 | Stage | Deliverable | Evidence required to advance |

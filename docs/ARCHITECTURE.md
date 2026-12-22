@@ -146,7 +146,24 @@ pairings while an adapter restart requires fresh approval. The service
 rechecks the grant on each call and when a wait resumes. The trusted boundary
 includes the local user, terminal, operating system and MCP host. Code
 running with full access as the same user can alter local state. The relay
-cannot attest which chat controls a shared MCP process.
+cannot independently attest which chat controls a shared MCP process.
+
+The post-exercise Codex stdio adapter requires a nonblank host-supplied
+`params._meta.threadId` on every tool call. It remembers the first value
+in memory across IPC reconnects and rejects a missing or different value
+before contacting the relay, including for status and disconnect. Successful
+MCP status reports `threadBound: true`. The CLI remains separately paired.
+The thread ID never enters the store or the model-facing tool arguments.
+Only the signed adapter and operator grant confer authority. The guard
+relies on a trusted host supplying distinct IDs and cannot detect two
+conversations mislabeled by that host.
+
+Codex supports [thread-scoped MCP calls](https://developers.openai.com/codex/app-server/)
+and has [enabled connection sharing](https://github.com/openai/codex/pull/62552).
+Actual sharing and metadata delivery depend on the host and protocol.
+The [probe](../tests/codex-probe.ts) measures the installed runtime's
+behavior. Recheck after client upgrades. An incompatible host fails
+closed and needs review before use.
 
 The service allows up to 16 connections,
 one operation at a time per adapter and a 45-second maximum wait through

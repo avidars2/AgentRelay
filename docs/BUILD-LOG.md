@@ -143,3 +143,116 @@ alongside durable counts. Keep AR1 open and stop before AR2.
   including restart code 75 and a clean exit 0 with the pipe open.
   Verify interactive `status` and `stop` there as well. AR1.1–AR1.5
   remain unverified. No client changes, permission expansion or AR2 work.
+
+## 2026-12-22 · Mixed-model live review and AR1.1 isolation
+
+Started on clean `main` at `cdd7888`. The operator's four logs in
+`ignored/ar1-confirm-HApUUV/` each show 11/11 passing, including the
+Mac socket test after the shutdown repair. They predate this change.
+
+### Live evidence reviewed
+
+Reviewed `ignored/ar1-live.md` independently against the milestone and
+implementation. Checked that each request and reply or replay share one
+correlation, the two correlations differ, events are ordered and wait
+durations reconcile. Git execution counts and checkout matches below
+come from the orchestrator's inspection of tool history and reflogs.
+The builder did not access either chat history, checkout or live store.
+
+- **AR1.1 partial.** At 08:45 UTC both original VS Code windows registered
+  on GPT-6.3 Astra, verified by Avi. Separate Codex parents, expected
+  workspaces, stable distinct fingerprints and correct roles on one service
+  were observed. Same-window conversation isolation remains unverified.
+- **AR1.2–3 passed.** Avi explicitly authorized test-only GPT-6.1 Terra for
+  Unreal after pairing. Game stayed on GPT-6.3 Astra. One waiter received
+  the 08:47:30.071 request without manual relay. Claim at 08:47:42.312,
+  reply at 08:47:50.728. One Git read matched the reply and independent
+  retrospective HEAD and main reflog checks. There was no simultaneous
+  Source Control capture.
+- **AR1.4–5 passed.** The offline request at 08:48:04.696 preceded restart
+  readiness by 328 ms. Two requests and one reply survived. Unreal claimed
+  at 08:48:47.588 and replied at 08:48:56.003. Replay at 08:49:11.934
+  preserved the result and timestamp with no new execution grant. The
+  orchestrator observed exactly one Git read per request and none on replay.
+- Service A recorded 18 calls and 89 SQL statements, including the earlier
+  registration snapshot. B recorded 14 and 55. Total 32 calls and 144 SQL.
+  Waits took 20,563 and 15,169 ms on A and 35,687 ms on B. B recorded
+  two duplicates and one claim conflict. Final requests, receipts, claims,
+  replies and acknowledgments each totaled two. Empty game inbox, no
+  unknown outcomes, rejected calls, cancellations or expired waits.
+  Live idle cost, model calls and tokens are unknown. No separate paid API
+  use was reported. The full all-Astra exchange remains undemonstrated.
+
+### Isolation investigation and correction
+
+The original service grants authority per signed adapter fingerprint.
+If two conversations shared an adapter they could inherit its role.
+[Codex app-server](https://developers.openai.com/codex/app-server/)
+supports MCP calls scoped to a thread. [Connection sharing](https://github.com/openai/codex/pull/62552)
+makes process lifetime alone an unsafe assumption. Generated the two
+bundled runtimes' API schemas with `app-server generate-json-schema`
+in temporary homes and exercised their stdio interfaces.
+
+| VS Code extension | Bundled Codex | Three disposable runs per build |
+| --- | --- | --- |
+| game 26.1215.41732 | 0.179.0-alpha.5.1 | Stable distinct processes, matching metadata on all calls |
+| Unreal 26.1201.41126 | 0.174.0-alpha.17 | Stable distinct processes, matching metadata on all calls |
+
+Each run used a fresh temporary home, one app-server, two ephemeral
+threads and four alternating calls to an SDK fixture. No inference turns
+or live adapters were involved. The result supports separation on this
+path. It cannot establish what the original IDE windows do during a turn.
+
+The new MCP guard binds a process to the first host thread ID in memory
+and rejects missing or different IDs before relay access, even across IPC
+reconnects. No thread ID grants permission. A host without this metadata
+cannot use the guarded MCP adapter. See [architecture](ARCHITECTURE.md).
+A regression test exercised all eight operations on a single paired adapter
+and confirmed that a second thread could neither use it nor disconnect it.
+
+### Reproduce without replacing the live build
+
+From AgentRelay with the existing locked dependencies, use a separate
+output directory. Keep the existing service, adapters and settings intact.
+
+```sh
+export PATH="$HOME/.nvm/versions/node/v24.19.0/bin:$PATH"
+node -v
+npm run typecheck
+out=$(mktemp -d ignored/ar1-isolation-XXXXXX)
+npm run build -- --outDir "$out/dist"
+(
+  cd "$out" || exit 1
+  node --test dist/tests/*.test.js || exit 1
+  for v in 26.1215.41732 26.1201.41126; do
+    bin="$HOME/.vscode/extensions/openai.chatgpt-$v-darwin-arm64/bin/macos-aarch64/codex"
+    for run in 1 2 3; do node dist/tests/codex-probe.js "$bin" || exit 1; done
+  done
+)
+```
+
+Node 24.19.0 typecheck and build passed. Suite had 11 passes, no
+failures and one skip for sandbox socket bind EPERM. Six probes passed.
+Local redacted outputs in `ignored/ar1-isolation-leb16g/` include
+`suite.log` and one log per extension version. The live build and
+identities were left untouched. The guard is not deployed.
+
+### Return to game orchestrator
+
+1. Verify the commit in the operator environment using the commands
+   above. Expect 12/12 there. Use the [status-only procedure](handoffs/AR1-live.md#remaining-isolation-check)
+   in each original window. The 08:45 grants would have expired by this
+   review unless renewed. Do not change or renew them for this check.
+2. Keep AR1 open until isolation is verified and Avi rules on whether
+   the authorized mixed-model proof satisfies the original model criterion.
+   Preserve the all-Astra requirement for future runs unless Avi changes it.
+3. **AR2 recommendation only.** After AR1 review and separate approval,
+   check for a supported native event targeting the existing idle receiving
+   chat. AR1 only signals pending waits. If supported, use one unique,
+   harmless event after the receiving turn ends, with no pending wait,
+   polling, manual input or replacement. Compare equal short idle and
+   observation intervals. Count actual new turns, tokens if exposed,
+   latency and resource use. Stop after one wake or timeout. Only a new
+   turn in that original chat counts. Record a badge separately. If no
+   supported path exists, record that gap and consider a single bounded
+   wait next. No AR2 experiment was run.

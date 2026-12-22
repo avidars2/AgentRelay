@@ -4,22 +4,23 @@ AgentRelay is a local-first messaging tool for people coordinating
 AI coding sessions across repositories and machines. Each session keeps
 its own context, model and permissions.
 
-**Status · AR1 implementation, live proof pending.** The Mac service,
-MCP adapter and diagnostics CLI support the Git revision exchange.
+**Status · AR1 mixed-model exchange passed.** The two original VS Code
+chats exchanged live Git revisions, recovered across restart and prevented
+duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
+is still open. AR2 has not started.
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 
 ## First proof
 
-Two existing Astra 6.3 conversations in VS Code on one Mac exchange a
-question and a live Git revision. The game orchestrator asks the Unreal
-builder. The builder reads its own checkout and replies. Avi should only
-need to start the experiment. An interrupted delivery must survive a
-restart, and a repeated request must not cause a second execution.
+Both original chats registered on GPT-6.3 Astra. For this exercise Avi
+authorized GPT-6.1 Terra for Unreal after pairing. The game orchestrator
+remained on GPT-6.3 Astra. Unreal read its own checkout once per request
+and replied directly. The all-Astra exchange remains untested.
 
-The first test uses active listening. Starting a new turn in an idle chat
-is a separate experiment. Neither capability has been demonstrated yet.
+The exercise demonstrated active listening. Starting a new turn in an
+idle chat remains unverified.
 
 ## Start here
 

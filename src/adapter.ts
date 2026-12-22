@@ -2,7 +2,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { operation, type Operation } from "./protocol.js";
+import { operation, type Operation, type Result } from "./protocol.js";
 import type { Client } from "./client.js";
 
 const descriptions: Record<Operation["op"], string> = {
@@ -24,10 +24,25 @@ export async function serveMcp(client: Client) {
     return { name, description: descriptions[name], inputSchema };
   });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
+  // A paired key belongs to one conversation for this adapter's lifetime.
+  // Host metadata can restrict use of the key, never grant a role.
+  let owner: string | undefined;
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
+    const thread = params._meta?.threadId;
     const args = params.arguments ?? {};
-    const value = "op" in args ? { error: "invalid" } :
-      await client.call({ ...args, op: params.name }, extra.signal);
+    let value: Result;
+    if (typeof thread !== "string" || !thread.trim()) {
+      value = { error: "thread_required" };
+    } else if (owner !== undefined && owner !== thread) {
+      value = { error: "thread_mismatch" };
+    } else if ("op" in args) {
+      value = { error: "invalid" };
+    } else {
+      // Bind synchronously before the first IPC operation, including status.
+      owner ??= thread;
+      value = await client.call({ ...args, op: params.name }, extra.signal);
+      if (params.name === "status" && !value.error) value = { ...value, threadBound: true };
+    }
     return { isError: !!value.error, content: [{ type: "text", text: JSON.stringify(value) }] };
   });
   process.stdin.once("end", () => client.close());

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -50,11 +51,12 @@ export async function adapter(t: TestContext, home?: string) {
   const tools = (await rpc("tools/list", {})).tools;
   assert.deepEqual(tools.map((tool: {name: string}) => tool.name).sort(),
     ["ack", "claim", "disconnect", "inbox", "reply", "status", "submit", "wait"]);
+  const threadId = randomUUID();
   return {
     socket: (index = 3) => child.stdio[index] as Duplex,
     kill: () => child.kill(),
-    async call(name: string, args: object = {}): Promise<Result> {
-      const reply = await rpc("tools/call", { name, arguments: args });
+    async call(name: string, args: object = {}, meta: object = { threadId }): Promise<Result> {
+      const reply = await rpc("tools/call", { name, arguments: args, _meta: meta });
       return JSON.parse(reply.content[0].text);
     }
   };

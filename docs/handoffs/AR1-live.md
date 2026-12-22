@@ -1,8 +1,50 @@
 # AR1 runbook for the game orchestrator
 
-**Pending live verification.** Preserve both original VS Code conversations,
-working directories, Astra 6.3 selections and sandboxes. Avi approves the
-client setup separately. No settings were changed by the builder.
+**AR1.2–5 passed in the approved mixed-model exercise.** Only use the
+following check for the existing installation. The original setup and
+exchange instructions below are for a separately approved fresh run.
+
+## Remaining isolation check
+
+Repeat in each original VS Code window because the extension versions
+differ. Keep the same workspace, account, model selections and MCP entry.
+Do not reload, reconfigure, pair, revoke or change the running service.
+Use only the existing AgentRelay `status` tool. It returns no messages
+and changes no grant. It can register a connection and increment counters.
+
+1. In the original chat A, call status once. Locally note the fingerprint,
+   workspace, role, service start and expiry if present. Keep A open.
+2. In a separate unpaired conversation B in **that same window**, call
+   status once. Use an independent chat with no copied context. Never
+   pair B. If no such chat is available without disrupting A, stop.
+3. Return to A and call status once. Inspect actual tool results locally.
+   Record only UTC, build, aliases, role, fingerprint equality, whether
+   A stayed paired, guard presence and verdict in `ignored/ar1-live.md`.
+   Do not copy fingerprints or thread IDs between chats.
+
+Use this instruction for each call.
+
+```text
+Call AgentRelay status once with no arguments. No other tool or action.
+Report only the workspace, role, whether threadBound is true, or the
+error code. Do not repeat any identifiers. Stop.
+```
+
+- **Isolated for this run** if A retains the expected active role, service
+  start and fingerprint, and B is unpaired with a different fingerprint.
+  On a guarded build, a B-only `thread_mismatch` with A still paired
+  demonstrates denial on a shared process. Record that separately.
+- **Stop on exposure** if B inherits a role or returns A's fingerprint.
+  Do not try inbox or a privileged action. Report to Avi before changes.
+- **Inconclusive** if A changed, the service is unavailable, metadata
+  is missing (`thread_required`), or the grant expired. The 08:45 UTC
+  pairings had two-hour limits. Different unpaired fingerprints still
+  show process separation, but leave active authority unverified. Defer
+  any fresh pairing to an approved session.
+
+The original adapters predate the guard. Missing `threadBound` on a
+successful status indicates that the new guard has not been observed.
+Building in a separate directory leaves live adapters unchanged.
 
 ## Preflight on the Mac
 
@@ -114,10 +156,8 @@ run_agentrelay_ar1
    setup identifiers. No message content is transferred. Ask each chat
    to call status again. Check roles, distinct fingerprints, online aliases,
    the same service start time and zero prior requests. Record AR1.1.
-3. The service authenticates an adapter process. If the extension shares
-   that adapter with other conversations, they share its authority. Verify
-   the test windows have dedicated adapters and no other chat can use a
-   paired one. If isolation cannot be established, leave AR1.1 open.
+3. Run the [isolation check](#remaining-isolation-check) before sending
+   any requests. If isolation cannot be established, leave AR1.1 open.
    Neither same-user process isolation nor chat identity is proven by
    local signatures alone.
 4. Initiate the two instructions below, Unreal first. Check `status` in

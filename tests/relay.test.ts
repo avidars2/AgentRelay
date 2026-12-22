@@ -200,3 +200,37 @@ test("strict service validation and pairing expiry protect stored state", async 
   assert.equal(records.at(-1)?.error, "unpaired");
   client.destroy();
 });
+
+test("a second thread on a paired MCP adapter cannot inherit or disconnect it", { timeout: 5000 }, async t => {
+  const relay = new Relay(new Store(disposable(t) + "/store.sqlite"));
+  t.after(() => relay.close());
+  const host = await adapter(t);
+  const other = { threadId: randomUUID() };
+  for (const meta of [{}, { threadId: "" }, { threadId: 1 }, { threadId: " " }]) {
+    assert.deepEqual(await host.call("status", other, meta), { error: "thread_required" });
+  }
+  assert.equal(relay.status().metrics.calls, 0);
+  relay.connect(host.socket());
+  const { fingerprint, threadBound } = await host.call("status");
+  assert.equal(threadBound, true);
+  relay.pair("game", String(fingerprint));
+  assert.equal((await host.call("status")).role, "game");
+  const id = randomUUID();
+  const before = relay.status().metrics.calls;
+  for (const op of ["status", "inbox", "wait", "submit", "ack", "claim", "reply", "disconnect"]) {
+    assert.deepEqual(await host.call(op, { id }, other), { error: "thread_mismatch" });
+  }
+  assert.deepEqual(await host.call("submit", { id }, {}), { error: "thread_required" });
+  assert.deepEqual(await host.call("status", other), { error: "invalid" });
+  assert.equal(relay.status().metrics.calls, before);
+  assert.deepEqual(relay.status().online, ["game"]);
+  assert.equal((await host.call("submit", { id })).duplicate, false);
+  const closed = once(host.socket(), "close");
+  await host.call("disconnect", { ms: 1 });
+  await closed;
+  relay.connect(host.socket(4));
+  assert.deepEqual(await host.call("status", {}, other), { error: "thread_mismatch" });
+  const reconnected = await host.call("status");
+  assert.equal(reconnected.fingerprint, fingerprint);
+  assert.equal(reconnected.role, "game");
+});
