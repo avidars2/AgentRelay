@@ -352,3 +352,22 @@ deployment, billing or network changes are part of this decision.
   Independent review covered f563ccd and f34cce0. #11 remains available.
 - Begin with owner-only #4. Keep the original client requirement and
   record any unavailable interface. No automatic milestone advancement.
+
+### AR2 · Reusable test workspace and availability observations
+
+- [Two-repo setup](handoffs/test-workspace.md). Verified anonymous clone
+  of AgentRelayTest fixtures-v1, five samples, a copied tree and a one-byte
+  corruption detected by python3 verify.py. No live file transfer.
+- Active listening with Terra returned the correct disposable revision
+  in 20.175 seconds from submission. Acknowledged at 26.662 seconds.
+  A 2.5-second empty wait expired in 2.502 seconds. No idle wake-up claim.
+- One local Node 24.19.0 comparison used disposable SQLite and paired
+  in-process streams. After 60 seconds idle, wait twice for up to 45
+  seconds each, submit once at 60 seconds, validate one fixture HEAD.
+  Process CPU was 2.4 ms idle and 10.2 ms listening including submission.
+  No model calls. This excludes real client and network costs.
+- Codex CLI 0.179.0, isolated home, loopback app-server. Initialize two
+  WebSocket clients, start an ephemeral read-only thread on A, then check
+  thread/loaded/list and thread/read on B. IDs matched, no turn started.
+  A separate Unix proxy attempt timed out at initialization. No proof of
+  access to an existing IDE conversation. Local evidence under ignored/ar2.
