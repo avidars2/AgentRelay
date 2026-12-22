@@ -352,3 +352,38 @@ deployment, billing or network changes are part of this decision.
   Independent review covered f563ccd and f34cce0. #11 remains available.
 - Begin with owner-only #4. Keep the original client requirement and
   record any unavailable interface. No automatic milestone advancement.
+
+### AR2 · Managed Terra edit and receipt
+
+On 2026-12-22, exercised the approved managed-worker alternative with
+Codex 0.179.0 and Node 24.19.0 on macOS. Two live trials each used one
+Terra turn. Submission through final acknowledgment took 5,914 ms and
+5,080 ms, excluding startup. The final trial reported 15,827 total
+tokens including context. Subscription percentage and cost are unknown.
+
+1. Clone [AgentRelayTest](https://github.com/avidars2/AgentRelayTest)
+   alongside AgentRelay with the fixtures-v1 history. From AgentRelay
+   use npm ci --ignore-scripts, npm run typecheck and npm test. All 18
+   tests passed without skips. The default suite invokes no model.
+2. Run `node dist/tests/managed-probe.js --offline` to check the relay,
+   scratch repository, sender verification and restart without inference.
+3. Only for authorized subscription use, replace --offline with --terra.
+   Requires signed-in Codex and gpt-6.1-terra. The worker uses a new
+   ephemeral app-server thread with workspace writes in a disposable
+   Git directory. No existing VS Code chat or live relay grants are used.
+   The helper cleans up the temporary directory and store even on failure.
+
+The probe instantiates the existing Relay and Client over a private Unix
+socket and SQLite. A local one-use callback binds a single fixture edit
+to a fresh, preselected request ID. No remote text is interpreted as an
+instruction. The normal AR1 protocol still requests and returns Git HEAD.
+The model adds ACK 001 to message.txt and reports completion. The harness
+checks bytes and scope, commits locally, and sends the revision. The sender
+checks the returned commit and contents before acknowledgment. Reopening
+the store and replaying the ID yielded the same result and no second edit.
+
+Offline regressions cover an interrupted claimed effect, withholding the
+final acknowledgment, extra files, changed bytes and symbolic links.
+These are bounded fixture observations. No arbitrary job transport, IDE
+wake-up, OS reboot, untrusted worker containment or LAN claim. Next
+review the MVP evidence before expanding authority. Keep the AR3 gate.
