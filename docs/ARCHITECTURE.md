@@ -122,3 +122,39 @@ Keep file bytes outside the message store. Use local references, Git or
 resumable authenticated direct transfer. Record source, locations,
 SHA-256 and verification. Apply [storage policies](design-interview.md#round-4--agreed-with-avi-2026-12-22)
 before transfer or cleanup. Drive, Wormhole and Blip remain optional.
+
+## AR1 implementation notes
+
+The Mac proof uses one fixed workspace (`ar1`), one game sender and one
+Unreal recipient. The only request asks for the current Git HEAD.
+Validation rejects extra fields. The service owns one Node SQLite
+connection. A single row contains the request UUID, authenticated sender,
+route, revision, times, policy IDs, claim owner and optional immutable
+reply. Its message ID is the UUID plus `.reply`. SQLite commits each
+conditional mutation before the service sends a response. Its busy timeout
+is one second. An interrupted claim retains the original owner. On service
+startup all unfinished claims become uncertain. The service never runs Git.
+
+The socket and database live under the user's private Application Support
+directory. A 0077 umask protects new files. The service binds before opening
+SQLite. A CLI or MCP adapter creates an ephemeral Ed25519 key in memory
+and proves possession against a fresh challenge on each IPC connection.
+Avi explicitly pairs a verified public fingerprint at the service terminal.
+Only public fingerprints and two-hour grants persist. There is no long-lived
+private credential to put in Keychain in AR1. Service restart preserves
+pairings while an adapter restart requires fresh approval. The service
+rechecks the grant on each call and when a wait resumes. The trusted boundary
+includes the local user, terminal, operating system and MCP host. Code
+running with full access as the same user can alter local state. The relay
+cannot attest which chat controls a shared MCP process.
+
+The service allows up to 16 connections,
+one operation at a time per adapter and a 45-second maximum wait through
+the available commands. The service holds no transaction during a wait.
+Each registration costs a challenge, signed response and confirmation.
+Normal calls then use one request and response each. Registration itself
+does no SQL. Authorization reads the current pairing on each operation.
+A successful mutation normally adds one write and one lookup. Each
+wake rechecks policy and inbox. Status reads active grants and aggregate
+counts. Startup, disconnection and recovery add statements. No recurring
+polling or model API client is built into the relay.

@@ -1,7 +1,8 @@
 # AgentRelay roadmap
 
-The interview is complete. AR0 produced the design package. Development
-starts when Avi authorizes [AR1](milestones/AR1.md). Each milestone needs
+The interview is complete. AR0 produced the design package. Avi authorized
+[AR1](milestones/AR1.md) only. Its [live proof](handoffs/AR1-live.md)
+is pending. Each milestone needs
 a bounded brief, acceptance evidence, review and a handoff before advancing.
 
 | Stage | Deliverable | Evidence required to advance |

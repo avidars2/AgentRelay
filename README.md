@@ -1,12 +1,14 @@
 # AgentRelay
 
-AgentRelay is a planned local-first messaging tool for people coordinating
+AgentRelay is a local-first messaging tool for people coordinating
 AI coding sessions across repositories and machines. Each session keeps
 its own context, model and permissions.
 
-**Status · AR0 design complete.** This repository contains the agreed
-design and the first two implementation briefs. There is no runnable
-service yet. Avi approves each milestone separately through AR2.
+**Status · AR1 implementation, live proof pending.** The Mac service,
+MCP adapter and diagnostics CLI support the Git revision exchange.
+See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
+participant instructions, client approval, recovery and rollback.
+The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 
 ## First proof
 
