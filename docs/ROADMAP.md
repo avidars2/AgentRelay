@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR2 availability experiments approved.** AR-C1 runs in parallel.
+**Product frontier — AR3 task ownership and recovery.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -46,23 +46,26 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
   owner's or contributor's agents may deliver the pilot.
 - [ ] **Gate** Avi accepts onboarding evidence. No product features required.
 
-## AR2 · Availability · active
+## AR2 · Availability · narrowed MVP accepted
+
+See the [decision and measured limits](milestones/AR2-results.md). Open
+items below record the original scope deferred beyond the MVP.
 
 Follow the [experiment brief](milestones/AR2.md) in order.
-- [ ] **2.1** Record whether one native event can wake the original idle chat.
+- [x] **2.1** Record whether one native event can wake the original idle chat.
   Document unsupported paths with versions and evidence.
 - [ ] **2.2** Measure bounded listening, timeout, cancellation and a build-length
   interval. Separate notification, active wait, replacement and genuine wake-up.
 - [ ] **2.3** Check extension, managed-process and notification paths within
   permissions. Verify the strongest available path under failure and recovery.
-- [ ] **2.4** Compare matched idle and active costs, latency, manual steps and
+- [x] **2.4** Compare matched idle and active costs, latency, manual steps and
   uncertainty in a reproducible client matrix.
-- [ ] **2.5** Record supported Windows Gemini interfaces and unknowns from
+- [x] **2.5** Record supported Windows Gemini interfaces and unknowns from
   public documentation. Defer live provider verification to AR6.
-- [ ] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
+- [x] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
   AR3. No dashboard or paid experiments.
 
-## AR3 · Task ownership and recovery · planned
+## AR3 · Task ownership and recovery · active
 
 - [ ] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
   have deterministic outcomes and tests.

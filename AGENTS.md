@@ -42,7 +42,7 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 Use the [decision and escalation rules](CONTRIBUTING.md#work-without-routine-check-ins).
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [registry](.github/contributors.json)
 from trusted upstream main before choosing work. The contributor milestone
-runs independently. AR2 availability experiments are active. Use the current
+runs independently. AR3 task ownership work is active. Use the current
 [checklists](docs/ROADMAP.md) to determine scope and completion.
 Keep routine issue evidence on the PR. The orchestrator maintains the
 milestone log. No contributor may grant itself authority.

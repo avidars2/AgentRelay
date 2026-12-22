@@ -387,3 +387,9 @@ final acknowledgment, extra files, changed bytes and symbolic links.
 These are bounded fixture observations. No arbitrary job transport, IDE
 wake-up, OS reboot, untrusted worker containment or LAN claim. Next
 review the MVP evidence before expanding authority. Keep the AR3 gate.
+
+### AR2 decision and AR3 entry
+
+Avi accepted the bounded managed-worker direction. See
+[AR2 results](milestones/AR2-results.md) for the client matrix, outstanding
+tests and Windows preflight. AR3 starts locally. No live dispatch expansion.
