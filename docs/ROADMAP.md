@@ -1,36 +1,80 @@
 # AgentRelay roadmap
 
-The interview is complete. AR0 produced the design package. Avi authorized
-[AR1](milestones/AR1.md) only. The mixed-model live exchange passed
-AR1.2–5. [Same-window isolation](handoffs/AR1-live.md#remaining-isolation-check)
-passed for both windows under AR1.1. AR2 awaits approval. Each milestone needs
-a bounded brief, acceptance evidence, review and a handoff before advancing.
+**Product frontier — AR2 awaits Avi's approval.** AR-C1 runs in parallel.
+Neither the contributor's availability nor completion of onboarding blocks
+product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
+show progress. This checklist defines acceptance even if every issue is closed.
 
-| Stage | Deliverable | Evidence required to advance |
-| --- | --- | --- |
-| AR0 | Repository guidance, architecture and initial briefs | Documentation checked, first experiment specified |
-| AR1 | Local messaging between independent chats (approved Astra/Terra run) | All five live [acceptance tests](milestones/AR1.md) |
-| AR2 | Listening and wake-up feasibility | [Client matrix](milestones/AR2.md), usage evidence and Avi's decision |
-| AR3 | Tasks, authorization, revisions, ownership and recovery | Conflicts pause, stale work stops, uncertain effects survive restart |
-| AR4 | Local React dashboard | Inspect hierarchy, reassign roles, change tiers, resolve approvals and freeze dispatch |
-| AR5 | Paired Mac and Windows machines on LAN | Private discovery, manual fallback, revocation, reconnect and replay tests |
-| AR6 | Gemini Neon on Windows | Verified model and two-way Mac exchange with ownership intact |
-| AR7 | Artifact inventory and direct transfers | Resume an interrupted transfer, verify digest and enforce storage thresholds |
-| AR8 | Claude Code and approved API profiles | Test supported delivery modes, exhaustion, budget enforcement and handoff |
-| AR9 | Remote routes and offline reconciliation | Recover across partitions without conflicting assignments or lost corrections |
-| AR10 | Installation and background services | Clean install, startup modes, upgrade, rollback and uninstall on both platforms |
+## How to stay on track
 
-## Decision after AR2
+- Every issue names one milestone, one epic, a checklist item below, a
+  measurable result and explicit exclusions. Propose unmatched ideas separately.
+- Plan the active milestone and one ahead. An owner-approved, reversible,
+  independently useful exception may start early only when explicitly marked
+  and independent of unsettled decisions. This never opens the milestone.
+- Keep evidence and remaining gaps in the epic PR. At the gate the owner-side
+  reviewer verifies results against the brief. Avi records accept, narrow or
+  stop in the [build log](BUILD-LOG.md). Only then check the gate and close
+  the milestone. Updating a checklist requires owner review.
+- Each gate below covers only the named deliverable. Later capabilities stay
+  outside scope. Known limits and unmeasured costs must be explicit.
 
-Avi reviews the measured tradeoffs before approving further development
-or changing orchestration autonomy. If idle wake-up is unavailable, show
-the best verified listening or notification workflow and its limits.
-Do not proceed automatically to the dashboard.
+## Accepted
 
-## Deferred collaboration
+- [x] **AR0 · Design** — glossary, architecture, decisions and first experiment
+  documented. [Design brief](design-interview.md).
+- [x] **AR1 · Local exchange** — separate guarded identities, two-way revision
+  exchange, durable offline delivery and safe replay verified in the approved
+  mixed-model run and follow-up checks. [Evidence](milestones/AR1.md).
 
-Avi may later invite another developer's agents to take scoped work under
-orchestrator review. A future deliverable is one onboarding prompt covering
-clone, issue, branch, implementation, review, pull request and authorized
-merge. No access, issue setup, contributor automation or prompt is part
-of AR0–AR2.
+## AR-C1 · Contributor onboarding · active in parallel
+
+- [ ] **C1.1** A clean checkout can install the hooks, run baseline checks
+  and discover eligible work using only GitHub and the contributor's tools.
+- [ ] **C1.2** Public fork workflow, owner gate, free CI, templates and
+  milestone-linked issue queue verified. Confirm main protection on GitHub.
+- [ ] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
+  Verify a reviewed upstream pilot PR and a reproducible handoff. Either
+  owner's or contributor's agents may deliver the pilot.
+- [ ] **Gate** Avi accepts onboarding evidence. No product features required.
+
+## AR2 · Availability · blocked pending approval
+
+Follow the [experiment brief](milestones/AR2.md) in order.
+- [ ] **2.1** Record whether one native event can wake the original idle chat.
+  Document unsupported paths with versions and evidence.
+- [ ] **2.2** Measure bounded listening, timeout, cancellation and a build-length
+  interval. Separate notification, active wait, replacement and genuine wake-up.
+- [ ] **2.3** Check extension, managed-process and notification paths within
+  permissions. Verify the strongest available path under failure and recovery.
+- [ ] **2.4** Compare matched idle and active costs, latency, manual steps and
+  uncertainty in a reproducible client matrix.
+- [ ] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
+  AR3. No dashboard or paid experiments.
+
+## AR3 · Task ownership and recovery · planned
+
+- [ ] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
+  have deterministic outcomes and tests.
+- [ ] **3.2 Authority** Permission changes, conflicts and freeze prevent
+  unauthorized work. One active owner per task.
+- [ ] **3.3 Recovery** Restart preserves uncertain effects and requires
+  reconciliation before retry. Demonstrate with disposable fixtures.
+- [ ] **Gate** Owner verifies the failure matrix and approves the task model.
+
+## Later gates · planning only
+
+- [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
+  handle approval and freeze dispatch. Verify each action against service state.
+- [ ] **AR5 · LAN** Pair Mac and Windows through discovery and manual addresses.
+  Verify encrypted reconnect, revocation and replay rejection.
+- [ ] **AR6 · Windows Gemini** Verify the selected model, two-way Mac exchange
+  and stable ownership after reconnect.
+- [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
+  match the digest and test storage thresholds without deleting protected data.
+- [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
+  exhaustion and a safe handoff. Spending needs separate approval.
+- [ ] **AR9 · Remote sync** Simulate partitions, conflicts and superseded tasks.
+  Confirm no duplicate effects and no lost corrections after reconnection.
+- [ ] **AR10 · Installation** Demonstrate clean install, startup choices, upgrade,
+  rollback and uninstall on both platforms with documented recovery steps.

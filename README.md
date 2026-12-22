@@ -12,6 +12,15 @@ See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 
+## Contribute
+
+[Start or resume with one prompt](docs/handoffs/contributor.md) ·
+[Contributor guide](CONTRIBUTING.md) · [Milestone checklists](docs/ROADMAP.md) ·
+[Eligible issues](https://github.com/avidars2/AgentRelay/issues?q=is%3Aissue+is%3Aopen+label%3Acontributor-ready+label%3Aready)
+
+AR-C1 is the parallel contributor pilot. Choose work from the approved
+queue. Product milestones require separate acceptance. [MIT license](LICENSE).
+
 ## First proof
 
 Both original chats registered on GPT-6.3 Astra. For this exercise Avi
@@ -27,7 +36,7 @@ idle chat remains unverified.
 | If you're… | Read |
 | --- | --- |
 | Reviewing what comes next | [Roadmap](docs/ROADMAP.md) and [build log](docs/BUILD-LOG.md) |
-| Starting the first build | [Agent rules](AGENTS.md) and [builder handoff](docs/handoffs/first-builder.md) |
+| Reproducing the original build | [Agent rules](AGENTS.md) and [builder handoff](docs/handoffs/first-builder.md) |
 | Checking the proof | [Local exchange](docs/milestones/AR1.md) and [availability](docs/milestones/AR2.md) |
 | Evaluating the design | [Architecture](docs/ARCHITECTURE.md) and [glossary](CONTEXT.md) |
 | Checking scope or permissions | [Design interview](docs/design-interview.md) |

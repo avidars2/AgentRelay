@@ -53,7 +53,7 @@ AR3 expands this into the [task lifecycle](design-interview.md#round-3--agreed-w
 Track roles separately from sessions. Route pending role work to the
 current primary. Keep accepted work with its owner unless handed over.
 Honor prerequisites, revisions and shared reservations. Reproduce the
-MU5 correction case before allowing automated build dispatch.
+merged change correction case before allowing automated build dispatch.
 
 ## Trust and control
 

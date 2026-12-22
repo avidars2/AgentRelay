@@ -137,3 +137,41 @@ _Avoid_: Orchestrator, builder
 A state where an operation may have taken effect but its result is
 unconfirmed. Reconcile the evidence before any retry.
 _Avoid_: Failed, safe to retry
+
+## Contributor workflow
+
+**Eligible issue**:
+A unit of work that a contributor may choose independently within an
+approved milestone, subject to its scope and prerequisites.
+_Avoid_: Assignment, open issue
+
+**Epic review**:
+A second review of the integrated work in an epic by Avi or an approved
+independent contributor, after individual issues have received independent
+review.
+_Avoid_: Issue review, milestone acceptance
+
+**Milestone acceptance**:
+Avi's decision, informed by the orchestrator's review, that the completed
+work satisfies the milestone's objectives.
+_Avoid_: Epic review, merge
+
+**Issue claim**:
+A contributor's public commitment to work on an eligible issue. It
+coordinates work among contributors and carries no additional authority.
+_Avoid_: Assignment, task acceptance, reservation
+
+**Dependency gate**:
+The point at which work that relies on an earlier change may begin.
+It depends on the risk of the earlier change.
+_Avoid_: Permission tier, milestone acceptance
+
+**Epic branch**:
+The contributor's integration branch for independently reviewed changes
+belonging to one epic.
+_Avoid_: Release branch, milestone
+
+**Early work**:
+An independently useful, reversible contribution explicitly authorized
+ahead of its milestone without opening the rest of that milestone.
+_Avoid_: Milestone acceptance, automatic advancement

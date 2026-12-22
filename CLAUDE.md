@@ -13,3 +13,5 @@ When evaluating Claude integration, record which client and version were
 tested, how it authenticated, and whether a real conversation received an
 event while idle. A CLI result cannot establish IDE behaviour. Never
 spend API credits without an approved profile and budget.
+
+For contributions, follow [CONTRIBUTING.md](CONTRIBUTING.md) on upstream main.

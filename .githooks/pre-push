@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if [ -x "$HOME/.nvm/versions/node/v24.19.0/bin/node" ]; then
+  export PATH="$HOME/.nvm/versions/node/v24.19.0/bin:$PATH"
+fi
+# Deletions require no build. Validate each outgoing commit.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in
+    0000000000000000000000000000000000000000) continue ;;
+  esac
+  node scripts/check-push.mjs "$local_sha"
+done

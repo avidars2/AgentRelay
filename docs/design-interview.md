@@ -7,11 +7,11 @@ them. The first participants are the game orchestrator and Unreal builder
 on Mac, followed by Gemini Neon on Windows. Existing file transfer tools
 can move builds. The chats should keep their chosen models and permissions.
 
-## Reference case — MU5
+## Reference case — merged change
 
-The Mac builder reported a local music change at d77cd4c3. By the time
+The Mac builder reported a local music change at revision A. By the time
 the orchestrator read the handoff, the remote already contained that change
-in merge fe7d6439. An instruction to require HEAD exactly at d77cd4c3 would
+in merge B. An instruction to require HEAD exactly at revision A would
 have stopped a correct Windows checkout. Use this case to test how a
 correction reaches a recipient before or during work.
 
@@ -95,7 +95,7 @@ the stated scope. Only Avi can authorize changes to relay permissions.
    alone does not transfer responsibility.
 3. Keep revisions. Replace outdated pending instructions and notify active
    owners. Require acknowledgment of material corrections before affected
-   work continues. Use MU5 as a regression scenario.
+   work continues. Use the merged change case for regression testing.
 4. Within platform and sandbox limits, resolve conflicting instructions
    in order of authority. Avi comes first, then applicable project rules
    and decisions, assigned orchestrator, authorized builders and suggestions.
@@ -123,7 +123,7 @@ the stated scope. Only Avi can authorize changes to relay permissions.
 ## File sharing — confirmed inputs
 
 Prefer free, open-source tools where practical. Avi already uses Blip
-and Magic Wormhole and has a 5 TB Google Drive plan available for
+and Magic Wormhole and has optional cloud storage available for
 persistent large files when local storage runs low. Available capacity
 is unverified. The Mac has Blip, Google Drive and Magic Wormhole 0.24.0.
 No transfers, account access, file deletion or hosting setup authorized
@@ -275,3 +275,79 @@ Avi may invite another developer's agents as scoped contributors. Later
 prepare one onboarding prompt for the standard branch, issue, review and
 PR workflow through authorized merge. No setup now. Proceed with the
 original [AR1 plan](milestones/AR1.md) once Avi approves its start.
+
+## Contributor workflow · rounds 1 and 2 · 2026-12-22
+
+This separate onboarding effort precedes AR2. It does not authorize AR2.
+
+- GitHub holds contributor issues and reviews. Linear is optional for
+  internal planning. Keep instructions usable across agent providers.
+  Prefer public forks after publication review. No visibility change yet.
+- Contributors choose eligible work in the approved milestone without
+  waiting for personal assignment. Proposed issues need orchestrator
+  approval. Claim by comment and recheck before starting. Earliest valid
+  claim wins. After 48 hours without meaningful progress the orchestrator
+  may reassign following review of existing work. Respect explicit releases.
+- One active epic per contributor, with parallel independent issues.
+  Another epic may start while the first awaits upstream review.
+  Integrate reviewed issues into an epic branch in the contributor fork.
+  Submit one upstream PR per epic, splitting out high-risk dependencies.
+- High risk requires owner review and upstream merge before dependent
+  work. Medium requires independent approval. Low allows immediate
+  continuation. All issues receive independent review before integration.
+- Exercise routine judgment. Record reversible design choices. Escalate
+  architecture, security, cost or scope changes and pick other eligible work.
+- The contributor fixes implementation defects and omissions. Owner-side
+  agents handle integration, architecture and changed direction. Avi or
+  an approved independent contributor reviews the integrated epic.
+  Avi or the designated orchestrator controls upstream merges.
+  Owner-side review and Avi's acceptance gate the next milestone.
+- PRs describe scope, linked issues, decisions, tests, review resolutions,
+  remaining risks and handoff. Usage reporting is optional.
+- Avi requested commit attribution hooks. Exact credit and enforcement
+  remain open for round 3.
+
+## Contributor workflow · round 3 · 2026-12-22
+
+- Avi chose MIT and public forks after a deeper publication review.
+  Preserve history when safe. Stop for a separate decision before any
+  destructive history rewrite. Document the publication tradeoff.
+- Preserve original authors. Install local checks and a message hook
+  for project-owner credit. Use co-authorship for real contributions
+  only. Avoid duplicate credit. Document server-generated commit limits.
+- Protect main with PRs, one owner approval, stale approval dismissal,
+  resolved discussions, passing checks, no force pushes or deletion,
+  and owner-only bypass for exceptional cases. Disable auto-merge.
+  Automatically delete eligible merged branches. Contributors manage
+  cleanup in their own forks.
+- Use free checks only. No paid runners, overages, or paid review tools.
+  Run staged checks, formatting and secret checks locally and run types
+  and tests before push. Use read-only PR CI without secrets. Sensitive
+  files including CI, permissions, protocol, dependencies and governance
+  require high-risk treatment and owner review.
+- Provider-independent workflow using each participant's own access.
+  Limit autonomous claims to approved participants. Others can propose
+  work. Start with templates, hooks, CODEOWNERS, CI and instructions.
+  Defer bots, automatic claim management, synchronization and dispatch.
+
+## Contributor workflow · round 4 · 2026-12-22
+
+- Agreed design, implementation paused for scheduling discussion. Keep
+  AR2 subject to its own approval. AR-C1 covers contributor onboarding.
+- Prepare a first useful test portability issue and decompose AR2 into
+  blocked issues. Keep live experiments and architecture with the owner.
+- One reusable prompt handles fresh setup and returning contributors.
+  Use an owner-controlled eligibility registry. Report claims, blockers,
+  decisions, PRs, corrections and acceptance at meaningful checkpoints.
+  Missing independent review leaves a draft PR pending review.
+- Scheduling question before rollout: how to keep owner work moving if
+  the additional contributor is unavailable.
+
+## Contributor workflow · final agreement
+
+AR-C1 is parallel. Keep an open pool of transferable work and one milestone
+of detailed planning ahead. Owner agents may take any eligible work and
+coordinate early takeover when blocked, preserving partial results.
+Future work needs explicit approval per issue. Every milestone has a
+definition of done and acceptance evidence. AR2 remains on hold.
+Avi chose to preserve history after review and sanitize the current files.

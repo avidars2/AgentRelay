@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+# Preserve the author, body and any existing co-authors.
+git -c trailer.ifexists=addIfDifferent interpret-trailers --in-place \
+  --trailer 'Project-owner: @avidars2' "$1"

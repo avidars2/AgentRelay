@@ -115,8 +115,8 @@ processes cannot read messages. Do not grant access to any other client.
 
 ```toml
 [mcp_servers.agentrelay_ar1]
-command = "/Users/avi/.nvm/versions/node/v24.19.0/bin/node"
-args = ["/Users/avi/Documents/GitHub/AgentRelay/dist/src/mcp.js"]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/AgentRelay/dist/src/mcp.js"]
 tool_timeout_sec = 60
 ```
 

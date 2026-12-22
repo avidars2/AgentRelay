@@ -1,0 +1,71 @@
+name: Verify
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: AgentRelay checks
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Check pull request changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --check "$BASE...$HEAD_SHA"
+          sensitive='^(\.github/|\.githooks/|scripts/|src/(adapter|wire|store|protocol|relay|paths)\.|package(-lock)?\.json|AGENTS\.md|CLAUDE\.md|GEMINI\.md|CONTRIBUTING\.md|docs/(adr/|design-interview|ROADMAP))'
+          git diff --no-renames --name-only "$BASE...$HEAD_SHA" > "$RUNNER_TEMP/paths"
+          if grep -Eq "$sensitive" "$RUNNER_TEMP/paths"; then
+            echo '::warning::High risk. Require owner review before dependent work.'
+            echo 'High risk. Owner review required before dependent work.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          for commit in $(git rev-list --no-merges "$BASE..$HEAD_SHA"); do
+            git show -s --format='%(trailers:key=Project-owner,valueonly)' "$commit" |
+              grep -Fqx '@avidars2' || { echo "Missing Project-owner trailer on $commit"; exit 1; }
+          done
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - name: Build and test without skips
+        run: |
+          set -eo pipefail
+          npm run build
+          node --test --test-reporter=tap dist/tests/*.test.js | tee "$RUNNER_TEMP/tests.tap"
+          grep -Eq '^# skipped 0$' "$RUNNER_TEMP/tests.tap"
+          grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/tests.tap"
+
+  secrets:
+    name: Secret scan
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan reachable history with Gitleaks
+        run: |
+          set -eo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scan.tgz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tgz' | sha256sum -c -
+          tar -xzf scan.tgz gitleaks
+          ./gitleaks git --redact --no-banner --log-opts="HEAD --full-history" "$GITHUB_WORKSPACE"

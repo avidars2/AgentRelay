@@ -282,3 +282,20 @@ checks are complete. The all-Astra exchange was not run.
 - Scope is limited to these builds and sessions. The original exchange
   preceded the guard. Idle wake-up, idle cost and other hosts remain
   unverified. Stop here pending separate AR2 approval.
+
+## AR-C1 · Contributor pilot setup
+
+Avi approved GitHub execution, public forks, MIT licensing, preserving
+history and the parallel pilot. AR2 remains blocked. See the
+[checklist](ROADMAP.md) for scope, evidence and acceptance gates.
+
+- On 2026-12-22 scanned all six previous commits and staged additions
+  with checksum-verified Gitleaks 8.30.1. No detections. Generalized local
+  paths and project details in current docs. Historical context remains.
+- A fresh checkout on macOS with Node 24.19.0 passed npm ci with scripts
+  disabled, hook install, typecheck, build and 12 tests with zero skips.
+  Outgoing snapshot checks passed 12/12. Dummy credentials and trailing
+  whitespace were rejected. Amending preserved authors and one owner trailer.
+- Local test evidence stays in ignored/onboarding. macOS is the initial
+  public CI platform for the suite. The pilot covers portable test fixtures.
+  Owner review and actual pilot evidence are needed for acceptance.

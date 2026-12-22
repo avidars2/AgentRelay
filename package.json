@@ -3,14 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.19.x" },
+  "engines": {
+    "node": "24.19.x"
+  },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "node dist/src/service.js",
     "cli": "node dist/src/cli.js",
-    "mcp": "node dist/src/mcp.js"
+    "mcp": "node dist/src/mcp.js",
+    "hooks:install": "node scripts/install-hooks.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -19,5 +22,6 @@
   "devDependencies": {
     "@types/node": "24.19.2",
     "typescript": "5.9.3"
-  }
+  },
+  "license": "MIT"
 }

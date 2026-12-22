@@ -36,3 +36,12 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 - Append decisions, commands, results, limitations and next steps to the
   build log. Keep the glossary free of implementation details. Update
   estimates when measured costs differ. Stop at the milestone boundary.
+
+## Contributor entry point
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [registry](.github/contributors.json)
+from trusted upstream main before choosing work. The contributor milestone
+runs independently. AR2 awaits separate approval. Use the current
+[checklists](docs/ROADMAP.md) to determine scope and completion.
+Keep routine issue evidence on the PR. The orchestrator maintains the
+milestone log. No contributor may grant itself authority.
