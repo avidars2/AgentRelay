@@ -323,3 +323,15 @@ history and the parallel pilot. AR2 remains blocked. See the
 - Check the upstream guide links from both entry points, then verify a
   fresh fork PR under [the pilot](https://github.com/avidars2/AgentRelay/issues/1).
   Claude Code on the contributor's machine remains untested. AR2 stays closed.
+
+### AR-C1 · Recover hosted macOS checks
+
+- Three ARM64 jobs failed to acquire runners, including run 51139863270.
+  Switched only the macOS matrix label to standard macos-26-intel.
+  The check name, read-only permissions and no-skip gate are unchanged.
+- On 3becbf3 the local snapshot and [dispatch](https://github.com/avidars2/AgentRelay/actions/runs/51159709319)
+  each passed all 12 Mac tests with zero skips. Intel job took 44 seconds.
+  Linux build and secret scan passed. Dispatch omits pre-pilot Linux
+  tests. Verify the full Linux suite on PRs and track portability in #2.
+- Reproduce with gh workflow run verify.yml on the proposed ref. Intel
+  coverage does not verify ARM64. Revisit the label when capacity recovers.
