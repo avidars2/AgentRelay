@@ -106,3 +106,40 @@ from the normal operator environment and obtain client setup approval.
 Use the [two participant instructions](handoffs/AR1-live.md) only after
 continuity and identity checks. Inspect actual tool execution evidence
 alongside durable counts. Keep AR1 open and stop before AR2.
+
+## 2026-12-22 · AR1 shutdown repair for independent verification
+
+- Started on clean `main` at `abfd506`. Reviewed the orchestrator's
+  `ignored/ar1-review-KDlSZ8/return-to-builder.md` and four 10/10 logs.
+  Those runs covered a disposable candidate. The reviewed build had
+  delivered and deduplicated the request but hung after printing final
+  status when its parent kept the command pipe open.
+- Reproduced the hang on Node 24.19.0 with the new open-pipe regression
+  before editing the service. The two-second exit deadline failed and the
+  harness reclaimed the child. Shutdown now destroys stdin after closing
+  readline. The service still closes its listener and store and allows
+  output to drain with the requested exit code.
+- Both shutdown tests leave the parent writer open. The new console fixture
+  stubs only the socket listen call inside a disposable process. Verified
+  exit 0 with piped input and interactively in a terminal using
+  `HOME="$(mktemp -d /private/tmp/ar1-console-XXXXXX)" node dist/tests/console-fixture.js`,
+  then `status` and `stop`. Neither needed EOF. These checks exercise
+  the console independently of the socket.
+- Scoped teardown to spawned test children. After 500 ms without exit
+  it sends SIGKILL, with a 1500 ms exit deadline. Synchronous crash
+  fixtures have a five-second limit. In a separate deliberate test timeout,
+  an unresponsive disposable child ignored SIGTERM and was reaped. The
+  runner returned in about one second including the 500 ms test timeout.
+  Wait registration and cancellation assertions now observe relay counters
+  with bounded waits. These test-only status reads can vary SQL counts.
+- Ran `export PATH="$HOME/.nvm/versions/node/v24.19.0/bin:$PATH"`, confirmed
+  `node -v` gave v24.19.0 and npm 11.17.0. `npm run build` and
+  `npm run typecheck` passed. Four consecutive `npm test` runs each
+  reported 10 passed, 0 failed, 1 skipped. See local evidence in
+  `ignored/ar1-shutdown-reBsu0/run-1.log` through `run-4.log`.
+  Unix socket binding still returned EPERM here.
+- Game orchestrator, please pin the same Node version and retest this
+  commit in the Mac operator environment. Expect 11/11 with no skips,
+  including restart code 75 and a clean exit 0 with the pipe open.
+  Verify interactive `status` and `stop` there as well. AR1.1–AR1.5
+  remain unverified. No client changes, permission expansion or AR2 work.

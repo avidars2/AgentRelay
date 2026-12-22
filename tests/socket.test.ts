@@ -1,11 +1,29 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
-import { adapter, disposable } from "./helpers.js";
+import { adapter, cleanupChild, disposable } from "./helpers.js";
+
+async function stopWithOpenPipe(child: ChildProcessWithoutNullStreams) {
+  const stopped = once(child, "exit", { signal: AbortSignal.timeout(2000) });
+  // Keep the parent's write end open. EOF would mask a stuck stdin handle.
+  child.stdin.write("stop\n");
+  assert.deepEqual(await stopped, [0, null]);
+}
+
+test("service stop exits without waiting for stdin EOF", { timeout: 5000 }, async t => {
+  const child = spawn(process.execPath, ["dist/tests/console-fixture.js"], {
+    env: { HOME: disposable(t) }
+  });
+  cleanupChild(t, child);
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  assert.match((await lines.next()).value!, /^Ready/);
+  await stopWithOpenPipe(child);
+  assert.equal(JSON.parse((await lines.next()).value!).metrics.open, 0);
+});
 
 test("Mac socket, manual pairing and automatic service restart with two adapters", { timeout: 12000 }, async t => {
   const home = disposable(t);
@@ -21,7 +39,7 @@ test("Mac socket, manual pairing and automatic service restart with two adapters
   }
   async function start(...args: string[]) {
     const child = spawn(process.execPath, ["dist/src/service.js", ...args], { env: { HOME: home } });
-    t.after(() => { child.kill(); });
+    cleanupChild(t, child);
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     assert.match((await lines.next()).value!, /^Ready/);
     return { child, lines };
@@ -44,7 +62,5 @@ test("Mac socket, manual pairing and automatic service restart with two adapters
   const second = await start();
   assert.equal((await unreal.call("inbox")).id, id);
   assert.equal((await game.call("submit", { id })).duplicate, true);
-  const stopped = once(second.child, "exit");
-  second.child.stdin.write("stop\n");
-  assert.equal((await stopped)[0], 0);
+  await stopWithOpenPipe(second.child);
 });

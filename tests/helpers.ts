@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
@@ -12,12 +13,28 @@ export function disposable(t: TestContext) {
   return dir;
 }
 
+// Limit cleanup to the child this test spawned. An unresponsive service
+// must not keep the runner alive after a failed assertion or timeout.
+export function cleanupChild(t: TestContext, child: ChildProcess) {
+  t.after(async () => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, "exit", { signal: AbortSignal.timeout(1500) });
+    const force = setTimeout(() => child.kill("SIGKILL"), 500);
+    try {
+      child.kill("SIGTERM");
+      await exited;
+    } finally {
+      clearTimeout(force);
+    }
+  });
+}
+
 export async function adapter(t: TestContext, home?: string) {
   const child = spawn(process.execPath, [home ? "dist/src/mcp.js" : "dist/tests/fixture.js"], {
     env: { HOME: home ?? "/nonexistent" },
     stdio: ["pipe", "pipe", "inherit", "pipe", "pipe"]
   });
-  t.after(() => { child.kill(); });
+  cleanupChild(t, child);
   const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]();
   let id = 0;
   async function rpc(method: string, params: object) {

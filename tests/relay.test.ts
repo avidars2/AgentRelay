@@ -47,8 +47,7 @@ test("independent MCP processes, cold restart, redelivery and no idle polling", 
   const after = relay.status();
   assert.deepEqual(after.metrics, { ...baseline.metrics, sql: baseline.metrics.sql + 3 });
   const waiting = unreal.call("wait", { ms: 2000 });
-  await delay(40);
-  assert.equal(relay.status().waiting, 1);
+  await t.waitFor(() => assert.equal(relay.status().waiting, 1), { interval: 5 });
   const sent = performance.now();
   const submission = await game.call("submit", { id });
   assert.equal(submission.duplicate, false);
@@ -101,7 +100,7 @@ test("independent MCP processes, cold restart, redelivery and no idle polling", 
     requests: 2, receipts: 2, claims: 2, replies: 2, acknowledgments: 2, unknown: 0
   });
   const outstanding = unreal.call("wait", { ms: 3000 });
-  await delay(40);
+  await t.waitFor(() => assert.equal(relay.status().waiting, 1), { interval: 5 });
   relay.revoke("unreal");
   assert.equal((await outstanding).error, "unpaired");
   assert.equal((await unreal.call("inbox", { id })).error, "unpaired");
@@ -125,13 +124,11 @@ test("disconnect cancels a pending wait", async t => {
   relay.pair("unreal", String(fingerprint));
   const controller = new AbortController();
   const waiting = client.call({ op: "wait", ms: 5000 }, controller.signal);
-  await delay(20);
-  assert.equal(relay.status().waiting, 1);
+  await t.waitFor(() => assert.equal(relay.status().waiting, 1), { interval: 5 });
   controller.abort();
   assert.equal((await waiting).error, "disconnected");
-  await delay(20);
+  await t.waitFor(() => assert.equal(relay.status().metrics.cancelled, 1), { interval: 5 });
   assert.equal(relay.status().waiting, 0);
-  assert.equal(relay.status().metrics.cancelled, 1);
   client.close();
 });
 

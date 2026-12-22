@@ -8,7 +8,9 @@ import { Store } from "../src/store.js";
 import { disposable } from "./helpers.js";
 
 function crash(path: string, id: string, step: string) {
-  const child = spawnSync(process.execPath, ["dist/tests/crash.js", path, id, step]);
+  const child = spawnSync(process.execPath, ["dist/tests/crash.js", path, id, step],
+    { timeout: 5000, killSignal: "SIGKILL" });
+  assert.ifError(child.error);
   assert.equal(child.status, 75);
 }
 

@@ -29,6 +29,8 @@ server.listen(socketPath, () => {
     stopping = true;
     console.log(JSON.stringify(relay.status()));
     input.close();
+    // Readline only pauses stdin. Release the pipe even if its writer stays open.
+    process.stdin.destroy();
     server.close();
     relay.close();
     process.exitCode = code;
