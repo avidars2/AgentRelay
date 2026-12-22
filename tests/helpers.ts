@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
+import { temporaryHome } from "./temp-home.js";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
 import type { Result } from "../src/protocol.js";
@@ -9,7 +10,7 @@ import type { Duplex } from "node:stream";
 import assert from "node:assert/strict";
 
 export function disposable(t: TestContext) {
-  const dir = mkdtempSync("/private/tmp/ar1-");
+  const dir = temporaryHome();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

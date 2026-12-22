@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest
+          - runner: macos-26-intel
             check: AgentRelay checks
           - runner: ubuntu-latest
             check: Linux portability
