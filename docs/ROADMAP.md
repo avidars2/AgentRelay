@@ -1,9 +1,17 @@
 # AgentRelay roadmap
 
-**Product frontier — AR2 awaits Avi's approval.** AR-C1 runs in parallel.
+**Product frontier — AR2 availability experiments approved.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
+
+## Execution order
+
+**AR2 → AR3 → AR5 → AR6 → AR4 → AR7 → AR8 → AR9 → AR10.**
+IDs stay stable for existing links and issues. Prioritize a real Mac to
+Windows handoff before the dashboard. Use the CLI for operator decisions
+until AR4. Pairing, revocation, task authority and freeze must work without
+the dashboard before cross-machine work begins. Keep every acceptance gate.
 
 ## How to stay on track
 
@@ -38,7 +46,7 @@ show progress. This checklist defines acceptance even if every issue is closed.
   owner's or contributor's agents may deliver the pilot.
 - [ ] **Gate** Avi accepts onboarding evidence. No product features required.
 
-## AR2 · Availability · blocked pending approval
+## AR2 · Availability · active
 
 Follow the [experiment brief](milestones/AR2.md) in order.
 - [ ] **2.1** Record whether one native event can wake the original idle chat.
@@ -49,6 +57,8 @@ Follow the [experiment brief](milestones/AR2.md) in order.
   permissions. Verify the strongest available path under failure and recovery.
 - [ ] **2.4** Compare matched idle and active costs, latency, manual steps and
   uncertainty in a reproducible client matrix.
+- [ ] **2.5** Record supported Windows Gemini interfaces and unknowns from
+  public documentation. Defer live provider verification to AR6.
 - [ ] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
   AR3. No dashboard or paid experiments.
 
@@ -64,12 +74,12 @@ Follow the [experiment brief](milestones/AR2.md) in order.
 
 ## Later gates · planning only
 
-- [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
-  handle approval and freeze dispatch. Verify each action against service state.
 - [ ] **AR5 · LAN** Pair Mac and Windows through discovery and manual addresses.
   Verify encrypted reconnect, revocation and replay rejection.
 - [ ] **AR6 · Windows Gemini** Verify the selected model, two-way Mac exchange
   and stable ownership after reconnect.
+- [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
+  handle approval and freeze dispatch. Verify each action against service state.
 - [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
