@@ -11,9 +11,17 @@ permissions:
 
 jobs:
   validate:
-    name: AgentRelay checks
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            check: AgentRelay checks
+          - runner: ubuntu-latest
+            check: Linux portability
     if: github.event.repository.private == false
-    runs-on: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,10 +51,20 @@ jobs:
           done
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run typecheck
-      - name: Build and test without skips
+      - run: npm run build
+      # The pre-pilot baseline needs macOS. Always test both on PRs.
+      - name: Check Linux baseline
+        id: baseline
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        run: |
+          if grep -Fq '/private/tmp/' tests/helpers.ts; then
+            echo 'mac_only=true' >> "$GITHUB_OUTPUT"
+            echo 'Linux build only until #2 replaces macOS fixtures.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Test without skips
+        if: steps.baseline.outputs.mac_only != 'true'
         run: |
           set -eo pipefail
-          npm run build
           node --test --test-reporter=tap dist/tests/*.test.js | tee "$RUNNER_TEMP/tests.tap"
           grep -Eq '^# skipped 0$' "$RUNNER_TEMP/tests.tap"
           grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/tests.tap"

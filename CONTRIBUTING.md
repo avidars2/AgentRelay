@@ -30,7 +30,9 @@ provider key from Avi or other project checkout is required.
    squash commits. Use a merge commit for upstream epic integration to
    preserve author history. Do not overwrite personal hook settings.
    The push checks use the clone's installed packages. Refresh after lock
-   changes. Public CI reinstalls from the lockfile and rejects skipped tests.
+   changes. Public PR checks reinstall from the lockfile and reject
+   skipped tests on both macOS and Linux. Avi may need to approve the
+   first fork workflow run after inspecting the proposed changes.
 
 ## Pick and claim
 

@@ -29,7 +29,7 @@ show progress. This checklist defines acceptance even if every issue is closed.
 
 ## AR-C1 · Contributor onboarding · active in parallel
 
-- [ ] **C1.1** A clean checkout can install the hooks, run baseline checks
+- [x] **C1.1** A clean checkout can install the hooks, run baseline checks
   and discover eligible work using only GitHub and the contributor's tools.
 - [ ] **C1.2** Public fork workflow, owner gate, free CI, templates and
   milestone-linked issue queue verified. Confirm main protection on GitHub.

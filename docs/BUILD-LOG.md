@@ -299,3 +299,17 @@ history and the parallel pilot. AR2 remains blocked. See the
 - Local test evidence stays in ignored/onboarding. macOS is the initial
   public CI platform for the suite. The pilot covers portable test fixtures.
   Owner review and actual pilot evidence are needed for acceptance.
+
+### AR-C1 public setup verification
+
+- An anonymous HTTPS clone of 29d1da9 on macOS passed the documented
+  install, hooks, typecheck, build and all 12 tests with no skips.
+  GitHub discovery returned only [#2](https://github.com/avidars2/AgentRelay/issues/2).
+- Checked all 12 milestones, two parent issues, eight child links and six
+  blocking links. CODEOWNERS parsed without errors. Main requires owner
+  review for contributors. The sole admin retains the setup exception.
+- Public Gitleaks passed. The initial macOS job queued. Use the standard
+  current macOS runner. Independent review identified missing Linux PR
+  coverage. Require both suites for PRs. On main Linux builds only until
+  the pilot replaces the hardcoded temporary path. The real fork PR,
+  both-platform evidence and Avi's gate remain pending.
