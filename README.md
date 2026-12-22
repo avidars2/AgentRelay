@@ -4,10 +4,10 @@ AgentRelay is a local-first messaging tool for people coordinating
 AI coding sessions across repositories and machines. Each session keeps
 its own context, model and permissions.
 
-**Status · AR1 mixed-model exchange passed.** The two original VS Code
+**Status · AR1 passed with the approved mixed-model run.** The two original VS Code
 chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
-is still open. AR2 has not started.
+passed in both tested windows. AR2 awaits separate approval.
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.

@@ -2,7 +2,7 @@
 
 ## Status on 2026-12-22
 
-**Open at AR1.1.** The original conversations completed a successful
+**Passed.** Avi accepted the mixed-model evidence for AR1. The original conversations completed a successful
 mixed-model exercise. Both registered on GPT-6.3 Astra. Avi explicitly
 authorized GPT-6.1 Terra for Unreal for test work after pairing. Game
 stayed on GPT-6.3 Astra. This was a test-only exception. The original
@@ -10,7 +10,7 @@ all-Astra exchange below has not been demonstrated.
 
 | Check | Live verdict | Evidence reviewed |
 | --- | --- | --- |
-| AR1.1 | Partial | Stable distinct paired identities in the two original windows. Same-window isolation awaits a [status-only check](../handoffs/AR1-live.md#remaining-isolation-check) |
+| AR1.1 | Passed | Both guarded originals retained their paired roles. Independent chats in the same windows remained unpaired. See the [operator review](../BUILD-LOG.md#guarded-ide-verification) |
 | AR1.2 | Passed | Bounded Unreal wait and direct delivery without manual relay |
 | AR1.3 | Passed | One local Git read, correlated reply and independent match. The checkout comparison used reflogs retrospectively |
 | AR1.4 | Passed | The offline request survived service restart and reached Unreal on reconnect |

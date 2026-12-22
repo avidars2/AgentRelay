@@ -1,7 +1,7 @@
 # AR1 runbook for the game orchestrator
 
-**AR1.2–5 passed in the approved mixed-model exercise.** Only use the
-following check for the existing installation. The original setup and
+**AR1 passed.** The guarded isolation check passed in both windows.
+The procedure below assumes already paired originals. The original setup and
 exchange instructions below are for a separately approved fresh run.
 
 ## Remaining isolation check
@@ -42,7 +42,7 @@ error code. Do not repeat any identifiers. Stop.
   show process separation, but leave active authority unverified. Defer
   any fresh pairing to an approved session.
 
-The original adapters predate the guard. Missing `threadBound` on a
+The first exchange predated the guard. Missing `threadBound` on a
 successful status indicates that the new guard has not been observed.
 Building in a separate directory leaves live adapters unchanged.
 

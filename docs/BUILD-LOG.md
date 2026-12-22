@@ -256,3 +256,29 @@ identities were left untouched. The guard is not deployed.
    turn in that original chat counts. Record a badge separately. If no
    supported path exists, record that gap and consider a single bounded
    wait next. No AR2 experiment was run.
+
+## Guarded IDE verification
+
+2026-12-22, 17:20–17:28 UTC. AR1.1 passed for the two original windows.
+Avi accepted the prior Astra/Terra exchange for AR1.2–5. All five AR1
+checks are complete. The all-Astra exchange was not run.
+
+- Independently reproduced the isolated build above on Node 24.19.0 at
+  4af205d. Typecheck, 12 tests including the real socket, and six probes
+  passed. Local evidence in ignored/ar1-review-WQdFSI and ignored/ar1-live.md.
+- Reconciled two completed requests, revoked expired grants and rebuilt
+  with npm run build. Compared dist/src to the tested build with diff -qr.
+  Restarted clients and service with approval, preserving both exchanges.
+- In each window the original registered via guarded status, the operator
+  paired only that adapter, an independent Terra chat checked status, then
+  the original checked again. Four registrations, six status calls, no
+  new exchange. Both comparison chats were guarded and unpaired.
+- Game 26.1215.41732 retained its fingerprint and game role. The operator
+  inspected the comparison result. Unreal 26.1201.41126 registered in the
+  original Terra chat. Avi reported the Unreal comparison and final
+  original results. Both original grants remained online on one service.
+  The active grant lookup by fingerprint establishes distinct comparison
+  identities indirectly. No shared-process denial occurred in this run.
+- Scope is limited to these builds and sessions. The original exchange
+  preceded the guard. Idle wake-up, idle cost and other hosts remain
+  unverified. Stop here pending separate AR2 approval.

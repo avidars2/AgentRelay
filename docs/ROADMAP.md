@@ -3,13 +3,13 @@
 The interview is complete. AR0 produced the design package. Avi authorized
 [AR1](milestones/AR1.md) only. The mixed-model live exchange passed
 AR1.2–5. [Same-window isolation](handoffs/AR1-live.md#remaining-isolation-check)
-remains open under AR1.1. Each milestone needs
+passed for both windows under AR1.1. AR2 awaits approval. Each milestone needs
 a bounded brief, acceptance evidence, review and a handoff before advancing.
 
 | Stage | Deliverable | Evidence required to advance |
 | --- | --- | --- |
 | AR0 | Repository guidance, architecture and initial briefs | Documentation checked, first experiment specified |
-| AR1 | Local messaging between two independent Astra chats | All five live [acceptance tests](milestones/AR1.md) |
+| AR1 | Local messaging between independent chats (approved Astra/Terra run) | All five live [acceptance tests](milestones/AR1.md) |
 | AR2 | Listening and wake-up feasibility | [Client matrix](milestones/AR2.md), usage evidence and Avi's decision |
 | AR3 | Tasks, authorization, revisions, ownership and recovery | Conflicts pause, stale work stops, uncertain effects survive restart |
 | AR4 | Local React dashboard | Inspect hierarchy, reassign roles, change tiers, resolve approvals and freeze dispatch |
