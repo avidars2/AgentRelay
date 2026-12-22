@@ -1,0 +1,6 @@
+/ignored/
+/dist/
+/node_modules/
+*.sqlite*
+*.sock
+.DS_Store
