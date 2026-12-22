@@ -67,6 +67,8 @@ Follow the [experiment brief](milestones/AR2.md) in order.
 
 ## AR3 · Task ownership and recovery · active
 
+See [the ownership brief](milestones/AR3.md) for current coverage and limits.
+
 - [ ] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
   have deterministic outcomes and tests.
 - [ ] **3.2 Authority** Permission changes, conflicts and freeze prevent

@@ -393,3 +393,19 @@ review the MVP evidence before expanding authority. Keep the AR3 gate.
 Avi accepted the bounded managed-worker direction. See
 [AR2 results](milestones/AR2-results.md) for the client matrix, outstanding
 tests and Windows preflight. AR3 starts locally. No live dispatch expansion.
+
+### AR3 · Initial ownership model
+
+Local experiment only. See [AR3 scope and storage costs](milestones/AR3.md).
+Tested lifecycle, version checks and a separate SQLite journal. The live
+AR1 protocol and store are unchanged. Node 24.19.0 typecheck passed,
+npm test passed 25/25 with zero skips. Repeated
+`node --test dist/tests/task-journal.test.js` ten times. Each pair of
+workers read the same version, one accepted and one was rejected. Reopen
+preserved ownership. Explicit recovery marked running work uncertain
+exactly once. No replay started a second operation.
+
+Before dispatch, add authenticated policy and freeze checks, verification
+rules, evidence-backed reconciliation, handoff and reservation handling.
+Confirmed effects after correction or cancellation remain held for review.
+The journal is an isolated prototype. No live schema or deployment changes.
