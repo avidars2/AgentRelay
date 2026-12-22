@@ -313,3 +313,13 @@ history and the parallel pilot. AR2 remains blocked. See the
   coverage. Require both suites for PRs. On main Linux builds only until
   the pilot replaces the hardcoded temporary path. The real fork PR,
   both-platform evidence and Avi's gate remain pending.
+
+### AR-C1 contributor autonomy
+
+- The original handoff reads upstream CONTRIBUTING.md before starting.
+  Added decision routing, task switching and a Claude Code guide there.
+  Project questions stay on GitHub. Credentials and account settings stay
+  with the contributor. No new tool permissions or automatic scheduling.
+- Check the upstream guide links from both entry points, then verify a
+  fresh fork PR under [the pilot](https://github.com/avidars2/AgentRelay/issues/1).
+  Claude Code on the contributor's machine remains untested. AR2 stays closed.

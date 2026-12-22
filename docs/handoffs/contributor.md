@@ -14,7 +14,8 @@ protect local work, verify remotes, fetch upstream and resume any existing
 claims or review fixes first. Inspect and install repo-local hooks. Use
 Node 24.19.0, locked dependencies and baseline checks per CONTRIBUTING.md.
 
-I authorize posting scoped claim and progress comments, pushing my fork
+I authorize creating my fork, posting scoped claim, progress and project
+decision comments, using included-quota independent reviewers, pushing my fork
 branches, integrating independently reviewed issues into my fork epic and
 opening PRs to upstream. Never merge upstream, bypass checks, change access,
 use paid services, change live system settings or expose secrets.
@@ -27,8 +28,10 @@ reviewer is available, submit a draft identifying that gap. Open the
 upstream epic PR with linked issues, evidence and handoff. Continue with
 independent eligible work until blocked or the milestone boundary.
 Do not enter AR2 or later work without explicit upstream eligibility.
-Report links, tests, decisions, blockers and next steps. If credentials,
-permissions or instructions conflict, pause that step and ask me.
+Report links, tests, decisions, blockers and next steps. Direct project
+questions to the upstream owner on GitHub. Switch to other eligible work
+when blocked. Ask me privately only for personal access, local permissions
+or conflicts with my instructions. Stop at usage limits without spending.
 ```
 
 For owners, use the same issue queue and claim rules. Keep contributor

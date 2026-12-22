@@ -14,4 +14,9 @@ tested, how it authenticated, and whether a real conversation received an
 event while idle. A CLI result cannot establish IDE behaviour. Never
 spend API credits without an approved profile and budget.
 
-For contributions, follow [CONTRIBUTING.md](CONTRIBUTING.md) on upstream main.
+For contributions, follow [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Claude Code guide](docs/handoffs/claude-code.md) on upstream main.
+A registered contributor working on an eligible issue has a builder
+handoff. No additional role confirmation is needed for that work.
+Route project questions to the owner through GitHub. Keep personal
+account and local permission questions with the contributor.

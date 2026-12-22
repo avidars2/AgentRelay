@@ -39,6 +39,7 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 
 ## Contributor entry point
 
+Use the [decision and escalation rules](CONTRIBUTING.md#work-without-routine-check-ins).
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [registry](.github/contributors.json)
 from trusted upstream main before choosing work. The contributor milestone
 runs independently. AR2 awaits separate approval. Use the current
