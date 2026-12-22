@@ -3,7 +3,8 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
+import { temporaryHome } from "./temp-home.js";
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,7 @@ async function fixture() {
 }
 
 async function probe(binary: string) {
-  const home = mkdtempSync("/private/tmp/ar1-host-");
+  const home = temporaryHome();
   const child = spawn(binary, ["app-server", "--listen", "stdio://"], {
     cwd: home, env: { HOME: home, CODEX_HOME: home, PATH: "/usr/bin:/bin" },
     stdio: ["pipe", "pipe", "ignore"]
