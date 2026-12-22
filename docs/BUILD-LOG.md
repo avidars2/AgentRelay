@@ -323,3 +323,10 @@ history and the parallel pilot. AR2 remains blocked. See the
 - Check the upstream guide links from both entry points, then verify a
   fresh fork PR under [the pilot](https://github.com/avidars2/AgentRelay/issues/1).
   Claude Code on the contributor's machine remains untested. AR2 stays closed.
+
+### Roadmap sequencing decision
+
+Avi approved moving AR5 and AR6 ahead of AR4. Keep stable milestone IDs
+and gates. Use CLI controls until the dashboard. Add a documentation-only
+Windows Gemini compatibility review during AR2. No live AR2 experiment,
+deployment, billing or network changes are part of this decision.

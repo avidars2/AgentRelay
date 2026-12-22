@@ -40,6 +40,15 @@ model invocations, visible token counts, API spend, delivery latency and
 manual steps. Mark unknowns explicitly. Separate measured and estimated
 values. Keep sanitized local evidence under ignored/.
 
+## Windows Gemini compatibility review
+
+During AR2, after the original client experiments, check official Windows
+client documentation for supported messaging interfaces, session targeting,
+model selection, permissions and usage controls. Distinguish a new CLI
+process from delivery to an existing idle IDE chat. Cite versions and
+sources. Mark missing evidence unknown and list the smallest live checks
+for AR6. This review requires no Windows installation, pairing or inference.
+
 ## Mandatory decision
 
 Report a row per tested client and mode with prerequisites, observed
