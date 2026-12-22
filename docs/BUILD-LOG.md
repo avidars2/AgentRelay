@@ -342,3 +342,13 @@ deployment, billing or network changes are part of this decision.
   tests. Verify the full Linux suite on PRs and track portability in #2.
 - Reproduce with gh workflow run verify.yml on the proposed ref. Intel
   coverage does not verify ARM64. Revisit the label when capacity recovers.
+
+### AR-C1 combined verification and AR2 entry
+
+- Avi authorized the owner merge exception for the CI and roadmap PRs
+  and approved starting AR2. PR #12 merged as 59265c0 and closed #2.
+  The [combined run](https://github.com/avidars2/AgentRelay/actions/runs/51164131592)
+  passed 14 tests each on Ubuntu and Intel macOS with zero skips.
+  Independent review covered f563ccd and f34cce0. #11 remains available.
+- Begin with owner-only #4. Keep the original client requirement and
+  record any unavailable interface. No automatic milestone advancement.

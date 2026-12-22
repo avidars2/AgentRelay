@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR2 awaits Avi's approval.** AR-C1 runs in parallel.
+**Product frontier — AR2 availability experiments approved.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -46,7 +46,7 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
   owner's or contributor's agents may deliver the pilot.
 - [ ] **Gate** Avi accepts onboarding evidence. No product features required.
 
-## AR2 · Availability · blocked pending approval
+## AR2 · Availability · active
 
 Follow the [experiment brief](milestones/AR2.md) in order.
 - [ ] **2.1** Record whether one native event can wake the original idle chat.
