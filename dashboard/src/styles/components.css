@@ -68,7 +68,10 @@
     border: 1px solid var(--line); border-radius: var(--round); box-shadow: 0 12px 32px rgb(0 0 0 / .22); font-size: .875rem;
   }
   .menu-item { display: grid; padding: .4rem .625rem; border-radius: calc(var(--round) * .6); cursor: pointer; outline: none; }
-  .menu-item[data-highlighted] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  /* The tint alone is too faint to find. The outline contrasts like the menu text. */
+  .menu-item[data-highlighted] {
+    background: color-mix(in srgb, var(--accent) 16%, transparent); outline: 2px solid var(--text); outline-offset: -2px;
+  }
   .menu-item[data-danger] { color: var(--danger); }
   .menu-item[aria-disabled=true] { color: var(--muted); cursor: not-allowed; }
   .menu-line { height: 1px; margin: .25rem; background: var(--line); }
