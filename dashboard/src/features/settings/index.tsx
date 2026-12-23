@@ -97,8 +97,11 @@ export function Settings() {
       <h2 id="settings-sessions">Working session length</h2><SessionDefaults /></section>
     <section className="settings-panel" aria-labelledby="settings-onboarding">
       <h2 id="settings-onboarding">Add a machine or an agent</h2><Onboarding /></section>
-    <section className="settings-panel" aria-labelledby="settings-notifications">
-      <h2 id="settings-notifications">Notifications</h2><NotificationSlot /></section>
+    {NotificationPreferences
+      // The notifications feature brings its own labelled region and heading.
+      ? <div className="settings-panel"><NotificationPreferences /></div>
+      : <section className="settings-panel" aria-labelledby="settings-notifications">
+        <h2 id="settings-notifications">Notifications</h2><NotificationSlot /></section>}
   </div>;
 }
 
