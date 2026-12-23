@@ -13,6 +13,7 @@
     "start": "node dist/src/service.js",
     "cli": "node dist/src/cli.js",
     "mcp": "node dist/src/mcp.js",
+    "dashboard": "node dist/src/dashboard.js",
     "hooks:install": "node scripts/install-hooks.mjs"
   },
   "dependencies": {

@@ -1,0 +1,269 @@
+import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { request, type IncomingHttpHeaders } from "node:http";
+import { connect } from "node:net";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { WebSocket } from "ws";
+import type { Outcome, WorkspaceView } from "../dashboard/src/contracts.js";
+import type { ActionProvider, StateProvider } from "../dashboard/src/live/contracts/service.js";
+import { csrfHeader, diff, paths, type Delta, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
+import { createHost, type Host, type HostOptions, type Timers } from "../src/dashboard/host/index.js";
+import { disposable } from "./helpers.js";
+
+// A clock that only moves when the test says so, with the timers it drives.
+export function fakeTime(start = 1_700_000_000_000) {
+  let now = start;
+  let last = 0;
+  const waiting = new Map<number, { at: number; run: () => void }>();
+  const timers: Timers = {
+    set(run, ms) {
+      waiting.set(++last, { at: now + ms, run });
+      return last;
+    },
+    clear(handle) { waiting.delete(handle as number); }
+  };
+  return {
+    clock: () => now,
+    timers,
+    get pending() { return waiting.size; },
+    // Moves the clock only, as when a timer fires late.
+    jump(ms: number) { now += ms; },
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...waiting].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        waiting.delete(due[0]);
+        now = due[1].at;
+        due[1].run();
+      }
+      now = end;
+    }
+  };
+}
+
+// A broken host must fail a test, not hang it.
+export function within<T>(promise: Promise<T>, what: string, ms = 5_000): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error(`Timed out waiting for ${what}`)), ms); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+export function stateDouble(clock: () => number) {
+  let view: WorkspaceView = {
+    id: "w", name: "Studio", version: 1, policyVersion: 1, mode: "live", now: clock(), frozen: false,
+    machines: [], clients: [], agents: [], tasks: [], approvals: [], messages: [],
+    omitted: { tasks: 0, messages: 0 }, routes: [], capabilities: {}
+  };
+  const listeners = new Set<(delta: Delta, view: WorkspaceView) => void>();
+  const queries: unknown[] = [];
+  let fanOuts = 0;
+  const provider: StateProvider = {
+    snapshot: () => ({ ...view, now: clock() }),
+    history(query) {
+      queries.push(query);
+      return { entries: [], next: null };
+    },
+    invalidate() {},
+    close() {},
+    onDelta(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    }
+  };
+  return {
+    provider, queries,
+    get fanOuts() { return fanOuts; },
+    get listeners() { return listeners.size; },
+    get version() { return view.version; },
+    // One commit: one new version and one delta to whoever listens.
+    change(fields: Partial<WorkspaceView>) {
+      const next = { ...view, ...fields, version: view.version + 1 };
+      const delta = diff(view, next);
+      view = next;
+      fanOuts++;
+      for (const listener of [...listeners]) listener(delta, view);
+    }
+  };
+}
+
+export function actionDouble(state: ReturnType<typeof stateDouble>) {
+  const calls: unknown[] = [];
+  const double: { calls: unknown[]; answer(input: unknown): Promise<Outcome>; provider: ActionProvider } = {
+    calls,
+    // Replace to script a refusal, a failure or silence.
+    async answer() {
+      state.change({ frozen: true });
+      return { status: "confirmed", duplicate: false, version: state.version, summary: "Done." };
+    },
+    provider: {
+      capabilities: () => ({}),
+      submit(input) {
+        calls.push(input);
+        return double.answer(input);
+      }
+    }
+  };
+  return double;
+}
+
+const page = `<!doctype html><html><head><meta charset="UTF-8" />
+<meta name="agentrelay-mode" content="preview" /><script type="module" src="/assets/app.js"></script>
+</head><body><div id="root"></div></body></html>`;
+
+// A built dashboard, a private state directory and one file that must
+// never be served, reachable from the built directory only through a link.
+export function place(t: TestContext) {
+  const root = disposable(t);
+  const assets = join(root, "dist");
+  const stateDirectory = join(root, "state");
+  mkdirSync(join(assets, "assets"), { recursive: true });
+  mkdirSync(stateDirectory, { mode: 0o700 });
+  writeFileSync(join(assets, "index.html"), page);
+  writeFileSync(join(assets, "assets", "app.js"), "console.log('app')");
+  writeFileSync(join(assets, "assets", "app.css"), "body{margin:0}");
+  writeFileSync(join(root, "outside.txt"), "outside the build");
+  symlinkSync(join(root, "outside.txt"), join(assets, "leak.txt"));
+  return { root, assets, stateDirectory };
+}
+
+export async function start(t: TestContext, options: Partial<HostOptions> = {}) {
+  const time = fakeTime();
+  const where = place(t);
+  const state = stateDouble(time.clock);
+  const actions = actionDouble(state);
+  const host = await createHost({
+    state: state.provider, actions: actions.provider, clock: time.clock, timers: time.timers,
+    assets: where.assets, stateDirectory: where.stateDirectory, ...options
+  });
+  t.after(async () => {
+    const stopped = host.stop();
+    // Whatever a test left open is cut off at the end of the grace period.
+    time.advance(60_000);
+    await within(stopped, "the host to stop");
+  });
+  return { host, time, state, actions, ...where };
+}
+
+export type Reply = { status: number; headers: IncomingHttpHeaders; text: string; json: () => any };
+type Call = { method?: string; headers?: Record<string, string>; body?: string | Buffer };
+
+// One request on its own connection, with exactly the headers given.
+export function call(host: Host, path: string, options: Call = {}): Promise<Reply> {
+  return within(new Promise((resolve, reject) => {
+    const req = request({
+      host: "127.0.0.1", port: host.port, path, method: options.method ?? "GET", agent: false,
+      headers: { host: `127.0.0.1:${host.port}`, ...options.headers }
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on("data", chunk => chunks.push(chunk));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString();
+        resolve({ status: res.statusCode!, headers: res.headers, text, json: () => JSON.parse(text) });
+      });
+    });
+    req.on("error", reject);
+    req.end(options.body);
+  }), `${options.method ?? "GET"} ${path.slice(0, 40)}`);
+}
+
+// For requests no well-behaved client would send. Returns the status line.
+export function raw(host: Host, text: string): Promise<string> {
+  return within(new Promise((resolve, reject) => {
+    const socket = connect(host.port, "127.0.0.1", () => socket.write(text));
+    socket.once("data", chunk => {
+      socket.destroy();
+      resolve(String(chunk).split("\r\n")[0]!);
+    });
+    socket.on("error", reject);
+  }), "a raw reply");
+}
+
+export const json = (body: unknown, headers: Record<string, string>, method = "POST"): Call =>
+  ({ method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+export const tokenOf = (link: string) => link.split("#launch=")[1]!;
+
+// What the browser does with the launch link.
+export async function signIn(host: Host) {
+  const reply = await call(host, paths.session, json({ token: tokenOf(host.launch()) }, { origin: host.origin }));
+  assert.equal(reply.status, 200);
+  const cookie = reply.headers["set-cookie"]![0]!.split(";")[0]!;
+  const { csrf, expires } = reply.json() as { csrf: string; expires: number };
+  return {
+    cookie, csrf, expires,
+    // A same-origin write and a same-origin read, as a browser sends them.
+    write: { cookie, origin: host.origin, [csrfHeader]: csrf },
+    read: { cookie, "sec-fetch-site": "same-origin", [csrfHeader]: csrf }
+  };
+}
+
+export type Tab = {
+  socket: WebSocket;
+  frames: ServerFrame[];
+  // How the socket closed.
+  end(): Promise<{ code: number; reason: string }>;
+  // The next frame not yet read. Rejects when the socket closes first.
+  next(): Promise<ServerFrame>;
+};
+
+// Resolves to the refusal status when the upgrade is not accepted.
+export function openTab(host: Host, headers: Record<string, string>, path: string = paths.events): Promise<Tab | number> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${host.port}${path}`, { headers });
+    const frames: ServerFrame[] = [];
+    let read = 0;
+    let wake = () => {};
+    let over = false;
+    socket.on("message", data => {
+      frames.push(JSON.parse(data.toString()));
+      wake();
+    });
+    const closed = new Promise<{ code: number; reason: string }>(done => socket.on("close", (code, reason) => {
+      over = true;
+      done({ code, reason: reason.toString() });
+      wake();
+    }));
+    socket.on("unexpected-response", (_req, res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    });
+    socket.on("error", error => { if (socket.readyState === WebSocket.CONNECTING) reject(error); });
+    socket.on("open", () => resolve({
+      socket, frames,
+      end: () => within(closed, "the socket to close"),
+      next: () => within((async () => {
+        while (frames.length <= read) {
+          if (over) throw Error("The socket closed before another frame arrived");
+          await new Promise<void>(done => { wake = done; });
+        }
+        return frames[read++]!;
+      })(), "the next frame")
+    }));
+  });
+}
+
+export async function tab(host: Host, session: { cookie: string }): Promise<Tab> {
+  const opened = await openTab(host, { cookie: session.cookie, origin: host.origin });
+  assert.equal(typeof opened, "object", `upgrade refused with ${opened}`);
+  return opened as Tab;
+}
+
+// Lets queued socket work run without waiting on a real timer.
+export const turn = () => new Promise<void>(done => setImmediate(done));
+
+// For effects that follow a socket closing on the other side.
+export async function until(done: () => boolean) {
+  for (let waited = 0; waited < 400 && !done(); waited++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(done(), "the expected state was never reached");
+}
+
+// Opens a tab as soon as the host has room for one.
+export async function tabWhenFree(host: Host, session: { cookie: string }): Promise<Tab> {
+  for (;;) {
+    const opened = await openTab(host, { cookie: session.cookie, origin: host.origin });
+    if (typeof opened !== "number") return opened;
+    assert.equal(opened, 503);
+    await turn();
+  }
+}
