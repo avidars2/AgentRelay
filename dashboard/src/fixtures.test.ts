@@ -94,6 +94,7 @@ test("the canyon package tells the story of each scenario", () => {
 test("together the scenarios show every state", () => {
   expect(states(view => view.tasks.map(task => task.phase))).toEqual(new Set(phases));
   expect(states(view => view.tasks.map(task => task.hold))).toEqual(new Set([null, "conflict", "blocked", "partial"]));
+  // "busy externally" and "unresponsive" need a client that reports them. No seed claims that.
   expect(states(view => view.agents.map(agent => agent.state))).toEqual(
     new Set(["waiting", "working", "offline", "usage limited", "paused", "expired", "unknown"]));
   expect(states(view => view.messages.map(message => message.kind))).toEqual(

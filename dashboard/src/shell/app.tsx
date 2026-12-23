@@ -7,6 +7,7 @@ import { ShellBar } from "./bar";
 import { Boundary } from "./boundary";
 import { Notices } from "./notices";
 import { PlainLayout } from "./plain";
+import { reloadPage } from "./reload";
 
 export function App({ source }: { source: WorkspaceSource }) {
   const [view, setView] = useState<WorkspaceView>();
@@ -24,7 +25,14 @@ export function App({ source }: { source: WorkspaceSource }) {
   }, [source, attempt]);
 
   if (view) {
-    return <WorkspaceProvider source={source} view={view} connection={connection}><Frame /></WorkspaceProvider>;
+    // Last resort for an error outside every view, so the page is never blank.
+    return <Boundary fallback={() => <div className="theme-plain gate"><main role="alert">
+      <h1>AgentRelay</h1>
+      <p>The dashboard failed to draw. Your workspace is unaffected.</p>
+      <button type="button" className="btn btn-primary" onClick={reloadPage}>Reload the page</button>
+    </main></div>}>
+      <WorkspaceProvider source={source} view={view} connection={connection}><Frame /></WorkspaceProvider>
+    </Boundary>;
   }
   const reason = failure ?? ("reason" in connection ? connection.reason : undefined);
   return <div className="theme-plain gate"><main>
