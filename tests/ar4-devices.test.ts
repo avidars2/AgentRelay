@@ -28,7 +28,8 @@ test("discovery grants nothing and trust needs the fingerprint both operators co
   assert.match(a.fingerprint, /^([0-9a-f]{4}-){4}[0-9a-f]{4}$/);
   assert.deepEqual(a.devices.list(), [{
     id: a.id, name: "Studio Mac", platform: "macOS", host: true, discovered: false, trust: "paired", connected: true,
-    route: "This machine", lastContact: a.clock.now, fingerprint: a.fingerprint, presentedFingerprint: null
+    route: "This machine", lastContact: a.clock.now, fingerprint: a.fingerprint, presentedFingerprint: null,
+    identityWarning: null
   }]);
 
   // A candidate is only a route to try. Malformed or public ones are ignored.
@@ -40,11 +41,11 @@ test("discovery grants nothing and trust needs the fingerprint both operators co
   await until(() => a.row(b.id) && b.row(a.id), "both presentations");
   assert.deepEqual(b.row(a.id), {
     id: a.id, name: "Studio Mac", platform: "macOS", host: false, discovered: true, trust: "unpaired", connected: false,
-    route: "Local network", lastContact: null, fingerprint: null, presentedFingerprint: a.fingerprint
+    route: "Local network", lastContact: null, fingerprint: null, presentedFingerprint: a.fingerprint, identityWarning: null
   });
   assert.deepEqual(a.row(b.id), {
     id: b.id, name: "Build laptop", platform: "macOS", host: false, discovered: false, trust: "unpaired", connected: false,
-    route: "Local network", lastContact: null, fingerprint: null, presentedFingerprint: b.fingerprint
+    route: "Local network", lastContact: null, fingerprint: null, presentedFingerprint: b.fingerprint, identityWarning: null
   });
   // Seen is not trusted: no link, nothing sent, nothing stored, no secret made.
   assert.equal(a.devices.send(b.id, "early"), false);
@@ -167,6 +168,7 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   const b = await station(t, "Build laptop").open();
   await pair(a, b);
   const old = b.fingerprint;
+  const sealed = stored(a.db);
 
   // The laptop lost its key. It comes back with the same machine id and a new one.
   b.shut();
@@ -179,23 +181,22 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "changed", connected: false,
     fingerprint: old, presentedFingerprint: b.fingerprint });
   assert.equal(a.changes, before + 1);
-  // The seal stays, but it covers only the key that the operator approved.
+  // The approval stays as it was, and it covers only the key that the operator approved.
   const kept = stored(a.db);
-  assert.deepEqual(kept.map(row => [row.machine, row.trust]), [[b.id, "changed"]]);
+  assert.deepEqual(kept, sealed);
   await until(() => b.timers.waiting.size === 1, "b was refused");
   assert.equal(b.row(a.id)!.connected, false);
   assert.equal(a.devices.send(b.id, "no"), false);
 
   // The changed state survives a restart and still refuses the machine.
   // The other key stays visible, but it must be shown again to be accepted.
-  // Editing the row does not let the new key in either.
+  // The approval is still stored as paired. It does not cover the new key.
   b.shut();
-  const { attempts } = a.devices.warning(b.id)!;
-  a.db.prepare("UPDATE dash_device_machines SET trust='paired' WHERE machine=?").run(b.id);
+  const { attempts } = a.warning(b.id)!;
   await a.reopen();
   await b.open();
   assert.equal(a.row(b.id)!.trust, "changed");
-  await until(() => a.devices.warning(b.id)!.attempts > attempts, "the key again");
+  await until(() => a.warning(b.id)!.attempts > attempts, "the key again");
   assert.equal(a.row(b.id)!.connected, false);
   assert.deepEqual(stored(a.db), kept);
   b.shut();
@@ -204,15 +205,21 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   refused(await a.devices.act(device(b.id, "accept_change", b.fingerprint)), "unavailable");
   await b.open();
   await retryNow(a);
-  const seen = a.devices.warning(b.id)!.attempts;
-  await until(() => a.devices.warning(b.id)!.attempts > seen || a.timers.waiting.size === 1, "presented again");
+  const seen = a.warning(b.id)!.attempts;
+  await until(() => a.warning(b.id)!.attempts > seen || a.timers.waiting.size === 1, "presented again");
   assert.equal(a.row(b.id)!.connected, false);
   await until(() => a.timers.waiting.size === 1, "a keeps asking");
 
   refused(await a.devices.act(device(b.id, "trust", b.fingerprint)), "unavailable");
   refused(await a.devices.act(device(b.id, "accept_change")), "confirmation_required");
-  refused(await a.devices.act(device(b.id, "accept_change", old)), "conflict");
+  refused(await a.devices.act(device(b.id, "accept_change", "0000-0000-0000-0000-0000")), "conflict");
   assert.equal(a.row(b.id)!.trust, "changed");
+  // Keeping the old identity lets nobody in. The new key asks again.
+  confirmed(await a.devices.act(device(b.id, "accept_change", old)));
+  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected, a.warning(b.id)], ["paired", false, null]);
+  await retryNow(b);
+  await until(() => a.row(b.id)!.trust === "changed", "the new key once more");
+  assert.equal(a.row(b.id)!.connected, false);
   const accepted = confirmed(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
   assert.equal(accepted.summary, "Accepted the new identity of Build laptop. Its agents still need a working session.");
   await linked(a, b);
@@ -233,12 +240,12 @@ test("another key under a paired machine id cannot end, replace or block the pro
   }
   assert.equal(a.devices.refusals().impostor, 15);
   assert.deepEqual(a.events(b.id).filter(event => event.startsWith("refused")), ["refused_impostor"]);
-  // The link works and the operator sees the claim, once.
-  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "changed", connected: true,
+  // The machine stays usable and the operator sees the claim next to its state.
+  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", connected: true,
     fingerprint: b.fingerprint, presentedFingerprint: impostor.fingerprint });
-  assert.deepEqual(a.devices.warning(b.id),
+  assert.deepEqual(a.warning(b.id),
     { fingerprint: impostor.fingerprint, attempts: 15, firstAt: a.clock.now, lastAt: a.clock.now });
-  assert.equal(a.changes, changes + 1);
+  assert.ok(a.changes > changes && a.changes <= changes + 13);
   assert.equal(b.events().includes("disconnected"), false);
   assert.equal(a.devices.send(b.id, "still here"), true);
   await until(() => b.messages.length === 1, "a message on the same link");
@@ -262,15 +269,15 @@ test("another key under a paired machine id cannot end, replace or block the pro
   // The machine with the approved key returns by itself. The warning stays.
   await b.open();
   await linked(a, b);
-  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "changed", fingerprint: b.fingerprint,
+  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", fingerprint: b.fingerprint,
     presentedFingerprint: impostor.fingerprint });
-  assert.equal(a.devices.warning(b.id)!.attempts, 16);
+  assert.equal(a.warning(b.id)!.attempts, 16);
   assert.equal(a.events().filter(event => event === "trusted" || event === "accepted").length, 1);
   assert.equal(a.events(b.id).includes("approved_key_returned"), true);
   const again = await impostor.open();
   assert.deepEqual(await again.hear(), { op: "pending" });
   await again.closed;
-  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected], ["changed", true]);
+  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected], ["paired", true]);
 });
 
 test("revoke ends an open link at once and the machine stays refused", { timeout: 30_000 }, async t => {

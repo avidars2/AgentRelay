@@ -519,7 +519,7 @@ test("the warning about another key outlives the approved key, a restart and a f
     open.socket.destroy();
     await until(() => !a.row(machine)!.connected, "the end of the link");
   };
-  assert.equal(a.devices.warning(machine), null);
+  assert.equal(a.warning(machine), null);
   // Strangers used every change of this minute. The first claim shows all the same.
   for (let index = 2; index < 16; index++) {
     await show(await scripted(a.devices.port()!, { machine: index.toString(16).padStart(32, "0") }));
@@ -529,10 +529,11 @@ test("the warning about another key outlives the approved key, a restart and a f
   a.clock.now += 1000;
   await show(other);
   const warning = { fingerprint: other.fingerprint, attempts: 2, firstAt, lastAt: firstAt + 1000 };
+  // The state follows the link. The warning does not.
   const visible = (connected: boolean) => {
-    assert.deepEqual(a.row(machine), { ...a.row(machine), trust: "changed", connected,
+    assert.deepEqual(a.row(machine), { ...a.row(machine), trust: connected ? "paired" : "changed", connected,
       fingerprint: peer.fingerprint, presentedFingerprint: other.fingerprint });
-    assert.deepEqual(a.devices.warning(machine), warning);
+    assert.deepEqual(a.warning(machine), warning);
   };
   visible(false);
   // The old key, or a copy of it, connects as often as it likes.
@@ -544,8 +545,7 @@ test("the warning about another key outlives the approved key, a restart and a f
     visible(false);
   }
 
-  // Keeping the approved key is a decision, and needs the machine to be there.
-  refused(await a.devices.act(device(machine, "accept_change", peer.fingerprint)), "unavailable");
+  // Keeping the approved key is a decision of the operator.
   let open = await link();
   refused(await a.devices.act(device(machine, "accept_change")), "unavailable");
   const free = lock(t, a);
@@ -555,21 +555,25 @@ test("the warning about another key outlives the approved key, a restart and a f
   const kept = confirmed(await a.devices.act(device(machine, "accept_change", peer.fingerprint)));
   assert.equal(kept.summary, "Kept the approved identity of Scripted. The other key stays refused.");
   assert.deepEqual(a.row(machine), { ...a.row(machine), trust: "paired", connected: true, presentedFingerprint: null });
-  assert.equal(a.devices.warning(machine), null);
+  assert.equal(a.warning(machine), null);
 
   // A claim while the link is open is a new warning, and it is saved at once.
   await show(other);
-  assert.equal(a.row(machine)!.trust, "changed");
+  assert.deepEqual([a.row(machine)!.trust, a.warning(machine)!.attempts], ["paired", 1]);
   assert.equal(a.db.prepare("SELECT claims FROM dash_device_machines").get()!.claims, 1);
   await cut(open);
   await a.reopen();
-  assert.equal(a.devices.warning(machine)!.attempts, 1);
+  assert.equal(a.warning(machine)!.attempts, 1);
+  // Without a link the approved identity can be kept as well, and that lasts.
+  confirmed(await a.devices.act(device(machine, "accept_change", peer.fingerprint)));
+  await a.reopen();
+  assert.deepEqual([a.row(machine)!.trust, a.warning(machine)], ["paired", null]);
   open = await link();
   // Accepting the other key ends the link of the approved one.
   await show(other);
   confirmed(await a.devices.act(device(machine, "accept_change", other.fingerprint)));
   await open.closed;
-  assert.deepEqual([a.row(machine)!.connected, a.devices.warning(machine)], [false, null]);
+  assert.deepEqual([a.row(machine)!.connected, a.warning(machine)], [false, null]);
 });
 
 test("the key of another stored machine is a warning too, and revoking does not touch its owner", { timeout: 30_000 }, async t => {
@@ -581,7 +585,7 @@ test("the key of another stored machine is a warning too, and revoking does not 
   await trustScripted(a, second);
   const mixed = await scripted(port, { machine: first.machine, secret: second.secret });
   await (await mixed.open()).closed;
-  assert.equal(a.devices.warning(first.machine)!.fingerprint, second.fingerprint);
+  assert.equal(a.warning(first.machine)!.fingerprint, second.fingerprint);
   refused(await a.devices.act(device(first.machine, "accept_change", second.fingerprint)), "conflict");
   confirmed(await a.devices.act(device(first.machine, "revoke")));
   const link = await second.open();
@@ -665,4 +669,62 @@ test("many unproven addresses cannot end or keep out a handshake with an approve
   await until(() => !a.row(peer.machine)!.connected, "the end of the link");
   const { links } = a.devices as unknown as { links: { slots: Set<unknown> } };
   await until(() => links.slots.size === 0, "no connection to be kept");
+});
+
+test("a flood of claims blocks nothing and writes a bounded amount", { timeout: 30_000 }, async t => {
+  const a = station(t, "Studio Mac");
+  let writes = 0;
+  a.prepare = db => {
+    const prepare = db.prepare.bind(db);
+    db.prepare = sql => {
+      const statement = prepare(sql);
+      const run = statement.run.bind(statement) as (...values: never[]) => never;
+      if (sql.includes("dash_device_machines")) {
+        Object.assign(statement, { run: (...values: never[]) => { writes++; return run(...values); } });
+      }
+      return statement;
+    };
+  };
+  await a.open();
+  const b = await station(t, "Build laptop").open();
+  await pair(a, b);
+  const changes = a.changes;
+  writes = 0;
+  // Each claim comes with another key.
+  const flood = async (count: number) => {
+    let last = "";
+    for (let index = 0; index < count; index++) {
+      const impostor = await scripted(a.devices.port()!, { machine: b.id });
+      await (await impostor.open()).closed;
+      last = impostor.fingerprint;
+    }
+    return last;
+  };
+  const firstAt = a.clock.now;
+  await flood(60);
+  // The first claim and the twelve changes a minute that all strangers share.
+  assert.ok(writes >= 1 && writes <= 13, writes + " writes");
+  assert.ok(a.changes - changes <= 13);
+  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected, a.warning(b.id)!.attempts], ["paired", true, 60]);
+  a.clock.now += 60_000;
+  const last = await flood(5);
+  assert.ok(writes <= 25);
+  assert.deepEqual(a.warning(b.id), { attempts: 65, firstAt, lastAt: a.clock.now, fingerprint: last });
+  assert.equal(a.devices.send(b.id, "at work"), true);
+  await until(() => b.messages.length === 1, "a message");
+  assert.equal(rows(a).length, 1);
+  assert.equal(a.db.prepare("SELECT count(*) AS count FROM dash_device_receipts").get()!.count, 1);
+
+  // After a restart nothing contradicts the claim until the approved key is back.
+  a.shut();
+  a.create();
+  assert.deepEqual([a.row(b.id)!.trust, a.warning(b.id)!.attempts], ["changed", 65]);
+  await a.devices.start();
+  await linked(a, b);
+  assert.deepEqual([a.row(b.id)!.trust, a.warning(b.id)!.attempts], ["paired", 65]);
+  confirmed(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
+  assert.equal(a.warning(b.id), null);
+  await a.reopen();
+  await linked(a, b);
+  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.presentedFingerprint, a.warning(b.id)], ["paired", null, null]);
 });

@@ -8,11 +8,13 @@ export type StoredMachine = {
   machine: string;
   name: string;
   platform: Machine["platform"];
+  // changed: the approval itself could not be verified. A claim by another
+  // key is kept apart, in claimKey, and never changes this.
   trust: "paired" | "changed" | "revoked";
   // Full public key fingerprint that the operator approved.
   fingerprint: string;
-  // Ties the approved key to the credential store. A changed machine keeps
-  // it, so the approved key can return. See seal() in identity.ts.
+  // Ties the approved key to the credential store. Null unless paired. See
+  // seal() in identity.ts.
   seal: string | null;
   host: string | null;
   port: number | null;

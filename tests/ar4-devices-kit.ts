@@ -8,9 +8,9 @@ import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { connect, type TLSSocket } from "node:tls";
-import type { Intent, Machine, Outcome } from "../dashboard/src/contracts.js";
+import type { Intent, Outcome } from "../dashboard/src/contracts.js";
 import {
-  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceLog, type DeviceOptions,
+  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceLog, type DeviceMachine, type DeviceOptions,
   type DeviceService
 } from "../src/dashboard/devices/index.js";
 import { deviceIdentity, newIdentitySecret, protocol, shortFingerprint } from "../src/dashboard/devices/identity.js";
@@ -146,7 +146,8 @@ export function station(t: TestContext, name: string, extra: Partial<DeviceOptio
     },
     get id() { return self.devices.list()[0]!.id; },
     get fingerprint() { return self.devices.list()[0]!.fingerprint!; },
-    row(id: string): Machine | undefined { return self.devices.list().find(item => item.id === id); },
+    row(id: string): DeviceMachine | undefined { return self.devices.list().find(item => item.id === id); },
+    warning(id: string) { return self.row(id)?.identityWarning ?? null; },
     events(machine?: string) {
       return logs.filter(entry => !machine || entry.machine === machine).map(entry => entry.event);
     }
