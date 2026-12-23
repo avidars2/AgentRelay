@@ -5,6 +5,7 @@ import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
 import { setConnected } from "./people";
+import { advance, createTask } from "./tasks";
 import type { State } from "./types";
 
 let operation = 0;
@@ -265,6 +266,138 @@ test("a replacement moves all listed tasks or none", () => {
   expect(task(lead, "demo-1")).toMatchObject({ origin: "rowan", owner: "flint", phase: "uncertain" });
 });
 
+test("a role change never lets work escape the limit it was assigned under", () => {
+  // Only the route asks for approval here. Both sessions work at tier B.
+  let start = seed("Normal day");
+  start = done(start, { kind: "cancel", ...on(start, "canyon-lights") });
+  start = done(start, { kind: "reconcile", outcome: "stopped", evidence: "Ended.", ...on(start, "canyon-lights") });
+  start = done(start, { kind: "deliver", ...on(start, "compass-icons") });
+  start = step(start)!.state;
+  start = done(start, { kind: "route", from: "orchestrator", to: "builder", tier: "A", ...rules(start) });
+  const role = (agentId: string, to: "builder" | "reviewer"): IntentBody =>
+    ({ kind: "role", agentId, role: to, primary: false, ...rules(start) });
+  for (const state of [start, done(start, role("iris", "reviewer")), done(start, role("flint", "reviewer")),
+    done(start, role("iris", "builder"))]) {
+    // Not sent yet: the origin still needs the assignment approval.
+    expect(task(state, "save-review").pending).toBe("assignment_approval");
+    refused(state, { kind: "deliver", ...on(state, "save-review") }, "approval_required");
+    // Accepted: the owner still needs the work approval.
+    expect(task(state, "compass-icons")).toMatchObject({ phase: "accepted", owner: "flint", pending: "work_approval" });
+    expect(state.view.approvals.find(item => item.taskId === "compass-icons")).toMatchObject({ kind: "work", tier: "A" });
+    const begin = (from: State) => advance(structuredClone(from), "flint", "start", "compass-icons", task(from, "compass-icons").version);
+    expect(() => begin(state)).toThrow("Approve the work");
+    expect(begin(done(state, decision(state, "compass-icons", true)))).toContain("started");
+  }
+});
+
+test("an approval given before a role change does not survive it", () => {
+  let state = seed("Approvals pending");
+  state = done(state, decision(state, "demo-1", true));
+  state = done(state, { kind: "role", agentId: "flint", role: "reviewer", primary: false, ...rules(state) });
+  expect(task(state, "demo-1").pending).toBe("work_approval");
+});
+
+test("an instruction from the operator has priority over the origin agent", () => {
+  const start = seed("Normal day");
+  const correct = (state: State, actor: string) => {
+    const { id, version } = state.view.tasks.at(-1)!;
+    return advance(state, actor, "correct", id, version, { text: "Add one loud bird sound." });
+  };
+  const mine = done(start, { kind: "create", task: newTask });
+  expect(() => correct(structuredClone(mine), "iris")).toThrow("priority");
+  expect(correct(structuredClone(mine), "operator")).toContain("Changed the instruction");
+  // The agent may still correct what it wrote itself.
+  const own = structuredClone(start);
+  createTask(own, "iris", newTask);
+  expect(correct(own, "iris")).toContain("Changed the instruction");
+});
+
+test("tier C does not follow an agent into another role and always needs a confirmation", () => {
+  const start = seed("Normal day");
+  const tier = (state: State, confirmed: boolean): IntentBody => ({ kind: "tier", agentId: "flint", tier: "C", confirmed, ...rules(state) });
+  const role = (state: State, to: "builder" | "reviewer"): IntentBody =>
+    ({ kind: "role", agentId: "flint", role: to, primary: true, ...rules(state) });
+  const trusted = done(start, tier(start, true));
+  refused(trusted, tier(trusted, false), "confirmation_required");
+  expect(agent(done(trusted, tier(trusted, true)), "flint").tier).toBe("C");
+  // The same role again takes nothing away.
+  expect(agent(done(trusted, role(trusted, "builder")), "flint").tier).toBe("C");
+  const moved = run(trusted, role(trusted, "reviewer"));
+  expect(moved.outcome).toMatchObject({ status: "confirmed", summary: expect.stringContaining("from C to B") });
+  expect(agent(moved.state, "flint")).toMatchObject({ role: "reviewer", tier: "B" });
+  // Going back does not restore it.
+  expect(agent(done(moved.state, role(moved.state, "builder")), "flint").tier).toBe("B");
+  refused(moved.state, tier(moved.state, false), "confirmation_required");
+});
+
+test("a replacement becomes primary only when it replaces the primary agent", () => {
+  const replace = (state: State, agentId: string, replacementId: string, tasks: string[]): IntentBody => ({ kind: "replace",
+    agentId, replacementId, evidence: "Rest.", tasks: tasks.map(id => on(state, id)), ...rules(state) });
+  let state = seed("Normal day");
+  // Sable is supporting, so only its task moves and approvals stay valid.
+  refused(state, replace(state, "sable", "moss", []), "invalid");
+  const moved = done(state, replace(state, "sable", "moss", ["launch-page"]));
+  expect(task(moved, "launch-page").owner).toBe("moss");
+  expect(moved.view.policyVersion).toBe(state.view.policyVersion);
+  expect(agent(moved, "flint").primary).toBe(true);
+  // A role without a primary agent is no reason to promote anyone.
+  state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
+  refused(state, replace(state, "sable", "moss", []), "invalid");
+  const vacant = done(state, replace(state, "sable", "moss", ["launch-page"]));
+  expect(vacant.view.agents.some(item => item.role === "builder" && item.primary)).toBe(false);
+});
+
+test("a revoked primary agent holds the role until somebody takes it over", () => {
+  let state = seed("Normal day");
+  state = done(state, freeze(state, true));
+  state = done(state, say("", { to: { kind: "role", role: "builder" } }));
+  const id = state.view.messages.at(-1)!.id;
+  const sent = () => state.view.messages.find(item => item.id === id)!.deliveries;
+  state = done(state, { kind: "revoke", agentId: "flint", ...rules(state) });
+  expect(agent(state, "flint")).toMatchObject({ session: null, primary: true });
+  expect(state.history.at(-1)!.summary).toContain("stays the primary builder until you choose another");
+  state = done(state, freeze(state, false));
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  // What waited for the role is not lost, and new messages need a successor.
+  expect(sent()).toMatchObject([{ agent: "flint", state: "queued" }]);
+  refused(state, say("", { to: { kind: "role", role: "builder" } }), "unavailable");
+  const before = state.view.policyVersion;
+  state = done(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint left.", tasks: [], ...rules(state) });
+  expect(state.view.policyVersion).toBe(before + 1);
+  expect(agent(state, "flint").primary).toBe(false);
+  expect(agent(state, "sable").primary).toBe(true);
+  expect(sent()).toMatchObject([{ agent: "sable", state: "queued" }]);
+});
+
+test("losing trust in a machine leaves its running work with an unknown outcome", () => {
+  const state = done(seed("Normal day"), { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null });
+  expect(agent(state, "flint").session).toBeNull();
+  expect(task(state, "demo-1")).toMatchObject({ phase: "uncertain", owner: "flint", activeRevision: 1 });
+  expect(task(state, "seam-merge")).toMatchObject({ phase: "accepted", owner: "flint" });
+});
+
+test("a paused or used-up agent takes no new work", () => {
+  let state = seed("Normal day");
+  state = done(state, { kind: "pause", agentId: "flint", paused: true, ...rules(state) });
+  const accept = (from: State) => () => advance(structuredClone(from), "flint", "accept", "export-guide", task(from, "export-guide").version);
+  expect(accept(state)).toThrow("cannot take new work");
+  state = done(state, { kind: "pause", agentId: "flint", paused: false, ...rules(state) });
+  expect(accept(state)()).toContain("accepted");
+  agent(state, "flint").usage = { used: 100, limit: 100, unit: "%", resetsAt: null };
+  expect(accept(state)).toThrow("cannot take new work");
+});
+
+test("the open task limit binds the operator and the agents", () => {
+  const state = seed("Normal day");
+  const spare = task(state, "compass-icons");
+  for (let count = 0; state.view.tasks.filter(item => item.phase !== "completed").length < limits.openTasks + 3; count++) {
+    state.view.tasks.push({ ...structuredClone(spare), id: `spare-${count}` });
+    state.meta[`spare-${count}`] = structuredClone(state.meta[spare.id]!);
+  }
+  refused(state, { kind: "create", task: newTask }, "capacity");
+  expect(() => createTask(structuredClone(state), "iris", newTask)).toThrow("too many open tasks");
+});
+
 test("sessions start, pause, extend and end without losing work", () => {
   let state = seed("Overnight");
   expect(agent(state, "sable").state).toBe("expired");
@@ -276,7 +409,7 @@ test("sessions start, pause, extend and end without losing work", () => {
   expect(agent(day, "juniper")).toMatchObject({ role: "builder", primary: false, provider: null, reportsTo: "iris" });
   expect(day.view.clients).toEqual([]);
   day = done(day, { kind: "revoke", agentId: "flint", ...rules(day) });
-  expect(agent(day, "flint")).toMatchObject({ session: null, primary: false });
+  expect(agent(day, "flint")).toMatchObject({ session: null, primary: true });
   expect(task(day, "demo-1")).toMatchObject({ phase: "uncertain", owner: "flint" });
   expect(day.view.clients).toHaveLength(1);
   refused(day, extend(day, "flint"), "expired");

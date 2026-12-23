@@ -1,5 +1,6 @@
 // Sessions, roles, routes and devices. Every authority change raises the
-// policy version, which also ends approvals given under the old rules.
+// policy version, which also ends approvals given under the old rules. Moving
+// tasks alone is not an authority change.
 import { sessionPresets, type Agent, type IntentBody } from "../contracts";
 import { followRole } from "./messages";
 import { activeAgent, findAgent, isActive, isClosed, primaryOf } from "./rules";
@@ -12,6 +13,10 @@ const hours = (ms: number) => ms < 3_600_000 ? `${ms / 60_000} minutes` : `${ms 
 
 export function authority(state: State, action: string, summary: string, evidence: string | null = null, actor = "operator") {
   state.view.policyVersion++;
+  return recordAuthority(state, action, summary, evidence, actor);
+}
+
+function recordAuthority(state: State, action: string, summary: string, evidence: string | null, actor = "operator") {
   return record(state, { actor, category: "authority", action, summary, evidence, important: true });
 }
 
@@ -38,10 +43,10 @@ function checkDuration(ms: number) {
   need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed session lengths.");
 }
 
-// A session that lost access can no longer report, so its work is unknown.
+// A session that lost access can no longer report, so its work is unknown. It
+// still holds its primary role until somebody takes it, like an ended one.
 function endSession(state: State, agent: Agent) {
   agent.session = null;
-  agent.primary = false;
   loseContact(state, agent, `Access of ${agent.name} was revoked.`);
 }
 
@@ -93,6 +98,9 @@ export function changeRole(state: State, body: Body<"role">) {
   const agent = activeAgent(view, body.agentId);
   const before = agent.role;
   const wasPrimary = agent.primary;
+  // Tier C was confirmed for the old role, so it never follows into another one.
+  const lowered = agent.role !== body.role && agent.tier === "C";
+  if (lowered) agent.tier = "B";
   agent.primary = false;
   agent.role = body.role;
   if (body.primary) makePrimary(state, agent);
@@ -100,7 +108,8 @@ export function changeRole(state: State, body: Body<"role">) {
   const gap = wasPrimary && !primaryOf(view, before) ? ` There is no primary ${before} now.` : "";
   return withMessages(state, agent, authority(state, "role",
     `${agent.name} is now ${body.primary ? "primary" : "supporting"} ${body.role}.` +
-    (kept ? ` It keeps ${kept} open ${kept === 1 ? "task" : "tasks"}.` : "") + gap));
+    (kept ? ` It keeps ${kept} open ${kept === 1 ? "task" : "tasks"}.` : "") +
+    (lowered ? " Its tier went from C to B. Confirm C again if you want it." : "") + gap));
 }
 
 export function replace(state: State, body: Body<"replace">) {
@@ -111,6 +120,10 @@ export function replace(state: State, body: Body<"replace">) {
   need(next.id !== agent.id, "invalid", "Choose a different agent as the replacement.");
   need(next.role === agent.role, "forbidden", `${next.name} is not ${agent.role === "orchestrator" ? "an" : "a"} ${agent.role}.`);
   need(new Set(body.tasks.map(item => item.taskId)).size === body.tasks.length, "invalid", "A task is listed twice.");
+  // Primary moves only from the session that holds it, never by accident.
+  const takesOver = agent.primary;
+  need(takesOver || body.tasks.length, "invalid",
+    `There is nothing to move. ${agent.name} is not primary and no task is listed.`);
   // The caller drops this draft when any task is refused, so nothing moves alone.
   for (const { taskId, taskVersion } of body.tasks) {
     const task = findTask(state, taskId);
@@ -120,16 +133,17 @@ export function replace(state: State, body: Body<"replace">) {
     advance(state, "operator", directs ? "transferOrigin" : "handoff", taskId, taskVersion,
       { target: next.id, text: body.evidence });
   }
-  const takesOver = agent.primary || !primaryOf(view, next.role);
-  if (takesOver) makePrimary(state, next);
   const count = body.tasks.length;
-  return withMessages(state, next, authority(state, "replace", `${next.name} replaced ${agent.name}` +
-    `${takesOver ? ` as primary ${next.role}` : ""} and took over ${count} ${count === 1 ? "task" : "tasks"}.`, body.evidence));
+  const summary = `${next.name} replaced ${agent.name}${takesOver ? ` as primary ${next.role}` : ""} and took over ` +
+    `${count} ${count === 1 ? "task" : "tasks"}.`;
+  if (!takesOver) return recordAuthority(state, "replace", summary, body.evidence);
+  makePrimary(state, next);
+  return withMessages(state, next, authority(state, "replace", summary, body.evidence));
 }
 
 export function changeTier(state: State, body: Body<"tier">) {
   const { agent } = session(state, body.agentId);
-  need(body.tier !== "C" || agent.tier === "C" || body.confirmed, "confirmation_required",
+  need(body.tier !== "C" || body.confirmed, "confirmation_required",
     `Confirm that ${agent.name} may work with few questions.`);
   agent.tier = body.tier;
   return authority(state, "tier", `${agent.name} now works at tier ${body.tier}. Earlier approvals must be given again.`);
@@ -163,12 +177,13 @@ export function extend(state: State, { agentId, durationMs, confirmed }: Body<"s
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {
   const { agent } = session(state, agentId);
+  const holds = agent.primary ? ` It stays the primary ${agent.role} until you choose another.` : "";
   endSession(state, agent);
   const machine = state.view.machines.find(item => item.id === agent.machine);
   // The program still runs. It is a client without a session again.
   if (machine?.connected) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
     fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now });
-  return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.`);
+  return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.${holds}`);
 }
 
 export function device(state: State, { machineId, action, fingerprint }: Body<"device">) {

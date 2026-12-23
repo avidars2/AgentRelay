@@ -49,13 +49,14 @@ export function activeAgent(view: WorkspaceView, id: string | null) {
   return agent;
 }
 
-// The narrowest of both grants and the directed route.
-export function effectiveTier(view: WorkspaceView, from: Agent, to: Pick<Agent, "role" | "tier">): Tier {
-  const route = view.routes.find(rule => rule.from === from.role && rule.to === to.role);
-  return [from.tier, to.tier, route?.tier ?? "C"].sort()[0] as Tier;
+// The narrowest of both grants and the directed route. An orchestrator issues
+// every task and a builder accepts it. That route keeps binding the task when
+// either session changes its role later, so a role change never lifts a limit.
+export function effectiveTier(view: WorkspaceView, origin: Pick<Agent, "tier">, owner: Pick<Agent, "tier">): Tier {
+  const route = view.routes.find(rule => rule.from === "orchestrator" && rule.to === "builder");
+  return [origin.tier, owner.tier, route?.tier ?? "C"].sort()[0] as Tier;
 }
-export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
-  effectiveTier(view, origin, { role: "builder", tier: "C" });
+export const assignmentTier = (view: WorkspaceView, origin: Agent) => effectiveTier(view, origin, { tier: "C" });
 
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
   view.machines.some(machine => machine.id === agent.machine && machine.connected);
