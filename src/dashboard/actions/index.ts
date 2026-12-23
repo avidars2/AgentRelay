@@ -245,7 +245,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
     const able = capabilities()[intent.kind];
     if (!able.available) return denied("unavailable", able.reason);
-    if (intent.kind === "device" && intent.action === "revoke" && !sessions) {
+    if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
     if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);

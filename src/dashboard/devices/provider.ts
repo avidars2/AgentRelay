@@ -8,7 +8,7 @@ import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
 import { Links, machineName, type Presented, type Refusal } from "./links.js";
-import { DeviceRecords } from "./records.js";
+import { DeviceRecords, type Commit } from "./records.js";
 
 // Event names and machine ids only. Never a secret, an address or a name.
 export type DeviceLog = { event: string; machine?: string };
@@ -35,7 +35,10 @@ export type DeviceOptions = {
 // key_in_use: the key of another stored machine.
 export type Refusals = Record<Refusal | "impostor" | "revoked" | "key_in_use", number>;
 export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
-  act(intent: DeviceIntent): Promise<Outcome>;
+  // approve commits a decision that lets another key, or one that did not count
+  // any more, into a known machine. Its caller ends the sessions of the key
+  // before in the same transaction. A refused decision never calls it.
+  act(intent: DeviceIntent, approve?: Commit): Promise<Outcome>;
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
   start(): Promise<void>;
@@ -623,7 +626,7 @@ class Devices implements DeviceService {
     this.pending = { due, cancel };
   }
 
-  async act(input: unknown): Promise<Outcome> {
+  async act(input: unknown, approve?: Commit): Promise<Outcome> {
     const parsed = intent.safeParse(input);
     if (!parsed.success) return denied("invalid", "This action is not valid.");
     const { operationId, machineId, action, fingerprint, warning } = parsed.data;
@@ -638,7 +641,7 @@ class Devices implements DeviceService {
       // Removing trust never waits in line. The rest runs one at a time, and
       // a retry with the same operation waits for the first.
       if (action === "revoke") return await this.revoke(request);
-      const result = this.queue.then(() => this.perform(request, running));
+      const result = this.queue.then(() => this.perform(request, running, approve));
       this.queue = result.catch(() => {});
       return await result;
     } catch {
@@ -675,10 +678,11 @@ class Devices implements DeviceService {
   }
 
   // after runs only when the change is saved.
-  private confirm({ operationId, body }: Request, summary: string, change: () => void, after: () => void): Outcome {
+  private confirm({ operationId, body }: Request, summary: string, change: () => void, after: () => void,
+    commit?: Commit): Outcome {
     let version: number;
     try {
-      version = this.records.confirm(operationId, body, summary, this.clock(), change);
+      version = this.records.confirm(operationId, body, summary, this.clock(), change, commit);
     } catch {
       return denied("failed", "The change could not be saved. Nothing changed.");
     }
@@ -774,7 +778,7 @@ class Devices implements DeviceService {
     }
   }
 
-  private async perform(request: Request, running: Running): Promise<Outcome> {
+  private async perform(request: Request, running: Running, approve?: Commit): Promise<Outcome> {
     const { outcome: earlier, row } = this.target(request);
     if (earlier) return earlier;
     if (request.action === "forget") return this.forget(request, row);
@@ -874,7 +878,7 @@ class Devices implements DeviceService {
       this.retries.delete(row.id);
       this.log({ event: action === "trust" ? "trusted" : "accepted", machine: row.id });
       this.attempt(row);
-    });
+    }, action === "accept_change" ? approve : undefined);
     if (outcome.status !== "confirmed") await this.abandon(row, secret);
     return outcome;
   }

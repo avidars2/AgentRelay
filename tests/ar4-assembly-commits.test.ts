@@ -125,14 +125,16 @@ test("a pause that the task service does not enforce is not confirmed", async t 
   assert.equal(f.stored(), before);
 });
 
-test("trust is not removed while nobody could end the sessions of that machine", async t => {
+test("trust is not removed or moved to another key while nobody could end the sessions of that machine", async t => {
   const asked: string[] = [];
   const f = workspace(t, { devices: {
     capability: () => ({ available: true }),
     async act({ action }) { asked.push(action); return { status: "confirmed", duplicate: false, version: 1, summary: "Did it." }; }
   } });
   const device = (action: string) => f.submit({ kind: "device", machineId: "laptop", action, fingerprint: null });
-  assert.match(refused(await device("revoke"), "unavailable").message, /Nothing changed/);
+  for (const action of ["revoke", "accept_change"]) {
+    assert.match(refused(await device(action), "unavailable").message, /Nothing changed/);
+  }
   assert.deepEqual(asked, []);
   confirmed(await device("forget"));
 });

@@ -2,6 +2,8 @@
 // warning is settled only by a decision that names it. Loopback only, with
 // the in-memory credential store.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
@@ -130,4 +132,61 @@ test("trust, its warning and the end of a machine's sessions outlive a restart",
   assert.notEqual(f.machine(laptop.id)?.trust, "paired");
   assert.equal(f.agent("Sable")?.session ?? null, null);
   assert.ok((await builder.call({ op: "status" })).error);
+});
+
+test("a refused decision for the other key ends nothing", slow, async t => {
+  const { f, laptop, builder, id, other, decide, shown, unchanged, present } = await claimed(t);
+  // Another key than the one shown.
+  await unchanged(async () => { refused(await decide("0000-0000-0000-0000-0000", shown()), "conflict"); });
+  // The store does not answer when the new approval must be kept.
+  f.vault.state.broken = true;
+  const outcome = refused(await decide(other.fingerprint, shown()), "unavailable");
+  assert.match(outcome.message, /Nothing changed/);
+  assert.doesNotMatch(outcome.message, /ended/);
+  assert.deepEqual([f.row(id).phase, builder.seen.ended, f.machine(laptop.id)!.fingerprint], ["running", false, laptop.fingerprint]);
+  assert.notEqual(f.agent("Sable").session, null);
+  f.vault.state.broken = false;
+
+  // After a restart the key is known from the warning only. It must be shown again.
+  await f.restart();
+  await f.linked(laptop);
+  const session = f.agent("Sable").session;
+  assert.notEqual(session, null);
+  refused(await decide(other.fingerprint, shown()), "unavailable");
+  assert.deepEqual(f.agent("Sable").session, session);
+  assert.notEqual(f.machine(laptop.id)!.identityWarning, null);
+  await present();
+  assert.match(confirmed(await decide(other.fingerprint, shown())).summary, /1 working session ended/);
+  assert.equal(f.agent("Sable")?.session ?? null, null);
+});
+
+test("another key and the end of the old sessions are stored together or not at all", slow, async t => {
+  const { f, laptop, builder, id, other, decide, shown } = await claimed(t);
+  const store = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => store.close());
+  for (const [table, moment] of [["dash_device_receipts", "INSERT"], ["task_grants", "DELETE"]]) {
+    store.exec(`CREATE TRIGGER broken BEFORE ${moment} ON ${table} BEGIN SELECT RAISE(ABORT, 'broken'); END`);
+    refused(await decide(other.fingerprint, shown()), "failed");
+    assert.deepEqual([f.row(id).phase, builder.seen.ended, f.machine(laptop.id)!.fingerprint, f.machine(laptop.id)!.connected],
+      ["running", false, laptop.fingerprint, true]);
+    store.exec("DROP TRIGGER broken");
+  }
+  confirmed(await decide(other.fingerprint, shown()));
+  assert.equal(f.row(id).phase, "uncertain");
+});
+
+test("a client that waits is closed when the key of its machine is replaced or removed", slow, async t => {
+  for (const change of ["accept", "revoke"]) {
+    const { f, laptop, other, decide, shown } = await claimed(t);
+    const waiting = f.remote(laptop.id);
+    const local = await f.peer();
+    confirmed(change === "accept" ? await decide(other.fingerprint, shown())
+      : await f.submit({ kind: "device", machineId: laptop.id, action: "revoke", fingerprint: null }));
+    assert.equal(waiting.seen.ended, true);
+    assert.deepEqual(f.view().clients.map(item => item.id), [local.fingerprint]);
+    refused(await f.submit({ kind: "grant", clientId: waiting.fingerprint, name: "Moss", role: "builder", tier: "B",
+      confirmed: false, durationMs: 1_800_000 }), "unknown_target");
+    // It may register again over a link with the key that counts now.
+    if (change === "accept") await f.start(f.remote(laptop.id), "Moss", "builder");
+  }
 });

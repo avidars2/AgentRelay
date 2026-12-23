@@ -12,6 +12,7 @@ import { Authority } from "../../task-authority.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { Refusal } from "../actions/refusal.js";
 import type { WorkingSessions } from "../actions/sessions.js";
+import type { Commit } from "../devices/records.js";
 
 // An authenticated client connection. The owner of the channel reports it.
 export type Link = {
@@ -39,7 +40,11 @@ export type SessionFacts = {
 
 // A device provider names the other key next to its warning.
 type GuardedMachine = Machine & { identityWarning: (NonNullable<Machine["identityWarning"]> & { fingerprint?: string }) | null };
-type Guardable = Pick<DeviceProvider, "act" | "capability"> & { list(): GuardedMachine[] };
+type Guardable = Pick<DeviceProvider, "capability"> & {
+  list(): GuardedMachine[];
+  // See DeviceService. approve holds the commit of another key for a machine.
+  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit): Promise<Outcome>;
+};
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 const systemTimers: Timers = {
@@ -298,14 +303,27 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     }
   }
 
-  // Ends every session on these machines in one transaction. Their running
-  // work becomes unknown, as for any revoke.
+  // Closes every connection from this machine, also of a client that only
+  // waits. It came with the key that does not count any more.
+  function dropFrom(machine: string) {
+    const here = [...links.values()].filter(link => link.machine === machine);
+    for (const link of here) {
+      links.delete(link.fingerprint);
+      try { link.end(); } catch { /* It is not listed any more and gets no session. */ }
+    }
+    if (here.length) changed();
+  }
+
+  // Revokes every session on these machines. Their running work becomes
+  // unknown, as for any revoke. Returns how many there were.
+  function revokeOn(tx: OperatorConsole, machines: string[]) {
+    const ids = [...new Set(machines.flatMap(machine => working.onMachine(tx, machine)))];
+    for (const session of ids) tx.run({ op: "revoke", session });
+    return ids.length;
+  }
+
   function endOn(tasks: Pick<TaskService, "batch">, machines: string[]) {
-    const ended = tasks.batch(tx => {
-      const ids = [...new Set(machines.flatMap(machine => working.onMachine(tx, machine)))];
-      for (const session of ids) tx.run({ op: "revoke", session });
-      return ids.length;
-    });
+    const ended = tasks.batch(tx => revokeOn(tx, machines));
     if (ended) {
       dropRevoked();
       changed();
@@ -324,9 +342,10 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // The same answer for an orchestrator that creates or delivers work.
     mayStartWork: mayTakeWork,
 
-    // The device provider for the action layer. Sessions end and are stored as
-    // ended before trust changes, so a crash or a late answer cannot leave one
-    // alive, and trust that returns finds none to revive.
+    // The device provider for the action layer. A revoke ends the sessions
+    // before the trust, so a crash or a late answer cannot leave one alive, and
+    // trust that returns finds none to revive. Another key ends them in the
+    // commit that accepts it, so a decision that is refused changes nothing.
     guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
@@ -345,11 +364,24 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
               "you decided on. Nothing changed. Look at the machine and decide again." };
           }
           // Sessions belong to the approved key. Another one never takes them over.
-          const replaces = action === "accept_change" && !!open && intent.fingerprint === intent.warning?.fingerprint;
+          let ended = 0;
+          const approve: Commit = write => {
+            const result = tasks.batch(tx => {
+              ended = revokeOn(tx, [machineId]);
+              return write();
+            });
+            dropFrom(machineId);
+            return result;
+          };
           busy.push(machineId);
           try {
-            const ended = action === "revoke" || replaces || !trusted(machineId) ? endOn(tasks, [machineId]) : 0;
-            const outcome = await devices.act(intent);
+            if (action === "revoke" || (action === "trust" && !trusted(machineId))) ended = endOn(tasks, [machineId]);
+            if (action === "revoke") dropFrom(machineId);
+            const outcome = await devices.act(intent, approve);
+            // Who arrived while the provider was still at work.
+            if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
+            // Nothing of a commit that failed has happened.
+            if (action === "accept_change" && outcome.status === "denied") return outcome;
             if (!ended) return outcome;
             const note = ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.`;
             return outcome.status === "confirmed" ? { ...outcome, summary: outcome.summary + note }
