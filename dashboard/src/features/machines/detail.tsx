@@ -6,7 +6,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { DeviceActions, Fingerprints, Shown } from "./device";
 import { Platform } from "./list";
 import { SessionList } from "./sessions";
-import { agentsOn, authorization, connection, discovery, trust, type Status } from "./status";
+import { agentsOn, authorization, connection, discovery, identityCase, trust, type Status } from "./status";
 
 const state = ({ label, tone, detail }: Status) =>
   <><Chip tone={tone}>{label}</Chip> <span className="text-muted">{detail}</span></>;
@@ -22,7 +22,19 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
   return <section ref={ref} tabIndex={-1} className="machine-detail" aria-labelledby={heading}>
     <header className="machine-head"><h2 id={heading}>{machine.name}</h2><Platform machine={machine} /></header>
     {identityOpen(machine) && <div className="callout" data-tone="warn">
-      {machine.trust === "changed"
+      {identityCase(machine) === "again"
+        ? <><strong>The approval of {machine.name} needs to be given again.</strong> This computer could not confirm
+            the approval that it stored, and no other key was reported. {machine.name} cannot connect until you compare its
+            fingerprint and approve it. {machine.presentedFingerprint ? "It shows the same fingerprint that you trusted."
+              : "It has not shown a key yet."}</>
+        : identityCase(machine) === "unnamed"
+        ? <><strong>Another key was shown for {machine.name}.</strong> Since then it shows the fingerprint that you
+            trusted, but the approval was not confirmed. The other key is not in this view, so this warning cannot be
+            answered here. Remove trust, forget the machine and pair it again.</>
+        : identityCase(machine) === "different"
+        ? <><strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
+            one you trusted. Compare both, then accept the new one or remove trust.</>
+        : machine.trust === "changed"
         ? <><strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
             one you trusted. Compare both, then keep the current identity or accept the new one.</>
         : <><strong>Another key was shown for {machine.name}.</strong> It is not the one you trusted, so it was
@@ -40,7 +52,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
       ["Fingerprint", <>
         {machine.fingerprint && <><code>{machine.fingerprint}</code> stored when you trusted it. </>}
-        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> {machine.identityWarning ? "is the other key that was shown." : "presented now."} </>}
+        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> {identityCase(machine) === "new" ? "is the other key that was shown." : "presented now."} </>}
         {!machine.fingerprint && !machine.presentedFingerprint && <Unknown />}
       </>]
     ]} />

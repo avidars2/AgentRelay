@@ -7,7 +7,7 @@ import { fixture } from "../../fixtures";
 import { sectionComponent } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
 import { Machines } from "./index";
-import { presetLabel, sessionClock } from "./status";
+import { connection, presetLabel, sessionClock } from "./status";
 import { closeSources, open } from "./harness.test-support";
 
 beforeEach(() => { location.hash = ""; });
@@ -148,7 +148,7 @@ test("another key for a connected machine warns, blocks no session, and the curr
   // It waits for the operator, so it is shown without being chosen.
   const box = within(detail("Build laptop"));
   expect(box.getByText("Another key was shown for Build laptop.").closest(".callout")).toHaveTextContent(/The approved connection and its sessions go on/);
-  expect(box.getByText(/^Shown 2 times\. First just now \(\d\d:\d\d\), last just now/)).toBeVisible();
+  expect(box.getByText(/^Other key shown 2 times\. First just now \(\d\d:\d\d\), last just now/)).toBeVisible();
   expect(box.getByText("Stored when you trusted it").parentElement).toHaveTextContent("b83f-1d06-ce47");
   expect(box.getByText("Other key that was shown").parentElement).toHaveTextContent(presentedFingerprint!);
   expect(pick("Extend the session of Flint")).not.toHaveAttribute("aria-disabled", "true");
@@ -545,4 +545,64 @@ test("session time follows the view clock and the contract lengths", () => {
   expect(sessionClock(view, { expires: 1_000_000 - 60_000, paused: true }).label).toBe("Session expired 1 min ago");
   expect(sessionPresets.map(presetLabel)).toEqual(["30 minutes", "2 hours", "8 hours", "24 hours"]);
   expect(presetLabel(defaultSession)).toBe("2 hours");
+});
+
+const unverified = (presentedFingerprint: string | null, more = {}) => {
+  const view = fixture("Normal day");
+  Object.assign(other(view, "mobile"), { trust: "changed", connected: false, presentedFingerprint, ...more });
+  return view;
+};
+
+test("an approval that could not be confirmed is no claim about another key, and offers only a new approval", async () => {
+  const user = userEvent.setup();
+  const { sent } = await open(unverified(null), <Machines />);
+  const box = within(detail("Build laptop"));
+  expect(box.getByText("The approval of Build laptop needs to be given again.").closest(".callout"))
+    .toHaveTextContent(/no other key was reported.*It has not shown a key yet/);
+  expect(within(row("Build laptop")).getByText("Needs approval again")).toBeVisible();
+  expect(detail("Build laptop")).not.toHaveTextContent(/different|Identity changed|Other key/);
+  for (const name of ["Keep current identity", "Review the new identity of Build laptop"]) {
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  }
+  expect(pick("Approve Build laptop again")).toHaveAccessibleDescription(/has not shown a key yet/);
+  await user.click(pick("Approve Build laptop again"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toEqual([]);
+});
+
+test("the same key is approved again without a word about a new or a refused one", async () => {
+  const user = userEvent.setup();
+  const { sent } = await open(unverified("b83f-1d06-ce47"), <Machines />);
+  expect(detail("Build laptop")).toHaveTextContent("It shows the same fingerprint that you trusted.");
+  expect(screen.queryByRole("button", { name: "Keep current identity" })).toBeNull();
+  await user.click(pick("Approve Build laptop again"));
+  expect(screen.getByRole("dialog")).not.toHaveTextContent(/changed|refused|new identity|different/i);
+  await user.click(dialog().getByRole("checkbox", { name: /compared this fingerprint/ }));
+  await user.click(dialog().getByRole("button", { name: "Approve again" }));
+  expect(sent).toMatchObject([{ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47" }]);
+  // No warning is open, so the service refuses an intent that names one.
+  expect(sent[0]).not.toHaveProperty("warning");
+});
+
+test("another key without an approval to keep can be accepted or not, never kept", async () => {
+  await open(unverified("aaaa-bbbb-cccc"), <Machines />);
+  expect(detail("Build laptop")).toHaveTextContent("It presents a different fingerprint than the one you trusted.");
+  expect(screen.queryByRole("button", { name: "Keep current identity" })).toBeNull();
+  expect(pick("Review the new identity of Build laptop")).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a warning whose other key is not in the view offers no decision the service would refuse", async () => {
+  await open(unverified("b83f-1d06-ce47", { identityWarning: { attempts: 1, firstAt: 1, lastAt: 1 } }), <Machines />);
+  expect(detail("Build laptop")).toHaveTextContent("this warning cannot be answered here");
+  for (const name of ["Keep current identity", "Review the new identity of Build laptop"]) {
+    expect(pick(name)).toHaveAccessibleDescription(/this view does not have the other one/);
+  }
+  expect(pick("Remove trust in Build laptop")).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a machine with an open warning that cannot be reached reads as a problem", () => {
+  const view = unverified("aaaa-bbbb-cccc", { identityWarning: { attempts: 1, firstAt: 1, lastAt: 1 } });
+  expect(connection(other(view, "mobile"))).toMatchObject({ label: "Not connected", tone: "danger",
+    detail: "Not reachable now. Session clocks keep running while it is away." });
+  expect(connection(other(unverified(null), "mobile")).tone).toBe("neutral");
 });

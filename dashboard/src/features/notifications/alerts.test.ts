@@ -237,3 +237,10 @@ test("another key for a connected machine is one alert, for as long as the warni
   Object.assign(machine, { trust: "paired", identityWarning: null });
   expect(alert()).toEqual([]);
 });
+
+test("an approval that could not be confirmed is an alert of its own, without another key", () => {
+  const view = fixture("Normal day");
+  Object.assign(view.machines.find(item => item.id === "mobile")!, { trust: "changed", connected: false });
+  expect(deriveAlerts(view).find(item => item.kind === "identity")).toMatchObject({ key: "identity:mobile",
+    label: "Needs approval again", detail: "Its stored approval could not be confirmed. Compare its fingerprint and approve it again." });
+});

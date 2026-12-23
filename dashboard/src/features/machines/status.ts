@@ -22,7 +22,22 @@ const trustText: Record<Machine["trust"], Status> = {
   revoked: { label: "Trust removed", tone: "neutral",
     detail: "You removed trust. It must be forgotten and paired again to return." }
 };
-export const trust = (machine: Machine): Status => trustText[machine.trust];
+// "changed" has two causes. Only a warning says that another key was shown.
+// Without one, the service could not confirm its stored approval.
+//   again      no other key is known. The same key needs a fresh approval.
+//   new        another key was shown. Keep the trusted one or accept that one.
+//   unnamed    as new, but the trusted key was shown last. The other one is not
+//              in this view, so no decision can name it.
+//   different  another key is shown now, and there is no approval left to keep.
+export type IdentityCase = "none" | "again" | "new" | "unnamed" | "different";
+export function identityCase({ trust, fingerprint, presentedFingerprint, identityWarning }: Machine): IdentityCase {
+  const other = presentedFingerprint !== null && presentedFingerprint !== fingerprint;
+  if (identityWarning) return other ? "new" : "unnamed";
+  return trust !== "changed" ? "none" : other ? "different" : "again";
+}
+export const trust = (machine: Machine): Status => identityCase(machine) !== "again" ? trustText[machine.trust]
+  : { label: "Needs approval again", tone: "warn",
+      detail: "The stored approval could not be confirmed. It cannot connect until you compare and approve it again." };
 
 // Only a paired machine is expected to be reachable, so only it can be offline.
 // An open warning does not end the approval, so such a machine is expected too.

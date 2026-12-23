@@ -4,7 +4,7 @@ import { ago, clock, isOpen } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
-import { agentsOn } from "./status";
+import { agentsOn, identityCase, type IdentityCase } from "./status";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 
@@ -12,7 +12,7 @@ const names = (items: { name: string }[]) => items.map(item => item.name).join("
 export function Fingerprints({ machine }: { machine: Machine }) {
   return <dl className="fingerprints">
     {machine.fingerprint && <div><dt>Stored when you trusted it</dt><dd><code>{machine.fingerprint}</code></dd></div>}
-    {machine.presentedFingerprint && <div><dt>{machine.identityWarning ? "Other key that was shown" : "Presented now"}</dt>
+    {machine.presentedFingerprint && <div><dt>{identityCase(machine) === "new" ? "Other key that was shown" : "Presented now"}</dt>
       <dd><code>{machine.presentedFingerprint}</code></dd></div>}
   </dl>;
 }
@@ -21,9 +21,10 @@ export function Fingerprints({ machine }: { machine: Machine }) {
 export function Shown({ machine: { identityWarning } }: { machine: Machine }) {
   const { view } = useWorkspace();
   if (!identityWarning) return null;
+  // The other key, also when it is not the one in the view.
   const { attempts, firstAt, lastAt } = identityWarning;
   const when = (at: number) => `${ago(view, at)} (${clock(at)})`;
-  return <p>Shown {attempts === 1 ? `once, ${when(firstAt)}`
+  return <p>Other key shown {attempts === 1 ? `once, ${when(firstAt)}`
     : `${attempts} times. First ${when(firstAt)}, last ${when(lastAt)}`}.</p>;
 }
 
@@ -43,57 +44,74 @@ function Moved({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
     now?.presentedFingerprint === then.presentedFingerprint && now?.fingerprint === then.fingerprint)) return null;
   return <p className="callout" data-tone="warn" role="status">
     <strong>The warning about {machine.name} changed while this was open.</strong>{" "}
-    {!now ? "The machine is gone." : identityOpen(now) ? "Another key or a newer warning is there now."
+    {!now ? "The machine is gone." : identityOpen(now) ? now.identityWarning ? "Another key or a newer warning is there now."
+      : "It shows another state now."
       : "It was already settled."} The service refuses a decision on what is shown here. Close this and look at
     the machine again.
   </p>;
 }
+const unnamedReason = "The machine shows its trusted key again, and this view does not have the other one. " +
+  "Remove trust, forget the machine and pair it again.";
 const Settled = ({ machine }: { machine: Machine }) =>
-  <p>There is no open warning about {machine.name} any more. Nothing is left to decide. Close this.</p>;
+  <p>There is no open warning about {machine.name} any more. This decision fits no longer. Close this.</p>;
 
-// First pairing and a changed identity both need the operator to compare the
-// presented fingerprint. The intent carries exactly the one that was shown.
-function Approve({ machine, action, offered }: { machine: Machine; action: "trust" | "accept_change"; offered: boolean }) {
-  const change = action === "accept_change";
+// Which states of a machine each approval answers. The provider refuses any other.
+const approvals = {
+  trust: { action: "trust", fits: (machine: Machine) => machine.trust === "unpaired" },
+  again: { action: "accept_change", fits: (machine: Machine) => identityCase(machine) === "again" },
+  new: { action: "accept_change", fits: (machine: Machine) => ["new", "different"].includes(identityCase(machine)) }
+} as const;
+
+// All of these need the operator to compare the presented fingerprint. The
+// intent carries exactly the one that was shown.
+function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof approvals; offered: boolean }) {
+  const { action, fits } = approvals[as];
+  const { name } = machine;
+  const change = as === "new";
   return <GatedAction kind="device" triggerTone={change ? "plain" : "primary"} offered={offered}
-    label={change ? `Review the new identity of ${machine.name}` : `Trust ${machine.name}`}
-    gate={machine.presentedFingerprint ? undefined
-      : { available: false, reason: `${machine.name} does not show a fingerprint now.` }}
-    title={change ? `Accept the new identity of ${machine.name}` : `Trust ${machine.name}`}
-    leave={change ? "Decide later" : undefined}
-    confirm={change ? "Accept new identity" : "Trust this machine"} tone={change ? "danger" : "primary"}
-    acknowledge={change
-      ? `I compared the new fingerprint with the screen of ${machine.name}, and I know why it changed.`
-      : `I compared this fingerprint with the screen of ${machine.name}. They match.`}
+    label={change ? `Review the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
+    gate={identityCase(machine) === "unnamed" ? { available: false, reason: unnamedReason } : machine.presentedFingerprint ? undefined
+      : { available: false, reason: as === "again" ? `${name} has not shown a key yet. You can compare it once it does.`
+        : `${name} does not show a fingerprint now.` }}
+    title={change ? `Accept the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
+    leave={as === "trust" ? undefined : "Decide later"} tone={change ? "danger" : "primary"}
+    confirm={change ? "Accept new identity" : as === "again" ? "Approve again" : "Trust this machine"}
+    acknowledge={change ? `I compared the new fingerprint with the screen of ${name}, and I know why it changed.`
+      : `I compared this fingerprint with the screen of ${name}. They match.`}
     impact={seen => {
       const now = find(seen, machine);
       if (!now) return gone(machine);
-      if (change && !identityOpen(now)) return <Settled machine={now} />;
+      if (!fits(now)) return <Settled machine={now} />;
       const running = change && now.connected ? seen.tasks.filter(task => isOpen(task) && task.phase === "running" &&
-        agentsOn(seen, now.id).some(agent => agent.id === task.owner)) : [];
+        agentsOn(seen, now.id).some(agent => agent.id === task.owner)).length : 0;
       return <>
         <Moved seen={seen} machine={machine} />
         {change && <p className="callout" data-tone="warn"><strong>The identity changed.</strong> This can
-          mean a reinstall, or another device using this name. If you cannot explain it, keep the current
-          identity instead.</p>}
+          mean a reinstall, or another device using this name. If you cannot explain it, {now.identityWarning
+            ? "keep the current identity instead." : "remove trust instead."}</p>}
         <Fingerprints machine={now} />
         <Shown machine={now} />
         <ul>
           <li>{change ? `The stored identity of ${now.name} is replaced by the new one. It may connect again.`
+            : as === "again" ? `The approval of ${now.name} is stored again for the same key. It may connect again.`
             : `${now.name} becomes a paired machine and may connect.`}</li>
-          {change && <li>The key you trusted until now is refused from then on. To go back to it, you must remove
-            trust, forget the machine and pair it again.</li>}
+          {change && <>
+            <li>The key you trusted until now is refused from then on. To go back to it, you must remove
+              trust, forget the machine and pair it again.</li>
+            <li>If AgentRelay was started again after the new key was shown, the machine must show it once more
+              first. Until then the service refuses this and nothing changes.</li>
+          </>}
           {change && now.connected && <li>The open connection was made with the old key, so it ends now.
-            {running.length > 0 && ` ${running.length === 1 ? "1 running task loses" : `${running.length} running tasks lose`
-              } contact. The outcome is unknown until you check it.`}</li>}
+            {running > 0 && ` ${running === 1 ? "1 running task loses" : `${running} running tasks lose`
+              } contact. Check what it did before you repeat the work.`}</li>}
           <li>Trust never grants or renews a working session. Each agent on it still needs its own.</li>
         </ul>
       </>;
     }}
     body={seen => {
       const now = find(seen, machine);
-      return now?.presentedFingerprint && (!change || identityOpen(now)) ? { kind: "device", machineId: now.id, action,
-        fingerprint: now.presentedFingerprint, ...(change ? answer(now) : {}) } : null;
+      return now?.presentedFingerprint && fits(now) ? { kind: "device", machineId: now.id, action,
+        fingerprint: now.presentedFingerprint, ...answer(now) } : null;
     }} />;
 }
 
@@ -101,12 +119,12 @@ function Approve({ machine, action, offered }: { machine: Machine; action: "trus
 function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean }) {
   return <GatedAction kind="device" triggerTone="primary" offered={offered}
     label="Keep current identity" title={`Keep the current identity of ${machine.name}`} confirm="Keep current identity" leave="Decide later"
-    gate={machine.fingerprint ? undefined
+    gate={identityCase(machine) === "unnamed" ? { available: false, reason: unnamedReason } : machine.fingerprint ? undefined
       : { available: false, reason: `No trusted fingerprint of ${machine.name} is reported, so there is none to keep.` }}
     impact={seen => {
       const now = find(seen, machine);
       if (!now) return gone(machine);
-      if (!identityOpen(now)) return <Settled machine={now} />;
+      if (identityCase(now) !== "new") return <Settled machine={now} />;
       return <>
         <Moved seen={seen} machine={machine} />
         <Fingerprints machine={now} />
@@ -121,7 +139,7 @@ function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean
     }}
     body={seen => {
       const now = find(seen, machine);
-      return now?.fingerprint && identityOpen(now) ? { kind: "device", machineId: now.id, action: "accept_change",
+      return now?.fingerprint && identityCase(now) === "new" ? { kind: "device", machineId: now.id, action: "accept_change",
         fingerprint: now.fingerprint, ...answer(now) } : null;
     }} />;
 }
@@ -170,12 +188,14 @@ export function DeviceActions({ machine }: { machine: Machine }) {
     return <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
+  const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));
   return <div className="device-actions">
     <Reasons kinds={["device"]} />
     <div className="session-actions">
-      {machine.trust === "unpaired" && <Approve machine={machine} action="trust" offered />}
-      {trusted && <KeepIdentity machine={machine} offered={identityOpen(machine)} />}
-      {trusted && <Approve machine={machine} action="accept_change" offered={identityOpen(machine)} />}
+      {machine.trust === "unpaired" && <Approve machine={machine} as="trust" offered />}
+      {trusted && <KeepIdentity machine={machine} offered={is("new", "unnamed")} />}
+      {trusted && <Approve machine={machine} as="new" offered={is("new", "unnamed", "different")} />}
+      {trusted && <Approve machine={machine} as="again" offered={is("again")} />}
       {trusted && <RemoveTrust machine={machine} />}
       <Forget machine={machine} />
     </div>
