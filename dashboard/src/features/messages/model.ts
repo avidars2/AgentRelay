@@ -1,5 +1,6 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
 import type { Tone } from "../../shared/format";
+import { recipientOf } from "../../shared/recipient";
 
 // One conversation per address. A group is the same in any order.
 export const addressKey = (to: Address) =>
@@ -79,12 +80,10 @@ export function roleWait(view: WorkspaceView, role: Role): string | null {
     " If it still waits after two hours, it fails and is not sent.";
 }
 
-// Who a result is about. A text that waits for a role goes to its next primary,
-// so a former holder is never named as the one who will get it.
-export function recipientLabel(view: WorkspaceView, to: Address, { agent, state }: Delivery, nameOf: (id: string) => string) {
-  if (to.kind !== "role") return nameOf(agent);
-  return state === "queued" && !reach(view, to).agents.some(item => item.id === agent)
-    ? `Next primary ${to.role}` : capital(nameOf(agent));
+export function recipientLabel(view: WorkspaceView, to: Address, delivery: Delivery, nameOf: (id: string) => string) {
+  const who = recipientOf(view, to, delivery);
+  return to.kind !== "role" || who === "agent" ? nameOf(delivery.agent)
+    : who === "next" ? `Next primary ${to.role}` : `${capital(to.role)} role`;
 }
 
 // An operator message is always marked as human, whatever its kind.

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import type { Delivery, HistoryEntry } from "../../contracts";
+import type { Address, Delivery, HistoryEntry } from "../../contracts";
 import { Chip, Facts, TaskChip, Unknown } from "../../components/ui";
 import { ago, type Tone } from "../../shared/format";
+import { recipientLabel } from "../messages/model";
 import { useWorkspace } from "../../shared/workspace";
 
 const categories: Record<HistoryEntry["category"], string> = {
@@ -60,13 +61,14 @@ export function TaskReference({ entry }: { entry: HistoryEntry }) {
   </button>;
 }
 
-export function Deliveries({ deliveries }: { deliveries: Delivery[] }) {
-  const { nameOf } = useWorkspace();
+// to is known only while the message is still in the view.
+export function Deliveries({ deliveries, to }: { deliveries: Delivery[]; to?: Address | undefined }) {
+  const { view, nameOf } = useWorkspace();
   if (!deliveries.length) return <p className="text-muted">No recipients recorded.</p>;
   return <ul className="history-deliveries" aria-label="Delivery to each recipient">
     {deliveries.map(item => {
       const [label, tone] = Object.hasOwn(deliveryText, item.state) ? deliveryText[item.state] : [item.state, "unknown" as const];
-      return <li key={item.agent}><span>{nameOf(item.agent)}</span>{" "}<Chip tone={tone}>{label}</Chip>{" "}
+      return <li key={item.agent}><span>{to ? recipientLabel(view, to, item, nameOf) : nameOf(item.agent)}</span>{" "}<Chip tone={tone}>{label}</Chip>{" "}
         {item.reason && <span className="text-muted">{item.reason}</span>}</li>;
     })}
   </ul>;
@@ -87,7 +89,7 @@ function Handoff({ entry }: { entry: HistoryEntry }) {
 }
 
 export function Entry({ entry }: { entry: HistoryEntry }) {
-  const { nameOf } = useWorkspace();
+  const { view, nameOf } = useWorkspace();
   const handoff = handoffs.includes(entry.action);
   return <li className="history-entry" data-important={entry.important || undefined}>
     <p className="history-meta">
@@ -104,7 +106,8 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
     {handoff ? <Handoff entry={entry} />
       : entry.evidence && <p className="history-evidence"><span>Evidence</span> {entry.evidence}</p>}
     <TaskReference entry={entry} />
-    {entry.deliveries && <Deliveries deliveries={entry.deliveries} />}
+    {entry.deliveries && <Deliveries deliveries={entry.deliveries}
+      to={view.messages.find(message => message.id === entry.id)?.to} />}
   </li>;
 }
 

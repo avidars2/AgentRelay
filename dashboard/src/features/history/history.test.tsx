@@ -478,6 +478,22 @@ test("a message that moved to a new primary reads as a note of the service, not 
   expect(within(moved!).getByRole("listitem")).toHaveTextContent("Sable Waiting to be sent");
 });
 
+test("a role message in history names the role while it waits, not a former holder", async () => {
+  const view = seed("Normal day").view;
+  const message = { ...view.messages[0]!, id: "m-role", to: { kind: "role" as const, role: "builder" as const } };
+  const source = previewSource("Normal day");
+  const first = await source.snapshot();
+  source.snapshot = async () => ({ ...first, messages: [message] });
+  const about = (id: string, state: "queued" | "failed") => entry(id, id, { category: "message", action: "instruction",
+    deliveries: [{ agent: "sable", state, reason: null }] });
+  source.history = async () => ({ entries: [about("m-role", "queued"), about("m-gone", "queued")], next: null });
+  render(<Host source={source}><HistoryView /></Host>);
+  const [waits, older] = rows(await list());
+  expect(within(waits!).getByRole("listitem")).toHaveTextContent("Next primary builder Waiting to be sent");
+  // The view no longer has this one, so only the recorded recipient is known.
+  expect(within(older!).getByRole("listitem")).toHaveTextContent("Sable Waiting to be sent");
+});
+
 test("the compact feed shows the newest entries, follows the workspace and leads on", async () => {
   const user = userEvent.setup();
   const all = recorded("Normal day");

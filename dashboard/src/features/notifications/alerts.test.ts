@@ -163,7 +163,7 @@ test("a lost instruction of the operator is one alert for each message, and agen
   expect(keys(view).filter(key => key.startsWith("delivery:"))).toEqual([]);
 
   const sent = { ...view.messages[0]!, id: "m-lost", sender: "operator", kind: "instruction" as const,
-    text: "Private words" };
+    to: { kind: "group" as const, ids: ["flint", "sable", "moss"] }, text: "Private words" };
   view.messages.push({ ...sent, deliveries: [
     { agent: "flint", state: "failed", reason: "Flint refused the connection." },
     { agent: "sable", state: "failed", reason: null }, { agent: "moss", state: "delivered", reason: null }] });
@@ -179,6 +179,20 @@ test("a lost instruction of the operator is one alert for each message, and agen
   // Waiting is no failure.
   for (const delivery of view.messages.at(-1)!.deliveries) delivery.state = "queued";
   expect(found()).toEqual([]);
+});
+
+test("a role text that never left names the role and no former holder", () => {
+  const view = fixture("Normal day");
+  const title = (agentId: string, state: "failed" | "unknown") => {
+    view.messages = [{ ...view.messages[0]!, id: "m-role", sender: "operator", kind: "instruction", to: { kind: "role", role: "builder" },
+      deliveries: [{ agent: agentId, state, reason: null }] }];
+    return deriveAlerts(view).find(item => item.key === "delivery:m-role")!.title;
+  };
+  expect(title("flint", "failed")).toBe("Your instruction to Flint");
+  expect(title("sable", "failed")).toBe("Your instruction to the builder role");
+  expect(title("next primary builder", "failed")).toBe("Your instruction to the next primary builder");
+  // It left, and nobody knows whether it arrived. That is about the one it went to.
+  expect(title("sable", "unknown")).toBe("Your instruction to Sable");
 });
 
 test("an agent that does not respond is an alert only while work depends on it", () => {

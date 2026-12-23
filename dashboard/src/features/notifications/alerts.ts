@@ -1,6 +1,7 @@
 import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, span, usageText, type Tone } from "../../shared/format";
+import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
 // Most pressing first. An alert list is always sorted in this order.
@@ -71,7 +72,11 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
   const lost = message.deliveries.filter(item => item.state === "failed" || item.state === "unknown");
   if (!lost.length) return null;
   const unknown = lost.some(item => item.state === "unknown");
-  const names = lost.map(item => view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent);
+  const names = lost.map(item => {
+    const who = recipientOf(view, message.to, item);
+    return message.to.kind === "role" && who !== "agent" ? `the ${who === "next" ? "next primary " : ""}${message.to.role}${
+      who === "role" ? " role" : ""}` : view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent;
+  });
   return { key: `delivery:${message.id}`, kind: unknown ? "uncertain" : "failure", tone: unknown ? "unknown" : "danger",
     label: unknown ? "Delivery not known" : "Delivery failed",
     title: `Your ${message.kind === "coordination" ? "message" : message.kind} to ${names.join(", ")}`,

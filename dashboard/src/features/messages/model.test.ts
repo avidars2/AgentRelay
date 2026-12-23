@@ -84,6 +84,9 @@ test("a former holder is not named as the recipient of what waits for its role",
   expect(label("flint", "queued")).toBe("Flint");
   expect(label("sable", "queued")).toBe("Next primary builder");
   expect(label("next primary builder", "failed")).toBe("Next primary builder");
+  // It never left, so it failed for the role and not for a former holder.
+  expect(label("sable", "failed")).toBe("Builder role");
+  expect(label("flint", "failed")).toBe("Flint");
   // What it received before stays its own.
   expect(label("sable", "delivered")).toBe("Sable");
   expect(recipientLabel(view, { kind: "agent", id: "sable" }, { agent: "sable", state: "queued", reason: null }, name)).toBe("Sable");
