@@ -38,10 +38,8 @@ export type SessionFacts = {
   state: Extract<Agent["state"], "offline" | "expired" | "paused" | "usage limited"> | null;
 };
 
-// A device provider names the other key next to its warning.
-type GuardedMachine = Machine & { identityWarning: (NonNullable<Machine["identityWarning"]> & { fingerprint?: string }) | null };
 type Guardable = Pick<DeviceProvider, "capability"> & {
-  list(): GuardedMachine[];
+  list(): Machine[];
   // See DeviceService. approve holds the commit of another key for a machine.
   act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit): Promise<Outcome>;
 };
@@ -359,7 +357,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           // A decision about an open warning must name exactly that one. It is
           // checked before any session ends, so a refusal changes nothing.
           if (action === "accept_change" && open && (intent.warning?.firstAt !== open.firstAt ||
-              intent.warning.fingerprint !== (open.fingerprint ?? machine.presentedFingerprint))) {
+              intent.warning.fingerprint !== open.fingerprint)) {
             return { status: "denied", code: "stale", message: `The identity warning of ${machine.name} is not the one that ` +
               "you decided on. Nothing changed. Look at the machine and decide again." };
           }

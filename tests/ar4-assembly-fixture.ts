@@ -184,7 +184,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean } =
     get session() { return session; },
     tab: async (as = session) => follow(await tab(app, as)),
     history: async (query = "") => (await call(app, paths.history + query, { headers: session.read })).json() as
-      { entries: { id: string; summary: string; category: string; action: string; actor: string }[]; next: string | null },
+      { entries: { id: string; summary: string; category: string; action: string; actor: string; important: boolean }[]; next: string | null },
     // A new process would start the same way from the same directory.
     async restart(between = () => {}) {
       await stop();

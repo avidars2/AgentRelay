@@ -59,7 +59,7 @@ const machine = ({ identityWarning: warning, ...row }: Machine): Machine => ({
   id: row.id, name: row.name, platform: row.platform, host: row.host, discovered: row.discovered, trust: row.trust,
   connected: row.connected, route: row.route, lastContact: row.lastContact, fingerprint: row.fingerprint,
   presentedFingerprint: row.presentedFingerprint,
-  identityWarning: warning && { attempts: warning.attempts, firstAt: warning.firstAt, lastAt: warning.lastAt }
+  identityWarning: warning && { fingerprint: warning.fingerprint, attempts: warning.attempts, firstAt: warning.firstAt, lastAt: warning.lastAt }
 });
 
 export function createStateProvider(options: StateOptions): StateProvider {

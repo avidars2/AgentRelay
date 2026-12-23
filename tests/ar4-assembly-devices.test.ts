@@ -36,8 +36,8 @@ async function claimed(t: TestContext, claim = true) {
   const decide = (fingerprint: string | null, warning?: { fingerprint: string; firstAt: number }) =>
     f.submit({ kind: "device", machineId: laptop.id, action: "accept_change", fingerprint, ...(warning ? { warning } : {}) });
   const shown = () => {
-    const { presentedFingerprint, identityWarning } = f.machine(laptop.id)!;
-    return { fingerprint: presentedFingerprint!, firstAt: identityWarning!.firstAt };
+    const { fingerprint, firstAt } = f.machine(laptop.id)!.identityWarning!;
+    return { fingerprint, firstAt };
   };
   // Everything that a refused decision must leave alone.
   const unchanged = async (act: () => Promise<unknown>) => {
@@ -71,8 +71,7 @@ test("an identity warning blocks nothing, and keeping the current identity clear
   const machine = f.machine(laptop.id)!;
   assert.deepEqual([machine.trust, machine.connected, machine.fingerprint, machine.presentedFingerprint],
     ["paired", true, laptop.fingerprint, other.fingerprint]);
-  // Exactly the fields of the contract. The key is in presentedFingerprint.
-  assert.deepEqual(machine.identityWarning, { attempts: 1, firstAt: f.time.clock(), lastAt: f.time.clock() });
+  assert.deepEqual(machine.identityWarning, { fingerprint: other.fingerprint, attempts: 1, firstAt: f.time.clock(), lastAt: f.time.clock() });
   assert.equal((await builder.call({ op: "status" })).error, undefined);
 
   confirmed(await decide(laptop.fingerprint, shown()));
@@ -85,6 +84,8 @@ test("an identity warning blocks nothing, and keeping the current identity clear
 
 test("accepting the other key ends the sessions of the machine that had the old one", slow, async t => {
   const { f, laptop, builder, id, other, decide, shown } = await claimed(t);
+  // Away, or it would claim its id with the replaced key at once.
+  laptop.shut();
   const outcome = confirmed(await decide(other.fingerprint, shown()));
   assert.match(outcome.summary, /1 working session ended/);
   const machine = f.machine(laptop.id)!;
@@ -189,4 +190,97 @@ test("a client that waits is closed when the key of its machine is replaced or r
     // It may register again over a link with the key that counts now.
     if (change === "accept") await f.start(f.remote(laptop.id), "Moss", "builder");
   }
+});
+
+test("keeping the identity always ends the warning, also while the approval is not verified", slow, async t => {
+  // The stored approval is gone after a restart. The machine shows no key, its
+  // own key, or the other one again.
+  for (const showing of ["nothing", "its own key", "the other key"]) {
+    const { f, laptop, other, decide, shown, present } = await claimed(t);
+    if (showing !== "its own key") laptop.shut();
+    await f.restart(() => { f.vault.kept.delete(`peer.${f.view().machines.find(item => item.host)!.id}.${laptop.id}`); });
+    const row = () => f.machine(laptop.id)!;
+    if (showing === "its own key") {
+      await until(() => row().presentedFingerprint === laptop.fingerprint, "its own key");
+      f.settled("the key that is shown again");
+    }
+    if (showing === "the other key") await present();
+    assert.deepEqual([row().trust, row().identityWarning!.fingerprint], ["changed", other.fingerprint], showing);
+    const { summary } = confirmed(await decide(laptop.fingerprint, shown()));
+    assert.match(summary, /still has to be approved again/);
+    assert.doesNotMatch(summary, /ended/);
+    // Only the warning ended. Nothing was approved.
+    const own = showing === "its own key" ? laptop.fingerprint : null;
+    assert.deepEqual([row().trust, row().connected, row().fingerprint, row().presentedFingerprint, row().identityWarning],
+      ["changed", false, laptop.fingerprint, own, null], showing);
+    assert.equal(f.app.devices.proven(laptop.id), false);
+    await f.restart();
+    assert.deepEqual([row().trust, row().identityWarning], ["changed", null]);
+    if (showing !== "its own key") continue;
+    // The approval is a decision of its own.
+    await until(() => row().presentedFingerprint === laptop.fingerprint, "its own key once more");
+    confirmed(await decide(laptop.fingerprint));
+    assert.equal(row().trust, "paired");
+  }
+});
+
+test("keeping the identity needs no credential store, and accepting another key does", slow, async t => {
+  const { f, laptop, id, builder, other, decide, shown, present } = await claimed(t);
+  // The store fails while the service runs.
+  f.vault.state.broken = true;
+  refused(await decide(other.fingerprint, shown()), "unavailable");
+  assert.equal(f.view().capabilities.device!.available, false);
+  assert.match(confirmed(await decide(laptop.fingerprint, shown())).summary, /^Kept the approved identity/);
+  assert.deepEqual([f.machine(laptop.id)!.identityWarning, f.machine(laptop.id)!.connected, f.row(id).phase, builder.seen.ended],
+    [null, true, "running", false]);
+  // Nothing else gets past the store that does not answer.
+  refused(await decide(laptop.fingerprint), "unavailable");
+
+  // It fails at the start. Nobody knows then whether the approval still counts.
+  await present();
+  const session = f.agent("Sable").session;
+  await f.restart();
+  refused(await decide(other.fingerprint, shown()), "unavailable");
+  refused(await decide(laptop.fingerprint, { ...shown(), firstAt: 1 }), "stale");
+  assert.match(confirmed(await decide(laptop.fingerprint, shown())).summary, /is not known/);
+  assert.deepEqual([f.machine(laptop.id)!.identityWarning, f.app.devices.proven(laptop.id)], [null, false]);
+  assert.deepEqual(f.agent("Sable").session, session);
+  f.vault.state.broken = false;
+  await f.restart();
+  await f.linked(laptop);
+  assert.deepEqual([f.machine(laptop.id)!.identityWarning, f.app.devices.proven(laptop.id)], [null, true]);
+});
+
+test("the history tells what happened to each identity warning, in a bounded number of rows", slow, async t => {
+  const { f, laptop, other, present, decide, shown } = await claimed(t, false);
+  const told = async (query = "") => (await f.history(`?limit=50${query}`)).entries.filter(item => item.action === "identity_warning");
+  assert.deepEqual(await told(), []);
+  for (let attempt = 1; attempt <= 11; attempt++) await present();
+  confirmed(await decide(laptop.fingerprint, shown()));
+  await present();
+  // Away, or it would claim its id with the replaced key at once.
+  laptop.shut();
+  confirmed(await decide(other.fingerprint, shown()));
+  const again = await scripted(f.app.devices.port()!, { machine: laptop.id });
+  await (await again.open()).closed;
+  await until(() => f.machine(laptop.id)!.identityWarning, "one more warning");
+  confirmed(await f.submit({ kind: "device", machineId: laptop.id, action: "revoke", fingerprint: null }));
+
+  const entries = await told();
+  const own = laptop.fingerprint;
+  const key = other.fingerprint;
+  assert.deepEqual(entries.map(item => [item.actor, item.summary]).reverse(), [
+    ["service", `Another key (${key}) claims to be Laptop. The recorded key is ${own}. It was not let in.`],
+    ["service", `Another key claimed to be Laptop again, 10 attempts so far, last with ${key}. It was not let in.`],
+    ["operator", `The identity warning of Laptop ended after 11 attempts. The recorded key ${own} was kept, not ${key}.`],
+    ["service", `Another key (${key}) claims to be Laptop. The recorded key is ${own}. It was not let in.`],
+    ["operator", `The identity warning of Laptop ended after 1 attempt. The key ${key} was accepted instead of ${own}.`],
+    ["service", `Another key (${again.fingerprint}) claims to be Laptop. The recorded key is ${key}. It was not let in.`],
+    ["operator", `The identity warning of Laptop about ${again.fingerprint} ended after 1 attempt, because its trust was removed.`]
+  ]);
+  assert.ok(entries.every(item => item.category === "device" && item.important));
+  assert.equal((await told("&search=10%20attempts")).length, 1);
+  assert.equal((await told("&taskId=anything")).length, 0);
+  await f.restart();
+  assert.deepEqual(await told(), entries);
 });

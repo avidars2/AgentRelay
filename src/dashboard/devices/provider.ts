@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Capability, DenialCode, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
+import type { Capability, DenialCode, HistoryPage, HistoryQuery, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
 import { CredentialFailure, platformCredentialStore, type CredentialStore } from "./credentials.js";
@@ -9,6 +9,7 @@ import {
 } from "./identity.js";
 import { Links, machineName, type Presented, type Refusal } from "./links.js";
 import { DeviceRecords, type Commit } from "./records.js";
+import { isMilestone, openWarnings, type WarningEvent } from "./warnings.js";
 
 // Event names and machine ids only. Never a secret, an address or a name.
 export type DeviceLog = { event: string; machine?: string };
@@ -54,6 +55,8 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // store confirmed it. A claim by another key does not change that.
   proven(machineId: string): boolean;
   list(): DeviceMachine[];
+  // What happened to identity warnings, newest first.
+  history(query: HistoryQuery): HistoryPage;
 };
 // Another key claimed the id of a machine with trust. It stays from the first
 // claim until the operator accepts a key or removes trust, also when the
@@ -61,8 +64,7 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
 // fingerprint is that of the other key.
 export type IdentityWarning = { attempts: number; firstAt: number; lastAt: number; fingerprint: string };
 // warning names the identity warning that an accept_change answers, exactly as
-// list() showed it. Required while one is open, and only then. The shared
-// intent on the epic branch has the same field, so this type can go there.
+// list() showed it. Required while one is open, and only then.
 export type DeviceIntent = Extract<Intent, { kind: "device" }> & {
   warning?: Pick<IdentityWarning, "fingerprint" | "firstAt"> | undefined;
 };
@@ -148,6 +150,7 @@ class Devices implements DeviceService {
   private readonly log: NonNullable<DeviceOptions["log"]>;
   private readonly self: { machine: string; name: string; platform: Machine["platform"] };
   private readonly since: number;
+  private readonly warnings: ReturnType<typeof openWarnings>;
   private readonly rows = new Map<string, Row>();
   // Paired machines whose seal matched the credential store.
   private readonly pins = new Set<string>();
@@ -186,6 +189,7 @@ class Devices implements DeviceService {
       }
     };
     this.records = new DeviceRecords(options.db);
+    this.warnings = openWarnings(options.db);
     const { machine, port } = this.records.self();
     this.self = { machine, name: options.self.name, platform: options.self.platform };
     this.savedPort = port;
@@ -457,13 +461,33 @@ class Devices implements DeviceService {
     const now = this.clock();
     const first = !row.claim;
     row.unsaved = true;
-    row.claim = { key: row.claim?.key ?? key, count: (row.claim?.count ?? 0) + 1, first: row.claim?.first ?? now, last: now };
+    const count = (row.claim?.count ?? 0) + 1;
+    row.claim = { key: row.claim?.key ?? key, count, first: row.claim?.first ?? now, last: now };
+    // At most a few of these for each warning, so they need no budget.
+    if (first || isMilestone(count)) {
+      try {
+        this.warn(first ? "opened" : "repeated", { ...row, claim: { ...row.claim, key } });
+      } catch {
+        this.log({ event: "not_saved", machine: row.id });
+      }
+    }
     if (!first && !solicited && !this.admit()) return;
     row.claim.key = key;
     row.presented = key;
     this.save(row);
     if (first) this.log({ event: "identity_warning", machine: row.id });
     this.notify();
+  }
+
+  // Records what happened to the open warning of this machine, if it has one.
+  private warn(event: WarningEvent, { id, name, fingerprint, claim }: Pick<Row, "id" | "name" | "fingerprint" | "claim">) {
+    if (!claim || !fingerprint) return;
+    this.warnings.record(event, this.clock(), { machine: id, name, approved: shortFingerprint(fingerprint),
+      other: shortFingerprint(claim.key), attempts: claim.count });
+  }
+
+  history(query: HistoryQuery) {
+    return this.warnings.history(query);
   }
 
   // Limits what machines without trust can make this service do.
@@ -716,7 +740,10 @@ class Devices implements DeviceService {
     this.pins.delete(row.id);
     row.blocked = true;
     const outcome = this.confirm(request, `Removed trust in ${row.name} and disconnected it.`,
-      () => this.store({ ...row, ...next }),
+      () => {
+        this.store({ ...row, ...next });
+        this.warn("removed", row);
+      },
       () => {
         Object.assign(row, next, { blocked: false });
         this.log({ event: "revoked", machine: row.id });
@@ -803,19 +830,25 @@ class Devices implements DeviceService {
       return denied("unavailable", action === "trust"
         ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
     }
-    if (this.state !== "running") return denied("unavailable", this.reason ?? starting);
-    // The operator keeps the approved key. That key counts anyway, so nothing
-    // new is approved and only the warning ends.
-    if (action === "accept_change" && this.approved(row) &&
-        fingerprint === shortFingerprint(row.fingerprint!)) {
-      const kept = { presented: null, claim: null };
-      return this.confirm(request, `Kept the approved identity of ${row.name}. The other key stays refused.`,
-        () => this.store({ ...row, ...kept }),
+    // The operator keeps the recorded key. Only the warning ends: nothing is
+    // approved, also not an approval that could not be verified. So this needs
+    // neither the credential store nor the machine and works at any time.
+    if (action === "accept_change" && row.claim && fingerprint === shortFingerprint(row.fingerprint!)) {
+      // The recorded key may be shown now and wait to be approved again.
+      const kept = { presented: row.presented === row.fingerprint ? row.presented : null, claim: null };
+      const rest = this.approved(row) ? "" : row.trust === "changed" ? " It still has to be approved again before it can connect."
+        : " Whether its approval still counts is not known, because the credential store was not read.";
+      return this.confirm(request, `Kept the ${this.approved(row) ? "approved" : "recorded"} identity of ${row.name}. The other key stays refused.${rest}`,
+        () => {
+          this.store({ ...row, ...kept });
+          this.warn("kept", row);
+        },
         () => {
           Object.assign(row, kept, { unsaved: false });
           this.log({ event: "kept", machine: row.id });
         });
     }
+    if (this.state !== "running") return denied("unavailable", this.reason ?? starting);
     const approved = row.presented;
     if (!approved) return denied("unavailable", `${row.name} does not show a fingerprint now.`);
     if (!fingerprint) {
@@ -869,7 +902,10 @@ class Devices implements DeviceService {
     const outcome = this.confirm(request, action === "trust"
       ? `Trusted ${row.name}. Its agents still need a working session.`
       : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,
-    () => this.store({ ...row, ...next }),
+    () => {
+      this.store({ ...row, ...next });
+      this.warn("accepted", row);
+    },
     () => {
       // A link that is open now was made with the key that this replaces.
       this.links?.drop(row.id);

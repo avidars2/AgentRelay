@@ -244,7 +244,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       return receipt.request === request ? confirmed(intent, receipt.summary, true) : denied("op_conflict", reused);
     }
     const able = capabilities()[intent.kind];
-    if (!able.available) return denied("unavailable", able.reason);
+    // An answer to an identity warning goes to the provider in any case. To
+    // keep the current key needs no credential store. It refuses the rest.
+    const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
+    if (!answers && !able.available) return denied("unavailable", able.reason);
     if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }

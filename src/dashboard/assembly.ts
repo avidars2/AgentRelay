@@ -122,7 +122,7 @@ export async function assemble(options: AssemblyOptions) {
       workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
       clients: { list: sessions.connected, onChange: sessions.onChange },
       sessionFacts, capabilities: actions.capabilities,
-      history: { actions: query => actions.history(query, namesOf) }
+      history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
     });
     started.push(() => state.close());
     // Whether an agent can get text is part of the view and no delivery, so
