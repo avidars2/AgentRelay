@@ -1,0 +1,44 @@
+import type { DenialCode, HistoryEntry, Scenario, WorkspaceSource, WorkspaceView } from "../contracts";
+
+// Extra controls that only the synthetic source has. The shell declares the
+// same shape, so neither side has to import the other.
+export interface PreviewSource extends WorkspaceSource {
+  readonly scenario: Scenario;
+  load(scenario: Scenario): void;
+  reset(): void;
+  setMachineConnected(machineId: string, connected: boolean): void;
+  failNext(failure: "lost_reply" | "version_conflict" | null): void;
+  setService(online: boolean): void;
+}
+
+// What the real service keeps privately about a task.
+export type Meta = {
+  lastAction: string;
+  // Policy versions that an approval was given under.
+  assignmentApproved: number | null;
+  workApproved: number | null;
+  priorHold: "conflict" | "blocked" | null;
+  instructionFrom: "operator" | "origin" | null;
+  // Everyone who ever owned or assigned it. They cannot review it independently.
+  participants: string[];
+};
+
+export type State = {
+  view: WorkspaceView;
+  meta: Record<string, Meta>;
+  // Oldest first.
+  history: HistoryEntry[];
+  receipts: Record<string, { request: string; summary: string; version: number }>;
+  sequence: number;
+  // Messages whose simulated answers are still to come.
+  moving: string[];
+  // Tasks the operator touched. Only these move by themselves, so a seed is still.
+  following: string[];
+};
+
+export class Refused extends Error {
+  constructor(readonly code: DenialCode, message: string) { super(message); }
+}
+export function need(ok: unknown, code: DenialCode, message: string): asserts ok {
+  if (!ok) throw new Refused(code, message);
+}

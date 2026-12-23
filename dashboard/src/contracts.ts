@@ -1,53 +1,303 @@
 // Shared view data. Never accept a client snapshot as proof of authority.
+// Both adapters (isolated preview and local service) implement WorkspaceSource.
+// Null always means "not reported". Show it as unknown, never as zero or fine.
 export const variations = ["A", "B", "C", "D"] as const;
+export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
   "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed"
 ] as const;
 export type Scenario = typeof scenarios[number];
+export const sections = [
+  "Overview", "Agents", "Tasks", "Messages", "Approvals", "Machines", "History", "Settings"
+] as const;
+export type Section = typeof sections[number];
+
 export type Tier = "A" | "B" | "C";
-export type Agent = {
-  id: string;
-  machine: string;
-  role: string;
-  primary: boolean;
-  tier: Tier;
-  state: "waiting" | "working" | "offline" | "usage limited" | "unknown";
-};
-export type TaskView = {
-  id: string;
-  revision: number;
-  owner: string | null;
-  title: string;
-  phase: string;
-  progress: number | null;
-};
-export type WorkspaceView = {
-  id: string;
-  version: number;
-  mode: "preview" | "live";
-  frozen: boolean;
-  machines: { id: string; name: string; connected: boolean | null }[];
-  agents: Agent[];
-  tasks: TaskView[];
-  approvals: { id: string; taskId: string; action: string }[];
-  messages: { id: string; sender: string; text: string }[];
+export const roles = ["orchestrator", "builder", "reviewer"] as const;
+export type Role = typeof roles[number];
+export const workKinds = [
+  "research", "documentation", "edit", "build", "commit", "assign", "push", "merge",
+  "upload", "spend", "deploy", "destructive", "security"
+] as const;
+export type Work = typeof workKinds[number];
+export const phases = [
+  "created", "delivered", "accepted", "running", "verification", "correction",
+  "cancelling", "uncertain", "cancelled", "completed", "failed", "superseded"
+] as const;
+export type Phase = typeof phases[number];
+export type Hold = "conflict" | "blocked" | "partial";
+
+// A control that is not available must say why.
+export type Capability = { available: true } | { available: false; reason: string };
+
+// Working session. Separate from device trust and from being connected.
+export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000] as const;
+export const defaultSession = 7_200_000;
+export type WorkSession = {
+  expires: number;
+  paused: boolean;
 };
 
-// Initial UI seam. Extend with validated variants in the relevant issues.
-// Do not add a generic command string or a client-supplied actor.
+export type Agent = {
+  id: string;
+  name: string;
+  machine: string | null;
+  role: Role;
+  primary: boolean;
+  tier: Tier;
+  state: "waiting" | "working" | "offline" | "usage limited" | "paused" | "expired" | "unknown";
+  provider: string | null;
+  model: string | null;
+  // Reported by the client, never inferred. used and limit share a unit.
+  usage: { used: number; limit: number | null; unit: string; resetsAt: number | null } | null;
+  // Who directs this session's work. Null at the top or when not known.
+  reportsTo: string | null;
+  session: WorkSession | null;
+  messaging: Capability;
+};
+
+// A connected client that has no working session yet. It has no role, tier
+// or work until the operator grants a session.
+export type Client = {
+  id: string;
+  machine: string | null;
+  fingerprint: string;
+  connectedAt: number | null;
+};
+
+export type Machine = {
+  id: string;
+  name: string;
+  platform: "macOS" | "Windows" | "Linux" | null;
+  // This machine runs the workspace service.
+  host: boolean;
+  discovered: boolean;
+  trust: "unpaired" | "paired" | "changed" | "revoked";
+  connected: boolean | null;
+  route: string | null;
+  lastContact: number | null;
+  // Short public fingerprints, for comparing two displays. Never a secret.
+  fingerprint: string | null;
+  presentedFingerprint: string | null;
+};
+
+export type TaskView = {
+  id: string;
+  version: number;
+  revision: number;
+  // Set while an attempt may have effects. Can differ from revision.
+  activeRevision: number | null;
+  title: string;
+  instruction: string;
+  // The competing instruction while hold is "conflict".
+  alternative: string | null;
+  work: Work;
+  phase: Phase;
+  hold: Hold | null;
+  owner: string | null;
+  origin: string | null;
+  progress: number | null;
+  repository: string | null;
+  milestone: string | null;
+  priority: 1 | 2 | 3 | null;
+  requires: string[];
+  resources: string[];
+  check: "self" | "review" | "build" | "independent" | "human";
+  report: string | null;
+  // Why the last hold, failure or decision happened.
+  evidence: string | null;
+  pending: "assignment_approval" | "work_approval" | "human_check" |
+    "profile_required" | "inactive_grant" | null;
+  overdue: boolean;
+  changedAt: number;
+};
+
+export type Approval = {
+  id: string;
+  taskId: string;
+  taskVersion: number;
+  revision: number;
+  kind: "assignment" | "work" | "human_check";
+  action: string;
+  requester: string | null;
+  target: string;
+  scope: string[];
+  tier: Tier;
+  impact: string;
+  requestedAt: number;
+};
+
+export type Address =
+  | { kind: "agent"; id: string }
+  | { kind: "role"; role: Role }
+  | { kind: "group"; ids: string[] };
+export type Delivery = {
+  agent: string;
+  // Delivered means received. Only accepted means the recipient took it on.
+  state: "queued" | "delivered" | "acknowledged" | "accepted" | "failed" | "unsupported" | "unknown";
+  reason: string | null;
+};
+export type Message = {
+  id: string;
+  // Agent id, or "operator" for the human.
+  sender: string;
+  kind: "instruction" | "message" | "coordination" | "correction";
+  to: Address;
+  text: string;
+  at: number;
+  taskId: string | null;
+  replyTo: string | null;
+  ackRequested: boolean;
+  deliveries: Delivery[];
+};
+
+export type RouteRule = { from: Role; to: Role; tier: Tier };
+
+export type WorkspaceView = {
+  id: string;
+  name: string;
+  // Increases with every visible change. Restarts with the service, so a
+  // snapshot always replaces the view, whatever its version.
+  version: number;
+  // Increases when authority, tiers, routes or freeze change.
+  policyVersion: number;
+  mode: "preview" | "live";
+  // Service clock when this view was handed out, never when it was cached.
+  // Compare times with this, not with the browser clock.
+  now: number;
+  frozen: boolean;
+  machines: Machine[];
+  clients: Client[];
+  agents: Agent[];
+  // Open tasks up to a fixed limit, the newest closed ones and messages. A
+  // service refuses new tasks at that limit, so a view always fits one frame.
+  tasks: TaskView[];
+  approvals: Approval[];
+  messages: Message[];
+  // How many older rows are left out. Show it. Read them through history.
+  omitted: { tasks: number; messages: number };
+  routes: RouteRule[];
+  // An intent missing here is unavailable.
+  capabilities: Partial<Record<IntentKind, Capability>>;
+};
+
+// Validated operator intents. No generic command string and no actor field.
+// The service derives the actor from its session and rechecks every rule.
+// It looks up the operation receipt first, before any version check.
+// Task intents name the exact version that the operator saw. Authority intents
+// name the policy version. Turning freeze on is never refused as stale.
+type TaskTarget = { taskId: string; taskVersion: number };
+type PolicyTarget = { policyVersion: number };
+export type NewTask = {
+  title: string;
+  instruction: string;
+  work: Work;
+  repository: string | null;
+  milestone: string | null;
+  priority: 1 | 2 | 3 | null;
+  requires: string[];
+  resources: string[];
+};
+export type IntentBody =
+  | ({ kind: "freeze"; enabled: boolean } & PolicyTarget)
+  | ({ kind: "decide"; approvalId: string; approved: boolean; note: string } & TaskTarget & PolicyTarget)
+  | { kind: "message"; to: Address; text: string; taskId: string | null;
+      replyTo: string | null; ackRequested: boolean }
+  | { kind: "create"; task: NewTask }
+  | ({ kind: "deliver" } & TaskTarget)
+  | ({ kind: "correct"; instruction: string } & TaskTarget)
+  | ({ kind: "cancel" } & TaskTarget)
+  | ({ kind: "interrupt" } & TaskTarget)
+  | ({ kind: "verify"; evidence: string } & TaskTarget)
+  | ({ kind: "resolve"; evidence: string } & TaskTarget)
+  | ({ kind: "reconcile"; evidence: string;
+      outcome: "no_effect" | "effect_observed" | "partial" | "stopped" } & TaskTarget)
+  | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
+  | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
+  // Starts a session for a listed client. confirmed is required for tier C.
+  | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
+      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+  | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
+  // Moves primary and only the listed, still unchanged tasks. All or nothing.
+  | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
+      tasks: TaskTarget[] } & PolicyTarget)
+  // confirmed is required when raising to C.
+  | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean } & PolicyTarget)
+  | ({ kind: "route"; from: Role; to: Role; tier: Tier | null } & PolicyTarget)
+  | ({ kind: "pause"; agentId: string; paused: boolean } & PolicyTarget)
+  // Sets the end to now plus duration. Keeps the agent id and its work, also
+  // after expiry. Never happens on reconnect.
+  | ({ kind: "session"; agentId: string; durationMs: typeof sessionPresets[number] } & PolicyTarget)
+  | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // fingerprint is what the operator compared. Required to trust or accept.
+  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
+      fingerprint: string | null };
+export type IntentKind = IntentBody["kind"];
 export type Intent = {
+  // Reuse only to retry the identical intent.
   operationId: string;
+  // The view the operator acted on. Recorded for the audit trail only. The
+  // target versions decide, so a restart can never block a freeze.
   expectedVersion: number;
-} & (
-  | { kind: "freeze"; enabled: boolean }
-  | { kind: "decide"; approvalId: string; approved: boolean }
-  | { kind: "message"; recipient: string; text: string }
-);
+} & IntentBody;
+
+export type DenialCode =
+  | "invalid" | "stale" | "frozen" | "forbidden" | "held" | "terminal" | "approval_required"
+  | "confirmation_required" | "conflict" | "capacity" | "resource_busy" | "prerequisite"
+  | "unavailable" | "unknown_target" | "expired" | "op_conflict" | "failed";
+
+// Report success only for "confirmed". "unknown" means no answer arrived:
+// inspect current state, then retry only with the same operationId.
+export type Outcome =
+  | { status: "confirmed"; duplicate: boolean; version: number; summary: string }
+  | { status: "denied"; code: DenialCode; message: string }
+  | { status: "unknown"; message: string };
+
+export type HistoryEntry = {
+  id: string;
+  at: number;
+  // Agent id, "operator" or "service".
+  actor: string;
+  category: "task" | "authority" | "message" | "device";
+  action: string;
+  // Full message text for category message.
+  summary: string;
+  taskId: string | null;
+  revision: number | null;
+  taskVersion: number | null;
+  evidence: string | null;
+  // Per-recipient results. Null for entries that are not messages.
+  deliveries: Delivery[] | null;
+  // Decisions, conflicts, failures and handoffs. Routine progress is false.
+  important: boolean;
+};
+export type HistoryQuery = {
+  search?: string;
+  taskId?: string;
+  importantOnly?: boolean;
+  cursor?: string;
+  // 1 to 50, default 20.
+  limit?: number;
+};
+export type HistoryPage = { entries: HistoryEntry[]; next: string | null };
+
+export type Connection =
+  | { state: "connecting" | "online" }
+  | { state: "reconnecting" | "offline" | "signed_out" | "error"; reason: string };
 
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;
   subscribe(onChange: (snapshot: WorkspaceView) => void): () => void;
-  submit(intent: Intent): Promise<WorkspaceView>;
+  watchConnection(onChange: (connection: Connection) => void): () => void;
+  // Never rejects for a refused or lost action. See Outcome.
+  submit(intent: Intent): Promise<Outcome>;
+  history(query: HistoryQuery): Promise<HistoryPage>;
   close(): void;
+}
+
+// Shared by server and browser so availability always carries a reason.
+export function capability(view: WorkspaceView, kind: IntentKind): Capability {
+  return view.capabilities[kind] ??
+    { available: false, reason: "This workspace service does not support that action." };
 }

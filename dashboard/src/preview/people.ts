@@ -1,0 +1,210 @@
+// Sessions, roles, routes and devices. Every authority change raises the
+// policy version, which also ends approvals given under the old rules.
+import { sessionPresets, type Agent, type IntentBody } from "../contracts";
+import { activeAgent, findAgent, isClosed, primaryOf } from "./rules";
+import { advance, checkVersion, findTask, record } from "./tasks";
+import { need, type State } from "./types";
+
+type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
+
+const hours = (ms: number) => ms < 3_600_000 ? `${ms / 60_000} minutes` : `${ms / 3_600_000} hours`;
+
+export function authority(state: State, action: string, summary: string, evidence: string | null = null, actor = "operator") {
+  state.view.policyVersion++;
+  return record(state, { actor, category: "authority", action, summary, evidence, important: true });
+}
+
+function makePrimary({ view }: State, agent: Agent) {
+  for (const other of view.agents) if (other.role === agent.role) other.primary = false;
+  agent.primary = true;
+}
+
+function session(state: State, id: string) {
+  const agent = findAgent(state.view, id);
+  need(agent, "unknown_target", "That agent is not in this workspace.");
+  need(agent.session, "expired", `${agent.name} no longer has access. Start a new session for it instead.`);
+  return { agent, session: agent.session };
+}
+
+function checkDuration(ms: number) {
+  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed session lengths.");
+}
+
+// A session that lost access can no longer report, so its work is unknown.
+function endSession(state: State, agent: Agent) {
+  agent.session = null;
+  agent.primary = false;
+  loseContact(state, agent, `Access of ${agent.name} was revoked.`);
+}
+
+export function loseContact(state: State, agent: Agent, why: string) {
+  state.following = state.following.filter(id => findTask(state, id).owner !== agent.id);
+  for (const task of state.view.tasks) {
+    if (task.owner === agent.id && task.phase === "running") {
+      advance(state, "service", "interrupt", task.id, task.version, { text: why });
+    }
+  }
+}
+
+export function freeze(state: State, { enabled }: Body<"freeze">) {
+  state.view.frozen = enabled;
+  const running = state.view.tasks.filter(task => task.phase === "running").length;
+  return authority(state, enabled ? "freeze" : "resume", enabled
+    ? `Froze all new work. ${running} running ${running === 1 ? "task" : "tasks"} can still report.`
+    : "Resumed work.");
+}
+
+export function grant(state: State, body: Body<"grant">) {
+  const { view } = state;
+  const client = view.clients.find(item => item.id === body.clientId);
+  need(client, "unknown_target", "That client is not waiting any more.");
+  checkDuration(body.durationMs);
+  const machine = view.machines.find(item => item.id === client.machine);
+  need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a session on it.`);
+  need(body.tier !== "C" || body.confirmed, "confirmation_required", "Confirm that this agent may work with few questions.");
+  const name = body.name.trim();
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+  const taken = (id: string) => ["operator", "service"].includes(id) || !!findAgent(view, id);
+  let id = base;
+  for (let count = 2; taken(id); count++) id = `${base}-${count}`;
+  const agent: Agent = {
+    id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
+    provider: null, model: null, usage: null, reportsTo: null,
+    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true }
+  };
+  const first = !primaryOf(view, body.role);
+  view.agents.push(agent);
+  view.clients = view.clients.filter(item => item !== client);
+  if (first) makePrimary(state, agent);
+  return authority(state, "grant",
+    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${hours(body.durationMs)}.`);
+}
+
+export function changeRole(state: State, body: Body<"role">) {
+  const { view } = state;
+  const agent = activeAgent(view, body.agentId);
+  const before = agent.role;
+  const wasPrimary = agent.primary;
+  agent.primary = false;
+  agent.role = body.role;
+  if (body.primary) makePrimary(state, agent);
+  const kept = view.tasks.filter(task => task.owner === agent.id && !isClosed(task)).length;
+  const gap = wasPrimary && !primaryOf(view, before) ? ` There is no primary ${before} now.` : "";
+  return authority(state, "role", `${agent.name} is now ${body.primary ? "primary" : "supporting"} ${body.role}.` +
+    (kept ? ` It keeps ${kept} open ${kept === 1 ? "task" : "tasks"}.` : "") + gap);
+}
+
+export function replace(state: State, body: Body<"replace">) {
+  const { view } = state;
+  const agent = findAgent(view, body.agentId);
+  need(agent, "unknown_target", "That agent is not in this workspace.");
+  const next = activeAgent(view, body.replacementId);
+  need(next.id !== agent.id, "invalid", "Choose a different agent as the replacement.");
+  need(next.role === agent.role, "forbidden", `${next.name} is not ${agent.role === "orchestrator" ? "an" : "a"} ${agent.role}.`);
+  need(new Set(body.tasks.map(item => item.taskId)).size === body.tasks.length, "invalid", "A task is listed twice.");
+  // The caller drops this draft when any task is refused, so nothing moves alone.
+  for (const { taskId, taskVersion } of body.tasks) {
+    const task = findTask(state, taskId);
+    checkVersion(task, taskVersion);
+    const directs = agent.role === "orchestrator";
+    need((directs ? task.origin : task.owner) === agent.id, "forbidden", `“${task.title}” does not belong to ${agent.name}.`);
+    advance(state, "operator", directs ? "transferOrigin" : "handoff", taskId, taskVersion,
+      { target: next.id, text: body.evidence });
+  }
+  const takesOver = agent.primary || !primaryOf(view, next.role);
+  if (takesOver) makePrimary(state, next);
+  const count = body.tasks.length;
+  return authority(state, "replace", `${next.name} replaced ${agent.name}` +
+    `${takesOver ? ` as primary ${next.role}` : ""} and took over ${count} ${count === 1 ? "task" : "tasks"}.`, body.evidence);
+}
+
+export function changeTier(state: State, body: Body<"tier">) {
+  const { agent } = session(state, body.agentId);
+  need(body.tier !== "C" || agent.tier === "C" || body.confirmed, "confirmation_required",
+    `Confirm that ${agent.name} may work with few questions.`);
+  agent.tier = body.tier;
+  return authority(state, "tier", `${agent.name} now works at tier ${body.tier}. Earlier approvals must be given again.`);
+}
+
+export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
+  const { view } = state;
+  const rest = view.routes.filter(rule => rule.from !== from || rule.to !== to);
+  need(tier || rest.length < view.routes.length, "invalid", "There is no limit on that route.");
+  view.routes = tier ? [...rest, { from, to, tier }] : rest;
+  return authority(state, "route", tier ? `Work from ${from} to ${to} is limited to tier ${tier}.`
+    : `Removed the limit on work from ${from} to ${to}.`);
+}
+
+export function pause(state: State, { agentId, paused }: Body<"pause">) {
+  const target = session(state, agentId);
+  target.session.paused = paused;
+  return authority(state, paused ? "pause" : "unpause", paused
+    ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
+}
+
+export function extend(state: State, { agentId, durationMs }: Body<"session">) {
+  checkDuration(durationMs);
+  const target = session(state, agentId);
+  target.session.expires = state.view.now + durationMs;
+  return authority(state, "session", `The session of ${target.agent.name} now ends in ${hours(durationMs)}.`);
+}
+
+export function revoke(state: State, { agentId }: Body<"revoke">) {
+  const { agent } = session(state, agentId);
+  endSession(state, agent);
+  const machine = state.view.machines.find(item => item.id === agent.machine);
+  // The program still runs. It is a client without a session again.
+  if (machine?.connected) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
+    fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now });
+  return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.`);
+}
+
+export function device(state: State, { machineId, action, fingerprint }: Body<"device">) {
+  const { view } = state;
+  const machine = view.machines.find(item => item.id === machineId);
+  need(machine, "unknown_target", "That machine is not in this workspace.");
+  need(!machine.host, "forbidden", `${machine.name} runs this workspace, so its trust cannot change here.`);
+  const agents = view.agents.filter(agent => agent.machine === machineId);
+  const done = (summary: string) => record(state,
+    { actor: "operator", category: "device", action, summary, important: true });
+  if (action === "trust" || action === "accept_change") {
+    need(machine.trust === (action === "trust" ? "unpaired" : "changed"), "unavailable",
+      action === "trust" ? `${machine.name} is not waiting to be trusted.` : `The identity of ${machine.name} did not change.`);
+    need(machine.presentedFingerprint, "unavailable", `${machine.name} does not show a fingerprint now.`);
+    need(fingerprint, "confirmation_required", `Compare the fingerprint of ${machine.name} on both screens first.`);
+    need(fingerprint === machine.presentedFingerprint, "conflict",
+      `The fingerprint does not match what ${machine.name} shows. Do not trust it.`);
+    Object.assign(machine, { trust: "paired", fingerprint, presentedFingerprint: null, connected: true,
+      route: machine.route ?? "Local network", lastContact: view.now });
+    return done(`Trusted ${machine.name}. Its agents still need a working session.`);
+  }
+  if (action === "revoke") {
+    need(machine.trust === "paired" || machine.trust === "changed", "unavailable", `${machine.name} is not trusted.`);
+    Object.assign(machine, { trust: "revoked", connected: false });
+    view.clients = view.clients.filter(client => client.machine !== machineId);
+    for (const agent of agents) if (agent.session) endSession(state, agent);
+    view.policyVersion++;
+    return done(`Removed trust in ${machine.name} and ended every session on it.`);
+  }
+  need(machine.trust === "revoked" || machine.trust === "unpaired", "conflict", `Remove trust in ${machine.name} before you forget it.`);
+  for (const agent of agents) agent.machine = null;
+  view.clients = view.clients.filter(client => client.machine !== machineId);
+  view.machines = view.machines.filter(item => item !== machine);
+  return done(`Forgot ${machine.name}. It must be paired again to return.`);
+}
+
+// Being connected never renews a session and never restarts work.
+export function setConnected(state: State, machineId: string, connected: boolean) {
+  const { view } = state;
+  const machine = view.machines.find(item => item.id === machineId);
+  if (!machine || machine.host || machine.trust !== "paired" || machine.connected === connected) return;
+  machine.connected = connected;
+  machine.lastContact = view.now;
+  if (!connected) {
+    for (const agent of view.agents) {
+      if (agent.machine === machineId) loseContact(state, agent, `${machine.name} went offline during the work.`);
+    }
+  }
+  record(state, { actor: "service", category: "device", action: connected ? "connect" : "disconnect", important: true,
+    summary: connected ? `${machine.name} is connected again. No work was restarted.` : `${machine.name} went offline.` });
+}

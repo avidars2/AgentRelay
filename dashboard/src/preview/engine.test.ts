@@ -1,0 +1,355 @@
+import { expect, test } from "vitest";
+import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
+import { seed } from "../fixtures";
+import { apply, step } from "./engine";
+import { intentKinds } from "./kinds";
+import type { State } from "./types";
+
+let operation = 0;
+type Make = (state: State) => IntentBody;
+function run(state: State, body: IntentBody, operationId = `op-${++operation}`) {
+  return apply(state, { operationId, expectedVersion: state.view.version, ...body });
+}
+function done(state: State, body: IntentBody) {
+  const result = run(state, body);
+  expect(result.outcome).toMatchObject({ status: "confirmed", duplicate: false });
+  return result.state;
+}
+function refused(state: State, body: IntentBody, code: DenialCode) {
+  const result = run(state, body);
+  expect(result.outcome).toMatchObject({ status: "denied", code });
+  expect((result.outcome as Extract<Outcome, { status: "denied" }>).message).toMatch(/^[A-Z“].*[.]$/);
+  expect(result.state).toBe(state);
+}
+const task = (state: State, id: string) => state.view.tasks.find(item => item.id === id)!;
+const agent = (state: State, id: string) => state.view.agents.find(item => item.id === id)!;
+const on = (state: State, taskId: string) => ({ taskId, taskVersion: task(state, taskId).version });
+const rules = (state: State) => ({ policyVersion: state.view.policyVersion });
+const decision = (state: State, taskId: string, approved: boolean, note = "Checked."): IntentBody => ({
+  kind: "decide", approvalId: state.view.approvals.find(item => item.taskId === taskId)?.id ?? "none",
+  approved, note, ...on(state, taskId), ...rules(state) });
+const freeze = (state: State, enabled: boolean): IntentBody => ({ kind: "freeze", enabled, ...rules(state) });
+const newTask = { title: "Add bird sounds", instruction: "Add three quiet bird sounds.", work: "edit" as const,
+  repository: "example-game", milestone: null, priority: 3 as const, requires: [], resources: [] };
+const grant = (state: State): Extract<IntentBody, { kind: "grant" }> => ({ kind: "grant", clientId: state.view.clients[0]!.id,
+  name: "Juniper", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000, ...rules(state) });
+const say = (to: string, more = {}): IntentBody =>
+  ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
+
+// One allowed and one refused example for each kind of action.
+const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code: DenialCode }> = {
+  freeze: { from: "Normal day", allow: s => freeze(s, true), deny: () => ({ kind: "freeze", enabled: false, policyVersion: 1 }), code: "stale" },
+  decide: { from: "Approvals pending", allow: s => decision(s, "demo-1", true),
+    deny: s => ({ ...decision(s, "demo-1", true), policyVersion: 1 } as IntentBody), code: "stale" },
+  message: { from: "Normal day", allow: () => say("flint"), deny: () => say("nobody"), code: "unknown_target" },
+  create: { from: "Normal day", allow: () => ({ kind: "create", task: newTask }),
+    deny: () => ({ kind: "create", task: { ...newTask, work: "build" } }), code: "invalid" },
+  deliver: { from: "Normal day", allow: s => ({ kind: "deliver", ...on(s, "save-review") }),
+    deny: s => ({ kind: "deliver", ...on(s, "demo-1") }), code: "unavailable" },
+  correct: { from: "Normal day", allow: s => ({ kind: "correct", instruction: "Skip the audio.", ...on(s, "demo-1") }),
+    deny: s => ({ kind: "correct", instruction: " ", ...on(s, "demo-1") }), code: "invalid" },
+  cancel: { from: "Normal day", allow: s => ({ kind: "cancel", ...on(s, "compass-icons") }),
+    deny: s => ({ kind: "cancel", ...on(s, "press-kit") }), code: "terminal" },
+  interrupt: { from: "Normal day", allow: s => ({ kind: "interrupt", ...on(s, "demo-1") }),
+    deny: s => ({ kind: "interrupt", ...on(s, "seam-merge") }), code: "unavailable" },
+  verify: { from: "Approvals pending", allow: s => ({ kind: "verify", evidence: "Opened the page.", ...on(s, "site-publish") }),
+    deny: s => ({ kind: "verify", evidence: "Looks fine.", ...on(s, "demo-1") }), code: "unavailable" },
+  resolve: { from: "Conflicting instructions", allow: s => ({ kind: "resolve", evidence: "Use compressed textures.", ...on(s, "demo-1") }),
+    deny: s => ({ kind: "resolve", evidence: "Go on.", ...on(s, "canyon-lights") }), code: "held" },
+  reconcile: { from: "Laptop offline", allow: s => ({ kind: "reconcile", outcome: "no_effect", evidence: "The folder is empty.", ...on(s, "demo-1") }),
+    deny: s => ({ kind: "reconcile", outcome: "stopped", evidence: "Stopped.", ...on(s, "canyon-lights") }), code: "conflict" },
+  handoff: { from: "Laptop offline", allow: s => ({ kind: "handoff", target: "moss", evidence: "The laptop is away.", ...on(s, "compass-icons") }),
+    deny: s => ({ kind: "handoff", target: "moss", evidence: "The laptop is away.", ...on(s, "demo-1") }), code: "conflict" },
+  retire: { from: "Build failure", allow: s => ({ kind: "retire", outcome: "superseded", evidence: "Two parts instead.", ...on(s, "playtest-upload") }),
+    deny: s => ({ kind: "retire", outcome: "failed", evidence: "Broken.", ...on(s, "canyon-lights") }), code: "conflict" },
+  grant: { from: "Normal day", allow: grant, deny: s => ({ ...grant(s), tier: "C" }), code: "confirmation_required" },
+  role: { from: "Normal day", allow: s => ({ kind: "role", agentId: "sable", role: "reviewer", primary: false, ...rules(s) }),
+    deny: s => ({ kind: "role", agentId: "nobody", role: "reviewer", primary: false, ...rules(s) }), code: "unknown_target" },
+  replace: { from: "Laptop offline", allow: s => ({ kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.",
+      tasks: [on(s, "compass-icons")], ...rules(s) }),
+    deny: s => ({ kind: "replace", agentId: "flint", replacementId: "wren", evidence: "Away.", tasks: [], ...rules(s) }), code: "forbidden" },
+  tier: { from: "Normal day", allow: s => ({ kind: "tier", agentId: "flint", tier: "C", confirmed: true, ...rules(s) }),
+    deny: s => ({ kind: "tier", agentId: "flint", tier: "C", confirmed: false, ...rules(s) }), code: "confirmation_required" },
+  route: { from: "Normal day", allow: s => ({ kind: "route", from: "builder", to: "reviewer", tier: null, ...rules(s) }),
+    deny: s => ({ kind: "route", from: "reviewer", to: "builder", tier: null, ...rules(s) }), code: "invalid" },
+  pause: { from: "Normal day", allow: s => ({ kind: "pause", agentId: "moss", paused: true, ...rules(s) }),
+    deny: () => ({ kind: "pause", agentId: "moss", paused: true, policyVersion: 1 }), code: "stale" },
+  session: { from: "Overnight", allow: s => ({ kind: "session", agentId: "sable", durationMs: 7_200_000, ...rules(s) }),
+    deny: s => ({ kind: "session", agentId: "sable", durationMs: 5 as 7_200_000, ...rules(s) }), code: "invalid" },
+  revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
+    deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
+  device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
+    deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
+};
+
+test.each(intentKinds)("%s is applied once when allowed and changes nothing when refused", kind => {
+  const { from, allow, deny, code } = cases[kind];
+  const before = seed(from);
+  const copy = structuredClone(before);
+  refused(before, deny(before), code);
+  const body = allow(before);
+  const id = `same-${kind}`;
+  const first = run(before, body, id);
+  expect(first.outcome).toMatchObject({ status: "confirmed", duplicate: false, version: first.state.view.version });
+  expect(first.state.view.version).toBeGreaterThan(before.view.version);
+  expect(first.state.history.length).toBeGreaterThan(before.history.length);
+  expect(before).toEqual(copy);
+  // The receipt answers first, even though the target has moved on.
+  const again = run(first.state, body, id);
+  expect(again.outcome).toEqual({ ...first.outcome, duplicate: true });
+  expect(again.state).toBe(first.state);
+  expect(run(first.state, say("iris", { text: "Something else." }), id).outcome).toMatchObject({ code: "op_conflict" });
+});
+
+test("task actions name the version that was seen", () => {
+  const start = seed("Normal day");
+  const seen = on(start, "demo-1");
+  const next = done(start, { kind: "interrupt", ...seen });
+  refused(next, { kind: "cancel", ...seen }, "stale");
+});
+
+test("freeze stops new work only and is never refused as stale", () => {
+  const start = seed("Approvals pending");
+  const frozen = done(start, { kind: "freeze", enabled: true, policyVersion: 1 });
+  expect(frozen.view.policyVersion).toBe(start.view.policyVersion + 1);
+  refused(frozen, { kind: "deliver", ...on(frozen, "save-review") }, "frozen");
+  refused(frozen, { kind: "create", task: newTask }, "frozen");
+  refused(frozen, decision(frozen, "demo-1", true), "frozen");
+  refused(frozen, { kind: "handoff", target: "moss", evidence: "Move.", ...on(frozen, "demo-1") }, "frozen");
+  done(frozen, decision(frozen, "demo-1", false, "Not today."));
+  done(frozen, decision(frozen, "site-publish", true, "Opened the page."));
+  done(frozen, { kind: "cancel", ...on(frozen, "save-review") });
+  const told = done(frozen, say("flint"));
+  expect(told.view.messages.at(-1)!.deliveries[0]!.state).toBe("queued");
+  expect(step(told)).toBeNull();
+  expect(step(done(told, freeze(told, false)))!.state.view.messages.at(-1)!.deliveries[0]!.state).toBe("delivered");
+});
+
+test("work that runs during a freeze can still report", () => {
+  let state = seed("Normal day");
+  state.following.push("demo-1");
+  state = done(state, freeze(state, true));
+  state = step(state)!.state;
+  expect(task(state, "demo-1").phase).toBe("verification");
+});
+
+test("an approval ends with the rules it was given under", () => {
+  let state = seed("Approvals pending");
+  state = done(state, decision(state, "demo-1", true));
+  expect(task(state, "demo-1").pending).toBeNull();
+  expect(state.view.approvals.some(item => item.taskId === "demo-1")).toBe(false);
+  state = done(state, { kind: "route", from: "reviewer", to: "builder", tier: "A", ...rules(state) });
+  expect(task(state, "demo-1").pending).toBe("work_approval");
+  refused(state, { kind: "deliver", ...on(state, "press-kit") }, "approval_required");
+  state = done(state, decision(state, "press-kit", true));
+  done(state, { kind: "deliver", ...on(state, "press-kit") });
+});
+
+test("one rejection holds the task with the note, and needs one", () => {
+  const start = seed("Approvals pending");
+  refused(start, decision(start, "demo-1", false, " "), "invalid");
+  refused(start, decision(start, "demo-1", false, "x".repeat(241)), "invalid");
+  const state = done(start, decision(start, "demo-1", false, "Wait for the new textures."));
+  expect(task(state, "demo-1")).toMatchObject({ hold: "blocked", phase: "accepted", evidence: "Wait for the new textures." });
+  refused(state, { kind: "handoff", target: "moss", evidence: "Move.", ...on(state, "demo-1") }, "held");
+});
+
+test("an approval needs a note of up to 240 characters", () => {
+  const start = seed("Approvals pending");
+  for (const id of ["demo-1", "press-kit", "site-publish"]) {
+    refused(start, decision(start, id, true, " "), "invalid");
+    refused(start, decision(start, id, true, "x".repeat(241)), "invalid");
+    const state = done(start, decision(start, id, true, "x".repeat(240)));
+    expect(state.history.at(-1)!.evidence).toHaveLength(240);
+  }
+});
+
+test("reserved resources use the names that the service accepts", () => {
+  const start = seed("Normal day");
+  const create = (name: string): IntentBody => ({ kind: "create", task: { ...newTask, resources: [name] } });
+  for (const name of ["Canyon Map", "-map", "map/one", "é", "", "a".repeat(49)]) refused(start, create(name), "invalid");
+  for (const name of ["canyon-map", "0.map_2", "a".repeat(48)]) done(start, create(name));
+});
+
+test("a message waits for an ended session and moves after it is extended", () => {
+  let state = done(seed("Overnight"), say("sable"));
+  const result = () => state.view.messages.at(-1)!.deliveries[0]!;
+  expect(result()).toMatchObject({ state: "queued", reason: expect.stringContaining("The session of Sable has ended") });
+  expect(step(state)).toBeNull();
+  state = done(state, { kind: "session", agentId: "sable", durationMs: 1_800_000, ...rules(state) });
+  state = step(state)!.state;
+  expect(result()).toMatchObject({ state: "delivered", reason: null });
+});
+
+test("a message to a machine with unknown contact says so", () => {
+  const start = seed("Overnight");
+  const reason = "It is not known whether Moss is connected.";
+  expect(start.view.messages.flatMap(message => message.deliveries)).toContainEqual({ agent: "moss", state: "queued", reason });
+  const state = done(start, say("moss"));
+  expect(state.view.messages.at(-1)!.deliveries).toEqual([{ agent: "moss", state: "queued", reason }]);
+  expect(step(state)).toBeNull();
+});
+
+test("only the right person checks a result", () => {
+  const state = seed("Normal day");
+  refused(state, { kind: "verify", evidence: "Looks fine.", ...on(state, "canyon-lights") }, "forbidden");
+});
+
+test("two crossed corrections become a conflict instead of a guess", () => {
+  let state = seed("Normal day");
+  const seen = on(state, "compass-icons");
+  state = done(state, { kind: "correct", instruction: "Use blue.", ...seen });
+  state = done(state, { kind: "correct", instruction: "Use red.", ...seen });
+  expect(task(state, "compass-icons")).toMatchObject({ hold: "conflict", instruction: "Use blue.", alternative: "Use red.", revision: 2 });
+  state = done(state, { kind: "resolve", evidence: "Blue it is.", ...on(state, "compass-icons") });
+  expect(task(state, "compass-icons")).toMatchObject({ hold: null, alternative: null });
+});
+
+test("a correction keeps the running attempt until its outcome is settled", () => {
+  let state = seed("Normal day");
+  state = done(state, { kind: "correct", instruction: "Skip the audio.", ...on(state, "demo-1") });
+  expect(task(state, "demo-1")).toMatchObject({ phase: "correction", revision: 2, activeRevision: 1 });
+  refused(state, { kind: "retire", outcome: "failed", evidence: "Old.", ...on(state, "demo-1") }, "conflict");
+  state = done(state, { kind: "reconcile", outcome: "no_effect", evidence: "Nothing written.", ...on(state, "demo-1") });
+  expect(task(state, "demo-1")).toMatchObject({ phase: "correction", activeRevision: null });
+});
+
+test("each outcome of unknown work leads to its own state", () => {
+  const start = seed("Laptop offline");
+  const settle = (state: State, outcome: "no_effect" | "effect_observed" | "partial" | "stopped") =>
+    done(state, { kind: "reconcile", outcome, evidence: "Looked at the folder.", ...on(state, "demo-1") });
+  expect(task(settle(start, "no_effect"), "demo-1")).toMatchObject({ phase: "accepted", activeRevision: null });
+  expect(task(settle(start, "effect_observed"), "demo-1")).toMatchObject({ phase: "verification", activeRevision: 1, report: "Looked at the folder." });
+  expect(task(settle(start, "stopped"), "demo-1")).toMatchObject({ phase: "superseded", activeRevision: null });
+  const partial = settle(start, "partial");
+  expect(task(partial, "demo-1")).toMatchObject({ phase: "uncertain", hold: "partial", activeRevision: 1 });
+  expect(task(settle(partial, "no_effect"), "demo-1")).toMatchObject({ phase: "accepted", hold: null });
+});
+
+test("cancelling active work waits for its outcome", () => {
+  let state = seed("Normal day");
+  state = done(state, { kind: "cancel", ...on(state, "demo-1") });
+  expect(task(state, "demo-1")).toMatchObject({ phase: "cancelling", activeRevision: 1 });
+  refused(state, { kind: "cancel", ...on(state, "demo-1") }, "unavailable");
+  state = done(state, { kind: "reconcile", outcome: "stopped", evidence: "Process ended.", ...on(state, "demo-1") });
+  expect(task(state, "demo-1").phase).toBe("cancelled");
+});
+
+test("a role change keeps accepted work, and a new primary directs the others", () => {
+  let state = seed("Normal day");
+  state = done(state, { kind: "role", agentId: "flint", role: "reviewer", primary: false, ...rules(state) });
+  expect(task(state, "seam-merge").owner).toBe("flint");
+  expect(state.view.agents.some(item => item.role === "builder" && item.primary)).toBe(false);
+  state = done(state, { kind: "role", agentId: "rowan", role: "orchestrator", primary: true, ...rules(state) });
+  expect(agent(state, "iris")).toMatchObject({ primary: false, reportsTo: "rowan" });
+  expect(agent(state, "rowan").reportsTo).toBeNull();
+});
+
+test("a replacement moves all listed tasks or none", () => {
+  const start = seed("Laptop offline");
+  const move = (tasks: { taskId: string; taskVersion: number }[]): IntentBody =>
+    ({ kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.", tasks, ...rules(start) });
+  refused(start, move([on(start, "compass-icons"), { ...on(start, "seam-merge"), taskVersion: 1 }]), "stale");
+  refused(start, move([on(start, "compass-icons"), on(start, "demo-1")]), "conflict");
+  const state = done(start, move([on(start, "compass-icons")]));
+  expect(agent(state, "sable").primary).toBe(true);
+  expect(agent(state, "flint").primary).toBe(false);
+  expect(task(state, "compass-icons").owner).toBe("sable");
+  expect(task(state, "seam-merge").owner).toBe("flint");
+  const lead = done(start, { kind: "replace", agentId: "iris", replacementId: "rowan", evidence: "Iris rests.",
+    tasks: [on(start, "demo-1")], ...rules(start) });
+  expect(task(lead, "demo-1")).toMatchObject({ origin: "rowan", owner: "flint", phase: "uncertain" });
+});
+
+test("sessions start, pause, extend and end without losing work", () => {
+  let state = seed("Overnight");
+  expect(agent(state, "sable").state).toBe("expired");
+  state = done(state, { kind: "session", agentId: "sable", durationMs: 1_800_000, ...rules(state) });
+  expect(agent(state, "sable")).toMatchObject({ state: "waiting", session: { expires: state.view.now + 1_800_000 } });
+  expect(task(state, "launch-page").owner).toBe("sable");
+  let day = seed("Normal day");
+  day = done(day, grant(day));
+  expect(agent(day, "juniper")).toMatchObject({ role: "builder", primary: false, provider: null, reportsTo: "iris" });
+  expect(day.view.clients).toEqual([]);
+  day = done(day, { kind: "revoke", agentId: "flint", ...rules(day) });
+  expect(agent(day, "flint")).toMatchObject({ session: null, primary: false });
+  expect(task(day, "demo-1")).toMatchObject({ phase: "uncertain", owner: "flint" });
+  expect(day.view.clients).toHaveLength(1);
+  refused(day, { kind: "session", agentId: "flint", durationMs: 7_200_000, ...rules(day) }, "expired");
+});
+
+test("devices need a matching fingerprint and never bring a session", () => {
+  let state = seed("Conflicting instructions");
+  const act = (machineId: string, action: "trust" | "accept_change" | "revoke" | "forget", fingerprint: string | null = null): IntentBody =>
+    ({ kind: "device", machineId, action, fingerprint });
+  refused(state, act("render", "accept_change"), "confirmation_required");
+  refused(state, act("studio", "revoke"), "forbidden");
+  refused(state, act("remote", "forget"), "conflict");
+  const agents = state.view.agents;
+  state = done(state, act("render", "accept_change", "5b07-fe19-d6a2"));
+  expect(state.view.agents).toEqual(agents);
+  state = done(state, act("remote", "revoke"));
+  expect(agent(state, "moss").session).toBeNull();
+  state = done(state, act("remote", "forget"));
+  expect(state.view.machines.some(machine => machine.id === "remote")).toBe(false);
+  expect(agent(state, "moss").machine).toBeNull();
+  const night = seed("Overnight");
+  refused(night, act("render", "revoke"), "unavailable");
+});
+
+test("messages report each recipient honestly", () => {
+  const away = seed("Laptop offline");
+  let state = done(away, say("", { to: { kind: "group", ids: ["flint", "heron", "wren"] } }));
+  const results = () => state.view.messages.at(-1)!.deliveries.map(item => item.state);
+  expect(results()).toEqual(["queued", "unsupported", "queued"]);
+  state = step(state)!.state;
+  expect(results()).toEqual(["queued", "unsupported", "delivered"]);
+  state = step(state)!.state;
+  expect(results()).toEqual(["queued", "unsupported", "acknowledged"]);
+  expect(step(state)).toBeNull();
+  expect(state.history.find(item => item.id === state.view.messages.at(-1)!.id)!.deliveries)
+    .toEqual(state.view.messages.at(-1)!.deliveries);
+});
+
+test("a message to a role goes only to its primary agent", () => {
+  const to = (role: string) => say("", { to: { kind: "role", role } });
+  const sent = (state: State) => state.view.messages.at(-1)!.deliveries;
+  let state = done(seed("Normal day"), to("builder"));
+  expect(sent(state).map(item => item.agent)).toEqual(["flint"]);
+  // An ended session keeps the role, so nobody else receives the message.
+  expect(sent(done(seed("Overnight"), to("reviewer")))).toMatchObject([{ agent: "wren", state: "queued",
+    reason: expect.stringContaining("has ended") }]);
+  state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
+  refused(state, to("builder"), "unavailable");
+  state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
+  expect(sent(done(state, to("builder"))).map(item => item.agent)).toEqual(["sable"]);
+});
+
+test("a message has at most 1600 characters", () => {
+  const state = seed("Normal day");
+  done(state, say("flint", { text: "x".repeat(1_600) }));
+  refused(state, say("flint", { text: "x".repeat(1_601) }), "invalid");
+});
+
+test("a delivered task is taken on, done and checked by simulated agents", () => {
+  let state = seed("Normal day");
+  // Three attempts are already open, so the new one has to wait.
+  state = done(state, { kind: "deliver", ...on(state, "compass-icons") });
+  state = step(state)!.state;
+  expect(task(state, "compass-icons")).toMatchObject({ phase: "accepted", owner: "flint" });
+  expect(step(state)).toBeNull();
+  state = done(state, { kind: "cancel", ...on(state, "load-stall") });
+  state = done(state, { kind: "reconcile", outcome: "stopped", evidence: "Ended.", ...on(state, "load-stall") });
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  expect(task(state, "compass-icons").phase).toBe("verification");
+  state = done(state, { kind: "verify", evidence: "Readable at 24 pixels.", ...on(state, "compass-icons") });
+  expect(task(state, "compass-icons").phase).toBe("completed");
+});
+
+test("malformed input is refused without an exception", () => {
+  const state = seed("Normal day");
+  for (const body of [{ kind: "shell", text: "x" }, { kind: "create" }, { kind: "message", to: null, text: "x" }]) {
+    expect(run(state, body as unknown as IntentBody).outcome.status).toBe("denied");
+  }
+  expect(run(state, say("flint"), "").outcome).toMatchObject({ code: "invalid" });
+});
