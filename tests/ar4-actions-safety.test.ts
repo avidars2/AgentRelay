@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { approvalId } from "../src/dashboard/actions/index.js";
-import { confirmed, evidence, keys, refused, workspace } from "./ar4-actions-fixture.js";
+import { confirmed, evidence, keys, refused, task, workspace } from "./ar4-actions-fixture.js";
 
 type Workspace = ReturnType<typeof workspace>;
 const setRole = async (f: Workspace, agentId: string, role: string, primary = false) =>
@@ -140,4 +140,78 @@ test("an ended session keeps its running work until it is revoked, which settles
   f.grant(keys.builder, "builder");
   assert.deepEqual([f.read(id).phase, f.read(id).owner, f.read(id).held, f.read(idle).phase],
     ["uncertain", f.builder, ["laptop"], "accepted"]);
+});
+
+test("an agent on the task socket cannot change roles, batch commands or create for the operator", async t => {
+  const f = workspace(t);
+  const second = f.grant(keys.second, "orchestrator");
+  const create = { op: "create", opId: "one", id: "one", work: "edit", instruction: "Write it" };
+  const before = f.stored();
+  for (const key of [keys.lead, keys.builder, keys.reviewer]) {
+    for (const input of [
+      { op: "role", session: f.builder, role: "orchestrator", primary: true },
+      { op: "primary", session: second }, { op: "revoke", session: f.lead },
+      { op: "batch", commands: [{ op: "freeze", enabled: true }] }, [{ op: "status" }, { op: "freeze", enabled: true }],
+      // Fields that only the operator console decides.
+      { ...create, instructionAuthority: "operator" }, { ...create, actor: "operator" }, { ...create, origin: second }
+    ]) assert.throws(() => f.request(key, input), /invalid/);
+  }
+  // Only the primary orchestrator creates. Others do not borrow its session.
+  for (const key of [keys.builder, keys.reviewer, keys.second]) {
+    assert.throws(() => f.request(key, create), /forbidden/);
+  }
+  assert.equal(f.stored(), before);
+
+  f.request(keys.lead, { ...create, title: "Label", repository: "game", milestone: null, priority: 2 });
+  const job = f.read("one");
+  assert.deepEqual([job.origin, job.actor, job.instructionAuthority, job.title, job.priority],
+    [f.lead, f.lead, undefined, "Label", 2]);
+});
+
+test("a fault while the audit record is written undoes the whole intent, which can then be retried", async t => {
+  const f = workspace(t);
+  const one = await f.accepted();
+  const two = await f.accepted();
+  f.db.exec("CREATE TRIGGER fault BEFORE INSERT ON dash_actions BEGIN SELECT RAISE(ABORT, 'disk'); END");
+  const seen = [one, two].map(taskId => ({ taskId, taskVersion: 3 }));
+  const bodies = [
+    { kind: "create", task: task() },
+    { kind: "freeze", enabled: true, policyVersion: f.policy() },
+    { kind: "role", agentId: f.builder, role: "reviewer", primary: true, policyVersion: f.policy() },
+    { kind: "replace", agentId: f.builder, replacementId: f.spare, evidence, policyVersion: f.policy(), tasks: seen }
+  ];
+  const before = f.stored();
+  const rebuilt = f.view.invalidated;
+  for (const [index, body] of bodies.entries()) {
+    refused(await f.submit(body, `fault-${index}`), "failed");
+    assert.deepEqual([f.stored(), f.view.invalidated, f.db.isTransaction], [before, rebuilt, false]);
+  }
+  f.db.exec("DROP TRIGGER fault");
+  assert.equal(confirmed(await f.submit(bodies[3]!, "fault-3")).duplicate, false);
+  assert.deepEqual([f.read(one).owner, f.read(two).owner], [f.spare, f.spare]);
+});
+
+test("the same action sent twice at once has one effect", async t => {
+  const f = workspace(t);
+  const body = { kind: "create", task: task() };
+  const [one, two, other] = await Promise.all([f.submit(body, "twin"), f.submit(body, "twin"),
+    f.submit({ kind: "create", task: task({ title: "Another" }) }, "twin")]);
+  assert.deepEqual([confirmed(one!).duplicate, confirmed(two!).duplicate], [false, true]);
+  refused(other!, "op_conflict");
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM task_history").get()?.n, 1);
+  assert.equal(f.view.invalidated, 1);
+});
+
+test("a freeze lets the operator interrupt and correct running work but nothing restarts", async t => {
+  const f = workspace(t);
+  const id = await f.running();
+  confirmed(await f.submit({ kind: "freeze", enabled: true, policyVersion: 1 }));
+  confirmed(await f.act("interrupt", id));
+  confirmed(await f.act("reconcile", id, { outcome: "no_effect", evidence }));
+  assert.equal(f.read(id).phase, "accepted");
+  assert.throws(() => f.agent(keys.builder, "start", id), /frozen/);
+  confirmed(await f.act("correct", id, { instruction: "Use merge B" }));
+  assert.deepEqual([f.read(id).phase, f.read(id).revision], ["correction", 2]);
+  assert.throws(() => f.agent(keys.builder, "acknowledge", id), /frozen/);
+  assert.equal(f.read(id).phase, "correction");
 });

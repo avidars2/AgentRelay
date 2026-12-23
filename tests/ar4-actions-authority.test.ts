@@ -63,7 +63,7 @@ test("authority changes refuse an old policy version, protective ones never do",
     { kind: "role", agentId: f.spare, role: "builder", primary: true },
     { kind: "replace", agentId: f.builder, replacementId: f.spare, evidence, tasks: [{ taskId: id, taskVersion: 3 }] },
     { kind: "grant", clientId: "laptop", name: "Laptop", role: "builder", tier: "B", confirmed: false, durationMs: 1_800_000 },
-    { kind: "session", agentId: f.builder, durationMs: 1_800_000 },
+    { kind: "session", agentId: f.builder, confirmed: false, durationMs: 1_800_000 },
     { kind: "pause", agentId: f.builder, paused: false }
   ];
   const before = f.stored();
@@ -110,6 +110,10 @@ test("a directed route narrows trusted sessions until it is removed", async t =>
   assert.throws(() => f.agent(keys.builder, "start", id), /approval_required/);
   confirmed(await route(null));
   assert.deepEqual(f.db.prepare("SELECT * FROM task_routes").all(), []);
+  // Removing nothing must not end the approvals that others wait on.
+  const before = f.stored();
+  refused(await route(null), "invalid");
+  assert.equal(f.stored(), before);
   assert.equal(f.agent(keys.builder, "start", id).execute, true);
 });
 
@@ -259,11 +263,39 @@ test("session controls stay unavailable until a working-session service is conne
   for (const body of [
     { kind: "grant", clientId: "laptop", name: "Laptop", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000 },
     { kind: "pause", agentId: f.builder, paused: true },
-    { kind: "session", agentId: f.builder, durationMs: 7_200_000 }
+    { kind: "session", agentId: f.builder, confirmed: false, durationMs: 7_200_000 }
   ]) {
     assert.match(refused(await f.submit({ ...body, policyVersion: f.policy() }), "unavailable").message, /not connected/);
   }
   assert.equal(f.stored(), before);
+});
+
+test("an ended tier C session returns only when tier C is confirmed again", async t => {
+  const { sessions, control } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { sessions });
+  f.operator({ op: "tier", session: f.builder, tier: "C" });
+  const id = await f.accepted();
+  const extend = (agentId: string, again: boolean) => f.submit({ kind: "session", agentId, confirmed: again,
+    durationMs: 7_200_000, policyVersion: f.policy() });
+  const stored = (session: string) => ({ ...f.db.prepare("SELECT tier, expires FROM task_grants WHERE session=?").get(session) });
+
+  // An active session keeps the authority that was confirmed for it.
+  confirmed(await extend(f.builder, false));
+  assert.deepEqual(stored(f.builder), { tier: "C", expires: 7_201_000 });
+  // It ends exactly at its end time, not one moment later.
+  f.advance(7_200_000);
+  const before = f.stored();
+  assert.match(refused(await extend(f.builder, false), "confirmation_required").message, /few questions/);
+  control.fault = "higher tier";
+  refused(await extend(f.spare, false), "failed");
+  assert.equal(f.stored(), before);
+  control.fault = null;
+  confirmed(await extend(f.spare, false));
+  confirmed(await extend(f.builder, true));
+  assert.deepEqual([stored(f.spare), stored(f.builder)],
+    [{ tier: "B", expires: 14_401_000 }, { tier: "C", expires: 14_401_000 }]);
+  assert.equal(f.actions.audit(null, 1)[0]!.detail.confirmed, true);
+  assert.equal(f.read(id).owner, f.builder);
 });
 
 test("a started or extended session holds exactly the authority that was confirmed", async t => {
@@ -294,12 +326,13 @@ test("a started or extended session holds exactly the authority that was confirm
   // Expiry stops new work. An explicit extension keeps the agent and its task.
   f.advance(7_200_001);
   assert.throws(() => f.agent(keys.builder, "start", id), /unpaired/);
-  const extend = () => f.submit({ kind: "session", agentId: f.builder, durationMs: 28_800_000, policyVersion: f.policy() });
+  const extend = () => f.submit({ kind: "session", agentId: f.builder, confirmed: false,
+    durationMs: 28_800_000, policyVersion: f.policy() });
   control.fault = "too long";
   const expired = f.stored();
   refused(await extend(), "failed");
-  refused(await f.submit({ kind: "session", agentId: "nobody", durationMs: 1_800_000, policyVersion: f.policy() }),
-    "unknown_target");
+  refused(await f.submit({ kind: "session", agentId: "nobody", confirmed: false, durationMs: 1_800_000,
+    policyVersion: f.policy() }), "unknown_target");
   assert.equal(f.stored(), expired);
   control.fault = null;
   confirmed(await extend());

@@ -60,12 +60,14 @@ test("SQL statements per operator action, including receipt, audit and transacti
   await measure("replay", frozen, operationId);
   await measure("freeze off", { kind: "freeze", enabled: false, policyVersion: policy() });
 
+  await measure("revoke", { kind: "revoke", agentId: builder, policyVersion: 1 });
+
   // The task service alone needs 5 for freeze or tier, 6 for primary and 10 for
   // create. An action adds its receipt lookup, one row that is both receipt
-  // and audit record, a policy check where staleness applies, and for create
-  // the count of open tasks. Decide reads the task first to find its gate.
+  // and audit record, and a policy check where staleness applies. Revoke looks
+  // for running work once, then needs three statements for each such task. Decide reads the task first to find its gate.
   assert.deepEqual(totals, {
-    create: 13, decide: 15, deliver: 12, tier: 8, primary: 9, "freeze on": 7, replay: 1, "freeze off": 8
+    create: 12, decide: 15, deliver: 12, tier: 8, primary: 9, "freeze on": 7, replay: 1, "freeze off": 8, revoke: 8
   });
-  assert.equal(rebuilt, 7);
+  assert.equal(rebuilt, 8);
 });

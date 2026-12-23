@@ -64,16 +64,23 @@ test("create is refused without resources, prerequisites, a primary orchestrator
   assert.equal(f.view.invalidated, 1);
 });
 
-test("create is refused at the open task limit and allowed again below it", async t => {
+test("nobody can create a task at the open task limit, and a closed one makes room", async t => {
   const f = workspace(t);
   for (let index = 0; index < 200; index++) {
     f.request(keys.lead, { op: "create", opId: `new-${index}`, id: `job-${index}`,
       work: "documentation", instruction: "Write it down" });
   }
+  const extra = { op: "create", opId: "extra", id: "extra", work: "documentation", instruction: "Write it down" };
   const before = f.stored();
   refused(await f.submit({ kind: "create", task: task() }), "capacity");
+  assert.throws(() => f.request(keys.lead, extra), /capacity/);
+  // A retry of a create that was stored is still answered from its receipt.
+  assert.equal(f.request(keys.lead, { ...extra, opId: "new-0", id: "job-0" }).duplicate, true);
   assert.equal(f.stored(), before);
   confirmed(await f.act("cancel", "job-0"));
+  assert.equal(f.request(keys.lead, extra).phase, "created");
+  refused(await f.submit({ kind: "create", task: task() }), "capacity");
+  confirmed(await f.act("cancel", "job-1"));
   assert.equal(f.read(await f.create()).phase, "created");
 });
 

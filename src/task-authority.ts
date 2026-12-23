@@ -101,6 +101,14 @@ export class Authority {
     return row ? String(row.session) : null;
   }
 
+  // A grant as it is stored, also after it expired. Null once it is revoked.
+  stored(session: string) {
+    const row = this.db.prepare(
+      "SELECT session, role, tier, expires FROM task_grants WHERE session=?"
+    ).get(session);
+    return row ? row as Principal : null;
+  }
+
   // The operator console creates tasks through this session.
   activePrimary(role: Role, now: number) {
     const row = this.db.prepare(
@@ -150,9 +158,11 @@ export class Authority {
   }
 
   route(from: Role, to: Role, tier: Tier | null) {
-    if (tier) this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)")
-      .run(from, to, tier);
-    else this.db.prepare("DELETE FROM task_routes WHERE sender=? AND recipient=?").run(from, to);
+    const { changes } = tier
+      ? this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)").run(from, to, tier)
+      : this.db.prepare("DELETE FROM task_routes WHERE sender=? AND recipient=?").run(from, to);
+    // Removing nothing must not raise the policy version and end approvals.
+    if (!changes) throw new Denied("unknown_route");
     return this.changed();
   }
 

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { Denied } from "./protocol.js";
 import { Authority, type Principal } from "./task-authority.js";
 import { TaskJournal } from "./task-journal.js";
@@ -37,7 +38,8 @@ export type OperatorConsole = {
   run(input: unknown): Record<string, unknown>;
   policy(): { frozen: boolean; version: number };
   holder(role: Role): string | null;
-  openTasks(): number;
+  // The stored grant, also after it expired. Null once it is revoked.
+  session(id: string): Principal | null;
 };
 
 function requireRule(ok: unknown, code = "forbidden"): asserts ok {
@@ -117,7 +119,7 @@ export class TaskService {
 
   // One transaction for several operator commands and the caller's own
   // writes on the shared handle. A throw rolls all of it back. The console
-  // stops working when the transaction ends.
+  // stops working when the transaction ends, so run must not be async.
   batch<T>(run: (console: OperatorConsole) => T): T {
     let open = true;
     const inside = <R>(read: () => R) => {
@@ -136,7 +138,7 @@ export class TaskService {
           }),
           policy: () => inside(() => this.auth.policy()),
           holder: role => inside(() => this.auth.holder(role)),
-          openTasks: () => inside(() => this.journal.openCount())
+          session: id => inside(() => this.auth.stored(id))
         });
       });
     } finally {
@@ -261,10 +263,12 @@ export class TaskService {
     requireRule(!this.auth.policy().frozen, "frozen");
     const { work, resources, requires, timeoutMs, instruction } = command;
     const { title, repository, milestone, priority } = command;
-    requireRule(!this.db.prepare("SELECT 1 FROM task_history WHERE task_id=?")
-      .get(command.id), "task_exists");
+    const { taken, open } = this.journal.admission(command.id);
+    requireRule(!taken, "task_exists");
     for (const id of requires) requireRule(this.job(id).origin === issuer.session);
     requireRule(work !== "build" || resources.length, "resource_required");
+    // One limit for the operator and for agents. The dashboard shows them all.
+    requireRule(open < limits.openTasks, "capacity");
     return {
       ...createTask(now), work, resources, requires, timeoutMs, instruction,
       title, repository, milestone, priority,

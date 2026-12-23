@@ -124,9 +124,8 @@ export function sessionDouble(db: () => DatabaseSync, clients: Record<string, st
     },
     extend(tx, agentId, durationMs) {
       const extra = control.fault === "too long" ? 60_000 : 0;
-      const { changes } = db().prepare("UPDATE task_grants SET expires=? WHERE session=?")
-        .run(tx.now + durationMs + extra, agentId);
-      if (!changes) throw new Refusal("unknown_target", "That agent has no working session to extend.");
+      db().prepare("UPDATE task_grants SET expires=? WHERE session=?").run(tx.now + durationMs + extra, agentId);
+      if (control.fault === "higher tier") tx.run({ op: "tier", session: agentId, tier: "C" });
     },
     pause(_tx, agentId, on) {
       if (on) paused.add(agentId);

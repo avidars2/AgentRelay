@@ -1,5 +1,4 @@
 import type { Intent, IntentKind, Role } from "../../../dashboard/src/contracts.js";
-import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { isTerminal, type Task } from "../../task-lifecycle.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
@@ -77,8 +76,6 @@ export function create({ tx, name }: Step, intent: Body<"create">, id: string): 
       "A required task is directed by another orchestrator, so it cannot be required here."]
     : code === "unknown_task" ? ["unknown_target", "A required task is not in this workspace."]
     : code === "frozen" ? ["frozen", "Everything is frozen. Resume before you add work."] : undefined);
-  // Counted after the insert, so every other refusal is reported first.
-  need(tx.openTasks() <= limits.openTasks, "capacity", "There are too many open tasks. Close some first.");
   return { target: id, result: stored(result),
     summary: "Created the task. It waits to be sent to the primary builder." };
 }

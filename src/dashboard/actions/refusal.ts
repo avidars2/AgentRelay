@@ -41,6 +41,8 @@ const readings: Record<string, Reading> = {
   no_primary: ["unavailable", "No primary orchestrator is active, so nobody can direct a new task."],
   not_orchestrator: ["unavailable",
     "The agent that directs this task is no longer an orchestrator. Move the task to another one first."],
+  unknown_route: ["invalid", "There is no limit on that route."],
+  capacity: ["capacity", "There are too many open tasks. Close some first."],
   resource_required: ["invalid", "Name at least one resource that the build reserves."],
   invalid_transition: ["unavailable", "This task is not in a state that allows this."],
   missing_evidence: ["unavailable", "This task has no result to check yet."],

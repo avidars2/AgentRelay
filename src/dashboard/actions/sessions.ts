@@ -17,7 +17,8 @@ export interface WorkingSessions {
   start(tx: OperatorConsole, request: {
     clientId: string; name: string; role: Role; tier: Tier; durationMs: number;
   }): string;
-  // Sets the end to now plus the duration. Keeps the agent id and its work.
+  // Sets the end to now plus the duration, also for an ended session. Keeps
+  // the agent id, role, tier and work. Tier C was confirmed before this call.
   extend(tx: OperatorConsole, agentId: string, durationMs: number): void;
   // A paused agent takes no new work. It can still report.
   pause(tx: OperatorConsole, agentId: string, paused: boolean): void;
@@ -50,9 +51,15 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
 
 export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions): Committed {
   checkPolicy(tx, intent.policyVersion);
+  const held = tx.session(intent.agentId);
+  need(held, "unknown_target", "That agent has no working session in this workspace.");
+  // An ended session gave its authority back. Tier C returns only when asked for.
+  need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
+    "This session has ended. Confirm that the agent may work with few questions again.");
   sessions.extend(tx, intent.agentId, intent.durationMs);
-  const { expires } = confirmSession(tx, intent.agentId, intent.durationMs);
-  return { target: intent.agentId, result: { policyVersion: tx.policy().version, expires },
+  const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
+  if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");
+  return { target: intent.agentId, result: { policyVersion: tx.policy().version, expires, tier },
     summary: "Set a new end for the working session. The agent keeps its work." };
 }
 

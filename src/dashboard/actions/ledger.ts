@@ -23,7 +23,7 @@ const kept = {
   tier: ["tier", "confirmed", "policyVersion"],
   route: ["from", "to", "tier", "policyVersion"],
   pause: ["paused", "policyVersion"],
-  session: ["durationMs", "policyVersion"],
+  session: ["confirmed", "durationMs", "policyVersion"],
   revoke: ["policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
