@@ -8,6 +8,7 @@ import { failure } from "./protocol.js";
 import { Refusal } from "./dashboard/actions/refusal.js";
 import { createWorkingSessions, type Timers } from "./dashboard/sessions/index.js";
 import { taskEndpoint, type Endpoint } from "./dashboard/sessions/ipc.js";
+import { listen } from "./dashboard/sessions/listen.js";
 import { SessionTasks } from "./dashboard/sessions/tasks.js";
 
 export const taskDirectory = join(applicationData(), "ar3");
@@ -32,14 +33,14 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
   endpoint.directory(true);
   const peers = new Map<Socket, string>();
   const server = createServer();
-  server.listen(endpoint.address);
-  await once(server, "listening");
+  await listen(server, endpoint);
   let db: DatabaseSync | undefined;
+  let sessions: ReturnType<typeof createWorkingSessions> | undefined;
   try {
     endpoint.channel("service");
     db = new DatabaseSync(join(directory, "tasks.sqlite"), { timeout: 3000 });
-    const sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted });
-    const tasks = new SessionTasks(db, sessions);
+    const live = sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted });
+    const tasks = new SessionTasks(db, live);
     const recovered = tasks.recover();
 
     server.on("connection", socket => {
@@ -59,7 +60,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
         if (!key) {
           const fingerprint = authenticate(input, nonce, "AR3");
           // Throws when this key is connected already, which ends this socket.
-          disconnect = sessions.connect({ fingerprint, machine: machine(), end: () => socket.destroy() });
+          disconnect = live.connect({ fingerprint, machine: machine(), end: () => socket.destroy() });
           peers.set(socket, fingerprint);
           clearTimeout(timer);
           send(socket, { workspace: "ar3", fingerprint });
@@ -77,7 +78,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
     return {
       recovered,
       // For the dashboard, which shares this one handle and these rules.
-      db, tasks, sessions,
+      db, tasks, sessions: live,
       operator(input: unknown): Record<string, unknown> {
         try {
           return tasks.operator(input);
@@ -92,11 +93,13 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
         const closed = [...peers.keys()].map(socket => once(socket, "close"));
         for (const socket of peers.keys()) socket.destroy();
         await Promise.all([new Promise<void>(resolve => server.close(() => resolve())), ...closed]);
-        sessions.close();
+        live.close();
         db?.close();
       }
     };
   } catch (error) {
+    // Its timer must not outlive the store.
+    sessions?.close();
     db?.close();
     server.close();
     throw error;

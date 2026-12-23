@@ -47,6 +47,9 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   send(machineId: string, body: unknown): boolean;
   onMessage(listener: (machineId: string, body: unknown) => void): () => void;
   refusals(): Refusals;
+  // Whether the approved key of this machine still counts and the credential
+  // store confirmed it. A claim by another key does not change that.
+  proven(machineId: string): boolean;
   list(): DeviceMachine[];
 };
 // Another key claimed the id of a machine with trust. It stays from the first
@@ -426,6 +429,11 @@ class Devices implements DeviceService {
       this.log({ event: "refused_" + kind, ...(machine ? { machine } : {}) });
     }
     return "pending";
+  }
+
+  proven(machineId: string) {
+    const row = this.rows.get(machineId);
+    return !!row && this.approved(row);
   }
 
   refusals() {

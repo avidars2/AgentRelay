@@ -4,7 +4,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import {
-  sessionPresets, type Agent, type Client, type Outcome, type WorkSession
+  sessionPresets, type Agent, type Client, type Machine, type Outcome, type Role, type Tier, type WorkSession
 } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { Denied } from "../../protocol.js";
@@ -36,6 +36,10 @@ export type SessionFacts = {
   // Null when nothing does. Whether it is working is for the reader to say.
   state: Extract<Agent["state"], "offline" | "expired" | "paused" | "usage limited"> | null;
 };
+
+// A device provider names the other key next to its warning.
+type GuardedMachine = Machine & { identityWarning: (NonNullable<Machine["identityWarning"]> & { fingerprint?: string }) | null };
+type Guardable = Pick<DeviceProvider, "act" | "capability"> & { list(): GuardedMachine[] };
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 const systemTimers: Timers = {
@@ -70,7 +74,11 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     session TEXT PRIMARY KEY, name TEXT, machine TEXT, paused INTEGER NOT NULL DEFAULT 0,
     used REAL, quota REAL, unit TEXT, resets INTEGER, ended INTEGER
   );
-  CREATE TABLE IF NOT EXISTS dash_clock (singleton INTEGER PRIMARY KEY CHECK(singleton=1), seen INTEGER NOT NULL)`);
+  CREATE TABLE IF NOT EXISTS dash_clock (singleton INTEGER PRIMARY KEY CHECK(singleton=1), seen INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS dash_past_sessions (session TEXT PRIMARY KEY, role TEXT NOT NULL, tier TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS dash_past_session AFTER DELETE ON task_grants BEGIN
+    INSERT OR REPLACE INTO dash_past_sessions VALUES (old.session, old.role, old.tier);
+  END`);
   // session is the grant that this connection was last seen with.
   const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
   const listeners = new Set<() => void>();
@@ -103,6 +111,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     else ahead = Math.max(seen, outside + ahead) - outside;
     seen = outside + ahead;
     if (nextEnd === null || seen >= nextEnd || seen - mark >= markEvery) {
+      // The time can still be asked for after the store closed.
+      if (closed || !db.isOpen) return seen;
       // The caller's transaction may roll back, so the record waits for its end.
       if (db.isTransaction) queueMicrotask(record);
       else record();
@@ -200,6 +210,13 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   // keep their name while their tasks wait to be moved.
   const facts = (agentIds: readonly string[]) =>
     new Map([...inspect(agentIds)].map(([id, item]) => [id, item.facts]));
+
+  // The last role and tier of revoked sessions. The trigger above keeps them
+  // whichever way a grant goes, because the grant itself is deleted.
+  function past(agentIds: readonly string[]) {
+    return new Map(db.prepare("SELECT * FROM dash_past_sessions WHERE session IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(agentIds)).map(row => [String(row.session), { role: row.role as Role, tier: row.tier as Tier }]));
+  }
 
   // A reset time that has passed proves nothing. Only a new report does.
   function usedUp(usage: SessionFacts["usage"]) {
@@ -302,6 +319,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   return {
     ...working,
     facts,
+    past,
     clock,
     // The same answer for an orchestrator that creates or delivers work.
     mayStartWork: mayTakeWork,
@@ -309,17 +327,28 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // The device provider for the action layer. Sessions end and are stored as
     // ended before trust changes, so a crash or a late answer cannot leave one
     // alive, and trust that returns finds none to revive.
-    guardDevices(tasks: Pick<TaskService, "batch">, devices: Pick<DeviceProvider, "act" | "capability" | "list">):
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
         async act(intent) {
           const { machineId, action } = intent;
           // The provider refuses to change the machine that runs the service.
-          if (devices.list().some(machine => machine.id === machineId && machine.host)) return devices.act(intent);
+          const machine = devices.list().find(item => item.id === machineId);
+          if (machine?.host) return devices.act(intent);
+          const open = machine?.identityWarning;
+          // A decision about an open warning must name exactly that one. It is
+          // checked before any session ends, so a refusal changes nothing.
+          if (action === "accept_change" && open && (intent.warning?.firstAt !== open.firstAt ||
+              intent.warning.fingerprint !== (open.fingerprint ?? machine.presentedFingerprint))) {
+            return { status: "denied", code: "stale", message: `The identity warning of ${machine.name} is not the one that ` +
+              "you decided on. Nothing changed. Look at the machine and decide again." };
+          }
+          // Sessions belong to the approved key. Another one never takes them over.
+          const replaces = action === "accept_change" && !!open && intent.fingerprint === intent.warning?.fingerprint;
           busy.push(machineId);
           try {
-            const ended = action === "revoke" || !trusted(machineId) ? endOn(tasks, [machineId]) : 0;
+            const ended = action === "revoke" || replaces || !trusted(machineId) ? endOn(tasks, [machineId]) : 0;
             const outcome = await devices.act(intent);
             if (!ended) return outcome;
             const note = ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.`;
