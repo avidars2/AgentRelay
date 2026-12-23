@@ -25,7 +25,7 @@ export function StatusStrip() {
         const state = machine.trust === "changed" ? trust(machine) : connection(machine);
         return <li key={machine.id}><button type="button" onClick={() => open(machine.id)}
           title={`${machine.name}. ${state.detail}`}>
-          <b>{machine.name}</b><Chip tone={state.tone}>
+          <b><span className="sr-only">Machine: </span>{machine.name}</b><Chip tone={state.tone}>
             {`${state.label}, ${count(agentsOn(view, machine.id).length, "agent")}`}</Chip></button></li>;
       })}
       {rest > 0 && <li className="cc-rest"><button type="button" onClick={() => go("Machines")}><b>{rest} more</b>

@@ -207,10 +207,9 @@ test("a live row offers its actions, and closing a dialog stays in the inspector
   interrupt.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("dialog", { name: /Interrupt/ })).toBeVisible();
-  // Its Escape closes the dialog only. The row must not take the focus meanwhile.
-  const left = vi.fn();
-  const row = screen.getByRole("option", { name: /^Package the canyon map,/, hidden: true });
-  row.addEventListener("focus", left);
+  // Its Escape closes the dialog only. The page behind it is inert, so a wrong
+  // attempt to leave the inspector shows in the call and not in the focus.
+  const left = vi.spyOn(screen.getByRole("option", { name: /^Package the canyon map,/, hidden: true }), "focus");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(interrupt).toHaveFocus());
   expect(left).not.toHaveBeenCalled();

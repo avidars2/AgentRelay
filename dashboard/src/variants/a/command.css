@@ -58,7 +58,7 @@
   .cc-overview {
     display: grid; grid-template-columns: 16.75rem minmax(0, 1fr) 18.25rem; gap: 1px; height: 100%; background: var(--line);
   }
-  @media (min-width: 1500px) { .cc-overview { grid-template-columns: 18.5rem minmax(0, 1fr) 24rem; } }
+  @media (min-width: 1500px) { .cc-overview { grid-template-columns: 18.5rem minmax(0, 1fr) 22rem; } }
   .cc-center { display: grid; grid-template-rows: fit-content(62%) minmax(8rem, 1fr); gap: 1px; min-height: 0; min-width: 0; container-type: inline-size; }
   .cc-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
   /* The lower edge glows while there is more below. The first layer moves with
@@ -109,7 +109,7 @@
   .cc-task > :last-child { text-align: right; }
   .cc-agent > .cc-wide { display: none; }
   @container (min-width: 50rem) {
-    .cc-agent { grid-template-columns: minmax(11rem, 1.1fr) 8.5rem minmax(9rem, .8fr) minmax(0, 1.7fr) 9rem; }
+    .cc-agent { grid-template-columns: minmax(10.5rem, 1fr) 7.75rem minmax(8.5rem, .8fr) minmax(0, 2.1fr) 8.5rem; }
     .cc-agent > .cc-wide { display: grid; }
   }
   .cc-row:not(.cc-columns) { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
