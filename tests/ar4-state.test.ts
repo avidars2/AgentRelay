@@ -480,22 +480,24 @@ test("the view holds the open and closed limits and counts what it leaves out", 
   assert.deepEqual(view.tasks.map(task => task.id), names(0, total));
   assert.deepEqual(view.omitted, { tasks: 0, messages: 0 });
 
-  // Past them the oldest closed tasks go, and the open ones that time out
-  // last. An overdue task or an old request is never the one left out.
+  // The service refuses an open task past the limit, so the open ones can
+  // never be the ones left out. Past the closed limit the oldest closed go.
   const extra = 3;
-  add(total, extra, true);
-  add(total + extra, extra, false);
+  assert.throws(() => s.create("task" + total), /capacity/);
+  for (const id of names(limits.closedTasks, limits.closedTasks + extra)) {
+    s.advance(10);
+    s.act("", "cancel", id, 1);
+  }
+  add(total, extra, false);
   s.state.invalidate();
   // One statement reads the tasks, whatever their number. Each task that
   // is not sent yet adds two rule checks.
   assert.equal(s.sql(() => { view = s.state.snapshot(); }), 4 + 2 * limits.openTasks);
   assert.equal(view.tasks.length, total);
-  assert.deepEqual(view.omitted, { tasks: 2 * extra, messages: 0 });
-  assert.deepEqual(view.tasks.map(task => task.id), [
-    ...names(extra, limits.closedTasks), ...names(limits.closedTasks, total), ...names(total, total + extra)
-  ]);
+  assert.deepEqual(view.omitted, { tasks: extra, messages: 0 });
+  assert.deepEqual(view.tasks.map(task => task.id), names(extra, total + extra));
   assert.deepEqual(view.tasks.filter(task => task.phase === "cancelled").map(task => task.id),
-    [...names(extra, limits.closedTasks), ...names(total, total + extra)]);
+    names(extra, limits.closedTasks + extra));
 
   // Messages keep the newest up to their limit.
   s.messages.rows = Array.from({ length: limits.messages + 5 }, (_, index) => message("m" + index, start + index));
