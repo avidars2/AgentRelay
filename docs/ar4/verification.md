@@ -42,7 +42,9 @@ real store and sockets, two signed-in browsers and a clock that the test moves.
   Covered are old versions, unknown fields such as `actor`, an unavailable
   action, a wrong state, a foreign origin and a missing or false proof.
 - A client that lost its connection gets one snapshot, equal to what the
-  other client followed by updates. The snapshot runs no SQL.
+  other client followed by updates. The snapshot comes from the cache. In the
+  test it runs no SQL. When more than a minute has passed since the service last
+  stored the time, a new tab also causes one transaction of 5 statements for that.
 - An action whose answer was lost happened once, also when it is repeated
   after a restart. The operation cannot be reused for something else.
 - Freeze from one client binds the other before it has heard of it. Running
@@ -151,9 +153,11 @@ uncompressed. On loopback that costs little.
 
 What this means for the [budget](../milestones/AR4.md#load-and-storage-budget):
 
-- Met: no idle SQL or frames, cached snapshots without SQL, one snapshot for
-  each reconnect, and one action, one transaction and three updates for a
-  freeze with three tabs.
+- Met: no idle SQL or frames, one cached snapshot for each reconnect, and one
+  action, one transaction and three updates for a freeze with three tabs.
+- A cached snapshot runs no view SQL. A new tab can still cause the 5 statements
+  that store the time, at most about once a minute. The rows above with 0 were
+  measured within that minute.
 
 Two findings about cost. Neither gives a wrong result.
 
@@ -175,27 +179,45 @@ Two findings about cost. Neither gives a wrong result.
 
 Tried on this Mac in temporary directories. The build of `04b6f9a` wrote a
 store with twelve tasks in different states and three sessions of 8 and 24
-hours. The build of main (`d92f829`) opened it with `tasks.js operator`. This
-was a manual check with a script outside the repository.
+hours. The build of main (`d92f829`) opened it with `tasks.js operator`. A second
+store tried the protections named below, most of which the independent review
+found first. These were manual checks with scripts outside the repository.
+
+**Before a rollback:** finish or stop running work and reconcile it. Revoke
+every agent that must not work. Do not rely on a pause. Then freeze, and stop the
+service with Ctrl+C. Freeze and revocation both held on main. Before you lift the
+freeze there, check the open tasks, because the lost protections then matter.
 
 What works:
 
 - Main lists all twelve tasks. States, holds, reports, reservations and the
   freeze are kept. The running task becomes `uncertain`, as after any restart.
-- Agents with the same keys keep their sessions and roles, also longer ones
-  than main itself would grant.
-- Every open task could be finished on main: new, sent, accepted, reported,
-  corrected, blocked, uncertain, and a push that was approved before the
-  rollback. A push without approval was still refused until main approved it.
-  The running task was closed as stopped.
+- Main keeps the stored sessions and roles, also longer ones than it would
+  grant itself. They only help a client that still has its key. The shipped
+  client does not, see below.
+- **With a test client that kept its keys**, every open task could be finished
+  on main: new, sent, accepted, reported, corrected, blocked, uncertain, and a
+  push that was approved before the rollback. A push without approval was still
+  refused until main approved it. The running task was closed as stopped.
 - Main could add a task. The new build then opened the store again with all 13
   tasks, the names of the sessions and the message. SQLite reported no damage.
 
 What does not:
 
-- **A pause is lost.** Main does not know it. An agent that was paused in the
-  dashboard could accept and start work on main. A freeze does hold, so freeze
-  before a rollback and revoke who must not work.
+- **A pause is lost.** An agent that was paused in the dashboard could accept
+  and start work on main.
+- **The stop for used-up usage is lost.** An agent that had reported 5 of 5
+  turns was refused as `paused` before, and could accept work on main.
+- **A tier limit can be lost.** With orchestrator to builder limited to tier A
+  and the creator of the task moved to the reviewer role, `start` asked for
+  approval before. On main it ran without approval.
+- **Revoking on main does not stop the record of running work.** The task of the
+  revoked agent stayed `running`. The new build makes it `uncertain`.
+- **Agents that use the shipped client need a new grant.** `tasks.js client` makes
+  a new key at each start and ends with the service. On main its second start had
+  another key and was `unpaired`. Tasks accepted under the old key stay with the
+  old session. The new session of that agent was refused when it read one. Main
+  has a `handoff` command for this, which was not tried here.
 - After the service was killed instead of stopped, main refuses to start with
   `EADDRINUSE` until `tasks.sock` is removed by hand. After a clean stop it starts.
 - Main lists tasks by id. Title and repository only appear when one is read.
