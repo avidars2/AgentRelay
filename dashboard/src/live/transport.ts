@@ -2,7 +2,7 @@ import type {
   Connection, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceSource, WorkspaceView
 } from "../contracts";
 import {
-  csrfHeader, paths, protocolVersion, type ClientFrame, type ServerFrame, type SessionReply
+  eventsProtocol, paths, proofHeader, protocolVersion, type ClientFrame, type ServerFrame, type SessionReply
 } from "./contracts/wire";
 
 // The view store of ./state. Stated here so this file also builds alone.
@@ -24,6 +24,8 @@ export const timing = {
   // Failed attempts in a row before "reconnecting" becomes "offline".
   offlineAfter: 3,
   snapshotMs: 10_000,
+  // How long a new tab waits for a signed-in tab to share the session.
+  askMs: 500,
   // Longer than the service takes to give up on an action.
   requestMs: 20_000
 } as const;
@@ -36,6 +38,8 @@ const text = {
   mismatch: "This page and the workspace service do not match. Reload the page.",
   noAnswer: "The workspace service did not answer. Check what the current view shows, then retry this same action.",
   session: "The operator session is no longer valid. Nothing was changed.",
+  uncertain: "This retry was not carried out, because the page is not signed in or not connected. The earlier " +
+    "attempt may still have happened. Sign in again, then retry this same action.",
   notConnected: "Not connected to the workspace service. Nothing was sent.",
   history: "History could not be read from the workspace service."
 };
@@ -44,7 +48,7 @@ type Fields = Record<string, unknown>;
 const fields = (value: unknown): Fields | null =>
   typeof value === "object" && value !== null ? value as Fields : null;
 const isSession = (body: unknown): body is SessionReply =>
-  typeof fields(body)?.csrf === "string" && typeof fields(body)?.expires === "number";
+  typeof fields(body)?.proof === "string" && typeof fields(body)?.expires === "number";
 function isOutcome(body: unknown): body is Outcome {
   const outcome = fields(body);
   switch (outcome?.status) {
@@ -70,20 +74,45 @@ function parseFrame(data: unknown): ServerFrame | null {
 
 // The link carries a single-use token after "#". Take it out of the address
 // and the history entry before anything else can read or store it.
-function takeLaunchToken(): string | null {
+function takeLaunchToken(before = ""): string | null {
   const token = /^#launch=([A-Za-z0-9_-]+)$/.exec(location.hash)?.[1] ?? null;
-  if (token) history.replaceState(null, "", location.pathname + location.search);
+  if (token) history.replaceState(null, "", location.pathname + location.search + before);
   return token;
 }
 
+// The proof of the session. Both the storage and the channel belong to this
+// exact origin, port included, unlike a cookie. The storage is this tab's own.
+export const proofKey = "agentrelay-proof";
+const channelName = "agentrelay-session";
+type TabMessage =
+  // A tab without a session asks. Every signed-in tab answers.
+  | { type: "ask" }
+  | { type: "proof"; proof: string }
+  // A link was used in one tab. Signed-out tabs may ask again.
+  | { type: "signed_in" }
+  // This one session is over, or the operator signed this browser out.
+  | { type: "expired" | "signed_out"; proof: string };
+// A browser may forbid storage. Then the proof lives in memory only.
+const proofIn = (storage: () => Storage) => ({
+  get() { try { return storage().getItem(proofKey); } catch { return null; } },
+  set(proof: string | null) {
+    try {
+      if (proof) storage().setItem(proofKey, proof);
+      else storage().removeItem(proofKey);
+    } catch { /* memory only */ }
+  }
+});
+
 // Live source over the local service. It signs in with the launch link or
-// the existing cookie, keeps one socket open, and tells the truth about the
-// connection. The store decides what the frames mean.
-export function openTransport(store: ViewStore): LiveSource {
+// the proof of an earlier sign-in, keeps one socket open, and tells the
+// truth about the connection. The store decides what the frames mean.
+export function openTransport(store: ViewStore, storage: () => Storage = () => sessionStorage): LiveSource {
+  const stored = proofIn(storage);
   const watchers = new Set<(connection: Connection) => void>();
   let connection: Connection = { state: "connecting" };
   let launch = takeLaunchToken();
-  let session: SessionReply | null = null;
+  // Null while signed out.
+  let proof = stored.get();
   let socket: WebSocket | null = null;
   // Either the wait before the next attempt or the wait for a snapshot.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -91,6 +120,14 @@ export function openTransport(store: ViewStore): LiveSource {
   let resyncing = false;
   // Rises whenever a pending attempt must give up: restart and close.
   let attempt = 0;
+  // Actions whose outcome is not known. Only the service's own answer to
+  // the same operation settles one.
+  const uncertain = new Set<string>();
+  const channel = new BroadcastChannel(channelName);
+  let closed = false;
+  const tell = (message: TabMessage) => { if (!closed) channel.postMessage(message); };
+  // Waiting for another tab to share its proof.
+  const askers = new Set<(proof: string | null) => void>();
   // Whoever asked for a view before the first one arrived.
   let first: { promise: Promise<WorkspaceView>; resolve(view: WorkspaceView): void; reject(error: Error): void } | null = null;
 
@@ -104,7 +141,7 @@ export function openTransport(store: ViewStore): LiveSource {
     const abort = new AbortController();
     const limit = setTimeout(() => abort.abort(), timing.requestMs);
     try {
-      const response = await fetch(path, { ...init, credentials: "same-origin", cache: "no-store", signal: abort.signal });
+      const response = await fetch(path, { ...init, credentials: "omit", cache: "no-store", signal: abort.signal });
       return { status: response.status, body: await response.json().catch(() => null) };
     } catch {
       return null;
@@ -113,21 +150,69 @@ export function openTransport(store: ViewStore): LiveSource {
     }
   }
 
+  function keep(next: string | null) {
+    proof = next;
+    stored.set(next);
+  }
+
+  // The first proof another tab holds that was not tried before. Null when
+  // no tab answers in time.
+  function ask(tried: Set<string>): Promise<string | null> {
+    return new Promise(resolve => {
+      const answer = (offered: string | null) => {
+        if (offered && tried.has(offered)) return;
+        clearTimeout(limit);
+        askers.delete(answer);
+        resolve(offered);
+      };
+      const limit = setTimeout(() => answer(null), timing.askMs);
+      askers.add(answer);
+      tell({ type: "ask" });
+    });
+  }
+
   // "refused": the service answered and there is no session. "lost": it did
-  // not answer, so the same step can be tried again.
-  async function signIn(token: string | null): Promise<"ok" | "refused" | "lost"> {
-    const answer = await request(paths.session, token
-      ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) }
-      : {});
-    if (answer?.status === 200 && isSession(answer.body)) {
-      session = answer.body;
-      return "ok";
+  // not answer, so the same step can be tried again. "stale": something else
+  // decided meanwhile, so this answer must not count.
+  type SignIn = "ok" | "refused" | "lost" | "stale";
+  // 408 means the request got stuck, for example while the computer slept.
+  const verdict = (answer: { status: number } | null) =>
+    answer && answer.status >= 400 && answer.status < 500 && answer.status !== 408 ? "refused" : "lost";
+
+  async function exchange(token: string, mine: number): Promise<SignIn> {
+    const answer = await request(paths.session,
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+    if (mine !== attempt) return "stale";
+    if (answer?.status !== 200 || !isSession(answer.body)) return verdict(answer);
+    keep(answer.body.proof);
+    tell({ type: "signed_in" });
+    return "ok";
+  }
+
+  // Checks the proof of this tab, then those of other tabs.
+  async function resume(mine: number): Promise<SignIn> {
+    const tried = new Set<string>();
+    for (;;) {
+      if (!proof) {
+        const offered = await ask(tried);
+        if (mine !== attempt) return "stale";
+        if (!offered) return "refused";
+        keep(offered);
+      }
+      const checked: string = proof!;
+      const answer = await request(paths.session, { headers: { [proofHeader]: checked } });
+      if (mine !== attempt) return "stale";
+      if (answer?.status === 200) return "ok";
+      if (verdict(answer) === "lost") return "lost";
+      tried.add(checked);
+      forget();
     }
-    const refused = !!answer && answer.status >= 400 && answer.status < 500;
-    // A link that was already used may have left a good cookie behind.
-    if (token && refused) return signIn(null);
-    if (refused) session = null;
-    return refused ? "refused" : "lost";
+  }
+
+  // Every tab that holds this proof drops it too.
+  function forget() {
+    if (proof) tell({ type: "expired", proof });
+    keep(null);
   }
 
   function drop() {
@@ -139,7 +224,7 @@ export function openTransport(store: ViewStore): LiveSource {
   function signedOut() {
     attempt++;
     drop();
-    session = null;
+    forget();
     store.clear();
     report({ state: "signed_out", reason: text.signedOut });
   }
@@ -190,14 +275,17 @@ export function openTransport(store: ViewStore): LiveSource {
 
   async function connect() {
     const mine = ++attempt;
-    const result = await signIn(launch);
-    if (mine !== attempt) return;
+    let result = launch ? await exchange(launch, mine) : "refused";
+    if (result === "stale") return;
     if (result !== "lost") launch = null;
+    // Without a link, or with a used one, an earlier sign-in may still hold.
+    if (result === "refused") result = await resume(mine);
+    if (result === "stale") return;
     if (result === "refused") return signedOut();
     if (result === "lost") return retry();
     let opened: WebSocket;
     try {
-      opened = new WebSocket(location.origin.replace(/^http/, "ws") + paths.events);
+      opened = new WebSocket(location.origin.replace(/^http/, "ws") + paths.events, [eventsProtocol, proof!]);
     } catch {
       return retry();
     }
@@ -212,11 +300,67 @@ export function openTransport(store: ViewStore): LiveSource {
     };
   }
 
-  // After the service refused a request. Finds out whether the session is
-  // gone or was replaced by a newer sign-in in another tab.
-  async function recheck() {
-    const mine = attempt;
-    if (await signIn(null) === "refused" && mine === attempt) signedOut();
+  function restart() {
+    if (closed) return;
+    drop();
+    failures = 0;
+    report({ state: "connecting" });
+    void connect();
+  }
+  async function endSession() {
+    if (!proof) return true;
+    const answer = await request(paths.session, { method: "DELETE", headers: { [proofHeader]: proof } });
+    return answer?.status === 200 || answer?.status === 401;
+  }
+
+  channel.onmessage = ({ data }: MessageEvent<TabMessage>) => {
+    if (data.type === "ask") {
+      if (proof) tell({ type: "proof", proof });
+    } else if (data.type === "proof") {
+      for (const answer of [...askers]) answer(data.proof);
+    } else if (data.type === "signed_in") {
+      if (connection.state === "signed_out") restart();
+    } else if (proof && (data.proof === proof || data.type === "signed_out")) {
+      // Signing out covers this whole browser. A tab with a session of its
+      // own ends that one too. An expiry covers only the session it names.
+      if (data.proof !== proof) void endSession();
+      // Already told. Drop it without telling the others again.
+      keep(null);
+      // A link being exchanged right now is a newer sign-in.
+      if (!launch) signedOut();
+    }
+  };
+  // A new link can be opened in a tab that already shows the dashboard.
+  // Only the part after "#" changes then, so the page does not reload.
+  function followLink(event: HashChangeEvent) {
+    const token = takeLaunchToken(new URL(event.oldURL).hash);
+    if (!token) return;
+    launch = token;
+    restart();
+  }
+  addEventListener("hashchange", followLink);
+
+  // What became of this one attempt.
+  async function attemptIntent(intent: Intent): Promise<Outcome> {
+    // Refused at the door, so this attempt changed nothing. An earlier
+    // attempt at the same operation may have. Then it stays unknown.
+    const refused = (code: "unavailable" | "expired", message: string): Outcome => uncertain.has(intent.operationId)
+      ? { status: "unknown", message: text.uncertain } : { status: "denied", code, message };
+    if (!proof) return refused("unavailable", text.notConnected);
+    const answer = await request(paths.intents, {
+      method: "POST", headers: { "content-type": "application/json", [proofHeader]: proof },
+      body: JSON.stringify(intent)
+    });
+    if (answer && isOutcome(answer.body)) return answer.body;
+    if (answer?.status !== 401 && answer?.status !== 403) return { status: "unknown", message: text.noAnswer };
+    recheck();
+    return refused("expired", text.session);
+  }
+
+  // After the service refused a request. A fresh connection finds out
+  // whether the session is gone or another tab has a newer one.
+  function recheck() {
+    if (connection.state === "online") restart();
   }
 
   void connect();
@@ -225,11 +369,7 @@ export function openTransport(store: ViewStore): LiveSource {
       const view = store.current();
       if (view) return Promise.resolve(view);
       // Asking again from a dead end is the operator's "Try again".
-      if (connection.state === "signed_out" || connection.state === "error") {
-        failures = 0;
-        report({ state: "connecting" });
-        void connect();
-      }
+      if (connection.state === "signed_out" || connection.state === "error") restart();
       if (!first) {
         let resolve!: (view: WorkspaceView) => void;
         let reject!: (error: Error) => void;
@@ -245,37 +385,37 @@ export function openTransport(store: ViewStore): LiveSource {
       return () => { watchers.delete(call); };
     },
     async submit(intent: Intent): Promise<Outcome> {
-      if (!session) return { status: "denied", code: "unavailable", message: text.notConnected };
-      const answer = await request(paths.intents, {
-        method: "POST", headers: { "content-type": "application/json", [csrfHeader]: session.csrf },
-        body: JSON.stringify(intent)
-      });
-      if (answer && isOutcome(answer.body)) return answer.body;
-      if (answer?.status !== 401 && answer?.status !== 403) return { status: "unknown", message: text.noAnswer };
-      // The service turned the request away before it read the action.
-      void recheck();
-      return { status: "denied", code: "expired", message: text.session };
+      const outcome = await attemptIntent(intent);
+      if (outcome.status === "unknown") uncertain.add(intent.operationId);
+      else uncertain.delete(intent.operationId);
+      return outcome;
     },
     async history(query: HistoryQuery): Promise<HistoryPage> {
       const search = new URLSearchParams();
       for (const [name, value] of Object.entries(query)) if (value !== undefined) search.set(name, String(value));
       const chosen = search.toString();
-      const answer = session && await request(`${paths.history}${chosen && `?${chosen}`}`,
-        { headers: { [csrfHeader]: session.csrf } });
+      const answer = proof ? await request(`${paths.history}${chosen && `?${chosen}`}`,
+        { headers: { [proofHeader]: proof } }) : null;
       if (answer && answer.status === 200 && isPage(answer.body)) return answer.body;
-      if (answer?.status === 401 || answer?.status === 403) void recheck();
+      if (answer?.status === 401 || answer?.status === 403) recheck();
       throw Error(text.history);
     },
     async signOut() {
-      if (!session) return true;
-      const answer = await request(paths.session, { method: "DELETE", headers: { [csrfHeader]: session.csrf } });
-      const gone = answer?.status === 200 || answer?.status === 401;
-      if (gone) signedOut();
+      const held = proof;
+      const gone = await endSession();
+      // The service says goodbye to the open sockets first, so this tab may
+      // already have dropped the proof. The other tabs still need to know.
+      if (gone && held) tell({ type: "signed_out", proof: held });
+      if (gone && held && proof === held) signedOut();
       return gone;
     },
     close() {
+      closed = true;
       attempt++;
       drop();
+      removeEventListener("hashchange", followLink);
+      channel.close();
+      for (const answer of [...askers]) answer(null);
       watchers.clear();
       first?.reject(Error("The workspace connection was closed."));
       first = null;

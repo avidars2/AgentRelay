@@ -4,7 +4,7 @@ import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { csrfHeader, limits, paths } from "../dashboard/src/live/contracts/wire.js";
+import { eventsProtocol, limits, paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
 import { loadAssets } from "../src/dashboard/host/assets.js";
 import { createHost, defaults } from "../src/dashboard/host/index.js";
 import { acquireLock, lockName, type LockProbe } from "../src/dashboard/host/lock.js";
@@ -90,7 +90,7 @@ test("the launch link is exchanged once for a protected session", async t => {
 
   for (const wrong of ["A".repeat(43), "", tokenOf(link).slice(1), `${tokenOf(link)}x`, 7, null]) {
     const refused = await exchange(wrong);
-    assert.deepEqual([refused.status, refused.json(), refused.headers["set-cookie"]], [401, { error: "launch" }, undefined]);
+    assert.deepEqual([refused.status, refused.json()], [401, { error: "launch" }]);
   }
   assert.equal((await call(host, paths.session, {
     method: "POST", headers: { origin: host.origin, "content-type": "text/plain" }, body: tokenOf(link)
@@ -99,20 +99,19 @@ test("the launch link is exchanged once for a protected session", async t => {
   const granted = await exchange(tokenOf(link));
   assert.equal(granted.status, 200);
   assert.equal(granted.headers["cache-control"], "no-store");
-  const cookies = granted.headers["set-cookie"]!;
-  assert.equal(cookies.length, 1);
-  assert.match(cookies[0]!, new RegExp(
-    `^agentrelay-${host.port}=[A-Za-z0-9_-]{43}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${defaults.sessionMs / 1000}$`));
+  // The proof is in the body only. Nothing is left for a browser to send by itself.
+  assert.equal(granted.headers["set-cookie"], undefined);
   const reply = granted.json();
-  assert.deepEqual(Object.keys(reply).sort(), ["csrf", "expires"]);
-  assert.match(reply.csrf, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(Object.keys(reply).sort(), ["expires", "proof"]);
+  assert.match(reply.proof, /^[A-Za-z0-9_-]{43}$/);
+  assert.ok(!JSON.stringify(granted.headers).includes(reply.proof));
   assert.equal(reply.expires, time.clock() + defaults.sessionMs);
-  const cookie = cookies[0]!.split(";")[0]!;
-  assert.equal(new Set([tokenOf(link), cookie.split("=")[1], reply.csrf]).size, 3);
+  assert.notEqual(reply.proof, tokenOf(link));
 
   assert.equal((await exchange(tokenOf(link))).status, 401);
-  const again = await call(host, paths.session, { headers: { cookie, "sec-fetch-site": "same-origin" } });
-  assert.deepEqual([again.status, again.json()], [200, reply]);
+  // Asking again needs the proof and never hands it out.
+  const again = await call(host, paths.session, { headers: { [proofHeader]: reply.proof, "sec-fetch-site": "same-origin" } });
+  assert.deepEqual([again.status, again.json()], [200, { expires: reply.expires }]);
   assert.equal(again.headers["set-cookie"], undefined);
 });
 
@@ -135,27 +134,37 @@ test("a replaced or late launch link is refused", async t => {
   assert.equal((await exchange(expired)).status, 401);
 });
 
-test("requests without a valid session are refused", async t => {
+test("nothing but the proof in its header is accepted", async t => {
   const { host, actions, state } = await start(t);
   const session = await signIn(host);
-  const name = `agentrelay-${host.port}`;
-  const cookies = [
-    undefined, `${name}=`, `${name}=${"A".repeat(43)}`, `other=${session.cookie.split("=")[1]}`,
-    `agentrelay-${host.port + 1}=${session.cookie.split("=")[1]}`,
-    // The same name twice is ambiguous, even when one value is right.
-    `${session.cookie}; ${name}=${"A".repeat(43)}`, `${name}=${session.csrf}`
+  const ended = await signIn(host);
+  await call(host, paths.session, { method: "DELETE", headers: ended.write });
+  const others: Record<string, string>[] = [
+    {}, { [proofHeader]: "" }, { [proofHeader]: "A".repeat(43) }, { [proofHeader]: ended.proof },
+    { [proofHeader]: session.proof.slice(1) }, { [proofHeader]: `${session.proof}, ${session.proof}` },
+    // What a browser would send without being asked, or a client might try.
+    { cookie: `agentrelay-${host.port}=${session.proof}` }, { cookie: `${proofHeader}=${session.proof}` },
+    { authorization: `Bearer ${session.proof}` }, { "x-agentrelay-csrf": session.proof },
+    { "sec-websocket-protocol": `${eventsProtocol}, ${session.proof}` }
   ];
-  for (const cookie of cookies) {
-    const headers = (base: Record<string, string>) => {
-      const { cookie: _, ...rest } = base;
-      return cookie === undefined ? rest : { ...rest, cookie };
-    };
-    assert.equal((await call(host, paths.session, { headers: headers(session.read) })).status, 401, cookie);
-    assert.equal((await call(host, paths.history, { headers: headers(session.read) })).status, 401, cookie);
-    const refused = await call(host, paths.intents, json(freeze, headers(session.write)));
-    assert.deepEqual([refused.status, refused.json()], [401, { error: "session" }], cookie);
-    assert.equal((await call(host, paths.session, { method: "DELETE", headers: headers(session.write) })).status, 401, cookie);
+  const read = { "sec-fetch-site": "same-origin" };
+  const write = { origin: host.origin };
+  for (const other of others) {
+    const label = JSON.stringify(Object.keys(other));
+    for (const refused of [
+      await call(host, paths.session, { headers: { ...read, ...other } }),
+      await call(host, paths.history, { headers: { ...read, ...other } }),
+      await call(host, paths.intents, json(freeze, { ...write, ...other })),
+      await call(host, paths.session, { method: "DELETE", headers: { ...write, ...other } })
+    ]) assert.deepEqual([refused.status, refused.json()], [401, { error: "session" }], label);
   }
+  for (const path of [paths.session, paths.history]) {
+    assert.equal((await call(host, `${path}?proof=${session.proof}`, { headers: read })).status, 401);
+  }
+  const authority = `127.0.0.1:${host.port}`;
+  assert.match(await raw(host, `POST ${paths.intents} HTTP/1.1\r\nHost: ${authority}\r\nOrigin: ${host.origin}\r\n` +
+    `${proofHeader}: ${session.proof}\r\n${proofHeader}: ${session.proof}\r\n` +
+    "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"), / 401 /);
   assert.equal(actions.calls.length, 0);
   assert.equal(state.queries.length, 0);
   assert.equal((await call(host, paths.session, { headers: session.read })).status, 200);
@@ -180,7 +189,7 @@ test("a wrong or missing Origin is refused", async t => {
     assert.equal((await call(host, paths.session, { method: "DELETE", headers })).status, 403, label);
   }
   const twice = `POST ${paths.intents} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nOrigin: ${host.origin}\r\n` +
-    `Origin: ${host.origin}\r\nCookie: ${session.cookie}\r\n${csrfHeader}: ${session.csrf}\r\n` +
+    `Origin: ${host.origin}\r\n${proofHeader}: ${session.proof}\r\n` +
     "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}";
   assert.match(await raw(host, twice), / 403 /);
   const { "sec-fetch-site": __, ...bare } = session.read;
@@ -204,26 +213,27 @@ test("a wrong or missing Origin is refused", async t => {
   assert.equal((await call(host, paths.session, { headers: session.read })).status, 200);
 });
 
-test("actions and history need the anti-forgery token of their own session", async t => {
-  const { host, actions, state } = await start(t);
-  const session = await signIn(host);
-  const other = await signIn(host);
-  const { [csrfHeader]: _, ...none } = session.write;
-  const wrong: Record<string, string>[] = [none, { ...none, [csrfHeader]: "" }, { ...none, [csrfHeader]: "A".repeat(43) },
-    { ...none, [csrfHeader]: other.csrf }, { ...none, [csrfHeader]: session.cookie.split("=")[1]! }];
-  for (const headers of wrong) {
-    const refused = await call(host, paths.intents, json(freeze, headers));
-    assert.deepEqual([refused.status, refused.json()], [403, { error: "csrf" }]);
-    assert.equal((await call(host, paths.session, { method: "DELETE", headers })).status, 403);
-    assert.deepEqual((await call(host, paths.history, { headers })).json(), { error: "csrf" });
+test("a cookie planted by another port changes nothing", async t => {
+  const { host, actions } = await start(t);
+  const planted = `agentrelay-${host.port}=junk; agentrelay-${host.port}=${"A".repeat(43)}`;
+  // As many and as large as a browser keeps for one address.
+  const flood = Array.from({ length: 180 }, (_, i) => `c${i}=${"x".repeat(4090 - String(i).length)}`).join("; ");
+  for (const cookie of [planted, flood]) {
+    assert.equal((await call(host, "/", { headers: { cookie } })).status, 200);
+    const signed = await call(host, paths.session, json({ token: tokenOf(host.launch()) }, { origin: host.origin, cookie }));
+    assert.equal(signed.status, 200);
+    const proof = { [proofHeader]: signed.json().proof };
+    const read = { ...proof, cookie, "sec-fetch-site": "same-origin" };
+    assert.equal((await call(host, paths.session, { headers: read })).status, 200);
+    assert.equal((await call(host, paths.history, { headers: read })).status, 200);
+    const open = await openTab(host,
+      { origin: host.origin, cookie, "sec-websocket-protocol": `${eventsProtocol}, ${signed.json().proof}` });
+    assert.equal(typeof open === "object" && (await open.next()).type, "snapshot");
+    const write = { ...proof, cookie, origin: host.origin };
+    assert.equal((await call(host, paths.intents, json(freeze, write))).json().status, "confirmed");
+    assert.equal((await call(host, paths.session, { method: "DELETE", headers: write })).status, 200);
   }
-  const authority = `127.0.0.1:${host.port}`;
-  assert.match(await raw(host, `POST ${paths.intents} HTTP/1.1\r\nHost: ${authority}\r\nOrigin: ${host.origin}\r\n` +
-    `Cookie: ${session.cookie}\r\n${csrfHeader}: ${session.csrf}\r\n${csrfHeader}: ${session.csrf}\r\n` +
-    "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"), / 403 /);
-  assert.equal(actions.calls.length, 0);
-  assert.equal(state.queries.length, 0);
-  assert.equal((await call(host, paths.session, { headers: session.read })).status, 200);
+  assert.equal(actions.calls.length, 2);
 });
 
 test("an intent reaches the action provider unchanged and its outcome comes back", async t => {
@@ -353,7 +363,7 @@ test("a session ends at its expiry and on sign-out", async t => {
   time.jump(defaults.sessionMs);
   assert.equal((await call(host, paths.session, { headers: overdue.read })).status, 401);
   assert.equal((await call(host, paths.intents, json(freeze, overdue.write))).status, 401);
-  assert.equal(await openTab(host, { cookie: overdue.cookie, origin: host.origin }), 401);
+  assert.equal(await openTab(host, overdue.upgrade), 401);
   time.advance(0);
   assert.equal(time.pending, 0);
 
@@ -361,7 +371,7 @@ test("a session ends at its expiry and on sign-out", async t => {
   const other = await signIn(host);
   const out = await call(host, paths.session, { method: "DELETE", headers: next.write });
   assert.equal(out.status, 200);
-  assert.match(out.headers["set-cookie"]![0]!, new RegExp(`^agentrelay-${host.port}=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0$`));
+  assert.equal(out.headers["set-cookie"], undefined);
   assert.equal((await call(host, paths.session, { headers: next.read })).status, 401);
   assert.equal((await call(host, paths.intents, json(freeze, next.write))).status, 401);
   assert.equal((await call(host, paths.session, { headers: other.read })).status, 200);
@@ -502,7 +512,7 @@ test("connections that ignore shutdown are cut off after the grace period", asyn
   const stuck = connect(host.port, "127.0.0.1");
   const answer = new Promise<string>(resolve => stuck.once("data", chunk => resolve(String(chunk))));
   stuck.write(`GET ${paths.events} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nOrigin: ${host.origin}\r\n` +
-    `Cookie: ${session.cookie}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+    `Sec-WebSocket-Protocol: ${eventsProtocol}, ${session.proof}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
     "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
   assert.match(await answer, /^HTTP\/1\.1 101 /);
   const gone = new Promise<void>(resolve => stuck.on("close", () => resolve()));

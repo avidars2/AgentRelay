@@ -3,7 +3,7 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { z } from "zod";
 import type { StateProvider } from "../../../dashboard/src/live/contracts/service.js";
-import { limits, protocolVersion, type ServerFrame } from "../../../dashboard/src/live/contracts/wire.js";
+import { eventsProtocol, limits, protocolVersion, type ServerFrame } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Timers } from "./api.js";
 import type { Session } from "./sessions.js";
 
@@ -26,7 +26,9 @@ export function createEvents(options: {
 }) {
   const { state, clock, timers } = options;
   const server = new WebSocketServer({
-    noServer: true, clientTracking: false, perMessageDeflate: false, maxPayload: options.clientFrameBytes
+    noServer: true, clientTracking: false, perMessageDeflate: false, maxPayload: options.clientFrameBytes,
+    // The gate found the proof next to this name. Never echo the proof.
+    handleProtocols: () => eventsProtocol
   });
   // Tabs that receive deltas, with the session that let them in.
   const clients = new Map<WebSocket, Session>();

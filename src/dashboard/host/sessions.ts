@@ -1,11 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
-// What a request proves by presenting the cookie. The cookie value itself
-// is never kept, only its digest.
-export type Session = { readonly csrf: string; readonly expires: number };
-type Held = { session: Session; key: Buffer; csrfKey: Buffer };
+// What a request stands for once it presented the proof. The proof itself is
+// handed out once and never kept, only its digest.
+export type Session = { readonly expires: number };
+type Held = { session: Session; key: Buffer };
 
-// 256 bits from the system generator, safe in a URL, a cookie and a header.
+// 256 bits from the system generator, safe in a URL, a header and a
+// WebSocket subprotocol.
 const secret = () => randomBytes(32).toString("base64url");
 const digest = (value: string) => createHash("sha256").update(value).digest();
 // Digests have one length, so timing never depends on what was presented.
@@ -39,28 +40,23 @@ export function createSessions(options: {
       return token;
     },
     // Single use. The right token is spent even when it arrives too late.
-    exchange(token: string): { id: string; session: Session } | null {
+    exchange(token: string): { proof: string; session: Session } | null {
       const offered = launch;
       if (!offered || !matches(offered.key, token)) return null;
       launch = null;
       if (offered.expires <= clock()) return null;
       // The oldest session makes room. Its tabs are signed out.
       if (held.length >= options.limit) drop(held.slice(0, held.length - options.limit + 1));
-      const id = secret();
-      const csrf = secret();
-      const session = { csrf, expires: clock() + options.sessionMs };
-      held.push({ session, key: digest(id), csrfKey: digest(csrf) });
-      return { id, session };
+      const proof = secret();
+      const session = { expires: clock() + options.sessionMs };
+      held.push({ session, key: digest(proof) });
+      return { proof, session };
     },
-    find(id: string): Session | null {
+    find(proof: string): Session | null {
       let found: Session | null = null;
       // Compare against every session. No early exit.
-      for (const item of held) if (matches(item.key, id)) found = item.session;
+      for (const item of held) if (matches(item.key, proof)) found = item.session;
       return found && found.expires > clock() ? found : null;
-    },
-    checkCsrf(session: Session, value: string): boolean {
-      const item = held.find(candidate => candidate.session === session);
-      return !!item && matches(item.csrfKey, value);
     },
     end(session: Session) {
       drop(held.filter(item => item.session === session));

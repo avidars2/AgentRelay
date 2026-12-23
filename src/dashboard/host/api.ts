@@ -4,7 +4,7 @@ import type { Outcome } from "../../../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Gate } from "./gate.js";
-import type { Session, Sessions } from "./sessions.js";
+import type { Sessions } from "./sessions.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 
@@ -68,22 +68,18 @@ export function createApi(options: {
   sessions: Sessions;
   state: StateProvider;
   actions: ActionProvider;
-  clock: () => number;
   timers: Timers;
   actionMs: number;
   // A session began. The host resets its expiry deadline.
   onSession: () => void;
 }) {
-  const { gate, sessions, state, actions, clock, timers } = options;
+  const { gate, sessions, state, actions, timers } = options;
 
-  const reply = (session: Session): SessionReply => ({ csrf: session.csrf, expires: session.expires });
-  const cookie = (value: string, seconds: number) =>
-    ({ "set-cookie": `${gate.cookie}=${value}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${seconds}` });
   const wrongMethod = (res: ServerResponse, allow: string) => send(res, 405, { error: "method" }, { allow });
 
   async function session(req: IncomingMessage, res: ServerResponse) {
     if (req.method === "POST") {
-      const pass = gate.admit(req, { write: true, session: false, csrf: false });
+      const pass = gate.admit(req, { write: true, proof: null });
       if ("status" in pass) return send(res, pass.status, { error: pass.error });
       const body = await readJson(req, 1024);
       if ("status" in body) return send(res, body.status, { error: "body" }, close);
@@ -92,19 +88,18 @@ export function createApi(options: {
       // One answer for a wrong, used or late token.
       if (!made) return send(res, 401, { error: "launch" });
       options.onSession();
-      const seconds = Math.ceil((made.session.expires - clock()) / 1000);
-      return send(res, 200, reply(made.session), cookie(made.id, seconds));
+      return send(res, 200, { proof: made.proof, expires: made.session.expires } satisfies SessionReply);
     }
     if (req.method === "GET") {
-      const pass = gate.admit(req, { write: false, session: true, csrf: false });
+      const pass = gate.admit(req, { write: false, proof: "header" });
       if ("status" in pass) return send(res, pass.status, { error: pass.error });
-      return send(res, 200, reply(pass.session!));
+      return send(res, 200, { expires: pass.session!.expires });
     }
     if (req.method === "DELETE") {
-      const pass = gate.admit(req, { write: true, session: true, csrf: true });
+      const pass = gate.admit(req, { write: true, proof: "header" });
       if ("status" in pass) return send(res, pass.status, { error: pass.error });
       sessions.end(pass.session!);
-      return send(res, 200, {}, cookie("", 0));
+      return send(res, 200, {});
     }
     wrongMethod(res, "GET, POST, DELETE");
   }
@@ -124,7 +119,7 @@ export function createApi(options: {
 
   async function intents(req: IncomingMessage, res: ServerResponse) {
     if (req.method !== "POST") return wrongMethod(res, "POST");
-    const pass = gate.admit(req, { write: true, session: true, csrf: true });
+    const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
     const body = await readJson(req, limits.intentBytes);
     if ("status" in body) {
@@ -140,7 +135,7 @@ export function createApi(options: {
 
   function history(req: IncomingMessage, res: ServerResponse, query: string) {
     if (req.method !== "GET") return wrongMethod(res, "GET");
-    const pass = gate.admit(req, { write: false, session: true, csrf: true });
+    const pass = gate.admit(req, { write: false, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
     const fields = new Map<string, string>();
     let valid = query.length <= maxQuery;

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { limits, paths, protocolVersion, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
+import { eventsProtocol, limits, paths, proofHeader, protocolVersion, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
 import { defaults } from "../src/dashboard/host/index.js";
-import { call, json, openTab, signIn, start, tab, tabWhenFree, turn, until, type Tab } from "./ar4-host-support.js";
+import { call, json, openTab, raw, signIn, start, tab, tabWhenFree, turn, until, type Tab } from "./ar4-host-support.js";
 
 const freeze = { operationId: "op-1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
 const versions = (frames: ServerFrame[]) => frames.map(frame =>
@@ -14,16 +14,26 @@ const stall = (client: Tab) => (client.socket as unknown as { _socket: { pause()
 test("an upgrade needs a session, this Origin and this Host", async t => {
   const { host, time } = await start(t);
   const session = await signIn(host);
-  const good = { cookie: session.cookie, origin: host.origin };
+  const good = session.upgrade;
+  const offer = (list: string) => ({ origin: host.origin, "sec-websocket-protocol": list });
+  const { origin: _, ...noOrigin } = good;
   const refused: [number, Record<string, string>, string?][] = [
     [401, { origin: host.origin }],
-    [401, { origin: host.origin, cookie: `agentrelay-${host.port}=${"A".repeat(43)}` }],
-    [401, { origin: host.origin, cookie: `agentrelay-${host.port}=${session.csrf}` }],
-    [403, { cookie: session.cookie }],
-    [403, { cookie: session.cookie, origin: `http://127.0.0.1:${host.port + 1}` }],
-    [403, { cookie: session.cookie, origin: `http://localhost:${host.port}` }],
-    [403, { cookie: session.cookie, origin: "null" }],
-    [403, { cookie: session.cookie, "sec-fetch-site": "same-origin" }],
+    [401, offer(eventsProtocol)],
+    [401, offer(session.proof)],
+    [401, offer(`${eventsProtocol}, ${"A".repeat(43)}`)],
+    [401, offer(`${session.proof}, ${eventsProtocol}`)],
+    [401, offer(`${eventsProtocol}, ${session.proof}, more`)],
+    [401, offer(`other, ${session.proof}`)],
+    // The proof counts nowhere else on an upgrade.
+    [401, { origin: host.origin, [proofHeader]: session.proof }],
+    [401, { origin: host.origin, cookie: `agentrelay-${host.port}=${session.proof}` }],
+    [401, { origin: host.origin, authorization: `Bearer ${session.proof}` }],
+    [403, noOrigin],
+    [403, { ...good, origin: `http://127.0.0.1:${host.port + 1}` }],
+    [403, { ...good, origin: `http://localhost:${host.port}` }],
+    [403, { ...good, origin: "null" }],
+    [403, { ...noOrigin, "sec-fetch-site": "same-origin" }],
     [421, { ...good, host: `localhost:${host.port}` }],
     [421, { ...good, host: "evil.test" }],
     [404, good, `${paths.events}?session=1`],
@@ -33,17 +43,24 @@ test("an upgrade needs a session, this Origin and this Host", async t => {
   for (const [status, headers, path] of refused) {
     assert.equal(await openTab(host, headers, path), status, JSON.stringify([headers, path]));
   }
-  const plain = await call(host, paths.events, { headers: { cookie: session.cookie, "sec-fetch-site": "same-origin" } });
+  const plain = await call(host, paths.events, { headers: session.read });
   assert.equal(plain.status, 426);
 
   // Origin decides. Browsers do not agree on how they label a socket.
   const open = await openTab(host, { ...good, "sec-fetch-site": "cross-site" });
   assert.equal(typeof open === "object" && (await open.next()).type, "snapshot");
+  // The answer names the protocol and never repeats the proof.
+  const answer = await raw(host, `GET ${paths.events} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nOrigin: ${host.origin}\r\n` +
+    "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+    `Sec-WebSocket-Protocol: ${eventsProtocol}, ${session.proof}\r\n\r\n`, true);
+  assert.match(answer, /^HTTP\/1\.1 101 /);
+  assert.match(answer, new RegExp(`\r\nSec-WebSocket-Protocol: ${eventsProtocol}\r\n`));
+  assert.ok(!answer.includes(session.proof));
   time.advance(defaults.sessionMs);
   assert.equal(await openTab(host, good), 401);
   const next = await signIn(host);
   await call(host, paths.session, { method: "DELETE", headers: next.write });
-  assert.equal(await openTab(host, { cookie: next.cookie, origin: host.origin }), 401);
+  assert.equal(await openTab(host, next.upgrade), 401);
 });
 
 test("a tab gets one snapshot and then every delta in order", async t => {
@@ -205,7 +222,7 @@ test("tabs are limited and a view larger than one frame is never sent", async t 
   const [first, second] = [await tab(host, session), await tab(host, session)];
   await first.next();
   await second.next();
-  assert.equal(await openTab(host, { cookie: session.cookie, origin: host.origin }), 503);
+  assert.equal(await openTab(host, session.upgrade), 503);
   first.socket.close();
   await first.end();
   const replacement = await tabWhenFree(host, session);

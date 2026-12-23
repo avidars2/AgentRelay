@@ -26,6 +26,10 @@ export const defaults = {
   maxConnections: 64,
   queueBytes: 2 * limits.frameBytes,
   clientFrameBytes: 1024,
+  // Cookies of every local server reach this one too, whatever their port. A
+  // browser keeps about 180 of 4 KiB. They are ignored but must not lock the
+  // operator out.
+  headerBytes: 786_432,
   headersMs: 5_000,
   requestMs: 10_000,
   keepAliveMs: 5_000,
@@ -80,7 +84,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
     headersTimeout: bounds.headersMs,
     requestTimeout: bounds.requestMs,
     keepAliveTimeout: bounds.keepAliveMs,
-    maxHeaderSize: 8192
+    maxHeaderSize: bounds.headerBytes
   });
   server.maxConnections = bounds.maxConnections;
   try {
@@ -123,7 +127,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
   }
   const gate = createGate(origin, sessions);
   const api = createApi({
-    gate, sessions, state, actions: options.actions, clock, timers, actionMs: bounds.actionMs, onSession: schedule
+    gate, sessions, state, actions: options.actions, timers, actionMs: bounds.actionMs, onSession: schedule
   });
 
   const headers = {
@@ -174,7 +178,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
     socket.on("error", () => {});
     if (!gate.host(req)) return refuse(socket, 421);
     if (req.url !== paths.events) return refuse(socket, 404);
-    const pass = gate.admit(req, { write: true, session: true, csrf: false });
+    const pass = gate.admit(req, { write: true, proof: "protocol" });
     if ("status" in pass) return refuse(socket, pass.status);
     if (events.full()) return refuse(socket, 503);
     events.upgrade(req, socket, head, pass.session!);

@@ -7,7 +7,7 @@ import type { TestContext } from "node:test";
 import { WebSocket } from "ws";
 import type { Outcome, WorkspaceView } from "../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../dashboard/src/live/contracts/service.js";
-import { csrfHeader, diff, paths, type Delta, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
+import { diff, eventsProtocol, paths, proofHeader, type Delta, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
 import { createHost, type Host, type HostOptions, type Timers } from "../src/dashboard/host/index.js";
 import { disposable } from "./helpers.js";
 
@@ -35,7 +35,8 @@ export function fakeTime(start = 1_700_000_000_000) {
         const due = [...waiting].filter(([, timer]) => timer.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
         if (!due) break;
         waiting.delete(due[0]);
-        now = due[1].at;
+        // A timer that fires late never turns the clock back.
+        now = Math.max(now, due[1].at);
         due[1].run();
       }
       now = end;
@@ -168,13 +169,14 @@ export function call(host: Host, path: string, options: Call = {}): Promise<Repl
   }), `${options.method ?? "GET"} ${path.slice(0, 40)}`);
 }
 
-// For requests no well-behaved client would send. Returns the status line.
-export function raw(host: Host, text: string): Promise<string> {
+// For requests no well-behaved client would send. Returns the status line,
+// or everything that came first.
+export function raw(host: Host, text: string, all = false): Promise<string> {
   return within(new Promise((resolve, reject) => {
     const socket = connect(host.port, "127.0.0.1", () => socket.write(text));
     socket.once("data", chunk => {
       socket.destroy();
-      resolve(String(chunk).split("\r\n")[0]!);
+      resolve(all ? String(chunk) : String(chunk).split("\r\n")[0]!);
     });
     socket.on("error", reject);
   }), "a raw reply");
@@ -188,13 +190,13 @@ export const tokenOf = (link: string) => link.split("#launch=")[1]!;
 export async function signIn(host: Host) {
   const reply = await call(host, paths.session, json({ token: tokenOf(host.launch()) }, { origin: host.origin }));
   assert.equal(reply.status, 200);
-  const cookie = reply.headers["set-cookie"]![0]!.split(";")[0]!;
-  const { csrf, expires } = reply.json() as { csrf: string; expires: number };
+  const { proof, expires } = reply.json() as { proof: string; expires: number };
   return {
-    cookie, csrf, expires,
-    // A same-origin write and a same-origin read, as a browser sends them.
-    write: { cookie, origin: host.origin, [csrfHeader]: csrf },
-    read: { cookie, "sec-fetch-site": "same-origin", [csrfHeader]: csrf }
+    proof, expires,
+    // A same-origin write, read and upgrade, as a browser sends them.
+    write: { origin: host.origin, [proofHeader]: proof },
+    read: { "sec-fetch-site": "same-origin", [proofHeader]: proof },
+    upgrade: { origin: host.origin, "sec-websocket-protocol": `${eventsProtocol}, ${proof}` }
   };
 }
 
@@ -210,7 +212,9 @@ export type Tab = {
 // Resolves to the refusal status when the upgrade is not accepted.
 export function openTab(host: Host, headers: Record<string, string>, path: string = paths.events): Promise<Tab | number> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${host.port}${path}`, { headers });
+    // ws only accepts an echoed protocol that it was given as an option.
+    const { "sec-websocket-protocol": offered, ...rest } = headers;
+    const socket = new WebSocket(`ws://127.0.0.1:${host.port}${path}`, offered?.split(", ") ?? [], { headers: rest });
     const frames: ServerFrame[] = [];
     let read = 0;
     let wake = () => {};
@@ -243,8 +247,8 @@ export function openTab(host: Host, headers: Record<string, string>, path: strin
   });
 }
 
-export async function tab(host: Host, session: { cookie: string }): Promise<Tab> {
-  const opened = await openTab(host, { cookie: session.cookie, origin: host.origin });
+export async function tab(host: Host, session: { upgrade: Record<string, string> }): Promise<Tab> {
+  const opened = await openTab(host, session.upgrade);
   assert.equal(typeof opened, "object", `upgrade refused with ${opened}`);
   return opened as Tab;
 }
@@ -259,9 +263,9 @@ export async function until(done: () => boolean) {
 }
 
 // Opens a tab as soon as the host has room for one.
-export async function tabWhenFree(host: Host, session: { cookie: string }): Promise<Tab> {
+export async function tabWhenFree(host: Host, session: { upgrade: Record<string, string> }): Promise<Tab> {
   for (;;) {
-    const opened = await openTab(host, { cookie: session.cookie, origin: host.origin });
+    const opened = await openTab(host, session.upgrade);
     if (typeof opened !== "number") return opened;
     assert.equal(opened, 503);
     await turn();

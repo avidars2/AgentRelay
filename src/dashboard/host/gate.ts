@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
-import { csrfHeader } from "../../../dashboard/src/live/contracts/wire.js";
+import { eventsProtocol, proofHeader } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Session, Sessions } from "./sessions.js";
 
-export type Refusal = { status: 401 | 403 | 421; error: "host" | "origin" | "session" | "csrf" };
+export type Refusal = { status: 401 | 403 | 421; error: "host" | "origin" | "session" };
 export type Gate = ReturnType<typeof createGate>;
 
 // A header sent twice is ambiguous. Null never equals an allowed value.
@@ -14,9 +14,7 @@ function single(req: IncomingMessage, name: string): string | null | undefined {
 // Decides which requests may reach the service. origin is this host's own,
 // for example http://127.0.0.1:4180. Nothing else is ever allowed.
 export function createGate(origin: string, sessions: Sessions) {
-  const { host: authority, port } = new URL(origin);
-  // Cookies ignore the port. The name keeps two local workspaces apart.
-  const cookie = `agentrelay-${port}`;
+  const authority = new URL(origin).host;
 
   // Exact match. A rebound DNS name arrives with its own Host and stops here.
   const host = (req: IncomingMessage) => single(req, "host") === authority;
@@ -30,29 +28,30 @@ export function createGate(origin: string, sessions: Sessions) {
     return !write && single(req, "sec-fetch-site") === "same-origin";
   }
 
-  function session(req: IncomingMessage): Session | null {
-    const sent = (req.headers.cookie ?? "").split(";").map(pair => pair.trim())
-      .filter(pair => pair.startsWith(`${cookie}=`));
-    return sent.length === 1 ? sessions.find(sent[0]!.slice(cookie.length + 1)) : null;
+  // Only what the page itself adds counts. Cookies ignore the port, so another
+  // local server can read and plant them. They are never looked at.
+  function session(req: IncomingMessage, from: "header" | "protocol"): Session | null {
+    let proof = single(req, from === "header" ? proofHeader : "sec-websocket-protocol");
+    if (from === "protocol" && proof) {
+      // A browser cannot add headers to an upgrade, only this list.
+      const [name, value, ...more] = proof.split(",").map(item => item.trim());
+      proof = name === eventsProtocol && !more.length ? value : null;
+    }
+    return proof ? sessions.find(proof) : null;
   }
 
   return {
-    cookie,
     host,
     // write is true for anything that changes state and for upgrades. Those
-    // must name this origin. Checks run in a fixed order, cheapest first.
-    admit(req: IncomingMessage, needs: { write: boolean; session: boolean; csrf: boolean }):
+    // must name this origin. proof says where the session's proof must be, or
+    // null when none is needed. Checks run in a fixed order, cheapest first.
+    admit(req: IncomingMessage, needs: { write: boolean; proof: "header" | "protocol" | null }):
       { session: Session | null } | Refusal {
       if (!host(req)) return { status: 421, error: "host" };
       if (!sameOrigin(req, needs.write)) return { status: 403, error: "origin" };
-      if (!needs.session) return { session: null };
-      const found = session(req);
-      if (!found) return { status: 401, error: "session" };
-      if (needs.csrf) {
-        const proof = single(req, csrfHeader);
-        if (typeof proof !== "string" || !sessions.checkCsrf(found, proof)) return { status: 403, error: "csrf" };
-      }
-      return { session: found };
+      if (!needs.proof) return { session: null };
+      const found = session(req, needs.proof);
+      return found ? { session: found } : { status: 401, error: "session" };
     }
   };
 }
