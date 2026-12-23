@@ -198,8 +198,9 @@ What does not:
   before a rollback and revoke who must not work.
 - After the service was killed instead of stopped, main refuses to start with
   `EADDRINUSE` until `tasks.sock` is removed by hand. After a clean stop it starts.
-- Main shows no titles, repositories, messages, machines or dashboard history.
-  They stay in the store. The operator of main cannot create a task directly.
+- Main lists tasks by id. Title and repository only appear when one is read.
+  It has no messages, machines or dashboard history, which stay in the store.
+  The operator of main cannot create a task directly.
 
 ## Not known
 
