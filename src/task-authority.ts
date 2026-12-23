@@ -41,7 +41,8 @@ export class Authority {
     return { frozen: row.frozen !== 0, version: Number(row.version) };
   }
 
-  private changed() {
+  // Every change of what a session may do ends approvals given before it.
+  changed() {
     this.db.exec("UPDATE task_policy SET version=version+1");
     return this.policy();
   }
@@ -69,6 +70,14 @@ export class Authority {
     if (!priorPrimary) this.primary(session, now);
     else this.changed();
     return { session, role, tier, expires: now + ttlMs, primary: !priorPrimary };
+  }
+
+  // Sets the end of a session, also of one that has ended. Only the operator
+  // decides this. Nothing else about the grant changes.
+  extend(session: string, expires: number) {
+    const { changes } = this.db.prepare("UPDATE task_grants SET expires=? WHERE session=?").run(expires, session);
+    if (!changes) throw new Denied("unknown_grant");
+    return this.changed();
   }
 
   primary(session: string, now: number) {
