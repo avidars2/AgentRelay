@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { scenarios, sections, type Scenario } from "../../contracts";
+import { seedTime } from "../../preview/seeds";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import { App } from "../../shell/app";
@@ -24,6 +25,8 @@ async function open(scenario: Scenario, prepare: (source: PreviewSource) => void
   await screen.findByRole("heading", { level: 1 });
   return { source, user: userEvent.setup() };
 }
+// The clock of the page, that many minutes before the seeded time, in any time zone.
+const clock = (ago: number) => new Date(seedTime - ago * 60_000).toTimeString().slice(0, 5);
 const slider = () => screen.findByRole<HTMLInputElement>("slider", { name: "Where you left off" });
 const bay = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name}`) });
 const nav = () => within(screen.getByRole("navigation", { name: "Sections" }));
@@ -231,7 +234,9 @@ test.each(["Caught up", "End"])("after %s, a disconnect at the same clock time i
   await waitFor(() => expect(mark).toHaveAttribute("aria-valuetext", expect.stringMatching(/just now, [1-9]\d* changes? recorded/)));
   expect(screen.getByRole("main")).not.toHaveTextContent("nothing was recorded");
   const row = (name: string, title: string) => within(bay(name)).getAllByRole("listitem").find(item => item.textContent!.includes(title))!;
-  expect(row("Waits for you", "Build laptop")).toHaveTextContent("Since your mark");
+  // The last contact is not after the mark, so only the item is new.
+  expect(row("Waits for you", "Build laptop")).toHaveTextContent("New here since you set the mark");
+  expect(row("Waits for you", "Build laptop")).not.toHaveTextContent("Since your mark");
   expect(within(bay("Not known")).getAllByText("Since your mark").length).toBeGreaterThan(0);
   // Taken in, it is old again.
   await user.click(screen.getByRole("button", { name: "Caught up" }));
@@ -341,7 +346,7 @@ test("a message about a task counts as a change of that task", async () => {
   const mark = await slider();
   // From 23:12 to 03:12, before the correction of 03:42.
   fireEvent.change(mark, { target: { value: String(Number(mark.value) + 240 * 60_000) } });
-  expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining("03:12"));
+  expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining(`${clock(78)}, 1 h 18 min ago`));
   expect(within(bay("Changed since your mark")).getByRole("button", { name: "Review who can read save files" })).toBeVisible();
   expect(bay("Nothing new")).not.toHaveTextContent("Review who can read save files");
 });
@@ -399,4 +404,48 @@ test("a task with a failed message is not said to be without a failure", async (
   expect(bay("Waits for you")).toHaveTextContent("Delivery failed");
   expect(bay("Nothing new")).toHaveTextContent("Publish the launch page");
   expect(bay("Nothing new")).not.toHaveTextContent(/decision|failure/);
+});
+
+const line = () => screen.getByRole("complementary", { name: "Since your mark" });
+
+test("pausing an agent is not said to be missing for that agent, only not done by it", async () => {
+  const { user } = await open("Normal day");
+  await slider();
+  await user.click(section("Agents"));
+  await user.click(screen.getAllByRole("button", { name: /Wren/ })[0]!);
+  expect(line()).toHaveTextContent("None recorded by “Wren”");
+  await user.click(screen.getByRole("button", { name: /^Pause/ }));
+  const dialog = screen.queryByRole("dialog");
+  if (dialog) await user.click(within(dialog).getAllByRole("button").at(-1)!);
+  await waitFor(() => expect(line()).toHaveTextContent("7 changes recorded"));
+  expect(line()).toHaveTextContent("None recorded by “Wren”");
+  expect(line()).not.toHaveTextContent("for “Wren”");
+});
+
+test("a task that the view shows as changed is not said to have no change", async () => {
+  const { user } = await open("Normal day", source => { vi.spyOn(source, "history").mockResolvedValue({ entries: [], next: null }); });
+  await slider();
+  await user.click(within(bay("Changed since your mark")).getAllByRole("button")[0]!);
+  expect(line()).toHaveTextContent("The view shows a later change of this task or a later message about it.");
+  expect(line()).not.toHaveTextContent("None recorded");
+});
+
+test("a view that is not current claims nothing about this moment", async () => {
+  const { user, source } = await open("Overnight");
+  const mark = await slider();
+  const page = () => screen.getByRole("main");
+  expect(page()).toHaveTextContent(`${clock(0)}, time of this view`);
+  await user.click(screen.getByRole("button", { name: "Freeze all" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Freeze all" }));
+  await waitFor(() => expect(bay("Nothing new")).toHaveTextContent("New work waits until you resume"));
+  act(() => source.setService(false));
+  expect(page()).toHaveTextContent(`This is the last view that arrived, from 14 Sept, ${clock(0)}.`);
+  // The shared Frozen panel has its own words.
+  for (const part of [...document.querySelectorAll(".d-lede, .d-tape, .d-bay")]) {
+    expect(part).not.toHaveTextContent(/\bnow\b(?! and| on it)|\bago\b|until you resume/);
+  }
+  const position = mark.getAttribute("aria-valuetext")!;
+  expect(position.replace(/^\d+ \w+, /, "")).toBe(`${clock(318)}, at least 17 changes recorded since`);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/things waited for you\. \d+ things were not known\./);
+  expect(screen.getByRole("heading", { name: "The workspace in the last view" })).toBeVisible();
 });

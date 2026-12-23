@@ -23,21 +23,26 @@ export const words = {
   lineOnTask: (whole: boolean, total: number, title: string) => `${atLeast(whole)}${total} on “${title}”`,
   lineByAgent: (whole: boolean, total: number, name: string) => `${atLeast(whole)}${total} by “${name}”`,
   lineList: (subject: string) => `Since your mark: ${subject}`,
-  lineNone: (subject: string) => `None recorded for “${subject}”`,
-  lineNoneLoaded: (subject: string) => `None loaded for “${subject}”`,
+  // On a task, or by an agent. What others did to an agent is not found here.
+  lineNone: (link: "on" | "by", subject: string) => `None recorded ${link} “${subject}”`,
+  lineNoneLoaded: (link: "on" | "by", subject: string) => `None loaded ${link} “${subject}”`,
+  lineNewer: "The view shows a later change of this task or a later message about it. No entry for it is loaded.",
 
   // Headline
   lastView: (time: string) => `This is the last view that arrived, from ${time}.`,
   lastViewAfter: "What happened after it is not known.",
-  thingsWait: (total: number) => `${count(total, "thing waits", "things wait")} for you.`,
+  thingsWait: (total: number, current: boolean) => `${current ? count(total, "thing waits", "things wait")
+    : `${count(total, "thing")} waited`} for you.`,
   nothingWaits: "Nothing is listed as waiting for you.",
-  thingsUnknown: (total: number) => `${count(total, "thing is", "things are")} not known.`,
+  thingsUnknown: (total: number, current: boolean) => `${current ? count(total, "thing is", "things are")
+    : count(total, "thing was", "things were")} not known.`,
   since: (time: string) => `Since ${time}, `,
   changes: (whole: boolean, total: number) => `${atLeast(whole)}${count(total, "change")}`,
   recordedIn: (total: number, name: string) => `${total === 1 ? "was" : "were"} recorded in ${name}.`,
   nothingRecorded: (name: string) => `nothing was recorded in ${name}.`,
   noChangeLoaded: (name: string) => `no change is loaded for ${name}.`,
   newerBelow: "The lists below show something newer that has no entry here.",
+  newHere: "The lists below show something that was not here when you set the mark.",
   reading: "Reading what changed.",
   changesUnknown: "What changed is not known.",
   leftOut: (tasks: number, messages: number) => `This view leaves out ${count(tasks, "older task")} and ${
@@ -46,7 +51,7 @@ export const words = {
   // Why the loaded activity can miss a change
   gapOld: "The recorded activity is from an earlier load, so newer changes can be missing.",
   gapLoading: "The recorded activity is older than this view, so newer changes can be missing.",
-  gapShort: "The loaded activity does not reach back to your mark, so earlier changes can be missing.",
+  gapShort: "The loaded activity does not reach back past your mark, so earlier changes can be missing.",
   gapUnreadable: "Something here has no readable time, so changes can be missing.",
 
   // Tape
@@ -74,13 +79,16 @@ export const words = {
   nothingAfter: "Nothing is recorded after your mark.",
   nothingAfterLoaded: "Nothing after your mark is loaded.",
   beforeFirst: "Before the first record",
+  noRecord: "Nothing is recorded",
   notLoaded: "Not loaded",
-  position: (time: string, age: string, whole: boolean, total: number) =>
-    `${time}, ${age}, ${atLeast(whole)}${count(total, "change")} recorded since`,
+  // The age is left out while the view is not current.
+  position: (time: string, age: string | null, whole: boolean, total: number) =>
+    `${time}, ${age === null ? "" : `${age}, `}${atLeast(whole)}${count(total, "change")} recorded since`,
   keyYou: "You",
-  keyImportant: "Important",
-  keyOther: "Other",
-  now: (time: string) => `${time}, now`,
+  keyImportant: "Others, important",
+  keyOther: "Others",
+  // The view can be older than this moment, also while it is connected.
+  viewEnd: (time: string) => `${time}, time of this view`,
   partLost: "Part of the recorded activity could not be loaded.",
   canBeMissing: "Changes can be missing here.",
   onlyNewest: (total: number) => `Only the newest ${count(total, "entry", "entries")} are loaded. History can load more.`,
@@ -93,7 +101,7 @@ export const words = {
   emptyList: "Nothing is listed here.",
   changed: "Changed since your mark",
   total: (whole: boolean, total: number) => `${atLeast(whole)}${total}`,
-  changedHint: "After your mark. A message can be listed here and also with its delivery item.",
+  changedHint: "This list is for what came after your mark. A message can be listed here and also with its delivery item.",
   changedUnknown: "Not known. The recorded activity is not loaded.",
   noOtherLoaded: "No other change is loaded.",
   noOtherRecorded: "No other change is recorded.",
@@ -111,8 +119,11 @@ export const words = {
   timeNotReported: "Time not reported",
   timeNotKnown: "Time not known",
   lastContact: (age: string) => `Last contact ${age}`,
+  lastChange: (age: string) => `Last change ${age}`,
+  sent: (age: string) => `Sent ${age}`,
   isSince: "Since your mark",
   isBefore: "Before your mark",
+  isNew: "New here since you set the mark",
   openWork: (titles: string) => `Open work: ${titles}`,
   onHold: (titles: string) => `On hold: ${titles}`,
   elsewhere: (total: number) => `${count(total, "more task")} listed separately`,
@@ -142,7 +153,7 @@ export const words = {
   kindMessage: "Messages",
   kindDevice: "Machines",
   deviceNote: "These entries name a machine only in words, so they are not matched to an item.",
-  goneTask: (id: string) => `Task ${id}, not in the current view`,
+  goneTask: (id: string) => `Task ${id}, not in this view`,
   progressOf: (title: string) => `Progress of ${title}`,
   showEntries: (total: number, title: string) => `Show ${count(total, "entry", "entries")} for ${title}`,
   noEntry: "The view shows something newer than your mark. No entry after your mark is loaded for it.",
@@ -155,8 +166,9 @@ export const words = {
   overdue: "Overdue",
   moreTasks: (total: number) => `${count(total, "more open task")}`,
 
-  // The workspace now
+  // The workspace
   workspace: "The workspace now",
+  workspaceThen: "The workspace in the last view",
   asReported: "As last reported.",
   agents: "Agents",
   states: (list: string) => list,

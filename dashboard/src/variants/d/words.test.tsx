@@ -47,7 +47,9 @@ const mine = ({ state }: Facts) => state.entries?.filter(entry => entry.actor ==
 const none = (facts: Facts) => drawn(facts) && !mine(facts).length;
 const certain = (facts: Facts) => whole(facts) && facts.state.wholeRecord;
 const reason = (is: string) => (facts: Facts) => drawn(facts) && facts.state.mark!.reason === is;
-const newer = ({ state, strips }: Facts) => !!state.briefing.changes?.length || strips.some(strip => strip.fresh);
+const side = (is: Strip["side"]) => ({ strips }: Facts) => strips.some(strip => strip.side === is);
+const newer = (facts: Facts) => !!facts.state.briefing.changes?.length || side("since")(facts);
+const news = (facts: Facts) => newer(facts) || side("new")(facts);
 const gap = (is: string) => (facts: Facts) => drawn(facts) && facts.state.gap === is;
 const omitted = ({ view }: Facts) => view.omitted.tasks + view.omitted.messages > 0;
 const strip = (test: (strip: Strip, facts: Facts) => boolean) => (facts: Facts) => facts.strips.some(item => test(item, facts));
@@ -56,12 +58,18 @@ const group = (key: string) => ({ state }: Facts) => !!state.briefing.changes?.s
 const change = (test: (change: NonNullable<Facts["state"]["briefing"]["changes"]>[number]) => boolean) =>
   ({ state }: Facts) => !!state.briefing.changes?.some(test);
 const unloaded = ({ state, view }: Facts) => {
+  if (state.wholeRecord && state.entries!.length && !isTime(state.entries!.at(-1)!.at)) return false;
   const span = tapeSpan(state.mark!, view.now).ms;
   return state.loadedFrom === null || (state.loadedFrom - (view.now - span)) / span > .14;
 };
 const found = ({ state, about }: Facts) => (state.since ?? []).filter(entry =>
   about?.task ? entry.taskId === about.task : entry.actor === about?.agent).length;
 const asked = (facts: Facts) => !!facts.about && !!facts.state.since && !!facts.state.mark;
+// The view itself shows something about the selected task after the mark.
+const later = ({ view, state, about }: Facts) => !!about?.task &&
+  (view.tasks.some(task => task.id === about.task && isTime(task.changedAt) && task.changedAt > state.mark!.at) ||
+  view.messages.some(message => message.taskId === about.task && isTime(message.at) && message.at > state.mark!.at));
+const timed = (time: Strip["time"]) => strip(item => item.time === time && item.at !== null && isTime(item.at));
 const quiet = ({ state }: Facts) => state.briefing.rest.slice().sort((a, b) => order(a) - order(b) || (a.priority ?? 4) - (b.priority ?? 4)).slice(0, 7);
 const order = (task: WorkspaceView["tasks"][number]) =>
   task.phase === "running" ? 0 : task.phase === "verification" ? 1 : task.phase === "created" ? 3 : 2;
@@ -89,27 +97,29 @@ const rows: Record<keyof typeof words, Row> = {
   lineOnTask: ["line", /^(at least )?\d+ on “.+”$/, "Loaded entries after the mark carry the id of the selected task. Same “at least” rule.", facts => asked(facts) && !!facts.about!.task && found(facts) > 0],
   lineByAgent: ["line", /^(at least )?\d+ by “.+”$/, "Loaded entries after the mark have the selected agent as actor. Same “at least” rule.", facts => asked(facts) && !!facts.about!.agent && found(facts) > 0],
   lineList: ["line", /^Since your mark: .+$/, "Name of the list of those entries.", facts => asked(facts) && found(facts) > 0],
-  lineNone: ["line", /^None recorded for “.+”$/, "The loaded activity is complete back to the mark and has no such entry.", facts => asked(facts) && !found(facts) && whole(facts)],
-  lineNoneLoaded: ["line", /^None loaded for “.+”$/, "No such entry is loaded, and the loaded activity is not complete.", facts => asked(facts) && !found(facts) && !whole(facts)],
+  lineNone: ["line", /^None recorded (on|by) “.+”$/, "The loaded activity is complete back to the mark. No entry after it carries the id of the selected task, or has the selected agent as actor, and the view shows nothing later about the task.", facts => asked(facts) && !found(facts) && !later(facts) && whole(facts)],
+  lineNoneLoaded: ["line", /^None loaded (on|by) “.+”$/, "No such entry is loaded, the loaded activity is not complete, and the view shows nothing later about the task.", facts => asked(facts) && !found(facts) && !later(facts) && !whole(facts)],
+  lineNewer: ["line", /^The view shows a later change of this task or a later message/, "The selected task or a message about it has a time after the mark, and no such entry is loaded.", facts => asked(facts) && !found(facts) && later(facts)],
 
-  lastView: ["overview", /^This is the last view that arrived, from .+\.$/, "The connection is not online. The time is the clock of the view.", ({ online }) => !online],
+  lastView: ["overview", /^This is the last view that arrived, from \d+ \w+, \d\d:\d\d\.$/, "The connection is not online. The date and time are the clock of the view.", ({ online }) => !online],
   lastViewAfter: ["overview", /^What happened after it is not known\.$/, "The connection is not online.", ({ online }) => !online],
-  thingsWait: ["overview", /^\d+ things? waits? for you\.$/, "The number is the rows of “Waits for you”, above zero.", ({ state }) => state.briefing.waits.length > 0],
+  thingsWait: ["overview", /^\d+ (things? waits?|things? waited) for you\.$/, "The number is the rows of “Waits for you”, above zero. “Waited” while the connection is not online.", ({ state }) => state.briefing.waits.length > 0],
   nothingWaits: ["overview", /^Nothing is listed as waiting for you\.$/, "“Waits for you” has no row. It speaks of the list only.", ({ state }) => !state.briefing.waits.length],
-  thingsUnknown: ["overview", /^\d+ things? (is|are) not known\.$/, "The number is the rows of “Not known”, above zero.", ({ state }) => state.briefing.unknown.length > 0],
+  thingsUnknown: ["overview", /^\d+ things? (is|are|was|were) not known\.$/, "The number is the rows of “Not known”, above zero. “Was” or “were” while the connection is not online.", ({ state }) => state.briefing.unknown.length > 0],
   since: ["overview", /^Since .+,$/, "A mark is set and entries are loaded. The time is the mark.", drawn],
   changes: ["overview", new RegExp(`^(at least )?${things}$`), "Loaded entries after the mark, above zero. “At least” unless complete back to the mark.", facts => drawn(facts) && total(facts) > 0],
   recordedIn: ["overview", /^(was|were) recorded in .+\.$/, "As the number before it.", facts => drawn(facts) && total(facts) > 0],
   nothingRecorded: ["overview", /^nothing was recorded in .+\.$/, "Complete back to the mark, and no entry after it.", facts => drawn(facts) && !total(facts) && whole(facts)],
   noChangeLoaded: ["overview", /^no change is loaded for .+\.$/, "Not complete, and no entry after the mark is loaded.", facts => drawn(facts) && !total(facts) && !whole(facts)],
-  newerBelow: ["overview", /^The lists below show something newer/, "No entry after the mark is loaded, but a row is newer than the mark or new since “Caught up”.", facts => drawn(facts) && !total(facts) && newer(facts)],
+  newerBelow: ["overview", /^The lists below show something newer/, "No entry after the mark is loaded, but a row has a time after the mark.", facts => drawn(facts) && !total(facts) && newer(facts)],
+  newHere: ["overview", /^The lists below show something that was not here when you set the mark\.$/, "No entry after the mark is loaded and no row has a later time, but an item was not on the page when the mark was put at now.", facts => drawn(facts) && !total(facts) && !newer(facts) && side("new")(facts)],
   reading: ["overview", /^Reading what changed\.$/, "No entries are loaded yet and no load has failed.", facts => !drawn(facts) && facts.state.problem === null],
   changesUnknown: ["overview", /^What changed is not known\.$/, "No entries are loaded and a load has failed.", facts => !drawn(facts) && facts.state.problem !== null],
   leftOut: ["overview", /^This view leaves out \d+ older tasks? and \d+ older messages?, so/, "The view reports omitted tasks or messages. Both numbers are its own.", omitted],
 
   gapOld: ["overview", /^The recorded activity is from an earlier load/, "Entries are loaded, and the connection is not online or the last load failed.", gap("old")],
   gapLoading: ["overview", /^The recorded activity is older than this view/, "Online, and the entries were asked for with another version of the view.", gap("loading")],
-  gapShort: ["overview", /^The loaded activity does not reach back to your mark/, "The record has older pages, and no loaded entry is at or before the mark.", gap("short")],
+  gapShort: ["overview", /^The loaded activity does not reach back past your mark/, "The record has older pages, and no loaded entry is before the mark or is the entry at the mark.", gap("short")],
   gapUnreadable: ["overview", /^Something here has no readable time/, "A loaded entry, a message or a task has a time that is no date.", gap("unreadable")],
 
   tape: ["overview", /^Where you left off$/, "Name of the control. Claims nothing.", always],
@@ -133,15 +143,16 @@ const rows: Record<keyof typeof words, Row> = {
   spanLength: ["overview", /^(\d+ (hours|days))$/, "A length that the operator can choose, not a statement.", drawn],
   back: ["overview", /^Back to .+$/, "“Caught up” was used last. The time is the mark before it.", facts => drawn(facts) && facts.state.mark!.before !== null],
   caughtUp: ["overview", /^Caught up$/, "Button that puts the mark at now.", drawn],
-  nothingAfter: ["overview", /^Nothing is recorded after your mark\.$/, "Complete back to the mark, no entry after it, and no newer row.", facts => drawn(facts) && whole(facts) && !total(facts) && !newer(facts)],
-  nothingAfterLoaded: ["overview", /^Nothing after your mark is loaded\.$/, "Not complete, no entry after the mark is loaded, and no newer row.", facts => drawn(facts) && !whole(facts) && !total(facts) && !newer(facts)],
-  beforeFirst: ["overview", /^Before the first record$/, "The oldest page is loaded, and the tape starts well before its first entry.", facts => drawn(facts) && unloaded(facts) && facts.state.wholeRecord],
-  notLoaded: ["overview", /^Not loaded$/, "Older pages exist, and the tape starts well before the oldest loaded entry.", facts => drawn(facts) && unloaded(facts) && !facts.state.wholeRecord],
-  position: ["overview", new RegExp(`^.+, .+, (at least )?${things} recorded since$`), "Time and age of the mark, and the number as in the headline.", drawn],
+  nothingAfter: ["overview", /^Nothing is recorded after your mark\.$/, "Complete back to the mark, no entry after it, and no newer or new row.", facts => drawn(facts) && whole(facts) && !total(facts) && !news(facts)],
+  nothingAfterLoaded: ["overview", /^Nothing after your mark is loaded\.$/, "Not complete, no entry after the mark is loaded, and no newer or new row.", facts => drawn(facts) && !whole(facts) && !total(facts) && !news(facts)],
+  beforeFirst: ["overview", /^Before the first record$/, "The oldest page is loaded, its first entry has a readable time, and the tape starts well before it.", facts => drawn(facts) && unloaded(facts) && facts.state.wholeRecord && facts.state.entries!.length > 0],
+  noRecord: ["overview", /^Nothing is recorded$/, "The whole record is loaded and current, and has no entry.", facts => drawn(facts) && certain(facts) && !facts.state.entries!.length],
+  notLoaded: ["overview", /^Not loaded$/, "Older pages exist, or an empty record is not current, and the tape starts well before the oldest loaded entry.", facts => drawn(facts) && unloaded(facts) && (!facts.state.wholeRecord || (!facts.state.entries!.length && !whole(facts)))],
+  position: ["overview", new RegExp(`^.+, (at least )?${things} recorded since$`), "Time of the mark, its age while the connection is online, and the number as in the headline.", drawn],
   keyYou: ["overview", /^You$/, "Key: entries of the actor “operator”.", drawn],
-  keyImportant: ["overview", /^Important$/, "Key: entries that the service flags as important.", drawn],
-  keyOther: ["overview", /^Other$/, "Key: all other entries.", drawn],
-  now: ["overview", /^.+, now$/, "The clock of the view.", drawn],
+  keyImportant: ["overview", /^Others, important$/, "Key: entries of other actors that the service flags as important.", drawn],
+  keyOther: ["overview", /^Others$/, "Key: all other entries of other actors.", drawn],
+  viewEnd: ["overview", /^\d.+, time of this view$/, "The clock of the view. It does not say that this is the present moment.", drawn],
   partLost: ["overview", /^Part of the recorded activity could not be loaded\.$/, "Entries are loaded, and the last load of a page failed.", facts => drawn(facts) && facts.state.problem !== null],
   canBeMissing: ["overview", /^Changes can be missing here\.$/, "As above.", facts => drawn(facts) && facts.state.problem !== null],
   onlyNewest: ["overview", /^Only the newest \d+ (entry|entries) are loaded\. History can load more\.$/, "The record has older pages, and no loaded entry is at or before the mark. No load failed.", facts => gap("short")(facts) && facts.state.problem === null],
@@ -153,10 +164,10 @@ const rows: Record<keyof typeof words, Row> = {
   emptyList: ["overview", /^Nothing is listed here\.$/, "The list has no row.", ({ state }) => !state.briefing.waits.length || !state.briefing.unknown.length],
   changed: ["overview", /^Changed since your mark$/, "Name of a list: entries after the mark that belong to no item on the left, and tasks that the view shows as newer.", always],
   total: ["overview", /^(at least )?\d+$/, "Rows of a list. “At least” when the loaded activity is not complete.", always],
-  changedHint: ["overview", /^After your mark\. A message can be listed here/, "Every row is after the mark. “Can” holds for each message about a task without an item.", always],
+  changedHint: ["overview", /^This list is for what came after your mark\. A message can be listed here/, "What the list is for, also while it is empty. “Can” holds for each message about a task without an item.", always],
   changedUnknown: ["overview", /^Not known\. The recorded activity is not loaded\.$/, "No entries are loaded.", ({ state }) => state.briefing.changes === null],
   noOtherLoaded: ["overview", /^No other change is loaded\.$/, "The list is empty and the loaded activity is not complete.", facts => facts.state.briefing.changes?.length === 0 && !whole(facts)],
-  noOtherRecorded: ["overview", /^No other change is recorded\.$/, "The list is empty, the activity is complete, and items on the left have entries or are newer.", facts => facts.state.briefing.changes?.length === 0 && whole(facts) && (total(facts) > 0 || newer(facts))],
+  noOtherRecorded: ["overview", /^No other change is recorded\.$/, "The list is empty, the activity is complete, and items on the left have entries or are newer.", facts => facts.state.briefing.changes?.length === 0 && whole(facts) && (total(facts) > 0 || news(facts))],
   above: ["overview", /^\d+ more changes? belongs? to items under/, "Entries after the mark carry the id of a task that an item on the left covers, or are the message of an item.", ({ state }) => state.briefing.shownAbove > 0],
   openHistory: ["overview", /^Open history$/, "Button to History.", always],
   nothingNew: ["overview", /^Nothing new$/, "Complete back to the mark, nothing omitted, and no listed task has a later entry, message or change.", facts => drawn(facts) && whole(facts) && !omitted(facts)],
@@ -165,13 +176,16 @@ const rows: Record<keyof typeof words, Row> = {
   maybeUnknown: ["overview", /^Whether it changed is not known\.$/, "No entries are loaded.", facts => !drawn(facts)],
   maybeGap: ["overview", /^No change is loaded, but the activity here is not complete/, "The loaded activity is not complete, and no later entry is loaded for a listed task.", facts => drawn(facts) && !whole(facts)],
   maybeLeftOut: ["overview", /^No change is loaded, but this view leaves out/, "Complete, but the view reports omitted rows.", facts => drawn(facts) && whole(facts) && omitted(facts)],
-  frozen: ["overview", /^New work waits until you resume\.$/, "The view reports frozen.", ({ view }) => view.frozen],
+  frozen: ["overview", /^New work waits until you resume\.$/, "The view reports frozen, and the connection is online.", ({ view, online }) => view.frozen && online],
 
   timeNotReported: ["overview", /^Time not reported$/, "The view has no time for this item.", strip(item => item.at === null)],
-  timeNotKnown: ["overview", /^(Last contact )?Time not known$/, "The time that would be shown is no date.", facts => drawn(facts) && (facts.strips.some(item => item.at !== null && !isTime(item.at)) || change(item => !isTime(item.at) || item.entries.some(entry => !isTime(entry.at)))(facts))],
-  lastContact: ["overview", /^Last contact .+$/, "The machine is not connected and reports a last contact, which is the time shown.", strip(item => item.contact && item.at !== null)],
-  isSince: ["overview", /^Since your mark$/, "The time of the item is after the mark, or the item was not on the page at “Caught up”, or it has the mark's time and a later entry.", strip(item => item.fresh === true)],
-  isBefore: ["overview", /^Before your mark$/, "The time of the item is a time of its own, at or before the mark. Never for a last contact or a missing time.", strip(item => item.fresh === false)],
+  timeNotKnown: ["overview", /^Time not known$/, "The time that would be shown is no date.", facts => drawn(facts) && (facts.strips.some(item => item.at !== null && !isTime(item.at)) || change(item => !isTime(item.at) || item.entries.some(entry => !isTime(entry.at)))(facts))],
+  lastContact: ["overview", /^Last contact .+$/, "The machine is not connected and reports a last contact, which is the time shown.", timed("contact")],
+  lastChange: ["overview", /^Last change .+$/, "The item leads to a task and has no time of its own. The time is the last change of the task.", timed("change")],
+  sent: ["overview", /^Sent .+$/, "The item is a delivery, and the view gives no time for its loss. The time is that of the message.", timed("sent")],
+  isSince: ["overview", /^Since your mark$/, "The time shown with the item is after the mark. At the same time as the mark, an entry of that change or message follows the mark.", side("since")],
+  isBefore: ["overview", /^Before your mark$/, "The item arose no later than the time shown, and that time is at or before the mark. Never for a last contact, a delivery, a session or policy that holds a task, work that is not confirmed, or a missing time.", side("before")],
+  isNew: ["overview", /^New here since you set the mark$/, "The mark was put at now, the item was not on the page then, and its time is not after the mark.", side("new")],
   openWork: ["overview", /^Open work: .+$/, "Open tasks whose owner is that agent or on that machine, or that wait for its session.", strip(item => !item.target.selection.task && item.shared === "work" && item.tasks.length > 0)],
   onHold: ["overview", /^On hold: .+$/, "Open tasks of an agent without quota with the hold “blocked”.", strip(item => item.shared === "hold" && item.tasks.length > 0)],
   elsewhere: ["overview", /^.+: .+, \d+ more tasks? listed separately$/, "More such tasks exist, and each has an item of its own or is named by an earlier item.", strip(item => !item.target.selection.task && item.tasks.length > 0 && item.elsewhere > 0)],
@@ -200,7 +214,7 @@ const rows: Record<keyof typeof words, Row> = {
   kindMessage: ["overview", /^Messages$/, "Entries of the category “message” without a task id and without an item.", group("kind:message")],
   kindDevice: ["overview", /^Machines$/, "Entries of the category “device”.", group("kind:device")],
   deviceNote: ["overview", /^These entries name a machine only in words/, "As above. The contract has no machine id in an entry.", group("kind:device")],
-  goneTask: ["overview", /^Task .+, not in the current view$/, "The entries carry a task id that the view does not have.", change(item => item.key.startsWith("task:") && !item.task)],
+  goneTask: ["overview", /^Task .+, not in this view$/, "The entries carry a task id that the view does not have.", change(item => item.key.startsWith("task:") && !item.task)],
   progressOf: ["overview", /^Progress of .+$/, "Name of a progress bar. The task is running and reports progress.", facts => change(item => item.task?.phase === "running" && !item.task.hold && item.task.progress !== null)(facts) || quiet(facts).some(task => task.phase === "running" && task.progress !== null)],
   showEntries: ["overview", /^Show \d+ (entry|entries) for .+$/, "Name of a fold. The number is the entries in it.", change(item => item.entries.length > 0)],
   noEntry: ["overview", /^The view shows something newer than your mark\./, "The task or a message about it is later than the mark, and no such entry is loaded.", change(item => !item.entries.length)],
@@ -212,7 +226,8 @@ const rows: Record<keyof typeof words, Row> = {
   overdue: ["overview", /^Overdue$/, "The view reports the task as overdue.", facts => quiet(facts).some(task => task.overdue)],
   moreTasks: ["overview", /^\d+ more open tasks?$/, "The list has more than seven tasks. The number is the rest.", ({ state }) => state.briefing.rest.length > 7],
 
-  workspace: ["overview", /^The workspace now$/, "Name of a list, under “As last reported”.", always],
+  workspace: ["overview", /^The workspace now$/, "Name of a list, under “As last reported”. The connection is online.", ({ online }) => online],
+  workspaceThen: ["overview", /^The workspace in the last view$/, "Name of the same list while the connection is not online.", ({ online }) => !online],
   asReported: ["overview", /^As last reported\.$/, "Every value is a field of the view.", always],
   agents: ["overview", /^Agents$/, "Name of a row.", always],
   states: ["overview", /^\d+ (available|working|offline|busy elsewhere|not responding|out of quota|paused|session expired|status unknown)(, |$)/, "Agents of the view, counted by their reported state.", ({ view }) => view.agents.length > 0],
@@ -279,13 +294,19 @@ function check(place: Place, root: Element, about: Facts["about"], online: boole
 
 // How the source behaves. `after` runs when the page has settled.
 type Case = { name: string; change?: (view: WorkspaceView) => void; history?: (source: PreviewSource) => void;
-  after?: (source: PreviewSource) => void | Promise<void>; offline?: boolean };
+  after?: (source: PreviewSource) => void | Promise<void>; offline?: boolean;
+  // A change of the view after "Caught up" that no entry tells about.
+  late?: (view: WorkspaceView) => void };
 const paged = (source: PreviewSource, edit: (page: Awaited<ReturnType<PreviewSource["history"]>>) => typeof page, limit?: number) => {
   const all = source.history.bind(source);
   vi.spyOn(source, "history").mockImplementation(async query => edit(await all({ ...query, limit: limit ?? query.limit })));
 };
 const cases: Case[] = [
   { name: "as seeded" },
+  { name: "silent after Caught up", late: view => {
+    view.version++;
+    for (const agent of view.agents) agent.state = "unknown";
+  } },
   { name: "offline", offline: true, after: source => source.setService(false) },
   { name: "frozen, rows left out", change: view => { view.frozen = true; view.omitted = { tasks: 3, messages: 1 }; } },
   { name: "short history", history: source => paged(source, page => ({ ...page, next: page.next ?? page.entries.at(-1)?.id ?? null }), 2) },
@@ -407,6 +428,9 @@ for (const scenario of scenarios) {
         });
       }
       item.history?.(source);
+      const follow = source.subscribe.bind(source);
+      const calls = new Set<(view: WorkspaceView) => void>();
+      vi.spyOn(source, "subscribe").mockImplementation(call => { calls.add(call); return follow(call); });
       render(<App source={source} />);
       await waitFor(() => expect(document.querySelector(".d-brief")).not.toBeNull());
       await settle();
@@ -438,6 +462,13 @@ for (const scenario of scenarios) {
         fireEvent.click([...document.querySelectorAll(".d-tape .btn")].find(button => button.textContent!.includes(words.caughtUp))!);
         await settle();
         await step("caught up");
+        if (item.late) {
+          const view = await source.snapshot();
+          item.late(view);
+          act(() => { for (const call of calls) call(view); });
+          await settle();
+          await step("caught up, then silent");
+        }
       }
       cleanup();
       vi.restoreAllMocks();

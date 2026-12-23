@@ -3,7 +3,7 @@ import type { HistoryEntry } from "../../contracts";
 import { useActivity, type Activity } from "../../features/history";
 import { useAlerts } from "../../features/notifications/bell";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import { after, brief, chooseAgain, firstMark, isMine, reaches, stamp, tapeSpan, unreadable, type Briefing, type Gap, type Mark } from "./model";
+import { after, brief, chooseAgain, firstMark, isMine, isTime, reaches, stamp, tapeSpan, unreadable, type Briefing, type Gap, type Mark } from "./model";
 
 // Enough for a long night, and a fixed limit on what one page asks for.
 const pageSize = 50, maxPages = 4;
@@ -23,7 +23,7 @@ type MarkState = {
   since: HistoryEntry[] | null;
   gap: Gap;
   briefing: Briefing;
-  // The oldest loaded time, and whether the record itself starts there.
+  // The oldest readable time that is loaded, and whether no older page exists.
   loadedFrom: number | null;
   wholeRecord: boolean;
   problem: string | null;
@@ -100,7 +100,7 @@ function Provider({ children }: { children: ReactNode }) {
       // The end of the tape is now, however the mark gets there.
       move: (at, seen = null) => at >= view.now && seen === null ? catchUp()
         : mark && setMark({ ...mark, at, seen, reason: "moved", known: null, before: null }),
-      loadedFrom: entries?.at(-1)?.at ?? null, wholeRecord: entries !== null && next === null
+      loadedFrom: entries?.findLast(entry => isTime(entry.at))?.at ?? null, wholeRecord: entries !== null && next === null
     };
   }, [view, alerts, mark, activity, filling, online, problem]);
   return <Context value={value}>{children}</Context>;

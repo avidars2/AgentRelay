@@ -9,7 +9,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { NavItem } from "../../shell/nav";
 import { SectionView } from "../../shell/section";
 import { MarkProvider, useMark } from "./mark";
-import { when } from "./model";
+import { newestOf, when } from "./model";
 import { Lines, Overview } from "./overview";
 import { words } from "./words";
 
@@ -43,9 +43,13 @@ function MarkLine() {
   const task = section === "Tasks" ? selection.task
     : section === "Approvals" ? view.approvals.find(item => item.id === selection.approval)?.taskId ?? null : null;
   const agent = section === "Agents" ? selection.agent : null;
-  const subject = task ? view.tasks.find(item => item.id === task)?.title : agent ? nameOf(agent) : undefined;
+  const listed = view.tasks.find(item => item.id === task);
+  const subject = task ? listed?.title : agent ? nameOf(agent) : undefined;
   const about = (entry: HistoryEntry) => task ? entry.taskId === task : entry.actor === agent;
   const found = subject && since ? since.filter(about) : [];
+  const link = task ? "on" : "by";
+  // The view can show a change that no loaded entry tells about.
+  const newer = !!listed && !!mark && newestOf(view, listed) > mark.at;
   return <aside className="d-line" aria-label={words.lineName}>
     <button type="button" className="d-link" onClick={() => go("Overview")}>
       <ArrowLeft aria-hidden="true" size={15} /> {words.lineBack}</button>
@@ -56,7 +60,7 @@ function MarkLine() {
       ? <details key={task ?? agent}><summary>{(task ? words.lineOnTask : words.lineByAgent)(gap === null, found.length, subject)}</summary>
           <div className="d-line-list" role="region" tabIndex={0} aria-label={words.lineList(subject)}>
             <Lines entries={found} /></div></details>
-      : <p>{(gap === null ? words.lineNone : words.lineNoneLoaded)(subject)}</p>)}
+      : <p>{newer ? words.lineNewer : (gap === null ? words.lineNone : words.lineNoneLoaded)(link, subject)}</p>)}
   </aside>;
 }
 

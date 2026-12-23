@@ -24,8 +24,8 @@ everything that is open, so both make the operator do that comparison.
 
 **What it is.** A tape shows the recorded activity over time. The operator
 slides a mark to the moment they left off, and the briefing is written again
-from the entries after it. Yellow means one thing on every page: recorded
-after your mark.
+from the entries after it. Yellow means one thing on every page: later than
+your mark.
 
 - When this briefing first opens, it starts at the newest recorded action of the
   operator from the last 30 days and says which one it is. The
@@ -46,8 +46,21 @@ after your mark.
 Every text of this design is in `words.ts`. `words.test.tsx` has one row for each
 with the condition in the view that makes it true. It draws the page in all eight
 scenarios, in many states of the source and at several marks, and fails when a text
-shows without its condition, is missing, or has no row. Labels and details of the
-shared alerts are not part of it.
+shows without its condition, is missing, or has no row. `numbers.test.tsx` works out
+every count, time and name again from the view and the record, and compares the page
+with them. Labels and details of the shared alerts are not part of it.
+
+- Each item says what its time is: the last change of a task, when a message was sent
+  or the last contact with a machine. A plain time is when the item itself arose.
+- "Since your mark" needs a time after the mark. "Before your mark" needs an item that
+  arose no later than its time. The view does not say when a delivery was lost, when
+  an agent went silent or when a session or policy began to hold a task, so those get
+  no label.
+- "New here since you set the mark" is an item that was not on the page when the mark
+  was put at now, and whose time is older or missing.
+- When the connection is not online, the page gives clock times instead of ages and speaks
+  of the last view in the past tense. The tape ends at the "time
+  of this view" in every state.
 
 ## In the eight scenarios
 
@@ -66,8 +79,8 @@ The first mark, and what the briefing says from there.
 
 ## What it deliberately does not do
 
-- It never hides or clears what waits or is not known. The mark only sorts
-  those into before and after.
+- It never hides or clears what waits or is not known. The mark only labels
+  those that it can place before or after it.
 - It is not a read receipt and sends nothing. No agent or service learns of it.
 - It does not rebuild an earlier state. It lists recorded entries next to the
   current state, because the service records changes and not past views.
@@ -76,6 +89,5 @@ The first mark, and what the briefing says from there.
   says that the changes are not known.
 - It does not match a recorded entry to a machine, because an entry names the
   machine only in words. Those entries stay in the group "Machines". An item
-  about a machine that is not connected shows its last contact, and "Since your mark" only when that is later
-  than the mark or the item is new since "Caught up".
+  about a machine that is not connected shows its last contact.
 - It stays in this page, and the page says so. Reloading starts again from your last recorded action.

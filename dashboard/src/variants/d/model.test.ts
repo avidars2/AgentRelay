@@ -224,7 +224,7 @@ test("another key for a trusted machine is an item, and does not claim its work"
   };
   const [plain, result] = [open("Normal day"), open("Normal day", warned)];
   expect(result.waits.find(strip => strip.label === "Another key was presented"))
-    .toMatchObject({ title: "Build laptop", fresh: true, contact: false, tasks: [] });
+    .toMatchObject({ title: "Build laptop", fresh: true, time: "own", tasks: [] });
   expect(result.waits).toHaveLength(plain.waits.length + 1);
   expect(result.rest).toEqual(plain.rest);
 });
@@ -263,7 +263,7 @@ test("an entry about a machine is never given to a machine", () => {
     expect(devices.length).toBeGreaterThan(0);
     expect(result.changes!.find(change => change.key === "kind:device")!.entries).toEqual(devices);
     // After the last contact the view does not say when the connection was lost.
-    const later = strips(open("Laptop offline", rename(first, second), minute)).find(strip => strip.contact)!;
+    const later = strips(open("Laptop offline", rename(first, second), minute)).find(strip => strip.time === "contact")!;
     expect(later.fresh).toBeNull();
   }
 });
@@ -283,4 +283,64 @@ test("no item says that work goes on or that nothing was moved", () => {
   for (const scenario of scenarios) {
     for (const { detail } of strips(open(scenario))) expect(detail ?? "", scenario).not.toMatch(/goes on|Nothing was moved|stays assigned/);
   }
+});
+
+test("a delivery that was lost at an unknown time is never before the mark", () => {
+  for (const sender of ["operator", "iris"]) for (const state of ["failed", "unknown"] as const) {
+    if (sender !== "operator" && state === "failed") continue;
+    const send = (view: WorkspaceView) => { view.messages.push({ id: "lost", sender, kind: "message", to: { kind: "agent", id: "moss" }, text: "Wait.",
+      at: view.now - 20 * minute, taskId: null, replyTo: null, ackRequested: false, deliveries: [{ agent: "moss", state, reason: null }] }); };
+    const side = (back: number) => strips(open("Normal day", send, back)).find(strip => strip.target.selection.message === "lost");
+    expect(side(10 * minute)).toMatchObject({ side: null, fresh: null, time: "sent" });
+    expect(side(30 * minute)).toMatchObject({ side: "since", time: "sent" });
+  }
+});
+
+test("a reason that the service derives from the time or the policy is never before the mark", () => {
+  for (const pending of ["inactive_grant", "work_approval", "assignment_approval", "profile_required"] as const) {
+    const hold = (view: WorkspaceView) => {
+      const task = view.tasks.find(item => item.title === "Redraw the compass icons")!;
+      Object.assign(task, { phase: "accepted", hold: null, pending, changedAt: view.now - 20 * minute });
+      view.approvals = view.approvals.filter(item => item.taskId !== task.id);
+    };
+    const find = (back: number) => strips(open("Normal day", hold, back)).find(strip => strip.title === "Redraw the compass icons");
+    expect(find(10 * minute), pending).toMatchObject({ side: null, time: "change" });
+    expect(find(30 * minute), pending).toMatchObject({ side: "since", time: "change" });
+  }
+});
+
+test("work that nobody confirms any more is not before the mark, because the view does not say since when", () => {
+  const silent = (view: WorkspaceView) => { view.agents.find(agent => agent.id === "moss")!.state = "unknown"; };
+  const item = strips(open("Normal day", silent, 0)).find(strip => strip.label === "Last reported as working")!;
+  expect(item).toMatchObject({ side: null, time: "change" });
+});
+
+test("an item that appears after Caught up with an older time is new here, not since the mark", () => {
+  const { view, ...before } = open("Normal day");
+  const mark = moved(view.now, { known: strips(before).map(stamp) });
+  view.machines.find(machine => machine.id === "mobile")!.identityWarning = { attempts: 1, firstAt: view.now - 2 * hour, lastAt: view.now - 2 * hour };
+  view.agents.find(agent => agent.id === "moss")!.state = "unknown";
+  const read = () => strips(brief(view, deriveAlerts(view), { mark, since: [], gap: null }));
+  const side = (label: string) => read().find(strip => strip.label === label)!.side;
+  for (const label of ["Another key was presented", "Last reported as working", "Status unknown"]) expect(side(label), label).toBe("new");
+  view.machines.find(machine => machine.id === "mobile")!.identityWarning!.lastAt = view.now + minute;
+  expect(side("Another key was presented")).toBe("since");
+});
+
+test("an entry that arrives late with an earlier time is not after the mark", () => {
+  const { entries, view } = open("Normal day");
+  const [seen, late, odd] = [entries[0]!, { ...entries[0]!, id: "late", at: view.now - minute }, { ...entries[0]!, id: "odd", at: NaN }];
+  expect(after(moved(view.now, { seen: seen.id }), [odd, late, ...entries])).toEqual([]);
+  // Right after the entry at the mark, the order of the record tells it.
+  expect(after(moved(seen.at, { seen: seen.id }), [odd, late, ...entries])).toEqual([odd, late]);
+});
+
+test("one unreadable time does not hide a later one of the same task", () => {
+  const { view } = open("Normal day");
+  const task = open("Normal day", undefined, 0).rest[0]!;
+  view.tasks.find(item => item.id === task.id)!.changedAt = view.now - minute;
+  view.messages.push({ ...view.messages[0]!, id: "odd", at: NaN, taskId: task.id });
+  const { changes, rest } = brief(view, deriveAlerts(view), { mark: moved(view.now - 2 * minute), since: [], gap: "unreadable" });
+  expect(titles(rest)).not.toContain(task.title);
+  expect(changes!.find(change => change.task?.id === task.id)!.at).toBe(view.now - minute);
 });

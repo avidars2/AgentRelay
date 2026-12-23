@@ -4,7 +4,7 @@ import { Menu } from "../../components/menu";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
 import { useMark } from "./mark";
-import { age, isMine, spans, tapeSpan, when } from "./model";
+import { age, isMine, isTime, spans, tapeSpan, when } from "./model";
 import { words } from "./words";
 
 const actionsShown = 8;
@@ -13,7 +13,7 @@ const at = (share: number) => ({ "--at": share }) as CSSProperties;
 // The one new interaction. The operator slides a mark to the moment they left
 // off, and the briefing below is written again from the entries after it.
 export function Tape() {
-  const { view } = useWorkspace();
+  const { view, connection } = useWorkspace();
   const { mark, setMark, move, catchUp, entries, since, gap, briefing, loadedFrom, wholeRecord, problem, reload } = useMark();
   const title = useId();
   if (!mark || !entries) {
@@ -26,6 +26,7 @@ export function Tape() {
     </section>;
   }
   const { now } = view;
+  const current = connection.state === "online";
   const { ms: span, step } = tapeSpan(mark, now);
   const start = now - span;
   const share = (time: number) => Math.min(1, Math.max(0, (time - start) / span));
@@ -41,7 +42,10 @@ export function Tape() {
   const first = mark.at - Math.floor((mark.at - start) / step) * step;
   const last = mark.at + Math.ceil((now - mark.at) / step) * step;
   // Nothing is drawn for a time that is not loaded, so that time is hatched.
-  const unloaded = loadedFrom === null ? 1 : share(loadedFrom);
+  // A whole record with an unreadable start has no known first time.
+  const oldest = entries.at(-1);
+  const unloaded = wholeRecord && oldest && !isTime(oldest.at) ? 0 : loadedFrom === null ? 1 : share(loadedFrom);
+  const empty = whole && !oldest ? words.noRecord : wholeRecord && oldest ? words.beforeFirst : words.notLoaded;
   // A tape that is too short to show the mark is not offered.
   const fits = spans.filter(item => item.ms >= Math.min(now - mark.at, span));
 
@@ -76,9 +80,9 @@ export function Tape() {
     <div className="d-track">
       <div className="d-track-lines" aria-hidden="true">
         {unloaded > 0 && <span className="d-gap" style={at(unloaded)}>
-          {unloaded > .14 && (wholeRecord ? words.beforeFirst : words.notLoaded)}</span>}
+          {unloaded > .14 && empty}</span>}
         <span className="d-after" style={at(share(mark.at))} />
-        {entries.filter(entry => entry.at >= start).map(entry => <span key={entry.id} className="d-tick"
+        {entries.filter(entry => entry.at >= start && entry.at <= now).map(entry => <span key={entry.id} className="d-tick"
           data-who={entry.actor === "operator" ? "you" : entry.important ? "important" : undefined}
           style={at(share(entry.at))} />)}
         <span className="d-bar" style={at(share(mark.at))} />
@@ -86,13 +90,13 @@ export function Tape() {
       </div>
       {/* The browser rounds its thumb to a step, so the bar above is what shows. */}
       <input type="range" min={first} max={last} step={step} value={mark.at}
-        aria-label={words.tape} aria-valuetext={words.position(when(now, mark.at), age(view, mark.at), whole, changes)}
+        aria-label={words.tape} aria-valuetext={words.position(when(now, mark.at), current ? age(view, mark.at, true) : null, whole, changes)}
         onChange={event => move(Number(event.target.value))} />
     </div>
     <div className="d-scale" aria-hidden="true">
       <span>{when(now, start)}</span>
       <span className="d-key"><i data-who="you" /> {words.keyYou} <i data-who="important" /> {words.keyImportant} <i /> {words.keyOther}</span>
-      <span>{words.now(when(now, now))}</span>
+      <span>{words.viewEnd(when(now, now))}</span>
     </div>
     {problem !== null ? <div role="alert" className="callout d-problem" data-tone="unknown">
         <p><strong>{words.partLost}</strong> {problem} {words.canBeMissing}</p>

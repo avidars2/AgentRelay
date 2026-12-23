@@ -57,10 +57,13 @@ export function chooseAgain(mark: Mark, entries: HistoryEntry[], now: number): M
   return found.reason === "action" ? found : null;
 }
 
-// Newest first, in the order of the record.
+// Newest first, in the order of the record. An entry that arrived late can have
+// an earlier time than the mark, and is then not after it. An entry without a
+// readable time is after the mark only when it follows the entry at the mark.
 export function after(mark: Mark, entries: HistoryEntry[]) {
   const seen = mark.seen === null ? -1 : entries.findIndex(entry => entry.id === mark.seen);
-  return seen >= 0 ? entries.slice(0, seen) : entries.filter(entry => isTime(entry.at) && entry.at > mark.at);
+  return seen < 0 ? entries.filter(entry => isTime(entry.at) && entry.at > mark.at)
+    : entries.slice(0, seen).filter(entry => isTime(entry.at) ? entry.at >= mark.at : entries[seen]!.at === mark.at);
 }
 // Whether the loaded entries reach back to the mark.
 export const reaches = (mark: Mark, entries: HistoryEntry[]) =>
@@ -72,7 +75,14 @@ const date = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "nu
 // A bare clock time is only clear for the current day.
 export const when = (now: number, at: number) => !isTime(at) ? words.timeNotKnown
   : date(at) === date(now) ? clock(at) : `${date(at)}, ${clock(at)}`;
-export const age = (view: WorkspaceView, at: number) => isTime(at) && at <= view.now ? ago(view, at) : when(view.now, at);
+// "5 min ago" is only true while the view is current. Otherwise the time is given.
+export const age = (view: WorkspaceView, at: number, current: boolean) =>
+  current && isTime(at) && at <= view.now ? ago(view, at) : when(view.now, at);
+// The clock of a view that can be from another day.
+export const viewTime = (at: number) => isTime(at) ? `${date(at)}, ${clock(at)}` : words.timeNotKnown;
+// The newest thing that the view itself shows about a task.
+export const newestOf = (view: WorkspaceView, task: TaskView) => Math.max(...[task.changedAt,
+  ...view.messages.filter(message => message.taskId === task.id).map(message => message.at)].filter(isTime));
 
 // "Started → Progress ×3 → Interrupted", oldest first, in recorded words.
 export function trail(entries: HistoryEntry[]) {
@@ -94,9 +104,12 @@ export type Strip = {
   title: string;
   detail: string | null;
   at: number | null;
-  // The time is the last contact with a machine, not when something happened.
-  contact: boolean;
+  // What `at` is: when it arose, or only a time that belongs to it.
+  time: "own" | "change" | "sent" | "contact";
   // Null when the view does not say on which side of the mark it belongs.
+  // "new" was not on the page when the mark was put at now.
+  side: "since" | "before" | "new" | null;
+  // News for the operator. Null as for `side`.
   fresh: boolean | null;
   // Open tasks that only this strip speaks for.
   tasks: TaskView[];
@@ -138,7 +151,33 @@ const kinds: Record<HistoryEntry["category"], string> = {
 export const stamp = ({ key, target, tasks }: Strip) =>
   target.selection.task ? `${key} ${tasks.map(task => task.version).join()}` : key;
 
-type Draft = Omit<Strip, "contact" | "fresh" | "tasks" | "elsewhere" | "since">;
+type Draft = Omit<Strip, "time" | "side" | "fresh" | "tasks" | "elsewhere" | "since">;
+
+// What the time of an item is, by the start of its key. `dated` means that the
+// item did not arise later than that time, so it can be before the mark. The
+// view does not say when a delivery was lost, a contact broke, or a session or
+// policy began to hold a task that did not change itself.
+const times: Record<string, { time: Strip["time"]; dated: boolean }> = {
+  conflict: { time: "change", dated: true }, uncertain: { time: "change", dated: true }, failure: { time: "change", dated: true },
+  stopping: { time: "change", dated: true }, blocked: { time: "change", dated: true },
+  profile: { time: "change", dated: false }, task: { time: "change", dated: false },
+  delivery: { time: "sent", dated: false }, message: { time: "sent", dated: false }, offline: { time: "contact", dated: false }
+};
+const timeOf = (key: string) => times[key.slice(0, key.indexOf(":"))] ?? { time: "own" as const, dated: true };
+
+// On which side of the mark an item is, as far as the view and the record tell.
+function sideOf(strip: Strip, { at: marked, known }: Mark, gap: Gap): Strip["side"] {
+  const { key, at, time, since, target: { selection } } = strip;
+  const here = !known || known.some(item => item === key || item.startsWith(`${key} `));
+  if (at === null || !isTime(at)) return here ? null : "new";
+  if (at > marked) return "since";
+  // At the same clock time only the order of the record decides.
+  if (at === marked && since.some(entry => time === "change" ? entry.category === "task"
+    : time === "sent" && entry.id === selection.message)) return "since";
+  if (!here) return "new";
+  const settled = at < marked || !!known?.includes(stamp(strip)) || (gap === null && !since.length);
+  return timeOf(key).dated && settled ? "before" : null;
+}
 
 export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }: Reading): Briefing {
   const open = view.tasks.filter(isOpen);
@@ -220,7 +259,8 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     const all = task ? open.filter(item => item.id === task) : behind(draft);
     const tasks = task ? all : all.filter(item => !taken.has(item.id));
     for (const item of tasks) taken.add(item.id);
-    return { ...draft, detail: assigned(draft) ?? draft.detail, tasks, contact: draft.key.startsWith("offline:"), elsewhere: all.length - tasks.length, since: [], fresh: null };
+    return { ...draft, detail: assigned(draft) ?? draft.detail, tasks, time: timeOf(draft.key).time, elsewhere: all.length - tasks.length, since: [],
+      side: null, fresh: null };
   });
 
   // Each entry is listed once: with the items of its task, or as a change. A
@@ -244,24 +284,16 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   }
 
   for (const strip of strips) {
-    const { at } = strip;
-    if (!mark || (at !== null && !isTime(at))) continue;
-    // New on the page since "Caught up", or with a later time of its own.
-    if ((at !== null && at > mark.at) || (mark.known && !mark.known.includes(stamp(strip)))) strip.fresh = true;
-    // The last contact is not when the connection was lost, and an item
-    // without a time can have gone and come back.
-    else if (at === null || strip.contact) strip.fresh = null;
-    else if (at < mark.at || mark.known) strip.fresh = false;
-    // At the same clock time only the order of a complete record decides.
-    else strip.fresh = strip.since.length > 0 ? true : gap === null ? false : null;
+    strip.side = mark && sideOf(strip, mark, gap);
+    strip.fresh = strip.side && strip.side !== "before";
   }
 
   const rest: TaskView[] = [];
   for (const task of open) {
     if (taken.has(task.id) || groups.has(`task:${task.id}`)) continue;
     // The view can show something newer that no loaded entry tells about.
-    const newest = Math.max(task.changedAt, ...view.messages.filter(message => message.taskId === task.id).map(message => message.at));
-    if (mark && since && isTime(newest) && newest > mark.at) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [], at: newest });
+    const newest = newestOf(view, task);
+    if (mark && since && newest > mark.at) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [], at: newest });
     else rest.push(task);
   }
   return {
