@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, live } from "./ar4-sessions-fixture.js";
+
+// A builder with a session on another machine that has trust.
+async function onLaptop(t: TestContext) {
+  const f = await live(t);
+  await f.pair();
+  f.machine.id = "laptop";
+  f.machine.trusted.add("laptop");
+  const builder = await f.peer();
+  const builderId = await f.start(builder, "builder");
+  confirmed(await f.submit({ kind: "role", agentId: builderId, role: "builder", primary: true }));
+  return { ...f, get service() { return f.service; }, get now() { return f.now; }, builder, builderId };
+}
 
 const pause = (agentId: string, paused: boolean) => ({ kind: "pause", agentId, paused });
 
@@ -211,20 +223,152 @@ test("a revoked device ends every session on that machine, and trust alone start
   assert.deepEqual([f.stored(id).phase, f.stored(id).owner], ["uncertain", builderId]);
 });
 
-test("an agent on a machine that lost its trust takes no work, even before its session ends", async t => {
-  const f = await live(t);
-  await f.pair();
-  f.machine.id = "laptop";
-  f.machine.trusted.add("laptop");
-  const builder = await f.peer();
-  const id = await f.start(builder, "builder");
-  confirmed(await f.submit({ kind: "role", agentId: id, role: "builder", primary: true }));
+test("an agent whose machine lost its trust takes no work, is not extended, and needs a new session", async t => {
+  const f = await onLaptop(t);
   const work = await f.delivered();
+  // The trust goes without an operator action, as when an identity changes.
+  f.machine.trusted.clear();
+  assert.equal((await f.step(f.builder, "accept", work)).error, "paused");
+  const before = f.rows("task_grants");
+  refused(await f.submit({ kind: "session", agentId: f.builderId, confirmed: false, durationMs: 24 * hour }), "unavailable");
+  assert.deepEqual(f.rows("task_grants"), before);
+
+  // Trusting it again ends the old session before the trust returns.
+  assert.match(confirmed(await f.device("trust")).summary, /1 working session ended/);
+  await f.builder.closed;
+  assert.equal(f.grantOf(f.builderId), undefined);
+  const again = await f.peer(f.builder.identity);
+  assert.equal((await f.step(again, "accept", work)).error, "unpaired");
+  const next = await f.start(again, "builder");
+  assert.notEqual(next, f.builderId);
+  assert.equal((await f.step(again, "accept", work)).phase, "accepted");
+});
+
+test("a device revoke that stops half way has already ended the sessions", { timeout: 20_000 }, async t => {
+  for (const moment of ["before", "after"] as const) {
+    const f = await onLaptop(t);
+    const id = await f.running(f.builder, { resources: ["build-files"] });
+    let finish = () => {};
+    f.machine[moment] = () => new Promise(resolve => { finish = resolve; });
+    // The provider does not answer in time.
+    assert.equal((await f.device("revoke")).status, "unknown");
+    const ended = () => assert.deepEqual([f.grantOf(f.builderId), f.stored(id).phase, f.stored(id).owner,
+      f.stored(id).starts, f.rows("task_reservations").length], [undefined, "uncertain", f.builderId, 1, 1]);
+    ended();
+    await f.builder.closed;
+    // Nothing starts there while the provider is still at work.
+    const early = await f.peer(f.builder.identity);
+    refused(await f.submit(f.intent(early.fingerprint, "builder")), "unavailable");
+
+    // The process ends here. Neither the restart nor new trust brings it back.
+    await f.restart();
+    f.machine[moment] = async () => {};
+    ended();
+    f.service.sessions.endUntrusted(f.service.tasks);
+    confirmed(await f.device("trust"));
+    const again = await f.peer(f.builder.identity);
+    assert.equal((await again.call({ op: "status" })).error, "unpaired");
+    ended();
+    finish();
+  }
+});
+
+test("a restart ends what is left on machines without trust and nothing else", async t => {
+  const f = await onLaptop(t);
+  const id = await f.running(f.builder);
+  await f.restart();
+  assert.equal(f.service.sessions.endUntrusted(f.service.tasks), 0);
+  assert.ok(f.grantOf(f.builderId));
   f.machine.trusted.clear();
   await f.restart();
-  const again = await f.peer(builder.identity);
-  assert.equal((await f.step(again, "accept", work)).error, "paused");
-  assert.equal(f.stored(work).owner, null);
-  f.machine.trusted.add("laptop");
-  assert.equal((await f.step(again, "accept", work)).phase, "accepted");
+  const kept = f.grants().filter(row => row.session !== f.builderId);
+  assert.equal(f.service.sessions.endUntrusted(f.service.tasks), 1);
+  assert.deepEqual([f.grants(), f.stored(id).phase], [kept, "uncertain"]);
+  assert.equal(f.service.sessions.endUntrusted(f.service.tasks), 0);
+});
+
+test("a refused device action says what ended, and this computer keeps its sessions", async t => {
+  const f = await onLaptop(t);
+  f.machine.trusted.add("host");
+  f.machine.id = "host";
+  const local = await f.peer();
+  const localId = await f.start(local, "reviewer");
+  refused(await f.device("revoke", "host"), "forbidden");
+  assert.ok(f.grantOf(localId));
+  // Asking for trust that exists changes nothing.
+  f.machine.refuses = true;
+  refused(await f.device("trust"), "forbidden");
+  assert.ok(f.grantOf(f.builderId));
+  assert.match(refused(await f.device("revoke"), "forbidden").message, /1 working session ended/);
+  assert.equal(f.grantOf(f.builderId), undefined);
+});
+
+test("a key that connects from another machine ends with either machine", async t => {
+  const f = await onLaptop(t);
+  f.builder.socket.destroy();
+  await f.builder.closed;
+  while (f.service.sessions.isConnected(f.builder.fingerprint)) await new Promise(setImmediate);
+  f.machine.id = "desktop";
+  await f.peer(f.builder.identity);
+  // Both must have trust. The first one alone is not enough.
+  assert.equal(f.service.sessions.mayTakeWork(f.builderId), false);
+  f.machine.trusted.add("desktop");
+  assert.equal(f.service.sessions.mayTakeWork(f.builderId), true);
+  f.machine.trusted.delete("laptop");
+  assert.equal(f.service.sessions.mayTakeWork(f.builderId), false);
+  confirmed(await f.device("revoke", "desktop"));
+  assert.equal(f.grantOf(f.builderId), undefined);
+});
+
+test("a paused orchestrator hands out no new work but may correct, verify and stop it", async t => {
+  const f = await live(t);
+  const { lead, builder, leadId } = await f.pair();
+  const active = await f.running(builder);
+  const create = { op: "create", id: "mine", opId: "new", work: "edit", instruction: "Write it" };
+  assert.equal((await lead.call(create)).phase, "created");
+  confirmed(await f.submit(pause(leadId, true)));
+  assert.equal(f.service.sessions.mayStartWork(leadId), false);
+  const stored = f.rows("task_history").length;
+  assert.equal((await lead.call({ ...create, id: "other", opId: "other" })).error, "paused");
+  assert.equal((await f.step(lead, "deliver", "mine")).error, "paused");
+  assert.equal(f.rows("task_history").length, stored);
+  // A lost answer can still be asked for again.
+  assert.equal((await lead.call(create)).duplicate, true);
+  assert.equal((await f.step(builder, "report", active, { evidence: "done" })).phase, "verification");
+  assert.equal((await f.step(lead, "verify", active, { evidence: "checked" })).phase, "completed");
+  assert.equal((await f.step(lead, "correct", "mine", { instruction: "Write less" })).phase, "created");
+  confirmed(await f.submit(pause(leadId, false)));
+  assert.equal((await f.step(lead, "deliver", "mine")).phase, "delivered");
+  f.advance(24 * hour);
+  assert.equal((await lead.call({ ...create, id: "late", opId: "late" })).error, "unpaired");
+});
+
+test("usage is taken from active sessions only and a repeated report is not announced", async t => {
+  const f = await live(t);
+  const { builder } = await f.pair();
+  let told = 0;
+  f.service.sessions.onChange(() => { told++; });
+  const report = { op: "usage", used: 1, limit: null, unit: "turns", resetsAt: null };
+  for (const used of [1, 1, 2, 2]) assert.deepEqual(await builder.call({ ...report, used }), { recorded: true });
+  assert.equal(told, 2);
+  f.advance(2 * hour);
+  const stored = f.facts(f.grants().find(row => row.role === "builder")!.session).usage;
+  assert.equal((await builder.call({ ...report, used: 9 })).error, "unpaired");
+  assert.equal(stored!.used, 2);
+  assert.ok(!f.rows("dash_sessions").some(row => row.used === 9));
+});
+
+test("one connection that cannot close does not keep another revoked one open", async t => {
+  const f = await live(t);
+  const { sessions, tasks } = f.service;
+  const closed: string[] = [];
+  const ids = ["a", "b"].map(letter => {
+    const fingerprint = letter.repeat(32);
+    sessions.connect({ fingerprint, machine: null, end() { closed.push(letter); throw Error("stuck"); } });
+    return tasks.batch(tx => sessions.start(tx, { clientId: fingerprint, name: letter, role: "builder", tier: "B", durationMs: 2 * hour }));
+  });
+  sessions.dropRevoked();
+  tasks.batch(tx => { for (const session of ids) tx.run({ op: "revoke", session }); });
+  sessions.dropRevoked();
+  assert.deepEqual([closed, sessions.connected()], [["a", "b"], []]);
 });

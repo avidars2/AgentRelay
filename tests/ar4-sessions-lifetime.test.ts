@@ -18,7 +18,8 @@ test("each preset ends exactly after its length and no other length is accepted"
     assert.equal((await client.call({ op: "status" })).session, id);
     f.advance(1);
     assert.equal((await client.call({ op: "status" })).error, "unpaired");
-    assert.equal(f.grantOf(id)!.expires, expires);
+    // The stored grant is closed for every clock, and the view keeps the real end.
+    assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).session!.expires], [0, expires]);
   }
   const before = f.rows("task_grants");
   const client = await f.peer();
@@ -66,7 +67,7 @@ test("only an explicit extension moves the end, to now plus the length, and keep
   while (f.service.sessions.isConnected(again.fingerprint)) await new Promise(setImmediate);
   const late = await f.peer(builder.identity);
   assert.equal((await late.call({ op: "status" })).error, "unpaired");
-  assert.deepEqual([f.grantOf(builderId)!.expires, f.facts(builderId).state], [expires, "expired"]);
+  assert.deepEqual([f.facts(builderId).session!.expires, f.facts(builderId).state], [expires, "expired"]);
 });
 
 test("a restart restores end, pause, name and usage and starts nothing again", async t => {
@@ -93,7 +94,8 @@ test("a restart restores end, pause, name and usage and starts nothing again", a
   f.advance(30 * minute);
   assert.equal((await again.call({ op: "status" })).error, "unpaired");
   assert.equal(await f.restart(), 0);
-  assert.deepEqual(f.rows("task_grants"), grants);
+  assert.equal(f.grantOf(builderId)!.expires, 0);
+  assert.equal(f.facts(builderId).session!.expires, f.now);
   assert.equal(f.stored(id).starts, 1);
 });
 
@@ -108,7 +110,7 @@ test("an ended tier C session returns only when tier C is confirmed again", asyn
   const { expires } = f.grantOf(id)!;
   f.advance(2 * hour);
   refused(await extend(false), "confirmation_required");
-  assert.equal(f.grantOf(id)!.expires, expires);
+  assert.equal(f.facts(id).session!.expires, expires);
   assert.equal((await client.call({ op: "status" })).error, "unpaired");
   confirmed(await extend(true));
   assert.deepEqual([f.grantOf(id)!.expires, f.grantOf(id)!.tier], [f.now + 2 * hour, "C"]);
@@ -160,4 +162,85 @@ test("a connection is announced, counted once and never changes a session", asyn
   assert.throws(() => lonely.connect({ fingerprint: "a".repeat(32), machine: null, end() {} }), /disk/);
   prepare.mock.restore();
   assert.equal(lonely.isConnected("a".repeat(32)), false);
+});
+
+test("an end that was seen stays the end when the clock goes back, also after a restart", async t => {
+  for (const look of ["request", "facts", "refused action"] as const) {
+    const f = await live(t);
+    const { leadId } = await f.pair();
+    const client = await f.peer();
+    const id = await f.start(client, "reviewer", { tier: "C", confirmed: true });
+    const { expires } = f.grantOf(id)!;
+    const extend = (confirmed: boolean) => f.submit({ kind: "session", agentId: id, confirmed, durationMs: 2 * hour });
+    f.advance(2 * hour);
+    // Each way to see the end. The first and last only see it in a
+    // transaction that is rolled back.
+    if (look === "request") assert.equal((await client.call({ op: "status" })).error, "unpaired");
+    else if (look === "facts") assert.equal(f.facts(id).state, "expired");
+    else refused(await extend(false), "confirmation_required");
+
+    f.advance(-hour);
+    for (const again of [client, null]) {
+      if (!again) await f.restart();
+      const peer = again ?? await f.peer(client.identity);
+      assert.equal((await peer.call({ op: "status" })).error, "unpaired", look);
+      assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [0, "expired"]);
+      // It never looks as if it ends in the future.
+      assert.ok(f.facts(id).session!.expires <= f.now);
+      assert.equal(f.service.sessions.mayTakeWork(id), false);
+      refused(await extend(false), "confirmation_required");
+    }
+    f.advance(hour);
+    assert.equal(f.facts(id).session!.expires, expires);
+    // Others keep their time, and only an explicit decision opens it again.
+    assert.ok(f.grantOf(leadId)!.expires > f.now);
+    confirmed(await extend(true));
+    assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [f.now + 2 * hour, null]);
+  }
+});
+
+test("operator input grants A and B for up to 24 hours and tier C for 2", async t => {
+  const f = await live(t);
+  const { operator } = f.service;
+  const grant = async (tier: string, ttlMs: number) => {
+    const { fingerprint } = await f.peer();
+    return operator({ op: "grant", fingerprint, role: "builder", tier, ttlMs });
+  };
+  for (const tier of ["A", "B"]) {
+    assert.equal((await grant(tier, 86_400_000)).expires, f.now + 24 * hour);
+    assert.equal((await grant(tier, 86_400_001)).error, "invalid");
+  }
+  const short = await grant("C", 7_200_000);
+  assert.equal(short.expires, f.now + 2 * hour);
+  const stored = f.rows("task_grants");
+  const long = await grant("C", 7_200_001);
+  assert.deepEqual([long.error, /at most 2 hours/.test(String(long.reason))], ["tier_c_limit", true]);
+  // Raising a long session afterwards is the same thing.
+  const day = f.grants().find(row => row.tier === "B")!.session;
+  assert.equal(operator({ op: "tier", session: day, tier: "C" }).error, "tier_c_limit");
+  assert.deepEqual(f.rows("task_grants"), stored);
+  f.advance(22 * hour);
+  assert.equal(operator({ op: "tier", session: day, tier: "C" }).error, undefined);
+  assert.equal(operator(null).error, "invalid");
+});
+
+test("the store stays open until every connection has closed", async t => {
+  const f = await live(t);
+  await f.peer();
+  const { sessions, db } = f.service;
+  let read: unknown = null;
+  sessions.onChange(() => { read = db.prepare("SELECT 1 AS ok").get()?.ok; });
+  await f.service.close();
+  assert.equal(read, 1);
+  await f.restart(false);
+});
+
+test("a client that never reads its answers is disconnected", { timeout: 20_000 }, async t => {
+  const f = await live(t);
+  const client = await f.peer();
+  client.socket.pause();
+  const sent = JSON.stringify({ op: "status" }) + "\n";
+  client.socket.write(sent.repeat(200_000));
+  while (f.service.sessions.isConnected(client.fingerprint)) await new Promise(setImmediate);
+  assert.equal(f.service.sessions.connected().length, 0);
 });

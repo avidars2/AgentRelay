@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { connect, type Socket } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { Outcome } from "../dashboard/src/contracts.js";
-import { createActionProvider, type ActionOptions } from "../src/dashboard/actions/index.js";
+import type { Machine, Outcome } from "../dashboard/src/contracts.js";
+import type { DeviceProvider } from "../dashboard/src/live/contracts/service.js";
+import { createActionProvider } from "../src/dashboard/actions/index.js";
 import type { Result } from "../src/protocol.js";
 import { serveTasks } from "../src/task-socket.js";
 import { Identity, receive, send } from "../src/wire.js";
@@ -20,19 +21,26 @@ export type Peer = { fingerprint: string; identity: Identity; socket: Socket; cl
 export async function live(t: TestContext) {
   const home = disposable(t);
   let now = 1_000_000;
-  const machine = { id: null as string | null, trusted: new Set<string>() };
-  const devices: NonNullable<ActionOptions["devices"]> = {
+  const machine = { id: null as string | null, trusted: new Set<string>(),
+    // Runs before and after the provider changes trust.
+    before: async () => {}, after: async () => {}, refuses: false };
+  const devices: Pick<DeviceProvider, "act" | "capability" | "list"> = {
     capability: () => ({ available: true }),
-    async act(intent) {
+    list: () => [{ id: "host", host: true } as Machine],
+    async act(intent): Promise<Outcome> {
+      await machine.before();
+      if (machine.refuses || intent.machineId === "host") return { status: "denied", code: "forbidden", message: "Not this one." };
       if (intent.action === "revoke") machine.trusted.delete(intent.machineId);
-      return { status: "confirmed", duplicate: false, version: 1, summary: "Removed trust." } as Outcome;
+      if (intent.action === "trust") machine.trusted.add(intent.machineId);
+      await machine.after();
+      return { status: "confirmed", duplicate: false, version: 1, summary: `Did ${intent.action}.` };
     }
   };
   const open = () => serveTasks(home, { clock: () => now, machine: () => machine.id,
     trusted: id => machine.trusted.has(id) });
   let service = await open();
-  const act = () => createActionProvider({ db: service.db, tasks: service.tasks, sessions: service.sessions, devices,
-    viewVersion: () => 1, invalidate: () => service.sessions.dropRevoked() });
+  const act = () => createActionProvider({ db: service.db, tasks: service.tasks, sessions: service.sessions,
+    devices: service.sessions.guardDevices(service.tasks, devices), timeoutMs: 50, viewVersion: () => 1, invalidate: () => service.sessions.dropRevoked() });
   let actions = act();
   t.after(() => service.close());
 
@@ -40,6 +48,8 @@ export async function live(t: TestContext) {
   const policy = () => service.tasks.batch(tx => tx.policy().version);
   // Fills in the present policy version where the intent has one.
   const governed = ["grant", "pause", "session", "revoke", "role"];
+  const device = (action: string, machineId = "laptop") =>
+    submit({ kind: "device", machineId, action, fingerprint: null });
   const submit = (body: { kind: string; [field: string]: unknown }) => actions.submit({ operationId: `op-${++counter}`,
     expectedVersion: 1, ...(governed.includes(body.kind) ? { policyVersion: policy() } : {}), ...body });
 
@@ -103,15 +113,15 @@ export async function live(t: TestContext) {
   }
 
   return {
-    home, machine, evidence, submit, policy, peer, intent, start, stored, step, operate, delivered, running, pair,
+    home, machine, device, evidence, submit, policy, peer, intent, start, stored, step, operate, delivered, running, pair,
     rows, grants,
     grantOf: (agentId: string) => grants().find(row => row.session === agentId),
     facts: (agentId: string) => service.sessions.facts([agentId]).get(agentId)!,
     get service() { return service; },
     get now() { return now; },
     advance(ms: number) { now += ms; },
-    async restart() {
-      await service.close();
+    async restart(running = true) {
+      if (running) await service.close();
       service = await open();
       actions = act();
       return service.recovered;

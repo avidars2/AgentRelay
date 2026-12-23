@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { taskEndpoint, windowsScripts, type Host } from "../src/dashboard/sessions/ipc.js";
@@ -33,6 +33,36 @@ test("on Unix the socket is private and a directory open to others is refused", 
   await assert.rejects(serveTasks(open), /Private/);
   assert.throws(() => taskEndpoint(open).directory(false), /Private/);
   assert.equal(existsSync(join(open, "tasks.sqlite")), false);
+});
+
+test("on Unix a link in place of the socket is refused", async t => {
+  const root = disposable(t);
+  const home = join(root, "state");
+  mkdirSync(home, { mode: 0o700 });
+  symlinkSync(join(root, "elsewhere"), join(home, "tasks.sock"));
+  await assert.rejects(serveTasks(home), /must not be a link/);
+  assert.deepEqual([existsSync(join(root, "elsewhere")), existsSync(join(home, "tasks.sqlite"))], [false, false]);
+});
+
+// This pins the text of each check. Only a Windows run can show that it works.
+test("the Windows scripts keep every check that they need", () => {
+  const { inspect, create, pipe } = windowsScripts;
+  const owner = "if($trusted -notcontains $acl.GetOwner($sid).Value){exit 3};";
+  for (const script of [inspect, create]) {
+    for (const check of [owner, "-band [IO.FileAttributes]::ReparsePoint)){exit 3};", "DriveType -ne [IO.DriveType]::Fixed){exit 3};",
+      "if($rule.AccessControlType -eq 'Allow' -and $trusted -notcontains $rule.IdentityReference.Value){exit 3}"]) {
+      assert.ok(script.includes(check), check);
+    }
+  }
+  assert.ok(create.indexOf("DriveType") < create.indexOf("CreateDirectory"));
+  assert.match(create, /SetAccessRuleProtection\(\$true,\$false\)/);
+  assert.ok(pipe.includes(owner));
+  for (const right of ["WriteData", "CreateNewInstance", "ChangePermissions", "TakeOwnership"]) assert.ok(pipe.includes(right));
+  for (const script of [inspect, create, pipe]) {
+    assert.match(script, /^\$ErrorActionPreference='Stop';/);
+    assert.match(script, /'S-1-5-18','S-1-5-32-544'\);/);
+    assert.ok(script.endsWith("[Console]::Out.Write('private')"));
+  }
 });
 
 const directory = "C:\\Users\\Zoë\\AppData\\Local\\AgentRelay\\ar3";
