@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR5 encrypted LAN pairing.** AR-C1 runs in parallel.
+**Product frontier — AR6 Windows Gemini.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -77,17 +77,21 @@ See [the ownership brief](milestones/AR3.md) for current coverage and limits.
   reconciliation before retry. Demonstrate with disposable fixtures.
 - [x] **Gate** Avi approved the failure matrix and task model.
 
-## AR5 · LAN · active
+## AR5 · LAN · accepted
 
-Follow the [two-machine test](milestones/AR5.md). Local loopback passed.
-- [ ] Pair Mac and Windows through discovery and manual addresses.
-- [ ] Verify encrypted reconnect, revocation and replay rejection across machines.
-- [ ] Owner reviews both routes before AR6.
+Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
+- [x] Pair Mac and Windows through discovery and manual addresses.
+- [x] Verify encrypted reconnect, revocation and replay rejection across machines.
+- [x] Avi accepted both routes and approved continued laptop coordination.
+
+## AR6 · Windows Gemini · active
+
+- [ ] Verify the selected Windows model.
+- [ ] Exchange messages in both directions with the Mac.
+- [ ] Preserve ownership after reconnect without repeating a turn.
 
 ## Later gates · planning only
 
-- [ ] **AR6 · Windows Gemini** Verify the selected model, two-way Mac exchange
-  and stable ownership after reconnect.
 - [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
   handle approval and freeze dispatch. Verify each action against service state.
 - [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,

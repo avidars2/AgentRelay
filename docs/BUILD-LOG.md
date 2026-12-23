@@ -483,3 +483,9 @@ Each Mac host reported unpaired and disconnected after revocation and
 exited cleanly. The first guest retained its local pin until stopped.
 No network settings changed. Fixed probes only. Model delivery and task
 ownership across machines remain for AR6 after owner review.
+
+### AR5 decision
+
+Avi confirmed guest cleanup and accepted both live routes at 5475115.
+Continue with an open coordination channel during a paired work session.
+No permanent device trust, unattended build or startup change is implied.
