@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
+import { held } from "../shared/held";
 import { seed } from "../fixtures";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -178,11 +179,25 @@ test("reserved resources use the names that the service accepts", () => {
   for (const name of ["canyon-map", "0.map_2", "a".repeat(48)]) done(start, create(name));
 });
 
-test("a message waits for an ended session and moves after it is extended", () => {
-  let state = done(seed("Overnight"), say("sable"));
+test("a new message to an ended session is refused and not sent after it is extended", () => {
+  const sent = run(seed("Overnight"), say("sable"));
+  expect(sent.outcome).toMatchObject({ status: "confirmed", summary: "Recorded, but it cannot reach Sable." });
+  const state = settled(done(sent.state, extend(sent.state, "sable")));
+  for (const { view } of [sent.state, state]) {
+    expect(view.messages.at(-1)!.deliveries).toEqual([{ agent: "sable", state: "unsupported", reason: held.ended }]);
+  }
+});
+
+test("a message that waits already outlives the session, and moves after it is extended", () => {
+  const day = seed("Normal day");
+  let state = done(done(day, { kind: "pause", agentId: "sable", paused: true, ...rules(day) }), say("sable"));
   const result = () => state.view.messages.at(-1)!.deliveries[0]!;
-  expect(result()).toMatchObject({ state: "queued", reason: expect.stringContaining("The session of Sable has ended") });
-  expect(step(state)).toBeNull();
+  expect(result()).toMatchObject({ state: "queued", reason: held.paused });
+  agent(state, "sable").session!.expires = state.view.now;
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  expect(result()).toEqual({ agent: "sable", state: "queued", reason: held.lost });
+  state = structuredClone(state);
+  agent(state, "sable").session!.paused = false;
   state = done(state, { ...extend(state, "sable"), durationMs: 1_800_000 });
   state = step(state)!.state;
   expect(result()).toMatchObject({ state: "delivered", reason: null });
@@ -190,7 +205,7 @@ test("a message waits for an ended session and moves after it is extended", () =
 
 test("a message to a machine with unknown contact says so", () => {
   const start = seed("Overnight");
-  const reason = "It is not known whether Moss is connected.";
+  const reason = "It is not known whether this agent is connected.";
   expect(start.view.messages.flatMap(message => message.deliveries)).toContainEqual({ agent: "moss", state: "queued", reason });
   const state = done(start, say("moss"));
   expect(state.view.messages.at(-1)!.deliveries).toEqual([{ agent: "moss", state: "queued", reason }]);
@@ -813,7 +828,7 @@ test("a new session that becomes primary takes over what waited for an ended one
   const before = state.history.length;
   state = done(state, { ...grant(state), role: "reviewer" });
   expect(agent(state, "juniper").primary).toBe(true);
-  expect(sent()).toEqual([{ agent: "juniper", state: "queued", reason: "It is not known whether Juniper is connected." }]);
+  expect(sent()).toEqual([{ agent: "juniper", state: "queued", reason: "It is not known whether this agent is connected." }]);
   expect(state.history.slice(before).map(item => item.action)).toEqual(["grant", "transfer"]);
   // A supporting session takes nothing over.
   const day = done(seed("Normal day"), freeze(seed("Normal day"), true));
@@ -826,7 +841,7 @@ test("a new session that becomes primary takes over what waited for an ended one
 test("a role message waits while its role has no primary agent, then goes to the one chosen", () => {
   let state = done(seed("Laptop offline"), say("", { to: { kind: "role", role: "builder" } }));
   const sent = () => state.view.messages.at(-1)!.deliveries;
-  expect(sent()).toMatchObject([{ agent: "flint", state: "queued", reason: expect.stringContaining("offline") }]);
+  expect(sent()).toMatchObject([{ agent: "flint", state: "queued", reason: held.offline }]);
   state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
   // The laptop returns, but Flint no longer speaks for the builders.
   setConnected(state, "mobile", true);
@@ -1010,9 +1025,9 @@ test("malformed input is refused without an exception", () => {
 test("text for a paused or used-up agent waits and is sent once after that", () => {
   const used = { used: 100, limit: 100, unit: "%", resetsAt: null };
   const holds: [string, (state: State, on: boolean) => State][] = [
-    ["Flint is paused. It is sent after you resume it.",
+    [held.paused,
       (state, paused) => done(state, { kind: "pause", agentId: "flint", paused, ...rules(state) })],
-    ["Flint has used up its usage. It is sent after its client reports that there is some again.", (from, on) => {
+    [held.usage, (from, on) => {
       const state = structuredClone(from);
       agent(state, "flint").usage = on ? used : null;
       return state;
@@ -1066,4 +1081,31 @@ test("an approval request keeps the time it was made until it is a new request",
   later();
   state = done(state, { kind: "correct", instruction: "Use three pictures.", ...on(state, "press-kit") });
   expect(asked("press-kit")).toBe(state.view.now);
+});
+
+test("a waiting text gives the reason that the service gives first", () => {
+  const away = seed("Laptop offline");
+  const reason = (state: State) => state.view.messages.at(-1)!.deliveries[0]!.reason;
+  const flint = (change: (state: State) => void) => {
+    const state = structuredClone(away);
+    change(state);
+    return reason(done(state, say("flint")));
+  };
+  const pause = (state: State) => { agent(state, "flint").session!.paused = true; };
+  const distrust = (state: State) => { state.view.machines.find(item => item.id === "mobile")!.trust = "changed"; };
+  expect(flint(() => {})).toBe(held.offline);
+  expect(flint(distrust)).toBe(held.untrusted);
+  expect(flint(state => { distrust(state); pause(state); })).toBe(held.paused);
+  expect(flint(pause)).toBe(held.paused);
+  expect(flint(state => { pause(state); state.view.frozen = true; })).toBe(held.frozen);
+});
+
+test("a second text to one agent waits its turn, and both arrive in order", () => {
+  let state = done(done(seed("Normal day"), say("sable", { text: "First" })), say("sable", { text: "Second" }));
+  const both = () => state.view.messages.slice(-2).map(item => item.deliveries[0]!);
+  expect(both()).toEqual([{ agent: "sable", state: "queued", reason: null }, { agent: "sable", state: "queued", reason: held.busy }]);
+  state = step(state)!.state;
+  expect(both().map(item => item.state)).toEqual(["delivered", "queued"]);
+  state = settled(state);
+  expect(both()).toEqual(Array(2).fill({ agent: "sable", state: "acknowledged", reason: null }));
 });

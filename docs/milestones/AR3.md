@@ -60,7 +60,8 @@ its role. Each line is a JSON object. Replace placeholders locally.
 ```
 
 The first active grant becomes primary for its role. A grant defaults to
-tier B and lasts at most two hours. Status lists grants, not proof of a
+tier B and two hours. Since AR4 it may last up to 24 hours with `ttlMs`,
+and a tier C grant started here at most two. Status lists grants, not proof of a
 connected worker. A new process uses a fresh key. Use operator commands
 `primary`, `tier`, `route` and `revoke` to change authority. Grant and policy
 changes invalidate outstanding approvals across this workspace.
