@@ -26,8 +26,8 @@ test("no width removes anything from the bar", () => {
 });
 
 test("every box that scrolls is positioned, so hidden words inside never stretch the page", () => {
-  // The dialog and the alerts panel float, which positions them as well.
-  const floating = [".dialog", ".alerts-panel"];
+  // The alerts panel floats, which positions it as well.
+  const floating = [".alerts-panel"];
   // Boxes of the designs. Measured at 1280 and 1440 px, none of them stretches
   // the page. A new one has to be positioned or measured first.
   const measured = [".cc-rail", ".cc-machines", ".cc-scroll", ".c-panel", ".c-list", ".theme-c .section:has(> .c-overview)"];
@@ -50,6 +50,14 @@ test("a long state never pushes a task card past its column", () => {
 
 // The rules of one selector in a sheet.
 const rules = (text: string, selector: string) => text.split(`  ${selector} {`)[1]?.split("}")[0] ?? "";
+
+test("only the body of a dialog scrolls, so its actions stay in sight", () => {
+  const components = sheet("./components.css");
+  expect(rules(components, ".dialog")).toMatch(/max-height: [^;]+; display: flex; flex-direction: column;/);
+  expect(rules(components, ".dialog")).not.toContain("overflow");
+  expect(rules(components, ".dialog > form")).toMatch(/display: flex; flex-direction: column; min-height: 0;/);
+  expect(rules(components, ".dialog-body")).toMatch(/min-height: 0;.*overflow: auto;/);
+});
 
 test("the hint in an empty field has the muted colour, which every theme can show on a field", () => {
   const components = sheet("./components.css");

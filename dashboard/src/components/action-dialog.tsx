@@ -77,6 +77,9 @@ function Form(props: Props & { close: () => void }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+  // The answer comes after everything else in the body, which can be out of sight.
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (outcome) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome]);
   const gate = can(props.kind, props.always);
   const body = props.body(seen, { note: note.trim(), confirmed });
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
@@ -104,7 +107,7 @@ function Form(props: Props & { close: () => void }) {
           onChange={event => setNote(event.target.value)} /></Field>}
       {props.acknowledge && <label className="check"><input type="checkbox" checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} />{props.acknowledge}</label>}
-      {outcome && outcome.status !== "confirmed" && <div role="alert" className="callout"
+      {outcome && outcome.status !== "confirmed" && <div ref={answer} role="alert" className="callout"
         data-tone={locked ? "unknown" : "danger"}>
         <strong>{locked ? "No answer. It may have happened." : "Not done."}</strong> {outcome.message}
         {locked && " Close this, check the current state, then retry from the notice."}
