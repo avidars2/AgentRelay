@@ -80,6 +80,15 @@ export class Authority {
     return this.changed();
   }
 
+  // Records each end that the service has seen. An end of 0 is in the past for
+  // every clock, so setting the clock back cannot bring the session back. Only
+  // extend() or a new grant can. Returns the ends that were stored before.
+  closeEnded(now: number) {
+    const ended = this.db.prepare("SELECT session, expires FROM task_grants WHERE expires>0 AND expires<=?").all(now);
+    if (ended.length) this.db.prepare("UPDATE task_grants SET expires=0 WHERE expires>0 AND expires<=?").run(now);
+    return ended.map(row => ({ session: String(row.session), expires: Number(row.expires) }));
+  }
+
   primary(session: string, now: number) {
     const { role } = this.active(session, now);
     this.db.prepare("INSERT OR REPLACE INTO task_primaries VALUES (?,?)").run(role, session);
