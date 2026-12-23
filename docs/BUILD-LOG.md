@@ -409,3 +409,25 @@ Before dispatch, add authenticated policy and freeze checks, verification
 rules, evidence-backed reconciliation, handoff and reservation handling.
 Confirmed effects after correction or cancellation remain held for review.
 The journal is an isolated prototype. No live schema or deployment changes.
+
+### AR3 · Local verification and owner review
+
+See [the failure matrix and operator runbook](milestones/AR3.md).
+The opt-in service uses separate AR3 identities and state. Claude Haiku
+via API contributed permission rules and replay tests. Gemini Neon
+contributed reservations and reviewed the design. The orchestrator
+integrated the changes, checked review findings against behavior and
+added tests for directed assignment, primary replacement and historical
+reviewer participation.
+
+Node 24.19.0 passed `npm run typecheck` and `npm test` (47 passed, zero
+skips), including a forced operator exit with disposable socket cleanup.
+Both `node dist/tests/managed-probe.js --offline` and its `--ar3` variant
+passed. During development the authorized `--terra --ar3` run made one
+managed turn, added exactly ACK 001, verified the returned Git revision
+and denied a repeated start. A separate simulated build retained its
+reservation through restart. Final policy hardening was tested offline.
+
+No live client changes or arbitrary dispatch. Recovery of a stale socket
+requires operator inspection. Owner approval of this matrix remains the
+boundary before AR5.

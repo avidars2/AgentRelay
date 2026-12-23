@@ -1,55 +1,137 @@
 # AR3 · Task ownership and recovery
 
-The first slice defines legal transitions before adding a wire format.
-Keep the AR1 request and its managed fixture unchanged. See the approved
-[task decisions](../design-interview.md#round-3--agreed-with-avi-2026-12-21).
+**Local implementation verified. Owner decision pending.** See the
+[approved task decisions](../design-interview.md#round-3--agreed-with-avi-2026-12-21).
+The acceptance question is whether to carry this model into AR5.
+No cross-machine operation is enabled.
 
-## 3.1 · Lifecycle
+## Failure matrix for owner review
 
-- Delivery, acceptance, starting work and verification are separate.
-  Only the accepted session can start. A status timeout never transfers
-  ownership. Reject a stale version even if the instruction is unchanged.
-- A pending correction replaces delivery. A correction after acceptance
-  keeps the owner and requires acknowledgment. If work started, hold
-  the prior attempt until evidence establishes its outcome. Cancellation
-  must not release a running build. Record the instruction revision, owner
-  and time at each transition. Test the merged change case.
-- First exercise the rules as a pure function of a service snapshot and
-  an already authorized command. No untrusted caller supplies authority.
+| Situation | Required and observed result | Evidence in tests/ |
+| --- | --- | --- |
+| Two workers claim the same version | One durable winner. Stale claims fail. | task-journal.test.ts |
+| Merge replaces a pending instruction | Redeliver the new revision. An accepted owner must acknowledge the change. | task-lifecycle.test.ts |
+| Correction or cancellation during work | Retain the original attempt and lock until reconciliation. | task-service.test.ts |
+| Primary changes or a session times out | Pending work follows the primary. Accepted work stays with its owner. Handoff needs operator evidence and acknowledgment. | task-service.test.ts |
+| Lost response or reused ID | Identical retry returns a receipt with execute false. Changed arguments fail. | task-replay.test.ts |
+| Revocation, expiry, tier or route change | Recheck grants and invalidate stale approvals. Re-pairing cannot reclaim accepted work. | task-service.test.ts, task-replay.test.ts |
+| Conflict, block or freeze | Pause dispatch. An existing operation may report. Resolve with evidence. Freeze persists across restart. | task-service.test.ts, task-socket.test.ts |
+| Resource contention or unfinished prerequisite | Reject start without partial locks. Three active attempts consume workspace capacity. | task-service.test.ts |
+| Uncertain or partial effect | Keep resources across restarts. No automatic retry. Require an operator decision. | task-service.test.ts |
+| Forced process death | Restart recovers one uncertain task after stale socket cleanup. A second live operator cannot bind. | task-socket.test.ts |
+| Wrong verification role or re-enrolled participant | Deny completion. Security checks exclude all prior owner and origin keys. | task-service.test.ts, task-policy.test.ts |
+| Unconfigured spending or upload | Refuse dispatch even with approval. | task-service.test.ts |
 
-## 3.2 and 3.3 · Required before dispatch
+## Reproduce
 
-Derive actor from the authenticated session. Check workspace, role,
-permissions, prerequisites, resource reservations, freeze and conflicts.
-Require applicable verification and approval policy. Block uncertain work
-until explicit reconciliation. Persist a version-checked transition and
-its history atomically. Test competing claims, lost replies, restart,
-expiry, revocation, handoff and partial effects. A stale client cannot
-force an operation by supplying a newer version. Keep a local operator
-path for freeze and recovery. Owner reviews this matrix before AR5.
+Use Node 24.19.x and install with `npm ci`. Normal tests require local
+Unix sockets, no inference, accounts or sibling checkout.
 
-## Request and storage budget
+```sh
+npm run typecheck
+npm test
+```
 
-Today src/relay.ts dispatches authenticated operations through src/store.ts
-on one SQLite handle. The first model slice has no callers on the live
-path, zero new HTTP or socket operations, SQL statements or connections,
-and no cache or refresh loop. It cannot protect live work in isolation.
-Before wiring it in, measure policy reads, conditional task writes, event
-history and replay lookups per transition on the existing connection.
+For the disposable Git exchange, use the sibling AgentRelayTest checkout
+described in [the fixture guide](../BUILD-LOG.md). The original fixture
+still runs without the final flag.
 
-## Local journal experiment
+```sh
+node dist/tests/managed-probe.js --offline --ar3
+```
 
-Use an append-only SQLite history keyed by task ID and version in a
-disposable fixture. Each operation adds one local row, no game requests
-and no network traffic. Initialize one table per test database. Creation
-uses one insert. Lookup uses one indexed latest-row query. A transition
-uses BEGIN IMMEDIATE, one latest-row query, one insert and COMMIT, or
-ROLLBACK on rejection. No caching, pool or background refresh. One handle
-per test actor simulates contention. Integration must reuse the service
-handle and commit policy checks in the same transaction. History growth
-and operation-ID replay retention need review before live use.
+Only with authorization, replace `--offline` with `--terra` for one live
+managed turn. The harness pairs two client processes, checks the fixed
+instruction, starts once, tests duplicate refusal, verifies the returned
+commit, parent, exact file and clean tree, then tests a separate simulated
+interruption. It never runs a command received from a peer.
 
-Explicit recovery at exclusive startup scans the latest snapshots once
-and records an interruption transaction for each running task. Restart
-can repeat a partial pass. A second connection never runs recovery by
-itself. Corrections and pending cancellations retain their original hold.
+## Local operator
+
+Build with `npm run build`. Run `node dist/src/tasks.js operator` in a
+trusted terminal. Run `node dist/src/tasks.js client` separately for each
+actor. Compare the fingerprint displayed by each client before granting
+its role. Each line is a JSON object. Replace placeholders locally.
+
+```jsonl
+{"op":"grant","fingerprint":"<first fingerprint>","role":"orchestrator"}
+{"op":"grant","fingerprint":"<second fingerprint>","role":"builder"}
+{"op":"status"}
+```
+
+The first active grant becomes primary for its role. A grant defaults to
+tier B and lasts at most two hours. Status lists grants, not proof of a
+connected worker. A new process uses a fresh key. Use operator commands
+`primary`, `tier`, `route` and `revoke` to change authority. Grant and policy
+changes invalidate outstanding approvals across this workspace.
+
+For an example with no external work, send the first two lines from the
+orchestrator, the next three from the builder and the final two from the
+orchestrator. Inspect the result before verifying.
+
+```jsonl
+{"op":"create","opId":"one","id":"demo","work":"edit","instruction":"Fixture only"}
+{"op":"deliver","opId":"two","id":"demo","version":1}
+{"op":"accept","opId":"three","id":"demo","version":2}
+{"op":"start","opId":"four","id":"demo","version":3}
+{"op":"report","opId":"five","id":"demo","version":4,"evidence":"simulation only"}
+{"op":"read","id":"demo"}
+{"op":"verify","opId":"six","id":"demo","version":5,"evidence":"simulation checked"}
+```
+
+Use a fresh task ID per task and stable operation ID for each mutation.
+After a lost reply, repeat identical arguments and read current state.
+A receipt describes the historical transition. Only a fresh start with
+`execute: true` permits the participating harness to begin the scoped
+attempt. External tools still enforce their own permissions.
+
+Use `list` with its returned numeric `after` cursor until null, even on an
+empty page. It shows holds, overdue work and pending approvals on demand.
+Read a specific version for history. Inspect the
+[command schemas](../../src/task-protocol.ts) for exact fields and the
+[policy](../../src/task-policy.ts) for verification roles. Short references
+are attestations. The reviewer must inspect the actual evidence.
+
+## Recovery
+
+1. Send `{"op":"freeze","enabled":true}` on operator stdin. Check
+   `{"op":"list"}` and read affected tasks. Freeze stops new dispatch.
+   It cannot stop an external process. Type `stop` for clean shutdown.
+2. After a hard crash on macOS, confirm the old operator has exited and
+   no listener owns `~/Library/Application Support/AgentRelay/ar3/tasks.sock`.
+   If it is a stale socket remove only that socket. Preserve the database.
+   Never unlink a live listener. Restart the operator before pairing clients.
+3. Inspect independent evidence such as Git history or build logs.
+   Interrupt a still-running record before retiring it. Keep ambiguous
+   effects on hold. Operator reconciliation requires a current version,
+   unique opId and evidence. Use `partial` to retain the hold,
+   `effect_observed` to submit an uncertain result for verification,
+   `no_effect` only with proof that nothing happened, or `stopped` to retire
+   a confirmed ended attempt without authorizing another.
+4. Pair replacements explicitly. Use `transferOrigin` for the issuer and
+   `handoff` for an inactive attempt with an owner. Resolve conflicts and
+   review current policy before lifting freeze. A timeout grants no rights.
+
+## Storage and limits
+
+One opt-in AR3 workspace has a private socket, up to 16 peers and one
+SQLite handle separate from AR1. One local request and reply per command.
+No HTTP, provider calls in the service, refresh loop or cache. One
+immediate transaction binds authorization, history, reservations and
+receipts. The SQL budget test measures a tier B edit with one resource,
+no prerequisites, including BEGIN and COMMIT.
+
+| Create | Deliver | Accept | Start | Replay start | Report | Verify |
+| --- | --- | --- | --- | --- | --- | --- |
+| 10 | 11 | 13 | 15 | 4 | 9 | 10 |
+
+Prerequisites add a lookup each at creation and start. Unique resources
+add two statements each at start. Capacity and recovery inspect latest
+snapshots across the journal. History and receipts currently grow without
+pruning. Revisit indexing and retention before sustained use.
+
+The CLI assumes trusted operator stdin and local account isolation.
+Separate keys identify processes, not independent humans. The service
+coordinates participating clients only. Notification is via explicit reads.
+There is no autonomous build runner, arbitrary prompt execution, IDE wake,
+Windows service, LAN access, deployment or migration of AR1 state.

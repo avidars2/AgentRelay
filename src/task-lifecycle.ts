@@ -4,7 +4,7 @@ import { Denied } from "./protocol.js";
 
 type Phase = "created" | "delivered" | "accepted" | "running" |
   "verification" | "correction" | "cancelling" | "uncertain" |
-  "cancelled" | "completed";
+  "cancelled" | "completed" | "failed" | "superseded";
 
 export type Task = Readonly<{
   version: number;
@@ -28,11 +28,15 @@ export function createTask(now: number): Task {
   };
 }
 
+export function isTerminal(task: Task) {
+  return ["completed", "cancelled", "failed", "superseded"].includes(task.phase);
+}
+
 export function transition(
   task: Task, expectedVersion: number, action: Action, now: number
 ): Task {
   if (task.version !== expectedVersion) throw new Denied("stale_version");
-  if (task.phase === "completed" || task.phase === "cancelled") {
+  if (isTerminal(task)) {
     throw new Denied("terminal");
   }
   if ("session" in action) {

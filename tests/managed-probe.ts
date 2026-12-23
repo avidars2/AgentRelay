@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { verifyEdit } from "./managed-fixture.js";
+import { taskExchange } from "./task-exchange.js";
 import { exchange } from "./managed-exchange.js";
 import { startWorker } from "./managed-worker.js";
 import { temporaryHome } from "./temp-home.js";
@@ -50,7 +51,8 @@ try {
   const base = commit("Sample before delivery");
   const worker = live ? await startWorker(directory) : undefined;
   try {
-    const summary = await exchange(home, async () => {
+    const run = process.argv[3] === "--ar3" ? taskExchange : exchange;
+    const summary = await run(home, async () => {
       if (worker) await worker.edit();
       else writeFileSync(path, expected);
       await worker?.close();

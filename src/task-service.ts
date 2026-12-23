@@ -1,0 +1,382 @@
+import type { DatabaseSync } from "node:sqlite";
+import { Denied } from "./protocol.js";
+import { Authority, type Principal } from "./task-authority.js";
+import { TaskJournal } from "./task-journal.js";
+import { createTask, isTerminal, transition, type Task } from "./task-lifecycle.js";
+import { mayVerify, needsApproval, requiredCheck } from "./task-policy.js";
+import { operatorCommand, taskCommand, type Mutation, type OperatorCommand } from "./task-protocol.js";
+import { Reservations } from "./task-reservations.js";
+
+type Spec = Pick<Extract<Mutation, { op: "create" }>,
+  "work" | "instruction" | "resources" | "requires" | "timeoutMs">;
+
+type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
+  origin: string;
+  check: ReturnType<typeof requiredCheck>;
+  policy: number;
+  actor: string;
+  action: string;
+  approval?: number;
+  hold?: "conflict" | "blocked" | "partial";
+  evidence?: string;
+  report?: string;
+  assignmentApproved?: number;
+  alternative?: string;
+  instructionAuthority?: "operator" | "origin";
+};
+
+type Actor = Principal | null; // null is reserved for the local operator console
+function requireRule(ok: unknown, code = "forbidden"): asserts ok {
+  if (!ok) throw new Denied(code);
+}
+
+export class TaskService {
+  private readonly auth: Authority;
+  private readonly journal: TaskJournal;
+  private readonly locks: Reservations;
+
+  constructor(private readonly db: DatabaseSync, private clock = Date.now) {
+    this.auth = new Authority(db);
+    this.journal = new TaskJournal(db);
+    this.locks = new Reservations(db);
+    db.exec(`CREATE TABLE IF NOT EXISTS task_receipts (
+      actor TEXT, op_id TEXT, request TEXT NOT NULL, result TEXT NOT NULL,
+      PRIMARY KEY(actor, op_id)
+    )`);
+  }
+
+  private atomic<T>(run: () => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = run();
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  // Run only after acquiring the service socket. Preserve all claim locks.
+  recover() {
+    return this.atomic(() => {
+      const now = this.clock();
+      const running = this.db.prepare(`
+        SELECT task_id FROM task_history WHERE (task_id, version) IN (
+          SELECT task_id, max(version) FROM task_history GROUP BY task_id
+        ) AND json_extract(snapshot, '$.phase')='running'`).all();
+      for (const row of running) {
+        const id = String(row.task_id);
+        const job = this.job(id);
+        this.journal.record(id, "interrupt", {
+          ...job, ...transition(job, job.version, { kind: "interrupt" }, now),
+          actor: "service", action: "interrupt", policy: this.auth.policy().version
+        } as Job);
+      }
+      return running.length;
+    });
+  }
+
+  private job(id: string) {
+    return this.journal.current(id) as Job;
+  }
+
+  // Fingerprint comes from the authenticated socket, never the payload.
+  request(fingerprint: string, input: unknown) {
+    const command = taskCommand.safeParse(input);
+    if (!command.success) throw new Denied("invalid");
+    return this.atomic(() => {
+      const now = this.clock();
+      return this.run(this.auth.authenticate(fingerprint, now), command.data, now);
+    });
+  }
+
+  operator(input: unknown) {
+    const command = operatorCommand.safeParse(input);
+    if (!command.success) throw new Denied("invalid");
+    return this.atomic(() => this.run(null, command.data, this.clock()));
+  }
+
+  private visible(job: Job, actor: Actor) {
+    return !actor || actor.session === job.origin || actor.session === job.owner ||
+      (actor.role === "builder" && this.auth.isPrimary(actor) && !job.owner && job.phase === "delivered") ||
+      (actor.role === "reviewer" && job.phase === "verification" && job.work === "security");
+  }
+
+  private assignmentNeedsApproval(sender: Principal) {
+    // Delivery targets a role before a builder session accepts it.
+    const tier = this.auth.effective(sender, { role: "builder", tier: "C" });
+    return needsApproval(tier, "assign");
+  }
+
+  private pending(job: Job, now: number, policyVersion: number) {
+    if (job.hold || isTerminal(job)) return null;
+    if (job.phase === "verification" && job.check === "human") return "human_check";
+    try {
+      if (job.phase === "created" || job.phase === "delivered") {
+        const issuer = this.auth.active(job.origin, now);
+        if (this.assignmentNeedsApproval(issuer) && job.assignmentApproved !== policyVersion) {
+          return "assignment_approval";
+        }
+      }
+      if (job.phase === "accepted" && job.owner) {
+        const tier = this.auth.effective(
+          this.auth.active(job.origin, now), this.auth.active(job.owner, now)
+        );
+        if (["spend", "upload"].includes(job.work)) return "profile_required";
+        if (needsApproval(tier, job.work) && job.approval !== policyVersion) {
+          return "work_approval";
+        }
+      }
+    } catch (error) {
+      if (error instanceof Denied && error.message === "unpaired") return "inactive_grant";
+      throw error;
+    }
+    return null;
+  }
+
+  private run(actor: Actor, command: OperatorCommand, now: number): Record<string, unknown> {
+    switch (command.op) {
+      case "status":
+        return actor
+          ? { ...actor, primary: this.auth.isPrimary(actor), ...this.auth.policy() }
+          : { sessions: this.auth.sessions(now), ...this.auth.policy() };
+      case "primary": return this.auth.primary(command.session, now);
+      case "freeze": return this.auth.freeze(command.enabled);
+      case "grant": return this.auth.grant(command, now);
+      case "revoke": return this.auth.update(command.session);
+      case "tier": return this.auth.update(command.session, command.tier);
+      case "route": return this.auth.route(command.from, command.to, command.tier);
+      case "list": {
+        const rows = this.journal.page(command.after ?? 0, 8);
+        const policy = this.auth.policy();
+        const tasks = rows.flatMap(row => {
+          const id = String(row.task_id);
+          const job = this.job(id);
+          if (!this.visible(job, actor)) return [];
+          return [{ id, version: job.version, phase: job.phase, hold: job.hold,
+            pending: this.pending(job, now, policy.version),
+            overdue: !isTerminal(job) && now - job.changedAt >= job.timeoutMs }];
+        });
+        return { tasks, after: rows.length === 8 ? rows.at(-1)?.cursor : null, ...policy };
+      }
+      case "read": {
+        const latest = this.job(command.id);
+        requireRule(this.visible(latest, actor));
+        const job = command.version
+          ? this.journal.history(command.id, command.version) as Job : latest;
+        requireRule(this.visible(job, actor));
+        const policy = this.auth.policy();
+        if (command.version) return { job, check: job.check };
+        return { job, check: job.check, pending: this.pending(job, now, policy.version),
+          held: this.locks.held(command.id), ...policy };
+      }
+    }
+
+    const session = actor?.session ?? "operator";
+    const request = JSON.stringify(command);
+    const receipt = this.db.prepare(
+      "SELECT request,result FROM task_receipts WHERE actor=? AND op_id=?"
+    ).get(session, command.opId);
+    if (receipt) {
+      requireRule(receipt.request === request, "op_conflict");
+      return { ...JSON.parse(String(receipt.result)), duplicate: true, execute: false };
+    }
+
+    const policy = this.auth.policy();
+    const job = command.op === "create"
+      ? this.create(actor, command, now)
+      : this.advance(actor, command, now);
+    job.actor = session;
+    job.action = command.op;
+    job.policy = policy.version;
+    job.evidence = "evidence" in command ? command.evidence : undefined;
+    this.journal.record(command.id, command.op, job);
+    const result = {
+      id: command.id, version: job.version, phase: job.phase, revision: job.revision,
+      hold: job.hold, execute: command.op === "start", duplicate: false
+    };
+    this.db.prepare("INSERT INTO task_receipts VALUES (?,?,?,?)")
+      .run(session, command.opId, request, JSON.stringify(result));
+    return result;
+  }
+
+  private create(actor: Actor, command: Extract<Mutation, { op: "create" }>, now: number): Job {
+    requireRule(actor?.role === "orchestrator" && this.auth.isPrimary(actor));
+    requireRule(!this.auth.policy().frozen, "frozen");
+    const { work, resources, requires, timeoutMs, instruction } = command;
+    requireRule(!this.db.prepare("SELECT 1 FROM task_history WHERE task_id=?")
+      .get(command.id), "task_exists");
+    for (const id of requires) requireRule(this.job(id).origin === actor.session);
+    requireRule(work !== "build" || resources.length, "resource_required");
+    return {
+      ...createTask(now), work, resources, requires, timeoutMs, instruction,
+      origin: actor.session, check: requiredCheck(work), action: "create", actor: actor.session, policy: 0
+    };
+  }
+
+  private advance(actor: Actor, command: Exclude<Mutation, { op: "create" }>, now: number): Job {
+    const { id, version, op } = command;
+    const task = this.job(id);
+    const policy = this.auth.policy();
+    const origin = !actor || actor.session === task.origin;
+    const owner = actor && actor.session === task.owner;
+    const next: Job = { ...task, version: task.version + 1, changedAt: now };
+    const move = (action: Parameters<typeof transition>[2]) =>
+      Object.assign(next, transition(task, version, action, now));
+
+    requireRule(!isTerminal(task), "terminal");
+    if (op === "correct" && origin && task.action === "correct" &&
+        version === task.version - 1 && command.instruction !== task.instruction &&
+        !task.hold && task.instructionAuthority === (actor ? "origin" : "operator")) {
+      next.hold = "conflict";
+      next.alternative = command.instruction;
+      return next;
+    }
+    requireRule(task.version === version, "stale_version");
+    if (["deliver", "accept", "start", "handoff", "acknowledge", "approve"].includes(op)) {
+      requireRule(!policy.frozen, "frozen");
+      requireRule(!task.hold, "held");
+    }
+    switch (command.op) {
+      case "deliver": {
+        requireRule(origin);
+        const issuer = this.auth.active(task.origin, now);
+        if (this.assignmentNeedsApproval(issuer)) {
+          requireRule(task.assignmentApproved === policy.version, "approval_required");
+        }
+        move({ kind: "deliver" });
+        break;
+      }
+      case "accept": {
+        requireRule(actor?.role === "builder" && this.auth.isPrimary(actor));
+        requireRule(this.auth.distinct(task.origin, actor.session));
+        const sender = this.auth.active(task.origin, now);
+        if (this.assignmentNeedsApproval(sender)) {
+          requireRule(task.assignmentApproved === policy.version, "approval_required");
+        }
+        move({ kind: "accept", session: actor.session });
+        break;
+      }
+      case "start": {
+        requireRule(owner && actor);
+        const issuer = this.auth.active(task.origin, now);
+        const tier = this.auth.effective(issuer, actor);
+        // There is no spending profile or destination registry in AR3.
+        requireRule(!["spend", "upload"].includes(task.work), "profile_required");
+        if (needsApproval(tier, task.work)) {
+          requireRule(task.approval === policy.version, "approval_required");
+        }
+        for (const dependency of task.requires) {
+          requireRule(this.job(dependency).phase === "completed", "prerequisite");
+        }
+        requireRule(this.auth.distinct(task.origin, actor.session));
+        move({ kind: "start", session: actor.session });
+        requireRule(this.journal.activeCount() < 3, "capacity");
+        this.locks.reserve(id, task.resources);
+        delete next.approval;
+        break;
+      }
+      case "approve":
+        requireRule(!actor);
+        if (task.phase === "created" || task.phase === "delivered") next.assignmentApproved = policy.version;
+        else {
+          requireRule(task.phase === "accepted", "invalid_transition");
+          next.approval = policy.version;
+        }
+        break;
+      case "report":
+      case "acknowledge":
+        requireRule(owner && actor);
+        move({ kind: command.op, session: actor.session });
+        if (command.op === "report") next.report = command.evidence;
+        break;
+      case "verify": {
+        requireRule(!task.hold && task.report, "missing_evidence");
+        const identity = !actor ? "operator" : owner ? "owner" :
+          origin ? "origin" : actor.role === "reviewer" ? "reviewer" : undefined;
+        requireRule(identity && mayVerify(task.check, identity, command.evidence));
+        if (identity === "reviewer" && actor && task.owner) {
+          requireRule(this.auth.independent(actor.session, id));
+        }
+        move({ kind: "verify" });
+        break;
+      }
+      case "correct":
+        requireRule(origin);
+        move({ kind: "correct" });
+        requireRule(!actor || task.instructionAuthority !== "operator", "operator_priority");
+        next.instructionAuthority = actor ? "origin" : "operator";
+        next.instruction = command.instruction;
+        delete next.report;
+        delete next.approval;
+        delete next.assignmentApproved;
+        break;
+      case "block":
+      case "conflict":
+        requireRule(owner || origin);
+        requireRule(!task.hold, "held");
+        next.hold = command.op === "block" ? "blocked" : "conflict";
+        delete next.approval;
+        break;
+      case "resolve":
+        requireRule(!actor && task.hold && task.hold !== "partial");
+        delete next.hold;
+        delete next.alternative;
+        break;
+      case "interrupt":
+      case "cancel":
+        requireRule(origin || (owner && command.op === "interrupt"));
+        move({ kind: command.op });
+        break;
+      case "transferOrigin": {
+        requireRule(!actor);
+        const successor = this.auth.active(command.target, now);
+        requireRule(successor.role === "orchestrator");
+        if (task.owner) requireRule(this.auth.distinct(successor.session, task.owner));
+        next.origin = successor.session;
+        delete next.assignmentApproved;
+        delete next.approval;
+        break;
+      }
+      case "handoff": {
+        requireRule(!actor && task.activeRevision === null && task.owner);
+        const target = this.auth.active(command.target, now);
+        requireRule(target.role === "builder" && target.session !== task.owner);
+        requireRule(this.auth.distinct(task.origin, target.session));
+        next.owner = target.session;
+        next.phase = "correction";
+        delete next.approval;
+        break;
+      }
+      case "reconcile":
+        requireRule(!actor && task.activeRevision !== null);
+        if (command.outcome === "stopped") {
+          // Operator attests that the prior effect ended. Retire this
+          // record without yielding a new attempt or erasing its history.
+          requireRule(task.phase !== "running", "interrupt_first");
+          next.phase = task.phase === "cancelling" ? "cancelled" : "superseded";
+          next.activeRevision = null;
+          delete next.hold;
+        } else if (command.outcome === "partial") {
+          if (task.phase === "running") move({ kind: "interrupt" });
+          next.hold = "partial";
+        } else {
+          move({ kind: "reconcile", outcome: command.outcome });
+          if (next.hold === "partial") delete next.hold;
+          if (command.outcome === "effect_observed") next.report = command.evidence;
+        }
+        break;
+      case "fail":
+      case "supersede":
+        requireRule(!actor);
+        requireRule(task.activeRevision === null,
+          "reconciliation_required");
+        next.phase = command.op === "fail" ? "failed" : "superseded";
+        next.activeRevision = null;
+        break;
+    }
+    if (next.activeRevision === null && task.activeRevision !== null) this.locks.release(id);
+    return next;
+  }
+}

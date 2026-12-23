@@ -1,0 +1,149 @@
+import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import type { Grant, Role } from "./task-protocol.js";
+import type { Tier } from "./task-policy.js";
+import { Denied } from "./protocol.js";
+
+export type Principal = {
+  session: string;
+  role: Role;
+  tier: Tier;
+  expires: number;
+};
+
+// Use grant IDs, never keys or role names, for ownership. A new pairing
+// cannot take over the prior session's accepted work or approvals.
+export class Authority {
+  constructor(private readonly db: DatabaseSync) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS task_grants (
+        session TEXT PRIMARY KEY, fingerprint TEXT UNIQUE NOT NULL,
+        role TEXT NOT NULL, tier TEXT NOT NULL, expires INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS task_primaries (
+        role TEXT PRIMARY KEY, session TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS task_principals (
+        session TEXT PRIMARY KEY, fingerprint TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS task_routes (
+        sender TEXT, recipient TEXT, tier TEXT, PRIMARY KEY(sender,recipient)
+      );
+      CREATE TABLE IF NOT EXISTS task_policy (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER, frozen INTEGER
+      );
+      INSERT OR IGNORE INTO task_policy VALUES (1,1,0);
+    `);
+  }
+
+  policy() {
+    const row = this.db.prepare("SELECT * FROM task_policy WHERE singleton=1").get()!;
+    return { frozen: row.frozen !== 0, version: Number(row.version) };
+  }
+
+  private changed() {
+    this.db.exec("UPDATE task_policy SET version=version+1");
+    return this.policy();
+  }
+
+  freeze(enabled: boolean) {
+    this.db.prepare("UPDATE task_policy SET frozen=?").run(Number(enabled));
+    return this.changed();
+  }
+
+  grant(command: Grant, now: number) {
+    const { role, fingerprint, tier, ttlMs } = command;
+    const prior = this.db.prepare(
+      "SELECT expires FROM task_grants WHERE fingerprint=?"
+    ).get(fingerprint);
+    if (prior && Number(prior.expires) > now) throw new Denied("already_paired");
+    if (prior) this.db.prepare("DELETE FROM task_grants WHERE fingerprint=?").run(fingerprint);
+    const session = randomUUID();
+    this.db.prepare("INSERT INTO task_grants VALUES (?,?,?,?,?)")
+      .run(session, fingerprint, role, tier, now + ttlMs);
+    this.db.prepare("INSERT INTO task_principals VALUES (?,?)").run(session, fingerprint);
+    const priorPrimary = this.db.prepare(
+      "SELECT 1 FROM task_primaries JOIN task_grants USING(session) " +
+      "WHERE task_primaries.role=? AND expires>?"
+    ).get(role, now);
+    if (!priorPrimary) this.primary(session, now);
+    else this.changed();
+    return { session, role, tier, expires: now + ttlMs, primary: !priorPrimary };
+  }
+
+  primary(session: string, now: number) {
+    const { role } = this.active(session, now);
+    this.db.prepare("INSERT OR REPLACE INTO task_primaries VALUES (?,?)").run(role, session);
+    return this.changed();
+  }
+
+  isPrimary(actor: Principal) {
+    return !!this.db.prepare("SELECT 1 FROM task_primaries WHERE role=? AND session=?")
+      .get(actor.role, actor.session);
+  }
+
+  distinct(a: string, b: string) {
+    const result = this.db.prepare(
+      "SELECT COUNT(DISTINCT fingerprint) AS n FROM task_principals WHERE session IN (?,?)"
+    ).get(a, b);
+    return result?.n === 2;
+  }
+
+  independent(session: string, id: string) {
+    // Ignore role changes and handoffs when checking prior participation.
+    const match = this.db.prepare(`
+      SELECT 1 FROM task_history AS h JOIN task_principals AS prior
+        ON prior.session IN (json_extract(h.snapshot, '$.owner'),
+                             json_extract(h.snapshot, '$.origin'))
+      JOIN task_principals AS reviewer ON reviewer.fingerprint=prior.fingerprint
+      WHERE h.task_id=? AND reviewer.session=? LIMIT 1
+    `).get(id, session);
+    return !match;
+  }
+
+  sessions(now: number) {
+    return this.db.prepare(
+      "SELECT session,role,tier,expires FROM task_grants WHERE expires>? ORDER BY role"
+    ).all(now).map(row => ({ ...row, primary: this.isPrimary(row as Principal) }));
+  }
+
+  update(session: string, tier?: Tier) {
+    const result = tier
+      ? this.db.prepare("UPDATE task_grants SET tier=? WHERE session=?").run(tier, session)
+      : this.db.prepare("DELETE FROM task_grants WHERE session=?").run(session);
+    if (!result.changes) throw new Denied("unknown_grant");
+    return this.changed();
+  }
+
+  route(from: Role, to: Role, tier: Tier | null) {
+    if (tier) this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)")
+      .run(from, to, tier);
+    else this.db.prepare("DELETE FROM task_routes WHERE sender=? AND recipient=?").run(from, to);
+    return this.changed();
+  }
+
+  private lookup(column: "fingerprint" | "session", value: string, now: number) {
+    const row = this.db.prepare(
+      "SELECT session, role, tier, expires FROM task_grants WHERE " + column + "=? AND expires>?"
+    ).get(value, now);
+    if (!row) throw new Denied("unpaired");
+    return row as Principal;
+  }
+
+  authenticate(fingerprint: string, now: number) {
+    return this.lookup("fingerprint", fingerprint, now);
+  }
+
+  active(session: string, now: number) {
+    return this.lookup("session", session, now);
+  }
+
+  // A directed override can narrow either endpoint's grant, never
+  // silently restore trusted authority on a replacement session.
+  effective(sender: Principal, recipient: Pick<Principal, "role" | "tier">): Tier {
+    const route = this.db.prepare(
+      "SELECT tier FROM task_routes WHERE sender=? AND recipient=?"
+    ).get(sender.role, recipient.role);
+    return [sender.tier, recipient.tier, (route?.tier ?? "C") as Tier].sort()[0]!;
+  }
+}

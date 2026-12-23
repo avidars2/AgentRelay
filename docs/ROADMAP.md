@@ -65,15 +65,15 @@ Follow the [experiment brief](milestones/AR2.md) in order.
 - [x] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
   AR3. No dashboard or paid experiments.
 
-## AR3 · Task ownership and recovery · active
+## AR3 · Task ownership and recovery · owner review pending
 
 See [the ownership brief](milestones/AR3.md) for current coverage and limits.
 
-- [ ] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
+- [x] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
   have deterministic outcomes and tests.
-- [ ] **3.2 Authority** Permission changes, conflicts and freeze prevent
+- [x] **3.2 Authority** Permission changes, conflicts and freeze prevent
   unauthorized work. One active owner per task.
-- [ ] **3.3 Recovery** Restart preserves uncertain effects and requires
+- [x] **3.3 Recovery** Restart preserves uncertain effects and requires
   reconciliation before retry. Demonstrate with disposable fixtures.
 - [ ] **Gate** Owner verifies the failure matrix and approves the task model.
 

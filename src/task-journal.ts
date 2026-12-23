@@ -4,8 +4,8 @@ import { createTask, transition, type Task } from "./task-lifecycle.js";
 
 type Command = Parameters<typeof transition>[2];
 
-// Internal experiment. The connection belongs to the caller. No transport
-// exposes this API. Policy checks must be added before accepting live work.
+// The service owns the connection. Its authorization and receipt writes
+// share a transaction with the journal via record().
 export class TaskJournal {
   constructor(private readonly db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS task_history (
@@ -22,6 +22,36 @@ export class TaskJournal {
       "INSERT INTO task_history (task_id, version, action, snapshot) VALUES (?, ?, ?, ?)"
     ).run(id, task.version, action, JSON.stringify(task));
     return task;
+  }
+
+  record(id: string, action: string, snapshot: Task) {
+    if (!this.db.isTransaction) throw Error("Journal write outside transaction");
+    return this.append(id, action, snapshot);
+  }
+
+  page(after: number, limit: number) {
+    return this.db.prepare(
+      "SELECT rowid AS cursor,task_id FROM task_history " +
+      "WHERE version=1 AND rowid>? ORDER BY rowid LIMIT ?"
+    ).all(after, limit);
+  }
+
+  activeCount() {
+    const row = this.db.prepare(`
+      SELECT count(*) AS total FROM task_history
+      WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.activeRevision') IS NOT NULL
+    `).get();
+    return Number(row?.total);
+  }
+
+  history(id: string, version: number): Task {
+    const row = this.db.prepare(
+      "SELECT snapshot FROM task_history WHERE task_id=? AND version=?"
+    ).get(id, version);
+    if (typeof row?.snapshot !== "string") throw new Denied("unknown_version");
+    return JSON.parse(row.snapshot);
   }
 
   create(id: string, now: number) {
