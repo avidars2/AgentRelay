@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Connection, Scenario, WorkspaceView } from "../../contracts";
+import type { Connection, Intent, Scenario, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
@@ -278,6 +278,81 @@ test("a replacement from the menu lists no task by default and never changes a p
   expect(await agent("flint")).toMatchObject({ primary: true });
   expect(await agent("moss")).toMatchObject({ primary: false });
   expect([await owner("launch-page"), await owner("canyon-lights")]).toEqual(["moss", "sable"]);
+});
+
+const change = (source: PreviewSource, body: object) => act(async () => {
+  const { policyVersion } = await source.snapshot();
+  expect(await source.submit({ operationId: crypto.randomUUID(), expectedVersion: 1, policyVersion, ...body } as Intent))
+    .toMatchObject({ status: "confirmed" });
+});
+
+test("a replacement in a role without a primary promotes nobody and says so", async () => {
+  const { user, source, view } = await open();
+  await change(source, { kind: "role", agentId: "flint", role: "builder", primary: false });
+  const dialog = within(await choose(user, "Sable", "Replace Sable"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "moss");
+  expect(preview().getByText("No agent becomes primary builder.")).toBeVisible();
+  expect(preview().queryByText(/becomes primary builder\.$/, { selector: "p" })).toBeNull();
+  await user.type(dialog.getByLabelText(/Why you replace Sable/), "Rest.");
+  const confirm = dialog.getByRole("button", { name: "Replace Sable with Moss" });
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(preview().getByRole("checkbox", { name: /Write the canyon launch page/ }));
+  await user.click(confirm);
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect((await view()).agents.filter(item => item.role === "builder" && item.primary)).toEqual([]);
+});
+
+test("replacing a revoked agent says that its position may move, and the answer tells", async () => {
+  const { user, source, agent } = await open();
+  await change(source, { kind: "revoke", agentId: "flint" });
+  await change(source, { kind: "revoke", agentId: "moss" });
+  await pick(user, "Moss");
+  expect(details("Moss").getByText("Cannot receive messages without a working session")).toBeVisible();
+  let dialog = within(await choose(user, "Moss", "Replace Moss"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "sable");
+  expect(preview().getByText("Sable becomes primary builder only if Moss was primary when its access ended.")).toBeVisible();
+  await user.type(dialog.getByLabelText(/Why you replace Moss/), "It left.");
+  await user.click(dialog.getByRole("button", { name: "Replace Moss with Sable" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("There is nothing to move. Moss is not primary");
+  await user.click(dialog.getByRole("button", { name: "Keep as is" }));
+  dialog = within(await choose(user, "Flint", "Replace Flint"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "sable");
+  await user.type(dialog.getByLabelText(/Why you replace Flint/), "It left.");
+  await user.click(dialog.getByRole("button", { name: "Replace Flint with Sable" }));
+  expect(await screen.findByText(/Sable replaced Flint as primary builder/)).toBeVisible();
+  expect(await agent("sable")).toMatchObject({ primary: true });
+});
+
+test("the tasks of an agent that left the orchestrator role can be moved from its menu", async () => {
+  const { user, source, view } = await open();
+  await choose(user, "Iris", "Change role or position");
+  await user.selectOptions(screen.getByLabelText("Role"), "reviewer");
+  expect(preview().getByText(/no task can be created/)).toBeVisible();
+  expect(preview().getByText(/Iris can no longer send or\s+change the tasks it directs/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Keep as is" }));
+  await change(source, { kind: "role", agentId: "iris", role: "reviewer", primary: false });
+  const dialog = within(await choose(user, "Iris", "Replace Iris"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "wren");
+  expect(preview().getByText("A reviewer takes over no tasks.")).toBeVisible();
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "rowan");
+  await user.click(preview().getByRole("checkbox", { name: /Review who can read save files/ }));
+  await user.type(dialog.getByLabelText(/Why you replace Iris/), "Iris reviews now.");
+  await user.click(dialog.getByRole("button", { name: "Replace Iris with Rowan" }));
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect((await view()).tasks.find(task => task.id === "save-review")!.origin).toBe("rowan");
+});
+
+test("a role change says before it happens that tier C ends", async () => {
+  const { user, source, agent } = await open();
+  await change(source, { kind: "tier", agentId: "moss", tier: "C", confirmed: true });
+  await choose(user, "Moss", "Change role or position");
+  await user.selectOptions(screen.getByLabelText("Role"), "reviewer");
+  await user.selectOptions(screen.getByLabelText("Position"), "primary");
+  expect(preview().getByText(/Its tier goes from C to B/)).toBeVisible();
+  expect(preview().getByText(/^Moss works at tier B/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Make Moss primary reviewer" }));
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect(await agent("moss")).toMatchObject({ role: "reviewer", tier: "B" });
 });
 
 test("one agent can be paused and resumed without losing its work", async () => {
@@ -653,14 +728,14 @@ test("observed states of the integrated contract are never shown as available", 
   expect(details("Sable").queryByText("It can take new work.")).toBeNull();
 });
 
-test("a new primary is told which waiting role messages move to it, and a vacated role keeps them waiting", async () => {
+test("a new primary is told which waiting role messages move to it, and that a vacated role keeps new ones waiting", async () => {
   const { user, source } = await open();
   act(() => source.setMachineConnected("mobile", false));
   await act(async () => { await source.submit({ kind: "message", to: { kind: "role", role: "builder" },
     text: "Stop after the package.", taskId: null, replyTo: null, ackRequested: false,
     operationId: "note", expectedVersion: 1 }); });
   await choose(user, "Flint", "Make supporting builder");
-  expect(preview().getByText(/Until you choose one, messages to the builder role wait and offered work is not accepted/))
+  expect(preview().getByText(/Until you choose one, messages to the builder role wait and offered work is not accepted\. A message that still waits after two hours fails and is not sent/))
     .toBeVisible();
   await user.click(screen.getByRole("button", { name: "Keep as is" }));
   await choose(user, "Moss", "Make primary builder");

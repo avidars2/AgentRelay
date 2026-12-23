@@ -7,6 +7,7 @@ import { useOverlay } from "../../components/overlay";
 import { Button, Chip, Empty } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { useMachineChoice } from "../machines/focus";
 import { deriveAlerts, deriveCompletions, type Alert } from "./alerts";
 import { newsText, showDesktop, useNewAlerts, useQuietHours, wallClock, type Clock } from "./desktop";
 import { usePreferences } from "./settings";
@@ -36,8 +37,11 @@ export function AlertList({ limit, onNavigate, clock = wallClock }: ListProps) {
   const current = quiet.active ? alerts.filter(alert => alert.urgent) : alerts;
   const shown = current.slice(0, limit);
   const held = quiet.active ? alerts.filter(alert => !alert.urgent) : [];
-  const open = (target: Alert["target"]) => {
-    go(target.section, target.selection);
+  const machines = useMachineChoice();
+  const open = ({ section, selection }: Alert["target"]) => {
+    // Machines keeps its own choice, which a plain selection may not replace.
+    if (section === "Machines" && selection.machine) machines.open(selection.machine);
+    else go(section, selection);
     onNavigate?.();
   };
   // The spaces keep the parts apart in the name that a screen reader speaks.

@@ -1,8 +1,8 @@
 import { useRef } from "react";
-import { roles, type Address, type Role, type WorkspaceView } from "../../contracts";
+import { roles, type Address, type Agent, type Role, type WorkspaceView } from "../../contracts";
 import { AgentChip, Field } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
-import { reach, type Target } from "./model";
+import { barrier, reach, roleWait, type Target } from "./model";
 
 const kinds: [Target["kind"], string][] = [["agent", "One agent"], ["role", "A role"], ["group", "A group"]];
 type Kept = { ids: string[]; role: Role | "" };
@@ -11,7 +11,11 @@ const ofKind = (kind: Target["kind"], { ids, role }: Kept): Target =>
 
 export function AddressFields({ target, aim }: { target: Target; aim: (next: Target) => void }) {
   const { view, nameOf } = useWorkspace();
-  const cannot = (available: boolean) => available ? "" : " (cannot receive messages)";
+  // Every agent stays listed, but never as if a message would reach it.
+  const limit = (agent: Agent) => {
+    const stop = barrier(view, agent);
+    return stop ? ` (${stop.short})` : "";
+  };
   // What was chosen under another kind comes back. Arrow keys pass through
   // every kind on the way, so the choice must survive that too.
   const kept = useRef<Kept>({ ids: [], role: "" });
@@ -31,18 +35,18 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
       <select value={target.id} onChange={event => aim({ kind: "agent", id: event.target.value })}>
         <option value="">Choose an agent</option>
         {view.agents.map(agent => <option key={agent.id} value={agent.id}>
-          {agent.name}, {agent.role}{cannot(agent.messaging.available)}</option>)}
+          {agent.name}, {agent.role}{limit(agent)}</option>)}
         {target.id && !view.agents.some(agent => agent.id === target.id) &&
           <option value={target.id}>{nameOf(target.id)} (not in this workspace)</option>}
       </select></Field>}
-    {target.kind === "role" && <Field label="Role" hint="A role reaches only its primary session.">
+    {target.kind === "role" && <Field label="Role" hint="A role reaches only its primary session. Without one the message waits for the next.">
       <select value={target.role}
         onChange={event => aim({ kind: "role", role: roles.find(role => role === event.target.value) ?? "" })}>
         <option value="">Choose a role</option>
         {roles.map(role => {
-          const primary = view.agents.find(agent => agent.role === role && agent.primary);
+          const [primary] = reach(view, { kind: "role", role }).agents;
           return <option key={role} value={role}>
-            {role}, {primary ? `primary session ${primary.name}` : "no primary session"}</option>;
+            {role}, {primary ? `primary session ${primary.name}${limit(primary)}` : "no primary session"}</option>;
         })}
       </select></Field>}
     {target.kind === "group" && <fieldset className="msg-choice">
@@ -51,7 +55,7 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
         <input type="checkbox" checked={target.ids.includes(agent.id)}
           onChange={event => aim({ kind: "group", ids: event.target.checked
             ? [...target.ids, agent.id] : target.ids.filter(id => id !== agent.id) })} />
-        {agent.name}, {agent.role}{cannot(agent.messaging.available)}</label>)}
+        {agent.name}, {agent.role}{limit(agent)}</label>)}
       {target.ids.filter(id => !view.agents.some(agent => agent.id === id)).map(id => <label key={id} className="check">
         <input type="checkbox" checked
           onChange={() => aim({ kind: "group", ids: target.ids.filter(item => item !== id) })} />
@@ -64,13 +68,12 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
 export function Reach({ view, to }: { view: WorkspaceView; to: Address }) {
   const { nameOf } = useWorkspace();
   const { agents, missing } = reach(view, to);
+  const wait = to.kind === "role" ? roleWait(view, to.role) : null;
   return <ul className="msg-reach" aria-label="Who gets it">
     {agents.map(agent => <li key={agent.id}><strong>{agent.name}</strong><AgentChip agent={agent} />
-      {!agent.messaging.available &&
-        <span className="msg-warn">Cannot receive messages. {agent.messaging.reason}</span>}</li>)}
+      {!wait && barrier(view, agent) && <span className="msg-warn">{barrier(view, agent)!.text}</span>}</li>)}
     {missing.map(id => <li key={id}><strong>{nameOf(id)}</strong>
       <span className="msg-warn">Not in this workspace now.</span></li>)}
-    {to.kind === "role" && !agents.length &&
-      <li><span className="msg-warn">No session is the primary {to.role} now.</span></li>}
+    {wait && <li><span className="msg-warn">{wait}</span></li>}
   </ul>;
 }

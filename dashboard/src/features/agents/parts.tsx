@@ -23,16 +23,18 @@ export const TierLine = ({ agent }: { agent: Agent }) =>
   <li>{agent.name} works at tier {agent.tier}: {tierText[agent.tier].toLowerCase()}.</li>;
 
 // A new primary also becomes the recipient of what waits for its role.
-export function MessageLine({ seen, role, next, name }: {
+export function MessageLine({ seen, role, next, name, maybe = false }: {
   seen: WorkspaceView; role: Role; next: string | null; name: string;
+  // Set when it is not certain that the agent becomes primary.
+  maybe?: boolean;
 }) {
   const waiting = waitingFor(seen, role, next);
   return waiting ? <li>{count(waiting, "waiting message")} for the {role} role
-    {waiting === 1 ? " moves" : " move"} to {name}.</li> : null;
+    {waiting === 1 ? " moves" : " move"} to {name}{maybe && " if it becomes primary"}.</li> : null;
 }
 
-// "Stays primary" holds only while that session runs. Its end is not a
-// version change, so the service would not refuse the older preview.
+// A new session finds the primary in place only while that session runs. Its
+// end is not a version change, so the service would not refuse the older preview.
 export function Expiring({ seen, primary, instead }: { seen: WorkspaceView; primary: Agent | null; instead: string }) {
   if (!primary || !endsSoon(seen, primary)) return null;
   return <p className="callout" data-tone="warn">The working session of {primary.name} has{" "}

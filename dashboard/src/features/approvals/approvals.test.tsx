@@ -170,7 +170,7 @@ test("a rejection needs a reason and puts the task on hold", async () => {
   await user.click(dialog().getByRole("button", { name: "Reject" }));
   expect(sent[0]).toMatchObject({ kind: "decide", approved: false, taskId: "seam-merge", taskVersion: 3 });
   expect(main().getByText("Confirmed by the service.").parentElement)
-    .toHaveTextContent("Rejected “Merge the seam fix”. It is on hold.");
+    .toHaveTextContent("Rejected “Merge the seam fix”. It is on hold until you resolve it.");
   expect(listed(/Also waiting for you in Tasks/)).toHaveTextContent("Merge the seam fixBlocked");
 });
 

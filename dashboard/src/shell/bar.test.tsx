@@ -150,3 +150,12 @@ test("Simulate leaves out the host and shows which failure is armed", async () =
   await user.click(screen.getByRole("button", { name: "Reset" }));
   expect(screen.queryByText(/^Armed/)).toBeNull();
 });
+
+test("the words a full bar clips stay in the page and in the names of its controls", async () => {
+  render(<App source={double().source} />);
+  expect(await screen.findByRole("combobox", { name: "Scenario" })).toBeEnabled();
+  expect(screen.getByText(/^Preview with synthetic data/)).toHaveTextContent("Nothing here reaches a real agent.");
+  const designs = within(screen.getByRole("group", { name: "Design" })).getAllByRole("radio");
+  expect(designs.map(item => item.closest("label")!.textContent)).toEqual(["A", "B", "C", "D"].map(id =>
+    expect.stringMatching(new RegExp(`^${id}.+`))));
+});

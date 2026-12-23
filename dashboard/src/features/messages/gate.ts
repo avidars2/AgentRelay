@@ -1,6 +1,6 @@
 import type { Address, Capability, WorkspaceView } from "../../contracts";
 import type { Draft } from "./compose";
-import { reach, type Target } from "./model";
+import { barrier, reach, roleWait, type Target } from "./model";
 
 const blocked = (reason: string): Capability => ({ available: false, reason });
 
@@ -18,12 +18,13 @@ export function sendGate(view: WorkspaceView, able: Capability, draft: Draft, to
     return { serious: true, gate: blocked(
       `${missing.map(nameOf).join(", ")} ${missing.length === 1 ? "is" : "are"} not in this workspace now.`) };
   }
-  if (!agents.length) {
-    return { serious: true, gate: blocked("No session is primary for this role now. Choose one in Agents first.") };
-  }
-  const unable = agents.flatMap(agent => agent.messaging.available ? []
-    : [`${agent.name} cannot receive messages. ${agent.messaging.reason}`]);
-  if (unable.length === agents.length) return { serious: true, gate: blocked(unable.join(" ")) };
+  // A role without a working primary accepts the message. It waits for the next one.
+  const waits = to.kind === "role" && roleWait(view, to.role) !== null;
+  const unable = waits ? [] : agents.flatMap(agent => {
+    const stop = barrier(view, agent);
+    return stop?.never ? [`${agent.name} ${stop.text.charAt(0).toLowerCase()}${stop.text.slice(1)}`] : [];
+  });
+  if (!waits && unable.length === agents.length) return { serious: true, gate: blocked(unable.join(" ")) };
   // A link to something that left the view is never sent unseen.
   if (draft.replyTo !== null && !view.messages.some(message => message.id === draft.replyTo)) {
     return { serious: true, gate: blocked("The message that you answer is not in this view any more. Remove that link first.") };

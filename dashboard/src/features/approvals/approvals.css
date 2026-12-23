@@ -58,7 +58,7 @@
   }
   .ap-flag:hover { text-decoration: underline; }
   /* The frozen state must fit the one row of a full bar. */
-  @media (max-width: 1500px) {
+  @media (max-width: 2100px) {
     .shell-bar .ap-freeze { gap: .25rem; }
     .shell-bar .ap-freeze .ap-wide { display: none; }
   }
