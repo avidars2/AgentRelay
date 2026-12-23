@@ -18,6 +18,7 @@ type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
   action: string;
   approval?: number;
   hold?: "conflict" | "blocked" | "partial";
+  priorHold?: "conflict" | "blocked";
   evidence?: string;
   report?: string;
   assignmentApproved?: number;
@@ -358,12 +359,18 @@ export class TaskService {
           next.phase = task.phase === "cancelling" ? "cancelled" : "superseded";
           next.activeRevision = null;
           delete next.hold;
+          delete next.priorHold;
         } else if (command.outcome === "partial") {
           if (task.phase === "running") move({ kind: "interrupt" });
+          // Evidence about an effect cannot resolve a separate instruction dispute.
+          if (task.hold !== "partial") next.priorHold = task.hold;
           next.hold = "partial";
         } else {
           move({ kind: "reconcile", outcome: command.outcome });
-          if (next.hold === "partial") delete next.hold;
+          if (next.hold === "partial") {
+            next.hold = task.priorHold;
+            delete next.priorHold;
+          }
           if (command.outcome === "effect_observed") next.report = command.evidence;
         }
         break;

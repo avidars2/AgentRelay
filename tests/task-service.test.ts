@@ -293,3 +293,16 @@ test("approval cannot enable unconfigured paid or upload profiles", t => {
     assert.throws(() => f.call(builder, "start", 4, {}, id), /profile_required/);
   }
 });
+
+test("partial reconciliation cannot silently clear a separate conflict", t => {
+  const f = fixture(t);
+  f.prepare("build", { resources: ["machine"] });
+  f.call(builder, "start", 3);
+  f.call(builder, "conflict", 4, receipt);
+  f.call("", "reconcile", 5, { outcome: "partial", evidence });
+  f.restart();
+  f.call("", "reconcile", 6, { outcome: "no_effect", evidence });
+  assert.throws(() => f.call(builder, "start", 7), /held/);
+  f.call("", "resolve", 7, receipt);
+  assert.equal(f.call(builder, "start", 8).execute, true);
+});

@@ -431,3 +431,13 @@ reservation through restart. Final policy hardening was tested offline.
 No live client changes or arbitrary dispatch. Recovery of a stale socket
 requires operator inspection. Owner approval of this matrix remains the
 boundary before AR5.
+
+### AR3 · Recovery audit
+
+Reproduced a new start after a partial outcome overwrote an unresolved
+instruction conflict. The service now restores the prior hold when the
+effect is reconciled. The regression failed before the fix and passed
+afterward. The forced-exit fixture also pairs a new builder, rejects early
+handoff, confirms no effect, transfers ownership and permits one start
+after acknowledgment. Typecheck, all 48 tests and the offline AR3 Git
+fixture passed. The owner gate remains open.

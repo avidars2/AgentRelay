@@ -17,8 +17,8 @@ No cross-machine operation is enabled.
 | Revocation, expiry, tier or route change | Recheck grants and invalidate stale approvals. Re-pairing cannot reclaim accepted work. | task-service.test.ts, task-replay.test.ts |
 | Conflict, block or freeze | Pause dispatch. An existing operation may report. Resolve with evidence. Freeze persists across restart. | task-service.test.ts, task-socket.test.ts |
 | Resource contention or unfinished prerequisite | Reject start without partial locks. Three active attempts consume workspace capacity. | task-service.test.ts |
-| Uncertain or partial effect | Keep resources across restarts. No automatic retry. Require an operator decision. | task-service.test.ts |
-| Forced process death | Restart recovers one uncertain task after stale socket cleanup. A second live operator cannot bind. | task-socket.test.ts |
+| Uncertain or partial effect | Keep resources across restarts. Reconciliation restores any previous conflict or block. No automatic retry. | task-service.test.ts |
+| Forced process death | Restart recovers one uncertain task after stale socket cleanup. A replacement needs evidence, handoff and acknowledgment. A second live operator cannot bind. | task-socket.test.ts |
 | Wrong verification role or re-enrolled participant | Deny completion. Security checks exclude all prior owner and origin keys. | task-service.test.ts, task-policy.test.ts |
 | Unconfigured spending or upload | Refuse dispatch even with approval. | task-service.test.ts |
 

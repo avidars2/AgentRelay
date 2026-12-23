@@ -114,6 +114,10 @@ export async function taskExchange(
     assert.equal(current.frozen, true);
     assert.deepEqual(current.held, ["sample"]);
     assert.equal((current.job as Result).phase, "uncertain");
+    if (crashTest) {
+      await recoverWithReplacement(home, restart, current.job as Result);
+      return { workspace: "ar3", replayDenied: true, recovered: 1, verified: true };
+    }
     const result = await restart.call({
       op: "reconcile", opId: "stop", id: "interrupted", version: 5,
       outcome: "stopped", evidence: "simulation never launched a build"
@@ -123,5 +127,46 @@ export async function taskExchange(
     return { workspace: "ar3", replayDenied: true, recovered: 1, verified: true };
   } finally {
     await restart.close();
+  }
+}
+
+async function recoverWithReplacement(
+  home: string, operator: ReturnType<typeof launch>, job: Result
+) {
+  const replacement = launch(home, "client");
+  try {
+    const { fingerprint } = await replacement.read();
+    const id = "interrupted";
+    const evidence = "fixture never launched an external build";
+    await operator.call({ op: "revoke", session: job.owner });
+    const grant = await operator.call({ op: "grant", fingerprint, role: "builder" });
+    assert.equal(grant.primary, true);
+    const handoff = { id, op: "handoff", target: grant.session, evidence, opId: "move" };
+    assert.equal((await operator.call({ ...handoff, version: 5 })).error, "frozen");
+    await operator.call({ op: "freeze", enabled: false });
+    assert.equal((await operator.call({ ...handoff, version: 5 })).error, "forbidden");
+    const result = await operator.call({
+      id, op: "reconcile", opId: "inspect", version: 5, outcome: "no_effect", evidence
+    });
+    assert.equal(result.phase, "accepted");
+    const start = { id, op: "start", opId: "replacement" };
+    assert.equal((await replacement.call({ ...start, version: 6 })).error, "forbidden");
+    assert.equal((await operator.call({ ...handoff, version: 6 })).phase, "correction");
+    assert.equal((await replacement.call({ ...start, version: 7 })).error, "invalid_transition");
+    const accepted = await replacement.call({
+      id, op: "acknowledge", opId: "confirm", version: 7
+    });
+    assert.equal(accepted.phase, "accepted");
+    assert.equal((await replacement.call({ ...start, version: 8 })).execute, true);
+    assert.equal((await replacement.call({ ...start, version: 8 })).execute, false);
+    assert.deepEqual((await operator.call({ op: "read", id })).held, ["sample"]);
+    await operator.call({ id, op: "interrupt", opId: "end", version: 9 });
+    const stopped = await operator.call({
+      id, op: "reconcile", opId: "retire", version: 10, outcome: "stopped", evidence
+    });
+    assert.equal(stopped.phase, "superseded");
+    assert.deepEqual((await operator.call({ op: "read", id })).held, []);
+  } finally {
+    await replacement.close();
   }
 }
