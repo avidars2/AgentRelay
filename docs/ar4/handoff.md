@@ -3,14 +3,12 @@
 For the owner, who decides whether AR4 is accepted, and for later contributors.
 [Epic #21](https://github.com/avidars2/AgentRelay/issues/21) ·
 [Milestone](../milestones/AR4.md) · [How to run the dashboard](../../dashboard/README.md) ·
-[Verification](verification.md) · [Evidence](evidence/)
+[Verification](verification.md) · [Evidence](evidence/) (pending, comes with #40)
 
-**State: ready to review as a preview, not complete.** Described is the branch
-`epic/21-operator-dashboard` at `e524750`, 23 December 2026. Three parts are
-still open there: the browser checks of the four designs (#40), the merge of the
-verification of the service (#41) and text from the dashboard to agents (part of
-#39). Nothing has run on Windows. No real credential store, second computer or
-model was used.
+**State: ready to review, one part in progress.** Described is the branch
+`epic/21-operator-dashboard` at `5a4f07f`, 23 December 2026. The browser checks
+of the four designs (#40) are still in progress. Nothing has run on Windows. No
+real credential store, second computer or model was used.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
 Chromium. Everything else is marked **not run here**.
@@ -68,18 +66,19 @@ npm --prefix dashboard run build
 npm --prefix dashboard run preview
 ```
 
-Results in a new clone of this branch on 23 December 2026, with the code of
-`e524750`:
+Results in a new clone of this branch on 23 December 2026, with the epic at
+`5a4f07f` merged:
 
 | Check | Result |
 | --- | --- |
 | Install, root and dashboard | 129 and 205 packages |
 | Types, root and dashboard | pass |
-| Root tests | 406 pass, 0 fail |
-| Dashboard tests | 783 pass in 40 files |
+| Root tests | 471 pass, 0 fail, 0 skipped |
+| Dashboard tests | 790 pass in 41 files |
 | Dashboard build | pass |
 | Preview | answers. Run with `-- --port 4198`, not on the default port 4173 |
 | Browser test (`npm run e2e`) | 1 pass, with a copy of its configuration set to port 4198 |
+| Live page (`npx playwright test -c e2e/integration.config.ts` in `dashboard/`) | 15 pass. It stays outside CI for AR4 |
 
 The live dashboard is a separate step. **It opens your real AR3 workspace**, so
 [copy it first](#before-the-first-live-start).
@@ -123,16 +122,17 @@ file permissions and the credential store.
 | Connection | Lasts | Then |
 | --- | --- | --- |
 | Your sign-in to the dashboard | 8 hours, or until the service restarts | Print a new link and open it |
+| Text session of a guest (`coordinate.js join`) | two hours, also when its working session is longer | Start the guest again |
 | Trust between two machines | until you remove it or a key changes | Reconnects by itself, also after a restart |
 | Working session of an agent | 30 minutes, 2, 8 or 24 hours, as you choose | Extend it, or start a new one |
-| A client process | until it ends | A new process has a new key and needs a new working session |
+| A client process | until it ends or the service stops | A new process has a new key and needs a new working session |
 
 Trusting a machine never gives an agent a working session. The reconnection of
 machines was tested only within one computer.
 
 ## Integration checklist
 
-State at `e524750`. "Reviewed" is the last revision that a separate reviewer
+State at `5a4f07f`. "Reviewed" is the last revision that a separate reviewer
 approved. "Limits" means done, with an open point listed further down.
 
 | Part | State | Reviewed | Merged | Main findings, all fixed unless marked |
@@ -158,65 +158,83 @@ approved. "Limits" means done, with an open point listed further down.
 | Assembly of the service | done | `8b63586` | `dbbaddf` | A refused key change still ended sessions. |
 | Assembly of the page | done | `3e1b332` | `e9d62ac` | The dialog for a new key did not name the sessions that it ends. |
 | Polish of times and wording, two rounds | done | `6104513`, `5991d9f` | `c362cbd`, `e524750` | Time of an approval, time of the last view, waiting text. |
-| Text to agents (part of #39) | **open** | none approved | not merged | Last review, at `d316f13`: a frozen machine still starts model turns for another one. A fix exists and waits for review. |
-| #40 Verify four designs and cross-platform usability | **open** | none | not merged | No result yet. |
-| #41 Verify service integration, test-repo rehearsal and cost | **open** | none | not merged | Written at `bac333e`, on an epic without design D. Must be repeated on the final epic. |
-| #42 Package previews and the integrated epic for owner review | **open** | none | not merged | This document and the README. |
+| Text to managed guests (part of #39) | limits | `74a53ad` | `04b6f9a` | A guest was bound to a machine only by name. A frozen machine still started model turns for another one. Three review rounds. |
+| #40 Verify four designs and cross-platform usability | **in progress** | none | not merged | No result yet. |
+| #41 Verify service integration, test-repo rehearsal and cost | limits | `a485af2` | `5a4f07f` | The rollback text missed protections that are lost on `main`. See [verification](verification.md). |
+| #42 Package previews and the integrated epic for owner review | **in progress** | none | not merged | This document and the README. |
 
 ## Decisions to confirm
 
 These were made during the build. Confirm or overrule each one.
 
+**What the merge changes in AR3**
+
+1. The AR3 task service behaves differently after the merge, also when nobody
+   starts the dashboard. This is an item to confirm at acceptance. The
+   [list is under Rollback](#what-the-merge-changes-without-the-dashboard).
+
 **Sign-in**
 
-1. A sign-in lasts eight hours and cannot be extended.
-2. A link works once, for five minutes, and is printed only in the terminal of
+2. A sign-in lasts eight hours and cannot be extended.
+3. A link works once, for five minutes, and is printed only in the terminal of
    the service. The service refuses to start without a terminal. Any program of
    the same user can cause a new link, once in 30 seconds. It cannot read the
    link, but it cancels one that you have not used.
-3. The page keeps its proof in the storage of the tab, not in a cookie. Other
+4. The page keeps its proof in the storage of the tab, not in a cookie. Other
    tabs of the same browser get it from an open tab.
 
 **Machines**
 
-4. Pairing is off without `--lan`. Then no change to a machine is possible,
+5. Pairing is off without `--lan`. Then no change to a machine is possible,
    not even removing trust. The one exception is "Keep current identity".
-5. A warning about another key does not cut off a machine that proves its old
+6. A warning about another key does not cut off a machine that proves its old
    key. Only you end the warning.
-6. Accepting another key ends all working sessions of that machine.
-7. A replaced key needs revoke, forget and a new pairing. After forget, a
+7. Accepting another key ends all working sessions of that machine.
+8. A replaced key needs revoke, forget and a new pairing. After forget, a
    revoked key may be paired again.
 
 **Authority and work**
 
-8. Tier C always needs a separate confirmation, also to extend an ended session.
+9. Tier C always needs a separate confirmation, also to extend an ended session.
    A role change sets the tier back to B. On the terminal of the AR3 service a
    tier C session lasts at most two hours.
-9. At most 200 open tasks, for you and the agents together.
-10. Revoking an agent makes the outcome of its running work unknown. An agent
+10. At most 200 open tasks, for you and the agents together.
+11. Revoking an agent makes the outcome of its running work unknown. An agent
     whose session has expired cannot report either.
-11. A paused agent, or one with used-up quota, takes no new work. It may still
+12. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-12. Sessions last 30 minutes, 2 hours (default), 8 hours or 24 hours.
-13. If the clock of the computer was set back while the service was down, the
+13. Sessions last 30 minutes, 2 hours (default), 8 hours or 24 hours.
+14. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
 **Messages**
 
-14. Text that cannot be delivered waits at most two hours and then fails. Text to
+15. Text that cannot be delivered waits at most two hours and then fails. Text to
     a role without a holder goes to the next primary.
-15. While frozen, a message waits and is sent after resume.
-16. A reply does not count as acknowledgment of a task.
-17. Text that looks like a password or token is refused.
-18. Agents cannot write text to each other through AR6 sessions.
-19. For text to agents, once merged: a pause also holds text, a guest on another
-    machine needs its own service there with `--lan`, and a guest lives two hours.
+16. While frozen, a message waits and is sent after resume.
+17. A reply does not count as acknowledgment of a task.
+18. Text that looks like a password or token is refused.
+19. Agents cannot write text to each other through AR6 sessions.
+
+**Text to guests**
+
+A guest is a model session that you start yourself with
+`node dist/src/coordinate.js join`. The service never starts one.
+
+20. A pause holds the text session and does not close it.
+21. A guest on another machine needs the service of its own machine, started
+    there with `--lan`.
+22. A guest lives two hours from its start.
+23. A client may send larger frames only after it has proven its key.
+24. A frozen service passes no new text to its guests, and tells the other
+    machine. A turn that already runs goes on.
 
 ## Unsupported and known limits
 
 **Not supported**
 
-- Text to agents at `e524750`. The page shows it as unsupported. Tasks work.
+- Text to an agent that is not a guest, such as an ordinary Claude or Codex chat
+  or `tasks.js client`. The page gives the reason. Tasks work.
 - Task commands from an agent on another machine. Pairing connects machines only.
 - Withdrawing a message that waits.
 - Deleting old dashboard records. The tables only grow.
@@ -234,17 +252,30 @@ These were made during the build. Confirm or overrule each one.
   time counts from an earlier moment and looks too long.
 - *Pairing.* Sixteen trusted but idle clients can hold every place. The older AR5
   listener (`src/lan-peer.ts`) still keeps idle connections open.
-- *Cost.* Each change builds the whole view again, for a message twice. That is
-  8 SQL statements plus 2 for each open task. 200 open tasks were not measured.
+- *Text to guests.* A provider that ignores its end is reported, not killed. A
+  freeze on another machine shows only once a text waits for it. Showing it
+  earlier needs a new field in the shared contract. A used guest must be started
+  again after a restart of the service or after its session ended.
+- *Cost.* Each change builds the whole view again, and a message does so twice.
+  The work grows with the open tasks. The numbers, up to the limit of 200, are in
+  [verification](verification.md#measurements).
 - *Tests.* Two deliberate faults were not caught by a test: the end of the slider
   in design D, and one check for changed tasks in `shared/workspace.tsx`.
 - *Console.* The strict content policy of the live page causes one console
   message for each dialog. It has no visible effect.
-- *AR3 guide.* `docs/milestones/AR3.md` still says that a session lasts at most
-  two hours. It is now 24.
 
 **Not checked:** Windows, Linux outside the root tests in CI, Firefox, Safari,
 screen readers, real desktop notifications and sleep and wake of a computer.
+
+### After AR4
+
+The owner decided that these are not part of AR4:
+
+- Access to the dashboard from elsewhere, remote or hosted. A blind relay, a
+  direct route from the browser and a tunnel were compared. The owner favours the
+  blind relay.
+- Setting up once, in three parts: standing sessions for the lower tiers, a
+  lasting sign-in for the operator, and starting the service at login.
 
 ## Checks that only the owner can do
 
@@ -271,19 +302,45 @@ All **not run here**. They touch real credentials, a second computer or a model.
       other side is disconnected at once. Forget the machine at the end.
 - [ ] **Locked Keychain.** With the Keychain locked, start with `--lan`. Pairing
       must be unavailable with a reason, and no new identity may appear.
-- [ ] **A real model turn**, after text to agents is merged. It needs a
-      profile and a budget that you approved. One text gives one turn. While
-      frozen there is none.
-- [ ] **Text between two machines**, after the same merge. Interrupt the
-      connection during a turn: first the outcome is unknown, then it is
-      delivered, and still only one turn ran.
+- [ ] **A real model turn on the Mac.** It needs a profile and a budget that you
+      approved. Each text is one turn.
+      1. `npm run dashboard`, and open the link.
+      2. Second terminal: `node dist/src/coordinate.js join "$(command -v agy)"`.
+         Expect `ready`, then `registered` with a fingerprint.
+      3. Start a working session for that fingerprint with the role reviewer. A
+         first builder would become primary and be offered tasks that it cannot take.
+      4. Send `Reply only with SAMPLE-1`. Expect the answer and one `turn`.
+      5. Freeze and send another text: it waits. Resume: one more `turn`.
+      6. Revoke the session. Enter `stop` in the second terminal.
+- [ ] **Text between two machines.** Build **the same commit on both machines and
+      restart both services**. An older version on the guest's machine does not
+      stop texts while it is frozen.
+      1. Start both with `--lan` and pair them, as above.
+      2. Windows, second terminal:
+
+         ```powershell
+         $agy = (Get-Command agy.exe -CommandType Application).Source
+         node dist/src/coordinate.js join "$agy" "NAME OF THE MAC"
+         ```
+
+         Use the name that the Windows dashboard shows. Expect `carried`, and
+         compare the key.
+      3. On the **Mac**, start a working session for the printed fingerprint. The
+         guest is also listed on Windows. Do not give it a session there.
+      4. Send one text. Expect the answer.
+      5. Send another. Stop the Windows service during the turn and start it
+         again within three minutes. Expect an unknown outcome, then delivery, and
+         only one `turn` for that text.
+      6. Remove trust in Windows on the Mac. The agent loses its session at once.
 - [ ] **Your own browser**, with sleep and wake of the computer.
 
 ## Rollback
 
 ### What the merge changes without the dashboard
 
-AR1, AR5 and AR6 behave as before. **The AR3 task service
+The owner is asked to confirm this at acceptance.
+
+AR1, AR5 and AR6 behave as before. AR6 only gains the command `join`. **The AR3 task service
 (`node dist/src/tasks.js operator`) does not**, because the dashboard shares its
 code. From the merge on, also when nobody starts the dashboard:
 
@@ -297,6 +354,8 @@ code. From the merge on, also when nobody starts the dashboard:
 - an ended session stays ended when the clock is set back,
 - a socket file left by a crash is replaced by itself,
 - a client that does not read its answers is disconnected,
+- a client that has proven its key may send larger frames, 24,576 instead of
+  8,192 bytes,
 - on Windows it uses a named pipe and `%LOCALAPPDATA%`.
 
 The merge also adds one dependency to the root, `ws`.
@@ -322,28 +381,93 @@ cp -Rp "$HOME/Library/Application Support/AgentRelay/ar3" "$HOME/agentrelay-ar3-
 Run with a temporary home directory only. On Windows, copy the folder from the
 table. Not run here.
 
+### Before a rollback
+
+These steps are the ones in [verification](verification.md#rollback-to-main-with-tasks),
+where the rollback was tried with tasks. Step 1 is only for `--lan`.
+
+1. If you used `--lan`: remove trust and forget each machine in the dashboard.
+   This deletes its key here. Not run here with a real store.
+2. Finish or stop running work and reconcile it.
+3. Revoke every agent that must not work. Do not rely on a pause.
+4. Freeze, then stop the service with Ctrl+C.
+
+A freeze and an earlier revoke hold on `main`. A freeze also ends earlier
+approvals, so a push that waits must be approved again there.
+
 ### Take it back
 
-1. If you used `--lan`: in the dashboard, remove trust and forget each machine.
-   This deletes its key here.
-2. Stop the dashboard with Ctrl+C.
-3. Revert the one pull request on a branch, and merge that:
+1. Revert the one pull request on a branch, and merge that. Not run here, because
+   the pull request does not exist yet.
 
    ```sh
    git revert -m 1 <merge commit of the pull request>
    ```
 
-   Leave out `-m 1` if the pull request was squashed. Not run here, because the
-   pull request does not exist yet.
-4. Install and build again: `npm ci --ignore-scripts` and `npm run build`.
-5. Keep the workspace. The older version ignores the `dash_` tables. Checked: the
-   build of `d92f829` opened a store that the dashboard had written, granted a
-   session and answered its client, and the store stayed intact. Put the copy
-   back only if you want to lose everything since then. **Do not delete the
-   directory to remove the dashboard. It also holds the AR3 tasks.**
-6. If you used `--lan`, the own identity of the computer stays in the credential
+   Leave out `-m 1` if the pull request was squashed.
+2. Install and build again: `npm ci --ignore-scripts` and `npm run build`.
+3. Keep the workspace. `main` opens it, keeps all tasks, holds and reports, and
+   ignores the `dash_` tables. Put the copy back only if you want to lose
+   everything since then. **Do not delete the directory to remove the dashboard.
+   It also holds the AR3 tasks.**
+4. Check the open tasks before you lift the freeze, because of the losses below.
+5. If you used `--lan`, the own identity of the computer stays in the credential
    store. To remove it, delete the entries of the service `agentrelay.devices`
    in Keychain Access, or the Windows folder above. Not run here.
 
-After a crash the older version needs its socket file removed by hand, as
-[AR3](../milestones/AR3.md) describes.
+### What is lost on `main`
+
+- **A pause.** A paused agent can accept and start work.
+- **The stop for used-up usage.** Such an agent can accept work.
+- **A tier limit after a role change.** If the creator of a task moved to
+  another role, the limit of its route may no longer apply, and work can start
+  without approval.
+- **Revoking no longer marks running work.** The task stays `running` instead of
+  becoming uncertain.
+- **Agents need a new grant.** `tasks.js client` makes a new key at each start.
+  Tasks accepted under the old key stay with the old session.
+- Messages, machines and dashboard history stay in the store but are not shown.
+
+If the service was killed instead of stopped, `main` does not start until
+`tasks.sock` is removed by hand, as [AR3](../milestones/AR3.md) describes.
+
+## Suggested pull request summary
+
+To copy. Update the row of #40 first.
+
+```markdown
+## Outcome and scope
+
+AR4, epic #21, issues #22 to #42. This adds:
+
+- a local operator dashboard with four designs and a preview with invented data,
+- a service on this computer with single-use sign-in, live updates and history,
+- operator actions for tasks, approvals, roles, tiers, pause, revoke and freeze,
+- opt-in pairing of a Mac and a Windows computer with `--lan`,
+- messages, and text to model sessions that the operator starts.
+
+## Verification
+
+macOS, Node 24.19.0, headless Chromium, at epic `5a4f07f`:
+
+- Types pass. Root tests: 471 pass, 0 skipped. Dashboard tests: 790 pass.
+- Both builds pass. Preview browser test: 1 pass. Live page: 15 pass, not in CI.
+- Rehearsal with AgentRelayTest passes. Rollback to `main` tried with tasks.
+- Separate reviews are recorded in `docs/ar4/handoff.md`.
+- In progress: browser checks of the four designs (#40).
+- Not run: Windows, real credential stores, a second computer, a real model turn.
+
+## For the owner to confirm
+
+- The AR3 task service changes with this merge, also without the dashboard.
+- The decisions listed in `docs/ar4/handoff.md`.
+- The losses after a rollback, listed there too.
+
+## Checks only the owner can do
+
+- Credential store on the Mac and on Windows, and the locked Keychain.
+- The service on Windows.
+- Pairing of the two computers.
+- One real model turn, and text between the two computers.
+- The page in the browser of daily use, with sleep and wake.
+```

@@ -96,8 +96,10 @@ npm run e2e
 ```
 
 `npm test` in the repository root builds and tests the service. The tests of the
-built page against a running service are described in
-[verification](../docs/ar4/verification.md).
+built page against a running service stay outside CI for AR4. With both builds
+done, run them from `dashboard/` with
+`npx playwright test -c e2e/integration.config.ts`. They use port 4194, or the one
+in `AGENTRELAY_E2E_PORT`. More is in [verification](../docs/ar4/verification.md).
 
 ## For contributors
 
