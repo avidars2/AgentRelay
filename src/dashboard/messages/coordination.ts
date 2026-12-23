@@ -20,7 +20,10 @@ export type CoordinationTransport = TextTransport & {
 
 // id is new for every attach, so no request identity ever repeats. spentWorker
 // is a worker that already took turns from another session of this service.
-type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; flight?: { id: number; request: string } };
+// expired: its text under way became too old to repeat. The coordinator can only
+// repeat it or stay busy with it, so the session takes no more text.
+type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; expired?: boolean;
+  flight?: { id: number; request: string; expires: number } };
 
 const reasons = {
   none: "No managed text session is connected for this agent. AgentRelay sends text only through one.",
@@ -36,8 +39,12 @@ const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   busy: "The session is answering an earlier text. This one waits its turn.",
   refused: "The text session refused this text.",
-  dropped: "The connection ended before the answer arrived. The same request is repeated after " +
-    "reconnecting. It is not sent as a new text.",
+  dropped: "The connection ended before the answer arrived. The same request is repeated if the machine " +
+    "reconnects within two hours of when the text was written. It is not sent as a new text.",
+  expired: "The machine could take this text again only more than two hours after it was written, so it was " +
+    "not repeated. It is not known whether the text was read.",
+  ended: "The text session of this agent ended because its last text became too old to repeat. " +
+    "Start a new session, then send again.",
   model: "The model session failed during this turn. It is not known whether it read the text. " +
     "It was not sent again.",
   broken: "The text session stopped before the answer arrived. It is not known whether the text was read. " +
@@ -52,7 +59,9 @@ const reasons = {
 // Turn ids start at 1 for each coordinator. A worker that survives a restart is
 // past them: it would refuse a new text or answer it with an old answer. So the
 // workers that took a turn are stored, and none is used by a second session.
-export function createCoordinationTransport({ db }: { db: DatabaseSync }): CoordinationTransport {
+// The clock is the one of the message provider, which sets when a text expires.
+export function createCoordinationTransport({ db, clock = Date.now }: { db: DatabaseSync; clock?: () => number }):
+  CoordinationTransport {
   db.exec("CREATE TABLE IF NOT EXISTS dash_message_workers (owner TEXT PRIMARY KEY) WITHOUT ROWID");
   const findWorker = db.prepare("SELECT 1 FROM dash_message_workers WHERE owner = ?");
   const addWorker = db.prepare("INSERT OR IGNORE INTO dash_message_workers (owner) VALUES (?)");
@@ -78,6 +87,20 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
     queue.push({ type: "route", agent });
   }
 
+  // Every packet of the coordinator leaves here. A flight exists only once its
+  // text has left, so an ask that finds one is a repeat after a reconnect or resume.
+  function pass(session: Session, packet: object, send: (packet: object) => boolean) {
+    if (session.flight && clock() > session.flight.expires) session.expired = true;
+    return !session.expired && send(packet);
+  }
+
+  // After the coordinator returned: reports a repeat that was held back.
+  function settle(agent: string, session: Session) {
+    if (!session.expired || !session.flight) return;
+    lose(agent, session, reasons.expired);
+    session.flight = undefined;
+  }
+
   function observe(agent: string, session: Session, event: CoordinationEvent) {
     if (event.event === "online" && !event.resumed) {
       session.spentWorker = findWorker.get(session.coordinator.worker()!) !== undefined;
@@ -97,17 +120,24 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
     if (!session) return { state: "unsupported", reason: reasons.none };
     const { unknown, turns } = session.coordinator.status();
     if (unknown) return { state: "unsupported", reason: reasons.stopped };
+    if (session.expired) return { state: "unsupported", reason: reasons.ended };
     if (session.spentWorker) return { state: "unsupported", reason: reasons.known };
     return turns >= limits.turns ? { state: "failed", reason: reasons.spent } : null;
   }
 
+  // The session has no field for an author.
+  function senderRefusal(sender: string): RouteRefusal | null {
+    return sender === "operator" ? null : { state: "unsupported", reason: reasons.author };
+  }
+
   return {
     refusal,
+    senderRefusal,
 
     attach(agent, send) {
       const old = sessions.get(agent);
       const session: Session = { id: randomUUID(),
-        coordinator: new Coordinator(send, event => observe(agent, session, event)) };
+        coordinator: new Coordinator(packet => pass(session, packet, send), event => observe(agent, session, event)) };
       session.coordinator.freeze(frozen);
       sessions.set(agent, session);
       if (old) {
@@ -118,7 +148,7 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
       flush();
       return {
         receive(packet) {
-          if (sessions.get(agent) !== session) return;
+          if (sessions.get(agent) !== session || session.expired) return;
           const stopped = session.coordinator.status().unknown;
           try {
             session.coordinator.receive(packet);
@@ -129,6 +159,7 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
               lose(agent, session, reasons.broken);
               session.flight = undefined;
             }
+            settle(agent, session);
             flush();
           }
         },
@@ -149,13 +180,12 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
       };
     },
 
-    submit({ agent, sender, text }: Outbound): Submission {
-      const refused = refusal(agent);
+    submit({ agent, sender, text, expires }: Outbound): Submission {
+      const refused = refusal(agent) ?? senderRefusal(sender);
       if (refused) return refused;
       const session = sessions.get(agent)!;
       const { coordinator } = session;
       const status = coordinator.status();
-      if (sender !== "operator") return { state: "unsupported", reason: reasons.author };
       // The coordinator would trim it. Verbatim or not at all.
       if (text !== text.trim() || text.length > limits.input) return { state: "failed", reason: reasons.shape };
       const waits = !status.online ? reasons.offline
@@ -171,13 +201,16 @@ export function createCoordinationTransport({ db }: { db: DatabaseSync }): Coord
       const id = coordinator.status().pending;
       const owner = coordinator.worker();
       if (id === undefined || !owner) return { state: "failed", reason: reasons.refused };
-      session.flight = { id, request: `${session.id}:${owner}:${id}` };
+      session.flight = { id, request: `${session.id}:${owner}:${id}`, expires };
       return { state: "submitted", request: session.flight.request };
     },
 
     freeze(enabled) {
       frozen = enabled;
-      for (const { coordinator } of sessions.values()) coordinator.freeze(enabled);
+      for (const [agent, session] of sessions) {
+        session.coordinator.freeze(enabled);
+        settle(agent, session);
+      }
       flush();
     },
 

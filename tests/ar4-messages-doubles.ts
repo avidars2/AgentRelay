@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import type { Address, Intent } from "../dashboard/src/contracts.js";
+import type { Address, Intent, Role } from "../dashboard/src/contracts.js";
 import {
   createMessageProvider, type Outbound, type Submission, type TextTransport, type TransportEvent
 } from "../src/dashboard/messages/index.js";
@@ -49,6 +49,7 @@ export function fakeTransport() {
       return plan && plan !== "throw" && plan.state === "unsupported"
         ? { state: "unsupported", reason: plan.reason } : null;
     },
+    senderRefusal: () => null,
     submit(text) {
       const plan = plans.get(text.agent) ?? { state: "submitted", request: `request-${++requests}` };
       taken.push({ ...text, request: plan !== "throw" && plan.state === "submitted" ? plan.request : null });
@@ -85,7 +86,11 @@ export function intent(to: Address | string, text: string, extra: Partial<Messag
 }
 
 // A real SQLite file in a disposable directory, so a restart can reopen it.
-export function setup(t: TestContext, options: { frozen?: boolean; orchestrator?: string | null } = {}) {
+export function setup(t: TestContext, options: { frozen?: boolean; orchestrator?: string | null;
+  primaries?: Partial<Record<Role, string>> } = {}) {
+  // Who is primary now. A test changes it like the task service would, without telling anybody.
+  const primaries: Partial<Record<Role, string>> = { ...options.primaries,
+    ...options.orchestrator ? { orchestrator: options.orchestrator } : {} };
   const path = join(disposable(t), "store.db");
   const time = fakeTime();
   let db = new DatabaseSync(path);
@@ -93,14 +98,14 @@ export function setup(t: TestContext, options: { frozen?: boolean; orchestrator?
   function start(frozen: boolean) {
     const double = fakeTransport();
     const provider = createMessageProvider({ db, transport: double.transport, frozen,
-      orchestrator: () => options.orchestrator ?? null, clock: time.clock, timers: time.timers });
+      primary: role => primaries[role] ?? null, clock: time.clock, timers: time.timers });
     let changes = 0;
     provider.onChange(() => { changes++; });
     return { ...double, provider, db, changes: () => changes };
   }
   let current = start(options.frozen ?? false);
   return {
-    ...current, time, path,
+    ...current, time, path, primaries,
     // Stops the provider and its store, then starts both again on the same file.
     restart(frozen = false) {
       current.provider.close();

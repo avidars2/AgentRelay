@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { Role } from "../../../dashboard/src/contracts.js";
 
 // What a delivery can be inside the service. "sent" has left and has no
 // outcome yet. "withdrawn" never left and never will: the operator took it back,
@@ -17,7 +18,9 @@ export type DeliveryRow = {
   // Who held this waiting text before the role changed its primary session.
   moved_from: string | null;
 };
-export type Waiting = DeliveryRow & { sender: string; body: string; at: number };
+// With when its text was written and the role whose primary it is for, if any.
+export type Addressed = DeliveryRow & { at: number; role: Role | null };
+export type Waiting = Addressed & { sender: string; body: string };
 export type Filter = { before: number | null; task: string | null; search: string | null;
   important: boolean; limit: number };
 
@@ -60,6 +63,11 @@ const forRole = `message IN (SELECT seq FROM dash_messages
   WHERE (json_extract(address, '$.kind') = 'role' AND json_extract(address, '$.role') = ?2 AND copy = 0)
     OR (copy = 1 AND ?2 = 'orchestrator'))`;
 const ofRole = `state = 'queued' AND agent = ?1 AND ${forRole}`;
+// The same rule for one row d of message m: the role, or null for any other text.
+const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
+  WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END`;
+// The first term lets SQLite use the partial index, so settled rows cost nothing.
+const queued = "d.state IN ('queued', 'sent') AND d.state = 'queued'";
 
 export function openStore(db: DatabaseSync) {
   db.exec(schema);
@@ -87,15 +95,21 @@ export function openStore(db: DatabaseSync) {
       AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
         WHERE d.message = m.seq AND d.state IN ${problem}))
     ORDER BY m.seq DESC LIMIT ?5`);
-  const deliveriesIn = prepare<DeliveryRow>(`SELECT * FROM dash_deliveries
-    WHERE message IN (SELECT value FROM json_each(?)) ORDER BY message, position`);
+  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message
+    WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
   const open = prepare<{ total: number }>(
     "SELECT COUNT(*) AS total FROM dash_deliveries WHERE agent = ? AND state IN ('queued', 'sent')");
-  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at FROM dash_deliveries d
-    JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND d.state = 'queued'
-    ORDER BY d.message LIMIT ?`);
+  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
+  const waitingRoles = prepare<{ role: Role }>(`SELECT DISTINCT ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND role IS NOT NULL ORDER BY role`);
+  const oldest = prepare<{ at: number | null }>(`SELECT MIN(m.at) AS at FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE ${queued}`);
+  const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
+    WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
   const waitingAgents = prepare<{ agent: string }>(
     "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
   const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
@@ -150,7 +164,13 @@ export function openStore(db: DatabaseSync) {
     delivery: (message: number, agent: string) => delivery.get(message, agent),
     byRequest: (request: string) => byRequest.get(request),
     open: (agent: string) => open.get(agent)!.total,
-    waiting: (agent: string, limit: number) => waiting.all(agent, limit),
+    waiting: (agent: string) => waiting.all(agent),
+    // The roles that any text waits for.
+    waitingRoles: () => waitingRoles.all().map(row => row.role),
+    // When the oldest waiting text was written, or null.
+    oldest: () => oldest.get()!.at,
+    // Fails waiting texts written before a time. Returns how many.
+    expire: (before: number, reason: string, at: number) => Number(expire.run(reason, at, before).changes),
     waitingAgents: () => waitingAgents.all().map(row => row.agent),
     move(row: Pick<DeliveryRow, "message" | "agent">, state: State, reason: string | null,
       request: string | null, at: number) {

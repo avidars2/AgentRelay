@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import {
-  answerTimeoutMs, createMessageProvider, MessageRefused, type Posted
+  answerTimeoutMs, createMessageProvider, maxHoldMs, MessageRefused, type Posted
 } from "../src/dashboard/messages/index.js";
 import { fakeTime, fakeTransport, intent, setup } from "./ar4-messages-doubles.js";
 
@@ -22,7 +22,7 @@ test("a direct text is attributed to the operator, leaves once and is delivered 
   const deliveries = await f.provider.send(intent("sable", text, { taskId: "demo-1", ackRequested: true }), ["sable"]);
   assert.deepEqual(deliveries, [{ agent: "sable", state: "queued", reason: sent }]);
   assert.deepEqual(f.taken, [{ delivery: "m-1:0", agent: "sable", sender: "operator", copy: false, text,
-    request: f.request("sable") }]);
+    expires: 1_000_000 + maxHoldMs, request: f.request("sable") }]);
   assert.deepEqual(f.provider.list(10), [{ id: "m-1", sender: "operator", kind: "instruction", to: agent("sable"),
     text, at: 1_000_000, taskId: "demo-1", replyTo: null, ackRequested: true, deliveries }]);
 
@@ -57,7 +57,7 @@ test("a sender, an actor or any other field from the browser is refused and noth
 });
 
 test("recipients come resolved and must match the address", async t => {
-  const f = setup(t);
+  const f = setup(t, { primaries: { builder: "flint" } });
   const role = { kind: "role" as const, role: "builder" as const };
   assert.deepEqual(await f.provider.send(intent(role, "Playtest first."), ["flint"]),
     [{ agent: "flint", state: "queued", reason: sent }]);
@@ -265,7 +265,8 @@ test("a restart keeps messages and deliveries, and what was under way becomes un
       "It is not known whether the text arrived. It was not sent again." },
     { agent: "rowan", state: "queued", reason: "The machine is not connected." }
   ]);
-  assert.equal(first.time.waiting(), 0);
+  // Only for the text that still waits: it expires after two hours.
+  assert.equal(first.time.waiting(), 1);
   f.emit({ type: "route", agent: "flint" });
   assert.deepEqual(await f.provider.send(structuredClone(done), ["sable"]),
     [{ agent: "sable", state: "acknowledged", reason: null }]);
@@ -366,7 +367,7 @@ test("text between agents is recorded with a copy for the orchestrator", async t
 });
 
 test("text that waits for a role moves to its new primary and the move stays on record", async t => {
-  const f = setup(t, { orchestrator: "iris" });
+  const f = setup(t, { orchestrator: "iris", primaries: { builder: "flint", reviewer: "flint" } });
   const builder = { kind: "role" as const, role: "builder" as const };
   await f.provider.send(intent(builder, "Already under way."), ["flint"]);
   f.plan("flint", { state: "deferred", reason: "The machine is not connected." });
@@ -375,6 +376,7 @@ test("text that waits for a role moves to its new primary and the move stays on 
   await f.provider.send(intent({ kind: "role", role: "reviewer" }, "For the reviewer."), ["flint"]);
   const changes = f.changes();
 
+  f.primaries.builder = "moss";
   assert.equal(f.provider.reassign("builder", "flint", "moss"), 1);
   const moved = "Moved from flint when the role changed its primary session.";
   assert.deepEqual(f.provider.list(10).map(message => message.deliveries), [
@@ -383,7 +385,7 @@ test("text that waits for a role moves to its new primary and the move stays on 
     [{ agent: "flint", state: "queued", reason: "The machine is not connected." }],
     [{ agent: "flint", state: "queued", reason: "The machine is not connected." }]]);
   assert.deepEqual(f.taken.at(-1), { delivery: "m-2:0", agent: "moss", sender: "operator", copy: false,
-    text: "For the builder.", request: f.request("moss") });
+    text: "For the builder.", expires: 1_000_000 + maxHoldMs, request: f.request("moss") });
   assert.equal(f.changes(), changes + 1);
   assert.equal(f.provider.reassign("builder", "flint", "moss"), 0);
   assert.equal(f.changes(), changes + 1);
@@ -398,6 +400,7 @@ test("text that waits for a role moves to its new primary and the move stays on 
   // Frozen: it moves and still waits. A waiting copy follows the orchestrator role.
   f.provider.freeze(true);
   f.provider.post(from("rowan", agent("wren"), "Between agents."), ["wren"]);
+  Object.assign(f.primaries, { reviewer: "wren", orchestrator: "heron" });
   assert.equal(f.provider.reassign("reviewer", "flint", "wren"), 1);
   assert.equal(f.provider.reassign("orchestrator", "iris", "heron"), 1);
   const taken = f.taken.length;
@@ -410,10 +413,11 @@ test("text that waits for a role moves to its new primary and the move stays on 
 });
 
 test("a role text is not doubled when the new primary already has it", async t => {
-  const f = setup(t, { orchestrator: "iris" });
+  const f = setup(t, { orchestrator: "iris", primaries: { builder: "flint" } });
   f.plan("flint", { state: "deferred", reason: "The machine is not connected." });
   f.plan("iris", { state: "deferred", reason: "The machine is not connected." });
   f.provider.post(from("rowan", { kind: "role", role: "builder" }, "For the builder."), ["flint"]);
+  f.primaries.builder = "iris";
   assert.equal(f.provider.reassign("builder", "flint", "iris"), 0);
   assert.deepEqual(f.provider.list(1)[0]!.deliveries, [
     { agent: "flint", state: "failed", reason: "Not sent. The role moved to a session that already has this text." },
@@ -421,7 +425,9 @@ test("a role text is not doubled when the new primary already has it", async t =
   assert.equal(f.provider.history({}).entries[0]!.important, false);
 
   // Nor does a text go back to its own author.
+  f.primaries.builder = "flint";
   f.provider.post(from("moss", { kind: "role", role: "builder" }, "From Moss."), ["flint"]);
+  f.primaries.builder = "moss";
   assert.equal(f.provider.reassign("builder", "flint", "moss"), 0);
   assert.deepEqual(f.provider.list(1)[0]!.deliveries.map(item => [item.agent, item.state]),
     [["flint", "failed"], ["iris", "queued"]]);
@@ -550,7 +556,7 @@ test("statement counts for a send, an outcome, a view and a history page", async
   });
   const double = fakeTransport();
   const provider = createMessageProvider({ db, transport: double.transport, frozen: false,
-    orchestrator: () => null, clock: () => 1_000, timers: fakeTime().timers });
+    primary: () => null, clock: () => 1_000, timers: fakeTime().timers });
   for (let index = 0; index < 30; index++) await provider.send(intent("rowan", `Text ${index}.`), ["rowan"]);
   const totals: Record<string, number> = {};
   async function measure(name: string, work: () => unknown) {
@@ -571,7 +577,8 @@ test("statement counts for a send, an outcome, a view and a history page", async
   await measure("view of 30", () => provider.list(30));
   await measure("history page of 20", () => provider.history({}));
   await measure("capability", () => provider.capability("sable"));
-  // Transaction boundaries included. A view or a page never costs one query per message.
-  assert.deepEqual(totals, { "send to one": 10, "repeat": 2, "send to three": 20, "outcome with reply": 7,
-    "acknowledge": 3, "freeze": 1, "view of 30": 2, "history page of 20": 2, "capability": 0 });
+  // Transaction boundaries included. A send also asks which roles have waiting text, and a change asks once
+  // for the oldest waiting text. A view or a page never costs one query per message.
+  assert.deepEqual(totals, { "send to one": 12, "repeat": 2, "send to three": 22, "outcome with reply": 8,
+    "acknowledge": 4, "freeze": 1, "view of 30": 2, "history page of 20": 2, "capability": 0 });
 });

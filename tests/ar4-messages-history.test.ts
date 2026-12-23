@@ -14,6 +14,8 @@ const credentials = [
   "pass" + `word = "${letters}"`, "api_" + `key: '${letters}'`,
   `-----BEGIN ${"RSA PRIVATE"} KEY-----\n${letters}\n-----END ${"RSA PRIVATE"} KEY-----`
 ];
+const quotedKeys = ["pass" + "word", "api_" + "key", "API" + "-KEY", "access_" + "token", "access" + "Token"]
+  .flatMap(key => [`{"${key}": "${letters}"}`, `{"${key}":"${letters}"}`, `{'${key}' : '${letters}'}`]);
 
 test("history is newest first in bounded pages and a cursor never repeats or skips a row", async t => {
   const f = setup(t);
@@ -88,10 +90,11 @@ test("history search is literal, bounded and combines with task, importance and 
 
 test("a credential in operator text is refused before it is stored or sent", async t => {
   const f = setup(t);
-  for (const secret of credentials) {
+  for (const secret of [...credentials, ...quotedKeys]) {
     assert.ok(hasCredential(secret));
     await assert.rejects(f.provider.send(intent("sable", `Use this: ${secret} today.`), ["sable"]), invalid);
   }
+  for (const secret of quotedKeys) assert.ok(!redact(secret).includes(letters));
   // The names that are stored next to the text are checked too.
   for (const extra of [{ taskId: credentials[2]! }, { operationId: credentials[2]! }]) {
     await assert.rejects(f.provider.send(intent("sable", "Hello.", extra), ["sable"]), invalid);
@@ -100,7 +103,8 @@ test("a credential in operator text is refused before it is stored or sent", asy
   assert.equal(f.taken.length, 0);
   assert.equal(f.db.prepare("SELECT COUNT(*) AS rows FROM dash_messages").get()!.rows, 0);
   // Ordinary words about credentials are not credentials.
-  const plain = "Rotate the token and the password. Do not put sk- or Bearer keys in chat. See AKIA docs.";
+  const plain = "Rotate the token and the password. Do not put sk- or Bearer keys in chat. See AKIA docs. " +
+    '{"password": "short", "passwords": 12, "api_key": null}';
   assert.equal(redact(plain), plain);
   assert.equal((await f.provider.send(intent("sable", plain), ["sable"])).length, 1);
 });

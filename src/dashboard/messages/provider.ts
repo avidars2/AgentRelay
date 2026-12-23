@@ -11,7 +11,7 @@ import {
   transportEvent, type Posted
 } from "./input.js";
 import { hasCredential, redact } from "./redact.js";
-import { openStore, type DeliveryRow, type MessageRow, type State } from "./store.js";
+import { openStore, type Addressed, type DeliveryRow, type MessageRow, type State } from "./store.js";
 import type { TextTransport, TransportEvent } from "./transport.js";
 import { cursorOf, cursorSeq, idOf, seqOf, toEntry, toMessage, visible } from "./views.js";
 
@@ -22,8 +22,11 @@ export type MessageOptions = {
   transport: TextTransport;
   // Freeze of the workspace at start. The task service stays its source.
   frozen: boolean;
-  // The primary orchestrator now, or null. It gets a copy of text between agents.
-  orchestrator: () => string | null;
+  // The session that is the primary of a role now, from the task service: an
+  // active grant with that role, or null. Asked again before each text for a role
+  // leaves, so a role change that nobody reports still counts. The primary
+  // orchestrator gets a copy of text between agents.
+  primary: (role: Role) => string | null;
   clock?: () => number;
   timers?: Timers;
 };
@@ -35,10 +38,10 @@ export type MessageService = MessageProvider & {
   // What a recipient confirmed over an authenticated channel. Recorded while frozen too.
   acknowledge(messageId: string, agent: string): Delivery;
   accept(messageId: string, agent: string): Delivery;
-  // A role has a new primary session. Text that still waits for the old one
-  // moves to it. Text that already left stays where it went. Returns how many moved.
-  // from is null when nobody held the role just before. Then text of the role
-  // that waits for anybody else moves, because the new primary is its only holder.
+  // A role has a new primary session: a prompt to look now. primary() decides
+  // who that is. Text of the role that waits for anybody else moves to it. Text
+  // that already left stays where it went. Returns how many moved.
+  // from is null when nobody held the role just before.
   reassign(role: Role, from: string | null, to: string): number;
   // The name that the action layer uses for reassign. Same arguments and result.
   primaryChanged(role: Role, from: string | null, to: string): number;
@@ -52,8 +55,8 @@ export type MessageService = MessageProvider & {
 
 // A turn of the managed session may take 120 s. After this an answer is late.
 export const answerTimeoutMs = 150_000;
-// How old a waiting text may be when it could leave: the default working session.
-// An older one fails when dispatch resumes or the agent reconnects.
+// How old a text may be when it leaves or is repeated: the default working
+// session. One that still waits then fails.
 export const maxHoldMs = 2 * 60 * 60_000;
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
@@ -66,6 +69,7 @@ const reasons = {
   lost: "This agent has no usable text session now. This text waits for a new one, " +
     "at most two hours from when it was written.",
   old: "Not sent. It waited longer than two hours. Send it again if it still applies.",
+  moving: "This role has another primary now. The text goes to that session.",
   withdrawn: "Not sent. The operator withdrew this text.",
   // Otherwise two agents would keep giving each other turns nobody asked for.
   recorded: "Recorded only. An answer to an answer is not sent on.",
@@ -78,12 +82,13 @@ const defaultTimers: Timers = {
   clear: timer => clearTimeout(timer as NodeJS.Timeout)
 };
 
+const vacant = (role: Role) => `No agent is the primary ${role} now. It is sent after you choose one.`;
 const digestOf = (message: Posted) => createHash("sha256").update(JSON.stringify([message.sender, message.kind,
   message.to, message.text, message.taskId, message.replyTo, message.ackRequested])).digest("hex");
 const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 
 export function createMessageProvider(options: MessageOptions): MessageService {
-  const { db, transport, orchestrator, clock = Date.now, timers = defaultTimers } = options;
+  const { db, transport, primary, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
   const listeners = new Set<() => void>();
   // When the answer to a request that left in this process is late.
@@ -94,9 +99,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   let dirty = false;
   let timer: unknown;
   let armed: number | null = null;
+  // When the oldest waiting text becomes too old.
+  let stale: number | null = null;
 
   // The process that sent these is gone, and with it the session that could repeat them.
   store.lose(reasons.restarted, clock());
+  store.expire(clock() - maxHoldMs, reasons.old, clock());
+  stale = staleAt();
+  arm();
   transport.freeze(frozen);
   const unsubscribe = transport.subscribe(event => {
     backlog.push(parse(transportEvent, event, "The transport event"));
@@ -109,6 +119,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (busy) return work();
     busy = true;
     try {
+      // First, so old texts never count as waiting or leave.
+      if (stale !== null && clock() >= stale && store.expire(clock() - maxHoldMs, reasons.old, clock())) dirty = true;
       const result = work();
       const problems: unknown[] = [];
       for (let event; (event = backlog.shift());) {
@@ -119,6 +131,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return result;
     } finally {
       busy = false;
+      if (dirty) stale = staleAt();
       arm();
       if (dirty) {
         dirty = false;
@@ -137,9 +150,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     }
   }
 
-  // The only idle timer: the earliest late answer.
+  function staleAt() {
+    const at = store.oldest();
+    return at === null ? null : at + maxHoldMs + 1;
+  }
+
+  // The only idle timer: the earliest late answer or text that waited too long.
   function arm() {
-    const next = deadlines.size ? Math.min(...deadlines.values()) : null;
+    const due = [...deadlines.values(), ...stale === null ? [] : [stale]];
+    const next = due.length ? Math.min(...due) : null;
     if (next === armed) return;
     if (armed !== null) timers.clear(timer);
     armed = next;
@@ -163,9 +182,39 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     dirty = true;
   }
 
+  // Gives waiting text of each role to its primary of this moment. While nobody
+  // is primary it stays where it is. Returns how many moved for each new holder.
+  function followRoles(only: Role[] = store.waitingRoles()) {
+    const moved = new Map<string, number>();
+    for (const role of only) {
+      const to = primary(role);
+      const holders = to === null ? [] : store.holders(to, role);
+      if (to === null || !holders.length) continue;
+      const at = clock();
+      store.atomic(() => {
+        // One holder at a time, so a text that waits for two of them moves once.
+        for (const holder of holders) {
+          moved.set(to, (moved.get(to) ?? 0) + store.handOver(holder, role, to, at));
+          store.dropDouble(holder, role, "Not sent. The role moved to a session that already has this text.", at);
+        }
+      });
+      dirty = true;
+    }
+    return moved;
+  }
+
+  // Role text moves first, so it can also leave for an agent that is not named here.
+  function offer(agents: string[]) {
+    if (frozen) return;
+    const holders = followRoles().keys();
+    for (const agent of new Set([...agents, ...holders])) drain(agent);
+  }
+
   // Offers waiting texts of one agent in order, until the transport defers one.
   function drain(agent: string) {
-    for (const row of store.waiting(agent, bounds.waiting)) {
+    for (const row of store.waiting(agent)) {
+      // Not its text any more. It must not hold back the texts behind it.
+      if (row.role !== null && primary(row.role) !== agent) continue;
       if (clock() - row.at > maxHoldMs) {
         move(row, "failed", reasons.old);
         continue;
@@ -175,7 +224,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       store.move(row, "sent", reasons.sent, null, clock());
       try {
         const result = submission.parse(transport.submit({ delivery: `${idOf(row.message)}:${row.position}`,
-          agent, sender: row.sender, copy: !!row.copy, text: row.body }));
+          agent, sender: row.sender, copy: !!row.copy, text: row.body, expires: row.at + maxHoldMs }));
         // No session carries text for this agent any more. Nothing left, so it still waits.
         const lost = result.state === "unsupported" && transport.refusal(agent)?.state === "unsupported";
         if (result.state === "deferred" || lost) {
@@ -198,7 +247,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   function handle(event: TransportEvent) {
     if (event.type === "route") {
-      if (!frozen) drain(event.agent);
+      if (!frozen) offer([event.agent]);
       else if (store.explain(reasons.frozen, clock(), event.agent)) dirty = true;
       return;
     }
@@ -233,11 +282,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return prepare(message, `reply:${message.operationId}`, digestOf(message), [first.sender], first.reply_to !== null);
   }
 
-  function plan(agent: string): Pick<DeliveryRow, "state" | "reason"> {
+  function plan(agent: string, sender: string, role: Role | null): Pick<DeliveryRow, "state" | "reason"> {
     // The service itself is the inbox of the operator.
     if (agent === "operator") return { state: "delivered", reason: null };
     if (store.open(agent) >= bounds.waiting) return { state: "failed", reason: reasons.crowded };
-    const refusal = transport.refusal(agent);
+    // A text for a role goes to its primary, so only the route of that one counts.
+    const refusal = (role === null || primary(role) === agent ? transport.refusal(agent) : null)
+      ?? transport.senderRefusal(sender);
     return refusal ? { state: refusal.state, reason: clean(refusal.reason) }
       : { state: "queued", reason: frozen ? reasons.frozen : null };
   }
@@ -246,13 +297,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // their own. With recordOnly no agent is given a turn for this message.
   function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false) {
     const { sender } = message;
-    const lead = sender === "operator" ? null : orchestrator();
+    const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
     const copied = lead !== null && lead !== sender && !recipients.includes(lead)
       && recipients.some(agent => agent !== "operator");
+    const role = message.to.kind === "role" ? message.to.role : null;
     const targets = [...recipients.map(agent => ({ agent, copy: 0 })), ...copied ? [{ agent: lead, copy: 1 }] : []]
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
-        ? { state: "withdrawn" as const, reason: reasons.recorded } : plan(target.agent) }));
+        ? { state: "withdrawn" as const, reason: reasons.recorded }
+        : plan(target.agent, sender, target.copy ? "orchestrator" : role) }));
     return { message, operation, digest, targets, leads: lead === sender };
   }
 
@@ -272,7 +325,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   }
 
   function dispatch({ targets }: ReturnType<typeof prepare>) {
-    if (!frozen) for (const target of targets) if (target.state === "queued") drain(target.agent);
+    const agents = targets.filter(target => target.state === "queued").map(target => target.agent);
+    if (agents.length) offer(agents);
   }
 
   // The recorded operation is looked up before any other check. A repeat
@@ -285,7 +339,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      return store.deliveriesIn([known?.seq ?? create(message, recipients, operation, digest)]).map(visible);
+      return store.deliveriesIn([known?.seq ?? create(message, recipients, operation, digest)])
+        .map(row => visible(current(row)));
     });
   }
 
@@ -330,9 +385,18 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     });
   }
 
+  // A waiting text as it is at this moment. Nobody has to report that a role lost
+  // its primary, and a timer can be late after the computer slept.
+  function current(row: Addressed): Addressed {
+    if (row.state !== "queued") return row;
+    if (clock() - row.at > maxHoldMs) return { ...row, state: "failed", reason: reasons.old };
+    const holder = row.role === null ? row.agent : primary(row.role);
+    return holder === row.agent ? row : { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
+  }
+
   // One query for the deliveries of a whole page, never one per message.
   function withDeliveries<T>(rows: MessageRow[], build: (row: MessageRow, deliveries: DeliveryRow[]) => T) {
-    const found = rows.length ? store.deliveriesIn(rows.map(row => row.seq)) : [];
+    const found = rows.length ? store.deliveriesIn(rows.map(row => row.seq)).map(current) : [];
     return rows.map(row => build(row, found.filter(item => item.message === row.seq)));
   }
 
@@ -343,21 +407,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         throw new MessageRefused("invalid", "Choose another session as the new primary.");
       }
       outsideTransaction();
-      const at = clock();
-      let moved = 0;
-      let doubled = 0;
-      store.atomic(() => {
-        // One holder at a time, so a text that waits for two of them moves once.
-        for (const holder of from === null ? store.holders(to, role) : [from]) {
-          moved += store.handOver(holder, role, to, at);
-          doubled += store.dropDouble(holder, role,
-            "Not sent. The role moved to a session that already has this text.", at);
-        }
-      });
-      if (moved || doubled) dirty = true;
-      if (moved && !frozen) drain(to);
-      else if (moved) store.explain(reasons.frozen, at, to);
-      return moved;
+      const moved = followRoles([role]);
+      if (frozen) for (const holder of moved.keys()) store.explain(reasons.frozen, clock(), holder);
+      // Also when nothing moved: the same agent may have its role back.
+      offer([to, ...moved.keys()]);
+      return [...moved.values()].reduce((sum, count) => sum + count, 0);
     });
   }
 
@@ -417,7 +471,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         if (enabled) {
           if (store.explain(reasons.frozen, clock(), null)) dirty = true;
         } else {
-          for (const agent of store.waitingAgents()) drain(agent);
+          offer(store.waitingAgents());
         }
       });
     },
@@ -435,7 +489,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         if (!rows.some(row => row.state === "withdrawn")) {
           throw new MessageRefused("conflict", "That text no longer waits, so it cannot be withdrawn.");
         }
-        return rows.map(visible);
+        return rows.map(row => visible(current(row)));
       });
     },
 
@@ -450,6 +504,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       unsubscribe();
       listeners.clear();
       deadlines.clear();
+      stale = null;
       arm();
     }
   };

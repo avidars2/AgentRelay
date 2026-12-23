@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Correspondent, limits } from "../src/coordination.js";
-import { createCoordinationTransport, createMessageProvider, maxHoldMs } from "../src/dashboard/messages/index.js";
+import { createCoordinationTransport, createMessageProvider, maxHoldMs, type Posted } from "../src/dashboard/messages/index.js";
 import { model } from "../src/neon.js";
 import { fakeTime, intent } from "./ar4-messages-doubles.js";
 import { disposable } from "./helpers.js";
@@ -24,8 +24,8 @@ function setup(t: TestContext, orchestrator: string | null = null) {
   const db = new DatabaseSync(join(disposable(t), "store.db"));
   t.after(() => db.close());
   const time = fakeTime();
-  const transport = createCoordinationTransport({ db });
-  const provider = createMessageProvider({ db, transport, frozen: false, orchestrator: () => orchestrator,
+  const transport = createCoordinationTransport({ db, clock: time.clock });
+  const provider = createMessageProvider({ db, transport, frozen: false, primary: role => role === "orchestrator" ? orchestrator : null,
     clock: time.clock, timers: time.timers });
   // One guest machine with one managed model session for this agent.
   function guest(agent: string, ask: (text: string) => Promise<string>) {
@@ -94,7 +94,8 @@ test("a lost reply is unknown and resolves by the same request after reconnectin
   await f.provider.send(intent("sable", "First."), ["sable"]);
   sable.drop();
   assert.deepEqual(f.deliveries(), [{ agent: "sable", state: "unknown", reason: "The connection ended before " +
-    "the answer arrived. The same request is repeated after reconnecting. It is not sent as a new text." }]);
+    "the answer arrived. The same request is repeated if the machine reconnects within two hours of when the " +
+    "text was written. It is not sent as a new text." }]);
   assert.deepEqual(await f.provider.send(intent("sable", "Second."), ["sable"]), [{ agent: "sable",
     state: "queued", reason: "The machine of this agent is not connected. It is sent after it reconnects." }]);
 
@@ -333,8 +334,8 @@ test("a worker that survives a service restart is refused openly and a new sessi
   }
   function start() {
     const time = fakeTime();
-    const transport = createCoordinationTransport({ db });
-    const provider = createMessageProvider({ db, transport, frozen: false, orchestrator: () => null,
+    const transport = createCoordinationTransport({ db, clock: time.clock });
+    const provider = createMessageProvider({ db, transport, frozen: false, primary: () => null,
       clock: time.clock, timers: time.timers });
     function attach({ guest, connect }: ReturnType<typeof worker>) {
       const link = transport.attach("moss", packet => {
@@ -419,4 +420,59 @@ test("a replaced link does nothing: no repeat to its guest and no outcome", asyn
   assert.equal(packets.length, 1);
   assert.deepEqual(f.stored().map(row => row.state), ["unknown"]);
   assert.equal(f.provider.count(), 1);
+});
+
+test("a text under way is not repeated once it is older than two hours, on reconnect or on resume", async t => {
+  const f = setup(t);
+  const gone = "The machine could take this text again only more than two hours after it was written, so it was " +
+    "not repeated. It is not known whether the text was read.";
+  const over = "The text session of this agent ended because its last text became too old to repeat. " +
+    "Start a new session, then send again.";
+  for (const [agent, frozen] of [["sable", false], ["flint", true]] as const) {
+    // The packet is lost on the way, so the model never read it.
+    const packets: object[] = [];
+    const owner = randomUUID();
+    const link = f.transport.attach(agent, packet => { packets.push(packet); return true; });
+    link.receive({ kind: "online", owner, model });
+    await f.provider.send(intent(agent, "Old."), [agent]);
+    link.disconnected();
+    // Exactly at the limit it is still repeated.
+    f.time.advance(maxHoldMs);
+    link.receive({ kind: "online", owner, model });
+    assert.equal(packets.length, 2);
+    link.disconnected();
+    await f.provider.send(intent(agent, "Waits."), [agent]);
+    f.time.advance(1);
+    if (frozen) f.provider.freeze(true);
+    link.receive({ kind: "online", owner, model });
+    if (frozen) f.provider.freeze(false);
+    assert.equal(packets.length, 2);
+    assert.deepEqual(f.stored().slice(-2), [{ body: "Old.", agent, state: "unknown", reason: gone },
+      { body: "Waits.", agent, state: "queued", reason: ended }]);
+    assert.deepEqual(f.provider.capability(agent), { available: false, reason: over });
+    // The ended session is inert. A new one takes the waiting text once.
+    link.receive({ kind: "answer", owner, id: 1, text: "Late." });
+    const next = f.guest(agent, async () => "Read.");
+    await setImmediate();
+    assert.deepEqual(next.turns, ["Waits."]);
+    assert.deepEqual(f.stored().slice(-2).map(row => row.state), ["unknown", "delivered"]);
+  }
+});
+
+test("text of an agent written while frozen is unsupported at once, not waiting", async t => {
+  const f = setup(t, "iris");
+  f.guest("sable", async () => "Read.");
+  f.guest("iris", async () => "Read.");
+  f.provider.freeze(true);
+  const author = "The text session cannot show who wrote a text. It carries only the operator's own text.";
+  const post = (operationId: string, to: Posted["to"]) => f.provider.post({ operationId, sender: "rowan",
+    kind: "coordination", to, text: "From an agent.", taskId: null, replyTo: null, ackRequested: false }, ["sable"]);
+  const expected = [{ agent: "sable", state: "unsupported", reason: author },
+    { agent: "iris", state: "unsupported", reason: `Copy for the orchestrator. ${author}` }];
+  assert.deepEqual(post("frozen-agent", { kind: "agent", id: "sable" }), expected);
+  // Also for a role that nobody holds.
+  assert.deepEqual(post("frozen-role", { kind: "role", role: "builder" }), expected);
+  assert.equal((await f.provider.send(intent("sable", "Operator."), ["sable"]))[0]!.state, "queued");
+  f.provider.freeze(false);
+  assert.deepEqual(f.provider.list(1_000)[0]!.deliveries, expected);
 });
