@@ -3,12 +3,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { assemble } from "../src/dashboard/assembly.js";
+import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { model } from "../src/neon.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
@@ -351,6 +353,51 @@ test("a frame that no guest sends, a long one and too many end only that connect
   assert.equal((await other.call({ op: "status" })).error, "unpaired");
 });
 
+test("a connection may send a large frame only after it has proven its key", slow, async t => {
+  const f = await assembled(t);
+  const unproven = async (bytes: number) => {
+    const socket = connect(join(f.stateDirectory, "tasks.sock"));
+    socket.on("error", () => {});
+    socket.resume();
+    const closed = new Promise<boolean>(done => { socket.once("close", () => done(true)); });
+    socket.write(" ".repeat(bytes));
+    const ended = await Promise.race([closed, settle(200).then(() => false)]);
+    socket.destroy();
+    return ended;
+  };
+  assert.deepEqual([await unproven(8_192), await unproven(8_193)], [false, true]);
+  const proven = await f.peer();
+  const frame = (bytes: number) => '{"op":"status"}'.padEnd(bytes) + "\n";
+  const next = () => new Promise<boolean>(done => {
+    proven.socket.once("data", () => done(true));
+    void proven.closed.then(() => done(false));
+  });
+  for (const [bytes, answered] of [[8_193, true], [24_576, true], [24_577, false]] as const) {
+    const answer = next();
+    proven.socket.write(frame(bytes));
+    assert.equal(await answer, answered, String(bytes));
+  }
+});
+
+test("a guest checks the directory and the endpoint before it connects", slow, async t => {
+  const f = await assembled(t);
+  const provider = fakeProvider(t);
+  const real = taskEndpoint(f.stateDirectory);
+  for (const broken of ["directory", "channel"] as const) {
+    const calls: string[] = [];
+    const check = (name: "directory" | "channel") => {
+      calls.push(name);
+      if (name === broken) throw Error(`Not private: ${name}`);
+    };
+    const endpoint = { address: real.address, directory: () => check("directory"), channel: () => check("channel") };
+    await assert.rejects(guest(t, f, provider.binary, { endpoint }), new RegExp(`Not private: ${broken}`));
+    assert.deepEqual(calls, broken === "directory" ? ["directory"] : ["directory", "channel"]);
+    await settle();
+    assert.deepEqual(f.view().clients, []);
+  }
+  assert.deepEqual(provider.starts(), []);
+});
+
 test("text from an agent stays unsupported, and text that looks like a credential is refused", slow, async t => {
   const { f, provider, id } = await ready(t);
   const lead = await f.start(await f.peer(), "Fable", "orchestrator");
@@ -466,4 +513,7 @@ test("the real command joins, shows no text and ends with its input", slow, asyn
   assert.equal(await within(run.exit, "the end", 15_000), 0);
   assert.doesNotMatch(JSON.stringify(run.events), /Private/);
   assert.deepEqual(provider.turns(), ["Private words"]);
+  // The provider ended first, and its directory went with it.
+  assert.deepEqual(readdirSync(f.root).filter(name => name.startsWith("ar6-")), []);
+  assert.equal(run.events.some(item => item.event === "provider_still_running"), false);
 });

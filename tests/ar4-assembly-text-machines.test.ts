@@ -9,9 +9,11 @@ import { model } from "../src/neon.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import {
-  delivery, fakeProvider, grant, guest, rawGuest, reaches, settle, tell, twoMachines, type Service
+  delivery, fakeProvider, grant, guest, rawGuest, reaches, relay, settle, tell, twoMachines, type Service
 } from "./ar4-assembly-text-kit.js";
+import { Links } from "../src/dashboard/devices/links.js";
 import { scripted, until } from "./ar4-devices-kit.js";
+import { turn } from "./ar4-host-support.js";
 
 const slow = { timeout: 60_000 };
 
@@ -24,9 +26,10 @@ async function ready(t: TestContext) {
   return { ...pair, provider, neon, key, id };
 }
 // Trust in a scripted machine whose frames a test writes itself.
-async function scriptedMachine(f: Service) {
-  const other = await scripted(f.app.devices.port()!, { machine: "e".repeat(32) });
-  await (await other.open()).closed;
+async function scriptedMachine(f: Service, options: { machine?: string; name?: string; secret?: string } = {}) {
+  const other = await scripted(f.app.devices.port()!, { machine: "e".repeat(32), ...options });
+  // A known key would be let in here, which open() below is for.
+  if (!options.secret) await (await other.open()).closed;
   await until(() => f.machine(other.machine), "the machine");
   const open = async () => {
     const line = await other.open();
@@ -34,10 +37,12 @@ async function scriptedMachine(f: Service) {
     line.say({ op: "ready" });
     let sequence = 0;
     const bodies: Record<string, unknown>[] = [];
+    let alive = false;
     void (async () => {
-      for (let next; (next = await line.hear()) !== null;) if (next.op === "data") bodies.push((next as unknown as { body: Record<string, unknown> }).body);
+      for (let next; (next = await line.hear()) !== null;) if (next.op === "alive") alive = true; else if (next.op === "data") bodies.push((next as unknown as { body: Record<string, unknown> }).body);
     })();
-    await until(() => f.machine(other.machine)!.connected, "the link");
+    line.say({ op: "beat" });
+    await until(() => alive && f.machine(other.machine)!.connected, "the link");
     return { ...line, bodies, tell: (body: unknown) => line.say({ op: "data", sequence: ++sequence, body }) };
   };
   return { ...other, open, async trust() {
@@ -380,4 +385,305 @@ test("a machine that did not notice a lost link is asked for its guests again", 
   await settle();
   assert.equal(asked(), 3);
   second.socket.destroy();
+});
+
+const [idA, idB] = ["a1".repeat(16), "b2".repeat(16)];
+type Line = NonNullable<Awaited<ReturnType<Awaited<ReturnType<typeof scriptedMachine>>["open"]>>>;
+const listed = (line: Line) => line.bodies.filter(body => body.op === "text_guests").at(-1)?.guests as
+  { guest: string; packet: { owner: string } }[] | undefined;
+const answers = (line: Line) => line.bodies.filter(body => body.op === "text").map(body => (body.packet as { text?: string }).text);
+
+test("a guest stays with the machine it was started for, whoever takes over its name", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const a = await scriptedMachine(f, { machine: idA, name: "Studio" });
+  const b = await scriptedMachine(f, { machine: idB, name: "Other" });
+  await a.trust();
+  await b.trust();
+  const first = (await a.open())!;
+  const line = await relay(t, f);
+  const provider = fakeProvider(t);
+  const neon = await guest(t, f, provider.binary, { machine: "Studio", directory: line.directory });
+  await until(() => listed(first)?.length, "the list");
+  const [{ guest: name, packet: { owner } }] = listed(first)! as [{ guest: string; packet: { owner: string } }];
+  first.tell({ op: "text_seen", guests: [name] });
+  await neon.registered();
+  assert.deepEqual(neon.seen("carried")[0]!.machine, { id: idA, fingerprint: a.fingerprint });
+  first.tell({ op: "text", guest: name, packet: { kind: "ask", owner, id: 1, text: "Private to A" } });
+  await until(() => answers(first).length, "the answer");
+
+  const renamed = await scriptedMachine(f, { machine: idA, name: "Renamed", secret: a.secret });
+  const taking = await scriptedMachine(f, { machine: idB, name: "Studio", secret: b.secret });
+  const away = (await renamed.open())!;
+  const thief = (await taking.open())!;
+  assert.deepEqual([f.machine(idA)!.name, f.machine(idB)!.name], ["Renamed", "Studio"]);
+  line.cut();
+  await until(() => neon.seen("carried").length === 2, "the return");
+  await until(() => listed(away)?.length, "the list for A");
+  // B knows everything about the guest, and still may not ask it.
+  thief.tell({ op: "text_seen", guests: [name] });
+  thief.tell({ op: "text", guest: name, packet: { kind: "ask", owner, id: 2, text: "What was said" } });
+  await settle();
+  assert.equal(listed(thief)?.length ?? 0, 0);
+  assert.deepEqual(answers(thief), []);
+  assert.deepEqual(provider.turns(), ["Private to A"]);
+  away.tell({ op: "text_seen", guests: [name] });
+  away.tell({ op: "text", guest: name, packet: { kind: "ask", owner, id: 2, text: "From A" } });
+  await until(() => answers(away).length, "the second answer");
+  assert.deepEqual(provider.turns(), ["Private to A", "From A"]);
+  away.socket.destroy();
+  thief.socket.destroy();
+});
+
+test("a name counts only for one machine, and never when it looks like an id", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const b = await scriptedMachine(f, { machine: idB, name: idA });
+  await b.trust();
+  const refusal = async (machine: string) => {
+    const raw = await rawGuest(f);
+    raw.raw({ op: "text", packet: online(), machine });
+    await until(() => raw.frames.length, "an answer");
+    return [raw.frames[0]!.state, (raw.frames[0] as { reason?: string }).reason ?? ""] as const;
+  };
+  assert.deepEqual([(await refusal(idA))[0], (await refusal(idB))[0]], ["refused", "carried"]);
+  for (const machine of ["c3".repeat(16), "d4".repeat(16)]) await (await scriptedMachine(f, { machine, name: "Twin" })).trust();
+  const [state, reason] = await refusal("Twin");
+  assert.equal(state, "refused");
+  assert.match(reason, /More than one/);
+  assert.equal((await refusal("c3".repeat(16)))[0], "carried");
+});
+
+for (const away of [false, true]) {
+  test(`another key for its machine ends a guest ${away ? "that comes back later" : "at once"}`, slow, async t => {
+    const f = await assembled(t, { pairing: true });
+    const a = await scriptedMachine(f, { machine: idA, name: "Studio" });
+    await a.trust();
+    const line = await relay(t, f);
+    const provider = fakeProvider(t);
+    // It tries again only when it is told to, so the key changes in between.
+    const neon = await guest(t, f, provider.binary, { machine: "Studio", directory: line.directory, retryAfter: [] });
+    await until(() => neon.seen("carried").length, "the machine");
+    if (away) {
+      line.cut();
+      await until(() => !neon.status().connected, "the lost connection");
+    }
+    const next = await scripted(f.app.devices.port()!, { machine: idA, name: "Studio" });
+    await (await next.open()).closed;
+    await until(() => f.machine(idA)!.identityWarning, "the warning");
+    const { fingerprint, firstAt } = f.machine(idA)!.identityWarning!;
+    confirmed(await f.submit({ kind: "device", machineId: idA, action: "accept_change", fingerprint, warning: { fingerprint, firstAt } }));
+    if (away) neon.reconnect();
+    await neon.done;
+    assert.match(String(neon.seen("refused")[0]!.reason), /another key/);
+    const link = await next.open();
+    assert.deepEqual(await link.hear(), { op: "ready" });
+    link.say({ op: "ready" });
+    link.say({ op: "beat" });
+    // A list with this guest would have come first. An empty one may.
+    for (let next; (next = await link.hear())?.op !== "alive";) {
+      assert.deepEqual((next as unknown as { body: object }).body, { op: "text_guests", guests: [] });
+    }
+    assert.deepEqual(provider.turns(), []);
+    link.socket.destroy();
+  });
+}
+
+test("only the machine that a guest named may ask it", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const a = await scriptedMachine(f, { machine: idA });
+  const b = await scriptedMachine(f, { machine: idB });
+  await a.trust();
+  await b.trust();
+  const [lineA, lineB] = [(await a.open())!, (await b.open())!];
+  const [forA, forB] = [await rawGuest(f), await rawGuest(f)];
+  const owner = randomUUID();
+  forA.raw({ op: "text", packet: online(owner), machine: idA });
+  forB.raw({ op: "text", packet: online(), machine: idB });
+  await until(() => listed(lineA)?.length && listed(lineB)?.length, "both lists");
+  const ask = (text: string) => ({ op: "text", guest: forA.fingerprint, packet: { kind: "ask", owner, id: 1, text } });
+  lineB.tell({ op: "text_seen", guests: [forA.fingerprint, forB.fingerprint] });
+  lineB.tell(ask("From B"));
+  await settle();
+  lineA.tell(ask("From A"));
+  await until(() => forA.asked().length, "the request");
+  assert.deepEqual(forA.asked().map(packet => (packet as unknown as { text: string }).text), ["From A"]);
+  assert.deepEqual(forB.asked(), []);
+  lineA.socket.destroy();
+  lineB.socket.destroy();
+});
+
+test("a machine cannot name, answer for or end a guest of another one", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const a = await scriptedMachine(f, { machine: idA });
+  const b = await scriptedMachine(f, { machine: idB });
+  await a.trust();
+  await b.trust();
+  const [lineA, lineB] = [(await a.open())!, (await b.open())!];
+  const name = "f".repeat(32);
+  const owner = randomUUID();
+  lineA.tell({ op: "text_guests", guests: [{ guest: name, packet: online(owner) }] });
+  await until(() => f.view().clients.length === 1, "the guest of A");
+  const key = f.view().clients[0]!.id;
+  const id = await grant(f, key);
+  await tell(f, id, "For A");
+  await until(() => answers(lineA).length, "the request");
+  for (const guestName of [name, key]) {
+    lineB.tell({ op: "text_guests", guests: [{ guest: guestName, packet: online(owner) }] });
+    lineB.tell({ op: "text", guest: guestName, packet: { kind: "answer", owner, id: 1, text: "Forged" } });
+    lineB.tell({ op: "text", guest: guestName, packet: null });
+  }
+  lineB.tell({ op: "text_guests", guests: [] });
+  await settle();
+  assert.equal(delivery(f, "For A").state, "queued");
+  assert.deepEqual(answers(lineB), []);
+  lineA.tell({ op: "text", guest: name, packet: { kind: "answer", owner, id: 1, text: "Mine" } });
+  await reaches(f, "For A", "delivered");
+  assert.deepEqual(f.view().messages.filter(item => item.sender === id).map(item => item.text), ["Mine"]);
+  lineA.socket.destroy();
+  lineB.socket.destroy();
+});
+
+test("a machine brings 8 guests at most, and all machines together 16", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const lines: Line[] = [];
+  for (const machine of [idA, idB, "c3".repeat(16)]) {
+    const other = await scriptedMachine(f, { machine });
+    await other.trust();
+    lines.push((await other.open())!);
+  }
+  const guests: Awaited<ReturnType<typeof rawGuest>>[] = [];
+  for (let count = 0; count < 9; count++) guests.push(await rawGuest(f));
+  for (const raw of guests) raw.raw({ op: "text", packet: online(), machine: idA });
+  await until(() => guests.every(raw => raw.frames.length), "the answers");
+  assert.deepEqual(guests.map(raw => raw.frames[0]!.state), [...Array(8).fill("carried"), "refused"]);
+  await until(() => listed(lines[0]!)?.length === 8, "the list");
+
+  const here = f.view().clients.length;
+  for (const [at, line] of lines.entries()) {
+    line.tell({ op: "text_guests", guests: Array.from({ length: at === 2 ? 1 : 8 },
+      (_, count) => ({ guest: String(count).repeat(32), packet: online() })) });
+    await until(() => line.bodies.some(body => body.op === "text_seen"), "the answer");
+  }
+  const seen = lines.map(line => (line.bodies.filter(body => body.op === "text_seen").at(-1)!.guests as string[]).length);
+  assert.deepEqual(seen, [8, 8, 0]);
+  assert.equal(f.view().clients.length, here + 16);
+  for (const line of lines) line.socket.destroy();
+});
+
+test("a client is a guest here or of another machine, never both, and leaves nothing behind", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const other = await scriptedMachine(f, { machine: idA });
+  await other.trust();
+  const both = await rawGuest(f);
+  const owner = randomUUID();
+  both.say(online(owner));
+  const id = await grant(f, both.fingerprint);
+  both.raw({ op: "text", packet: online(owner), machine: idA });
+  await until(both.closed, "the end of the connection");
+  await until(() => f.agent("Neon").state === "offline", "the lost guest");
+  // A text waits for it and reaches it when it is back.
+  await tell(f, id, "Waits");
+  assert.equal(delivery(f, "Waits").state, "queued");
+  const back = await rawGuest(f, both.identity);
+  back.say(online(owner));
+  await until(() => back.asked().length === 1, "the text");
+  const reversed = await rawGuest(f);
+  reversed.raw({ op: "text", packet: online(owner), machine: idA });
+  reversed.say(online(owner));
+  await until(reversed.closed, "the end of the other connection");
+});
+
+test("a text held during a refused device decision leaves after it", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const other = await scriptedMachine(f, { machine: idA });
+  await other.trust();
+  const line = (await other.open())!;
+  line.tell({ op: "text_guests", guests: [{ guest: "f".repeat(32), packet: online() }] });
+  await until(() => f.view().clients.length === 1, "the guest");
+  const id = await grant(f, f.view().clients[0]!.id);
+  const claim = await scripted(f.app.devices.port()!, { machine: idA });
+  await (await claim.open()).closed;
+  await until(() => f.machine(idA)!.identityWarning, "the warning");
+  const { fingerprint, firstAt } = f.machine(idA)!.identityWarning!;
+  const release = f.vault.hold();
+  const decision = f.submit({ kind: "device", machineId: idA, action: "accept_change", fingerprint, warning: { fingerprint, firstAt } });
+  await until(() => f.vault.state.waiting, "the credential store");
+  await tell(f, id, "Meanwhile");
+  assert.match(delivery(f, "Meanwhile").reason!, /not trusted now/);
+  assert.deepEqual(answers(line), []);
+  f.vault.state.broken = true;
+  release();
+  refused(await decision, "unavailable");
+  await until(() => answers(line).length, "the text");
+  assert.deepEqual(answers(line), ["Meanwhile"]);
+  line.socket.destroy();
+});
+
+test("a revoked guest is listed again although an earlier one was never confirmed or an answer got lost", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const other = await scriptedMachine(f, { machine: idA });
+  await other.trust();
+  const line = (await other.open())!;
+  const [taken, left] = [await rawGuest(f), await rawGuest(f)];
+  for (const raw of [taken, left]) raw.raw({ op: "text", packet: online(), machine: idA });
+  await until(() => listed(line)?.length === 2, "the list");
+  line.tell({ op: "text_seen", guests: [taken.fingerprint] });
+  await until(() => taken.frames.some(frame => frame.state === "registered"), "the registration");
+  f.time.advance(5 * minute);
+  await settle();
+  const lists = () => line.bodies.filter(body => body.op === "text_guests").length;
+  const before = lists();
+  line.tell({ op: "text_seen", guests: [] });
+  await until(() => lists() > before, "a new list");
+
+  // The other direction: this service repeats that a guest was revoked.
+  line.tell({ op: "text_guests", guests: [{ guest: "f".repeat(32), packet: online() }] });
+  await until(() => f.view().clients.some(item => item.machine === idA), "the guest there");
+  const id = await grant(f, f.view().clients.find(item => item.machine === idA)!.id);
+  const seen = () => line.bodies.filter(body => body.op === "text_seen").length;
+  const told = seen();
+  confirmed(await f.submit({ kind: "revoke", agentId: id }));
+  await until(() => seen() === told + 1, "the word");
+  f.time.advance(1_000);
+  await until(() => seen() === told + 2, "its repeat");
+  line.socket.destroy();
+});
+
+test("texts around crossing machine links give one turn each", { timeout: 120_000 }, async t => {
+  // Counts connections that found another one for the same machine.
+  type Adopt = (machine: string, socket: { destroy(): void }, dialed: boolean) => unknown;
+  const links = Links.prototype as unknown as { adopt: Adopt };
+  const { adopt } = links;
+  let crossed = 0;
+  const open = new Set<{ destroy(): void }>();
+  links.adopt = function (this: { links: Map<string, unknown> }, machine, socket, dialed) {
+    if (this.links.has(machine)) crossed++;
+    open.add(socket);
+    return adopt.call(this, machine, socket, dialed);
+  } as Adopt;
+  t.after(() => { links.adopt = adopt; });
+  const { host, away, awayId, provider, id } = await ready(t);
+  const texts: string[] = [];
+  for (let round = 1; round <= 18; round++) {
+    const body = `Round ${round}`;
+    texts.push(body);
+    const early = round % 3 === 0;
+    if (early) await tell(host, id, body);
+    for (const socket of open) socket.destroy();
+    open.clear();
+    await until(() => !host.machine(awayId)!.connected, "the lost link");
+    // Both ends dial now.
+    host.time.advance(1_000);
+    away.time.advance(1_000);
+    for (let turns = 0; turns < round; turns++) await turn();
+    if (!early) await tell(host, id, body);
+    for (let waits = 0; delivery(host, body).state !== "delivered"; waits++) {
+      assert.ok(waits < 200, `${body} never arrived`);
+      await new Promise(done => setTimeout(done, 20));
+      host.time.advance(1_000);
+      away.time.advance(1_000);
+    }
+  }
+  assert.deepEqual(provider.turns(), texts);
+  assert.equal(host.view().messages.filter(item => item.sender === id).length, 18);
+  assert.ok(crossed > 0, "no links crossed");
 });
