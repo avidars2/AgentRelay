@@ -1,0 +1,70 @@
+/* Theme tokens only, so every design can restyle these parts. */
+@layer components {
+  .msg, .msg-main, .msg-list, .msg-thread, .msg-composer { display: grid; gap: var(--gap, 1rem); align-content: start; }
+  .msg-columns { display: grid; grid-template-columns: minmax(15rem, 21rem) minmax(0, 1fr); gap: var(--gap, 1rem); align-items: start; }
+  @media (max-width: 56rem) { .msg-columns { grid-template-columns: minmax(0, 1fr); } }
+  .msg-heading { font: 600 1.375rem/1.3 var(--display); }
+  .msg-title { font: 600 1.0625rem/1.3 var(--display); }
+  .msg-group { margin-bottom: .25rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+  .msg-list, .msg-composer { padding: .875rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+  .msg-list { gap: .75rem; }
+  .msg-list ul { display: grid; gap: .125rem; }
+
+  .msg-row {
+    display: grid; gap: .125rem; width: 100%; padding: .5rem .625rem; border-left: 3px solid transparent;
+    border-radius: var(--round); text-align: left; cursor: pointer;
+  }
+  .msg-row:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .msg-row[aria-current=true] { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .msg-row-top { display: flex; justify-content: space-between; gap: .5rem; }
+  .msg-row-top strong { min-width: 0; overflow-wrap: anywhere; }
+  .msg-row-top .text-muted { flex: none; font-size: .8125rem; }
+  .msg-row-last { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .875rem; }
+  .msg-row-state { display: flex; flex-wrap: wrap; gap: .125rem .625rem; font-size: .8125rem; }
+
+  .msg-items { display: grid; gap: .625rem; }
+  .msg-item {
+    display: grid; gap: .5rem; padding: .75rem .875rem; border: 1px solid var(--line);
+    border-left: 4px solid var(--line); border-radius: var(--round); background: var(--surface);
+  }
+  .msg-item[data-kind=instruction] { border-left-color: var(--active); }
+  .msg-item[data-kind=coordination] { border-left-style: dashed; border-left-color: var(--muted); }
+  .msg-item[data-kind=correction] { border-left-color: var(--warn); }
+  /* The human stands apart by fill, frame and label, never by colour alone. */
+  .msg-item[data-human] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  /* Focus lands here after following a quote, also with a pointer. */
+  .msg-item:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .msg-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; }
+  .msg-time { margin-left: auto; color: var(--muted); font-size: .8125rem; }
+  .msg-kind { display: inline-flex; align-items: center; align-self: center; gap: .3em; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+  .msg-item[data-kind=correction] .msg-kind { color: var(--warn); }
+  .msg-item[data-human] .msg-kind { padding: .05rem .5rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); }
+  .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg-preview { padding: .5rem .75rem; border-left: 4px solid var(--accent); background: var(--bg); }
+  .msg-quote { padding-left: .625rem; border-left: 2px solid var(--muted); color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+  .msg-facts { display: flex; flex-wrap: wrap; gap: .125rem 1rem; font-size: .875rem; }
+  .msg-link { color: var(--accent); font-weight: 600; text-decoration: underline; }
+  .msg-actions { display: flex; flex-wrap: wrap; gap: .25rem; margin: -.125rem -.5rem -.25rem; }
+
+  .msg-deliveries, .msg-reach, .msg-lost { display: grid; gap: .25rem; font-size: .875rem; }
+  .msg-deliveries { padding-top: .5rem; border-top: 1px solid var(--line); }
+  .msg-deliveries li { display: grid; grid-template-columns: minmax(4rem, 8rem) minmax(8.5rem, auto) minmax(0, 1fr); gap: .125rem .75rem; align-items: baseline; }
+  .msg-recipient { font-weight: 600; overflow-wrap: anywhere; }
+  .msg-detail { color: var(--muted); overflow-wrap: anywhere; }
+  @media (max-width: 40rem) { .msg-deliveries li { grid-template-columns: minmax(0, 1fr) auto; } .msg-detail { grid-column: 1 / -1; } }
+  .dialog-body .msg-reach { padding-left: 0; }
+  .msg-reach li, .msg-reach-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; }
+  .msg-lost li { display: grid; justify-items: start; gap: .25rem; margin-top: .375rem; }
+  .msg-warn { color: var(--warn); font-weight: 600; }
+  .msg-omitted, .msg-private { color: var(--muted); font-size: .875rem; }
+  .msg-from { font-size: .875rem; }
+
+  .msg-composer { gap: .75rem; }
+  .msg-choice { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .875rem; }
+  .msg-choice legend { margin-bottom: .25rem; font-weight: 600; }
+  .msg-choice .check, .msg-composer > .check { font-size: .875rem; font-weight: 400; }
+  .msg-composer textarea { resize: vertical; }
+  /* At the start, where the notices in the lower corner do not cover it. */
+  .msg-send { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; font-size: .875rem; }
+  .msg-thread > header { display: grid; gap: .375rem; justify-items: start; }
+}

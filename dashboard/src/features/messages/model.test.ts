@@ -1,0 +1,74 @@
+import { expect, test } from "vitest";
+import type { Message } from "../../contracts";
+import { fixture } from "../../fixtures";
+import {
+  addressKey, addressLabel, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach
+} from "./model";
+
+const view = fixture("Laptop offline");
+const message = (id: string, to: Message["to"], at: number): Message => ({
+  id, sender: "iris", kind: "message", to, text: id, at, taskId: null, replyTo: null, ackRequested: false, deliveries: []
+});
+
+test("an address is one conversation, and a group does not depend on order", () => {
+  expect(addressKey({ kind: "group", ids: ["sable", "flint", "sable"] }))
+    .toBe(addressKey({ kind: "group", ids: ["flint", "sable"] }));
+  expect(addressKey({ kind: "agent", id: "flint" })).not.toBe(addressKey({ kind: "group", ids: ["flint"] }));
+  const found = conversations({ ...view, messages: [
+    message("late", { kind: "agent", id: "flint" }, 30),
+    message("first", { kind: "group", ids: ["sable", "flint"] }, 10),
+    message("early", { kind: "agent", id: "flint" }, 5),
+    message("second", { kind: "group", ids: ["flint", "sable"] }, 20),
+    message("role", { kind: "role", role: "builder" }, 1)
+  ] });
+  expect(found.map(item => item.messages.map(row => row.id))).toEqual([["early", "late"], ["first", "second"], ["role"]]);
+  expect(found.map(item => item.latest.id)).toEqual(["late", "second", "role"]);
+});
+
+test("every seeded message belongs to exactly one conversation", () => {
+  const found = conversations(view);
+  expect(found.flatMap(item => item.messages).map(item => item.id).sort())
+    .toEqual(view.messages.map(item => item.id).sort());
+  expect(new Set(found.map(item => item.to.kind))).toEqual(new Set(["agent", "role", "group"]));
+});
+
+test("an address is incomplete until it names a recipient", () => {
+  expect(complete({ kind: "agent", id: "" })).toBeNull();
+  expect(complete({ kind: "role", role: "" })).toBeNull();
+  expect(complete({ kind: "group", ids: ["flint"] })).toBeNull();
+  expect(complete({ kind: "group", ids: ["flint", "flint"] })).toBeNull();
+  expect(complete({ kind: "group", ids: ["flint", "sable"] })).toEqual({ kind: "group", ids: ["flint", "sable"] });
+  expect(complete({ kind: "role", role: "reviewer" })).toEqual({ kind: "role", role: "reviewer" });
+});
+
+test("a role reaches only its primary session, and unknown agents are named", () => {
+  expect(reach(view, { kind: "role", role: "builder" }).agents.map(agent => agent.id)).toEqual(["flint"]);
+  const nobody = { ...view, agents: view.agents.map(agent => ({ ...agent, primary: false })) };
+  expect(reach(nobody, { kind: "role", role: "builder" })).toEqual({ agents: [], missing: [] });
+  const group = reach(view, { kind: "group", ids: ["sable", "gone", "sable"] });
+  expect(group.agents.map(agent => agent.id)).toEqual(["sable"]);
+  expect(group.missing).toEqual(["gone"]);
+});
+
+test("only accepted reads as taken on, and a missing reason stays missing", () => {
+  expect(deliveryText({ state: "delivered", reason: null }, false).detail).toMatch(/not acceptance/);
+  expect(deliveryText({ state: "delivered", reason: null }, true).detail).toMatch(/No acknowledgment yet/);
+  expect(deliveryText({ state: "acknowledged", reason: null }, true).detail).toMatch(/not acceptance/);
+  expect(deliveryText({ state: "accepted", reason: null }, true)).toMatchObject({ label: "Accepted", tone: "ok" });
+  for (const state of ["failed", "unsupported", "unknown"] as const) {
+    expect(deliveryText({ state, reason: null }, false).detail).toBeNull();
+    expect(deliveryText({ state, reason: null }, false).tone).not.toBe("ok");
+  }
+  expect(deliveryText({ state: "queued", reason: "Flint is offline." }, false).detail).toBe("Flint is offline.");
+});
+
+test("labels name the human, the kind and the address", () => {
+  expect(kindText({ sender: "operator", kind: "instruction" })).toBe("Human instruction");
+  expect(kindText({ sender: "iris", kind: "instruction" })).toBe("Agent instruction");
+  expect(kindText({ sender: "iris", kind: "correction" })).toBe("Correction");
+  const name = (id: string) => id.toUpperCase();
+  expect(addressLabel({ kind: "role", role: "builder" }, name)).toBe("Builder role");
+  expect(addressLabel({ kind: "group", ids: ["a", "b", "a"] }, name)).toBe("A, B");
+  expect(excerpt("one\n\n two   three", 9)).toBe("one two…");
+  expect(countDeliveries(view.messages, "queued")).toBe(3);
+});
