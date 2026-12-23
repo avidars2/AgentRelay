@@ -11,8 +11,8 @@ export const paths = {
 } as const;
 export const csrfHeader = "x-agentrelay-csrf";
 export const limits = { intentBytes: 16_384, frameBytes: 1_048_576, historyPage: 50,
-  // Newest rows kept in a view next to all open tasks.
-  closedTasks: 50, messages: 100 } as const;
+  // Rows kept in a view. create is refused with capacity at openTasks.
+  openTasks: 200, closedTasks: 50, messages: 100 } as const;
 
 export const collections = ["machines", "clients", "agents", "tasks", "approvals", "messages"] as const;
 type Rows = {

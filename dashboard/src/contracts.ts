@@ -170,7 +170,8 @@ export type WorkspaceView = {
   machines: Machine[];
   clients: Client[];
   agents: Agent[];
-  // Every open task plus the newest closed ones, and the newest messages.
+  // Open tasks up to a fixed limit, the newest closed ones and messages. A
+  // service refuses new tasks at that limit, so a view always fits one frame.
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
@@ -266,6 +267,8 @@ export type HistoryEntry = {
   revision: number | null;
   taskVersion: number | null;
   evidence: string | null;
+  // Per-recipient results. Null for entries that are not messages.
+  deliveries: Delivery[] | null;
   // Decisions, conflicts, failures and handoffs. Routine progress is false.
   important: boolean;
 };
