@@ -1,37 +1,64 @@
-import type { Scenario, WorkspaceView } from "./contracts";
+import { intentKinds } from "./preview/kinds";
+import { refreshWaiting, send } from "./preview/messages";
+import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
+import { derive } from "./preview/rules";
+import { agents, machines, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
+import { advance, createTask, findTask } from "./preview/tasks";
+import type { State } from "./preview/types";
+import type { Address, Role, Scenario, WorkspaceView } from "./contracts";
 
-// Isolated starting states for the contributor. No live store or provider.
-export function fixture(scenario: Scenario): WorkspaceView {
-  const offline = scenario === "Laptop offline";
-  const limited = scenario === "Quota exhausted";
-  const phase = {
-    "Normal day": "running", "Overnight": "verification",
-    "Build failure": "failed", "Quota exhausted": "blocked",
-    "Laptop offline": "uncertain", "Approvals pending": "accepted",
-    "Conflicting instructions": "conflict", "Completed": "completed"
-  }[scenario];
-  return {
-    id: "studio-demo", version: 1, mode: "preview", frozen: false,
-    machines: [
-      { id: "studio", name: "Studio Mac", connected: true },
-      { id: "mobile", name: "Build laptop", connected: !offline },
-      { id: "remote", name: "Design PC", connected: true }
-    ],
-    agents: [
-      { id: "iris", machine: "studio", role: "orchestrator", primary: true,
-        tier: "B", state: "waiting" },
-      { id: "flint", machine: "mobile", role: "builder", primary: true,
-        tier: "B", state: offline ? "offline" : limited ? "usage limited" :
-          phase === "running" ? "working" : "waiting" },
-      { id: "moss", machine: "remote", role: "builder", primary: false,
-        tier: "A", state: "waiting" }
-    ],
-    tasks: [{
-      id: "demo-1", revision: 2, owner: "flint", title: "Package the canyon map",
-      phase, progress: phase === "running" ? 62 : phase === "completed" ? 100 : null
-    }],
-    approvals: scenario === "Approvals pending"
-      ? [{ id: "gate-1", taskId: "demo-1", action: "Publish build" }] : [],
-    messages: [{ id: "note-1", sender: "iris", text: "Check the merged revision." }]
-  };
+// "@builder" is a role, "iris+rowan" a group and "iris" one agent.
+const address = (to: string): Address => to.startsWith("@") ? { kind: "role", role: to.slice(1) as Role }
+  : to.includes("+") ? { kind: "group", ids: to.split("+") } : { kind: "agent", id: to };
+
+function play(state: State, event: Event) {
+  const { view } = state;
+  const [ago, actor, op] = event;
+  view.now = seedTime - ago * 60_000;
+  const { policyVersion } = view;
+  switch (op) {
+    case "say": {
+      const [, , , kind, to, text, sent = {}] = event;
+      send(state, actor, { kind, to: address(to), text, taskId: sent.task ?? null, ackRequested: !!sent.ack,
+        replyTo: view.messages.findLast(item => item.sender === sent.answers)?.id ?? null }, sent.got);
+      break;
+    }
+    case "create": createTask(state, actor, tasks[event[3]]!, event[3]); break;
+    case "primary": changeRole(state, { kind: "role", agentId: event[3], role: event[4], primary: true, policyVersion }); break;
+    case "tier": changeTier(state, { kind: "tier", agentId: event[3], tier: event[4], confirmed: false, policyVersion }); break;
+    case "freeze": case "resume": freeze(state, { kind: "freeze", enabled: op === "freeze", policyVersion }); break;
+    case "offline": setConnected(state, event[3], false); break;
+    default: advance(state, actor, op, event[3], findTask(state, event[3]).version, { text: event[4], ...event[5] });
+  }
 }
+
+// A complete synthetic starting point. No live store, provider or clock.
+export function seed(scenario: Scenario): State {
+  const story = stories[scenario];
+  const state: State = {
+    view: {
+      id: "studio-demo", name: "Example Game Studio", version: 1, policyVersion: 7, mode: "preview", now: seedTime,
+      frozen: false, machines: structuredClone([...machines, story.extraMachine]),
+      clients: [{ id: story.client, machine: "remote", fingerprint: "c62e-0f94-ab71", connectedAt: seedTime - 11 * 60_000 }],
+      agents: structuredClone(agents), tasks: [], approvals: [], messages: [], omitted: { tasks: 0, messages: 0 },
+      routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" }],
+      capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])), ...story.unavailable }
+    },
+    meta: {}, history: [], receipts: {}, sequence: 0, moving: [], following: []
+  };
+  const events = [...sharedEvents, ...story.events]
+    .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))
+    .map((event): Event => event[2] === "create" && story.recent?.includes(event[3])
+      ? [110 - story.recent.indexOf(event[3]), event[1], "create", event[3]] : event)
+    .sort((a, b) => b[0] - a[0]);
+  for (const event of events) play(state, event);
+  const { view } = state;
+  view.now = seedTime;
+  for (const agent of view.agents) Object.assign(agent, structuredClone(story.agents?.[agent.id]));
+  for (const machine of view.machines) Object.assign(machine, structuredClone(story.machines?.[machine.id]));
+  derive(state);
+  refreshWaiting(state);
+  return state;
+}
+
+export const fixture = (scenario: Scenario): WorkspaceView => seed(scenario).view;

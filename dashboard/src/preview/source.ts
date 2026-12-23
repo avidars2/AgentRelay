@@ -1,0 +1,105 @@
+import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
+import { seed } from "../fixtures";
+import { apply, changeTarget, step } from "./engine";
+import { page } from "./history";
+import { setConnected } from "./people";
+import type { PreviewSource, State } from "./types";
+
+// Real waiting time only makes the simulated answers visible. The view clock
+// moves by fixed steps, so the same actions always give the same view.
+export const delays = { message: 600, work: 2_500 } as const;
+const offline: Connection = { state: "offline", reason: "The workspace service is stopped. This view may be old." };
+const noAnswer = "Check what the current view shows, then retry this same action.";
+
+export function previewSource(first: Scenario): PreviewSource {
+  let scenario = first;
+  let state = seed(first);
+  let online = true;
+  let failure: Parameters<PreviewSource["failNext"]>[0] = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const views = new Set<(view: WorkspaceView) => void>();
+  const connections = new Set<(connection: Connection) => void>();
+  // The last view that reached the browser stays visible while offline.
+  let shown = structuredClone(state.view);
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = undefined;
+    const next = online ? step(state) : null;
+    if (next) timer = setTimeout(() => commit(next.state), delays[next.kind]);
+  }
+  function show() {
+    if (!online) return;
+    shown = structuredClone(state.view);
+    for (const call of [...views]) call(structuredClone(shown));
+  }
+  function commit(next: State) {
+    if (next === state) return;
+    state = next;
+    // Schedule first. A listener may reset, and that must win.
+    schedule();
+    show();
+  }
+  function connection(next: Connection) {
+    for (const call of [...connections]) call(next);
+  }
+  function load(next: Scenario) {
+    clearTimeout(timer);
+    timer = undefined;
+    scenario = next;
+    state = seed(next);
+    failure = null;
+    const wasOffline = !online;
+    online = true;
+    if (wasOffline) connection({ state: "online" });
+    show();
+  }
+
+  return {
+    get scenario() { return scenario; },
+    load,
+    reset: () => load(scenario),
+    setMachineConnected(machineId, connected) {
+      const next = structuredClone(state);
+      setConnected(next, machineId, connected);
+      if (next.view.version !== state.view.version) commit(next);
+    },
+    failNext(next) { failure = next; },
+    setService(next) {
+      if (next === online) return;
+      online = next;
+      connection(online ? { state: "online" } : offline);
+      schedule();
+      show();
+    },
+    snapshot: async () => structuredClone(shown),
+    subscribe(call) {
+      views.add(call);
+      return () => { views.delete(call); };
+    },
+    watchConnection(call) {
+      connections.add(call);
+      call(online ? { state: "online" } : offline);
+      return () => { connections.delete(call); };
+    },
+    async submit(intent: Intent): Promise<Outcome> {
+      if (!online) return { status: "unknown", message: `The workspace service did not answer. ${noAnswer}` };
+      const planned = failure;
+      failure = null;
+      const repeated = Object.hasOwn(state.receipts, intent.operationId);
+      const current = planned === "version_conflict" && !repeated ? changeTarget(state, intent) : state;
+      const { state: next, outcome } = apply(current, intent);
+      commit(next);
+      return planned === "lost_reply" ? { status: "unknown", message: `The answer was lost. ${noAnswer}` } : outcome;
+    },
+    async history(query: HistoryQuery): Promise<HistoryPage> {
+      if (!online) throw Error("The workspace service is stopped. History is not available.");
+      return page(state.history, query);
+    },
+    close() {
+      clearTimeout(timer);
+      views.clear();
+      connections.clear();
+    }
+  };
+}

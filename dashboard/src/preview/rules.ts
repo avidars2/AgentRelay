@@ -1,0 +1,159 @@
+// The rules of src/task-policy.ts and task-authority.ts, without a database.
+// rules.test.ts compares the policy tables with the originals.
+import type {
+  Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
+} from "../contracts";
+import { need, type Meta, type State } from "./types";
+
+const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
+const final: Work[] = ["deploy", "destructive"];
+export const taskTimeout = 7_200_000;
+export const activeLimit = 3;
+export const messageLimit = 100;
+
+export const needsApproval = (tier: Tier, work: Work) =>
+  tier === "A" || (tier === "B" ? outward : final).includes(work);
+
+export function requiredCheck(work: Work): TaskView["check"] {
+  if (work === "research" || work === "documentation") return "self";
+  if (work === "security") return "independent";
+  if (work === "build") return "build";
+  return final.includes(work) ? "human" : "review";
+}
+
+export type Checker = "operator" | "origin" | "owner" | "reviewer";
+export function mayVerify(check: TaskView["check"], actor: Checker) {
+  return check === "self" ? actor === "owner"
+    : check === "review" ? actor === "origin" || actor === "operator"
+    : check === "build" ? actor === "origin"
+    : check === "independent" ? actor === "reviewer"
+    : actor === "operator";
+}
+
+export const isClosed = (task: TaskView) =>
+  ["completed", "cancelled", "failed", "superseded"].includes(task.phase);
+
+export const findAgent = (view: WorkspaceView, id: string | null) =>
+  view.agents.find(agent => agent.id === id);
+export const isActive = (view: WorkspaceView, agent: Agent | undefined): agent is Agent =>
+  !!agent?.session && agent.session.expires > view.now;
+export const primaryOf = (view: WorkspaceView, role: Role) =>
+  view.agents.find(agent => agent.role === role && agent.primary && isActive(view, agent));
+
+export function activeAgent(view: WorkspaceView, id: string | null) {
+  const agent = findAgent(view, id);
+  need(agent, "unknown_target", "That agent is not in this workspace.");
+  need(agent.session, "expired", `${agent.name} no longer has access. Start a new session for it first.`);
+  need(isActive(view, agent), "expired", `The working session of ${agent.name} has ended. Extend it first.`);
+  return agent;
+}
+
+// The narrowest of both grants and the directed route.
+export function effectiveTier(view: WorkspaceView, from: Agent, to: Pick<Agent, "role" | "tier">): Tier {
+  const route = view.routes.find(rule => rule.from === from.role && rule.to === to.role);
+  return [from.tier, to.tier, route?.tier ?? "C"].sort()[0] as Tier;
+}
+export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
+  effectiveTier(view, origin, { role: "builder", tier: "C" });
+
+export const isReachable = (view: WorkspaceView, agent: Agent) =>
+  view.machines.some(machine => machine.id === agent.machine && machine.connected);
+export const isOutOfUsage = ({ usage }: Agent) =>
+  !!usage && usage.limit !== null && usage.used >= usage.limit;
+
+// Why a message to this agent cannot move now. Null means it can.
+export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
+  if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
+  if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
+  if (view.frozen) return { state: "queued", reason: "Everything is frozen. It is sent after you resume." };
+  if (!isReachable(view, agent)) {
+    return { state: "queued", reason: `${agent.name} is offline. It is sent when the machine is back.` };
+  }
+  return null;
+}
+
+function pendingFor(view: WorkspaceView, task: TaskView, meta: Meta): TaskView["pending"] {
+  if (task.hold || isClosed(task)) return null;
+  if (task.phase === "verification" && task.check === "human") return "human_check";
+  const origin = findAgent(view, task.origin);
+  if (task.phase === "created" || task.phase === "delivered") {
+    if (!isActive(view, origin)) return "inactive_grant";
+    return needsApproval(assignmentTier(view, origin), "assign") &&
+      meta.assignmentApproved !== view.policyVersion ? "assignment_approval" : null;
+  }
+  if (task.phase === "accepted") {
+    const owner = findAgent(view, task.owner);
+    if (!isActive(view, origin) || !isActive(view, owner)) return "inactive_grant";
+    if (task.work === "spend" || task.work === "upload") return "profile_required";
+    return needsApproval(effectiveTier(view, origin, owner), task.work) &&
+      meta.workApproved !== view.policyVersion ? "work_approval" : null;
+  }
+  return null;
+}
+
+const impacts: Partial<Record<Work, string>> = {
+  build: "Uses the reserved build files until the build ends.",
+  edit: "Changes files in the repository copy of this agent.",
+  commit: "Adds a commit to the local branch.",
+  push: "Other people can see the pushed branch.",
+  merge: "Changes the main branch for everyone.",
+  deploy: "Visitors see the new version at once.",
+  destructive: "Deletes data. This may not be reversible.",
+  security: "Reads security settings. Nothing is changed."
+};
+
+function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
+  const kind = task.pending === "assignment_approval" ? "assignment" : task.pending === "work_approval" ? "work"
+    : task.pending === "human_check" ? "human_check" : null;
+  const origin = findAgent(view, task.origin);
+  if (!kind || !origin) return null;
+  const owner = findAgent(view, task.owner);
+  return {
+    id: `gate-${task.id}-${task.version}`, taskId: task.id, taskVersion: task.version,
+    revision: task.revision, kind,
+    action: { assignment: "Give this task to the primary builder", work: `Start ${task.work} work`,
+      human_check: `Confirm the ${task.work} result` }[kind],
+    requester: kind === "assignment" ? origin.id : task.owner,
+    target: kind === "assignment" ? primaryOf(view, "builder")?.name ?? "Primary builder"
+      : task.repository ?? "No repository",
+    scope: [task.work, ...task.resources],
+    tier: kind === "assignment" || !owner ? assignmentTier(view, origin) : effectiveTier(view, origin, owner),
+    impact: kind === "assignment" ? "The builder may accept it. Work that needs approval still asks again."
+      : kind === "human_check" ? "Closes the task as done. Only you can confirm this kind of work."
+      : impacts[task.work] ?? "Uses agent time. Nothing leaves this workspace.",
+    requestedAt: task.changedAt
+  };
+}
+
+// Bosses form a tree: primary orchestrator, other orchestrators and primaries, the rest.
+function boss(view: WorkspaceView, agent: Agent) {
+  const top = view.agents.find(item => item.role === "orchestrator" && item.primary)?.id ?? null;
+  if (agent.id === top) return null;
+  const current = findAgent(view, agent.reportsTo);
+  const fits = current && current.id !== agent.id && (current.id === top ||
+    (agent.role !== "orchestrator" && current.role === "orchestrator") ||
+    (!agent.primary && current.role === agent.role && current.primary));
+  return fits ? current.id : top;
+}
+
+// Recomputes everything that follows from the recorded facts.
+export function derive({ view, meta }: State) {
+  view.omitted.messages += Math.max(0, view.messages.length - messageLimit);
+  view.messages = view.messages.slice(-messageLimit);
+  for (const task of view.tasks) {
+    task.overdue = !isClosed(task) && view.now - task.changedAt >= taskTimeout;
+    task.pending = pendingFor(view, task, meta[task.id]!);
+  }
+  view.approvals = view.tasks.flatMap(task => approvalFor(view, task) ?? []);
+  for (const agent of view.agents) {
+    agent.reportsTo = boss(view, agent);
+    const machine = view.machines.find(item => item.id === agent.machine);
+    agent.state = !agent.session ? "expired"
+      : !machine || machine.connected === null ? "unknown"
+      : !machine.connected ? "offline"
+      : !isActive(view, agent) ? "expired"
+      : agent.session.paused ? "paused"
+      : isOutOfUsage(agent) ? "usage limited"
+      : view.tasks.some(task => task.owner === agent.id && task.phase === "running") ? "working" : "waiting";
+  }
+}
