@@ -36,7 +36,20 @@ export async function live(t: TestContext) {
       return { status: "confirmed", duplicate: false, version: 1, summary: `Did ${intent.action}.` };
     }
   };
-  const open = () => serveTasks(home, { clock: () => now, machine: () => machine.id,
+  // Waits only end when a test says so, which also stands for a late timer.
+  const waits: { run: () => void; ms: number }[] = [];
+  const timers = {
+    set(run: () => void, ms: number) {
+      const wait = { run, ms };
+      waits.push(wait);
+      return wait;
+    },
+    clear(wait: unknown) {
+      const index = waits.indexOf(wait as typeof waits[number]);
+      if (index >= 0) waits.splice(index, 1);
+    }
+  };
+  const open = () => serveTasks(home, { clock: () => now, timers, machine: () => machine.id,
     trusted: id => machine.trusted.has(id) });
   let service = await open();
   const act = () => createActionProvider({ db: service.db, tasks: service.tasks, sessions: service.sessions,
@@ -113,7 +126,13 @@ export async function live(t: TestContext) {
   }
 
   return {
-    home, machine, device, evidence, submit, policy, peer, intent, start, stored, step, operate, delivered, running, pair,
+    home, machine, device, devices, waits,
+    // The one timer ends. Real time passed, whatever the clock shows.
+    fire() {
+      assert.equal(waits.length, 1);
+      waits.shift()!.run();
+    },
+    mark: () => Number(rows("dash_clock")[0]!.seen), evidence, submit, policy, peer, intent, start, stored, step, operate, delivered, running, pair,
     rows, grants,
     grantOf: (agentId: string) => grants().find(row => row.session === agentId),
     facts: (agentId: string) => service.sessions.facts([agentId]).get(agentId)!,

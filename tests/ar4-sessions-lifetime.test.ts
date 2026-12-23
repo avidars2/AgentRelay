@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { defaultSession, sessionPresets } from "../dashboard/src/contracts.js";
 import { createWorkingSessions } from "../src/dashboard/sessions/index.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
@@ -186,7 +186,7 @@ test("an end that was seen stays the end when the clock goes back, also after a 
       assert.equal((await peer.call({ op: "status" })).error, "unpaired", look);
       assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [0, "expired"]);
       // It never looks as if it ends in the future.
-      assert.ok(f.facts(id).session!.expires <= f.now);
+      assert.ok(f.facts(id).session!.expires <= f.service.sessions.clock());
       assert.equal(f.service.sessions.mayTakeWork(id), false);
       refused(await extend(false), "confirmation_required");
     }
@@ -197,6 +197,124 @@ test("an end that was seen stays the end when the clock goes back, also after a 
     confirmed(await extend(true));
     assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [f.now + 2 * hour, null]);
   }
+});
+
+async function tierC(t: TestContext) {
+  const f = await live(t);
+  const client = await f.peer();
+  const id = await f.start(client, "reviewer", { tier: "C", confirmed: true });
+  // The service stored nothing about the end, and nobody asks for anything.
+  const ended = async (peer = client) => {
+    assert.equal((await peer.call({ op: "status" })).error, "unpaired");
+    assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).state], [0, "expired"]);
+    refused(await f.submit({ kind: "session", agentId: id, confirmed: false, durationMs: 2 * hour }), "confirmation_required");
+  };
+  return { f, client, id, ended };
+}
+
+test("an end that nobody looked at is stored by the timer, whatever the clock shows then", async t => {
+  // On time, late, and after the clock went back while the service ran.
+  for (const shown of [2 * hour, 5 * hour, -3 * hour]) {
+    const { f, client, id, ended } = await tierC(t);
+    assert.deepEqual(f.waits.map(wait => wait.ms), [2 * hour]);
+    f.advance(shown);
+    assert.equal(f.grantOf(id)!.expires > 0, true);
+    f.fire();
+    // Stored by the timer itself, before anything asks.
+    assert.equal(f.grantOf(id)!.expires, 0);
+    assert.equal(f.waits.length, 0);
+    f.advance(-2 * hour);
+    await ended();
+    await f.restart();
+    await ended(await f.peer(client.identity));
+  }
+});
+
+test("the timer follows grants, extensions and long waits, and there is only one", async t => {
+  const f = await live(t);
+  const { leadId, builderId } = await f.pair();
+  assert.deepEqual(f.waits.map(wait => wait.ms), [2 * hour]);
+  confirmed(await f.submit({ kind: "session", agentId: builderId, confirmed: false, durationMs: 30 * minute }));
+  assert.deepEqual(f.waits.map(wait => wait.ms), [30 * minute]);
+  f.advance(30 * minute);
+  f.fire();
+  assert.deepEqual([f.grantOf(builderId)!.expires, f.waits.map(wait => wait.ms)], [0, [23.5 * hour]]);
+  confirmed(await f.submit({ kind: "revoke", agentId: leadId }));
+  f.advance(24 * hour);
+  f.fire();
+  assert.deepEqual([f.waits, f.rows("task_grants").length], [[], 1]);
+});
+
+test("an orderly stop stores the ends, and a session that ran on does not gain time", async t => {
+  const { f, client, id, ended } = await tierC(t);
+  f.advance(2 * hour);
+  // Nothing looks. The service only stops, and the clock is wrong when it starts.
+  await f.service.close();
+  f.advance(-2 * hour);
+  await f.restart(false);
+  await ended(await f.peer(client.identity));
+
+  // Half of the time is used. Going back does not give it again.
+  confirmed(await f.submit({ kind: "session", agentId: id, confirmed: true, durationMs: 2 * hour }));
+  f.advance(hour);
+  await f.restart();
+  f.advance(-hour);
+  await f.restart();
+  assert.deepEqual(f.waits.map(wait => wait.ms), [hour]);
+  const again = await f.peer(client.identity);
+  assert.equal((await again.call({ op: "status" })).session, id);
+  f.advance(hour);
+  assert.equal((await again.call({ op: "status" })).error, "unpaired");
+});
+
+test("the stored time is written at most once a minute and never goes back", async t => {
+  const f = await live(t);
+  const { clock } = f.service.sessions;
+  const start = f.mark();
+  assert.equal(start, f.now);
+  f.advance(minute - 1);
+  clock();
+  assert.equal(f.mark(), start);
+  f.advance(1);
+  clock();
+  assert.equal(f.mark(), start + minute);
+  // Set back twice while running. The time of the sessions still goes on.
+  f.advance(-hour);
+  assert.equal(clock(), start + minute);
+  f.advance(30 * minute);
+  assert.equal(clock(), start + 31 * minute);
+  f.advance(-hour);
+  assert.equal(clock(), start + 31 * minute);
+  assert.equal(f.mark(), start + 31 * minute);
+  // Once the computer is right again, both agree.
+  f.advance(3 * hour);
+  assert.equal(clock(), f.now);
+  await f.restart();
+  const mark = f.mark();
+  assert.equal(mark, f.now);
+  f.advance(-5 * hour);
+  await f.restart();
+  assert.deepEqual([f.mark(), f.service.sessions.clock()], [mark, mark]);
+  // A later time in the store is never written over.
+  f.service.db.exec(`UPDATE dash_clock SET seen=${mark + hour}`);
+  f.advance(5 * hour + minute);
+  f.service.sessions.clock();
+  assert.equal(f.mark(), mark + hour);
+});
+
+test("an end that could not be stored stays in memory and is written later", async t => {
+  const { f, id, ended } = await tierC(t);
+  f.service.db.exec("CREATE TRIGGER full BEFORE UPDATE ON task_grants BEGIN SELECT RAISE(ABORT, 'disk'); END");
+  f.advance(2 * hour);
+  f.fire();
+  assert.ok(f.grantOf(id)!.expires > 0);
+  assert.deepEqual(f.waits.map(wait => wait.ms), [minute]);
+  f.advance(-2 * hour);
+  assert.equal(f.facts(id).state, "expired");
+  f.service.db.exec("DROP TRIGGER full");
+  f.fire();
+  assert.equal(f.grantOf(id)!.expires, 0);
+  await ended();
 });
 
 test("operator input grants A and B for up to 24 hours and tier C for 2", async t => {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { createActionProvider, type ActionOptions } from "../src/dashboard/actions/index.js";
+import { createWorkingSessions } from "../src/dashboard/sessions/index.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, live } from "./ar4-sessions-fixture.js";
 
@@ -371,4 +373,42 @@ test("one connection that cannot close does not keep another revoked one open", 
   tasks.batch(tx => { for (const session of ids) tx.run({ op: "revoke", session }); });
   sessions.dropRevoked();
   assert.deepEqual([closed, sessions.connected()], [["a", "b"], []]);
+});
+
+test("a device provider without the guard is refused and nothing works on another machine", async t => {
+  const f = await live(t);
+  const { db, tasks, sessions } = f.service;
+  const build = (devices: ActionOptions["devices"], own = sessions) =>
+    createActionProvider({ db, tasks, sessions: own, devices, viewVersion: () => 1, invalidate() {} });
+  assert.throws(() => build(f.devices), /guardDevices/);
+  // A copy or the guard of another workspace does not pass either.
+  const guard = sessions.guardDevices(tasks, f.devices);
+  assert.throws(() => build({ ...guard }), /guardDevices/);
+  const other = createWorkingSessions({ db, clock: () => f.now, trusted: () => true });
+  assert.throws(() => build(guard, other), /guardDevices/);
+  assert.ok(build(guard));
+  assert.ok(build(undefined));
+
+  // Without any guard, trust in a machine counts for nothing.
+  other.connect({ fingerprint: "a".repeat(32), machine: "laptop", end() {} });
+  const start = () => tasks.batch(tx => other.start(tx,
+    { clientId: "a".repeat(32), name: "x", role: "builder", tier: "B", durationMs: 2 * hour }));
+  assert.throws(start, { code: "unavailable" });
+  other.guardDevices(tasks, f.devices);
+  assert.ok(start());
+  other.close();
+});
+
+test("the task service itself enforces the session rules for every channel", async t => {
+  const f = await live(t);
+  const { lead, leadId } = await f.pair();
+  const { tasks } = f.service;
+  confirmed(await f.submit(pause(leadId, true)));
+  const create = { op: "create", id: "mine", opId: "new", work: "edit", instruction: "Write it" };
+  assert.throws(() => tasks.request(lead.fingerprint, create), /paused/);
+  const client = await f.peer();
+  const grant = { op: "grant", fingerprint: client.fingerprint, role: "builder" };
+  assert.throws(() => tasks.operator({ ...grant, tier: "C", ttlMs: 7_200_001 }), /tier_c_limit/);
+  assert.throws(() => tasks.operator({ ...grant, fingerprint: "0".repeat(32) }), /not_connected/);
+  assert.deepEqual([f.rows("task_history"), f.rows("task_grants").length], [[], 2]);
 });
