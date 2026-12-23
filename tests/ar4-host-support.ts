@@ -253,6 +253,26 @@ export async function tab(host: Host, session: { upgrade: Record<string, string>
   return opened as Tab;
 }
 
+// A request whose last byte waits until finish() sends it.
+export function parked(host: Host, path: string, call: Call) {
+  const body = String(call.body);
+  let finish = () => {};
+  const reply = within(new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const req = request({
+      host: "127.0.0.1", port: host.port, path, method: "POST", agent: false,
+      headers: { ...call.headers, host: `127.0.0.1:${host.port}`, "content-length": String(Buffer.byteLength(body)) }
+    }, res => {
+      let text = "";
+      res.on("data", chunk => { text += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode!, body: JSON.parse(text) }));
+    });
+    req.on("error", reject);
+    req.write(body.slice(0, -1));
+    finish = () => req.end(body.slice(-1));
+  }), "a parked reply");
+  return { reply, finish: () => finish() };
+}
+
 // Lets queued socket work run without waiting on a real timer.
 export const turn = () => new Promise<void>(done => setImmediate(done));
 

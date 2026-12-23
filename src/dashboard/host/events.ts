@@ -9,6 +9,15 @@ import type { Session } from "./sessions.js";
 
 type Bye = Extract<ServerFrame, { type: "bye" }>["reason"];
 const clientFrame = z.strictObject({ type: z.literal("resync") });
+// A tab gets deltas only while it is live. A leaving one was dismissed.
+type Client = {
+  session: Session;
+  phase: "joining" | "live" | "leaving";
+  // The pause after a resync while live, the close deadline while leaving.
+  timer: unknown;
+  // Asked for another snapshot during the pause.
+  again: boolean;
+};
 const text = (frame: ServerFrame) => JSON.stringify(frame);
 
 // One socket per tab. Each gets a snapshot, then every delta in order. The
@@ -18,9 +27,13 @@ export function createEvents(options: {
   clock: () => number;
   timers: Timers;
   maxClients: number;
+  // Below maxClients, so one session cannot keep the others out.
+  maxSessionClients: number;
   // Bytes one tab may have waiting. Past this it is told "slow" and dropped.
   queueBytes: number;
   clientFrameBytes: number;
+  // Shortest time between two snapshots that one tab asks for.
+  resyncMs: number;
   // How long a dismissed tab has to finish closing.
   closeMs: number;
 }) {
@@ -30,18 +43,26 @@ export function createEvents(options: {
     // The gate found the proof next to this name. Never echo the proof.
     handleProtocols: () => eventsProtocol
   });
-  // Tabs that receive deltas, with the session that let them in.
-  const clients = new Map<WebSocket, Session>();
-  // Every socket still open, with its close deadline once it was dismissed.
-  const sockets = new Map<WebSocket, { deadline: unknown } | null>();
+  // Every socket still open.
+  const clients = new Map<WebSocket, Client>();
+  const live = () => [...clients].filter(([, client]) => client.phase === "live");
 
   function dismiss(socket: WebSocket, code: number, bye?: Bye) {
-    if (sockets.get(socket)) return;
-    clients.delete(socket);
+    const client = clients.get(socket);
+    if (!client || client.phase === "leaving") return;
+    client.phase = "leaving";
+    timers.clear(client.timer);
     if (bye) socket.send(text({ type: "bye", reason: bye }));
     socket.close(code, bye ?? "");
     // A tab that never reads would keep its queue. Cut it off after a moment.
-    sockets.set(socket, { deadline: timers.set(() => socket.terminate(), options.closeMs) });
+    client.timer = timers.set(() => socket.terminate(), options.closeMs);
+  }
+
+  // The deadline timer can fire late, for example after the computer slept.
+  function expired(socket: WebSocket, client: Client) {
+    if (client.session.expires > clock()) return false;
+    dismiss(socket, 1000, "expired");
+    return true;
   }
 
   function push(socket: WebSocket, data: string, bytes: number) {
@@ -64,54 +85,68 @@ export function createEvents(options: {
 
   // Serialized once, however many tabs are open.
   const stop = state.onDelta(delta => {
-    if (!clients.size) return;
+    const open = live().filter(([socket, client]) => !expired(socket, client));
+    if (!open.length) return;
     const data = text({ type: "delta", now: clock(), delta });
     const bytes = Buffer.byteLength(data);
-    for (const socket of [...clients.keys()]) push(socket, data, bytes);
+    for (const [socket] of open) push(socket, data, bytes);
   });
 
+  // Building a snapshot is the most a tab can ask for. Requests that come
+  // during the pause share one snapshot at its end.
+  function resync(socket: WebSocket, client: Client) {
+    client.again = false;
+    snapshot(socket);
+    if (client.phase !== "live") return;
+    client.timer = timers.set(() => {
+      client.timer = undefined;
+      if (client.again && !expired(socket, client)) resync(socket, client);
+    }, options.resyncMs);
+  }
+
   function join(socket: WebSocket, session: Session) {
-    sockets.set(socket, null);
+    const client: Client = { session, phase: "joining", timer: undefined, again: false };
+    clients.set(socket, client);
     // ws reports a protocol error here and then closes the socket itself.
     socket.on("error", () => {});
     socket.on("close", () => {
-      timers.clear(sockets.get(socket)?.deadline);
-      sockets.delete(socket);
+      timers.clear(client.timer);
       clients.delete(socket);
     });
     socket.on("message", (data, binary) => {
-      if (!clients.has(socket)) return;
+      if (client.phase !== "live" || expired(socket, client)) return;
       let frame: unknown = null;
       try { frame = JSON.parse(data.toString()); } catch { /* refused below */ }
       if (binary || !clientFrame.safeParse(frame).success) return dismiss(socket, binary ? 1003 : 1008);
-      snapshot(socket);
+      if (client.timer === undefined) resync(socket, client);
+      else client.again = true;
     });
     // Snapshot first and join in the same turn, so no delta can fall between.
     snapshot(socket);
-    if (!sockets.get(socket)) clients.set(socket, session);
+    if (client.phase === "joining") client.phase = "live";
   }
 
   return {
-    full: () => sockets.size >= options.maxClients,
+    full: (session: Session) => clients.size >= options.maxClients ||
+      [...clients.values()].filter(client => client.session === session).length >= options.maxSessionClients,
     // Call only after the gate admitted the request.
     upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, session: Session) {
       server.handleUpgrade(req, socket, head, client => join(client, session));
     },
     // The session ended. Its tabs must stop receiving at once.
     end(session: Session) {
-      for (const [socket, held] of [...clients]) if (held === session) dismiss(socket, 1000, "expired");
+      for (const [socket, client] of clients) if (client.session === session) dismiss(socket, 1000, "expired");
     },
     shutdown() {
       stop();
-      for (const socket of [...clients.keys()]) dismiss(socket, 1001, "shutdown");
+      for (const [socket] of live()) dismiss(socket, 1001, "shutdown");
     },
     // Cuts every socket and forgets it, close deadlines included.
     terminate() {
-      for (const [socket, leaving] of sockets) {
-        timers.clear(leaving?.deadline);
+      for (const [socket, client] of clients) {
+        timers.clear(client.timer);
         socket.terminate();
       }
-      sockets.clear();
       clients.clear();
     }
   };

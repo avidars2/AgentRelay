@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
-import { paths } from "../dashboard/src/live/contracts/wire.js";
+import { eventsProtocol, paths } from "../dashboard/src/live/contracts/wire.js";
 import { createHost } from "../src/dashboard/host/index.js";
 import { createPlaceholderProviders } from "../src/dashboard/host/placeholders.js";
-import { call, fakeTime, json, place, signIn, tab } from "./ar4-host-support.js";
+import { cleanupChild } from "./helpers.js";
+import { call, fakeTime, json, place, signIn, tab, within } from "./ar4-host-support.js";
 
 const launch = (...args: string[]) =>
   spawnSync(process.execPath, ["dist/src/dashboard.js", ...args], { encoding: "utf8", timeout: 10_000 });
@@ -23,6 +26,59 @@ test("the launch refuses to start without --demo or away from a terminal", () =>
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /^Usage: /);
   for (const run of [plain, piped, unknown]) assert.equal(run.stdout, "");
+});
+
+test("a second Ctrl+C during the stop changes nothing and the lock is removed", async t => {
+  // The real command from a copy of the build, with a small page next to it,
+  // so the test does not depend on a built dashboard.
+  const { root, assets } = place(t);
+  const temp = join(root, "temp");
+  mkdirSync(temp, { mode: 0o700 });
+  cpSync("dist/src", join(root, "dist", "src"), { recursive: true });
+  cpSync("dist/dashboard", join(root, "dist", "dashboard"), { recursive: true });
+  mkdirSync(join(root, "dashboard"));
+  cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  // Only the terminal is pretended. It is what lets the link be printed.
+  const child = spawn(process.execPath, ["--import", "data:text/javascript,process.stdout.isTTY=true",
+    join(root, "dist", "src", "dashboard.js"), "--demo"],
+  { env: { ...process.env, TMPDIR: temp }, stdio: ["ignore", "pipe", "inherit"] });
+  cleanupChild(t, child);
+  const exited = once(child, "exit");
+  let printed = "";
+  const link = await within(new Promise<string>((done, failed) => {
+    child.stdout.on("data", chunk => {
+      printed += chunk;
+      const found = /(http:\/\/127\.0\.0\.1:\d+)\/#launch=([\w-]{43})\n[^]*Ctrl\+C/.exec(printed);
+      if (found) done(found[0].split("\n")[0]!);
+    });
+    child.on("exit", () => failed(Error("The command ended early")));
+  }), "the sign-in link", 15_000);
+  assert.equal(readdirSync(temp).length, 1);
+
+  // A tab that never closes its side keeps the stop going for a moment.
+  const origin = new URL(link).origin;
+  const host = { origin, port: Number(new URL(origin).port), launch: () => link, stop: async () => {} };
+  const session = await signIn(host);
+  const stuck = connect(host.port, "127.0.0.1");
+  t.after(() => stuck.destroy());
+  stuck.on("error", () => {});
+  let heard = "";
+  let wake = () => {};
+  stuck.on("data", chunk => { heard += chunk; wake(); });
+  const hears = (what: string) => within((async () => {
+    while (!heard.includes(what)) await new Promise<void>(done => { wake = done; });
+  })(), what);
+  stuck.write(`GET ${paths.events} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nOrigin: ${origin}\r\n` +
+    `Sec-WebSocket-Protocol: ${eventsProtocol}, ${session.proof}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+    "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+  await hears('"type":"snapshot"');
+  child.kill("SIGINT");
+  await hears('"reason":"shutdown"');
+  child.kill("SIGINT");
+  assert.deepEqual(await within(exited, "the command to end", 10_000), [0, null]);
+  assert.deepEqual(readdirSync(temp), []);
 });
 
 test("the placeholder providers carry one Freeze through the host", async t => {

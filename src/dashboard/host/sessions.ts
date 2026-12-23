@@ -58,6 +58,10 @@ export function createSessions(options: {
       for (const item of held) if (matches(item.key, proof)) found = item.session;
       return found && found.expires > clock() ? found : null;
     },
+    // For work that waited after the gate let it in.
+    holds(session: Session): boolean {
+      return session.expires > clock() && held.some(item => item.session === session);
+    },
     end(session: Session) {
       drop(held.filter(item => item.session === session));
     },

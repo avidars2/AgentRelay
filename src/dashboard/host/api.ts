@@ -122,6 +122,8 @@ export function createApi(options: {
     const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
     const body = await readJson(req, limits.intentBytes);
+    // The body may take its time. The session can end while it arrives.
+    if (!sessions.holds(pass.session!)) return send(res, 401, { error: "session" }, close);
     if ("status" in body) {
       return send(res, body.status, denied(body.status === 413
         ? "The action is larger than the service accepts." : "The action must be sent as JSON."), close);

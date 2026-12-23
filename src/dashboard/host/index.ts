@@ -21,8 +21,9 @@ export const defaults = {
   // How long an operator stays signed in. Not extended by use.
   sessionMs: 28_800_000,
   maxSessions: 4,
-  // One socket per tab.
-  maxClients: 16,
+  // One socket per tab. Every session can fill its share at the same time.
+  maxClients: 32,
+  maxSessionClients: 8,
   maxConnections: 64,
   queueBytes: 2 * limits.frameBytes,
   clientFrameBytes: 1024,
@@ -30,8 +31,11 @@ export const defaults = {
   // browser keeps about 180 of 4 KiB. They are ignored but must not lock the
   // operator out.
   headerBytes: 786_432,
+  resyncMs: 1_000,
   headersMs: 5_000,
   requestMs: 10_000,
+  // How often the two limits above are enforced. Node's own default is 30 s.
+  checkMs: 1_000,
   keepAliveMs: 5_000,
   actionMs: 15_000,
   closeMs: 2_000
@@ -77,16 +81,20 @@ export async function createHost(options: HostOptions): Promise<Host> {
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
     throw Error("The dashboard port must be between 0 and 65535.");
   }
+  // Browsers leave the default port out of Host and Origin.
+  if (port === 80) throw Error("The dashboard cannot use port 80. Choose another port.");
   const assets = loadAssets(options.assets);
   const release = acquireLock(options.stateDirectory);
 
   const server = createServer({
     headersTimeout: bounds.headersMs,
     requestTimeout: bounds.requestMs,
+    connectionsCheckingInterval: bounds.checkMs,
     keepAliveTimeout: bounds.keepAliveMs,
     maxHeaderSize: bounds.headerBytes
   });
   server.maxConnections = bounds.maxConnections;
+  let events: ReturnType<typeof createEvents>;
   try {
     server.listen(port, loopback);
     await once(server, "listening");
@@ -94,8 +102,15 @@ export async function createHost(options: HostOptions): Promise<Host> {
     if (!bound || typeof bound === "string" || bound.address !== loopback) {
       throw Error("The dashboard may only listen on loopback.");
     }
+    // Subscribes to the state provider, which may fail.
+    events = createEvents({
+      state, clock, timers, maxClients: bounds.maxClients, maxSessionClients: bounds.maxSessionClients,
+      queueBytes: bounds.queueBytes, clientFrameBytes: bounds.clientFrameBytes, resyncMs: bounds.resyncMs,
+      closeMs: bounds.closeMs
+    });
   } catch (error) {
     server.close();
+    server.closeAllConnections();
     release();
     if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") throw Error(`Port ${port} is already in use.`);
     throw error;
@@ -103,10 +118,6 @@ export async function createHost(options: HostOptions): Promise<Host> {
 
   const origin = `http://${loopback}:${(server.address() as { port: number }).port}`;
   const authority = new URL(origin).host;
-  const events = createEvents({
-    state, clock, timers, maxClients: bounds.maxClients, queueBytes: bounds.queueBytes,
-    clientFrameBytes: bounds.clientFrameBytes, closeMs: bounds.closeMs
-  });
   let deadline: unknown;
   let stopped: Promise<void> | undefined;
   const sessions = createSessions({
@@ -180,7 +191,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
     if (req.url !== paths.events) return refuse(socket, 404);
     const pass = gate.admit(req, { write: true, proof: "protocol" });
     if ("status" in pass) return refuse(socket, pass.status);
-    if (events.full()) return refuse(socket, 503);
+    if (events.full(pass.session!)) return refuse(socket, 503);
     events.upgrade(req, socket, head, pass.session!);
   });
 

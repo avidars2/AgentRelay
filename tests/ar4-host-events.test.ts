@@ -256,3 +256,74 @@ test("a state provider that fails costs the tab and not the host", async t => {
   assert.equal((await next.next()).type, "snapshot");
   assert.equal((await call(host, paths.session, { headers: session.read })).status, 200);
 });
+
+test("an open tab hears nothing after expiry even when the timer is late", async t => {
+  const { host, state, time } = await start(t);
+  const session = await signIn(host);
+  const [pushed, asked] = [await tab(host, session), await tab(host, session)];
+  await pushed.next();
+  await asked.next();
+  time.jump(defaults.sessionMs);
+  // The timer has not fired. A tab's own message is the first to notice.
+  asked.socket.send(JSON.stringify({ type: "resync" }));
+  assert.deepEqual(await asked.next(), { type: "bye", reason: "expired" });
+  assert.deepEqual(await asked.end(), { code: 1000, reason: "expired" });
+  // The other tab said nothing. The next delta notices.
+  state.change({ name: "After the end" });
+  assert.deepEqual(await pushed.next(), { type: "bye", reason: "expired" });
+  assert.deepEqual(await pushed.end(), { code: 1000, reason: "expired" });
+  assert.deepEqual([versions(asked.frames), versions(pushed.frames)],
+    [["snapshot 1", "bye expired"], ["snapshot 1", "bye expired"]]);
+});
+
+test("repeated resyncs share one snapshot per pause", async t => {
+  const { host, state, time } = await start(t);
+  const session = await signIn(host);
+  let built = 0;
+  const read = state.provider.snapshot;
+  state.provider.snapshot = () => { built++; return read(); };
+  const open = await tab(host, session);
+  await open.next();
+  const ask = async (times: number) => {
+    for (let i = 0; i < times; i++) open.socket.send(JSON.stringify({ type: "resync" }));
+    // The pong comes back after the service has read everything before it.
+    const pong = new Promise(done => open.socket.once("pong", done));
+    open.socket.ping();
+    await pong;
+  };
+  await ask(50);
+  assert.equal(built, 2);
+  assert.equal((await open.next()).type, "snapshot");
+  state.change({ name: "Meanwhile" });
+  assert.equal((await open.next()).type, "delta");
+  time.advance(defaults.resyncMs - 1);
+  assert.equal(built, 2);
+  time.advance(1);
+  assert.equal(built, 3);
+  const shared = await open.next();
+  assert.equal(shared.type === "snapshot" && shared.view.name, "Meanwhile");
+  // Nothing more was asked for, so the next pause ends in silence.
+  time.advance(defaults.resyncMs);
+  assert.equal(built, 3);
+  assert.equal(time.pending, 1);
+
+  // A pause that outlives the session ends in a goodbye.
+  await ask(2);
+  assert.equal((await open.next()).type, "snapshot");
+  time.jump(defaults.sessionMs);
+  time.advance(0);
+  assert.deepEqual(await open.next(), { type: "bye", reason: "expired" });
+  assert.equal(built, 4);
+  await open.end();
+  await until(() => time.pending === 0);
+});
+
+test("one session cannot take the places of the others", async t => {
+  const { host } = await start(t, { bounds: { maxClients: 4, maxSessionClients: 2 } });
+  const [greedy, other] = [await signIn(host), await signIn(host)];
+  for (let i = 0; i < 2; i++) await (await tab(host, greedy)).next();
+  assert.equal(await openTab(host, greedy.upgrade), 503);
+  for (let i = 0; i < 2; i++) await (await tab(host, other)).next();
+  assert.ok(defaults.maxSessionClients * defaults.maxSessions <= defaults.maxClients);
+  assert.ok(defaults.maxClients < defaults.maxConnections);
+});

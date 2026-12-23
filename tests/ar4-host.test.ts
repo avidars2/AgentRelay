@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -7,8 +7,8 @@ import { test } from "node:test";
 import { eventsProtocol, limits, paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
 import { loadAssets } from "../src/dashboard/host/assets.js";
 import { createHost, defaults } from "../src/dashboard/host/index.js";
-import { acquireLock, lockName, type LockProbe } from "../src/dashboard/host/lock.js";
-import { call, json, openTab, place, raw, signIn, start, tab, tokenOf, turn, within } from "./ar4-host-support.js";
+import { acquireLock, lockName, takeoverName, type LockProbe } from "../src/dashboard/host/lock.js";
+import { call, json, openTab, parked, place, raw, signIn, start, tab, tokenOf, turn, until, within } from "./ar4-host-support.js";
 
 const freeze = { operationId: "op-1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
 const reaches = (port: number, address: string) => new Promise<boolean>(resolve => {
@@ -236,6 +236,55 @@ test("a cookie planted by another port changes nothing", async t => {
   assert.equal(actions.calls.length, 2);
 });
 
+test("an action whose body arrives after the session ended is not carried out", async t => {
+  const { host, actions, time } = await start(t);
+  const waits = async (session: Awaited<ReturnType<typeof signIn>>) => {
+    const sent = parked(host, paths.intents, json(freeze, session.write));
+    // Another request is answered only after the parked one was let in.
+    await call(host, paths.session, { headers: session.read });
+    return sent;
+  };
+  const leaving = await signIn(host);
+  const first = await waits(leaving);
+  assert.equal((await call(host, paths.session, { method: "DELETE", headers: leaving.write })).status, 200);
+  first.finish();
+  assert.deepEqual(await first.reply, { status: 401, body: { error: "session" } });
+
+  // The expiry timer is late here, so only the clock can tell.
+  const second = await waits(await signIn(host));
+  time.jump(defaults.sessionMs);
+  second.finish();
+  assert.deepEqual(await second.reply, { status: 401, body: { error: "session" } });
+  assert.equal(actions.calls.length, 0);
+
+  const third = await waits(await signIn(host));
+  third.finish();
+  assert.equal((await third.reply).body.status, "confirmed");
+  assert.equal(actions.calls.length, 1);
+});
+
+test("silent and unfinished connections are cut close to their limit", async t => {
+  const { host } = await start(t);
+  const session = await signIn(host);
+  const began = performance.now();
+  const lifetime = (text: string) => within(new Promise<number>((resolve, reject) => {
+    const socket = connect(host.port, "127.0.0.1", () => { if (text) socket.write(text); });
+    socket.on("error", reject);
+    socket.on("close", () => resolve(performance.now() - began));
+    socket.resume();
+  }), "an unfinished connection to be cut", 25_000);
+  const head = `POST ${paths.intents} HTTP/1.1\r\nHost: 127.0.0.1:${host.port}\r\nOrigin: ${host.origin}\r\n`;
+  const [silent, partial, body] = await Promise.all([
+    lifetime(""), lifetime(head),
+    lifetime(`${head}${proofHeader}: ${session.proof}\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{`)
+  ]);
+  // Node alone would need 30 s. Generous room above for a busy machine.
+  const most = defaults.checkMs + 5_000;
+  for (const [lived, limit] of [[silent, defaults.headersMs], [partial, defaults.headersMs], [body, defaults.requestMs]] as const) {
+    assert.ok(lived > limit - 500 && lived < limit + most, `lived ${lived} ms with a limit of ${limit} ms`);
+  }
+});
+
 test("an intent reaches the action provider unchanged and its outcome comes back", async t => {
   const { host, actions } = await start(t);
   const session = await signIn(host);
@@ -445,6 +494,25 @@ test("the lock replaces a dead owner and fails closed on anything unclear", t =>
   chmodSync(shared, 0o755);
   assert.throws(() => acquireLock(shared, probe(false)), /must belong to this user and be closed to others/);
   assert.throws(() => acquireLock(stateDirectory, probe(false, { uid: process.getuid!() + 1 })), /must belong to this user/);
+  // Of several hosts that judge the same dead owner only one may replace it.
+  writeFileSync(path, JSON.stringify({ pid: 999, id: "gone" }));
+  let winner = () => {};
+  assert.throws(() => acquireLock(stateDirectory, probe(false, {
+    pid: 11,
+    alive() {
+      winner = acquireLock(stateDirectory, probe(false, { pid: 12 }));
+      return false;
+    }
+  })), /already running for this workspace/);
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).pid, 12);
+  winner();
+  // While one is replacing it, the others touch nothing.
+  writeFileSync(path, JSON.stringify({ pid: 999, id: "gone" }));
+  writeFileSync(join(stateDirectory, takeoverName), "{}");
+  assert.throws(() => acquireLock(stateDirectory, probe(false)), /is starting for this workspace.*delete dashboard-host\.takeover/);
+  assert.equal(JSON.parse(readFileSync(path, "utf8")).pid, 999);
+  assert.deepEqual(readdirSync(stateDirectory).sort(), [lockName, takeoverName].sort());
+
   // Windows has no mode bits or user ids to check.
   acquireLock(shared, probe(false, { platform: "win32", uid: undefined }))();
   assert.ok(!existsSync(join(shared, lockName)));
@@ -459,6 +527,14 @@ test("an unbuilt dashboard or a taken port stops the start and leaves no lock", 
   };
   await assert.rejects(createHost({ ...options, port: first.host.port }), new RegExp(`Port ${first.host.port} is already in use`));
   for (const port of [-1, 65_536, 1.5, Number.NaN]) await assert.rejects(createHost({ ...options, port }), /between 0 and 65535/);
+  await assert.rejects(createHost({ ...options, port: 80 }), /cannot use port 80/);
+  // A provider that fails at the last step must not leave a listener behind.
+  await assert.rejects(createHost({
+    ...options, state: { ...options.state, onDelta() { throw Error("no subscription"); } }
+  }), /no subscription/);
+  // Only the first host still listens.
+  await until(() => process.getActiveResourcesInfo().filter(name => name === "TCPServerWrap").length === 1);
+  assert.ok(!existsSync(join(other.stateDirectory, lockName)));
   await assert.rejects(createHost({ ...options, assets: join(other.root, "nowhere") }), /The dashboard is not built/);
   await assert.rejects(createHost({ ...options, assets: other.stateDirectory }), /The dashboard is not built/);
   writeFileSync(join(other.assets, "index.html"), "<html></html>");

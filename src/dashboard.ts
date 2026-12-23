@@ -48,8 +48,13 @@ const host = await assemble(stateDirectory, port).catch(error => {
   rmSync(stateDirectory, { recursive: true, force: true });
   refuse(error instanceof Error ? error.message : "The dashboard could not start.");
 });
+// npm passes on a Ctrl+C that the terminal already delivered. A repeated
+// signal must not end the process before the host has stopped.
+let stopping = false;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-  process.once(signal, () => {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
     host.stop().finally(() => rmSync(stateDirectory, { recursive: true, force: true }));
   });
 }
