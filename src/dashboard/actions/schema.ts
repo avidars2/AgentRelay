@@ -65,6 +65,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, ...policy }),
   intent("revoke", { agentId: key, ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
+    warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     action: z.enum(["trust", "accept_change", "revoke", "forget"]) })
 ]);
 
