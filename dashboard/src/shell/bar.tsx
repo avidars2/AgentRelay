@@ -30,7 +30,7 @@ export function ShellBar() {
   return <header className="shell-bar">
     {preview
       ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
-          Preview with synthetic data. Nothing here reaches a real agent.</p>
+          <span>Preview with synthetic data.<span className="bar-detail"> Nothing here reaches a real agent.</span></span></p>
       : <p className="synthetic" data-live>{view.name} · live on this computer</p>}
     <fieldset className="designs">
       <legend className="sr-only">Design</legend>
@@ -41,7 +41,7 @@ export function ShellBar() {
       </label>)}
     </fieldset>
     {preview && scenario && <>
-      <label className="scenario"><span>Scenario</span>
+      <label className="scenario"><span className="bar-detail">Scenario</span>
         <select value={scenario}
           onChange={event => workspace.loadScenario(event.target.value as Scenario)}>
           {scenarios.map(name => <option key={name}>{name}</option>)}
@@ -100,6 +100,10 @@ function Simulate() {
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-    {armed && <span id={note} className="armed">{failures[armed].armed}</span>}
+    {/* A full bar shows the short form. The menu says which one is armed. */}
+    {armed && <>
+      <span aria-hidden="true" className="armed armed-short" />
+      <span id={note} className="armed bar-detail">{failures[armed].armed}</span>
+    </>}
   </>;
 }
