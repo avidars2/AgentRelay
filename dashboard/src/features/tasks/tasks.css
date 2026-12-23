@@ -36,22 +36,24 @@
 
   .task-board { display: flex; align-items: flex-start; gap: .75rem; }
   .task-column {
-    flex: 1 0 13.5rem; max-width: 24rem; min-width: 0; display: grid; align-content: start; gap: .5rem; padding: .5rem;
+    flex: 1 0 13.5rem; max-width: 24rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: .5rem; padding: .5rem;
     border-radius: var(--round); background: color-mix(in srgb, var(--muted) 9%, var(--bg));
   }
   .task-column h2 { display: flex; justify-content: space-between; gap: .5rem; padding: 0 .125rem; font-size: .8125rem; font-weight: 650; }
   .task-column-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .task-column > ul { display: grid; gap: .5rem; }
+  .task-column > ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   .task-column-empty { padding: .125rem; color: var(--muted); font-size: .8125rem; }
 
   .task-card {
-    position: relative; display: grid; gap: .375rem; padding: .625rem; border: 1px solid var(--line);
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: .375rem; padding: .625rem; border: 1px solid var(--line);
     border-radius: var(--round); background: var(--surface);
   }
   .task-card:hover { border-color: var(--muted); }
   /* Selection is a bar and a border, never colour alone. */
   .task-card[data-selected] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
   .task-card:has(.task-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* A long state wraps. It would push the card past a narrow column. */
+  .task-card .chip { white-space: normal; }
   .task-card-top { display: flex; align-items: flex-start; gap: .25rem; }
   .task-open { flex: 1; min-width: 0; font-weight: 600; line-height: 1.35; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
   /* The whole card opens the task. The menu stays above that area. */
