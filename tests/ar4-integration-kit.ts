@@ -52,6 +52,7 @@ export async function openService(options: { home: string; stateDirectory: strin
     async newLink() { return link = await ask<string>("launch"); },
     counters: () => ask<Counters>("counters"),
     view: () => ask<WorkspaceView>("view"),
+    rebuild: () => ask<{ times: number; ms: number; sql: number }>("rebuild"),
     async stop() {
       if (child.exitCode !== null || child.signalCode !== null) return;
       child.send("stop");

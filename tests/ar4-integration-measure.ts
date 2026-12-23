@@ -100,24 +100,36 @@ try {
     }
   }
   // Rows of one kind become one row with the mean.
-  const kinds = [
+  type Kinds = readonly (readonly [string, readonly Parameters<typeof action>[1][number][]])[];
+  async function actions(where: string, kinds: Kinds) {
+    for (const [name, bodies] of kinds) {
+      const first = rows.length;
+      await action(name, [...bodies]);
+      const mine = rows.splice(first);
+      const mean = (key: string) => Math.round(mine.reduce((sum, row) => sum + Number(row[key]), 0) / mine.length * 100) / 100;
+      rows.push({ ...mine.at(-1)!, what: `${name}, ${where}`, times: mine.length,
+        ...Object.fromEntries(["http", "in B", "out B", "frames", "sql", "tx", "cpu ms", "wall ms"].map(key => [key, mean(key)])) });
+    }
+  }
+  const rebuilds: string[] = [];
+  async function rebuilt() {
+    const { tasks } = await view();
+    const open = tasks.filter(item => !["cancelled", "completed", "failed", "superseded"].includes(item.phase)).length;
+    const { ms, sql, times } = await service.rebuild();
+    rebuilds.push(`${open} open and ${tasks.length - open} closed: ${sql} statements, ${Math.round(ms * 100) / 100} ms, mean of ${times}`);
+  }
+  await rebuilt();
+  const freezes = ["freeze or resume", [...Array(11)].map((_, index) => () => ({ kind: "freeze", enabled: index % 2 === 0 }))] as const;
+  const messages = ["message to one agent without a text session", [...Array(6)].map(() => (seen: WorkspaceView) => ({ kind: "message", taskId: null,
+    replyTo: null, ackRequested: false, to: { kind: "agent", id: seen.agents.find(item => item.role === "builder")!.id }, text: "Synthetic text" }))] as const;
+  await actions("three tabs", [
     ["create", [...Array(11)].map((_, index) => () => newTask(100 + index))],
     ["deliver", [...Array(11)].map((_, index) => (seen: WorkspaceView) => {
       const task = seen.tasks.find(item => item.title === `Task ${index}`)!;
       return { kind: "deliver", taskId: task.id, taskVersion: task.version };
     })],
-    ["message to one agent without a text session", [...Array(6)].map(() => (seen: WorkspaceView) => ({ kind: "message", taskId: null, replyTo: null,
-      ackRequested: false, to: { kind: "agent", id: seen.agents.find(item => item.role === "builder")!.id }, text: "Synthetic text" }))],
-    ["freeze or resume", [...Array(11)].map((_, index) => () => ({ kind: "freeze", enabled: index % 2 === 0 }))]
-  ] as const;
-  for (const [name, bodies] of kinds) {
-    const first = rows.length;
-    await action(name, [...bodies]);
-    const mine = rows.splice(first);
-    const mean = (key: string) => Math.round(mine.reduce((sum, row) => sum + Number(row[key]), 0) / mine.length * 100) / 100;
-    rows.push({ ...mine.at(-1)!, what: `${name}, three tabs`, times: mine.length,
-      ...Object.fromEntries(["http", "in B", "out B", "frames", "sql", "tx", "cpu ms", "wall ms"].map(key => [key, mean(key)])) });
-  }
+    messages, freezes
+  ]);
   if ((await view()).frozen) await one.act({ kind: "freeze", enabled: false });
 
   const task = (await view()).tasks.find(item => item.title === "Task 1")!;
@@ -170,6 +182,25 @@ try {
       assert.ok(results.every(outcome => outcome.status === "confirmed"), JSON.stringify(results));
     }
   }, chosen.length);
+  await rebuilt();
+
+  // The most that a view holds: 200 open tasks and 50 closed ones.
+  for (let index = 0; index < 50; index++) {
+    await one.act(newTask(400 + index));
+    const made = (await view()).tasks.find(item => item.title === `Task ${400 + index}`)!;
+    await one.act({ kind: "cancel", taskId: made.id, taskVersion: made.version });
+  }
+  for (let index = 0; ; index++) {
+    const outcome = await one.post(one.intent(await view(), newTask(500 + index)));
+    if (outcome.status === "confirmed") continue;
+    assert.ok(outcome.status === "denied" && outcome.code === "capacity", JSON.stringify(outcome));
+    break;
+  }
+  await rebuilt();
+  const fresh = (seen: WorkspaceView) => seen.tasks.find(item => item.phase === "created")!;
+  await actions("three tabs, at the limit", [
+    ["deliver", [...Array(11)].map(() => (seen: WorkspaceView) => ({ kind: "deliver", taskId: fresh(seen).id, taskVersion: fresh(seen).version }))],
+    messages, freezes]);
   const full = await view();
   const after = await service.counters();
   const last = await snapshotBytes();
@@ -191,6 +222,7 @@ try {
   const names = Object.keys(rows[0]!);
   console.log(`| ${names.join(" | ")} |\n|${names.map(() => " --- |").join("")}`);
   for (const row of rows) console.log(`| ${names.map(name => row[name]).join(" | ")} |`);
+  for (const line of rebuilds) console.log(`Rebuild of the view, ${line}.`);
   console.log(`Snapshot: ${kib(seeded)} KiB with 40 tasks, ${kib(last)} KiB with ${full.tasks.length} tasks. ` +
     `Store: ${kib(store)} KiB. Peak RSS of the measured process: ${mib(after.peakRss)} MiB.`);
 } finally {

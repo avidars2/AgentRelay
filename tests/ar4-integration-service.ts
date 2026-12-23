@@ -69,11 +69,20 @@ function counters(): Counters {
   };
 }
 
+// Rebuilds of the whole view that change nothing, as every commit causes one.
+function rebuild(times = 50) {
+  const sql = count.sql;
+  const start = performance.now();
+  for (let index = 0; index < times; index++) app.state.invalidate();
+  return { times, ms: (performance.now() - start) / times, sql: (count.sql - sql) / times };
+}
+
 const reply = (message: unknown) => process.send!(message);
 process.on("message", async message => {
   if (message === "launch") reply(app.launch());
   else if (message === "counters") reply(counters());
   else if (message === "view") reply(app.state.snapshot());
+  else if (message === "rebuild") reply(rebuild());
   else if (message === "stop") {
     await app.stop();
     process.disconnect();
