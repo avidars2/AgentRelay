@@ -24,15 +24,26 @@ export function memoryCredentials(entries: Record<string, string> = {}) {
   const kept = new Map(Object.entries(entries));
   // Every secret this store ever held, also after it was removed.
   const seen = new Set(kept.values());
-  const state = { broken: false };
-  const guard = () => { if (state.broken) throw new CredentialFailure(); };
+  // held keeps every call waiting, like a tool behind a system prompt.
+  const state = { broken: false, held: null as Promise<void> | null, waiting: 0 };
+  const guard = async () => {
+    state.waiting++;
+    await state.held;
+    state.waiting--;
+    if (state.broken) throw new CredentialFailure();
+  };
   const store: CredentialStore = {
     capability: () => ({ available: true }),
-    async get(name) { guard(); return kept.get(name) ?? null; },
-    async set(name, secret) { guard(); kept.set(name, secret); seen.add(secret); },
-    async delete(name) { guard(); kept.delete(name); }
+    async get(name) { await guard(); return kept.get(name) ?? null; },
+    async set(name, secret) { await guard(); kept.set(name, secret); seen.add(secret); },
+    async delete(name) { await guard(); kept.delete(name); }
   };
-  return { store, kept, seen, state };
+  const hold = () => {
+    let open = () => {};
+    state.held = new Promise(done => { open = done; });
+    return () => { state.held = null; open(); };
+  };
+  return { store, kept, seen, state, hold };
 }
 
 export function manualTimers() {
@@ -163,6 +174,14 @@ export async function pair(a: Station, b: Station) {
 
 export async function linked(a: Station, b: Station) {
   await until(() => a.row(b.id)?.connected && b.row(a.id)?.connected, "link between " + a.id + " and " + b.id);
+}
+
+// The scripted peer presents itself once and the operator approves it.
+export async function trustScripted(a: Station, peer: Awaited<ReturnType<typeof scripted>>) {
+  const first = await peer.open();
+  assert.deepEqual(await first.hear(), { op: "pending" });
+  await first.closed;
+  confirmed(await a.devices.act(device(peer.machine, "trust", peer.fingerprint)));
 }
 
 // A hand-written peer that speaks the wire protocol with its own key. It

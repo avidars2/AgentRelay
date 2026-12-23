@@ -3,11 +3,11 @@ import { z } from "zod";
 import type { Capability, DenialCode, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
-import { platformCredentialStore, type CredentialStore } from "./credentials.js";
+import { CredentialFailure, platformCredentialStore, type CredentialStore } from "./credentials.js";
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
-import { Links, machineName, type Presented } from "./links.js";
+import { Links, machineName, type Presented, type Refusal } from "./links.js";
 import { DeviceRecords } from "./records.js";
 
 // Event names and machine ids only. Never a secret, an address or a name.
@@ -27,7 +27,13 @@ export type DeviceOptions = {
   schedule?: (run: () => void, delayMs: number) => () => void;
   discover?: Discover;
   log?: (entry: DeviceLog) => void;
+  // How long a link may be quiet before the other end must answer.
+  idleMs?: number;
 };
+// Connections turned away since the start, by reason. impostor: another key
+// under the id of a machine whose link is open. revoked: by id or by key.
+// key_in_use: the key of another stored machine.
+export type Refusals = Record<Refusal | "impostor" | "revoked" | "key_in_use", number>;
 export type DeviceService = DeviceProvider & {
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
@@ -39,6 +45,7 @@ export type DeviceService = DeviceProvider & {
   // Text transport for a connected paired machine. True is not a receipt.
   send(machineId: string, body: unknown): boolean;
   onMessage(listener: (machineId: string, body: unknown) => void): () => void;
+  refusals(): Refusals;
 };
 
 type Row = {
@@ -54,11 +61,23 @@ type Row = {
   port: number | null;
   lastContact: number | null;
   discovered: boolean;
+  rejected: string | null;
+  cleanup: boolean;
+  // Trust was removed, but SQLite did not take it. Refused until it does.
+  blocked: boolean;
 };
+type Request = z.infer<typeof intent> & { body: string };
+// One operation in progress. withdrawn: trust in its machine was removed
+// after it was asked for, so it must not approve anything any more.
+type Running = { body: string; machine: string; action: string; calls: number; withdrawn: boolean };
 
 const maxTrusted = 32;
 const maxUnpaired = 16;
 const maxCandidates = 32;
+const maxCandidatesPerHost = 4;
+const candidateMs = 120_000;
+// How long a revoke waits to tell whether the stored secret is gone too.
+const cleanupWaitMs = 1000;
 // Visible changes that peers without trust may cause in one minute.
 const presentationsPerMinute = 12;
 const maxRetryMs = 300_000;
@@ -66,6 +85,9 @@ const starting = "Device trust is still starting.";
 const stopped = "Device trust has stopped.";
 const storeTrouble = "The credential store of this computer did not answer. " +
   "Unlock this computer, then restart AgentRelay to change trust.";
+const damagedTrouble = "The stored identity of this computer is damaged, and a restart does not repair it. " +
+  "Remove that entry from the credential store, restart AgentRelay and pair each machine again.";
+const secretKept = " Whether its stored secret is gone is not known yet. AgentRelay tries again when it starts.";
 const networkTrouble = "This computer could not open its network address for other machines.";
 const startTrouble = "Device trust could not start on this computer.";
 
@@ -103,7 +125,13 @@ class Devices implements DeviceService {
   // Paired machines whose seal matched the credential store.
   private readonly pins = new Set<string>();
   private readonly retries = new Map<string, { failures: number; due: number }>();
-  private readonly candidates = new Set<string>();
+  // Route to the time it was last announced.
+  private readonly candidates = new Map<string, number>();
+  private readonly running = new Map<string, Running>();
+  private readonly cleanups = new Map<string, Promise<unknown>>();
+  private readonly counts: Refusals =
+    { impostor: 0, revoked: 0, key_in_use: 0, keyless: 0, handshake: 0, crowded: 0 };
+  private readonly reported = new Map<string, number>();
   private readonly listeners = new Set<() => void>();
   private readonly receivers = new Set<(machineId: string, body: unknown) => void>();
   private state: "idle" | "starting" | "running" | "closed" = "idle";
@@ -123,14 +151,21 @@ class Devices implements DeviceService {
     this.credentials = options.credentials ?? platformCredentialStore();
     this.clock = options.clock ?? Date.now;
     this.schedule = options.schedule ?? timer;
-    this.log = options.log ?? (() => {});
+    this.log = entry => {
+      try {
+        options.log?.(entry);
+      } catch {
+        // Logging must not break trust handling or a socket callback.
+      }
+    };
     this.records = new DeviceRecords(options.db);
     const { machine, port } = this.records.self();
     this.self = { machine, name: options.self.name, platform: options.self.platform };
     this.savedPort = port;
     this.since = this.clock();
     for (const { machine: id, ...stored } of this.records.machines()) {
-      this.rows.set(id, { id, ...stored, presented: null, discovered: false });
+      this.rows.set(id, { id, ...stored, cleanup: stored.cleanup === 1, presented: null,
+        discovered: false, blocked: false });
     }
   }
 
@@ -151,33 +186,43 @@ class Devices implements DeviceService {
     try {
       const name = "identity." + this.self.machine;
       let secret = await this.credentials.get(name);
-      if (!secret) {
+      if (secret === null) {
         await this.credentials.set(name, secret = newIdentitySecret());
         this.log({ event: "identity_created" });
       }
-      identity = await deviceIdentity(secret);
+      identity = await deviceIdentity(secret).catch(() => { throw new CredentialFailure(true); });
       for (const row of this.rows.values()) {
-        if (row.trust !== "paired" || !row.fingerprint) continue;
-        const pin = await this.credentials.get(pinName(this.self.machine, row.id));
+        const { trust, seal: held } = row;
+        if (row.blocked || !row.fingerprint || (trust !== "paired" && !(trust === "changed" && held))) continue;
+        const pin = await this.credentials.get(pinName(this.self.machine, row.id)).catch(error => {
+          // One damaged entry costs the trust in one machine, not in all.
+          if (error instanceof CredentialFailure && error.damaged) return null;
+          throw error;
+        });
+        // Trust may have been removed while the store was busy.
+        if (row.blocked || row.trust !== trust || row.seal !== held) continue;
         if (pin && sealed(row.seal, seal(pin, this.self.machine, row.id, row.fingerprint))) {
           this.pins.add(row.id);
           continue;
         }
         // Without its sealed pin a machine needs a fresh comparison.
         Object.assign(row, { trust: "changed", seal: null });
-        this.store(row);
+        this.save(row);
         this.log({ event: "unverified", machine: row.id });
       }
-    } catch {
-      return this.halt(storeTrouble);
+    } catch (error) {
+      return this.halt(error instanceof CredentialFailure && error.damaged ? damagedTrouble : storeTrouble);
     }
     const links = new Links(identity, this.self, this.options.address, this.clock, {
+      expected: host => [...this.rows.values()].some(row => row.host === host && this.approved(row)),
+      known: fingerprint => [...this.rows.values()].some(row => row.fingerprint === fingerprint && this.approved(row)),
+      refused: kind => this.refuse(kind),
       present: peer => this.present(peer),
       up: machine => this.linked(machine, true),
       down: machine => this.linked(machine, false),
       message: (machine, body) => this.received(machine, body),
       replay: machine => this.log({ event: "replay", machine })
-    });
+    }, this.options.idleMs);
     let port: number;
     try {
       // Peers remember the port, so use the same one again when it is free.
@@ -207,6 +252,7 @@ class Devices implements DeviceService {
       }
     }
     for (const row of this.rows.values()) this.attempt(row);
+    this.cleanAll();
     this.notify();
   }
 
@@ -222,21 +268,25 @@ class Devices implements DeviceService {
 
   close() {
     if (this.state === "closed") return;
-    try {
-      const now = this.clock();
-      for (const row of this.rows.values()) {
-        if (!this.links?.connected(row.id)) continue;
-        row.lastContact = now;
-        this.store(row);
-      }
-    } catch {
-      // The shared handle may already be closed. Nothing else depends on this.
+    const now = this.clock();
+    const open = [...this.rows.values()].filter(row => this.links?.connected(row.id));
+    // The sockets first. Nothing below may keep them.
+    this.links?.close();
+    for (const row of open) {
+      row.lastContact = now;
+      // A locked database would keep every further row waiting as well.
+      if (!this.save(row)) break;
     }
     this.state = "closed";
     this.reason = stopped;
     this.pending?.cancel();
-    for (const stop of this.stops) stop();
-    this.links?.close();
+    for (const stop of this.stops) {
+      try {
+        stop();
+      } catch {
+        this.log({ event: "discovery_unavailable" });
+      }
+    }
     this.listeners.clear();
     this.receivers.clear();
   }
@@ -304,8 +354,48 @@ class Devices implements DeviceService {
     if (row.trust === "unpaired" || !row.fingerprint) return;
     this.records.save({
       machine: row.id, name: row.name, platform: row.platform, trust: row.trust, fingerprint: row.fingerprint,
-      seal: row.seal, host: row.host, port: row.port, lastContact: row.lastContact
+      seal: row.seal, host: row.host, port: row.port, lastContact: row.lastContact,
+      rejected: row.rejected, cleanup: row.cleanup ? 1 : 0
     });
+  }
+
+  // For everything that is not an operator decision. A database that is
+  // locked, full or closed must not end a socket callback with an exception.
+  private save(row: Row) {
+    try {
+      this.store(row);
+      return true;
+    } catch {
+      this.log({ event: "not_saved", machine: row.id });
+      return false;
+    }
+  }
+
+  // The approved key of this machine still counts, and the credential store
+  // confirmed the approval.
+  private approved(row: Row) {
+    return (row.trust === "paired" || row.trust === "changed") && !row.blocked && this.pins.has(row.id);
+  }
+
+  // Another stored machine that this key belongs to, or that was revoked with it.
+  private holder(fingerprint: string, except: string) {
+    return [...this.rows.values()].find(row => row.id !== except && row.trust !== "unpaired" &&
+      (row.fingerprint === fingerprint || row.rejected === fingerprint));
+  }
+
+  // Every refusal counts. The log takes one line a minute for each reason.
+  private refuse(kind: keyof Refusals, machine?: string): "pending" {
+    this.counts[kind]++;
+    const now = this.clock();
+    if (now - (this.reported.get(kind) ?? -Infinity) >= 60_000) {
+      this.reported.set(kind, now);
+      this.log({ event: "refused_" + kind, ...(machine ? { machine } : {}) });
+    }
+    return "pending";
+  }
+
+  refusals() {
+    return { ...this.counts };
   }
 
   // Limits what machines without trust can make this service do.
@@ -318,35 +408,46 @@ class Devices implements DeviceService {
   private present(peer: Presented): "trusted" | "pending" {
     const found = peer.dialed && this.candidates.has(peer.host + ":" + peer.port);
     const row = this.rows.get(peer.machine);
-    if (row?.trust === "paired" && this.pins.has(row.id) && row.fingerprint === peer.fingerprint) {
+    if (row && this.approved(row) && row.fingerprint === peer.fingerprint) {
+      // Also ends a changed state. Whoever claimed this id with another key
+      // proved nothing about it, and this is the key the operator approved.
       const next = { name: peer.name, platform: peer.platform, host: peer.host, port: peer.port ?? row.port };
-      const visible = next.name !== row.name || next.platform !== row.platform || (found && !row.discovered);
+      const returned = row.trust === "changed";
+      const visible = returned || next.name !== row.name || next.platform !== row.platform || (found && !row.discovered);
       const moved = next.host !== row.host || next.port !== row.port;
-      Object.assign(row, next, { discovered: row.discovered || found });
-      if (visible || moved) this.store(row);
+      Object.assign(row, next, { trust: "paired", presented: null, discovered: row.discovered || found });
+      if (returned) this.log({ event: "recovered", machine: row.id });
+      const kept = !(visible || moved) || this.save(row);
       if (visible) this.notify();
-      return "trusted";
+      return kept ? "trusted" : "pending";
     }
-    if (row?.trust === "revoked") return "pending";
+    if (row?.trust === "revoked" || row?.blocked) {
+      this.counts.revoked++;
+      return "pending";
+    }
+    // The id is only claimed. The key decides who this is.
+    const holder = this.holder(peer.fingerprint, peer.machine);
+    if (holder) return this.refuse(holder.trust === "revoked" || holder.blocked ? "revoked" : "key_in_use", holder.id);
+    if (row && this.links?.holds(row.id)) return this.refuse("impostor", row.id);
+    // Only what the network started counts. A stranger cannot use up the
+    // turn of a machine that this side asked for.
+    const admitted = () => peer.solicited || this.admit();
     const shown = { name: peer.name, platform: peer.platform, presented: peer.fingerprint };
     if (!row) {
-      if (!this.admit()) return "pending";
+      if (!admitted()) return "pending";
       const unpaired = [...this.rows.values()].filter(item => item.trust === "unpaired");
       if (unpaired.length >= maxUnpaired) this.rows.delete(unpaired[0]!.id);
       this.rows.set(peer.machine, {
-        id: peer.machine, ...shown, trust: "unpaired", fingerprint: null, seal: null,
-        host: peer.host, port: peer.port, lastContact: null, discovered: found
+        id: peer.machine, ...shown, trust: "unpaired", fingerprint: null, seal: null, host: peer.host, port: peer.port,
+        lastContact: null, discovered: found, rejected: null, cleanup: false, blocked: false
       });
       this.log({ event: "presented", machine: peer.machine });
     } else if (row.trust === "paired") {
-      // A known machine with another key. Its old connection ends and
-      // nothing connects under either key until the operator decides.
-      if (!this.admit()) return "pending";
-      const wasLinked = this.links!.drop(row.id);
-      this.pins.delete(row.id);
-      Object.assign(row, { trust: "changed", seal: null, presented: peer.fingerprint },
-        wasLinked ? { lastContact: this.clock() } : {});
-      this.store(row);
+      // A known machine with another key and no open link. The new key does
+      // not connect until the operator decides.
+      if (!admitted()) return "pending";
+      Object.assign(row, { trust: "changed", presented: peer.fingerprint });
+      this.save(row);
       this.log({ event: "changed", machine: row.id });
     } else {
       const next = row.trust === "unpaired"
@@ -358,7 +459,7 @@ class Devices implements DeviceService {
         Object.assign(row, next);
         return "pending";
       }
-      if (!this.admit()) return "pending";
+      if (!admitted()) return "pending";
       Object.assign(row, next);
     }
     this.notify();
@@ -369,7 +470,11 @@ class Devices implements DeviceService {
     const row = this.rows.get(machine);
     if (!row) return;
     row.lastContact = this.clock();
-    this.store(row);
+    if (!this.save(row) && up) {
+      // This one link fails closed. Later attempts wait longer each time.
+      this.links!.drop(machine);
+      return this.retry(machine);
+    }
     this.log({ event: up ? "connected" : "disconnected", machine });
     if (up) {
       this.retries.delete(machine);
@@ -398,26 +503,32 @@ class Devices implements DeviceService {
     const { host, port } = route.data;
     const key = host + ":" + port;
     if (this.state !== "running" || !localAddress(host) ||
-        (host === this.options.address && port === this.savedPort) ||
-        (!this.candidates.has(key) && this.candidates.size >= maxCandidates)) return;
-    this.candidates.add(key);
-    this.dial(host, port);
+        (host === this.options.address && port === this.savedPort)) return;
+    const now = this.clock();
+    for (const [known, seen] of this.candidates) {
+      if (now - seen >= candidateMs) this.candidates.delete(known);
+    }
+    const known = [...this.candidates.keys()];
+    if (!this.candidates.has(key) && (known.length >= maxCandidates ||
+        known.filter(item => item.startsWith(host + ":")).length >= maxCandidatesPerHost)) return;
+    this.candidates.set(key, now);
+    if (!this.reaches(host, port)) this.links!.dial(host, port, false);
   }
 
   // Reconnecting restores only the encrypted link to a machine that is
   // already paired. It never touches tasks, grants or working sessions.
-  // A changed machine is dialed as well, only so that both operators see
-  // the current keys. It stays refused until one of them decides.
+  // A changed machine is dialed as well. With its approved key it returns.
+  // With another key it only shows that key and waits for the operator.
   private wanted(row: Row) {
     return this.state === "running" && row.host !== null && row.port !== null &&
       !this.links!.connected(row.id) &&
-      (row.trust === "changed" || (row.trust === "paired" && this.pins.has(row.id)));
+      !row.blocked && (row.trust === "changed" || this.approved(row));
   }
 
   private attempt(row: Row) {
     if (!this.wanted(row)) return;
     const missed = (linked: boolean) => { if (!linked) this.retry(row.id); };
-    if (!this.links!.dial(row.host!, row.port!, missed)) this.retry(row.id);
+    if (!this.links!.dial(row.host!, row.port!, true, missed)) this.retry(row.id);
   }
 
   private retry(machine: string, failures = (this.retries.get(machine)?.failures ?? 0) + 1) {
@@ -451,126 +562,238 @@ class Devices implements DeviceService {
     this.pending = { due, cancel };
   }
 
-  act(input: unknown): Promise<Outcome> {
-    // One at a time. A retry with the same operation waits for the first.
-    const result = this.queue.then(() => this.perform(input)).catch((): Outcome => ({
-      status: "unknown", message: "The device service could not finish. Look at the machine before trying again."
-    }));
-    this.queue = result;
-    return result;
-  }
-
-  private async perform(input: unknown): Promise<Outcome> {
+  async act(input: unknown): Promise<Outcome> {
     const parsed = intent.safeParse(input);
     if (!parsed.success) return denied("invalid", "This action is not valid.");
-    if (this.state === "closed") return denied("unavailable", stopped);
     const { operationId, machineId, action, fingerprint } = parsed.data;
-    const request = JSON.stringify([machineId, action, fingerprint]);
-    const receipt = this.records.receipt(operationId);
+    const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint]) };
+    const running = this.running.get(operationId) ??
+      { body: request.body, machine: machineId, action, calls: 0, withdrawn: false };
+    if (running.body !== request.body) return this.reused();
+    this.running.set(operationId, running);
+    running.calls++;
+    try {
+      // Removing trust never waits in line. The rest runs one at a time, and
+      // a retry with the same operation waits for the first.
+      if (action === "revoke") return await this.revoke(request);
+      const result = this.queue.then(() => this.perform(request, running));
+      this.queue = result.catch(() => {});
+      return await result;
+    } catch {
+      return { status: "unknown", message: "The device service could not finish. Look at the machine before trying again." };
+    } finally {
+      if (--running.calls === 0) this.running.delete(operationId);
+    }
+  }
+
+  private reused() {
+    return denied("op_conflict", "This action was already used for something else. Start it again.");
+  }
+
+  // What was decided before, or why nothing can be decided about this
+  // machine, or the machine itself.
+  private target({ operationId, machineId, body }: Request): { outcome: Outcome; row?: Row } | { row: Row; outcome?: undefined } {
+    if (this.state === "closed") return { outcome: denied("unavailable", stopped) };
+    const row = this.rows.get(machineId);
+    let receipt;
+    try {
+      receipt = this.records.receipt(operationId);
+    } catch {
+      // Trust can be removed without knowing. Its confirmation is unique.
+      if (row) return { row };
+    }
     if (receipt) {
-      return receipt.request === request
-        ? { status: "confirmed", duplicate: true, version: receipt.version, summary: receipt.summary }
-        : denied("op_conflict", "This action was already used for something else. Start it again.");
+      return { row, outcome: receipt.request === body
+        ? { status: "confirmed", duplicate: true, version: receipt.version, summary: receipt.summary } : this.reused() };
     }
     if (machineId === this.self.machine) {
-      return denied("forbidden", `${this.self.name} runs this workspace, so its trust cannot change here.`);
+      return { outcome: denied("forbidden", `${this.self.name} runs this workspace, so its trust cannot change here.`) };
     }
-    const row = this.rows.get(machineId);
-    if (!row) return denied("unknown_target", "That machine is not in this workspace.");
-    const pin = pinName(this.self.machine, row.id);
-    const confirm = (summary: string, change: () => void, after: () => void): Outcome => {
-      let version: number;
-      try {
-        version = this.records.confirm(operationId, request, summary, this.clock(), change);
-      } catch {
-        return denied("failed", "The change could not be saved. Nothing changed.");
-      }
-      after();
-      this.notify();
-      return { status: "confirmed", duplicate: false, version, summary };
-    };
+    return row ? { row } : { outcome: denied("unknown_target", "That machine is not in this workspace.") };
+  }
 
-    if (action === "trust" || action === "accept_change") {
-      const waiting = action === "trust" ? "unpaired" : "changed";
-      if (row.trust !== waiting) {
-        return denied("unavailable", action === "trust"
-          ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
-      }
-      if (this.state !== "running") return denied("unavailable", this.reason ?? starting);
-      const approved = row.presented;
-      if (!approved) return denied("unavailable", `${row.name} does not show a fingerprint now.`);
-      if (!fingerprint) {
-        return denied("confirmation_required", `Compare the fingerprint of ${row.name} on both screens first.`);
-      }
-      const mismatch = () => denied("conflict", `The fingerprint does not match what ${row.name} shows. Do not trust it.`);
-      if (fingerprint !== shortFingerprint(approved)) return mismatch();
-      if (action === "trust" &&
-          [...this.rows.values()].filter(item => item.trust !== "unpaired").length >= maxTrusted) {
-        return denied("capacity", "This workspace already keeps the most machines it can. Forget one first.");
-      }
-      const secret = newPinSecret();
-      try {
-        await this.credentials.set(pin, secret);
-      } catch {
-        this.reason = storeTrouble;
-        this.notify();
-        return denied("unavailable", storeTrouble + " Nothing changed.");
-      }
-      const recovered = this.reason !== null;
-      this.reason = null;
-      // The machine may have shown another key while the store was busy.
-      if (this.rows.get(row.id) !== row || row.trust !== waiting || row.presented !== approved) {
-        if (recovered) this.notify();
-        return mismatch();
-      }
-      const next = { trust: "paired" as const, fingerprint: approved, presented: null,
-        seal: seal(secret, this.self.machine, row.id, approved) };
-      return confirm(action === "trust"
-        ? `Trusted ${row.name}. Its agents still need a working session.`
-        : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,
+  // after runs only when the change is saved.
+  private confirm({ operationId, body }: Request, summary: string, change: () => void, after: () => void): Outcome {
+    let version: number;
+    try {
+      version = this.records.confirm(operationId, body, summary, this.clock(), change);
+    } catch {
+      return denied("failed", "The change could not be saved. Nothing changed.");
+    }
+    after();
+    this.notify();
+    return { status: "confirmed", duplicate: false, version, summary };
+  }
+
+  // Everything that ends trust happens before the first await.
+  private async revoke(request: Request): Promise<Outcome> {
+    const { outcome: earlier, row } = this.target(request);
+    if (earlier) return earlier.status === "confirmed" && row ? this.cleaned(row, earlier) : earlier;
+    const approvals = [...this.running.values()].filter(item =>
+      item.machine === row.id && (item.action === "trust" || item.action === "accept_change"));
+    if (row.trust !== "paired" && row.trust !== "changed") {
+      if (!approvals.length) return denied("unavailable", `${row.name} is not trusted.`);
+      for (const approval of approvals) approval.withdrawn = true;
+      this.log({ event: "withdrawn", machine: row.id });
+      const summary = `Stopped the approval of ${row.name}. It is not trusted.`;
+      const stopped = this.confirm(request, summary, () => {}, () => {});
+      return stopped.status === "confirmed" ? stopped : denied("failed", summary + " This answer could not be saved.");
+    }
+    for (const approval of approvals) approval.withdrawn = true;
+    const next = { trust: "revoked" as const, seal: null, presented: null, rejected: row.presented ?? row.rejected, cleanup: true,
+      lastContact: this.links?.connected(row.id) ? this.clock() : row.lastContact };
+    // The link first. Even the database may keep this waiting.
+    this.links?.drop(row.id);
+    this.pins.delete(row.id);
+    row.blocked = true;
+    const outcome = this.confirm(request, `Removed trust in ${row.name} and disconnected it.`,
       () => this.store({ ...row, ...next }),
       () => {
-        Object.assign(row, next);
-        this.pins.add(row.id);
-        this.retries.delete(row.id);
-        this.log({ event: action === "trust" ? "trusted" : "accepted", machine: row.id });
-        this.attempt(row);
+        Object.assign(row, next, { blocked: false });
+        this.log({ event: "revoked", machine: row.id });
       });
-    }
+    this.arm();
+    // Without its secret the approval is also gone after a restart, whether
+    // or not SQLite has the decision.
+    row.cleanup = true;
+    this.clean(row);
+    if (outcome.status === "confirmed") return this.cleaned(row, outcome);
+    this.log({ event: "not_saved", machine: row.id });
+    this.notify();
+    return denied("failed", `${row.name} is disconnected and stays refused while AgentRelay runs, ` +
+      "but this could not be saved. Remove trust again.");
+  }
 
-    if (action === "revoke") {
-      if (row.trust !== "paired" && row.trust !== "changed") return denied("unavailable", `${row.name} is not trusted.`);
-      const next = { trust: "revoked" as const, seal: null, presented: null,
-        lastContact: this.links?.connected(row.id) ? this.clock() : row.lastContact };
-      const outcome = confirm(`Removed trust in ${row.name} and disconnected it.`,
-        () => this.store({ ...row, ...next }),
-        () => {
-          // The open connection ends in the same step as the saved decision.
-          this.links?.drop(row.id);
-          Object.assign(row, next);
-          this.pins.delete(row.id);
-          this.arm();
-          this.log({ event: "revoked", machine: row.id });
-        });
-      // The cleared seal already ends trust. forget removes the secret again.
-      if (outcome.status === "confirmed") {
-        await this.credentials.delete(pin).catch(() => this.log({ event: "secret_kept", machine: row.id }));
+  // In line with the other store calls, so it cannot remove the secret of a
+  // later approval.
+  private clean(row: Row) {
+    const job = this.queue.then(async () => {
+      if (this.rows.get(row.id) !== row || !row.cleanup || (row.trust !== "revoked" && !row.blocked)) return;
+      try {
+        await this.credentials.delete(pinName(this.self.machine, row.id));
+      } catch {
+        return this.log({ event: "secret_kept", machine: row.id });
       }
-      return outcome;
-    }
+      row.cleanup = false;
+      this.save(row);
+    }).catch(() => {});
+    this.queue = job;
+    this.cleanups.set(row.id, job);
+    void job.then(() => { if (this.cleanups.get(row.id) === job) this.cleanups.delete(row.id); });
+  }
 
+  private cleanAll() {
+    for (const row of this.rows.values()) if (row.cleanup) this.clean(row);
+  }
+
+  // Trust has ended. This only adds whether the secret is known to be gone.
+  private async cleaned(row: Row, outcome: Extract<Outcome, { status: "confirmed" }>): Promise<Outcome> {
+    const job = this.cleanups.get(row.id);
+    if (job) {
+      let late: NodeJS.Timeout | undefined;
+      await Promise.race([job, new Promise(done => { late = setTimeout(done, cleanupWaitMs); })]);
+      clearTimeout(late);
+    }
+    return row.trust === "revoked" && row.cleanup ? { ...outcome, summary: outcome.summary + secretKept } : outcome;
+  }
+
+  // The store has a new pin secret, but the approval it was for did not
+  // happen. An older approval must match the new secret or end.
+  private async abandon(row: Row, secret: string) {
+    if (this.approved(row)) {
+      row.seal = seal(secret, this.self.machine, row.id, row.fingerprint!);
+      this.save(row);
+    } else {
+      await this.credentials.delete(pinName(this.self.machine, row.id))
+        .catch(() => this.log({ event: "secret_kept", machine: row.id }));
+    }
+  }
+
+  private async perform(request: Request, running: Running): Promise<Outcome> {
+    const { outcome: earlier, row } = this.target(request);
+    if (earlier) return earlier;
+    if (request.action === "forget") return this.forget(request, row);
+    const { action, fingerprint } = request;
+    const withdrawn = () => denied("conflict", `Trust in ${row.name} was removed in the meantime. Nothing was approved.`);
+    if (running.withdrawn) return withdrawn();
+    const waiting = action === "trust" ? "unpaired" : "changed";
+    if (row.trust !== waiting) {
+      return denied("unavailable", action === "trust"
+        ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
+    }
+    if (this.state !== "running") return denied("unavailable", this.reason ?? starting);
+    const approved = row.presented;
+    if (!approved) return denied("unavailable", `${row.name} does not show a fingerprint now.`);
+    if (!fingerprint) {
+      return denied("confirmation_required", `Compare the fingerprint of ${row.name} on both screens first.`);
+    }
+    const mismatch = () => denied("conflict", `The fingerprint does not match what ${row.name} shows. Do not trust it.`);
+    if (fingerprint !== shortFingerprint(approved)) return mismatch();
+    const taken = () => {
+      const holder = this.holder(approved, row.id);
+      return holder && denied("conflict", holder.trust === "revoked" || holder.blocked
+        ? `${row.name} uses the key of ${holder.name}, which you removed. Forget ${holder.name} first if you want to pair it again.`
+        : `${row.name} uses the key of ${holder.name}, which is already stored. Do not trust it.`);
+    };
+    const conflict = taken();
+    if (conflict) return conflict;
+    if (action === "trust" &&
+        [...this.rows.values()].filter(item => item.trust !== "unpaired").length >= maxTrusted) {
+      return denied("capacity", "This workspace already keeps the most machines it can. Forget one first.");
+    }
+    const secret = newPinSecret();
+    try {
+      await this.credentials.set(pinName(this.self.machine, row.id), secret);
+    } catch {
+      if (this.state !== "running") return denied("unavailable", stopped);
+      this.reason = storeTrouble;
+      this.notify();
+      return denied("unavailable", storeTrouble + " Nothing changed.");
+    }
+    // Anything may have happened while the store was busy.
+    if (this.state === "running" && this.reason !== null) {
+      this.reason = null;
+      this.cleanAll();
+      this.notify();
+    }
+    const refusal = this.state !== "running" ? denied("unavailable", stopped)
+      : running.withdrawn ? withdrawn()
+      : this.rows.get(row.id) !== row || row.presented !== approved || row.trust !== waiting ? mismatch()
+      : taken();
+    if (refusal) {
+      await this.abandon(row, secret);
+      return refusal;
+    }
+    const next = { trust: "paired" as const, fingerprint: approved, presented: null, rejected: null, cleanup: false,
+      blocked: false, seal: seal(secret, this.self.machine, row.id, approved) };
+    const outcome = this.confirm(request, action === "trust"
+      ? `Trusted ${row.name}. Its agents still need a working session.`
+      : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,
+    () => this.store({ ...row, ...next }),
+    () => {
+      Object.assign(row, next);
+      this.pins.add(row.id);
+      this.retries.delete(row.id);
+      this.log({ event: action === "trust" ? "trusted" : "accepted", machine: row.id });
+      this.attempt(row);
+    });
+    if (outcome.status !== "confirmed") await this.abandon(row, secret);
+    return outcome;
+  }
+
+  private async forget(request: Request, row: Row): Promise<Outcome> {
     if (row.trust !== "revoked" && row.trust !== "unpaired") {
       return denied("conflict", `Remove trust in ${row.name} before you forget it.`);
     }
     if (row.trust === "revoked") {
       try {
-        await this.credentials.delete(pin);
+        await this.credentials.delete(pinName(this.self.machine, row.id));
       } catch {
         return denied("unavailable",
           `The stored secret of ${row.name} could not be removed, so it stays revoked. Try again.`);
       }
     }
-    return confirm(`Forgot ${row.name}. It must be paired again to return.`,
+    return this.confirm(request, `Forgot ${row.name}. It must be paired again to return.`,
       () => this.records.remove(row.id),
       () => {
         this.rows.delete(row.id);

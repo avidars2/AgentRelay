@@ -1,5 +1,6 @@
 import { once } from "node:events";
-import { connect, createServer, type Server, type TLSSocket } from "node:tls";
+import { createServer as createListener, type Server as Listener, type Socket } from "node:net";
+import { connect, createServer, type TLSSocket } from "node:tls";
 import { z } from "zod";
 import type { Machine } from "../../../dashboard/src/contracts.js";
 import { localAddress } from "../../lan-peer.js";
@@ -21,6 +22,9 @@ const hello = z.strictObject({
 const frame = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("ready") }),
   z.strictObject({ op: z.literal("pending") }),
+  // Sent on a quiet link. The other end must answer, or it is gone.
+  z.strictObject({ op: z.literal("beat") }),
+  z.strictObject({ op: z.literal("alive") }),
   z.strictObject({ op: z.literal("data"), sequence: z.int().positive(), body: z.unknown() })
 ]);
 
@@ -31,8 +35,17 @@ export type Presented = Omit<z.infer<typeof hello>, "op" | "port"> & {
   host: string;
   port: number | null;
   dialed: boolean;
+  // This side chose the route itself, not a hint from the network.
+  solicited: boolean;
 };
+export type Refusal = "keyless" | "handshake" | "crowded";
 export type Hooks = {
+  // An address that a paired machine used last. Its connections have their
+  // own places, which other addresses cannot take.
+  expected(host: string): boolean;
+  // A key that the operator approved and that still counts.
+  known(fingerprint: string): boolean;
+  refused(kind: Refusal): void;
   // Decides from stored trust alone. Called for every peer that says hello.
   present(peer: Presented): "trusted" | "pending";
   up(machine: string): void;
@@ -40,30 +53,62 @@ export type Hooks = {
   message(machine: string, body: unknown): void;
   replay(machine: string): void;
 };
-type Link = { socket: TLSSocket; dialed: boolean; since: number; up: boolean; sent: number; received: number };
+type Link = {
+  socket: TLSSocket; dialed: boolean; since: number; up: boolean; sent: number; received: number;
+  // Runs out when the other end says nothing. asked: a beat is unanswered.
+  quiet?: NodeJS.Timeout; asked: boolean;
+};
+// One open connection, from accept or dial until it is closed.
+type Slot = {
+  socket: Socket;
+  late: NodeJS.Timeout;
+  // Whose places it uses while it is not a link. Null when it uses none.
+  group: string | null;
+  // Shares the places for addresses that no paired machine is known to use.
+  shared: boolean;
+};
 // Two machines that dial each other do so within this time of one another.
 const crossingMs = 10_000;
-// From the first byte to a link. A slow peer cannot hold a connection open.
+// From accept or dial to a link. A silent or slow peer cannot hold a connection open.
 const settleMs = 5000;
+// Inbound connections that are not a link yet: from one address or for one
+// approved key, and from all unknown addresses together. The oldest gives way.
+const maxPerGroup = 4;
+const maxShared = 16;
+const maxDials = 96;
+
+type Place = Pick<Slot, "group" | "shared">;
+// The connection that must go after one was added to this group, oldest
+// first. The newest always gets a place, so holding places open keeps nobody
+// out. When they run out, the address that holds the most gives one up.
+export function crowdedOut<T extends Place>(places: Iterable<T>, added: string | null): T | undefined {
+  const waiting = [...places].filter(place => place.group !== null);
+  const of = (group: string | null) => waiting.filter(place => place.group === group);
+  if (of(added).length > maxPerGroup) return of(added)[0];
+  const shared = waiting.filter(place => place.shared);
+  if (shared.length <= maxShared) return undefined;
+  return shared.reduce((most, next) => of(next.group).length > of(most.group).length ? next : most);
+}
 
 // Mutually pinned TLS 1.3 connections to trusted machines. A machine counts
 // as connected only after both ends have said that they trust the other.
 export class Links {
-  private server?: Server;
+  private server?: Listener;
   private port = 0;
   private closed = false;
   private readonly links = new Map<string, Link>();
   private readonly live = new Set<string>();
   private readonly dialing = new Set<string>();
-  // Every open socket with the deadline for becoming a link.
-  private readonly sockets = new Map<TLSSocket, NodeJS.Timeout>();
+  // Oldest first.
+  private readonly slots = new Set<Slot>();
 
   constructor(
     private readonly identity: DeviceIdentity,
     private readonly self: Self,
     private readonly address: string,
     private readonly clock: () => number,
-    private readonly hooks: Hooks
+    private readonly hooks: Hooks,
+    private readonly idleMs = 60_000
   ) {
     if (!localAddress(address)) throw Error("Private IPv4 address required");
   }
@@ -79,9 +124,30 @@ export class Links {
   }
 
   async listen(port: number) {
-    const server = createServer({ ...this.options(), requestCert: true, handshakeTimeout: 5000 },
-      socket => this.attach(socket, false, null));
-    server.maxConnections = 16;
+    // TLS runs behind a plain listener, so a connection is counted and has
+    // its deadline before it has sent anything.
+    const arriving = new Map<string, Slot>();
+    const route = (socket: Socket) => socket.remoteAddress + ":" + socket.remotePort;
+    const secure = createServer({ ...this.options(), requestCert: true, handshakeTimeout: settleMs }, socket => {
+      const slot = arriving.get(route(socket));
+      if (slot) this.attach(socket, slot, null);
+      else socket.destroy();
+    });
+    secure.on("tlsClientError", (_, socket) => {
+      if (!this.closed) this.hooks.refused("handshake");
+      socket.destroy();
+    });
+    const server = createListener(socket => {
+      const host = socket.remoteAddress ?? "";
+      socket.on("error", () => socket.destroy());
+      if (this.closed || !localAddress(host)) return socket.destroy();
+      const key = route(socket);
+      const slot = this.track(socket, "host " + host, !this.hooks.expected(host));
+      arriving.set(key, slot);
+      socket.once("close", () => { if (arriving.get(key) === slot) arriving.delete(key); });
+      this.makeRoom(slot);
+      if (!socket.destroyed) secure.emit("connection", socket);
+    });
     server.listen(port, this.address);
     try {
       await once(server, "listening");
@@ -89,6 +155,7 @@ export class Links {
       server.close();
       throw error;
     }
+    // Running out of file handles, for example. The next accept may work.
     server.on("error", () => {});
     const bound = server.address();
     if (!bound || typeof bound === "string") throw Error("No listener");
@@ -98,18 +165,18 @@ export class Links {
 
   // False when that route is already in use. settle runs once when the
   // connection is gone and tells whether it ever carried a link.
-  dial(host: string, port: number, settle: (linked: boolean) => void = () => {}) {
+  dial(host: string, port: number, solicited = true, settle: (linked: boolean) => void = () => {}) {
     const route = host + ":" + port;
-    if (this.closed || this.dialing.has(route) || !localAddress(host) ||
+    if (this.closed || this.dialing.has(route) || this.dialing.size >= maxDials || !localAddress(host) ||
         !Number.isInteger(port) || port < 1 || port > 65535) return false;
     this.dialing.add(route);
     // As in LanPeer, the chosen interface is also the source address.
     const target = { ...this.options(), host, port, localAddress: this.address };
     const socket = connect(target);
     const state = { linked: false };
-    this.track(socket);
+    const slot = this.track(socket, null, false);
     socket.on("error", () => socket.destroy());
-    socket.once("secureConnect", () => this.attach(socket, true, port, state));
+    socket.once("secureConnect", () => this.attach(socket, slot, { port, solicited, state }));
     socket.once("close", () => {
       this.dialing.delete(route);
       if (!this.closed) settle(state.linked);
@@ -117,26 +184,47 @@ export class Links {
     return true;
   }
 
-  private track(socket: TLSSocket) {
-    const late = setTimeout(() => socket.destroy(), settleMs).unref();
-    this.sockets.set(socket, late);
+  private track(socket: Socket, group: string | null, shared: boolean) {
+    const slot: Slot = { socket, group, shared, late: setTimeout(() => slot.socket.destroy(), settleMs).unref() };
+    this.slots.add(slot);
     socket.once("close", () => {
-      clearTimeout(late);
-      this.sockets.delete(socket);
+      clearTimeout(slot.late);
+      this.slots.delete(slot);
     });
+    return slot;
   }
 
-  private attach(socket: TLSSocket, dialed: boolean, dialedPort: number | null, state = { linked: false }) {
+  private makeRoom(slot: Slot) {
+    for (;;) {
+      const oldest = crowdedOut(this.slots, slot.group);
+      if (!oldest) return;
+      this.slots.delete(oldest);
+      this.hooks.refused("crowded");
+      oldest.socket.destroy();
+    }
+  }
+
+  private attach(socket: TLSSocket, slot: Slot,
+    dialed: { port: number; solicited: boolean; state: { linked: boolean } } | null) {
+    slot.socket = socket;
     const fingerprint = peerFingerprint(socket);
     const host = socket.remoteAddress ?? "";
+    if (!fingerprint && !this.closed) this.hooks.refused("keyless");
     if (this.closed || !fingerprint || fingerprint === this.identity.fingerprint ||
         socket.alpnProtocol !== protocol || !localAddress(host)) return socket.destroy();
-    if (!dialed) this.track(socket);
+    if (slot.group && this.hooks.known(fingerprint)) {
+      // An approved key is proven. Strangers no longer compete for its place.
+      Object.assign(slot, { group: "key " + fingerprint, shared: false });
+      this.makeRoom(slot);
+      if (socket.destroyed) return;
+    }
     let machine = "";
     let link: Link | undefined;
     let refused = false;
     socket.once("close", () => {
-      if (!link || this.links.get(machine) !== link) return;
+      if (!link) return;
+      clearTimeout(link.quiet);
+      if (this.links.get(machine) !== link) return;
       this.links.delete(machine);
       if (this.live.delete(machine) && !this.closed) this.hooks.down(machine);
     });
@@ -145,23 +233,29 @@ export class Links {
       if (!link) {
         const { op: _, port, ...peer } = hello.parse(raw);
         if (peer.machine === this.self.machine) return socket.destroy();
-        const verdict = this.hooks.present({ ...peer, fingerprint, host, dialed, port: dialedPort ?? (port || null) });
-        if (verdict === "trusted") link = this.adopt(peer.machine, socket, dialed);
+        const verdict = this.hooks.present({ ...peer, fingerprint, host, dialed: !!dialed,
+          solicited: !!dialed?.solicited, port: dialed?.port ?? (port || null) });
+        if (verdict === "trusted") link = this.adopt(peer.machine, socket, !!dialed);
         if (!link) {
           refused = true;
           send(socket, { op: "pending" });
           return socket.end();
         }
         machine = peer.machine;
+        slot.group = null;
         return send(socket, { op: "ready" });
       }
       // A revoked or replaced link takes nothing more from its socket.
       if (this.links.get(machine) !== link) return socket.destroy();
       const next = frame.parse(raw);
+      link.asked = false;
+      link.quiet?.refresh();
       if (!link.up) {
         if (next.op !== "ready") return socket.destroy();
-        link.up = state.linked = true;
-        clearTimeout(this.sockets.get(socket));
+        link.up = true;
+        if (dialed) dialed.state.linked = true;
+        clearTimeout(slot.late);
+        this.watch(link);
         socket.setKeepAlive(true, 30_000);
         if (!this.live.has(machine)) {
           this.live.add(machine);
@@ -169,6 +263,8 @@ export class Links {
         }
         return;
       }
+      if (next.op === "beat") return void this.write(link, '{"op":"alive"}');
+      if (next.op === "alive") return;
       if (next.op !== "data") return socket.destroy();
       if (next.sequence !== link.received + 1) {
         this.hooks.replay(machine);
@@ -187,10 +283,29 @@ export class Links {
     // connection, so the newer one wins.
     if (current && current.dialed !== dialed && dialed !== (this.self.machine < machine) &&
         this.clock() - current.since < crossingMs) return undefined;
-    const link = { socket, dialed, since: this.clock(), up: false, sent: 0, received: 0 };
+    const link: Link = { socket, dialed, since: this.clock(), up: false, sent: 0, received: 0, asked: false };
     this.links.set(machine, link);
     current?.socket.destroy();
     return link;
+  }
+
+  // Only frames from the other end count, so writing into a dead connection
+  // does not keep it open.
+  private watch(link: Link) {
+    link.quiet = setTimeout(() => {
+      if (link.asked || !this.write(link, '{"op":"beat"}')) return link.socket.destroy();
+      link.asked = true;
+      link.quiet?.refresh();
+    }, this.idleMs).unref();
+  }
+
+  private write(link: Link, text: string) {
+    if (link.socket.writableLength > queuedBytes) {
+      link.socket.destroy();
+      return false;
+    }
+    link.socket.write(text + "\n");
+    return true;
   }
 
   // True means written to an open link. It is not a delivery receipt.
@@ -204,17 +319,18 @@ export class Links {
       return false;
     }
     if (!text || Buffer.byteLength(text) >= frameBytes) return false;
-    if (link.socket.writableLength > queuedBytes) {
-      link.socket.destroy();
-      return false;
-    }
+    if (!this.write(link, text)) return false;
     link.sent++;
-    link.socket.write(text + "\n");
     return true;
   }
 
   connected(machine: string) {
     return this.live.has(machine);
+  }
+
+  // Also while the other end has not answered yet. Its key is proven.
+  holds(machine: string) {
+    return this.links.has(machine);
   }
 
   // Ends trust in an open connection at once. Reports nothing back.
@@ -228,6 +344,7 @@ export class Links {
   close() {
     this.closed = true;
     this.server?.close();
-    for (const socket of this.sockets.keys()) socket.destroy();
+    // Nothing waits for the other end to let go.
+    for (const slot of [...this.slots]) slot.socket.destroy();
   }
 }

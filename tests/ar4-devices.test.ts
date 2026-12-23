@@ -179,13 +179,23 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "changed", connected: false,
     fingerprint: old, presentedFingerprint: b.fingerprint });
   assert.equal(a.changes, before + 1);
-  assert.deepEqual(stored(a.db), [{ machine: b.id, trust: "changed", seal: null }]);
+  // The seal stays, but it covers only the key that the operator approved.
+  const kept = stored(a.db);
+  assert.deepEqual(kept.map(row => [row.machine, row.trust]), [[b.id, "changed"]]);
   await until(() => b.timers.waiting.size === 1, "b was refused");
   assert.equal(b.row(a.id)!.connected, false);
   assert.equal(a.devices.send(b.id, "no"), false);
 
   // The changed state survives a restart and still refuses the machine.
   // What it presented is not stored, so the host asks it to show its key again.
+  // Editing the row does not let the new key in either.
+  b.shut();
+  a.db.prepare("UPDATE dash_device_machines SET trust='paired' WHERE machine=?").run(b.id);
+  await a.reopen();
+  await b.open();
+  await until(() => a.row(b.id)!.trust === "changed", "changed again");
+  assert.equal(a.row(b.id)!.connected, false);
+  assert.deepEqual(stored(a.db), kept);
   b.shut();
   await a.reopen();
   assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.presentedFingerprint], ["changed", null]);
@@ -206,30 +216,53 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", fingerprint: b.fingerprint, presentedFingerprint: null });
 });
 
-test("another key under a paired machine id ends the open link and cannot take its place", { timeout: 30_000 }, async t => {
+test("another key under a paired machine id cannot end, replace or block the proven link", { timeout: 30_000 }, async t => {
   const a = await station(t, "Studio Mac").open();
   const b = await station(t, "Build laptop").open();
   await pair(a, b);
+  const { changes } = a;
   const impostor = await scripted(a.devices.port()!, { machine: b.id, name: "Build laptop" });
+  // More than strangers may change in a minute.
+  for (let round = 0; round < 15; round++) {
+    const attempt = await impostor.open();
+    assert.deepEqual(await attempt.hear(), { op: "pending" });
+    await attempt.closed;
+  }
+  assert.equal(a.devices.refusals().impostor, 15);
+  assert.deepEqual(a.events(b.id).filter(event => event.startsWith("refused")), ["refused_impostor"]);
+  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", connected: true,
+    fingerprint: b.fingerprint, presentedFingerprint: null });
+  assert.equal(a.changes, changes);
+  assert.equal(b.events().includes("disconnected"), false);
+  assert.equal(a.devices.send(b.id, "still here"), true);
+  await until(() => b.messages.length === 1, "a message on the same link");
+
+  // While the machine is away its id can be claimed. That is shown, never connected.
+  b.shut();
+  await until(() => a.row(b.id)!.connected === false, "a noticed");
   const attempt = await impostor.open();
   assert.deepEqual(await attempt.hear(), { op: "pending" });
   await attempt.closed;
   assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "changed", connected: false,
     fingerprint: b.fingerprint, presentedFingerprint: impostor.fingerprint });
-  await until(() => b.row(a.id)!.connected === false, "the real machine was disconnected");
-  assert.equal(a.devices.send(b.id, "no"), false);
+  // Strangers use up every change of this minute, and the host restarts.
+  for (let index = 1; index <= 14; index++) {
+    const stranger = await scripted(a.devices.port()!, { machine: index.toString(16).padStart(32, "0") });
+    await (await stranger.open()).closed;
+  }
+  await a.reopen();
+  assert.equal(a.row(b.id)!.trust, "changed");
 
-  // The real machine shows its key again. Only the operator restores it.
-  await retryNow(b);
-  await until(() => a.row(b.id)!.presentedFingerprint === b.fingerprint, "the real key again");
-  assert.equal(a.row(b.id)!.connected, false);
-  refused(await a.devices.act(device(b.id, "accept_change", impostor.fingerprint)), "conflict");
-  confirmed(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
+  // The machine with the approved key returns by itself.
+  await b.open();
   await linked(a, b);
+  assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", fingerprint: b.fingerprint, presentedFingerprint: null });
+  assert.equal(a.events().filter(event => event === "trusted" || event === "accepted").length, 1);
+  assert.equal(a.events(b.id).includes("recovered"), true);
   const again = await impostor.open();
   assert.deepEqual(await again.hear(), { op: "pending" });
   await again.closed;
-  assert.equal(a.row(b.id)!.trust, "changed");
+  assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected], ["paired", true]);
 });
 
 test("revoke ends an open link at once and the machine stays refused", { timeout: 30_000 }, async t => {

@@ -10,15 +10,8 @@ import { createDeviceProvider, platformCredentialStore } from "../src/dashboard/
 import { deviceIdentity } from "../src/dashboard/devices/identity.js";
 import { TaskService } from "../src/task-service.js";
 import {
-  confirmed, device, gone, linked, loopback, pair, refused, retryNow, scripted, station, until, type Station
+  confirmed, device, gone, linked, loopback, pair, refused, retryNow, scripted, station, trustScripted, until
 } from "./ar4-devices-kit.js";
-
-async function trustScripted(a: Station, peer: Awaited<ReturnType<typeof scripted>>) {
-  const first = await peer.open();
-  assert.deepEqual(await first.hear(), { op: "pending" });
-  await first.closed;
-  confirmed(await a.devices.act(device(peer.machine, "trust", peer.fingerprint)));
-}
 
 test("a recorded handshake and a repeated or reordered message are refused", { timeout: 30_000 }, async t => {
   const a = await station(t, "Studio Mac").open();
@@ -367,8 +360,11 @@ test("secrets stay in the credential store: not in SQLite, logs, outcomes, the v
   const attempt = await impostor.open();
   heard.push(attempt.hello, await attempt.hear());
   await attempt.closed;
-  await retryNow(b);
-  await until(() => a.row(b.id)!.presentedFingerprint === b.fingerprint, "the real key again");
+  // The laptop comes back with a new key, so the host has to decide again.
+  b.shut();
+  b.vault.kept.delete("identity." + b.id);
+  await b.open();
+  await until(() => a.row(b.id)!.presentedFingerprint === b.fingerprint, "the new key");
   outcomes.push(await a.devices.act(device(b.id, "accept_change", impostor.fingerprint)));
   outcomes.push(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
   await linked(a, b);
@@ -380,8 +376,8 @@ test("secrets stay in the credential store: not in SQLite, logs, outcomes, the v
   await a.reopen();
 
   const secrets = [...a.vault.seen, ...b.vault.seen];
-  // Two identities and the pin secrets of each approval.
-  assert.equal(secrets.length, 5);
+  // Three identities and the pin secrets of each approval.
+  assert.equal(secrets.length, 6);
   const needles: string[] = [];
   for (const secret of secrets) {
     const raw = Buffer.from(secret, "hex");
@@ -482,6 +478,7 @@ test("idle costs no SQL and no timer, and each change has a small fixed cost", {
   await measure("restart", () => a.open());
   assert.deepEqual(cost, {
     create: 6, firstStart: 1, idle: 0, presentation: 0, trust: 7, duplicate: 1, refusal: 1,
-    linkUp: 1, messages: 0, linkDown: 1, revoke: 7, forget: 7, restart: 6
+    // The last one of revoke notes that the stored secret is gone too.
+    linkUp: 1, messages: 0, linkDown: 1, revoke: 8, forget: 7, restart: 6
   });
 });

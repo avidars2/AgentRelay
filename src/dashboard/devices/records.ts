@@ -11,11 +11,16 @@ export type StoredMachine = {
   trust: "paired" | "changed" | "revoked";
   // Full public key fingerprint that the operator approved.
   fingerprint: string;
-  // Null unless paired. See seal() in identity.ts.
+  // Ties the approved key to the credential store. A changed machine keeps
+  // it, so the approved key can return. See seal() in identity.ts.
   seal: string | null;
   host: string | null;
   port: number | null;
   lastContact: number | null;
+  // Another key it showed when it was revoked. Refused like the approved one.
+  rejected: string | null;
+  // 1 while the pin secret of a revoked machine may still be stored.
+  cleanup: number;
 };
 export type Receipt = { request: string; version: number; summary: string };
 
@@ -31,7 +36,8 @@ export class DeviceRecords {
     db.exec(`CREATE TABLE IF NOT EXISTS dash_device_machines (
       machine TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT,
       trust TEXT NOT NULL CHECK(trust IN ('paired','changed','revoked')),
-      fingerprint TEXT NOT NULL, seal TEXT, host TEXT, port INTEGER, lastContact INTEGER)`);
+      fingerprint TEXT NOT NULL, seal TEXT, host TEXT, port INTEGER, lastContact INTEGER,
+      rejected TEXT, cleanup INTEGER NOT NULL DEFAULT 0)`);
     db.exec(`CREATE TABLE IF NOT EXISTS dash_device_receipts (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT UNIQUE NOT NULL,
       request TEXT NOT NULL, version INTEGER NOT NULL, summary TEXT NOT NULL, at INTEGER NOT NULL)`);
@@ -61,10 +67,12 @@ export class DeviceRecords {
   }
 
   save(row: StoredMachine) {
-    this.run(`INSERT INTO dash_device_machines VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(machine) DO UPDATE SET
+    this.run(`INSERT INTO dash_device_machines VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(machine) DO UPDATE SET
       name=excluded.name, platform=excluded.platform, trust=excluded.trust, fingerprint=excluded.fingerprint,
-      seal=excluded.seal, host=excluded.host, port=excluded.port, lastContact=excluded.lastContact`,
-      row.machine, row.name, row.platform, row.trust, row.fingerprint, row.seal, row.host, row.port, row.lastContact);
+      seal=excluded.seal, host=excluded.host, port=excluded.port, lastContact=excluded.lastContact,
+      rejected=excluded.rejected, cleanup=excluded.cleanup`,
+      row.machine, row.name, row.platform, row.trust, row.fingerprint, row.seal, row.host, row.port, row.lastContact,
+      row.rejected, row.cleanup);
   }
 
   remove(machine: string) {
@@ -79,6 +87,7 @@ export class DeviceRecords {
   // The change and its receipt commit together or not at all. Returns the
   // new device revision. change must not await.
   confirm(operation: string, request: string, summary: string, at: number, change: () => void) {
+    // Outside the try. When this fails there is nothing of ours to roll back.
     this.db.exec("BEGIN IMMEDIATE");
     try {
       change();
@@ -91,7 +100,11 @@ export class DeviceRecords {
       this.db.exec("COMMIT");
       return revision;
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // SQLite may have rolled back by itself, for example on a full disk.
+      }
       throw error;
     }
   }

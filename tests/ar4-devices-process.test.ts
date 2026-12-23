@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { rmSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import type { Machine, Outcome } from "../dashboard/src/contracts.js";
-import { confirmed, device, station, until } from "./ar4-devices-kit.js";
+import { confirmed, device, gone, loopback, station, until } from "./ar4-devices-kit.js";
 import { cleanupChild } from "./helpers.js";
 import { temporaryHome } from "./temp-home.js";
 
@@ -94,3 +95,19 @@ test("a paired machine in another process reconnects after it is killed and afte
     laptop.tell({ stop: true });
     await once(laptop.child, "close");
   });
+
+test("a process stops while silent connections are still held open from outside", { timeout: 30_000 }, async t => {
+  const home = temporaryHome();
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const laptop = launch(t, join(home, "laptop.sqlite"), {});
+  await laptop.ready();
+  const silent = [1, 2, 3].map(() => connect(laptop.last!.port!, loopback));
+  t.after(() => { for (const socket of silent) socket.destroy(); });
+  const ended = silent.map(gone);
+  await Promise.all(silent.map(socket => once(socket, "connect")));
+  const started = Date.now();
+  laptop.tell({ stop: true });
+  assert.deepEqual(await once(laptop.child, "close"), [0, null]);
+  assert.ok(Date.now() - started < 3000);
+  await Promise.all(ended);
+});
