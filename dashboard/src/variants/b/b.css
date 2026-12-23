@@ -1,0 +1,101 @@
+/* Design B. Everything is scoped to its theme class or its own b- classes. */
+.theme-b {
+  --bg: #f0f4f7; --surface: #ffffff; --raised: #ffffff; --line: #d5dee6;
+  --text: #1b2a38; --muted: #526373; --accent: #1f57b8; --on-accent: #ffffff;
+  --active: #1f57b8; --ok: #22683f; --warn: #865000; --danger: #ad2d25; --unknown: #6b45a3;
+  --body: "Avenir Next", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: "Avenir Next", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --code: "SF Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
+  --round: 10px; --gap: 1.25rem; --size: 1rem;
+  --b-tint: #e1eaf7;
+  color-scheme: light;
+}
+@layer components {
+  .b-shell { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
+  .b-masthead { display: flex; align-items: center; gap: .5rem 2.5rem; padding: .5rem max(2.5rem, (100% - 75rem) / 2) 0; }
+  .b-brand { min-width: 0; max-width: 16rem; overflow: hidden; font: 600 1.0625rem/1.4 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+  .b-nav { display: flex; flex-wrap: wrap; gap: .125rem; margin: 0 -.75rem 0 auto; }
+  .b-nav .nav-item { position: relative; min-height: 2.5rem; padding: .375rem .75rem; color: var(--muted); font-size: .9375rem; font-weight: 500; }
+  .b-nav .nav-item:hover { color: var(--text); }
+  .b-nav .nav-item[aria-current=page] { background: none; color: var(--text); font-weight: 600; }
+  .b-nav .nav-item[aria-current=page]::after { content: ""; position: absolute; right: .75rem; bottom: .125rem; left: .75rem; height: 3px; border-radius: 2px; background: var(--accent); }
+  .b-nav .count { margin-left: 0; background: var(--b-tint); color: var(--accent); }
+
+  /* The shared sections get the same margins and a centred page. */
+  /* Positioned, so text for screen readers scrolls with its list and never widens the page. */
+  .theme-b :is(.section, .tasks-main, .tasks-side) { position: relative; }
+  .theme-b .section { padding: 1.5rem 2.5rem 2.5rem; }
+  .theme-b .section > :is(.agents, .ap-page, .msg, .machines, .history, .settings) { max-width: 75rem; margin-inline: auto; }
+  .theme-b .section > .history { max-width: 60rem; }
+  .theme-b .section > * h1 { font-size: 1.75rem; line-height: 1.25; letter-spacing: -.01em; }
+  /* No weight of its own, so the shared parts keep their smaller buttons. */
+  :where(.theme-b) .btn { min-height: 2.25rem; padding-inline: 1rem; }
+  .theme-b .task-column { background: color-mix(in srgb, var(--accent) 6%, var(--bg)); }
+  /* The board scrolls by itself, so it may use the space down to the edge. */
+  .b-shell[data-section=Tasks] .section { padding-bottom: 1rem; }
+
+  .b-today { display: grid; gap: 2.25rem; max-width: 75rem; margin: 0 auto; padding: 1rem 0 2rem; container-type: inline-size; }
+  .b-intro { display: grid; gap: .625rem; max-width: 44rem; }
+  .theme-b .b-intro h1 { font: 600 2.25rem/1.2 var(--display); letter-spacing: -.02em; text-wrap: balance; }
+  .b-intro > p:not(.callout) { color: var(--muted); font-size: 1.125rem; line-height: 1.55; }
+  .b-intro .callout { margin-top: .5rem; padding: .875rem 1rem; }
+  .b-columns { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: 2.25rem 4.5rem; align-items: start; }
+  @container (max-width: 56rem) { .b-columns { grid-template-columns: minmax(0, 1fr); } }
+  .b-work { display: grid; gap: 2.5rem; min-width: 0; }
+
+  .b-group { display: grid; gap: .625rem; min-width: 0; }
+  .b-group h2 { font: 600 1.125rem/1.4 var(--display); }
+  .b-group .empty { padding: .25rem 0; }
+  .b-quiet { color: var(--muted); font-size: .9375rem; }
+  .b-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .625rem; }
+  .b-aside { color: var(--muted); font-size: .9375rem; }
+  .b-link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .b-more { justify-self: start; color: var(--accent); }
+
+  .b-avatar {
+    display: grid; flex: none; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+    background: var(--b-tint); color: var(--accent); font-weight: 600; line-height: 1;
+  }
+  .b-avatar[data-dim] { border: 1px solid var(--line); background: var(--surface); color: var(--muted); }
+
+  .b-needs { display: grid; gap: .25rem; }
+  .b-lead {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 1rem 1.125rem;
+    margin-bottom: .5rem; padding: 1.5rem; border-radius: 18px; background: var(--surface);
+    box-shadow: 0 1px 2px rgb(27 42 56 / .08), 0 10px 28px rgb(27 42 56 / .07);
+  }
+  .b-lead > .b-avatar { align-self: start; width: 2.75rem; height: 2.75rem; font-size: 1.125rem; }
+  .b-lead-text { display: grid; gap: .25rem; min-width: 0; }
+  .b-lead h3 { font: 600 1.375rem/1.3 var(--display); overflow-wrap: anywhere; }
+  .b-lead p { max-width: 36rem; color: var(--muted); overflow-wrap: anywhere; }
+  .theme-b .b-lead .btn { min-height: 2.75rem; border-radius: 99px; padding-inline: 1.25rem; }
+  @container (max-width: 40rem) { .b-lead { grid-template-columns: auto minmax(0, 1fr); } .b-lead .btn { grid-column: 2; justify-self: start; } }
+
+  /* Rows reach outside the text column, so their text lines up with the headings. */
+  .b-row, .b-person {
+    display: flex; align-items: center; gap: .875rem; width: calc(100% + 1.5rem); margin-inline: -.75rem; padding: .625rem .75rem;
+    border-radius: var(--round); text-align: left; cursor: pointer;
+  }
+  :is(.b-row, .b-person):hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+  .b-list > li + li > .b-row { position: relative; }
+  .b-list > li + li > .b-row::before { content: ""; position: absolute; top: 0; right: .75rem; left: .75rem; border-top: 1px solid var(--line); }
+  .b-row-text { display: grid; flex: 1; min-width: 0; }
+  .b-row strong { font-weight: 600; overflow-wrap: anywhere; }
+  .b-row-end { display: flex; flex-wrap: wrap; flex: none; align-items: center; justify-content: flex-end; gap: .125rem .875rem; }
+  /* One line here. The section that opens has the full text. */
+  .b-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .b-people { display: grid; }
+  .b-person { align-items: flex-start; }
+  .b-person > span:last-child { display: grid; min-width: 0; }
+  .b-person strong { font-weight: 600; }
+  .b-person-state { font-size: .9375rem; overflow-wrap: anywhere; }
+  .b-person-state[data-tone=danger] { color: var(--danger); }
+  .b-person-state[data-tone=warn] { color: var(--warn); }
+  .b-person-state[data-tone=unknown] { color: var(--unknown); }
+  .b-available { display: grid; gap: .125rem; }
+  .b-available h3 { color: var(--muted); font-size: .9375rem; }
+  .b-available ul { display: flex; flex-wrap: wrap; gap: .375rem; }
+  .b-name { min-height: 1.875rem; padding: .125rem .75rem; border: 1px solid var(--line); border-radius: 1rem; overflow-wrap: anywhere; background: var(--surface); font-size: .9375rem; font-weight: 500; cursor: pointer; }
+  .b-name:hover { border-color: var(--muted); }
+}
