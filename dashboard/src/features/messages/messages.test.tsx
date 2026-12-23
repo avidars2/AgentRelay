@@ -320,7 +320,8 @@ test("the draft and the chosen conversation survive another section and another 
   const section = (name: RegExp) =>
     within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name });
   await user.click(section(/^Tasks/));
-  await user.click(screen.getByRole("radio", { name: /^B/ }));
+  // The tasks section has its own radios; the design switch is the "Design" group.
+  await user.click(within(screen.getByRole("group", { name: "Design" })).getByRole("radio", { name: /^B/ }));
   await user.click(section(/^Messages/));
   expect(field()).toHaveValue("Half written");
   expect(within(composer()).getByLabelText("Ask for acknowledgment")).toBeChecked();
