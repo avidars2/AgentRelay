@@ -16,13 +16,26 @@ export type CoordinationTransport = TextTransport & {
   // Binds an agent to one managed text session. send carries a packet to its
   // guest. A second session for the same agent replaces the first.
   attach(agent: string, send: (packet: object) => boolean): SessionLink;
+  // Clears every timer. Nothing is repeated after it.
+  close(): void;
 };
+export type Timers = { set(run: () => void, ms: number): unknown; clear(timer: unknown): void };
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: timer => clearTimeout(timer as NodeJS.Timeout)
+};
+// A machine link can lose a packet without any sign of it, for example while
+// two connections cross. So a request without an answer is repeated after each
+// of these waits, always with the same identity. A guest that has it already
+// answers from its record or stays silent, and never takes a second turn.
+const repeatAfter = [5_000, 10_000, 20_000, 40_000, 80_000];
 
 // id is new for every attach, so no request identity ever repeats. spentWorker
 // is a worker that already took turns from another session of this service.
 // expired: its text under way became too old to repeat. The coordinator can only
 // repeat it or stay busy with it, so the session takes no more text.
 type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; expired?: boolean;
+  repeats: number; timer?: unknown;
   flight?: { id: number; request: string; expires: number } };
 
 const reasons = {
@@ -60,8 +73,9 @@ const reasons = {
 // past them: it would refuse a new text or answer it with an old answer. So the
 // workers that took a turn are stored, and none is used by a second session.
 // The clock is the one of the message provider, which sets when a text expires.
-export function createCoordinationTransport({ db, clock = Date.now }: { db: DatabaseSync; clock?: () => number }):
-  CoordinationTransport {
+export function createCoordinationTransport(
+  { db, clock = Date.now, timers = systemTimers }: { db: DatabaseSync; clock?: () => number; timers?: Timers }
+): CoordinationTransport {
   db.exec("CREATE TABLE IF NOT EXISTS dash_message_workers (owner TEXT PRIMARY KEY) WITHOUT ROWID");
   const findWorker = db.prepare("SELECT 1 FROM dash_message_workers WHERE owner = ?");
   const addWorker = db.prepare("INSERT OR IGNORE INTO dash_message_workers (owner) VALUES (?)");
@@ -89,9 +103,34 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
 
   // Every packet of the coordinator leaves here. A flight exists only once its
   // text has left, so an ask that finds one is a repeat after a reconnect or resume.
-  function pass(session: Session, packet: object, send: (packet: object) => boolean) {
+  function pass(agent: string, session: Session, packet: object, send: (packet: object) => boolean) {
     if (session.flight && clock() > session.flight.expires) session.expired = true;
-    return !session.expired && send(packet);
+    if (session.expired) return false;
+    repeatLater(agent, session);
+    return send(packet);
+  }
+
+  function stopRepeating(session: Session) {
+    if (session.timer !== undefined) timers.clear(session.timer);
+    session.timer = undefined;
+  }
+
+  function repeatLater(agent: string, session: Session) {
+    stopRepeating(session);
+    const wait = repeatAfter[session.repeats];
+    if (wait === undefined) return;
+    session.timer = timers.set(() => {
+      session.timer = undefined;
+      // A resume or a reconnect repeats it by itself.
+      if (!session.flight || frozen || !session.coordinator.status().online) return;
+      session.repeats++;
+      try {
+        // The coordinator repeats its pending request when it is told to go on.
+        session.coordinator.freeze(false);
+        settle(agent, session);
+        flush();
+      } catch { /* Nobody waits for a timer. A later answer still counts. */ }
+    }, wait);
   }
 
   // After the coordinator returned: reports a repeat that was held back.
@@ -102,12 +141,14 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
   }
 
   function observe(agent: string, session: Session, event: CoordinationEvent) {
+    session.repeats = 0;
     if (event.event === "online" && !event.resumed) {
       session.spentWorker = findWorker.get(session.coordinator.worker()!) !== undefined;
     }
     if (event.event !== "online" && event.id === session.flight?.id) {
       const { request } = session.flight;
       session.flight = undefined;
+      stopRepeating(session);
       queue.push(event.event === "answer" ? { type: "outcome", request, state: "delivered", reply: event.text }
         : { type: "outcome", request, state: "unknown", reason: reasons.model });
     }
@@ -136,13 +177,14 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
 
     attach(agent, send) {
       const old = sessions.get(agent);
-      const session: Session = { id: randomUUID(),
-        coordinator: new Coordinator(packet => pass(session, packet, send), event => observe(agent, session, event)) };
+      const session: Session = { id: randomUUID(), repeats: 0,
+        coordinator: new Coordinator(packet => pass(agent, session, packet, send), event => observe(agent, session, event)) };
       session.coordinator.freeze(frozen);
       sessions.set(agent, session);
       if (old) {
         old.coordinator.disconnected();
         lose(agent, old, reasons.closed);
+        stopRepeating(old);
         old.flight = undefined;
       }
       flush();
@@ -174,6 +216,7 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
           sessions.delete(agent);
           session.coordinator.disconnected();
           lose(agent, session, reasons.closed);
+          stopRepeating(session);
           session.flight = undefined;
           flush();
         }
@@ -193,6 +236,7 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
       if (waits) return { state: "deferred", reason: waits };
       // Stored first, so a crash cannot leave a used worker unknown.
       if (status.turns === 0) addWorker.run(coordinator.worker()!);
+      session.repeats = 0;
       try {
         coordinator.ask(text);
       } catch {
@@ -208,10 +252,15 @@ export function createCoordinationTransport({ db, clock = Date.now }: { db: Data
     freeze(enabled) {
       frozen = enabled;
       for (const [agent, session] of sessions) {
+        session.repeats = 0;
         session.coordinator.freeze(enabled);
         settle(agent, session);
       }
       flush();
+    },
+
+    close() {
+      for (const session of sessions.values()) stopRepeating(session);
     },
 
     subscribe(listener) {

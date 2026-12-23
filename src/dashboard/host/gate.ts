@@ -5,6 +5,9 @@ import type { Session, Sessions } from "./sessions.js";
 export type Refusal = { status: 401 | 403 | 421; error: "host" | "origin" | "session" };
 export type Gate = ReturnType<typeof createGate>;
 
+// Far more than a proof with its protocol name. A longer list is not read.
+const longestProof = 128;
+
 // A header sent twice is ambiguous. Null never equals an allowed value.
 function single(req: IncomingMessage, name: string): string | null | undefined {
   const values = req.headersDistinct[name];
@@ -32,6 +35,7 @@ export function createGate(origin: string, sessions: Sessions) {
   // local server can read and plant them. They are never looked at.
   function session(req: IncomingMessage, from: "header" | "protocol"): Session | null {
     let proof = single(req, from === "header" ? proofHeader : "sec-websocket-protocol");
+    if (proof && proof.length > longestProof) return null;
     if (from === "protocol" && proof) {
       // A browser cannot add headers to an upgrade, only this list.
       const [name, value, ...more] = proof.split(",").map(item => item.trim());

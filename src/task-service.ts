@@ -40,6 +40,8 @@ export type OperatorConsole = {
   holder(role: Role): string | null;
   // The stored grant, also after it expired. Null once it is revoked.
   session(id: string): Principal | null;
+  // Whether this service lets that session take new work now.
+  mayTakeWork(session: string): boolean;
 };
 
 function requireRule(ok: unknown, code = "forbidden"): asserts ok {
@@ -224,7 +226,8 @@ export class TaskService {
           }),
           policy: () => inside(() => this.auth.policy()),
           holder: role => inside(() => this.auth.holder(role)),
-          session: id => inside(() => this.auth.stored(id))
+          session: id => inside(() => this.auth.stored(id)),
+          mayTakeWork: session => inside(() => this.mayTakeWork(session))
         });
       });
     } finally {

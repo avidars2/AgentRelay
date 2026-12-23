@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { roles, type DenialCode } from "../../../dashboard/src/contracts.js";
+import { roles, type DenialCode, type Role } from "../../../dashboard/src/contracts.js";
 
 export const bounds = {
   text: 1_600, reply: 3_200, reason: 240, recipients: 16, operation: 100, request: 200,
@@ -18,6 +18,10 @@ export class MessageRefused extends Error {
 export const messageId = /^m-([1-9]\d{0,14})$/;
 // Agent and task names are opaque here. Only their size and shape are bounded.
 export const name = z.string().regex(/^[^\s\p{Cc}]{1,64}$/u);
+// Stands for the recipient while nobody holds a role, in the words that the
+// preview uses. It is no agent name, so no text can ever be handed to it.
+export const nextPrimary = (role: Role) => `next primary ${role}`;
+export const isNextPrimary = (agent: string) => roles.some(role => agent === nextPrimary(role));
 const address = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("agent"), id: name }),
   z.strictObject({ kind: z.literal("role"), role: z.enum(roles) }),
@@ -36,7 +40,7 @@ export const intent = z.strictObject({ ...body, kind: z.literal("message"), expe
 export const posted = z.strictObject({ ...body, sender: name,
   kind: z.enum(["instruction", "message", "coordination", "correction"]) });
 export type Posted = z.infer<typeof posted>;
-export const recipientList = z.array(name).min(1).max(bounds.recipients);
+export const recipientList = z.array(z.union([name, z.enum(roles.map(nextPrimary))])).min(1).max(bounds.recipients);
 
 export const historyQuery = z.strictObject({
   search: z.string().optional(), taskId: z.string().max(64).optional(), importantOnly: z.boolean().optional(),

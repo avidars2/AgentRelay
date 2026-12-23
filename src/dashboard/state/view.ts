@@ -3,7 +3,7 @@
 import { isTerminal } from "../../task-lifecycle.js";
 import type { TaskService } from "../../task-service.js";
 import type {
-  Agent, Approval, Capability, Client, Role, TaskView
+  Agent, Approval, Capability, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
 
 type Overview = ReturnType<TaskService["overview"]>;
@@ -15,7 +15,18 @@ export type Connected = { fingerprint: string; machine: string | null; connected
 
 // What the owner of working sessions knows about them. Null means that it
 // does not know. An id without an entry is not known at all.
-export type SessionFacts = { name: string | null; paused: boolean | null };
+export type SessionFacts = {
+  name: string | null; paused: boolean | null;
+  // Where it belongs, also while it is not connected.
+  machine?: string | null;
+  usage?: Agent["usage"];
+  // Its usage is used up, so it takes no new work.
+  limited?: boolean;
+  // When it ends or ended. The grant itself no longer says so after the end.
+  expires?: number | null;
+  // What it last was, once its access was revoked.
+  last?: { role: Role; tier: Tier } | null;
+};
 
 // An approval request is one task version waiting for the operator.
 export const approvalId = (taskId: string, taskVersion: number) => `gate-${taskId}-${taskVersion}`;
@@ -41,14 +52,38 @@ export function taskView({ id, job, evidence, pending, overdue }: TaskRow): Task
   };
 }
 
-// What a decision does under the service rules, not what the work will do.
-const effects = {
-  assignment: "The task may be offered and accepted. Work that needs approval still asks again.",
-  work: "The owner may start this work once. A new instruction or a change of the access rules ends the approval.",
-  human_check: "Closes the task as done. Only the operator can confirm this kind of work."
-} as const;
+// The same words as in the preview (dashboard/src/preview/rules.ts).
+const impacts: Partial<Record<Work, string>> = {
+  build: "Uses the reserved build files until the build ends.",
+  edit: "Changes files in the repository copy of this agent.",
+  commit: "Adds a commit to the local branch.",
+  push: "Other people can see the pushed branch.",
+  merge: "Changes the main branch for everyone.",
+  deploy: "Visitors see the new version at once.",
+  destructive: "Deletes data. This may not be reversible.",
+  security: "Reads security settings. Nothing is changed."
+};
+const impactOf = (kind: Approval["kind"], work: Work) =>
+  kind === "assignment" ? "The builder may accept it. Work that needs approval still asks again."
+  : kind === "human_check" ? "Closes the task as done. Only you can confirm this kind of work."
+  : impacts[work] ?? "Uses agent time. Nothing leaves this workspace.";
 
-export function approval(task: TaskView, tier: TaskRow["tier"], builder: string | null): Approval | null {
+// The tier behind a request after a grant ended: what the service would answer
+// if both sessions were still active. Display only, the service decides.
+function lastTier(task: TaskView, kind: Approval["kind"], agents: Agent[], routes: RouteRule[]): Tier {
+  const find = (id: string | null) => agents.find(agent => agent.id === id);
+  const origin = find(task.origin);
+  const owner = kind === "assignment" ? { role: "builder" as const, tier: "C" as const } : find(task.owner);
+  // Nothing is known about one of them, so nothing is trusted.
+  if (!origin || !owner) return "A";
+  const limits = routes.filter(({ from, to }) => (from === "orchestrator" && to === "builder") ||
+    (from === origin.role && to === owner.role));
+  return [origin.tier, owner.tier, ...limits.map(route => route.tier)].sort()[0]!;
+}
+
+export function approval(
+  task: TaskView, tier: TaskRow["tier"], builder: string | null, agents: Agent[], routes: RouteRule[]
+): Approval | null {
   const kind = task.pending === "assignment_approval" ? "assignment" : task.pending === "work_approval" ? "work"
     : task.pending === "human_check" ? "human_check" : null;
   if (!kind) return null;
@@ -58,10 +93,9 @@ export function approval(task: TaskView, tier: TaskRow["tier"], builder: string 
     action: { assignment: `Assign “${task.title}”`, work: `Start ${task.work} work for “${task.title}”`,
       human_check: `Confirm the ${task.work} result of “${task.title}”` }[kind],
     requester: kind === "assignment" ? task.origin : task.owner,
-    target: kind === "assignment" ? builder ?? "No primary builder" : task.repository ?? "Not reported",
+    target: kind === "assignment" ? builder ?? "Primary builder" : task.repository ?? "No repository",
     scope: [task.work, ...task.resources],
-    // Without an active grant nothing is trusted, so the narrowest tier applies.
-    tier: tier ?? "A", impact: effects[kind], requestedAt: task.changedAt
+    tier: tier ?? lastTier(task, kind, agents, routes), impact: impactOf(kind, task.work), requestedAt: task.changedAt
   };
 }
 
@@ -92,26 +126,30 @@ export function people(
   const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
   const facts = known([...granted, ...ended.map(([session]) => session)]);
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
-  // Not reported by any client yet: provider, model and usage.
-  const unknown = { provider: null, model: null, usage: null } as const;
+  // Not reported by any client yet.
+  const unknown = { provider: null, model: null } as const;
   const agents = sessions.map((grant): Agent => {
     const link = links.get(grant.fingerprint);
     // The contract has no word for a pause that is not known. The task
     // service alone pauses nobody.
-    const paused = facts.get(grant.session)?.paused ?? false;
+    const known = facts.get(grant.session);
+    const paused = known?.paused ?? false;
     return {
-      id: grant.session, name: nameOf(grant.role, grant.session), machine: link?.machine ?? null,
+      id: grant.session, name: nameOf(grant.role, grant.session), machine: link?.machine ?? known?.machine ?? null,
       role: grant.role, primary: grant.primary, tier: grant.tier,
       state: !link ? "offline" : grant.expires <= now ? "expired"
-        : paused ? "paused" : working.has(grant.session) ? "working" : "waiting",
-      ...unknown, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: grant.expires, paused }, messaging: messaging(grant.session)
+        : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
+      ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
+      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session)
     };
   });
-  for (const [session, role] of ended) {
+  for (const [session, guess] of ended) {
+    // Without a record the task says which role it was, and nothing is trusted.
+    const known = facts.get(session);
+    const { role, tier } = known?.last ?? { role: guess, tier: "A" as const };
     agents.push({
-      id: session, name: nameOf(role, session), machine: null, role, primary: false, tier: "A",
-      state: "expired", ...unknown, reportsTo: latest.get(session)?.origin ?? null,
+      id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
+      state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
       session: null, messaging: messaging(session)
     });
   }

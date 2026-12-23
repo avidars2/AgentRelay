@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole } from "../../task-service.js";
 import { activeSessions } from "./authority.js";
@@ -44,13 +45,31 @@ function confirmSession(tx: OperatorConsole, agentId: string, durationMs: number
   return session;
 }
 
-export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSessions): Done {
+const stored = (db: DatabaseSync) =>
+  db.prepare("SELECT session FROM task_grants").all().map(row => String(row.session));
+
+// A grant for a key with an ended session replaces that session. Work that it
+// left running must be settled first, or nobody could ever report it.
+function checkReplaced(db: DatabaseSync, before: string[]) {
+  const now = new Set(stored(db));
+  const gone = before.filter(session => !now.has(session));
+  if (!gone.length) return;
+  const left = db.prepare(`SELECT 1 FROM task_history WHERE (task_id, version) IN (
+      SELECT task_id, max(version) FROM task_history GROUP BY task_id
+    ) AND json_extract(snapshot, '$.phase')='running'
+      AND json_extract(snapshot, '$.owner') IN (SELECT value FROM json_each(?)) LIMIT 1`).get(JSON.stringify(gone));
+  if (left) throw Error("A replaced session still runs work");
+}
+
+export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSessions, db: DatabaseSync): Done {
   const { clientId, name, role, tier, durationMs } = intent;
   checkPolicy(tx, intent.policyVersion);
   need(tier !== "C" || intent.confirmed, "confirmation_required",
     "Confirm that this agent may work with few questions.");
   const from = tx.holder(role);
+  const before = stored(db);
   const agentId = sessions.start(tx, { clientId, name, role, tier, durationMs });
+  checkReplaced(db, before);
   const session = confirmSession(tx, agentId, durationMs);
   if (session.role !== role || session.tier !== tier) throw Error("Session does not match the request");
   return {
@@ -78,7 +97,8 @@ export function pause({ tx }: Step, intent: Body<"pause">, sessions: WorkingSess
   // Stopping new work must always work, also from a view that is out of date.
   if (!intent.paused) checkPolicy(tx, intent.policyVersion);
   sessions.pause(tx, intent.agentId, intent.paused);
-  if (intent.paused && sessions.mayTakeWork(intent.agentId)) throw Error("The agent was not paused");
+  // The task service enforces a pause, so its own answer is the one that counts.
+  if (intent.paused && tx.mayTakeWork(intent.agentId)) throw Error("The agent was not paused");
   return { target: intent.agentId, result: { policyVersion: tx.policy().version, paused: intent.paused },
     summary: intent.paused ? "Paused the agent. It takes no new work, but it can report."
       : "The agent can take work again." };

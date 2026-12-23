@@ -1,7 +1,7 @@
 // What leaves the store: only the fields of the shared contract. No request
 // identity, operation, digest or anything else of a transport is copied out.
 import type { Address, Delivery, HistoryEntry, Message } from "../../../dashboard/src/contracts.js";
-import { messageId, MessageRefused } from "./input.js";
+import { isNextPrimary, messageId, MessageRefused } from "./input.js";
 import { redact } from "./redact.js";
 import type { DeliveryRow, MessageRow } from "./store.js";
 
@@ -28,7 +28,7 @@ export function cursorSeq(cursor: string | undefined) {
 export function visible(row: DeliveryRow): Delivery {
   const state = row.state === "sent" ? "queued" : row.state === "withdrawn" ? "failed" : row.state;
   const notes = [row.copy ? "Copy for the orchestrator." : null,
-    row.moved_from === null ? null : `Moved from ${row.moved_from} when the role changed its primary session.`,
+    row.moved_from === null || isNextPrimary(row.moved_from) ? null : `Moved from ${row.moved_from} when the role changed its primary session.`,
     row.reason].filter(note => note !== null);
   return { agent: row.agent, state, reason: notes.length ? notes.join(" ") : null };
 }

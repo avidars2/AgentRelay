@@ -1,7 +1,7 @@
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
-import { checkPolicy, command, need, Refusal } from "./refusal.js";
+import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
 import { seenTask, type Body, type Done, type Step } from "./tasks.js";
 
 export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
@@ -24,8 +24,11 @@ export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
 
 export function tier({ tx }: Step, intent: Body<"tier">): Committed {
   checkPolicy(tx, intent.policyVersion);
-  need(intent.tier !== "C" || intent.confirmed, "confirmation_required",
-    "Confirm that this agent may work with few questions.");
+  if (intent.tier === "C" && !intent.confirmed) {
+    // Confirming could not help an agent that has no session.
+    need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
+    refuse("confirmation_required", "Confirm that this agent may work with few questions.");
+  }
   const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
   return { target: intent.agentId, result: policyOf(result),
     summary: `The agent now works at tier ${intent.tier}. Earlier approvals must be given again.` };

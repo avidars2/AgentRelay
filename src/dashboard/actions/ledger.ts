@@ -52,6 +52,17 @@ export type AuditEntry = {
 };
 export type Ledger = ReturnType<typeof openLedger>;
 
+export type LedgerFilter = {
+  before: number | null; limit: number; kinds: readonly IntentKind[]; search: string | null;
+};
+
+const entry = (row: Record<string, unknown>): AuditEntry => ({
+  seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
+  actor: "operator", kind: String(row.kind) as IntentKind,
+  target: row.target === null ? null : String(row.target),
+  detail: JSON.parse(String(row.detail)), summary: String(row.summary)
+});
+
 // One row is both the receipt of an operation and its audit record. It is
 // written in the transaction of the action, so it exists exactly when the
 // action happened.
@@ -82,12 +93,18 @@ export function openLedger(db: DatabaseSync) {
       const size = Math.min(50, Math.max(1, Math.trunc(limit) || 1));
       return db.prepare(`SELECT seq, operation, at, kind, target, detail, summary FROM dash_actions
         WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
-        .all(before ?? Number.MAX_SAFE_INTEGER, size).map(row => ({
-          seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
-          actor: "operator", kind: String(row.kind) as IntentKind,
-          target: row.target === null ? null : String(row.target),
-          detail: JSON.parse(String(row.detail)), summary: String(row.summary)
-        }));
+        .all(before ?? Number.MAX_SAFE_INTEGER, size).map(entry);
+    },
+
+    // The same, of some kinds only. search is matched as the task journal
+    // matches it, with the function that it adds to this handle.
+    select(filter: LedgerFilter): AuditEntry[] {
+      return db.prepare(`SELECT seq, operation, at, kind, target, detail, summary FROM dash_actions
+        WHERE seq < :before AND kind IN (SELECT value FROM json_each(:kinds))
+          AND (:search IS NULL OR dash_matches(:search, summary, kind, actor, target))
+        ORDER BY seq DESC LIMIT :limit`)
+        .all({ before: filter.before ?? Number.MAX_SAFE_INTEGER, kinds: JSON.stringify(filter.kinds),
+          search: filter.search?.toUpperCase().normalize("NFC") ?? null, limit: filter.limit }).map(entry);
     }
   };
 }
