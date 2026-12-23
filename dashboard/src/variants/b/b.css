@@ -54,7 +54,7 @@
   .b-folded h3 { color: var(--muted); font-size: .9375rem; }
   .b-folded ul { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
   .b-folded .b-link { text-align: left; overflow-wrap: anywhere; }
-  .b-more { justify-self: start; color: var(--accent); }
+  .b-more { justify-self: start; margin-left: -1rem; color: var(--accent); }
 
   .b-avatar {
     display: grid; flex: none; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%;

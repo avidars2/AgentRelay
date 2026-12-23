@@ -33,7 +33,8 @@ async function open(scenario: Scenario, change?: (view: WorkspaceView) => Worksp
     subscribe: (call: (view: WorkspaceView) => void) => source.subscribe(view => call(change(view)))
   }) : source;
   render(<App source={shown} />);
-  await screen.findByRole("heading", { level: 1 });
+  // The page that waits for the view has a heading too, so wait for the section.
+  await screen.findByRole("main", { name: "Overview" });
   return { source, user: userEvent.setup() };
 }
 const region = (name: string) => screen.getByRole("region", { name });
