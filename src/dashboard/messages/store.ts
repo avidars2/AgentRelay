@@ -1,0 +1,200 @@
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { Role } from "../../../dashboard/src/contracts.js";
+
+// What a delivery can be inside the service. "sent" has left and has no
+// outcome yet. "withdrawn" never left and never will: the operator took it back,
+// a correction replaced it, or it is an answer that is only recorded.
+export type State = "queued" | "sent" | "delivered" | "acknowledged" | "accepted" | "failed"
+  | "unsupported" | "unknown" | "withdrawn";
+
+export type MessageRow = {
+  seq: number; operation: string; digest: string; sender: string; kind: string; address: string;
+  body: string; at: number; task: string | null; reply_to: number | null; ack: number;
+  superseded_by: number | null;
+};
+export type DeliveryRow = {
+  message: number; position: number; agent: string; copy: number; state: State;
+  reason: string | null; request: string | null; changed: number;
+  // Who held this waiting text before the role changed its primary session.
+  moved_from: string | null;
+};
+// With when its text was written and the role whose primary it is for, if any.
+export type Addressed = DeliveryRow & { at: number; role: Role | null };
+export type Waiting = Addressed & { sender: string; body: string };
+export type Filter = { before: number | null; task: string | null; search: string | null;
+  important: boolean; limit: number };
+
+// request is the transport's own replay identity. It is unique, so one
+// outcome can never settle two deliveries. No column holds a secret.
+const schema = `
+  CREATE TABLE IF NOT EXISTS dash_messages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation TEXT NOT NULL UNIQUE,
+    digest TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    address TEXT NOT NULL,
+    body TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    task TEXT,
+    reply_to INTEGER REFERENCES dash_messages (seq),
+    ack INTEGER NOT NULL,
+    superseded_by INTEGER REFERENCES dash_messages (seq)
+  );
+  CREATE INDEX IF NOT EXISTS dash_messages_task ON dash_messages (task, seq) WHERE task IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS dash_deliveries (
+    message INTEGER NOT NULL REFERENCES dash_messages (seq),
+    agent TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    copy INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    reason TEXT,
+    request TEXT UNIQUE,
+    changed INTEGER NOT NULL,
+    moved_from TEXT,
+    PRIMARY KEY (message, agent)
+  ) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS dash_deliveries_open ON dash_deliveries (agent, message)
+    WHERE state IN ('queued', 'sent');
+`;
+const problem = "('failed', 'unsupported', 'unknown')";
+// Waiting text for a role: addressed to the role, or the orchestrator's copy.
+const forRole = `message IN (SELECT seq FROM dash_messages
+  WHERE (json_extract(address, '$.kind') = 'role' AND json_extract(address, '$.role') = ?2 AND copy = 0)
+    OR (copy = 1 AND ?2 = 'orchestrator'))`;
+const ofRole = `state = 'queued' AND agent = ?1 AND ${forRole}`;
+// The same rule for one row d of message m: the role, or null for any other text.
+const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
+  WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END`;
+// The first term lets SQLite use the partial index, so settled rows cost nothing.
+const queued = "d.state IN ('queued', 'sent') AND d.state = 'queued'";
+
+export function openStore(db: DatabaseSync) {
+  db.exec(schema);
+  const prepare = <Row>(sql: string) => {
+    const statement = db.prepare(sql);
+    return {
+      get: (...values: SQLInputValue[]) => statement.get(...values) as Row | undefined,
+      all: (...values: SQLInputValue[]) => statement.all(...values) as Row[],
+      run: (...values: SQLInputValue[]) => statement.run(...values)
+    };
+  };
+  const insertMessage = prepare(`INSERT INTO dash_messages
+    (operation, digest, sender, kind, address, body, at, task, reply_to, ack) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insertDelivery = prepare(`INSERT INTO dash_deliveries
+    (message, agent, position, copy, state, reason, changed) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const byOperation = prepare<MessageRow>("SELECT * FROM dash_messages WHERE operation = ?");
+  const bySeq = prepare<MessageRow>("SELECT * FROM dash_messages WHERE seq = ?");
+  const total = prepare<{ total: number }>("SELECT COUNT(*) AS total FROM dash_messages");
+  const newest = prepare<MessageRow>(
+    "SELECT * FROM (SELECT * FROM dash_messages ORDER BY seq DESC LIMIT ?) ORDER BY seq");
+  const page = prepare<MessageRow>(`SELECT * FROM dash_messages m
+    WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
+      AND (?3 IS NULL OR m.body LIKE ?3 ESCAPE '\\' OR m.sender LIKE ?3 ESCAPE '\\'
+        OR m.kind LIKE ?3 ESCAPE '\\' OR m.task LIKE ?3 ESCAPE '\\')
+      AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
+        WHERE d.message = m.seq AND d.state IN ${problem}))
+    ORDER BY m.seq DESC LIMIT ?5`);
+  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message
+    WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
+  const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
+  const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
+  const open = prepare<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM dash_deliveries WHERE agent = ? AND state IN ('queued', 'sent')");
+  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
+  const waitingRoles = prepare<{ role: Role }>(`SELECT DISTINCT ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND role IS NOT NULL ORDER BY role`);
+  const oldest = prepare<{ at: number | null }>(`SELECT MIN(m.at) AS at FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE ${queued}`);
+  const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
+    WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
+  const waitingAgents = prepare<{ agent: string }>(
+    "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
+  const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
+    WHERE message = ? AND agent = ?`);
+  const explain = prepare(`UPDATE dash_deliveries SET reason = ?1, changed = ?2
+    WHERE state = 'queued' AND (?3 IS NULL OR agent = ?3) AND reason IS NOT ?1`);
+  const lose = prepare(`UPDATE dash_deliveries SET state = 'unknown', reason = ?, changed = ?
+    WHERE state = 'sent'`);
+  const supersede = prepare(`UPDATE dash_messages SET superseded_by = ?1 WHERE task = ?2 AND seq < ?1
+    AND kind IN ('instruction', 'correction') AND superseded_by IS NULL
+    AND (?3 = 'operator' OR sender = ?3 OR (?4 = 1 AND sender <> 'operator'))`);
+  const takeBack = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
+    WHERE state = 'queued' AND message = ?`);
+  const withdraw = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
+    WHERE state = 'queued' AND message IN (SELECT seq FROM dash_messages WHERE superseded_by = ?)`);
+  const handOver = prepare(`UPDATE dash_deliveries SET agent = ?3, moved_from = ?1, reason = NULL, changed = ?4
+    WHERE ${ofRole} AND NOT EXISTS (SELECT 1 FROM dash_deliveries other
+      WHERE other.message = dash_deliveries.message AND other.agent = ?3)
+    AND NOT EXISTS (SELECT 1 FROM dash_messages own WHERE own.seq = dash_deliveries.message AND own.sender = ?3)`);
+  const holders = prepare<{ agent: string }>(`SELECT DISTINCT agent FROM dash_deliveries
+    WHERE state = 'queued' AND agent <> ?1 AND ${forRole} ORDER BY agent`);
+  const dropDouble = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?3, changed = ?4
+    WHERE ${ofRole}`);
+
+  return {
+    // All or nothing. Never open while a text is handed to a transport.
+    atomic<T>(work: () => T): T {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const result = work();
+        db.exec("COMMIT");
+        return result;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    insertMessage(row: Omit<MessageRow, "seq" | "superseded_by">) {
+      return Number(insertMessage.run(row.operation, row.digest, row.sender, row.kind, row.address, row.body,
+        row.at, row.task, row.reply_to, row.ack).lastInsertRowid);
+    },
+    insertDelivery(row: Omit<DeliveryRow, "request" | "moved_from">) {
+      insertDelivery.run(row.message, row.agent, row.position, row.copy, row.state, row.reason, row.changed);
+    },
+    byOperation: (operation: string) => byOperation.get(operation),
+    bySeq: (seq: number) => bySeq.get(seq),
+    total: () => total.get()!.total,
+    newest: (limit: number) => newest.all(limit),
+    page: (filter: Filter) =>
+      page.all(filter.before, filter.task, filter.search, filter.important ? 1 : 0, filter.limit),
+    deliveriesIn: (messages: number[]) => deliveriesIn.all(JSON.stringify(messages)),
+    delivery: (message: number, agent: string) => delivery.get(message, agent),
+    byRequest: (request: string) => byRequest.get(request),
+    open: (agent: string) => open.get(agent)!.total,
+    waiting: (agent: string) => waiting.all(agent),
+    // The roles that any text waits for.
+    waitingRoles: () => waitingRoles.all().map(row => row.role),
+    // When the oldest waiting text was written, or null.
+    oldest: () => oldest.get()!.at,
+    // Fails waiting texts written before a time. Returns how many.
+    expire: (before: number, reason: string, at: number) => Number(expire.run(reason, at, before).changes),
+    waitingAgents: () => waitingAgents.all().map(row => row.agent),
+    move(row: Pick<DeliveryRow, "message" | "agent">, state: State, reason: string | null,
+      request: string | null, at: number) {
+      move.run(state, reason, request, at, row.message, row.agent);
+    },
+    // Says why queued texts wait, for one agent or for all. Returns how many changed.
+    explain: (reason: string, at: number, agent: string | null) => Number(explain.run(reason, at, agent).changes),
+    // A text that left before a restart has no outcome that can still arrive.
+    lose: (reason: string, at: number) => Number(lose.run(reason, at).changes),
+    // By authority: the operator replaces any text, the orchestrator any text of
+    // an agent, and another agent only its own. Equal authority replaces nothing.
+    supersede: (correction: number, task: string, sender: string, lead: boolean) =>
+      Number(supersede.run(correction, task, sender, Number(lead)).changes),
+    // Takes back what still waits of one message. Returns how many rows.
+    takeBack: (message: number, reason: string, at: number) => Number(takeBack.run(reason, at, message).changes),
+    withdraw: (correction: number, reason: string, at: number) => Number(withdraw.run(reason, at, correction).changes),
+    // Everybody but the new primary for whom text of this role still waits.
+    holders: (to: string, role: string) => holders.all(to, role).map(row => row.agent),
+    // Moves waiting text of a role to its new primary. Returns how many moved.
+    handOver: (from: string, role: string, to: string, at: number) =>
+      Number(handOver.run(from, role, to, at).changes),
+    // What is left was written by the new primary or reaches it already. One is enough.
+    dropDouble: (from: string, role: string, reason: string, at: number) =>
+      Number(dropDouble.run(from, role, reason, at).changes)
+  };
+}
+export type Store = ReturnType<typeof openStore>;

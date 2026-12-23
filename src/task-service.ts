@@ -46,6 +46,9 @@ function requireRule(ok: unknown, code = "forbidden"): asserts ok {
   if (!ok) throw new Denied(code);
 }
 
+// Before acceptance an approval request is about assigning, as in deliver.
+const gateOwner = (job: Job) => job.phase === "created" || job.phase === "delivered" ? null : job.owner;
+
 export class TaskService {
   private readonly auth: Authority;
   private readonly journal: TaskJournal;
@@ -103,6 +106,86 @@ export class TaskService {
   private job(id: string) {
     return this.journal.current(id) as Job;
   }
+
+  // AR4.14 dashboard reads start. For the local operator's view only. No
+  // writes and no transaction. The rules below still decide every action.
+  // A session is listed while its grant is active, it is primary, it is on
+  // an unfinished task or its key is connected. deadline is the next time
+  // that expiry or a timeout changes this answer without a commit.
+  overview(now: number, bounds: { open: number; closed: number; connected: readonly string[] }) {
+    const policy = this.auth.policy();
+    const page = this.journal.latest(bounds.open, bounds.closed);
+    const involved = new Set<string>();
+    const times: number[] = [];
+    // Tasks between the same two sessions share one tier.
+    const tiers = new Map<string, Principal["tier"] | null>();
+    const tierOf = (job: Job) => {
+      const pair = `${job.origin} ${gateOwner(job) ?? ""}`;
+      if (!tiers.has(pair)) tiers.set(pair, this.gateTier(job, now));
+      return tiers.get(pair)!;
+    };
+    const tasks = page.rows.map(({ id, snapshot, evidence }) => {
+      const job = snapshot as Job;
+      const open = !isTerminal(job);
+      if (open) {
+        times.push(job.changedAt + job.timeoutMs);
+        for (const session of [job.origin, job.owner]) if (session) involved.add(session);
+      }
+      // pending() answers with exactly these words. Its inferred type is wider.
+      const pending = this.pending(job, now, policy.version) as "assignment_approval" |
+        "work_approval" | "human_check" | "profile_required" | "inactive_grant" | null;
+      return {
+        id, job, evidence, pending, overdue: open && now - job.changedAt >= job.timeoutMs,
+        tier: pending && pending !== "inactive_grant" && pending !== "profile_required"
+          ? tierOf(job) : null
+      };
+    });
+    const sessions = this.db.prepare(`
+      SELECT g.session, g.fingerprint, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
+      FROM task_grants AS g
+      LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
+      WHERE g.expires>? OR p.session IS NOT NULL
+        OR g.session IN (SELECT value FROM json_each(?))
+        OR g.fingerprint IN (SELECT value FROM json_each(?))
+      ORDER BY g.rowid`
+    ).all(now, JSON.stringify([...involved]), JSON.stringify(bounds.connected)).map(row => ({
+      session: String(row.session), fingerprint: String(row.fingerprint),
+      role: row.role as Principal["role"], tier: row.tier as Principal["tier"],
+      expires: Number(row.expires), primary: row.leads === 1
+    }));
+    const routes = this.db.prepare(
+      "SELECT sender,recipient,tier FROM task_routes ORDER BY sender,recipient"
+    ).all().map(row => ({
+      from: row.sender as Principal["role"], to: row.recipient as Principal["role"],
+      tier: row.tier as Principal["tier"]
+    }));
+    for (const { expires } of sessions) times.push(expires);
+    const ahead = times.filter(at => at > now);
+    return {
+      policy, sessions, routes, tasks, omitted: page.total - tasks.length,
+      deadline: ahead.length ? Math.min(...ahead) : null
+    };
+  }
+
+  // The narrowest tier behind an approval request. Null after a grant ended.
+  private gateTier(job: Job, now: number) {
+    try {
+      const origin = this.auth.active(job.origin, now);
+      const owner = gateOwner(job);
+      return this.auth.effective(origin,
+        owner ? this.auth.active(owner, now) : { role: "builder", tier: "C" });
+    } catch (error) {
+      if (error instanceof Denied && error.message === "unpaired") return null;
+      throw error;
+    }
+  }
+
+  // One page of recorded task changes, newest first.
+  timeline(filter: Parameters<TaskJournal["entries"]>[0]) {
+    const { rows, rest } = this.journal.entries(filter);
+    return { rest, rows: rows.map(({ snapshot, ...row }) => ({ ...row, job: snapshot as Job })) };
+  }
+  // AR4.14 dashboard reads end.
 
   // Fingerprint comes from the authenticated socket, never the payload.
   request(fingerprint: string, input: unknown) {
