@@ -11,7 +11,9 @@ import type { Body, Done, Step } from "./tasks.js";
 // Throw Refusal, or the service's Denied, to refuse.
 export interface WorkingSessions {
   // Starts a session for a connected client that waits for one. Returns the
-  // id of the new agent.
+  // id of the new agent. When its key still has an ended session, revoke that
+  // one through tx first, so that work it left running becomes unknown. A
+  // grant alone replaces the ended session without settling its work.
   start(tx: OperatorConsole, request: {
     clientId: string; name: string; role: Role; tier: Tier; durationMs: number;
   }): string;

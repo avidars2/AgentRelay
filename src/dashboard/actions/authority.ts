@@ -58,8 +58,11 @@ export function role({ tx }: Step, intent: Body<"role">): Done {
 export function revoke({ tx }: Step, intent: Body<"revoke">): Committed {
   // Taking access away must always work, also from a view that is out of date.
   const result = command(tx, { op: "revoke", session: intent.agentId });
-  return { target: intent.agentId, result: policyOf(result),
-    summary: "Revoked access. Its tasks stay assigned until you move them. Interrupt anything that it was still running." };
+  const lost = Number(result.interrupted);
+  return { target: intent.agentId, result: { ...policyOf(result), interrupted: lost },
+    summary: "Revoked access. Its tasks stay assigned until you move them." + (lost
+      ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now. Settle it before the work is repeated.`
+      : "") };
 }
 
 // All or nothing. The first refusal rolls every earlier step back.
@@ -71,7 +74,9 @@ export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
   const next = sessions.find(item => item.session === replacementId);
   need(next, "expired", "The replacement has no active working session. Start or extend one first.");
   const prior = sessions.find(item => item.session === agentId);
-  need(!prior || prior.role === next.role, "forbidden",
+  // An active session that changed role still holds tasks from its old one.
+  // Each listed task is checked below, so only an empty list needs the match.
+  need(!prior || prior.role === next.role || tasks.length, "forbidden",
     `The replacement is not ${prior?.role === "orchestrator" ? "an" : "a"} ${prior?.role}.`);
   // An ended or revoked session still holds its role until somebody takes it.
   const takesRole = tx.holder(next.role) === agentId;

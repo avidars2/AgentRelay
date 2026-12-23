@@ -173,10 +173,14 @@ export class Authority {
   }
 
   // A directed override can narrow either endpoint's grant, never
-  // silently restore trusted authority on a replacement session.
+  // silently restore trusted authority on a replacement session. Every task
+  // is issued by an orchestrator and accepted by a builder, so that route
+  // always applies, whatever role either session has now. A route between
+  // their present roles can only narrow it further.
   effective(sender: Principal, recipient: Pick<Principal, "role" | "tier">): Tier {
     const route = this.db.prepare(
-      "SELECT tier FROM task_routes WHERE sender=? AND recipient=?"
+      "SELECT min(tier) AS tier FROM task_routes WHERE (sender,recipient) IN " +
+      "(('orchestrator','builder'),(?,?))"
     ).get(sender.role, recipient.role);
     return [sender.tier, recipient.tier, (route?.tier ?? "C") as Tier].sort()[0]!;
   }

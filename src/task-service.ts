@@ -73,22 +73,26 @@ export class TaskService {
 
   // Run only after acquiring the service socket. Preserve all claim locks.
   recover() {
-    return this.atomic(() => {
-      const now = this.clock();
-      const running = this.db.prepare(`
-        SELECT task_id FROM task_history WHERE (task_id, version) IN (
-          SELECT task_id, max(version) FROM task_history GROUP BY task_id
-        ) AND json_extract(snapshot, '$.phase')='running'`).all();
-      for (const row of running) {
-        const id = String(row.task_id);
-        const job = this.job(id);
-        this.journal.record(id, "interrupt", {
-          ...job, ...transition(job, job.version, { kind: "interrupt" }, now),
-          actor: "service", action: "interrupt", policy: this.auth.policy().version
-        } as Job);
-      }
-      return running.length;
-    });
+    return this.atomic(() => this.interruptRunning(null, "service", this.clock()));
+  }
+
+  // The outcome of these attempts is unknown from now on. Reservations stay
+  // until reconciliation. Null means every owner.
+  private interruptRunning(owner: string | null, actor: "service" | "operator", now: number) {
+    const running = this.db.prepare(`
+      SELECT task_id FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase')='running'
+        AND (? IS NULL OR json_extract(snapshot, '$.owner')=?)`).all(owner, owner);
+    for (const row of running) {
+      const id = String(row.task_id);
+      const job = this.job(id);
+      this.journal.record(id, "interrupt", {
+        ...job, ...transition(job, job.version, { kind: "interrupt" }, now),
+        actor, action: "interrupt", policy: this.auth.policy().version, evidence: undefined
+      } as Job);
+    }
+    return running.length;
   }
 
   private job(id: string) {
@@ -188,7 +192,11 @@ export class TaskService {
       case "role": return this.auth.assign(command.session, command.role, command.primary, now);
       case "freeze": return this.auth.freeze(command.enabled);
       case "grant": return this.auth.grant(command, now);
-      case "revoke": return this.auth.update(command.session);
+      case "revoke": {
+        const policy = this.auth.update(command.session);
+        // A deleted grant never returns, so its owner can never report.
+        return { ...policy, interrupted: this.interruptRunning(command.session, "operator", now) };
+      }
       case "tier": return this.auth.update(command.session, command.tier);
       case "route": return this.auth.route(command.from, command.to, command.tier);
       case "list": {
@@ -276,6 +284,9 @@ export class TaskService {
       Object.assign(next, transition(task, version, action, now));
 
     requireRule(!isTerminal(task), "terminal");
+    // A session that left the orchestrator role may still stop and check its
+    // tasks, but it cannot send them or change what they ask for.
+    if (op === "correct" && actor && origin) requireRule(actor.role === "orchestrator", "not_orchestrator");
     if (op === "correct" && origin && task.action === "correct" &&
         version === task.version - 1 && command.instruction !== task.instruction &&
         !task.hold && task.instructionAuthority === (actor ? "origin" : "operator")) {
@@ -292,6 +303,7 @@ export class TaskService {
       case "deliver": {
         requireRule(origin);
         const issuer = this.auth.active(task.origin, now);
+        requireRule(issuer.role === "orchestrator", "not_orchestrator");
         if (this.assignmentNeedsApproval(issuer)) {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }
