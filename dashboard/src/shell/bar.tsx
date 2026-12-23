@@ -15,6 +15,10 @@ const connectionText = {
   connecting: "Connecting", online: "Connected", reconnecting: "Reconnecting",
   offline: "Service offline", signed_out: "Signed out", error: "Connection problem"
 };
+// What an answering service would not give. It is not offline then.
+const refusedText = { tabs: "Too many open tabs", view: "No current view" };
+const label = (connection: Connection) => (connection.state === "reconnecting" || connection.state === "offline") &&
+  connection.cause ? refusedText[connection.cause] : connectionText[connection.state];
 // These do not end by waiting, so the operator gets a way out.
 const stuck: Connection["state"][] = ["offline", "signed_out", "error"];
 
@@ -59,9 +63,9 @@ export function ShellBar() {
       {/* The reason is text, because a tooltip needs a pointer. */}
       <span role="status" className="connection" data-state={connection.state}
         title={"reason" in connection ? connection.reason : undefined}>
-        {connectionText[connection.state]}
+        {label(connection)}
         {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
-      {stuck.includes(connection.state) &&
+      {(stuck.includes(connection.state) || ("cause" in connection && connection.cause)) &&
         <button type="button" className="bar-button" onClick={again ? () => again.reconnect() : reloadPage}>
           {again ? "Try now" : "Reload"}</button>}
       {/* One boundary each, so a broken control never hides Freeze all. */}

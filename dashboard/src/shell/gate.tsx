@@ -7,6 +7,9 @@ const signedOut = {
   link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out"
 };
 function heading(connection: Connection) {
+  const cause = "cause" in connection ? connection.cause : undefined;
+  if (cause === "tabs") return "Too many open tabs";
+  if (cause === "view") return "No current view";
   switch (connection.state) {
     case "signed_out": return signedOut[connection.cause ?? "link"];
     case "reconnecting": return "Reconnecting";
@@ -31,8 +34,8 @@ export function LiveGate({ source, connection }: { source: LiveSource; connectio
       <p>{"reason" in connection ? connection.reason
         : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
         : "Connecting to the workspace service on this computer."}</p>
-      {out && <p>Open a new link from the terminal. Run the dashboard command there, then open the
-        link that it prints in this browser.</p>}
+      {out && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
+        service is still running. Then open the link that it prints in this browser, also in this tab.</p>}
     </div>
     {connection.state === "error"
       ? <button type="button" className="btn btn-primary" onClick={reloadPage}>Reload the page</button>

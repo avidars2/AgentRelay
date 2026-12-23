@@ -47,7 +47,7 @@ export function App({ source }: { source: WorkspaceSource }) {
           drafts and unanswered actions, also through a new sign-in. */}
       <WorkspaceProvider key={view.id} source={source} view={view} connection={connection}>
         {covered && isLive(source)
-          ? <><LiveGate source={source} connection={connection} /><div className="theme-plain"><Notices /></div></>
+          ? <><LiveGate source={source} connection={connection} /><div className="theme-plain"><Notices unresolvedOnly /></div></>
           : <Frame />}
       </WorkspaceProvider>
     </Boundary>;

@@ -2,6 +2,13 @@ import { vi } from "vitest";
 import type { HistoryEntry, HistoryPage, Intent, Outcome, WorkspaceView } from "../contracts";
 import { diff, eventsProtocol, paths, proofHeader, protocolVersion, type ServerFrame } from "./contracts/wire";
 
+// The service says goodbye to every tab of a session and answers the sign-out.
+// Which of these arrives first in which tab is open. "others first" is what a
+// browser with several tabs mostly shows.
+export type Goodbyes = "in order" | "others first" | "answer first";
+// The limits of the real host that a tab can meet.
+const maxTabs = 8;
+const snapshotEveryMs = 1_000;
 type Reply = { status: number; body?: unknown };
 export type Request = { method: string; path: string; body: unknown; proof: string | null };
 
@@ -19,29 +26,38 @@ export function fakeHost(first: WorkspaceView) {
   const receipts = new Map<string, Outcome>();
   let history: HistoryEntry[] = [];
   let losing = false;
+  let refusing = false;
+  let goodbyes: Goodbyes = "in order";
   let act: (intent: Intent) => Outcome = () => ({ status: "denied", code: "unavailable", message: "Not in this test." });
 
   class Socket {
     readonly proof: string;
     readonly received: unknown[] = [];
+    onopen: (() => void) | null = null;
     onmessage: ((event: { data: unknown }) => void) | null = null;
     onclose: ((event: { code: number }) => void) | null = null;
+    private sentAt = -Infinity;
     constructor(readonly url: string, protocols: string[]) {
       this.proof = protocols[1]!;
       const good = !down && new URL(url).pathname === paths.events && protocols[0] === eventsProtocol && sessions.has(this.proof);
       setTimeout(() => {
-        if (!good) return this.drop(1006);
+        // A browser shows a refused upgrade only as a close without an open.
+        if (!good || [...sockets].filter(other => other.proof === this.proof).length >= maxTabs) return this.drop(1006);
         sockets.add(this);
+        this.onopen?.();
         this.snapshot();
       });
     }
     send(data: string) {
       this.received.push(JSON.parse(data));
-      if (this.received.at(-1) && sockets.has(this)) setTimeout(() => this.snapshot());
+      setTimeout(() => { if (sockets.has(this)) this.snapshot(); }, Math.max(0, this.sentAt + snapshotEveryMs - Date.now()));
     }
     close() { sockets.delete(this); }
     push(frame: ServerFrame) { this.onmessage?.({ data: JSON.stringify(frame) }); }
-    snapshot() { this.push({ type: "snapshot", protocol: protocolVersion, now: view.now, view }); }
+    snapshot() {
+      this.sentAt = Date.now();
+      this.push({ type: "snapshot", protocol: protocolVersion, now: view.now, view });
+    }
     drop(code: number) {
       sockets.delete(this);
       this.onclose?.({ code });
@@ -59,16 +75,24 @@ export function fakeHost(first: WorkspaceView) {
   }
 
   function bye(reason: "expired" | "shutdown", of: (socket: Socket) => boolean = () => true) {
-    for (const socket of [...sockets].filter(of)) {
+    const leave = (socket: Socket) => {
+      if (!sockets.has(socket)) return;
       socket.push({ type: "bye", reason });
       socket.drop(1000);
+    };
+    const [first, ...others] = [...sockets].filter(of);
+    if (goodbyes === "in order") for (const socket of [...sockets].filter(of)) leave(socket);
+    else {
+      // The first tab is the one that signs out in these tests.
+      for (const socket of others) setTimeout(() => leave(socket), goodbyes === "answer first" ? 40 : 0);
+      if (first) setTimeout(() => leave(first), 60);
     }
   }
   function answer(sent: Request, query: URLSearchParams): Reply {
     const token = (sent.body as { token?: string } | undefined)?.token;
     if (sent.path === paths.session && sent.method === "POST") {
       // A link works once.
-      if (!token || !links.delete(token)) return { status: 401, body: { error: "token" } };
+      if (!token || !links.delete(token)) return { status: 401, body: { error: "launch" } };
       const proof = `proof-${++next}`;
       sessions.add(proof);
       return { status: 200, body: { proof, expires: view.now + 1_000 } };
@@ -105,8 +129,11 @@ export function fakeHost(first: WorkspaceView) {
       body: typeof init.body === "string" ? JSON.parse(init.body) : undefined
     };
     requests.push(sent);
+    if (refusing && sent.method === "DELETE") throw new TypeError("Failed to fetch");
     if (down) throw new TypeError("Failed to fetch");
     const reply = answer(sent, url.searchParams);
+    // Time for another tab to hear its goodbye and pass it on.
+    if (sent.method === "DELETE" && goodbyes === "others first") await new Promise(done => setTimeout(done, 30));
     if (losing && sent.path === paths.intents) {
       losing = false;
       throw new TypeError("Failed to fetch");
@@ -140,6 +167,9 @@ export function fakeHost(first: WorkspaceView) {
     miss(fields: Partial<WorkspaceView>) { view = { ...view, version: view.version + 1, ...fields }; },
     record(entries: HistoryEntry[]) { history = entries; },
     onIntent(next: typeof act) { act = next; },
+    goodbyes(next: Goodbyes) { goodbyes = next; },
+    // A sign-out that never reaches the service.
+    loseSignOut() { refusing = true; },
     // The next action is carried out and its answer is lost.
     loseReply() { losing = true; },
     expire() {

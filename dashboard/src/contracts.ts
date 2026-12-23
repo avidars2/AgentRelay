@@ -303,7 +303,10 @@ export type Connection =
   // signingIn while a link from the terminal is being exchanged.
   | { state: "connecting"; signingIn?: true }
   | { state: "online" }
-  | { state: "reconnecting" | "offline" | "error"; reason: string }
+  // tabs: the service answers, but gives this tab no live connection.
+  // view: it answers, but cannot send its view. Without a cause it is silent.
+  | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view" }
+  | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
   | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };
 

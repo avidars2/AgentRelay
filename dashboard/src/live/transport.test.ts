@@ -37,13 +37,17 @@ class FakeSocket {
   static opened: FakeSocket[] = [];
   sent: string[] = [];
   closed = false;
+  onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: ((event: { code: number }) => void) | null = null;
   constructor(readonly url: string, readonly protocols: string[]) { FakeSocket.opened.push(this); }
   send(data: string) { this.sent.push(data); }
   close() { this.closed = true; }
   // What the service does.
-  frame(frame: ServerFrame | object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
+  frame(frame: ServerFrame | object) {
+    this.onopen?.();
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
   drop(code = 1006) { this.onclose?.({ code }); }
 }
 
@@ -632,4 +636,34 @@ test("reconnect tries at once and leaves a working connection alone", async () =
   expect(FakeSocket.opened).toHaveLength(2);
   socket().frame(snapshot(1));
   expect(states.slice(2)).toEqual(["offline", "connecting", "online"]);
+});
+
+test("a socket that never opens after a good sign-in is a refused tab, and a lost one is not", async () => {
+  const { seen } = await online();
+  socket().drop();
+  expect(seen.at(-1)).toMatchObject({ state: "reconnecting", reason: expect.stringContaining("was lost") });
+  expect(seen.at(-1)).not.toHaveProperty("cause");
+  await vi.advanceTimersByTimeAsync(timing.backoffMs);
+  socket().drop();
+  expect(seen.at(-1)).toMatchObject({ state: "reconnecting", cause: "tabs", reason: expect.stringContaining("Too many tabs") });
+  // The service itself is gone now. That is another reason.
+  answers[`GET ${paths.session}`] = "down";
+  await vi.advanceTimersByTimeAsync(timing.backoffMs * 2);
+  expect(seen.at(-1)).not.toHaveProperty("cause");
+});
+
+test("a sign-out elsewhere drops the old proof at once, also while a new link is exchanged", async () => {
+  const tab = await online();
+  const other = await online();
+  answers[`POST ${paths.session}`] = "silent";
+  answers[`DELETE ${paths.session}`] = { status: 200, body: {} };
+  const before = location.href;
+  history.replaceState(null, "", "/#launch=token-9");
+  dispatchEvent(new HashChangeEvent("hashchange", { oldURL: before, newURL: location.href }));
+  expect(tab.kept.get(proofKey)).toBe(session.proof);
+  await other.source.signOut();
+  await settle();
+  // Signed out covers this browser. The link is a newer sign-in and goes on.
+  expect(tab.kept.size).toBe(0);
+  expect(tab.states.at(-1)).toBe("connecting");
 });

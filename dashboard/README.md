@@ -30,5 +30,6 @@ the `agentrelay-mode` tag of `index.html` to `live`. The page then loads
 
 Signing in needs the link that the dashboard command prints in the terminal.
 Each link works once. After an expired session or a restart of the service, run
-that command again. While the service does not answer, the last view stays
+that command again, with `--link` if the service is still running. An open tab
+accepts the new link too. While the service does not answer, the last view stays
 visible, marked as old, and no action can be sent.

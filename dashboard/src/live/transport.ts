@@ -37,6 +37,10 @@ const text = {
   noFrame: "The workspace service could not send its last update, which may be too large. Asking for a fresh view.",
   noView: "The workspace service answers but cannot send a complete view, which may be too large. " +
     "Trying again from time to time.",
+  // A browser hides why an upgrade was refused. The session was good a moment
+  // before, so what is left is the limit on open tabs.
+  noTab: "The workspace service answers but gives this tab no live connection. Too many tabs of this session are " +
+    "open. Close one that you do not need, then choose Try now. This tab also tries again from time to time.",
   mismatch: "This page and the workspace service do not match. Reload the page.",
   noAnswer: "The workspace service did not answer. Check what the current view shows, then retry this same action.",
   session: "The operator session is no longer valid. Nothing was changed.",
@@ -128,8 +132,6 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   let badLink = false;
   // The operator asked to sign out, so the goodbye of the service is no expiry.
   let leaving = false;
-  // The proof that ended last. A sign-out in another tab can name it later.
-  let ended: string | null = null;
   // Rises whenever a pending attempt must give up: restart and close.
   let attempt = 0;
   // Actions whose outcome is not known. Only the service's own answer to
@@ -224,7 +226,6 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   // Every tab that holds this proof drops it too.
   function forget() {
     if (proof) tell({ type: "expired", proof });
-    ended = proof ?? ended;
     keep(null);
   }
 
@@ -241,14 +242,13 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     store.clear();
     report({ state: "signed_out", cause, reason: cause === "link" && badLink ? text.badLink : text.signedOut[cause] });
   }
-  // code says how the service closed the socket, when it did.
-  function retry(code?: number) {
+  // cause says what an answering service would not give.
+  function retry(cause?: "tabs" | "view") {
     failures++;
-    const refused = code === cannotSend;
-    report(failures > timing.offlineAfter
-      ? { state: "offline", reason: refused ? text.noView : text.offline }
-      : { state: "reconnecting", reason: refused ? text.noFrame
-        : store.current() ? text.reconnecting : text.unreached });
+    const late = failures > timing.offlineAfter;
+    const reason = cause === "tabs" ? text.noTab : cause === "view" ? late ? text.noView : text.noFrame
+      : late ? text.offline : store.current() ? text.reconnecting : text.unreached;
+    report({ state: late ? "offline" : "reconnecting", reason, ...(cause ? { cause } : {}) });
     timer = setTimeout(connect, Math.min(timing.maxBackoffMs, timing.backoffMs * 2 ** (failures - 1)));
   }
   function awaitSnapshot() {
@@ -313,11 +313,16 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     socket = opened;
     resyncing = false;
     awaitSnapshot();
-    opened.onmessage = event => { if (socket === opened) receive(event.data); };
+    let accepted = false;
+    opened.onopen = () => { accepted = true; };
+    opened.onmessage = event => {
+      accepted = true;
+      if (socket === opened) receive(event.data);
+    };
     opened.onclose = event => {
       if (socket !== opened) return;
       drop();
-      retry(event.code);
+      retry(event.code === cannotSend ? "view" : accepted ? undefined : "tabs");
     };
   }
 
@@ -346,11 +351,12 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
       // own ends that one too. An expiry covers only the session it names.
       if (data.proof !== proof) void endSession();
       // Already told. Drop it without telling the others again.
-      ended = proof;
       keep(null);
       // A link being exchanged right now is a newer sign-in.
-      if (!launch) signedOut(data.type === "signed_out" ? "operator" : "expired");
-    } else if (data.type === "signed_out" && data.proof === ended && connection.state === "signed_out") {
+      // While this tab signs out, another one can hear the goodbye first and
+      // pass it on as an expiry.
+      if (!launch) signedOut(leaving || data.type === "signed_out" ? "operator" : "expired");
+    } else if (data.type === "signed_out" && connection.state === "signed_out" && connection.cause === "expired") {
       // The goodbye of the service came first and looked like an expiry.
       report({ state: "signed_out", cause: "operator", reason: text.signedOut.operator });
     }
@@ -433,7 +439,9 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
       // The service says goodbye to the open sockets first, so this tab may
       // already have dropped the proof. The other tabs still need to know.
       if (gone && held) tell({ type: "signed_out", proof: held });
-      if (gone && held && proof === held) signedOut("operator");
+      // A goodbye passed on by another tab can have named another cause.
+      const mistaken = connection.state === "signed_out" && connection.cause !== "operator";
+      if (gone && held && (proof === held || mistaken)) signedOut("operator");
       return gone;
     },
     reconnect() {

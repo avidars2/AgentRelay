@@ -3,7 +3,9 @@ import { Button } from "../components/ui";
 import { useWorkspace } from "../shared/workspace";
 
 // Confirmations leave on their own. Refusals and lost answers stay.
-export function Notices() {
+// Signed out, only an action without a known outcome may stay readable. Its
+// retry is here. The others can name parts of the workspace.
+export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }) {
   const { notices, dismiss, retry, connection } = useWorkspace();
   useEffect(() => {
     const quiet = notices.filter(item => item.tone === "ok");
@@ -12,7 +14,7 @@ export function Notices() {
     return () => clearTimeout(timer);
   }, [notices, dismiss]);
   return <section className="notices" aria-label="Results of your actions" aria-live="polite">
-    {notices.map(notice => <article key={notice.id} className="notice" data-tone={notice.tone}>
+    {notices.filter(notice => !unresolvedOnly || notice.intent).map(notice => <article key={notice.id} className="notice" data-tone={notice.tone}>
       <div><strong>{notice.title}</strong><p>{notice.text}</p>
         {notice.intent && <p>Check the current state first. Retrying repeats the same request,
           so it cannot run twice.</p>}</div>

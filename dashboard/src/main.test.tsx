@@ -42,3 +42,9 @@ test("the guard of these tests works: a source that must not load would show", a
   await import("./main");
   expect(await screen.findByText(/The workspace could not be opened/)).toBeVisible();
 });
+
+test("a page that names no mode is a preview, never a live one", async () => {
+  vi.doMock("./live/transport", () => { throw Error("the live client was loaded"); });
+  await import("./main");
+  expect(await screen.findByText(/Preview with synthetic data/)).toBeVisible();
+});

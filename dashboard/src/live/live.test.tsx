@@ -8,7 +8,7 @@ import type { LiveSource } from "../shared/live";
 import { App } from "../shell/app";
 import { ticking } from "./clock";
 import { paths } from "./contracts/wire";
-import { fakeHost } from "./host.test-support";
+import { fakeHost, type Goodbyes } from "./host.test-support";
 import { createViewStore } from "./state";
 import { connectWorkspace, openTransport, proofKey } from "./transport";
 
@@ -77,7 +77,7 @@ test("without a session it asks for a new link from the terminal and shows no wo
   const { user } = show();
   expect(screen.getByRole("heading", { name: "Opening the workspace" })).toBeVisible();
   expect(await screen.findByRole("heading", { name: "Sign in from the terminal" })).toBeVisible();
-  expect(screen.getByRole("alert")).toHaveTextContent("Open a new link from the terminal");
+  expect(screen.getByRole("alert")).toHaveTextContent(/Run the dashboard command there again, with --link if the service is still running/);
   expect(banner()).toBeNull();
   expect(host.sockets.size).toBe(0);
   await user.click(screen.getByRole("button", { name: "Check again" }));
@@ -168,24 +168,77 @@ test("an ended session covers the workspace in every tab", async () => {
   expect(other.kept.size).toBe(0);
 });
 
-test("a second tab joins without a link, and signing out ends both", async () => {
-  const { user } = await signedIn();
-  const other = tab();
-  await waitFor(() => expect(other.seen.at(-1)).toEqual({ state: "online" }), slowly);
-  expect(host.requests.some(sent => sent.method === "POST" && sent.path === paths.session)).toBe(false);
-  await user.click(within(banner()).getByRole("button", { name: "Session" }));
-  await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
-  expect(await screen.findByRole("heading", { name: "You are signed out" })).toBeVisible();
-  await waitFor(() => expect(other.seen.at(-1)).toMatchObject({ state: "signed_out", cause: "operator" }));
-  expect(host.sockets.size).toBe(0);
+test.each<Goodbyes>(["in order", "others first", "answer first"])(
+  "a second tab joins without a link, and signing out ends every tab as signed out, goodbyes %s", async order => {
+    const { user } = await signedIn();
+    const others = [tab(), tab()];
+    for (const other of others) await waitFor(() => expect(other.seen.at(-1)).toEqual({ state: "online" }), slowly);
+    expect(host.requests.some(sent => sent.method === "POST" && sent.path === paths.session)).toBe(false);
+    host.goodbyes(order);
+    // Not even for a moment does the tab that signs out call it an expiry.
+    let expiry = false;
+    const watch = new MutationObserver(() => { expiry ||= document.body.textContent.includes("Your session has ended"); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await user.click(within(banner()).getByRole("button", { name: "Session" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
+    await screen.findByRole("heading", { name: "You are signed out" });
+    // Whatever arrives later changes nothing about it.
+    await act(() => new Promise(done => setTimeout(done, 120)));
+    expect(screen.getByRole("heading", { name: "You are signed out" })).toBeVisible();
+    watch.disconnect();
+    expect(expiry).toBe(false);
+    for (const other of others) {
+      expect(other.seen.at(-1)).toMatchObject({ state: "signed_out", cause: "operator" });
+      expect(other.kept.size).toBe(0);
+    }
+    expect(host.sockets.size).toBe(0);
+    expect(sessionStorage.getItem(proofKey)).toBeNull();
+  });
+
+test("a ninth tab says that too many are open, and gets in once one is closed", async () => {
+  sessionStorage.setItem(proofKey, host.session());
+  // They get the session from this one, which has no connection of its own yet.
+  const keeper = new BroadcastChannel("agentrelay-session");
+  keeper.onmessage = ({ data }) => { if (data.type === "ask") keeper.postMessage({ type: "proof", proof: sessionStorage.getItem(proofKey) }); };
+  const others = Array.from({ length: 8 }, () => tab());
+  for (const other of others) await waitFor(() => expect(other.seen.at(-1)).toEqual({ state: "online" }), slowly);
+  keeper.close();
+  const { user } = show();
+  expect(await screen.findByRole("heading", { name: "Too many open tabs" })).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("Close one that you do not need, then choose Try now.");
+  expect(document.body).not.toHaveTextContent(/offline|not answering/i);
+  others[0]!.source.close();
+  await user.click(screen.getByRole("button", { name: "Try now" }));
+  expect(await screen.findByText("River Studio · live on this computer")).toBeVisible();
 });
 
 test("a sign-out that the service did not confirm says so and keeps the workspace", async () => {
-  const { source, user } = await signedIn();
-  source.signOut = async () => false;
+  const { user } = await signedIn();
+  const other = tab();
+  await waitFor(() => expect(other.seen.at(-1)).toEqual({ state: "online" }), slowly);
+  host.loseSignOut();
   await user.click(within(banner()).getByRole("button", { name: "Session" }));
   await user.click(screen.getByRole("menuitem", { name: /^Sign out/ }));
   expect(await within(banner()).findByText("Not signed out. The service did not confirm it.")).toBeVisible();
+  expect(state()).toHaveTextContent("Connected");
+  expect(sessionStorage.getItem(proofKey)).not.toBeNull();
+  expect(other.seen.at(-1)).toEqual({ state: "online" });
+  // A later end of the session is an expiry again, not that sign-out.
+  act(() => host.expire());
+  expect(await screen.findByRole("heading", { name: "Your session has ended" })).toBeVisible();
+});
+
+test("signed out, only an action without a known outcome stays readable", async () => {
+  const { user } = await signedIn();
+  host.onIntent(() => ({ status: "denied", code: "stale", message: "River plans changed." }));
+  await user.click(freezeAll());
+  const dialog = screen.queryByRole("dialog");
+  if (dialog) await user.click(within(dialog).getAllByRole("button", { name: /^Freeze/ }).at(-1)!);
+  await screen.findAllByText(/River plans changed/);
+  if (screen.queryByRole("dialog")) await user.keyboard("{Escape}");
+  act(() => host.expire());
+  await screen.findByRole("heading", { name: "Your session has ended" });
+  expect(screen.queryByText(/River plans changed/)).toBeNull();
 });
 
 test("a lost answer stays unknown through a new sign-in, and the retry is the same operation", async () => {
