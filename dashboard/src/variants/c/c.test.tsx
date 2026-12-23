@@ -59,6 +59,7 @@ const panel = () => document.getElementById("c-panel")!;
 const at = (key: string, root: HTMLElement = chart()) =>
   [...root.querySelectorAll<HTMLElement>("[data-place]")].find(item => item.dataset.place === key)!;
 const places = () => [...chart().querySelectorAll<HTMLElement>("[data-place]")].map(item => item.dataset.place!);
+const line = (id: string) => chart().querySelector<SVGElement>(`[data-id="link:${id}"] .c-line`)!;
 const nav = () => within(screen.getByRole("navigation", { name: "Sections" }));
 
 test.each(scenarios)("%s: every place on the map is in the list with the same details", async scenario => {
@@ -102,11 +103,88 @@ test("the map says what is offline, revoked or silent", async () => {
     Object.assign(view.agents.find(item => item.id === "moss")!, { state: "expired", session: null } satisfies Partial<Agent>);
   };
   await open("Laptop offline", silent);
+  // The drawing says it too, not only the words.
+  const grounds = () => ["studio", "mobile", "remote"].map(id => at(`machine:${id}`).closest<HTMLElement>(".c-region")!.dataset.state);
+  expect(grounds()).toEqual(["ok", "down", "ok"]);
+  expect(["flint", "sable", "moss", "iris"].map(id => at(`agent:${id}`).dataset.state)).toEqual(["offline", "unresponsive", "expired", "waiting"]);
+  for (const id of ["iris>flint", "iris>sable", "rowan>moss", "wren>heron"]) {
+    expect(line(id).dataset.reach, id).toBe("down");
+    expect(line(id).querySelector(".c-line-cut"), id).not.toBeNull();
+    expect(line(id).dataset.moving, id).toBeUndefined();
+  }
+  expect(line("iris>wren").dataset.reach).toBe("ok");
+  expect(line("iris>wren").querySelector(".c-line-cut")).toBeNull();
   expect(at("machine:mobile")).toHaveTextContent("Not connected");
   expect(at("agent:flint")).toHaveTextContent("Offline");
   expect(at("agent:sable")).toHaveTextContent("Not responding");
   expect(at("agent:moss")).toHaveTextContent("Session expired");
   expect(at("link:iris>flint")).toHaveAccessibleName(/^Iris directs Flint\. Outcome unknown · 4 tasks \(1 outcome unknown, 1 needs approval/);
+});
+
+test("a machine and an agent that report nothing are drawn as not known", async () => {
+  await open("Normal day", view => {
+    Object.assign(view.machines.find(item => item.id === "remote")!, { connected: null });
+    Object.assign(view.agents.find(item => item.id === "flint")!, { state: "unknown" } satisfies Partial<Agent>);
+  });
+  expect(at("machine:remote").closest<HTMLElement>(".c-region")!.dataset.state).toBe("unknown");
+  for (const id of ["iris>flint", "rowan>moss", "iris>rowan"]) expect(line(id).dataset.reach, id).toBe("unknown");
+  // Not known is not the same as cut off.
+  expect(chart().querySelector(".c-line-cut")).toBeNull();
+});
+
+test("a line is named once, by its button and without raw ids", async () => {
+  await open();
+  expect(line("iris>flint").closest("[aria-hidden='true']")).not.toBeNull();
+  expect(chart().innerHTML).not.toMatch(/Edge from/);
+  expect(screen.getAllByRole("button", { name: /^Iris directs Flint\./ })).toHaveLength(1);
+});
+
+test("a long name is complete in the name of its place, in the list and in the details", async () => {
+  const name = "Canyon-build-runner-for-every-platform-2";
+  const { user } = await open("Normal day", view => {
+    view.agents.find(item => item.id === "flint")!.name = name;
+    view.machines.find(item => item.id === "mobile")!.name = name;
+  });
+  for (const place of ["agent:flint", "machine:mobile", "link:iris>flint"]) expect(at(place)).toHaveAccessibleName(expect.stringContaining(name));
+  act(() => at("agent:flint").focus());
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(within(panel()).getByRole("heading", { name })).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "List" }));
+  for (const place of ["agent:flint", "machine:mobile", "link:iris>flint"]) expect(at(place)).toHaveAccessibleName(expect.stringContaining(name));
+});
+
+test("work without an owner does not read as the work of its sender", async () => {
+  await open();
+  expect(at("agent:iris")).toHaveTextContent("To assign: Upload the playtest build");
+  expect(at("agent:flint")).not.toHaveTextContent("To assign");
+});
+
+test("a map too large to read says so and offers the list", async () => {
+  const { user } = await open("Normal day", view => {
+    if (view.agents.length > 7) return;
+    const moss = view.agents.find(item => item.id === "moss")!;
+    view.agents.push(...Array.from({ length: 23 }, (_, index) => ({ ...moss, id: `extra-${index}`, name: `Extra ${index}` })));
+  });
+  await user.click(within(chart()).getByRole("button", { name: "show the list" }));
+  expect(screen.getByRole("radio", { name: "List" })).toBeChecked();
+  expect(at("agent:extra-22")).toBeVisible();
+});
+
+test("another approval chosen elsewhere is the one the panel names", async () => {
+  const { user } = await open("Approvals pending");
+  const requests = within(panel()).getAllByRole("button").filter(item => item.dataset.place?.startsWith("approval:"));
+  expect(requests.length).toBeGreaterThan(1);
+  const other = requests[1]!.querySelector("strong")!.textContent!;
+  await user.click(requests[0]!);
+  await user.click(within(panel()).getByRole("button", { name: "Open in Approvals" }));
+  const inbox = within(screen.getByRole("main", { name: "Approvals" }));
+  await user.click(inbox.getAllByRole("button", { name: new RegExp(other.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })[0]!);
+  await user.click(nav().getByRole("button", { name: "Overview" }));
+  expect(panel()).toHaveTextContent(other);
+  await user.click(within(panel()).getByRole("button", { name: /^Back/ }));
+  await settle();
+  expect(document.activeElement).toHaveTextContent(other);
 });
 
 test("the map is one tab stop, the arrow keys walk it and Enter opens details", async () => {

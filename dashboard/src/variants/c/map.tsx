@@ -18,6 +18,8 @@ import {
 const zoomLimits = { min: .35, max: 1.8 };
 // Small text gets no larger than this when a big window has room to spare.
 const fitLimit = 1.25;
+// A whole map drawn smaller than this cannot be read.
+const readable = .6;
 
 // One tab stop for the whole map. The arrow keys move it between the marks.
 type Pointer = { current: string | null; shown: string | null; open(place: Place): void; enter(key: string): void };
@@ -41,7 +43,7 @@ const RegionView = ({ data: { region, idle } }: NodeProps<RegionNode>) => {
   const { machine } = region;
   const state = !machine || machine.connected === null ? "unknown" : machine.connected ? "ok" : "down";
   const clients = clientText(region);
-  const text = <><span className="c-region-top"><span className="c-region-name">{region.name}</span>
+  const text = <><span className="c-region-top"><span className="c-region-name" title={region.name}>{region.name}</span>
       {clients && <span className="c-region-clients">{clients}</span>}</span>
     <span className="c-region-facts">{regionFacts(region).map(fact =>
       <span key={fact.text} data-tone={fact.tone}>{fact.text}</span>)}</span></>;
@@ -54,11 +56,13 @@ const RegionView = ({ data: { region, idle } }: NodeProps<RegionNode>) => {
 
 export function AgentText({ mark }: { mark: Mark }) {
   const { agent, tasks } = mark;
+  // Work without an owner stands at its sender, who is not working on it.
+  const first = tasks[0] && (tasks[0].owner === null ? `To assign: ${tasks[0].title}` : tasks[0].title);
   return <>
-    <span className="c-agent-top"><span className="c-agent-name">{agent.name}</span><AgentChip agent={agent} /></span>
+    <span className="c-agent-top"><span className="c-agent-name" title={agent.name}>{agent.name}</span><AgentChip agent={agent} /></span>
     <span className="c-agent-line">{roleLine(agent)}</span>
-    <span className="c-agent-line" data-work={tasks.length > 0 || undefined} title={tasks[0]?.title}>
-      {tasks[0]?.title ?? "No open work"}</span>
+    <span className="c-agent-line" data-work={tasks.length > 0 || undefined} title={first}>
+      {first ?? "No open work"}</span>
     <Marks items={tally(tasks)} />
   </>;
 }
@@ -88,7 +92,7 @@ const toneOf = (link: Link) => {
 };
 
 function LineView({ data }: EdgeProps<Line>) {
-  const { link, points, label } = data!;
+  const { link, points, label, short } = data!;
   const mark = useMark({ kind: "link", id: link.id });
   const { shown } = useContext(PointerContext)!;
   const end = points.at(-1)!;
@@ -104,13 +108,15 @@ function LineView({ data }: EdgeProps<Line>) {
       <path className="c-line-halo" d={path} />
       <path className="c-line-path" d={path} />
       {running && <path className="c-line-flow" d={path} />}
+      {/* How well the receiver can be reached stands at the arrow. The line itself says who directs whom. */}
+      {link.reach === "down" && <path className="c-line-cut" d={`M${end.x - 5},${end.y - 25} l10,10 m0,-10 l-10,10`} />}
       <path className="c-line-arrow" d={`M${end.x - 6},${end.y - 11} h12 L${end.x},${end.y - 1} z`} />
     </g>
     <EdgeLabelRenderer>
       <button {...mark} className="c-pill nopan" data-tone={toneOf(link)}
         style={{ transform: `translate(${label.x}px, ${label.y}px)`, width: label.width, height: label.height }}
-        title={`${link.from.name} ${verb(link)} ${link.to.name}`}>
-        {worst ? <><MarkIcon marker={worst.marker} /><span aria-hidden="true">{pillText(link)}</span></>
+        title={`${link.from.name} ${verb(link)} ${link.to.name}${worst ? `. ${pillText(link)}` : ""}`}>
+        {worst ? <><MarkIcon marker={worst.marker} />{!short && <span aria-hidden="true">{pillText(link)}</span>}</>
           : <ArrowDown aria-hidden="true" size={13} />}
         <span className="sr-only">{`${link.from.name} ${verb(link)} ${link.to.name}. ` +
           (worst ? `${pillText(link)} (${tallyText(tally(link.tasks))})` : "No open work")}</span>
@@ -134,17 +140,19 @@ function flow(layout: Layout) {
         { type: "source", position: Position.Bottom, x: item.width / 2, y: item.height }] }))
   ];
   const edges = layout.links.map((item): Line => ({ id: `link:${item.link.id}`, type: "line", zIndex: 1,
-    source: `agent:${item.link.from.id}`, target: `agent:${item.link.to.id}`, data: { ...item } }));
+    source: `agent:${item.link.from.id}`, target: `agent:${item.link.to.id}`, data: { ...item },
+    // The button on the line names it, so the drawing stays silent.
+    ariaLabel: `${item.link.from.name} ${verb(item.link)} ${item.link.to.name}`, domAttributes: { "aria-hidden": true } }));
   const places = [
     ...layout.regions.filter(item => item.region.machine).map(item =>
-      ({ key: `machine:${item.region.id}`, x: item.x, y: item.y, width: item.width, height: 40 })),
+      ({ key: `machine:${item.region.id}`, x: item.x, y: item.y, width: item.width, height: item.idle ? item.height : layout.headHeight })),
     ...layout.agents.map(item => ({ ...item, key: `agent:${item.mark.agent.id}` })),
     ...layout.links.map(item => ({ ...item.label, key: `link:${item.link.id}` }))
   ];
   return { nodes, edges, places };
 }
 
-function Canvas({ data, focus }: { data: Chart; focus: Focus }) {
+function Canvas({ data, focus, onList }: { data: Chart; focus: Focus; onList(): void }) {
   const { scenario, connection } = useWorkspace();
   const layout = useMemo(() => arrange(data, pillText), [data]);
   const { nodes, edges, places } = useMemo(() => flow(layout), [layout]);
@@ -154,6 +162,8 @@ function Canvas({ data, focus }: { data: Chart; focus: Focus }) {
   const root = useRef<HTMLDivElement>(null);
   // Once the operator moved the map, a new view does not move it again.
   const moved = useRef(false);
+
+  const large = width > 0 && height > 0 && Math.min(width / layout.width, height / layout.height) < readable;
 
   const fit = () => {
     moved.current = false;
@@ -217,6 +227,8 @@ function Canvas({ data, focus }: { data: Chart; focus: Focus }) {
       {tool("Zoom in", <Plus aria-hidden="true" size={15} />, () => zoomBy(1.25))}
       <Button onClick={fit}><Scan aria-hidden="true" size={15} /> Fit</Button>
     </div>
+    {large && <p className="c-large" role="status">This map is too large to read in one piece. Zoom in and move it, or{" "}
+      <Button tone="quiet" onClick={onList}>show the list</Button></p>}
     <div className="c-frame" ref={root} onKeyDown={move} data-still={connection.state !== "online" || undefined}>
       <PointerContext value={{ current, shown, open: focus.open, enter: key => { setLast(key); reveal(key); } }}>
         <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -245,13 +257,18 @@ function Legend() {
       <li><svg aria-hidden="true" width="30" height="8"><path className="c-key" d="M1 4H29" /></svg>Directs its work</li>
       <li><svg aria-hidden="true" width="30" height="8"><path className="c-key" data-line="work" d="M2 4H29" /></svg>
         Work from another lead</li>
-      <li><svg aria-hidden="true" width="30" height="8"><path className="c-key" data-line="running" d="M1 4H29" />
-        <path className="c-key" data-line="beads" d="M4 4H29" /></svg>Work running</li>
-      <li><svg aria-hidden="true" width="30" height="8"><path className="c-key" data-line="down" d="M1 4H29" /></svg>
-        Cannot be reached, or not known</li>
+      <li><svg aria-hidden="true" width="64" height="8"><path className="c-key" data-line="running" d="M1 4H29" />
+        <path className="c-key" data-line="beads" d="M4 4H29" />
+        <path className="c-key" data-line="rings" d="M38 4H62" /><path className="c-key" data-line="ring-beads" d="M38 4H62" /></svg>
+        Work running</li>
+      <li><svg aria-hidden="true" width="34" height="12"><path className="c-key" d="M1 6H24" />
+        <path className="c-key" data-line="cut" d="M10 1l10 10m0-10l-10 10" /><path className="c-key" data-line="arrow" d="M24 1v10l9-5z" /></svg>
+        Cannot be reached</li>
+      <li><svg aria-hidden="true" width="34" height="12"><path className="c-key" d="M1 6H24" />
+        <path className="c-key" data-line="hollow" d="M24 1v10l9-5z" /></svg>Not known if reachable</li>
     </ul>
   </div>;
 }
 
-export const DelegationMap = ({ data, focus }: { data: Chart; focus: Focus }) =>
-  <ReactFlowProvider><Canvas data={data} focus={focus} /></ReactFlowProvider>;
+export const DelegationMap = (props: { data: Chart; focus: Focus; onList(): void }) =>
+  <ReactFlowProvider><Canvas {...props} /></ReactFlowProvider>;

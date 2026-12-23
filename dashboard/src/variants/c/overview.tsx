@@ -51,7 +51,7 @@ export function Overview() {
       {data.loose.length > 0 && <p className="callout c-loose">{count(data.loose.length, "open task")} with no agent in this
         view. <Button tone="quiet" onClick={() => go("Tasks", { task: data.loose[0]!.id })}>Show in Tasks</Button></p>}
       {!measurable && form === "Map" && <p className="callout">This browser cannot draw the map. The list shows the same.</p>}
-      {drawn === "Map" ? <DelegationMap data={data} focus={focus} /> : <DelegationList data={data} focus={focus} />}
+      {drawn === "Map" ? <DelegationMap data={data} focus={focus} onList={() => setForm("List")} /> : <DelegationList data={data} focus={focus} />}
     </section>
   </div>;
 }

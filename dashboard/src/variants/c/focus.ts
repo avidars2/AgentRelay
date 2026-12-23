@@ -18,8 +18,10 @@ export function useFocus() {
   // A choice made since then, here or in another design, wins over the older one.
   const newer = kinds.find(kind => selection[kind] !== null && selection[kind] !== held.seen[kind]);
   const kept = held.place;
+  // The details of an approval always show the shared choice, so the mark follows it.
   const place: Place | null = newer ? { kind: newer, id: selection[newer]! }
-    : kept?.kind === "task" && selection.task === null ? null : kept;
+    : kept?.kind === "task" && selection.task === null ? null
+    : kept?.kind === "approval" && selection.approval !== null ? { kind: "approval", id: selection.approval } : kept;
   const shared = ({ task, agent, machine }: Shared): Shared => ({ task, agent, machine });
 
   return {

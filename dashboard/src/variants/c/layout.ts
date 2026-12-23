@@ -4,16 +4,32 @@
 // Machines are columns and the depth in the hierarchy is the row. Lines run
 // only in the channels between rows and the gutters between columns, each in
 // its own lane, so no line passes behind an agent or lies on another line.
+//
+// A pill sits on a straight stretch of its own line, with line to see on both
+// sides, and keeps a gap to every agent, arrow, other pill and other line. If
+// no such place exists, the channel or the gutter grows until there is one.
 import type { Chart, Link, Mark, Region } from "./model";
 
-export const agentSize = { width: 224, height: 104 };
-const headHeight = 52, idleHeight = 40, pillHeight = 24;
-const lane = 28, gap = 26, margin = 14, port = 28;
+export const agentWidth = 224;
+const pillHeight = 24;
+const lane = 28, gap = 26, margin = 14;
+// Between a card and the first lane, and between the last lane and an arrow.
+const above = 6, below = 22;
+// What a pill leaves free: beside it, on its own line, and at the arrow with its sign.
+export const clear = 8, stub = 10, tip = 30;
+
+// Names wrap to a second line. A chart with a long one gets taller cards.
+const agentHeight = (chart: Chart) => chart.regions.some(region => region.marks.some(mark => mark.agent.name.length > 10)) ? 140 : 104;
+const headHeight = (chart: Chart) => Math.max(52, ...chart.regions.map(({ name, clients }) =>
+  name.length > (clients ? 12 : 22) ? clients ? 96 : 74 : 52));
+const idleHeight = (chart: Chart) => chart.idle.some(({ name }) => name.length > 18) ? 56 : 40;
 
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };
-export type PlacedLink = { link: Link; points: Point[]; label: Box };
+// Short: only the sign fits. The words stay in the name of the button.
+export type PlacedLink = { link: Link; points: Point[]; label: Box; short: boolean };
 export type Layout = {
+  headHeight: number;
   width: number; height: number;
   regions: (Box & { region: Region; idle: boolean })[];
   agents: (Box & { mark: Mark })[];
@@ -21,7 +37,7 @@ export type Layout = {
 };
 
 // Room for the text of a pill. Too wide is safe, too narrow would clip.
-export const pillWidth = (text: string) => text ? Math.ceil(text.length * 7.6) + 40 : pillHeight;
+export const pillWidth = (text: string) => text ? Math.ceil(text.length * 8) + 40 : pillHeight;
 export const overlaps = (a: Box, b: Box, space = 0) => a.x < b.x + b.width + space && b.x < a.x + a.width + space &&
   a.y < b.y + b.height + space && b.y < a.y + a.height + space;
 
@@ -32,7 +48,22 @@ type Run = { route: Route; end: "exit" | "enter"; from: number; to: number; oute
 // The first gets the middle, the next ones stand right and left of it.
 const centred = <T,>(items: T[]) => items.reduce<T[]>((row, item, index) => index % 2 ? [...row, item] : [item, ...row], []);
 
+// Extra room for pills: under the lanes of a channel, and left or right of the
+// lanes of a gutter.
+type Room = Map<string, number>;
+
 export function place(chart: Chart, pillText: (link: Link) => string): Layout {
+  const room: Room = new Map();
+  for (let round = 0; ; round++) {
+    const { layout, short } = attempt(chart, pillText, room);
+    if (!short.length || round === 24) return layout;
+    for (const key of new Set(short)) room.set(key, (room.get(key) ?? 0) + 14);
+  }
+}
+
+function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): { layout: Layout; short: string[] } {
+  const agentSize = { width: agentWidth, height: agentHeight(chart) };
+  const head = headHeight(chart), idle = idleHeight(chart);
   const rows = Math.max(1, ...chart.regions.flatMap(region => region.marks.map(mark => mark.depth + 1)));
   // Columns of agents, with the gutters around them. Gutter n is left of column n.
   const cells = new Map<string, Cell>();
@@ -64,8 +95,10 @@ export function place(chart: Chart, pillText: (link: Link) => string): Layout {
   const boxes = spans.map(({ region, first, last }) => {
     const left = width;
     for (let column = first; column <= last + 1; column++) {
-      const room = Math.max(gap, inGutter(column).length * lane + 12);
-      gutterX[column] = width + room / 2;
+      const lanes = Math.max(gap, inGutter(column).length * lane + 12);
+      const left = extra.get(`left ${column}`) ?? 0;
+      gutterX[column] = width + left + lanes / 2;
+      const room = left + lanes + (extra.get(`right ${column}`) ?? 0);
       width += room;
       if (column <= last) { x[column] = width; width += agentSize.width; }
     }
@@ -79,24 +112,25 @@ export function place(chart: Chart, pillText: (link: Link) => string): Layout {
   };
 
   // Ports: a straight line keeps the middle. Others leave and arrive on the
-  // side they come from. The two kinds never share an x.
+  // side they come from: at even steps out, at odd steps in, so the two never
+  // share an x. Next to a straight line the first step in stays free.
   const middle = (cell: Cell) => x[cell.column]! + agentSize.width / 2;
   const side = (at: Cell, other: Cell, route: Route) =>
     Math.sign((route.gutter === null ? middle(other) : gutterLane(route)) - middle(at)) || 1;
-  const ports = new Map<string, number>();
+  const steps = new Map<string, number>();
   for (const cell of cells.values()) {
     for (const end of ["exit", "enter"] as const) {
-      const here = routes.filter(route => !route.straight && (end === "exit" ? route.from : route.to) === cell);
+      const here = routes.filter(route => (end === "exit" ? route.from : route.to) === cell);
+      const first = end === "exit" ? 2 : here.some(route => route.straight) ? 3 : 1;
       for (const direction of [-1, 1]) {
-        const same = here.filter(route => side(cell, end === "exit" ? route.to : route.from, route) === direction);
-        const step = Math.min(port, (agentSize.width / 2 - 12) / (same.length + .5));
-        same.forEach((route, index) => ports.set(`${end} ${route.link.id}`,
-          middle(cell) + direction * step * (index + (end === "exit" ? 1 : .5))));
+        here.filter(route => !route.straight && side(cell, end === "exit" ? route.to : route.from, route) === direction)
+          .forEach((route, index) => steps.set(`${end} ${route.link.id}`, direction * (first + index * 2)));
       }
     }
   }
+  const step = Math.min(14, (agentSize.width / 2 - 10) / Math.max(1, ...[...steps.values()].map(Math.abs)));
   const portOf = (end: "exit" | "enter", route: Route) =>
-    ports.get(`${end} ${route.link.id}`) ?? middle(end === "exit" ? route.from : route.to);
+    middle(end === "exit" ? route.from : route.to) + step * (steps.get(`${end} ${route.link.id}`) ?? 0);
 
   // Channel n is below row n. Channel -1 is above the first row.
   const lanes = new Map<string, number>();
@@ -122,17 +156,18 @@ export function place(chart: Chart, pillText: (link: Link) => string): Layout {
       lanes.set(`${channel} ${run.end} ${run.route.link.id}`, free);
     }
     const inside = channel >= 0 && channel < rows - 1;
-    channelHeight[channel + 1] = taken.length ? taken.length * lane + (inside ? 22 : 14) : inside ? 58 : channel < 0 ? 0 : 16;
+    channelHeight[channel + 1] = (extra.get(`under ${channel}`) ?? 0) + (taken.length ? above + taken.length * lane +
+      (inside || channel < 0 ? below : 8) : inside ? stub + pillHeight + tip : channel < 0 ? 0 : 16);
   }
   const rowY: number[] = [];
-  let height = margin + headHeight + channelHeight[0]!;
+  let height = margin + head + channelHeight[0]!;
   for (let row = 0; row < rows; row++) {
     rowY[row] = height;
     height += agentSize.height + channelHeight[row + 1]!;
   }
   const bottom = height;
   const laneY = (channel: number, end: string, route: Route) =>
-    (channel < 0 ? margin + headHeight : rowY[channel]! + agentSize.height) + 2 + lane / 2 +
+    (channel < 0 ? margin + head : rowY[channel]! + agentSize.height) + above + lane / 2 +
     lanes.get(`${channel} ${end} ${route.link.id}`)! * lane;
 
   const lines = routes.map(route => {
@@ -153,43 +188,76 @@ export function place(chart: Chart, pillText: (link: Link) => string): Layout {
   if (chart.idle.length) {
     const across = Math.min(chart.idle.length, Math.max(1, Math.floor((full - 2 * margin + gap) / (320 + gap))));
     const wide = (full - 2 * margin - (across - 1) * gap) / across;
-    chart.idle.forEach((region, index) => regions.push({ region, idle: true, width: Math.min(wide, 460), height: idleHeight,
-      x: margin + (index % across) * (wide + gap), y: bottom + 16 + Math.floor(index / across) * (idleHeight + 12) }));
-    height = bottom + 16 + Math.ceil(chart.idle.length / across) * (idleHeight + 12) - 12;
+    chart.idle.forEach((region, index) => regions.push({ region, idle: true, width: Math.min(wide, 460), height: idle,
+      x: margin + (index % across) * (wide + gap), y: bottom + 16 + Math.floor(index / across) * (idle + 12) }));
+    height = bottom + 16 + Math.ceil(chart.idle.length / across) * (idle + 12) - 12;
   }
 
-  // A pill may not hide an arrow either. The arrow is the direction.
-  const solid: Box[] = [...agents, ...lines.map(line => ({ x: line.at(-1)!.x - 9, y: line.at(-1)!.y - 14, width: 18, height: 14 }))];
-  return {
-    width: full, height: height + margin, regions, agents,
-    links: routes.map((route, index) => {
-      const label = labelBox(lines[index]!, pillWidth(pillText(route.link)), solid, lines.filter((_, other) => other !== index));
-      solid.push(label);
-      return { link: route.link, points: lines[index]!, label };
-    })
-  };
+  const pills: { box: Box; short: boolean }[] = [];
+  const crowded: string[] = [];
+  const spots = routes.map((route, index) => {
+    const others = lines.filter((_, other) => other !== index);
+    const free = (width: number) => places(lines[index]!, width, agents, others, rowY[route.to.row]!);
+    return { route, index, free, wide: free(pillWidth(pillText(route.link))) };
+  });
+  // The line with the least choice goes first.
+  for (const { route, index, free, wide } of spots.sort((a, b) => a.wide.length - b.wide.length || a.index - b.index)) {
+    const open = (box: Box) => pills.every(pill => !overlaps(box, pill.box, pillGap));
+    const box = wide.find(open);
+    pills[index] = box ? { box, short: false } : { box: free(pillHeight).find(open) ?? halfway(lines[index]!), short: true };
+    if (!box) crowded.push(growth(route));
+  }
+  return { short: crowded, layout: {
+    width: full, height: height + margin, headHeight: head, regions, agents,
+    links: routes.map((route, index) => ({ link: route.link, points: lines[index]!, label: pills[index]!.box, short: pills[index]!.short }))
+  } };
 }
 
-// The place on the line that hides least. Never on an agent, an arrow or another pill.
-function labelBox(points: Point[], width: number, solid: Box[], others: Point[][]): Box {
-  let best: Box | undefined, least = Infinity;
+// Where a line without a place for its pill needs room.
+function growth({ from, to, straight, gutter, exit }: Route) {
+  if (straight) return `under ${exit}`;
+  // A line that turns down in a gutter comes to it from the side of its sender.
+  if (gutter !== null) return `${from.column < gutter ? "left" : "right"} ${gutter}`;
+  return from.column < to.column ? `left ${to.column}` : `right ${to.column + 1}`;
+}
+
+const pillGap = 4;
+// Every place a pill may take on its line, the best one first.
+function places(points: Point[], width: number, agents: Box[], others: Point[][], target: number): Box[] {
+  const lines = others.flatMap(line => line.slice(1).map((point, index) => segment(line[index]!, point)));
+  const found: { box: Box; cost: number }[] = [];
   points.slice(1).forEach((end, index) => {
     const start = points[index]!;
     const flat = start.y === end.y;
     const length = Math.abs(end.x - start.x) + Math.abs(end.y - start.y);
-    [.5, .4, .6, .3, .7, .2, .8, .1, .9].forEach((share, turn) => {
-      const box = { width, height: pillHeight, x: start.x + (end.x - start.x) * share - width / 2,
-        y: start.y + (end.y - start.y) * share - pillHeight / 2 };
-      const hidden = others.reduce((sum, line) => sum + line.slice(1).filter((point, at) => overlaps(box, segment(line[at]!, point))).length, 0);
-      const cost = (solid.some(item => overlaps(box, item, 3)) ? 1000 : 0) + hidden * 10 + turn +
-        (flat ? 0 : 6) + (flat && length < width + 12 ? 15 : 0);
-      if (cost < least) { best = box; least = cost; }
-    });
+    const half = (flat ? width : pillHeight) / 2;
+    // Only what stands near this stretch can be in the way.
+    const band = segment(start, end), reach = width / 2 + 90;
+    const near = lines.filter(item => overlaps(band, item, reach));
+    const first = stub + half, last = length - half - (index === points.length - 2 ? tip : stub);
+    const toward = Math.sign(flat ? end.x - start.x : end.y - start.y);
+    const middle = (first + last) / 2;
+    for (let away = 0; middle - away >= first; away += 4) {
+      for (const at of away ? [middle - away, middle + away] : [middle]) {
+        const box = { width, height: pillHeight, x: start.x + (flat ? at * toward : 0) - width / 2,
+          y: start.y + (flat ? 0 : at * toward) - pillHeight / 2 };
+        if (agents.some(item => overlaps(box, item, clear - 1)) || near.some(item => overlaps(box, item, clear))) continue;
+        // Right above another agent it would read as the work of that one.
+        const misread = agents.some(item => item.x < box.x + width && box.x < item.x + item.width &&
+          item.y > box.y && item.y - box.y < 80 && !(item.y === target && item.x < points.at(-1)!.x && points.at(-1)!.x < item.x + item.width));
+        found.push({ box, cost: away / length * 9 + (flat ? 0 : 3) + (misread ? 4 : 0) });
+      }
+    }
   });
-  return best!;
+  return found.sort((a, b) => a.cost - b.cost).map(item => item.box);
+}
+// Only for a chart so dense that not even a sign finds a free place.
+function halfway(points: Point[]): Box {
+  const [a, b] = [points.at(-2)!, points.at(-1)!];
+  return { width: pillHeight, height: pillHeight, x: b.x - pillHeight / 2, y: (a.y + b.y - pillHeight) / 2 };
 }
 const segment = (a: Point, b: Point): Box => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y),
-  width: Math.abs(a.x - b.x) + 1, height: Math.abs(a.y - b.y) + 1 });
+  width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) });
 
 // A line with rounded turns.
 export function pathOf(points: Point[], radius = 9) {
@@ -207,20 +275,29 @@ export function pathOf(points: Point[], radius = 9) {
 }
 
 export type Direction = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight";
-// The nearest place in the pressed direction. Drift to the side counts double.
+// Up and down go to the nearest place there. A drift to the side counts double.
+// Left and right walk the map in reading order, from the end of one row to the
+// start of the next, so every place can be reached however dense the map is.
 export function neighbour(places: (Box & { key: string })[], from: string, direction: Direction) {
-  const centre = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
   const start = places.find(item => item.key === from);
   if (!start) return undefined;
+  const centre = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
   const at = centre(start);
-  const vertical = direction === "ArrowUp" || direction === "ArrowDown";
-  const sign = direction === "ArrowUp" || direction === "ArrowLeft" ? -1 : 1;
+  if (direction === "ArrowLeft" || direction === "ArrowRight") {
+    let row = -Infinity;
+    const order = [...places].sort((a, b) => centre(a).y - centre(b).y || a.x - b.x).map(item => {
+      const { x, y } = centre(item);
+      if (y - row > 20) row = y;
+      return { key: item.key, row, x };
+    }).sort((a, b) => a.row - b.row || a.x - b.x);
+    return order[order.findIndex(item => item.key === from) + (direction === "ArrowLeft" ? -1 : 1)]?.key;
+  }
   let best: string | undefined, least = Infinity;
   for (const item of places) {
     const to = centre(item);
-    const ahead = (vertical ? to.y - at.y : to.x - at.x) * sign;
+    const ahead = (to.y - at.y) * (direction === "ArrowUp" ? -1 : 1);
     if (ahead < 4) continue;
-    const score = ahead + 2 * Math.abs(vertical ? to.x - at.x : to.y - at.y);
+    const score = ahead + 2 * Math.abs(to.x - at.x);
     if (score < least) { best = item.key; least = score; }
   }
   return best;
