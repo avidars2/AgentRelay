@@ -37,11 +37,22 @@ export type SessionFacts = {
   state: Extract<Agent["state"], "offline" | "expired" | "paused" | "usage limited"> | null;
 };
 
+export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: handle => clearTimeout(handle as NodeJS.Timeout)
+};
+// Longer waits overflow a timer.
+const longestWait = 2_147_483_647;
+// How much time may pass before the time is stored again.
+const markEvery = 60_000;
+
 export type SessionOptions = {
   // The one shared handle, also used by the task service.
   db: DatabaseSync;
   // The computer's clock. Give everything else the clock that this returns.
   clock: () => number;
+  timers?: Timers;
   // Device trust. Needed for work from another machine, and never enough.
   trusted(machineId: string): boolean;
 };
@@ -52,47 +63,97 @@ const usageReport = z.strictObject({
   unit: z.string().trim().regex(/^[\p{L}\p{N} %/_.-]{1,24}$/u), resetsAt: z.int().nonnegative().nullable()
 });
 
-export function createWorkingSessions({ db, clock: source, trusted }: SessionOptions) {
+export function createWorkingSessions({ db, clock: source, timers = systemTimers, trusted }: SessionOptions) {
   const authority = new Authority(db);
   // The end, role and tier stay in task_grants. This holds only the rest.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_sessions (
     session TEXT PRIMARY KEY, name TEXT, machine TEXT, paused INTEGER NOT NULL DEFAULT 0,
     used REAL, quota REAL, unit TEXT, resets INTEGER, ended INTEGER
-  )`);
+  );
+  CREATE TABLE IF NOT EXISTS dash_clock (singleton INTEGER PRIMARY KEY CHECK(singleton=1), seen INTEGER NOT NULL)`);
   // session is the grant that this connection was last seen with.
   const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
   const listeners = new Set<() => void>();
 
   // Machines that a device action is changing now. No session starts there.
   const busy: string[] = [];
+  // Device providers made by guardDevices. Until there is one, no machine
+  // counts as trusted, because nothing would end its sessions with its trust.
+  const guarded = new WeakSet<object>();
+  let hasGuard = false;
+
+  // The latest time that was seen. The mark is what is stored of it.
+  let seen = Number(db.prepare("SELECT seen FROM dash_clock WHERE singleton=1").get()?.seen ?? 0);
+  let mark = seen;
+  // How far this clock runs ahead of the computer's while that one is behind.
+  let ahead = 0;
   // The next stored end. Null when it must be read again.
   let nextEnd: number | null = null;
+  let timer: unknown;
+  let closed = false;
 
-  // Tells the time, and stores each end that this time shows to have passed.
-  // The caller's transaction may roll back, so the record waits until after it.
+  // The time for sessions. It never goes back, also not across a restart: when
+  // the computer's clock is set back, this one goes on from the latest time
+  // seen. So an end that was reached stays reached.
+  // Accepted limit: a session that ends while the service is down, when the
+  // clock is set back before the next start. Nothing here saw that time pass.
   function clock() {
-    const now = source();
-    if (nextEnd === null || now >= nextEnd) {
-      if (db.isTransaction) queueMicrotask(() => recordEnds(now));
-      else recordEnds(now);
+    const outside = source();
+    if (outside >= seen) ahead = 0;
+    else ahead = Math.max(seen, outside + ahead) - outside;
+    seen = outside + ahead;
+    if (nextEnd === null || seen >= nextEnd || seen - mark >= markEvery) {
+      // The caller's transaction may roll back, so the record waits for its end.
+      if (db.isTransaction) queueMicrotask(record);
+      else record();
     }
-    return now;
+    return seen;
   }
 
-  function recordEnds(now: number) {
+  // Stores the time, and each end that has passed by then.
+  function record() {
+    if (closed || !db.isOpen) return;
     try {
       db.exec("BEGIN IMMEDIATE");
       const keep = db.prepare("INSERT INTO dash_sessions (session, ended) VALUES (?,?) " +
         "ON CONFLICT(session) DO UPDATE SET ended=excluded.ended");
-      for (const { session, expires } of authority.closeEnded(now)) keep.run(session, expires);
+      for (const { session, expires } of authority.closeEnded(seen)) keep.run(session, expires);
       const next = db.prepare("SELECT min(expires) AS next FROM task_grants WHERE expires>0").get()?.next;
+      db.prepare("INSERT INTO dash_clock VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET seen=max(seen,excluded.seen)")
+        .run(seen);
       db.exec("COMMIT");
+      mark = seen;
       nextEnd = next === null ? Infinity : Number(next);
+      arm(nextEnd);
     } catch {
-      // Closed or not writable. Telling the time must still work, and
-      // nextEnd did not move, so the next call tries again.
+      // Telling the time must still work. This process keeps the time that it
+      // saw, and the next call or the timer writes it.
       if (db.isOpen && db.isTransaction) db.exec("ROLLBACK");
+      arm(seen + markEvery);
     }
+  }
+
+  // One timer, for the next end. A real wait also passes while the computer's
+  // clock is set back, so what it waited for counts as reached.
+  function arm(due: number) {
+    if (timer !== undefined) timers.clear(timer);
+    timer = undefined;
+    if (due === Infinity) return;
+    const wait = Math.min(Math.max(0, due - seen), longestWait);
+    const reached = seen + wait;
+    timer = timers.set(() => {
+      timer = undefined;
+      seen = Math.max(seen, reached);
+      clock();
+      // Nothing was due when the wait was cut short. It goes on then.
+      if (timer === undefined && nextEnd !== null) arm(nextEnd);
+    }, wait);
+  }
+
+  // A grant or extension moves the next end once its transaction is over.
+  function endsMoved() {
+    nextEnd = null;
+    queueMicrotask(record);
   }
 
   function changed() {
@@ -109,7 +170,7 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
     return new Map(rows.map(row => [String(row.fingerprint), String(row.session)]));
   }
 
-  const allowed = (machine: string | null) => machine === null || (!busy.includes(machine) && trusted(machine));
+  const allowed = (machine: string | null) => machine === null || (hasGuard && !busy.includes(machine) && trusted(machine));
 
   // The facts, and whether each machine that the session belongs to has trust.
   function inspect(agentIds: readonly string[]): Map<string, { facts: SessionFacts; allowed: boolean }> {
@@ -121,8 +182,7 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
     return new Map(rows.map(row => {
       const link = row.expires === null ? undefined : links.get(String(row.fingerprint));
       const over = Number(row.expires) <= now;
-      // A recorded end is shown as past, also after the clock was set back.
-      const expires = row.expires === 0 ? Math.min(Number(row.ended), now) : Number(row.expires);
+      const expires = Number(row.expires === 0 ? row.ended : row.expires);
       const session = row.expires === null ? null : { expires, paused: row.paused === 1 };
       const usage = row.used === null ? null : { used: Number(row.used), unit: String(row.unit),
         limit: row.quota as number | null, resetsAt: row.resets as number | null };
@@ -160,7 +220,7 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
     if (!allowed(link.machine)) {
       throw new Refusal("unavailable", "Trust the machine of this client before you start a session on it.");
     }
-    nextEnd = null;
+    endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
     const result = tx.run({ ...input, op: "grant" });
@@ -185,7 +245,7 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
       if (!inspect([agentId]).get(agentId)!.allowed) {
         throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new session.");
       }
-      nextEnd = null;
+      endsMoved();
       authority.extend(agentId, tx.now + durationMs);
     },
     pause(_tx, agentId, paused) {
@@ -236,6 +296,9 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
     return ended;
   }
 
+  // Ends what passed while the service was down, before anybody is served.
+  clock();
+
   return {
     ...working,
     facts,
@@ -248,7 +311,7 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
     // alive, and trust that returns finds none to revive.
     guardDevices(tasks: Pick<TaskService, "batch">, devices: Pick<DeviceProvider, "act" | "capability" | "list">):
       Pick<DeviceProvider, "act" | "capability"> {
-      return {
+      const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
         async act(intent) {
           const { machineId, action } = intent;
@@ -267,7 +330,12 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
           }
         }
       };
+      guarded.add(guard);
+      hasGuard = true;
+      return guard;
     },
+    // The action layer refuses to be built with any other device provider.
+    guards: (devices: object) => guarded.has(devices),
 
     // Call once at start, after device trust has loaded and not before. Ends
     // what an interrupted service left on machines without trust.
@@ -328,6 +396,15 @@ export function createWorkingSessions({ db, clock: source, trusted }: SessionOpt
       // A repeated report must not make every reader build the view again.
       if (changes) changed();
       return { recorded: true };
+    },
+
+    // Call before the store closes. Stores the time and what ended by then.
+    close() {
+      clock();
+      record();
+      closed = true;
+      if (timer !== undefined) timers.clear(timer);
+      timer = undefined;
     },
 
     // Connections, usage and commits that no operator action announces.
