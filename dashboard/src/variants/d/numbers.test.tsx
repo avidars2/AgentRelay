@@ -58,9 +58,14 @@ function items(view: WorkspaceView): Item[] {
   const list: Item[] = deriveAlerts(view).map(alert => {
     const [cause, id] = [alert.key.split(":")[0]!, alert.key.split(":")[1]!];
     const item: Item = { ...plain, key: alert.key, unknown: alert.tone === "unknown" || cause === "stopping", label: alert.label, title: alert.title, detail: alert.detail };
-    if (cause === "approval") return { ...item, own: id, version: versionOf(id), at: view.approvals.find(row => row.taskId === id)!.requestedAt, proves: true };
+    if (cause === "approval") return { ...item, own: id, version: versionOf(id), at: view.approvals.find(row => row.taskId === id)!.requestedAt };
     if (cause === "delivery") return { ...item, message: id, at: view.messages.find(row => row.id === id)!.at, says: "Sent " };
-    if (cause === "identity") return { ...item, covers: open.filter(task => task.owner && place(task.owner) === id) };
+    if (cause === "identity") {
+      const machine = view.machines.find(row => row.id === id)!;
+      const away = !machine.connected && machine.identityWarning && open.some(task => task.owner && place(task.owner) === id);
+      return { ...item, at: machine.identityWarning?.firstAt ?? null, proves: machine.trust === "paired",
+        covers: machine.trust === "changed" && !away ? open.filter(task => task.owner && place(task.owner) === id) : [] };
+    }
     if (cause === "quota") return { ...item, hold: true, covers: open.filter(task => task.owner === id && task.hold === "blocked") };
     if (cause === "offline" || cause === "session" || cause === "unresponsive") {
       const owned = open.filter(task => task.owner && (cause === "offline" ? place(task.owner) : task.owner) === id);
@@ -85,10 +90,6 @@ function items(view: WorkspaceView): Item[] {
     if (task.phase === "running" && !task.hold && !sure) {
       list.push({ ...item, unknown: true, label: "Last reported as working", detail: `${owner?.name ?? "Its owner"} is not confirmed to be working on it now.` });
     } else if (task.pending && !spoken.has(task.id)) list.push({ ...item, unknown: false, label: words[task.pending] });
-  }
-  for (const { id, name: title, identityWarning: warning } of view.machines.filter(machine => machine.trust !== "changed")) {
-    if (warning) list.push({ ...plain, key: `claim:${id}`, unknown: false, label: "Another key was presented", title, at: warning.lastAt, proves: true,
-      detail: `Presented ${some(warning.attempts, "time", "times")} and not settled yet. This warning does not block work.` });
   }
   for (const message of view.messages.filter(row => row.sender !== "operator")) {
     const lost = message.deliveries.filter(row => row.state === "unknown").map(row => name(row.agent));
@@ -288,6 +289,10 @@ function stage(view: WorkspaceView, record: HistoryEntry[], pageLimit: number) {
       truth.record = [...added, ...truth.record];
       for (const call of views) call(structuredClone(truth.view));
     },
+    // The clock of the browser goes on between frames, with or without a connection.
+    tick(ms: number) {
+      for (const call of views) call({ ...structuredClone(truth.view), now: truth.view.now + ms });
+    },
     drop() {
       truth.online = false;
       for (const call of lines) call({ state: "offline", reason: "The service is stopped." });
@@ -328,7 +333,7 @@ for (const scenario of scenarios) {
     location.hash = "#/D/overview";
     const { view, history } = seed(scenario);
     change(view);
-    const { source, truth, push, drop } = stage(view, history.toReversed(), limit);
+    const { source, truth, push, tick, drop } = stage(view, history.toReversed(), limit);
     let mark: Truth["mark"] = { at: 0, seen: null, known: null, back: null, chosen: "action" };
     const compare = async (at: string, lines = true) => {
       await settle();
@@ -402,7 +407,14 @@ for (const scenario of scenarios) {
       });
       await compare(`an event ${pass / minute} minutes after`);
     }
+    act(() => tick(20 * minute));
+    truth.view = { ...truth.view, now: truth.view.now + 20 * minute };
+    await compare("online, 20 minutes without a frame");
     act(drop);
     await compare("offline");
+    // Long enough for sessions to end by the clock. The last view stays what it was.
+    act(() => tick(3 * hour));
+    await compare("offline for three hours");
+    expect(document.querySelector(".stale"), "the shared bar gives the same time").toHaveTextContent(clock(truth.view.now));
   }, 60_000);
 }

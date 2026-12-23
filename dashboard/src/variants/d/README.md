@@ -51,16 +51,19 @@ every count, time and name again from the view and the record, and compares the 
 with them. Labels and details of the shared alerts are not part of it.
 
 - Each item says what its time is: the last change of a task, when a message was sent
-  or the last contact with a machine. A plain time is when the item itself arose.
+  or the last contact with a machine. A plain time is the one that the view gives for the item.
 - "Since your mark" needs a time after the mark. "Before your mark" needs an item that
-  arose no later than its time. The view does not say when a delivery was lost, when
-  an agent went silent or when a session or policy began to hold a task, so those get
+  arose no later than its time. The view does not prove that for an approval, and does not
+  say when a delivery was lost, when an agent went silent or when a session or policy began to hold a task, so those get
   no label.
 - "New here since you set the mark" is an item that was not on the page when the mark
   was put at now, and whose time is older or missing.
 - When the connection is not online, the page gives clock times instead of ages and speaks
   of the last view in the past tense. The tape ends at the "time
   of this view" in every state.
+- The clock of the view goes on without a connection. This design stops it at the last
+  moment online, so the lists, the times and "Caught up" all belong to the last view.
+  When it never saw the view online, it says that the time is not known here.
 
 ## In the eight scenarios
 
@@ -68,7 +71,7 @@ The first mark, and what the briefing says from there.
 
 | Scenario | Mark | Changes | Waits | Not known |
 | --- | --- | --- | --- | --- |
-| Normal day | 40 min ago | 6 | An approval from before the mark | One delivery between agents |
+| Normal day | 40 min ago | 6 | An approval | One delivery between agents |
 | Overnight | 5 h 18 min ago | 16 | Ended session, changed identity | The loading test, a delivery, two silent agents |
 | Build failure | 1 h 20 min ago | 11 | Failed package, two blocked tasks | Two attempts, a delivery |
 | Quota exhausted | 54 min ago | 4 | Two agents without quota, an approval | Nothing |

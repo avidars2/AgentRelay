@@ -223,8 +223,10 @@ test("another key for a trusted machine is an item, and does not claim its work"
     view.machines.find(machine => machine.name === "Build laptop")!.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 2, firstAt: view.now - hour, lastAt: view.now - minute };
   };
   const [plain, result] = [open("Normal day"), open("Normal day", warned)];
-  expect(result.waits.find(strip => strip.label === "Another key was presented"))
-    .toMatchObject({ title: "Build laptop", fresh: true, time: "own", tasks: [] });
+  expect(result.waits.find(strip => strip.title === "Build laptop"))
+    .toMatchObject({ label: "Another key was shown", at: result.view.now - hour, fresh: false, time: "own", tasks: [] });
+  // One warning is one item, and as many as the shared alerts have.
+  expect(strips(result).filter(strip => strip.target.selection.machine)).toHaveLength(1);
   expect(result.waits).toHaveLength(plain.waits.length + 1);
   expect(result.rest).toEqual(plain.rest);
 });
@@ -268,14 +270,29 @@ test("an entry about a machine is never given to a machine", () => {
   }
 });
 
-test("a key warning claims nothing about the work of a machine that is not connected", () => {
-  for (const connected of [true, false, null]) {
-    const { waits } = open("Normal day", view => {
-      Object.assign(view.machines.find(machine => machine.id === "mobile")!, { connected,
-        identityWarning: { fingerprint: "5b07-fe19-d6a2", attempts: 1, firstAt: view.now, lastAt: view.now } });
-    });
-    expect(waits.find(strip => strip.label === "Another key was presented")!.detail)
-      .toBe("Presented 1 time and not settled yet. This warning does not block work.");
+test("an open warning is one item, and the work is with the machine only while it is offline", () => {
+  for (const trust of ["paired", "changed"] as const) for (const connected of [true, false, null]) {
+    const result = open("Normal day", view => {
+      Object.assign(view.machines.find(machine => machine.id === "mobile")!, { trust, connected,
+        identityWarning: { fingerprint: "5b07-fe19-d6a2", attempts: 1, firstAt: view.now - hour, lastAt: view.now } });
+    }, minute);
+    const [warning, ...more] = strips(result).filter(strip => strip.key === "identity:mobile");
+    expect(more).toEqual([]);
+    // Only an approved machine has nothing but the warning, so only then its start is the start of the item.
+    expect(warning!.side).toBe(trust === "paired" ? "before" : null);
+    const away = strips(result).find(strip => strip.key === "offline:mobile");
+    expect(!!away).toBe(!connected);
+    expect(warning!.tasks.length > 0).toBe(trust === "changed" && connected === true);
+    if (away) expect(away.tasks.length + away.elsewhere).toBeGreaterThan(0);
+  }
+});
+
+test("an approval is never before the mark, because its time can be older than the need for it", () => {
+  for (const back of [0, minute, 30 * 24 * hour]) {
+    const items = strips(open("Approvals pending", undefined, back)).filter(strip => strip.key.startsWith("approval:"));
+    expect(items).toHaveLength(5);
+    expect(items.map(item => item.side)).not.toContain("before");
+    expect(items.filter(item => item.side === "since")).toHaveLength(back > minute ? 5 : 0);
   }
 });
 
@@ -322,9 +339,9 @@ test("an item that appears after Caught up with an older time is new here, not s
   view.agents.find(agent => agent.id === "moss")!.state = "unknown";
   const read = () => strips(brief(view, deriveAlerts(view), { mark, since: [], gap: null }));
   const side = (label: string) => read().find(strip => strip.label === label)!.side;
-  for (const label of ["Another key was presented", "Last reported as working", "Status unknown"]) expect(side(label), label).toBe("new");
-  view.machines.find(machine => machine.id === "mobile")!.identityWarning!.lastAt = view.now + minute;
-  expect(side("Another key was presented")).toBe("since");
+  for (const label of ["Another key was shown", "Last reported as working", "Status unknown"]) expect(side(label), label).toBe("new");
+  view.machines.find(machine => machine.id === "mobile")!.identityWarning!.firstAt = view.now + minute;
+  expect(side("Another key was shown")).toBe("since");
 });
 
 test("an entry that arrives late with an earlier time is not after the mark", () => {

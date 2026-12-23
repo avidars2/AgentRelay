@@ -219,7 +219,8 @@ test("each item says on which side of the mark it is", async () => {
   await slider();
   const sides = within(bay("Waits for you")).getAllByRole("listitem").map(item => item.textContent!);
   expect(sides.filter(side => side.includes("Since your mark"))).toHaveLength(1);
-  expect(sides.filter(side => side.includes("Before your mark"))).toHaveLength(4);
+  // The service does not say that a request is as old as its need.
+  expect(sides.filter(side => side.includes("Before your mark"))).toHaveLength(0);
 });
 
 test.each(["Caught up", "End"])("after %s, a disconnect at the same clock time is news", async way => {
@@ -448,4 +449,36 @@ test("a view that is not current claims nothing about this moment", async () => 
   expect(position.replace(/^\d+ \w+, /, "")).toBe(`${clock(318)}, at least 17 changes recorded since`);
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/things waited for you\. \d+ things were not known\./);
   expect(screen.getByRole("heading", { name: "The workspace in the last view" })).toBeVisible();
+});
+
+test("a view that this design never saw online does not say when it arrived", async () => {
+  location.hash = "#/A/overview/overnight";
+  const source = previewSource("Overnight");
+  sources.push(source);
+  render(<App source={source} />);
+  const user = userEvent.setup();
+  await screen.findByRole("button", { name: "Freeze all" });
+  act(() => source.setService(false));
+  await user.click(design("D"));
+  expect(await screen.findByText("This is the last view that arrived. It is not known here when.")).toBeVisible();
+});
+
+test("one identity warning is one item, and its decision names the other key", async () => {
+  const { user, source } = await open("Normal day");
+  await slider();
+  const before = Number(total("Waits for you"));
+  act(() => source.presentOtherKey!("mobile"));
+  await waitFor(() => expect(total("Waits for you")).toBe(String(before + 1)));
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(new RegExp(`^${before + 1} things wait for you`));
+  const { fingerprint } = (await source.snapshot()).machines.find(machine => machine.id === "mobile")!.identityWarning!;
+  const submit = vi.spyOn(source, "submit");
+  await user.click(screen.getByRole("button", { name: "See machine: Build laptop" }));
+  await user.click(screen.getByRole("button", { name: /^Keep/ }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(fingerprint);
+  const box = dialog.queryByRole("checkbox");
+  if (box) await user.click(box);
+  await user.click(dialog.getAllByRole("button").at(-1)!);
+  await waitFor(() => expect(submit).toHaveBeenCalled());
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "device", machineId: "mobile", warning: { fingerprint } });
 });

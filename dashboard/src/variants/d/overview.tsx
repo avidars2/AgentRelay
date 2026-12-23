@@ -28,7 +28,8 @@ export function Trail({ entries }: { entries: HistoryEntry[] }) {
 }
 
 export function Lines({ entries }: { entries: HistoryEntry[] }) {
-  const { view, nameOf } = useWorkspace();
+  const { nameOf } = useWorkspace();
+  const { view } = useMark();
   // Many summaries already start with who did it.
   const text = ({ actor, summary }: HistoryEntry) => summary.startsWith(nameOf(actor) + " ")
     ? summary.slice(nameOf(actor).length + 1) : summary;
@@ -50,7 +51,8 @@ function Bay({ title, hint, total = null, tone, heading, children }: {
 }
 
 function StripRow({ strip }: { strip: Strip }) {
-  const { view, connection, go } = useWorkspace();
+  const { connection, go } = useWorkspace();
+  const { view } = useMark();
   const machines = useMachineChoice();
   const { side, at, elsewhere } = strip;
   const { task, machine } = strip.target.selection;
@@ -78,7 +80,8 @@ function StripRow({ strip }: { strip: Strip }) {
 }
 
 function ChangeRow({ change: { key, task, title, entries, at } }: { change: Change }) {
-  const { view, connection, go } = useWorkspace();
+  const { connection, go } = useWorkspace();
+  const { view } = useMark();
   return <li className="d-change">
     <div className="d-change-top">
       {task ? <button type="button" className="d-link" onClick={() => go("Tasks", { task: task.id })}>{title}</button>
@@ -97,7 +100,8 @@ function ChangeRow({ change: { key, task, title, entries, at } }: { change: Chan
 
 const quietShown = 7;
 function Quiet({ tasks }: { tasks: TaskView[] }) {
-  const { view, go, nameOf } = useWorkspace();
+  const { go, nameOf } = useWorkspace();
+  const { view } = useMark();
   const order = ["working", "checking", "queued", "unsent"];
   const sorted = tasks.toSorted((a, b) => order.indexOf(columnOf(a)) - order.indexOf(columnOf(b)) ||
     (a.priority ?? 4) - (b.priority ?? 4));
@@ -127,7 +131,7 @@ function Quiet({ tasks }: { tasks: TaskView[] }) {
 
 // The rest of the workspace in a few words, all from the last report.
 function Standing() {
-  const { view } = useWorkspace();
+  const { view } = useMark();
   const states = new Map<string, number>();
   for (const agent of view.agents) states.set(agentStatus(agent).label, (states.get(agentStatus(agent).label) ?? 0) + 1);
   const paired = view.machines.filter(machine => machine.trust === "paired");
@@ -151,8 +155,8 @@ function Jump({ to, children }: { to: Heading; children: ReactNode }) {
 }
 
 export function Overview() {
-  const { view, connection, go } = useWorkspace();
-  const { mark, since, gap, problem, briefing } = useMark();
+  const { connection, go } = useWorkspace();
+  const { view, arrived, mark, since, gap, problem, briefing } = useMark();
   const { waits, unknown, changes, shownAbove, rest, unchanged } = briefing;
   const waiting = useRef<HTMLHeadingElement>(null), unsure = useRef<HTMLHeadingElement>(null);
   const { omitted } = view;
@@ -165,7 +169,7 @@ export function Overview() {
   const why = mark && since && gap && gap !== "missing" ? gapText[gap] : null;
   return <div className="d-brief">
     {!current && <p role="status" className="callout" data-tone="unknown">
-      <strong>{words.lastView(viewTime(view.now))}</strong> {words.lastViewAfter}</p>}
+      <strong>{words.lastView(arrived === null ? null : viewTime(arrived))}</strong> {words.lastViewAfter}</p>}
     <div className="d-lede">
       <h1>{waits.length ? <Jump to={waiting}>{words.thingsWait(waits.length, current)}</Jump>
         : words.nothingWaits}{" "}

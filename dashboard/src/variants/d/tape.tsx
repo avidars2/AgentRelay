@@ -13,8 +13,8 @@ const at = (share: number) => ({ "--at": share }) as CSSProperties;
 // The one new interaction. The operator slides a mark to the moment they left
 // off, and the briefing below is written again from the entries after it.
 export function Tape() {
-  const { view, connection } = useWorkspace();
-  const { mark, setMark, move, catchUp, entries, since, gap, briefing, loadedFrom, wholeRecord, problem, reload } = useMark();
+  const { connection } = useWorkspace();
+  const { view, arrived, mark, setMark, move, catchUp, entries, since, gap, briefing, loadedFrom, wholeRecord, problem, reload } = useMark();
   const title = useId();
   if (!mark || !entries) {
     return <section className="d-tape" aria-labelledby={title}>
@@ -96,7 +96,7 @@ export function Tape() {
     <div className="d-scale" aria-hidden="true">
       <span>{when(now, start)}</span>
       <span className="d-key"><i data-who="you" /> {words.keyYou} <i data-who="important" /> {words.keyImportant} <i /> {words.keyOther}</span>
-      <span>{words.viewEnd(when(now, now))}</span>
+      <span>{words.viewEnd(when(now, now), arrived !== null)}</span>
     </div>
     {problem !== null ? <div role="alert" className="callout d-problem" data-tone="unknown">
         <p><strong>{words.partLost}</strong> {problem} {words.canBeMissing}</p>

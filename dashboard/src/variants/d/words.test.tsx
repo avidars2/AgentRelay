@@ -22,10 +22,10 @@ const seen = vi.hoisted(() => ({ state: null as ReturnType<typeof import("./mark
   view: null as WorkspaceView | null }));
 vi.mock("./mark", async load => {
   const mark = await load<typeof import("./mark")>();
-  const { useWorkspace } = await import("../../shared/workspace");
   return { ...mark, useMark: () => {
-    seen.view = useWorkspace().view;
-    return seen.state = mark.useMark();
+    seen.state = mark.useMark();
+    seen.view = seen.state.view;
+    return seen.state;
   } };
 });
 
@@ -101,7 +101,7 @@ const rows: Record<keyof typeof words, Row> = {
   lineNoneLoaded: ["line", /^None loaded (on|by) “.+”$/, "No such entry is loaded, the loaded activity is not complete, and the view shows nothing later about the task.", facts => asked(facts) && !found(facts) && !later(facts) && !whole(facts)],
   lineNewer: ["line", /^The view shows a later change of this task or a later message/, "The selected task or a message about it has a time after the mark, and no such entry is loaded.", facts => asked(facts) && !found(facts) && later(facts)],
 
-  lastView: ["overview", /^This is the last view that arrived, from \d+ \w+, \d\d:\d\d\.$/, "The connection is not online. The date and time are the clock of the view.", ({ online }) => !online],
+  lastView: ["overview", /^This is the last view that arrived(, from \d+ \w+, \d\d:\d\d\.|\. It is not known here when\.)$/, "The connection is not online. The date and time are the clock of the view while it was last online here. Without such a moment the text says so.", ({ online }) => !online],
   lastViewAfter: ["overview", /^What happened after it is not known\.$/, "The connection is not online.", ({ online }) => !online],
   thingsWait: ["overview", /^\d+ (things? waits?|things? waited) for you\.$/, "The number is the rows of “Waits for you”, above zero. “Waited” while the connection is not online.", ({ state }) => state.briefing.waits.length > 0],
   nothingWaits: ["overview", /^Nothing is listed as waiting for you\.$/, "“Waits for you” has no row. It speaks of the list only.", ({ state }) => !state.briefing.waits.length],
@@ -152,12 +152,12 @@ const rows: Record<keyof typeof words, Row> = {
   keyYou: ["overview", /^You$/, "Key: entries of the actor “operator”.", drawn],
   keyImportant: ["overview", /^Others, important$/, "Key: entries of other actors that the service flags as important.", drawn],
   keyOther: ["overview", /^Others$/, "Key: all other entries of other actors.", drawn],
-  viewEnd: ["overview", /^\d.+, time of this view$/, "The clock of the view. It does not say that this is the present moment.", drawn],
+  viewEnd: ["overview", /^\d.+, (time of this|newest time in this) view$/, "The clock of the view while it was last online here. Without such a moment, the newest time in the view.", drawn],
   partLost: ["overview", /^Part of the recorded activity could not be loaded\.$/, "Entries are loaded, and the last load of a page failed.", facts => drawn(facts) && facts.state.problem !== null],
   canBeMissing: ["overview", /^Changes can be missing here\.$/, "As above.", facts => drawn(facts) && facts.state.problem !== null],
   onlyNewest: ["overview", /^Only the newest \d+ (entry|entries) are loaded\. History can load more\.$/, "The record has older pages, and no loaded entry is at or before the mark. No load failed.", facts => gap("short")(facts) && facts.state.problem === null],
 
-  waits: ["overview", /^Waits for you$/, "Name of a list: every shared alert that is not unknown, held work and key warnings.", always],
+  waits: ["overview", /^Waits for you$/, "Name of a list: every shared alert that is not unknown, and held work.", always],
   waitsHint: ["overview", /^Decisions, failures, holds and warnings\.$/, "The kinds of rows that the list can have. It does not say that all are there.", always],
   unknown: ["overview", /^Not known$/, "Name of a list: rows with the tone “unknown”.", always],
   unknownHint: ["overview", /^Not confirmed\. Do not count it as done/, "Every row reports an outcome, a stop, a delivery or a status as unknown. The rest is advice.", always],
@@ -184,7 +184,7 @@ const rows: Record<keyof typeof words, Row> = {
   lastChange: ["overview", /^Last change .+$/, "The item leads to a task and has no time of its own. The time is the last change of the task.", timed("change")],
   sent: ["overview", /^Sent .+$/, "The item is a delivery, and the view gives no time for its loss. The time is that of the message.", timed("sent")],
   isSince: ["overview", /^Since your mark$/, "The time shown with the item is after the mark. At the same time as the mark, an entry of that change or message follows the mark.", side("since")],
-  isBefore: ["overview", /^Before your mark$/, "The item arose no later than the time shown, and that time is at or before the mark. Never for a last contact, a delivery, a session or policy that holds a task, work that is not confirmed, or a missing time.", side("before")],
+  isBefore: ["overview", /^Before your mark$/, "The item arose no later than the time shown, and that time is at or before the mark. Never for an approval, a last contact, a delivery, a session or policy that holds a task, work that is not confirmed, a lost approval of a machine, or a missing time.", side("before")],
   isNew: ["overview", /^New here since you set the mark$/, "The mark was put at now, the item was not on the page then, and its time is not after the mark.", side("new")],
   openWork: ["overview", /^Open work: .+$/, "Open tasks whose owner is that agent or on that machine, or that wait for its session.", strip(item => !item.target.selection.task && item.shared === "work" && item.tasks.length > 0)],
   onHold: ["overview", /^On hold: .+$/, "Open tasks of an agent without quota with the hold “blocked”.", strip(item => item.shared === "hold" && item.tasks.length > 0)],
@@ -201,8 +201,6 @@ const rows: Record<keyof typeof words, Row> = {
   directs: ["overview", /It directs \d+ open tasks?\.$/, "Open tasks in the view with that agent as origin and another owner.", strip((item, { view }) => /^(session|unresponsive):/.test(item.key) && view.tasks.some(task => isOpen(task) && task.origin === item.target.selection.agent && task.owner !== item.target.selection.agent))],
   lastWorking: ["overview", /^Last reported as working$/, "The task is running without a hold or an alert, and its owner is not reported as working on a connected machine.", labelled(words.lastWorking)],
   lastWorkingWhy: ["overview", /^.+ is not confirmed to be working on it now\.$/, "As above.", labelled(words.lastWorking)],
-  claim: ["overview", /^Another key was presented$/, "The machine has an identity warning, and its identity is not reported as changed.", ({ view }) => view.machines.some(machine => machine.identityWarning && machine.trust !== "changed")],
-  claimWhy: ["overview", /^Presented \d+ times? and not settled yet\. This warning does not block work\.$/, "As above. The contract says all three: attempts, not settled, never blocks work.", ({ view }) => view.machines.some(machine => machine.identityWarning && machine.trust !== "changed")],
   delivery: ["overview", /^Delivery not known$/, "A delivery of a message has the state “unknown”.", ({ view }) => view.messages.some(message => message.deliveries.some(item => item.state === "unknown"))],
   deliveryFromTo: ["overview", /^(?!Back to|Nothing|Decisions|Move|No action|\d|The |It ).+ to [^.]+$/, "Sender and the recipients with that state, for a sender other than the operator.", ({ view }) => view.messages.some(message => message.sender !== "operator" && message.deliveries.some(item => item.state === "unknown"))],
   deliveryWhy: ["overview", /^It is not known whether the message reached .+\.$/, "As above.", ({ view }) => view.messages.some(message => message.sender !== "operator" && message.deliveries.some(item => item.state === "unknown"))],

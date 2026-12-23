@@ -38,8 +38,8 @@ function NavGroup({ name, sections }: typeof groups[number]) {
 // The mark goes along into every section. With something selected it answers
 // the same question for that one thing.
 function MarkLine() {
-  const { view, section, selection, go, nameOf } = useWorkspace();
-  const { mark, since, gap, problem } = useMark();
+  const { section, selection, go, nameOf } = useWorkspace();
+  const { view, mark, since, gap, problem } = useMark();
   const task = section === "Tasks" ? selection.task
     : section === "Approvals" ? view.approvals.find(item => item.id === selection.approval)?.taskId ?? null : null;
   const agent = section === "Agents" ? selection.agent : null;

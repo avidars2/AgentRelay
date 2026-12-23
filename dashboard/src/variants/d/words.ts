@@ -29,7 +29,8 @@ export const words = {
   lineNewer: "The view shows a later change of this task or a later message about it. No entry for it is loaded.",
 
   // Headline
-  lastView: (time: string) => `This is the last view that arrived, from ${time}.`,
+  // Null when the page was opened, or this design chosen, without a connection.
+  lastView: (time: string | null) => `This is the last view that arrived${time === null ? ". It is not known here when." : `, from ${time}.`}`,
   lastViewAfter: "What happened after it is not known.",
   thingsWait: (total: number, current: boolean) => `${current ? count(total, "thing waits", "things wait")
     : `${count(total, "thing")} waited`} for you.`,
@@ -88,7 +89,7 @@ export const words = {
   keyImportant: "Others, important",
   keyOther: "Others",
   // The view can be older than this moment, also while it is connected.
-  viewEnd: (time: string) => `${time}, time of this view`,
+  viewEnd: (time: string, arrived: boolean) => `${time}, ${arrived ? "time of this view" : "newest time in this view"}`,
   partLost: "Part of the recorded activity could not be loaded.",
   canBeMissing: "Changes can be missing here.",
   onlyNewest: (total: number) => `Only the newest ${count(total, "entry", "entries")} are loaded. History can load more.`,
@@ -139,8 +140,6 @@ export const words = {
   directs: (total: number) => `It directs ${count(total, "open task")}.`,
   lastWorking: "Last reported as working",
   lastWorkingWhy: (name: string | null) => `${name ?? "Its owner"} is not confirmed to be working on it now.`,
-  claim: "Another key was presented",
-  claimWhy: (attempts: number) => `Presented ${count(attempts, "time")} and not settled yet. This warning does not block work.`,
   delivery: "Delivery not known",
   deliveryFromTo: (from: string, to: string) => `${from} to ${to}`,
   deliveryWhy: (names: string[]) => `It is not known whether the message reached ${names.length > 1 ? "them" : names[0]}.`,

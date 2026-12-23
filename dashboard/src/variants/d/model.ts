@@ -78,6 +78,13 @@ export const when = (now: number, at: number) => !isTime(at) ? words.timeNotKnow
 // "5 min ago" is only true while the view is current. Otherwise the time is given.
 export const age = (view: WorkspaceView, at: number, current: boolean) =>
   current && isTime(at) && at <= view.now ? ago(view, at) : when(view.now, at);
+// The newest time in the view itself. The view arrived no earlier than this.
+export const newestTime = (view: WorkspaceView) => {
+  const times = [...view.tasks.map(task => task.changedAt), ...view.messages.map(message => message.at),
+    ...view.approvals.map(approval => approval.requestedAt), ...view.machines.map(machine => machine.lastContact ?? NaN)]
+    .filter(at => isTime(at) && at <= view.now);
+  return times.length ? Math.max(...times) : view.now;
+};
 // The clock of a view that can be from another day.
 export const viewTime = (at: number) => isTime(at) ? `${date(at)}, ${clock(at)}` : words.timeNotKnown;
 // The newest thing that the view itself shows about a task.
@@ -104,8 +111,10 @@ export type Strip = {
   title: string;
   detail: string | null;
   at: number | null;
-  // What `at` is: when it arose, or only a time that belongs to it.
+  // What `at` is: a time of the item, or only a time that belongs to it.
   time: "own" | "change" | "sent" | "contact";
+  // The item did not arise later than `at`, so it can be before the mark.
+  dated: boolean;
   // Null when the view does not say on which side of the mark it belongs.
   // "new" was not on the page when the mark was put at now.
   side: "since" | "before" | "new" | null;
@@ -151,23 +160,24 @@ const kinds: Record<HistoryEntry["category"], string> = {
 export const stamp = ({ key, target, tasks }: Strip) =>
   target.selection.task ? `${key} ${tasks.map(task => task.version).join()}` : key;
 
-type Draft = Omit<Strip, "time" | "side" | "fresh" | "tasks" | "elsewhere" | "since">;
+type Draft = Omit<Strip, "time" | "dated" | "side" | "fresh" | "tasks" | "elsewhere" | "since">;
 
-// What the time of an item is, by the start of its key. `dated` means that the
-// item did not arise later than that time, so it can be before the mark. The
+// What the time of an item is, by the start of its key. The
 // view does not say when a delivery was lost, a contact broke, or a session or
 // policy began to hold a task that did not change itself.
 const times: Record<string, { time: Strip["time"]; dated: boolean }> = {
   conflict: { time: "change", dated: true }, uncertain: { time: "change", dated: true }, failure: { time: "change", dated: true },
   stopping: { time: "change", dated: true }, blocked: { time: "change", dated: true },
   profile: { time: "change", dated: false }, task: { time: "change", dated: false },
+  // Work can need approval again after a change of policy, with an older time.
+  approval: { time: "own", dated: false },
   delivery: { time: "sent", dated: false }, message: { time: "sent", dated: false }, offline: { time: "contact", dated: false }
 };
 const timeOf = (key: string) => times[key.slice(0, key.indexOf(":"))] ?? { time: "own" as const, dated: true };
 
 // On which side of the mark an item is, as far as the view and the record tell.
 function sideOf(strip: Strip, { at: marked, known }: Mark, gap: Gap): Strip["side"] {
-  const { key, at, time, since, target: { selection } } = strip;
+  const { key, at, time, dated, since, target: { selection } } = strip;
   const here = !known || known.some(item => item === key || item.startsWith(`${key} `));
   if (at === null || !isTime(at)) return here ? null : "new";
   if (at > marked) return "since";
@@ -176,7 +186,7 @@ function sideOf(strip: Strip, { at: marked, known }: Mark, gap: Gap): Strip["sid
     : time === "sent" && entry.id === selection.message)) return "since";
   if (!here) return "new";
   const settled = at < marked || !!known?.includes(stamp(strip)) || (gap === null && !since.length);
-  return timeOf(key).dated && settled ? "before" : null;
+  return dated && settled ? "before" : null;
 }
 
 export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }: Reading): Briefing {
@@ -191,9 +201,12 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     tone: taskOf(alert.target.selection.task)?.phase === "cancelling" ? "unknown" : alert.tone,
     shared: alert.kind === "quota" ? "hold" : "work"
   }));
+  const holdsWork = (id: string) => view.machines.find(machine => machine.id === id)?.trust === "changed" &&
+    !alerts.some(alert => alert.key === `offline:${id}`);
   // The open tasks behind an item about an agent or a machine.
   const behind = ({ key, target: { selection } }: Draft) =>
-    key.startsWith("claim:") ? []
+    // The work of an approved machine belongs to it only while it is offline.
+    key.startsWith("identity:") && !holdsWork(selection.machine!) ? []
     : selection.machine ? open.filter(task => agent(task.owner)?.machine === selection.machine)
     : !selection.agent || key.startsWith("silent:") ? []
     : key.startsWith("quota:") ? open.filter(task => task.owner === selection.agent && task.hold === "blocked")
@@ -221,14 +234,6 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
       forTask(task, "warn", pendingText[task.pending], null);
     }
   }
-  for (const machine of view.machines) {
-    // A changed identity already has an item, and its own comparison.
-    if (!machine.identityWarning || machine.trust === "changed") continue;
-    const { attempts, lastAt } = machine.identityWarning;
-    drafts.push({ key: `claim:${machine.id}`, tone: "warn", label: words.claim, title: machine.name,
-      detail: words.claimWhy(attempts),
-      at: lastAt, shared: "work", target: { section: "Machines", selection: { machine: machine.id } } });
-  }
   for (const message of view.messages) {
     const lost = message.deliveries.filter(item => item.state === "unknown").map(item => agent(item.agent)?.name ?? item.agent);
     if (message.sender === "operator" || !lost.length) continue;
@@ -254,13 +259,15 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   };
 
   const taken = new Set(own);
+  // An open warning tells when it began, not when the approval was lost as well.
+  const approved = (id: string | null | undefined) => view.machines.find(machine => machine.id === id)?.trust === "paired";
   const strips = drafts.map((draft): Strip => {
     const { task } = draft.target.selection;
     const all = task ? open.filter(item => item.id === task) : behind(draft);
     const tasks = task ? all : all.filter(item => !taken.has(item.id));
     for (const item of tasks) taken.add(item.id);
-    return { ...draft, detail: assigned(draft) ?? draft.detail, tasks, time: timeOf(draft.key).time, elsewhere: all.length - tasks.length, since: [],
-      side: null, fresh: null };
+    return { ...draft, detail: assigned(draft) ?? draft.detail, tasks, ...timeOf(draft.key), elsewhere: all.length - tasks.length, since: [],
+      side: null, fresh: null, ...draft.key.startsWith("identity:") && { dated: approved(draft.target.selection.machine) } };
   });
 
   // Each entry is listed once: with the items of its task, or as a change. A

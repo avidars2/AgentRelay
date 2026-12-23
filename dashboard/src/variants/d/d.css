@@ -38,7 +38,7 @@
   }
   .d-line .d-link { display: inline-flex; align-items: center; gap: .25rem; align-self: center; }
   .d-line details[open] { flex-basis: 100%; }
-  .d-line-list { max-height: 11rem; margin-top: .375rem; padding: .5rem .75rem; overflow: auto; border: 1px solid var(--line); background: var(--surface); }
+  .d-line-list { position: relative; max-height: 11rem; margin-top: .375rem; padding: .5rem .75rem; overflow: auto; border: 1px solid var(--line); background: var(--surface); }
   .theme-d summary { cursor: pointer; }
   .d-line summary { font-weight: 600; }
 
