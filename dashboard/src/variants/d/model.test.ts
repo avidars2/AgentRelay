@@ -216,3 +216,14 @@ test("a task with an item of its own is not repeated by the item of its agent", 
   expect(holders.map(strip => strip.label)).toEqual(["Last reported as working"]);
   expect(strips(result).find(strip => strip.label === "Not responding")!.elsewhere).toBeGreaterThan(0);
 });
+
+test("another key for a trusted machine is an item, and does not claim its work", () => {
+  const warned = (view: WorkspaceView) => {
+    view.machines.find(machine => machine.name === "Build laptop")!.identityWarning = { attempts: 2, firstAt: view.now - hour, lastAt: view.now - minute };
+  };
+  const [plain, result] = [open("Normal day"), open("Normal day", warned)];
+  expect(result.waits.find(strip => strip.label === "Another key was presented"))
+    .toMatchObject({ title: "Build laptop", fresh: true, contact: false, tasks: [] });
+  expect(result.waits).toHaveLength(plain.waits.length + 1);
+  expect(result.rest).toEqual(plain.rest);
+});

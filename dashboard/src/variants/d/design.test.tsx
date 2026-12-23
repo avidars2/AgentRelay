@@ -75,7 +75,7 @@ test("the mark starts at the last recorded action and moves by keyboard", async 
   const { user } = await open("Overnight");
   const mark = await slider();
   expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining("5 h 18 min ago, 16 changes recorded since"));
-  expect(screen.getByText("Resumed work.")).toBeVisible();
+  expect(screen.getByText(/^Resumed work\./)).toBeVisible();
   expect(bay("Changed since your mark")).toHaveTextContent("Review who can read save files");
   // jsdom has no arrow keys on a range. The browser check covers those.
   fireEvent.change(mark, { target: { value: String(Number(mark.value) + 285 * 60_000) } });

@@ -96,6 +96,8 @@ export type Strip = {
   title: string;
   detail: string | null;
   at: number | null;
+  // The time is the last contact with a machine, not when something happened.
+  contact: boolean;
   // Null when the view does not say on which side of the mark it belongs.
   fresh: boolean | null;
   // Open tasks that only this strip speaks for.
@@ -139,7 +141,7 @@ const kinds: Record<HistoryEntry["category"], string> = {
 export const stamp = ({ key, target, tasks }: Strip) =>
   target.selection.task ? `${key} ${tasks.map(task => task.version).join()}` : key;
 
-type Draft = Omit<Strip, "fresh" | "tasks" | "elsewhere" | "since">;
+type Draft = Omit<Strip, "contact" | "fresh" | "tasks" | "elsewhere" | "since">;
 
 export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }: Reading): Briefing {
   const open = view.tasks.filter(isOpen);
@@ -155,7 +157,8 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   }));
   // The open tasks behind an item about an agent or a machine.
   const behind = ({ key, target: { selection } }: Draft) =>
-    selection.machine ? open.filter(task => agent(task.owner)?.machine === selection.machine)
+    key.startsWith("claim:") ? []
+    : selection.machine ? open.filter(task => agent(task.owner)?.machine === selection.machine)
     : !selection.agent || key.startsWith("silent:") ? []
     : key.startsWith("quota:") ? open.filter(task => task.owner === selection.agent && task.hold === "blocked")
     : open.filter(task => task.owner === selection.agent ||
@@ -181,6 +184,14 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
       forTask(task, "warn", "Held", task.evidence);
     }
   }
+  for (const machine of view.machines) {
+    // A changed identity already has an item, and its own comparison.
+    if (!machine.identityWarning || machine.trust === "changed") continue;
+    const { attempts, lastAt } = machine.identityWarning;
+    drafts.push({ key: `claim:${machine.id}`, tone: "warn", label: "Another key was presented", title: machine.name,
+      detail: `${count(attempts, "attempt")} with a key that is not the trusted one. Work with the machine goes on.`,
+      at: lastAt, shared: "", target: { section: "Machines", selection: { machine: machine.id } } });
+  }
   for (const message of view.messages) {
     const lost = message.deliveries.filter(item => item.state === "unknown").map(item => agent(item.agent)?.name ?? item.agent);
     if (message.sender === "operator" || !lost.length) continue;
@@ -201,7 +212,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     const all = task ? open.filter(item => item.id === task) : behind(draft);
     const tasks = task ? all : all.filter(item => !taken.has(item.id));
     for (const item of tasks) taken.add(item.id);
-    return { ...draft, tasks, elsewhere: all.length - tasks.length, since: [], fresh: null };
+    return { ...draft, tasks, contact: draft.key.startsWith("offline:"), elsewhere: all.length - tasks.length, since: [], fresh: null };
   });
 
   // Each entry goes with the most exact item that it is about.
@@ -241,7 +252,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     if (mark.known) strip.fresh = !mark.known.includes(stamp(strip)) || (at !== null && at > mark.at);
     else if (at === null) strip.fresh = null;
     // The last contact is not when the connection was lost. Only the record says that.
-    else if (strip.target.selection.machine) strip.fresh = at > mark.at || strip.since.length > 0 || (gap === null ? false : null);
+    else if (strip.contact) strip.fresh = at > mark.at || strip.since.length > 0 || (gap === null ? false : null);
     else strip.fresh = at > mark.at || (at === mark.at && strip.since.length > 0);
   }
 

@@ -52,12 +52,12 @@ function StripRow({ strip }: { strip: Strip }) {
   const { fresh, elsewhere } = strip;
   const { task, machine } = strip.target.selection;
   const others = task ? [] : strip.tasks.map(item => item.title);
-  if (others.length && elsewhere) others.push(`${count(elsewhere, "more task")} with an own item`);
+  if (others.length && elsewhere) others.push(`${count(elsewhere, "more task")} listed separately`);
   const open = openText[strip.target.section] ?? "Open";
   return <li className="d-strip" data-tone={strip.tone} data-fresh={fresh || undefined}>
     <div className="d-strip-side">
       <span>{strip.at === null ? <Unknown>Time not reported</Unknown>
-        : `${machine ? "Last contact " : ""}${age(view, strip.at)}`}</span>
+        : `${strip.contact ? "Last contact " : ""}${age(view, strip.at)}`}</span>
       {fresh !== null && <span className="d-fresh">{fresh ? "Since your mark" : "Before your mark"}</span>}
     </div>
     <div className="d-strip-main">

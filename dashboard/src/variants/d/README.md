@@ -6,10 +6,13 @@ operator needs to know after time away, not by agent, task or place.
 - **Waits for you**: open decisions, failures and interruptions.
 - **Not known**: outcomes, stops, deliveries and statuses that nobody
   confirmed. Always hatched and dashed, never mixed with active work.
-- **Changed since your mark**: what was recorded and asks nothing.
-- **Nothing new**: open work without a recorded change.
+- **Changed since your mark**: what else was recorded.
+- **Nothing new**: open work without a recorded change. This name appears only
+  when the loaded activity reaches back to the mark, is current, and the view
+  leaves nothing out. Otherwise the list is "Other open work" and says why.
 
-Every open task is in one of these places. The sections of the navigation
+Every open task is in exactly one of these places, the most pressing one. An
+item about an agent or a machine names the open tasks it speaks for. The sections of the navigation
 follow the same order: Catch up, Decide, Look up.
 
 ## The new interaction: the mark
@@ -27,7 +30,11 @@ after your mark.
   service does not know when a person was away, so the page does not claim to.
 - Drag it, use the arrow, Page, Home and End keys, or choose one of your
   recorded actions from the menu. The tape covers 2 hours to 30 days.
-- "Caught up" puts the mark at now. "Back to" takes that back.
+- "Caught up" puts the mark at now. "Back to" takes that back. The mark
+  remembers the newest entry seen, so a later event at the same clock time is news.
+- If the last action is on a later page of the record, the mark waits for that
+  page. Without one it starts 12 hours back and says whether the record holds no
+  action of yours or it is only not loaded.
 - The mark goes along into every section. With a task, approval or agent
   selected, the line under the navigation shows what was recorded about it.
 - Your own actions do not move it. A scenario or workspace reset clears it.
@@ -55,5 +62,8 @@ The first mark, and what the briefing says from there.
 - It does not rebuild an earlier state. It lists recorded entries next to the
   current state, because the service records changes and not past views.
 - It loads up to 200 entries. Time that is not loaded is hatched and counts
-  say "at least". Without history it says that the changes are not known.
-- It stays in this page. Reloading starts again from your last recorded action.
+  say "at least". A failed load says so and offers a retry. Without history it
+  says that the changes are not known.
+- It does not say when a machine went offline. It shows the last contact, and
+  the recorded entry when that is loaded.
+- It stays in this page, and the page says so. Reloading starts again from your last recorded action.

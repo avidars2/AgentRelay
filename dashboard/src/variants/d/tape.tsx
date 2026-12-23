@@ -54,7 +54,7 @@ export function Tape() {
             ? "No action of yours was recorded in the 30 days before you opened this page"
             : "None of your actions from before you opened this page is in the loaded activity"}, so this starts 12 hours
             back. Move it to when you left.</>
-          : "Set by you. Everything after it is marked below."}</p>
+          : "Set by you, until this page is reloaded. Everything after it is marked below."}</p>
       <div className="d-tape-tools">
         <Menu label="Move the mark to one of your actions" trigger={<><UserRound aria-hidden="true" size={15} />
           Your actions</>} items={mine.length ? mine.slice(0, actionsShown).map(entry => ({

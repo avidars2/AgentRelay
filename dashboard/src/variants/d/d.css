@@ -48,6 +48,7 @@
 
   /* Briefing */
   .d-brief, .d-line { min-width: 0; overflow-wrap: anywhere; }
+  .theme-d .menu-item { overflow-wrap: anywhere; }
   .d-brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; width: 100%; max-width: 100rem; margin-inline: auto; }
   .d-lede h1 { font: 700 2rem/1.15 var(--display); letter-spacing: -.005em; text-wrap: balance; }
   .d-lede h1 span { color: var(--unknown); }
