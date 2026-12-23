@@ -57,6 +57,15 @@ export type Agent = {
   messaging: Capability;
 };
 
+// A connected client that has no working session yet. It has no role, tier
+// or work until the operator grants a session.
+export type Client = {
+  id: string;
+  machine: string | null;
+  fingerprint: string;
+  connectedAt: number | null;
+};
+
 export type Machine = {
   id: string;
   name: string;
@@ -148,19 +157,25 @@ export type RouteRule = { from: Role; to: Role; tier: Tier };
 export type WorkspaceView = {
   id: string;
   name: string;
-  // Increases with every visible change.
+  // Increases with every visible change. Restarts with the service, so a
+  // snapshot always replaces the view, whatever its version.
   version: number;
   // Increases when authority, tiers, routes or freeze change.
   policyVersion: number;
   mode: "preview" | "live";
-  // Service clock when this view was built. Compare times with this.
+  // Service clock when this view was handed out, never when it was cached.
+  // Compare times with this, not with the browser clock.
   now: number;
   frozen: boolean;
   machines: Machine[];
+  clients: Client[];
   agents: Agent[];
+  // Every open task plus the newest closed ones, and the newest messages.
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
+  // How many older rows are left out. Show it. Read them through history.
+  omitted: { tasks: number; messages: number };
   routes: RouteRule[];
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
@@ -168,6 +183,7 @@ export type WorkspaceView = {
 
 // Validated operator intents. No generic command string and no actor field.
 // The service derives the actor from its session and rechecks every rule.
+// It looks up the operation receipt first, before any version check.
 // Task intents name the exact version that the operator saw. Authority intents
 // name the policy version. Turning freeze on is never refused as stale.
 type TaskTarget = { taskId: string; taskVersion: number };
@@ -197,6 +213,10 @@ export type IntentBody =
   | ({ kind: "reconcile"; evidence: string;
       outcome: "no_effect" | "effect_observed" | "partial" | "stopped" } & TaskTarget)
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
+  | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
+  // Starts a session for a listed client. confirmed is required for tier C.
+  | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
+      durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -205,6 +225,8 @@ export type IntentBody =
   | ({ kind: "tier"; agentId: string; tier: Tier; confirmed: boolean } & PolicyTarget)
   | ({ kind: "route"; from: Role; to: Role; tier: Tier | null } & PolicyTarget)
   | ({ kind: "pause"; agentId: string; paused: boolean } & PolicyTarget)
+  // Sets the end to now plus duration. Keeps the agent id and its work, also
+  // after expiry. Never happens on reconnect.
   | ({ kind: "session"; agentId: string; durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
@@ -214,7 +236,8 @@ export type IntentKind = IntentBody["kind"];
 export type Intent = {
   // Reuse only to retry the identical intent.
   operationId: string;
-  // The view the operator acted on. Recorded, and refused if in the future.
+  // The view the operator acted on. Recorded for the audit trail only. The
+  // target versions decide, so a restart can never block a freeze.
   expectedVersion: number;
 } & IntentBody;
 
@@ -237,6 +260,7 @@ export type HistoryEntry = {
   actor: string;
   category: "task" | "authority" | "message" | "device";
   action: string;
+  // Full message text for category message.
   summary: string;
   taskId: string | null;
   revision: number | null;

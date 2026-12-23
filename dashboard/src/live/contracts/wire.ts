@@ -1,6 +1,6 @@
 // What the local dashboard service and its browser client exchange.
 // Shared by both sides. Keep free of browser, Node and bundler imports.
-import type { Agent, Approval, Machine, Message, TaskView, WorkspaceView } from "../../contracts.js";
+import type { Agent, Approval, Client, Machine, Message, TaskView, WorkspaceView } from "../../contracts.js";
 
 export const protocolVersion = 1;
 export const paths = {
@@ -10,11 +10,13 @@ export const paths = {
   history: "/api/history"
 } as const;
 export const csrfHeader = "x-agentrelay-csrf";
-export const limits = { intentBytes: 16_384, frameBytes: 1_048_576, historyPage: 50 } as const;
+export const limits = { intentBytes: 16_384, frameBytes: 1_048_576, historyPage: 50,
+  // Newest rows kept in a view next to all open tasks.
+  closedTasks: 50, messages: 100 } as const;
 
-export const collections = ["machines", "agents", "tasks", "approvals", "messages"] as const;
+export const collections = ["machines", "clients", "agents", "tasks", "approvals", "messages"] as const;
 type Rows = {
-  machines: Machine; agents: Agent; tasks: TaskView; approvals: Approval; messages: Message;
+  machines: Machine; clients: Client; agents: Agent; tasks: TaskView; approvals: Approval; messages: Message;
 };
 type Scalars = Omit<WorkspaceView, keyof Rows>;
 
@@ -25,10 +27,14 @@ export type Delta = {
   set: Partial<Scalars>;
   upsert: { [K in keyof Rows]?: Rows[K][] };
   remove: { [K in keyof Rows]?: string[] };
+  // Complete id order, only when removing and appending cannot produce it.
+  order: { [K in keyof Rows]?: string[] };
 };
+// now is the service clock at sending. Between frames a client adds its own
+// elapsed time, so a session can be seen to expire without any traffic.
 export type ServerFrame =
-  | { type: "snapshot"; protocol: typeof protocolVersion; view: WorkspaceView }
-  | { type: "delta"; delta: Delta }
+  | { type: "snapshot"; protocol: typeof protocolVersion; now: number; view: WorkspaceView }
+  | { type: "delta"; now: number; delta: Delta }
   // Sent before a deliberate close so the client can explain it.
   | { type: "bye"; reason: "expired" | "shutdown" | "slow" };
 // The client only asks for a fresh snapshot. Actions use POST with anti-forgery.
@@ -39,9 +45,9 @@ export type SessionReply = { csrf: string; expires: number };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function diff(before: WorkspaceView, after: WorkspaceView): Delta {
-  const delta: Delta = { from: before.version, to: after.version, set: {}, upsert: {}, remove: {} };
+  const delta: Delta = { from: before.version, to: after.version, set: {}, upsert: {}, remove: {}, order: {} };
   for (const key of Object.keys(after) as (keyof WorkspaceView)[]) {
-    if ((collections as readonly string[]).includes(key)) continue;
+    if (key === "now" || (collections as readonly string[]).includes(key)) continue;
     if (!same(before[key], after[key])) Object.assign(delta.set, { [key]: after[key] });
   }
   for (const name of collections) {
@@ -51,26 +57,35 @@ export function diff(before: WorkspaceView, after: WorkspaceView): Delta {
     const gone = [...old.keys()].filter(id => !kept.has(id));
     if (changed.length) Object.assign(delta.upsert, { [name]: changed });
     if (gone.length) delta.remove[name] = gone;
+    const target = after[name].map(row => row.id);
+    const natural = [...before[name].map(row => row.id).filter(id => kept.has(id)),
+      ...target.filter(id => !old.has(id))];
+    if (!same(natural, target)) delta.order[name] = target;
   }
   return delta;
 }
 
 // Null means a gap or an out of order frame. Fetch a fresh snapshot once.
-// New rows are appended, so producers must add rows at the end.
-export function applyDelta(view: WorkspaceView, delta: Delta): WorkspaceView | null {
+export function applyDelta(view: WorkspaceView, delta: Delta, now: number): WorkspaceView | null {
   if (delta.from !== view.version || delta.to <= delta.from) return null;
-  const next: WorkspaceView = { ...view, ...delta.set, version: delta.to };
+  const next: WorkspaceView = { ...view, ...delta.set, version: delta.to, now };
   for (const name of collections) {
     const gone = new Set(delta.remove[name]);
-    const fresh = new Map<string, unknown>(
+    const fresh = new Map<string, { id: string }>(
       (delta.upsert[name] ?? []).map(row => [row.id, row] as const));
-    if (!gone.size && !fresh.size) continue;
-    const rows: unknown[] = view[name].filter(row => !gone.has(row.id)).map(row => {
+    const order = delta.order[name];
+    if (!gone.size && !fresh.size && !order) continue;
+    const kept: { id: string }[] = view[name].filter(row => !gone.has(row.id)).map(row => {
       const replacement = fresh.get(row.id) ?? row;
       fresh.delete(row.id);
       return replacement;
     });
-    Object.assign(next, { [name]: [...rows, ...fresh.values()] });
+    const rows = [...kept, ...fresh.values()];
+    if (order) {
+      const place = new Map(order.map((id, index) => [id, index]));
+      rows.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+    }
+    Object.assign(next, { [name]: rows });
   }
   return next;
 }
