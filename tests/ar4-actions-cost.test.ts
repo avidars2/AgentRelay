@@ -64,10 +64,11 @@ test("SQL statements per operator action, including receipt, audit and transacti
 
   // The task service alone needs 5 for freeze or tier, 6 for primary and 10 for
   // create. An action adds its receipt lookup, one row that is both receipt
-  // and audit record, and a policy check where staleness applies. Revoke looks
+  // and audit record, and a policy check where staleness applies. Primary
+  // also reads who held the role. Revoke looks
   // for running work once, then needs three statements for each such task. Decide reads the task first to find its gate.
   assert.deepEqual(totals, {
-    create: 12, decide: 15, deliver: 12, tier: 8, primary: 9, "freeze on": 7, replay: 1, "freeze off": 8, revoke: 8
+    create: 12, decide: 15, deliver: 12, tier: 8, primary: 10, "freeze on": 7, replay: 1, "freeze off": 8, revoke: 8
   });
   assert.equal(rebuilt, 8);
 });

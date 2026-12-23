@@ -41,7 +41,8 @@ export function workspace(t: TestContext, collaborators: Collaborators = {}) {
     db, tasks, viewVersion: () => view.version, ...collaborators,
     invalidate() { view.invalidated++; view.version++; }
   });
-  let tasks = new TaskService(db, () => now);
+  const mayTakeWork = (session: string) => collaborators.sessions?.mayTakeWork(session) ?? true;
+  let tasks = new TaskService(db, () => now, mayTakeWork);
   let actions = createActionProvider(options());
   t.after(() => db.close());
 
@@ -102,7 +103,7 @@ export function workspace(t: TestContext, collaborators: Collaborators = {}) {
     restart() {
       db.close();
       db = new DatabaseSync(path);
-      tasks = new TaskService(db, () => now);
+      tasks = new TaskService(db, () => now, mayTakeWork);
       actions = createActionProvider(options());
     }
   };
@@ -112,7 +113,8 @@ export function workspace(t: TestContext, collaborators: Collaborators = {}) {
 // pause in memory. fault makes it misbehave in one named way.
 export function sessionDouble(db: () => DatabaseSync, clients: Record<string, string>) {
   const paused = new Set<string>();
-  const control = { paused, fault: null as "crash" | "higher tier" | "too long" | null };
+  const control = { paused, machines: {} as Record<string, string[]>,
+    fault: null as "crash" | "higher tier" | "too long" | "ignores pause" | null };
   const sessions: NonNullable<ActionOptions["sessions"]> = {
     start(tx, { clientId, role, tier, durationMs }) {
       const fingerprint = clients[clientId];
@@ -128,9 +130,11 @@ export function sessionDouble(db: () => DatabaseSync, clients: Record<string, st
       if (control.fault === "higher tier") tx.run({ op: "tier", session: agentId, tier: "C" });
     },
     pause(_tx, agentId, on) {
-      if (on) paused.add(agentId);
+      if (on && control.fault !== "ignores pause") paused.add(agentId);
       else paused.delete(agentId);
-    }
+    },
+    mayTakeWork: agentId => !paused.has(agentId),
+    onMachine: (_tx, machineId) => control.machines[machineId] ?? []
   };
   return { sessions, control };
 }

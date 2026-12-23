@@ -6,8 +6,9 @@ import { command, need, rulesChanged, taskChanged, type Reading, type Special } 
 
 export type Body<K extends IntentKind> = Extract<Intent, { kind: K }>;
 export type Step = { tx: OperatorConsole; name(step?: number): string };
-// primary is set when the action gave a role a new primary session.
-export type Done = Committed & { primary?: { role: Role; agentId: string } };
+// primary is set when the action gave a role another primary session. from is
+// the one that held it, also when that session ended. Null means nobody did.
+export type Done = Committed & { primary?: { role: Role; from: string | null; to: string } };
 
 // What the service keeps about a task, as far as these rules read it.
 type Snapshot = Task & {

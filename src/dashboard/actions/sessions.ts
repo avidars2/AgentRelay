@@ -22,6 +22,13 @@ export interface WorkingSessions {
   extend(tx: OperatorConsole, agentId: string, durationMs: number): void;
   // A paused agent takes no new work. It can still report.
   pause(tx: OperatorConsole, agentId: string, paused: boolean): void;
+  // False while the agent is paused or its reported usage is used up. Pass the
+  // same function to the TaskService constructor, which enforces it. It reads
+  // the shared handle, because it also runs inside the task transaction.
+  mayTakeWork(agentId: string): boolean;
+  // Every agent on that machine whose grant is still stored, also an ended
+  // one. The action revokes them when the machine loses its trust.
+  onMachine(tx: OperatorConsole, machineId: string): string[];
 }
 
 export const noSessions = "Working-session controls are not connected to this workspace service yet.";
@@ -39,11 +46,12 @@ export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSess
   checkPolicy(tx, intent.policyVersion);
   need(tier !== "C" || intent.confirmed, "confirmation_required",
     "Confirm that this agent may work with few questions.");
+  const from = tx.holder(role);
   const agentId = sessions.start(tx, { clientId, name, role, tier, durationMs });
   const session = confirmSession(tx, agentId, durationMs);
   if (session.role !== role || session.tier !== tier) throw Error("Session does not match the request");
   return {
-    target: agentId, ...(session.primary ? { primary: { role, agentId } } : {}),
+    target: agentId, ...(session.primary ? { primary: { role, from, to: agentId } } : {}),
     result: { policyVersion: tx.policy().version, role, tier, primary: session.primary, expires: session.expires },
     summary: `Started a working session as ${session.primary ? "primary " : ""}${role}, tier ${tier}.`
   };
@@ -67,6 +75,7 @@ export function pause({ tx }: Step, intent: Body<"pause">, sessions: WorkingSess
   // Stopping new work must always work, also from a view that is out of date.
   if (!intent.paused) checkPolicy(tx, intent.policyVersion);
   sessions.pause(tx, intent.agentId, intent.paused);
+  if (intent.paused && sessions.mayTakeWork(intent.agentId)) throw Error("The agent was not paused");
   return { target: intent.agentId, result: { policyVersion: tx.policy().version, paused: intent.paused },
     summary: intent.paused ? "Paused the agent. It takes no new work, but it can report."
       : "The agent can take work again." };

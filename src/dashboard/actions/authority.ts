@@ -42,13 +42,14 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
 
 export function role({ tx }: Step, intent: Body<"role">): Done {
   checkPolicy(tx, intent.policyVersion);
+  const from = intent.primary ? tx.holder(intent.role) : null;
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
   }, code => code === "unpaired" ? ["expired",
     "That agent has no active working session. Extend its session or start a new one first."] : undefined);
   return {
     target: intent.agentId,
-    ...(intent.primary ? { primary: { role: intent.role, agentId: intent.agentId } } : {}),
+    ...(intent.primary && from !== intent.agentId ? { primary: { role: intent.role, from, to: intent.agentId } } : {}),
     result: { ...policyOf(result), role: result.role, primary: result.primary, tier: result.tier },
     summary: `The agent is now ${intent.primary ? "primary" : "supporting"} ${intent.role}. It keeps its accepted tasks.` +
       (result.lowered ? " Its tier went from C to B. Confirm C again if you want it." : "")
@@ -106,7 +107,7 @@ export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
   const count = `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`;
   return {
     target: agentId,
-    ...(takesRole ? { primary: { role: next.role, agentId: replacementId } } : {}),
+    ...(takesRole ? { primary: { role: next.role, from: agentId, to: replacementId } } : {}),
     result: { ...policyOf(moved), moved: tasks.length, primary: takesRole, tier: next.tier },
     summary: `The replacement took over ${count}${takesRole ? ` and is now primary ${next.role}` : ""}. ` +
       `It keeps tier ${next.tier}.${directs || !tasks.length ? "" : " It must take each task on before work continues."}`

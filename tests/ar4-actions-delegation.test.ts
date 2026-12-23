@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Delivery, Intent, IntentKind, Outcome } from "../dashboard/src/contracts.js";
-import { confirmed, evidence, refused, workspace } from "./ar4-actions-fixture.js";
+import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 
 const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
@@ -10,11 +10,12 @@ const kinds: IntentKind[] = [
 
 function messageDouble() {
   const calls: { text: string; to: string[] }[] = [];
-  const control = { calls, mode: "answer" as "answer" | "fail" | "hang" | "empty", frozen: [] as boolean[],
-    moved: [] as string[][], states: {} as Record<string, Delivery["state"]> };
+  const control = { calls, mode: "answer" as "answer" | "fail" | "hang" | "empty", frozen: [] as boolean[], committed: () => true,
+    moved: [] as unknown[][], refusal: null as Error | null, states: {} as Record<string, Delivery["state"]> };
   const messages = {
     async send(intent: Extract<Intent, { kind: "message" }>, to: string[]): Promise<Delivery[]> {
       calls.push({ text: intent.text, to });
+      if (control.refusal) throw control.refusal;
       if (control.mode === "fail") throw Error("provider down");
       if (control.mode === "hang") await new Promise(() => {});
       return control.mode === "empty" ? []
@@ -24,7 +25,9 @@ function messageDouble() {
       control.frozen.push(enabled);
       if (control.mode === "fail") throw Error("provider down");
     },
-    primaryChanged(role: string, agentId: string) { control.moved.push([role, agentId]); }
+    primaryChanged(role: string, from: string | null, to: string) {
+      control.moved.push([role, from, to, control.committed()]);
+    }
   };
   return { messages, control };
 }
@@ -121,6 +124,86 @@ test("only a bounded number of delegated actions wait at once", async t => {
   confirmed(await f.submit(message({ kind: "agent", id: f.builder })));
 });
 
+test("a refusal of the message service is denied with its reason and a fault stays unknown", async t => {
+  const { messages, control } = messageDouble();
+  const f = workspace(t, { messages });
+  const send = () => f.submit(message({ kind: "agent", id: f.builder }), "m-1");
+  const before = f.stored();
+  // Only the shape counts, because the class belongs to the other module.
+  const text = "This text looks like it holds a credential. Remove it, then send again.";
+  control.refusal = Object.assign(Error(text), { code: "invalid" });
+  assert.deepEqual(await send(), { status: "denied", code: "invalid", message: text });
+  control.refusal = Object.assign(Error("That message is not here."), { code: "unknown_target" });
+  refused(await send(), "unknown_target");
+  // A code of the system or of no contract is not a refusal, and its text stays inside.
+  for (const code of ["ECONNRESET", "ERR_SQLITE_ERROR", "constructor", 7, undefined]) {
+    control.refusal = Object.assign(Error("/private/path"), { code });
+    const outcome = await send();
+    assert.equal(outcome.status, "unknown");
+    assert.doesNotMatch(JSON.stringify(outcome), /private/);
+  }
+  assert.deepEqual([f.stored(), f.view.invalidated], [before, 0]);
+  control.refusal = null;
+  assert.equal(confirmed(await send()).duplicate, false);
+});
+
+test("each action that gives a role a new primary says so once, after the commit", async t => {
+  const { messages, control } = messageDouble();
+  const { sessions } = sessionDouble(() => f.db, { laptop: keys.second });
+  const f = workspace(t, { messages, sessions });
+  control.committed = () => !f.db.isTransaction;
+  const role = (agentId: string, name: string, primary: boolean, operationId?: string) =>
+    f.submit({ kind: "role", agentId, role: name, primary, policyVersion: f.policy() }, operationId);
+  const next = () => control.moved.splice(0);
+
+  // Make primary within the role. A repeat and a refusal say nothing.
+  confirmed(await role(f.spare, "builder", true, "swap"));
+  assert.deepEqual(next(), [["builder", f.builder, f.spare, true]]);
+  f.db.exec("CREATE TRIGGER fault BEFORE INSERT ON dash_actions BEGIN SELECT RAISE(ABORT, 'disk'); END");
+  refused(await role(f.builder, "builder", true), "failed");
+  f.db.exec("DROP TRIGGER fault");
+  confirmed(await role(f.spare, "builder", true));
+  confirmed(await role(f.builder, "builder", false));
+  assert.deepEqual(next(), []);
+  // A change of role that takes over another role.
+  confirmed(await role(f.builder, "reviewer", true));
+  assert.deepEqual(next(), [["reviewer", f.reviewer, f.builder, true]]);
+  // Replace, also from a session that was revoked.
+  confirmed(await f.submit({ kind: "revoke", agentId: f.builder, policyVersion: 1 }));
+  assert.deepEqual(next(), []);
+  confirmed(await f.submit({ kind: "replace", agentId: f.builder, replacementId: f.reviewer, evidence,
+    policyVersion: f.policy(), tasks: [] }));
+  assert.deepEqual(next(), [["reviewer", f.builder, f.reviewer, true]]);
+  // A role without a holder has nobody to take over from.
+  confirmed(await role(f.reviewer, "reviewer", false));
+  confirmed(await role(f.reviewer, "reviewer", true));
+  assert.deepEqual(next(), [["reviewer", null, f.reviewer, true]]);
+
+  // A new session becomes primary only when the primary has ended.
+  const grant = { kind: "grant", clientId: "laptop", name: "Laptop", role: "builder", tier: "B", confirmed: false,
+    durationMs: 1_800_000 };
+  confirmed(await f.submit({ kind: "revoke", agentId: f.spare, policyVersion: 1 }));
+  confirmed(await f.submit({ ...grant, policyVersion: f.policy() }));
+  const started = f.sessions().find(item => item.role === "builder")!.session;
+  assert.deepEqual(next(), [["builder", f.spare, started, true]]);
+});
+
+test("trust that is removed from a machine ends its working sessions with the receipt", async t => {
+  const act = async (): Promise<Outcome> => ({ status: "confirmed", duplicate: false, version: 1, summary: "Removed trust." });
+  const { sessions, control } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { sessions, devices: { act, capability: () => ({ available: true }) } });
+  const id = await f.running();
+  control.machines.laptop = [f.builder, f.spare];
+  const device = (action: string, operationId: string) =>
+    f.submit({ kind: "device", machineId: "laptop", action, fingerprint: null }, operationId);
+  confirmed(await device("trust", "d-1"));
+  assert.equal(f.sessions().length, 4);
+  assert.match(confirmed(await device("revoke", "d-2")).summary, /^Removed trust\. 2 working sessions ended/);
+  assert.deepEqual(f.sessions().map(item => item.session).sort(), [f.lead, f.reviewer].sort());
+  assert.deepEqual([f.read(id).phase, f.read(id).owner], ["uncertain", f.builder]);
+  assert.equal(f.db.prepare("SELECT count(*) AS n FROM dash_actions WHERE kind='device'").get()?.n, 2);
+});
+
 test("freeze and a new primary are passed to the message service after the commit", async t => {
   const { messages, control } = messageDouble();
   const f = workspace(t, { messages });
@@ -138,7 +221,8 @@ test("freeze and a new primary are passed to the message service after the commi
     policyVersion: f.policy(), tasks: [] }));
   confirmed(await f.submit({ kind: "replace", agentId: f.builder, replacementId: f.spare, evidence,
     policyVersion: f.policy(), tasks: [{ taskId: id, taskVersion: 3 }] }));
-  assert.deepEqual(control.moved, [["builder", f.spare], ["builder", f.builder], ["builder", f.spare]]);
+  assert.deepEqual(control.moved, [["builder", f.builder, f.spare, true],
+    ["builder", f.spare, f.builder, true], ["builder", f.builder, f.spare, true]]);
 
   // The freeze is stored even when the message service cannot follow.
   control.mode = "fail";

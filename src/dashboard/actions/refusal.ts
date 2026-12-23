@@ -15,6 +15,20 @@ export function need(ok: unknown, code: DenialCode, message: string): asserts ok
   if (!ok) refuse(code, message);
 }
 
+const codes: Record<DenialCode, true> = {
+  invalid: true, stale: true, frozen: true, forbidden: true, held: true, terminal: true, approval_required: true,
+  confirmation_required: true, conflict: true, capacity: true, resource_busy: true, prerequisite: true,
+  unavailable: true, unknown_target: true, expired: true, op_conflict: true, failed: true
+};
+
+// A refusal of another module, known by its shape: an error that carries a
+// denial code of the contract. Null for any other fault.
+export function refusalOf(error: unknown): Refusal | null {
+  if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string" ||
+    !Object.hasOwn(codes, error.code)) return null;
+  return new Refusal(error.code as DenialCode, error.message.slice(0, 240) || nothingChanged);
+}
+
 export type Reading = [DenialCode, string];
 // Says what a service denial means for one intent. Undefined keeps the default.
 export type Special = (code: string) => Reading | undefined;

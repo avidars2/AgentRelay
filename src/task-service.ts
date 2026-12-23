@@ -51,7 +51,10 @@ export class TaskService {
   private readonly journal: TaskJournal;
   private readonly locks: Reservations;
 
-  constructor(private readonly db: DatabaseSync, private clock = Date.now) {
+  // mayTakeWork answers for one session whether it may accept, start or
+  // acknowledge now. It runs inside the transaction and must not write.
+  constructor(private readonly db: DatabaseSync, private clock = Date.now,
+    private readonly mayTakeWork: (session: string) => boolean = () => true) {
     this.auth = new Authority(db);
     this.journal = new TaskJournal(db);
     this.locks = new Reservations(db);
@@ -302,6 +305,9 @@ export class TaskService {
     if (["deliver", "accept", "start", "handoff", "acknowledge", "approve"].includes(op)) {
       requireRule(!policy.frozen, "frozen");
       requireRule(!task.hold, "held");
+    }
+    if (actor && ["accept", "start", "acknowledge"].includes(op)) {
+      requireRule(this.mayTakeWork(actor.session), "paused");
     }
     switch (command.op) {
       case "deliver": {

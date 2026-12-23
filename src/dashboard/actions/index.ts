@@ -8,7 +8,7 @@ import type {
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
-import { explain, need, nothingChanged } from "./refusal.js";
+import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
@@ -19,10 +19,11 @@ export type { AuditEntry } from "./ledger.js";
 export type { WorkingSessions } from "./sessions.js";
 
 export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
-  // HOOK for #39, not in the shared contract yet. Called after a commit that
-  // gave a role a new primary session, so the message provider can move the
-  // queued deliveries that were addressed to that role.
-  primaryChanged?(role: Role, agentId: string): void;
+  // HOOK for #39, not in the shared contract yet. Called once after a commit
+  // that gave a role another primary session, so the message provider can move
+  // the queued deliveries that were addressed to that role. from is null when
+  // nobody held the role, for example after its primary was made supporting.
+  primaryChanged?(role: Role, from: string | null, to: string): void;
 };
 
 export type ActionOptions = {
@@ -157,7 +158,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       summary += " The message service did not follow. Check Messages.";
     }
     const { primary } = done;
-    if (primary) tell(() => messages?.primaryChanged?.(primary.role, primary.agentId));
+    if (primary) tell(() => messages?.primaryChanged?.(primary.role, primary.from, primary.to));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);
   }
@@ -190,8 +191,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       let deliveries: Delivery[];
       try {
         deliveries = await within(() => messages!.send(intent, to));
-      } catch {
-        return unknown("The message service");
+      } catch (error) {
+        const refused = refusalOf(error);
+        return refused ? denied(refused.code, refused.message) : unknown("The message service");
       }
       if (!deliveries.length) return denied("failed", "The message service recorded nothing. Nothing was sent.");
       summary = sent(deliveries);
@@ -209,7 +211,15 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       result = {};
     }
     try {
-      tasks.batch(tx => ledger.record(intent, request, tx.now, { summary, target, result }));
+      tasks.batch(tx => {
+        if (intent.kind === "device" && intent.action === "revoke" && sessions) {
+          const ended = sessions.onMachine(tx, intent.machineId);
+          for (const session of ended) command(tx, { op: "revoke", session });
+          if (ended.length) summary += ` ${ended.length} working ${ended.length === 1 ? "session" : "sessions"} ended.`;
+          result.ended = ended;
+        }
+        ledger.record(intent, request, tx.now, { summary, target, result });
+      });
     } catch {
       // It happened, but no receipt says so. A retry reaches the provider again.
       return { status: "unknown", message: `It was done, but the workspace service could not record it. ${lookAgain}` };

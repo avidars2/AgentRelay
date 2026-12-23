@@ -344,3 +344,31 @@ test("a started or extended session holds exactly the authority that was confirm
   confirmed(await f.submit({ kind: "pause", agentId: f.builder, paused: false, policyVersion: f.policy() }));
   assert.equal(control.paused.has(f.builder), false);
 });
+
+test("a paused agent takes no new work, still reports, and a pause without effect is not confirmed", async t => {
+  const { sessions, control } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { sessions });
+  const reporting = await f.running();
+  const waiting = await f.accepted();
+  const changed = await f.accepted();
+  confirmed(await f.act("correct", changed, { instruction: "Use merge B" }));
+  const offered = await f.create();
+  confirmed(await f.act("deliver", offered));
+  const pause = (paused: boolean) => f.submit({ kind: "pause", agentId: f.builder, paused, policyVersion: f.policy() });
+
+  control.fault = "ignores pause";
+  const before = f.stored();
+  refused(await pause(true), "failed");
+  assert.equal(f.stored(), before);
+  control.fault = null;
+  confirmed(await pause(true));
+  const paused = f.stored();
+  assert.throws(() => f.agent(keys.builder, "accept", offered), /paused/);
+  assert.throws(() => f.agent(keys.builder, "start", waiting), /paused/);
+  assert.throws(() => f.agent(keys.builder, "acknowledge", changed), /paused/);
+  assert.equal(f.stored(), paused);
+  f.agent(keys.builder, "report", reporting, { evidence });
+  assert.equal(f.read(reporting).phase, "verification");
+  confirmed(await pause(false));
+  assert.equal(f.agent(keys.builder, "start", waiting).execute, true);
+});
