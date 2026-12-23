@@ -1005,3 +1005,38 @@ test("malformed input is refused without an exception", () => {
     refused(state, { kind } as unknown as IntentBody, "unavailable");
   }
 });
+
+test("text for a paused or used-up agent waits and is sent once after that", () => {
+  const used = { used: 100, limit: 100, unit: "%", resetsAt: null };
+  const holds: [string, (state: State, on: boolean) => State][] = [
+    ["Flint is paused. It is sent after you resume it.",
+      (state, paused) => done(state, { kind: "pause", agentId: "flint", paused, ...rules(state) })],
+    ["Flint has used up its usage. It is sent after its client reports that there is some again.", (from, on) => {
+      const state = structuredClone(from);
+      agent(state, "flint").usage = on ? used : null;
+      return state;
+    }]
+  ];
+  for (const [reason, hold] of holds) {
+    for (const to of [{ kind: "agent", id: "flint" }, { kind: "role", role: "builder" }]) {
+      let state = hold(seed("Normal day"), true);
+      const result = run(state, say("", { to }));
+      expect(result.outcome).toMatchObject({ status: "confirmed", summary: expect.stringContaining("1 waiting to be sent") });
+      state = settled(result.state);
+      const { id } = state.view.messages.at(-1)!;
+      const sent = () => state.view.messages.find(item => item.id === id)!.deliveries;
+      expect(sent()).toEqual([{ agent: "flint", state: "queued", reason }]);
+      state = settled(hold(state, false));
+      expect(sent()).toEqual([{ agent: "flint", state: "acknowledged", reason: null }]);
+      // It has left, so another hold does not take it back.
+      state = settled(hold(state, true));
+      expect(sent()).toEqual([{ agent: "flint", state: "acknowledged", reason: null }]);
+    }
+    // What it got before the hold can still be answered.
+    let state = step(done(seed("Normal day"), say("flint")))!.state;
+    expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ state: "delivered" }]);
+    const { id } = state.view.messages.at(-1)!;
+    state = settled(hold(state, true));
+    expect(state.view.messages.find(item => item.id === id)!.deliveries).toMatchObject([{ state: "acknowledged" }]);
+  }
+});

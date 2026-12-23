@@ -65,6 +65,19 @@ test("a revoked agent holds no role and is never reachable, and an ended session
     .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
 });
 
+test("a message to a paused or used-up agent waits, and an ended session or no inbox is told first", () => {
+  const flint = view.agents.find(agent => agent.id === "flint")!;
+  const paused = { ...flint, session: { ...flint.session!, paused: true } };
+  const used = { ...flint, usage: { used: 5, limit: 5, unit: "requests", resetsAt: null } };
+  expect(barrier(view, paused)).toMatchObject({ never: false, text: "Paused, so a message waits until you resume it." });
+  expect(barrier(view, used)).toMatchObject({ never: false, short: "usage used up, a message waits" });
+  // A limit that is not reported stops nothing.
+  expect(barrier(view, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
+  expect(barrier(view, { ...paused, session: { expires: view.now, paused: true } }))
+    .toMatchObject({ short: "session ended, a message waits" });
+  expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
+});
+
 test("a role without a working primary makes a message wait, and says for whom", () => {
   expect(roleWait(view, "builder")).toBeNull();
   const flint = (change: object) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint" ? { ...agent, ...change } : agent) });

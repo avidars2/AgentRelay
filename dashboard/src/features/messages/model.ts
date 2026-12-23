@@ -1,5 +1,5 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
-import type { Tone } from "../../shared/format";
+import { usedUp, type Tone } from "../../shared/format";
 import { recipientOf } from "../../shared/recipient";
 
 // One conversation per address. A group is the same in any order.
@@ -59,7 +59,8 @@ export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; miss
 // Why an agent cannot be reached now. Null means that nothing known stops it.
 // never: a message would be refused or fail. Otherwise it waits.
 export type Barrier = { never: boolean; short: string; text: string };
-export function barrier(view: WorkspaceView, { session, messaging }: Agent): Barrier | null {
+export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
+  const { session, messaging } = agent;
   if (!messaging.available) {
     return { never: true, short: "cannot receive messages", text: `Cannot receive messages. ${messaging.reason}` };
   }
@@ -67,8 +68,15 @@ export function barrier(view: WorkspaceView, { session, messaging }: Agent): Bar
     return { never: true, short: "no working session",
       text: "Cannot receive messages. It no longer has a working session." };
   }
-  return session.expires > view.now ? null : { never: false, short: "session ended, a message waits",
-    text: "Not reachable now. Its working session has ended, so a message waits until you extend it." };
+  if (session.expires <= view.now) {
+    return { never: false, short: "session ended, a message waits",
+      text: "Not reachable now. Its working session has ended, so a message waits until you extend it." };
+  }
+  if (session.paused) {
+    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." };
+  }
+  return usedUp(agent) ? { never: false, short: "usage used up, a message waits",
+    text: "Its usage is used up, so a message waits until its client reports that there is some again." } : null;
 }
 
 // Why a message to a role waits, and for whom. Null while its primary works.

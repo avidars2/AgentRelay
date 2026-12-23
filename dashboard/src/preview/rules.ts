@@ -72,6 +72,14 @@ export const isReachable = (view: WorkspaceView, agent: Agent) =>
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
+// Why no new text goes to an agent that takes no new work. It waits and is
+// sent once after that. Such an agent can still answer what it got before.
+export function deliveryHold(agent: Agent): Pick<Delivery, "state" | "reason"> | null {
+  return agent.session?.paused ? { state: "queued", reason: `${agent.name} is paused. It is sent after you resume it.` }
+    : isOutOfUsage(agent) ? { state: "queued",
+        reason: `${agent.name} has used up its usage. It is sent after its client reports that there is some again.` } : null;
+}
+
 // Why a message to this agent cannot move now. Null means it can.
 export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };

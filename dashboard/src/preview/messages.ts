@@ -1,5 +1,5 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
-import { deliveryBarrier, findAgent, holderOf, isActive } from "./rules";
+import { deliveryBarrier, deliveryHold, findAgent, holderOf, isActive } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -64,12 +64,12 @@ function settle(state: State, message: Message, deliveries: Delivery[]) {
 // one it waits, whether nobody holds the role, the holder lost its access or its
 // session ended. Whoever is primary next gets it, never a former holder.
 function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
-  if (to.kind !== "role") return deliveryBarrier(view, agent!);
+  if (to.kind !== "role") return deliveryBarrier(view, agent!) ?? deliveryHold(agent!);
   if (!agent?.primary || agent.role !== to.role) {
     return { state: "queued", reason: `No agent is the primary ${to.role} now. It is sent after you choose one.` };
   }
   const { name } = agent;
-  return isActive(view, agent) ? deliveryBarrier(view, agent) : { state: "queued", reason:
+  return isActive(view, agent) ? deliveryBarrier(view, agent) ?? deliveryHold(agent) : { state: "queued", reason:
     `The session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
 }
 
