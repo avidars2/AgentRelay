@@ -77,7 +77,7 @@ export function createTask(state: State, actor: string, input: NewTask, id = `ta
   });
   state.meta[id] = { lastAction: "create", assignmentApproved: null, workApproved: null, priorHold: null,
     // The operator comes first, so the origin agent cannot correct over this.
-    instructionFrom: actor === "operator" ? "operator" : null, participants: [origin.id] };
+    instructionFrom: actor === "operator" ? "operator" : null, participants: [origin.id], asked: null };
   return record(state, { actor, category: "task", action: "create", summary: `Created “${input.title}”.`,
     taskId: id, revision: 1, taskVersion: 1 });
 }

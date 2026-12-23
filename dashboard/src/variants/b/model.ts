@@ -5,7 +5,7 @@ import { identityCase } from "../../features/machines/status";
 import type { Alert } from "../../features/notifications";
 import { waitingOn } from "../../features/tasks/model";
 import { identityOpen } from "../../shared/attention";
-import { agentStatus, ago, isOpen, left, span, type Tone } from "../../shared/format";
+import { agentStatus, ago, isOpen, left, resetText, type Tone } from "../../shared/format";
 
 const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -176,11 +176,10 @@ export function team(view: WorkspaceView): { shown: Person[]; available: Agent[]
     }
     const { label, tone } = agentStatus(agent);
     const running = view.tasks.filter(task => task.owner === agent.id && task.phase === "running");
-    const resets = agent.usage?.resetsAt;
     const text = agent.state === "working"
       ? `Working on ${running[0]?.title ?? "a task that is not in this view"}${running.length > 1 ? ` and ${spoken(running.length - 1)} more` : ""}`
       : agent.state === "usage limited"
-        ? `${label}. ${resets ? resets > view.now ? `Resets in ${span(resets - view.now)}` : "The reset time has passed" : "Reset time not reported"}`
+        ? `${label}. ${resetText(view, agent.usage?.resetsAt ?? null)}`
       : agent.state === "expired" ? agent.session ? `${label} ${ago(view, agent.session.expires)}` : "No working session"
       : agent.state === "paused" && agent.session ? `${label}. Session has ${left(view, agent.session.expires)}`
       : label;

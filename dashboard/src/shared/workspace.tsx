@@ -28,6 +28,10 @@ const settledKept = 50;
 export type Workspace = {
   view: WorkspaceView;
   connection: Connection;
+  // When this view last was current, by its own clock. view.now goes on while
+  // disconnected, so it never says how old the data is. Null before the first
+  // moment online.
+  currentAt: number | null;
   source: WorkspaceSource;
   // Null in live mode.
   preview: PreviewSource | null;
@@ -109,6 +113,9 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const generation = useRef(0);
   const latest = useRef(view);
   latest.current = view;
+  const online = useRef<number>(null);
+  if (connection.state === "online") online.current = view.now;
+  const currentAt = online.current;
 
   useEffect(() => {
     const next = writeHash(place.variation, place.section, scenario);
@@ -177,7 +184,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
 
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    view, connection, currentAt, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -205,6 +212,6 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+  }), [view, connection, currentAt, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
   return <Context value={value}>{children}</Context>;
 }

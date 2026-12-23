@@ -3,7 +3,7 @@ import { scenarios, type Agent, type TaskView, type WorkspaceView } from "../../
 import { fixture } from "../../fixtures";
 import { clear, neighbour, overlaps, place, stub, tip, type Box, type Layout } from "./layout";
 import { pillText } from "./map";
-import { chart, markerOf, reachOf } from "./model";
+import { chart, markerOf, reachOf, regionFacts, shownFacts } from "./model";
 
 const draw = (view: WorkspaceView) => place(chart(view), pillText);
 const strips = (layout: Layout) => layout.links.flatMap(({ link, points }) => points.slice(1).map((end, index) => {
@@ -165,4 +165,17 @@ test("tasks whose agents left the view are still counted", () => {
   const view = fixture("Normal day");
   view.tasks.find(task => task.id === "demo-1")!.owner = "gone";
   expect(chart(view).loose.map(task => task.id)).toEqual(["demo-1"]);
+});
+
+test("a heading gets a second line for facts that do not fit beside each other", () => {
+  const view = fixture("Normal day");
+  const usual = draw(view).headHeight;
+  const laptop = view.machines.find(item => item.id === "mobile")!;
+  Object.assign(laptop, { trust: "changed", connected: false, presentedFingerprint: laptop.fingerprint,
+    identityWarning: { fingerprint: "5b07-fe19-d6a2", firstAt: view.now, lastAt: view.now, attempts: 1 } });
+  const layout = draw(view);
+  const { region } = layout.regions.find(item => item.region.machine?.id === "mobile")!;
+  expect(regionFacts(region).map(fact => fact.text)).toEqual(["Windows", "Needs approval again", "Another key was shown"]);
+  expect(shownFacts(region).map(fact => fact.text)).toEqual(["Needs approval again", "Another key was shown"]);
+  expect(layout.headHeight).toBeGreaterThan(usual);
 });

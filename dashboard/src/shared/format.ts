@@ -16,6 +16,12 @@ export const left = (view: WorkspaceView, at: number) =>
   at <= view.now ? "expired" : span(at - view.now) + " left";
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Date and time, so it stays true in a view that is old.
+export const moment = (at: number) => new Date(at).toLocaleString("en-GB",
+  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// Never a countdown: a stale view would go on showing it as current.
+export const resetText = (view: WorkspaceView, at: number | null) => at === null ? "Reset time not reported"
+  : at <= view.now ? "The reset time has passed" : `Resets ${moment(at)}`;
 
 const phaseText: Record<Phase, [string, Tone]> = {
   created: ["Not sent", "neutral"], delivered: ["Offered", "neutral"],
@@ -55,6 +61,7 @@ export const tierText: Record<Tier, string> = {
 export const usageText = (agent: Agent) => !agent.usage ? "Usage not reported"
   : agent.usage.limit === null ? `${agent.usage.used} ${agent.usage.unit} used, limit not reported`
   : `${agent.usage.used} of ${agent.usage.limit} ${agent.usage.unit}`;
+export const usedUp = ({ usage }: Pick<Agent, "usage">) => !!usage && usage.limit !== null && usage.used >= usage.limit;
 
 // How the service marks a text that it shortened to fit one view, see
 // src/dashboard/state/fit.ts. Such a text must never be sent as an instruction.

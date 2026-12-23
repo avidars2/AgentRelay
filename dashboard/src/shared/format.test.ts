@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { phases, type Agent, type Hold, type WorkspaceView } from "../contracts";
 import { fixture, seed } from "../fixtures";
 import { apply } from "../preview/engine";
-import { ago, agentStatus, isOpen, left, span, taskStatus, usageText } from "./format";
+import { ago, agentStatus, isOpen, left, moment, resetText, span, taskStatus, usageText } from "./format";
 
 const closed = ["cancelled", "completed", "failed", "superseded"] as const;
 const holds: Hold[] = ["conflict", "blocked", "partial"];
@@ -66,4 +66,14 @@ test("usage that was not reported is never shown as zero", () => {
   expect(usageText({ ...agent, usage: { used: 212, limit: null, unit: "requests", resetsAt: null } }))
     .toBe("212 requests used, limit not reported");
   expect(usageText({ ...agent, usage: { used: 41, limit: 100, unit: "credits", resetsAt: null } })).toBe("41 of 100 credits");
+});
+
+test("a reset is told as a moment, never as time left", () => {
+  const { view } = seed("Normal day");
+  const at = view.now + 3 * 3_600_000;
+  expect(moment(at)).toMatch(/^\d{1,2} \w+,? \d\d:\d\d$/);
+  expect(resetText(view, at)).toBe(`Resets ${moment(at)}`);
+  expect(resetText({ ...view, now: at - 1 }, at)).toBe(resetText(view, at));
+  expect(resetText({ ...view, now: at }, at)).toBe("The reset time has passed");
+  expect(resetText(view, null)).toBe("Reset time not reported");
 });

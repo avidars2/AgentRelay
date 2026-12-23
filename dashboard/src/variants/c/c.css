@@ -115,10 +115,10 @@
   .c-region-facts [data-tone=danger] { color: var(--danger); font-weight: 650; }
   .c-region-facts [data-tone=warn] { color: var(--warn); font-weight: 650; }
   .c-region-facts [data-tone=unknown] { color: var(--unknown); font-weight: 650; }
-  .c-region-head .c-region-facts { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+  .c-region-head .c-region-facts { white-space: nowrap; }
   .c-region[data-state=idle] .c-region-head { display: flex; align-items: center; gap: .75rem; height: 100%; padding-block: 0; }
   .c-region[data-state=idle] .c-region-top { flex-wrap: nowrap; }
-  .c-region[data-state=idle] .c-region-facts { flex: none; }
+  .c-region[data-state=idle] .c-region-facts { flex: 0 1 auto; }
   .c-region[data-state=idle] .c-region-name { font-size: 1rem; }
 
   .c-agent {

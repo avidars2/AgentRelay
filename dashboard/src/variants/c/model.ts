@@ -135,6 +135,8 @@ export const regionFacts = ({ machine }: Region): { text: string; tone: Tone }[]
     // Only a paired machine is expected to connect.
     ...machine.trust === "paired" ? [connection(machine)].map(({ label, tone }) => ({ text: label, tone })) : []
   ] : [{ text: "Connection unknown", tone: "unknown" }];
+// The map has no room for more than two facts. The platform is the first to go.
+export const shownFacts = (region: Region) => regionFacts(region).filter((_, index, all) => all.length <= 2 || index > 0);
 export const roleLine = (agent: Agent) => `${roleName(agent)}, tier ${agent.tier}`;
 
 // The verb of a link. Work can reach an agent from someone other than its lead.

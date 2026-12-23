@@ -72,6 +72,14 @@ export const isReachable = (view: WorkspaceView, agent: Agent) =>
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
+// Why no new text goes to an agent that takes no new work. It waits and is
+// sent once after that. Such an agent can still answer what it got before.
+export function deliveryHold(agent: Agent): Pick<Delivery, "state" | "reason"> | null {
+  return agent.session?.paused ? { state: "queued", reason: `${agent.name} is paused. It is sent after you resume it.` }
+    : isOutOfUsage(agent) ? { state: "queued",
+        reason: `${agent.name} has used up its usage. It is sent after its client reports that there is some again.` } : null;
+}
+
 // Why a message to this agent cannot move now. Null means it can.
 export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
@@ -120,7 +128,18 @@ const impacts: Partial<Record<Work, string>> = {
   security: "Reads security settings. Nothing is changed."
 };
 
-function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
+// A request keeps its time while it waits, also through a session that ends and
+// is extended. A new revision, a hold or an answer ends it. Like the service, a
+// request that only a change of the rules caused counts from the last change of
+// its task.
+function askedFor(task: TaskView, { asked }: Meta): Meta["asked"] {
+  if (task.pending === "inactive_grant") return asked;
+  if (task.pending === null || task.pending === "profile_required") return null;
+  const now = `${task.pending} ${task.revision}`;
+  return asked?.for === now ? asked : { for: now, at: task.changedAt };
+}
+
+function approvalFor(view: WorkspaceView, task: TaskView, { asked }: Meta): Approval | null {
   const kind = task.pending === "assignment_approval" ? "assignment" : task.pending === "work_approval" ? "work"
     : task.pending === "human_check" ? "human_check" : null;
   const origin = findAgent(view, task.origin);
@@ -139,7 +158,7 @@ function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
     impact: kind === "assignment" ? "The builder may accept it. Work that needs approval still asks again."
       : kind === "human_check" ? "Closes the task as done. Only you can confirm this kind of work."
       : impacts[task.work] ?? "Uses agent time. Nothing leaves this workspace.",
-    requestedAt: task.changedAt
+    requestedAt: asked?.at ?? task.changedAt
   };
 }
 
@@ -178,9 +197,11 @@ export function derive(state: State) {
   trimClosed(state);
   for (const task of view.tasks) {
     task.overdue = !isClosed(task) && view.now - task.changedAt >= taskTimeout;
-    task.pending = pendingFor(view, task, meta[task.id]!);
+    const own = meta[task.id]!;
+    task.pending = pendingFor(view, task, own);
+    own.asked = askedFor(task, own);
   }
-  view.approvals = view.tasks.flatMap(task => approvalFor(view, task) ?? []);
+  view.approvals = view.tasks.flatMap(task => approvalFor(view, task, meta[task.id]!) ?? []);
   for (const agent of view.agents) {
     agent.reportsTo = boss(view, agent);
     const machine = view.machines.find(item => item.id === agent.machine);

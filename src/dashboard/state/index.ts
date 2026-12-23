@@ -95,7 +95,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
       mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
       clients: waiting, agents, tasks: rows,
-      approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!.tier, name, agents, facts.routes) ?? []),
+      approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, capabilities: structuredClone(capabilities())

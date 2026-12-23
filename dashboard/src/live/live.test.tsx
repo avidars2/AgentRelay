@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, Intent, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
+import { clock } from "../shared/format";
 import type { LiveSource } from "../shared/live";
 import { App } from "../shell/app";
 import { ticking } from "./clock";
@@ -123,6 +124,32 @@ test("a lost connection keeps the old view, marks it as old and holds the action
   await waitFor(() => expect(state()).toHaveTextContent("Connected"), slowly);
   expect(screen.queryByText("Old data.")).toBeNull();
   expect(freezeAll()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("the time of the last view stays while the clock of the page goes on, in every section that says it", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    await signedIn("tasks");
+    const { now } = host.view();
+    act(() => host.stop());
+    const said = `as it was at ${clock(now)}.`;
+    expect(banner()).toHaveTextContent(said);
+    act(() => vi.advanceTimersByTime(600_000));
+    // The clock did go on, so this is not a frozen view.
+    expect(clock(now + 600_000)).not.toBe(clock(now));
+    expect(banner()).toHaveTextContent(said);
+    // Opened only now, design B still knows it.
+    const design = within(screen.getByRole("group", { name: "Design" })).getByRole("radio", { name: /^B/ });
+    act(() => design.click());
+    act(() => within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Overview" }).click());
+    const page = await screen.findByRole("main", { name: "Overview" });
+    expect(page).toHaveTextContent(`It shows the workspace ${said}`);
+    act(() => vi.advanceTimersByTime(600_000));
+    expect(page).toHaveTextContent(`It shows the workspace ${said}`);
+    expect(banner()).toHaveTextContent(said);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a frame that is too large for one tab leads to a new connection and says why", async () => {

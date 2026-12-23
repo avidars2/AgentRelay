@@ -12,7 +12,7 @@ import { keyOf, type Focus, type Place } from "./focus";
 import { neighbour, pathOf, place as arrange, type Box, type Direction, type Layout, type PlacedLink } from "./layout";
 import { MarkIcon, Marks } from "./marks";
 import {
-  clientText, markers, markerText, regionFacts, roleLine, tally, tallyText, verb, type Chart, type Link, type Mark, type Region
+  clientText, markers, markerText, regionFacts, roleLine, shownFacts, tally, tallyText, verb, type Chart, type Link, type Mark, type Region
 } from "./model";
 
 const zoomLimits = { min: .35, max: 1.8 };
@@ -43,12 +43,12 @@ const RegionView = ({ data: { region, idle } }: NodeProps<RegionNode>) => {
   const { machine } = region;
   const state = !machine || machine.connected === null ? "unknown" : machine.connected ? "ok" : "down";
   const clients = clientText(region);
-  const facts = regionFacts(region);
+  const facts = regionFacts(region), shown = shownFacts(region);
   const text = <><span className="c-region-top"><span className="c-region-name" title={region.name}>{region.name}</span>
       {clients && <span className="c-region-clients">{clients}</span>}</span>
     <span className="c-region-facts">{facts.map((fact, index) =>
-      // One line has room for two facts. The platform is the first to go.
-      <span key={fact.text} data-tone={fact.tone} className={facts.length > 2 && !index ? "sr-only" : undefined}>{fact.text}</span>)}</span></>;
+      // What the map leaves out is still read aloud.
+      <span key={fact.text} data-tone={fact.tone} className={shown.length < facts.length && !index ? "sr-only" : undefined}>{fact.text}</span>)}</span></>;
   return <div className="c-region" data-state={idle ? "idle" : state}>
     {/* Without a machine there is nothing to open. */}
     {machine ? <button {...mark} className="c-region-head nopan">{text}</button>
