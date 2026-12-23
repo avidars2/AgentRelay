@@ -64,7 +64,7 @@ function request(view: WorkspaceView, draft: Draft): NewTask {
 // The draft lives in the workspace, so the text survives a change of
 // section or design. onClose runs for Close and after a confirmed creation.
 export function NewTaskForm({ onClose }: { onClose?: () => void }) {
-  const { view, can, select, notices, retry, busy, connection } = useWorkspace();
+  const { view, can, selection, select, notices, retry, busy, connection } = useWorkspace();
   const [draft, setDraft] = useDraft<Draft>("tasks.new", empty);
   const [review, setReview] = useState(false);
   // The view that the review shows and the request is built from.
@@ -96,14 +96,16 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     if (created === undefined) return;
     const found = view.tasks.filter(task => isResult(task, created));
     if (!found.length) return;
+    // Two equal tasks appeared at once. Selecting one would be a guess.
+    const only = found.length === 1 ? found[0]!.id : null;
+    // Close only once the detail of the new task is drawn, so it can take the focus.
+    if (only !== null && selection.task !== only) return select({ task: only });
     setCreated(undefined);
     onClose?.();
-    // Two equal tasks appeared at once. Selecting one would be a guess.
-    if (found.length > 1) return;
-    select({ task: found[0]!.id });
+    if (only === null) return;
     // The closing dialog hands focus back one tick later. Go to the new task after that.
     setTimeout(() => setTimeout(() => document.getElementById(detailId)?.focus()));
-  }, [view, created]);
+  }, [view, created, selection.task]);
 
   // The workspace mints a new operation for every submit. retry sends exactly
   // this one, so the first send and every repeat share one identity.

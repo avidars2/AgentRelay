@@ -423,12 +423,11 @@ test("a new task keeps its draft across sections, explains what is missing and o
   expect(dialog()).toHaveTextContent("While it runs it reserves: river-cache, canyon-map.");
   expect(dialog()).toHaveTextContent("Work cannot start before these are done: “Shape the canyon terrain”.");
   await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
-  await settle();
+  await waitFor(() => expect(detail("Test the river crossing")).toHaveFocus());
 
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
   const created = detail("Test the river crossing");
-  expect(created).toHaveFocus();
   expect(within(created).getByText("Revision 1. No attempt is active.")).toBeVisible();
   expect(within(created).getByText("Build check. The directing agent checks the build.")).toBeVisible();
   expect(actionsOf("Test the river crossing")).toEqual(["Send to builder", "Change instruction", "Cancel task", "Close task"]);
