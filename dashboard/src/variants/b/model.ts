@@ -1,8 +1,10 @@
 // What the Today page says, derived from one workspace view. No React here.
 // Alerts decide what needs the operator, so this page and the alert bell agree.
-import type { Agent, TaskView, WorkspaceView } from "../../contracts";
+import type { Agent, Machine, TaskView, WorkspaceView } from "../../contracts";
+import { identityCase } from "../../features/machines/status";
 import type { Alert } from "../../features/notifications";
 import { waitingOn } from "../../features/tasks/model";
+import { identityOpen } from "../../shared/attention";
 import { agentStatus, ago, isOpen, left, span, type Tone } from "../../shared/format";
 
 const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
@@ -84,11 +86,16 @@ const sectionText: Partial<Record<Alert["target"]["section"], string>> = {
 };
 // A name alone does not say what is wrong with it.
 const named: Partial<Record<Alert["kind"], (name: string) => string>> = {
-  quota: name => `${name} has used up its quota`, identity: name => `${name} has a new identity`
+  quota: name => `${name} has used up its quota`
 };
 const kindText: Partial<Record<Alert["kind"], string>> = {
   conflict: "Decide what stands", uncertain: "Check what happened", failure: "See what failed"
 };
+
+// A refused key is no new identity, and an approval to repeat is neither.
+const identityText = (machine: Machine) => machine.trust === "changed" && ["new", "different"].includes(identityCase(machine))
+  ? `The identity of ${machine.name} changed` : identityCase(machine) === "again" ? `${machine.name} needs approval again`
+  : `Another key was shown for ${machine.name}`;
 
 // Says who asks for what. The shared alert names only the action.
 export function describeNeed(view: WorkspaceView, alert: Alert): Need {
@@ -104,7 +111,8 @@ export function describeNeed(view: WorkspaceView, alert: Alert): Need {
       text: approval.kind === "human_check" ? asks : `${asks} ${approval.impact}`, person: approval.requester,
       open: approval.kind === "human_check" ? "Check the result" : "Review request" };
   }
-  return { title: named[alert.kind]?.(alert.title) ?? alert.title, text: alert.detail, person: task?.owner ?? selection.agent ?? null,
+  const machine = alert.kind === "identity" ? view.machines.find(item => item.id === selection.machine) : undefined;
+  return { title: machine ? identityText(machine) : named[alert.kind]?.(alert.title) ?? alert.title, text: alert.detail, person: task?.owner ?? selection.agent ?? null,
     open: (section === "Tasks" ? kindText[alert.kind] : undefined) ?? sectionText[section] ?? `Open ${section}` };
 }
 
@@ -188,12 +196,14 @@ export function machinesText(view: WorkspaceView) {
   const names = (state: boolean | null) => paired.filter(machine => machine.connected === state).map(machine => machine.name);
   const off = names(false);
   const silent = names(null);
-  if (!paired.length) return "No machine is paired.";
-  if (!off.length && !silent.length) return paired.length === 1 ? "The paired machine is connected."
-    : `All ${spoken(paired.length)} paired machines are connected.`;
+  // The others are left out of "all", so say why.
+  const undecided = view.machines.filter(identityOpen).map(machine => machine.name);
   return [
+    ...!paired.length ? ["No machine is paired."] : off.length || silent.length ? []
+      : [paired.length === 1 ? "The paired machine is connected." : `All ${spoken(paired.length)} paired machines are connected.`],
     ...off.length ? [`${list(off)} ${off.length === 1 ? "is" : "are"} offline.`] : [],
-    ...silent.length ? [`The connection of ${list(silent)} is not known.`] : []
+    ...silent.length ? [`The connection of ${list(silent)} is not known.`] : [],
+    ...undecided.length ? [`${list(undecided)} ${undecided.length === 1 ? "needs" : "need"} your decision.`] : []
   ].join(" ");
 }
 

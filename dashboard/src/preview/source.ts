@@ -2,7 +2,7 @@ import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, 
 import { seed } from "../fixtures";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
-import { setConnected } from "./people";
+import { presentOtherKey, setConnected } from "./people";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -62,6 +62,11 @@ export function previewSource(first: Scenario): PreviewSource {
     setMachineConnected(machineId, connected) {
       const next = structuredClone(state);
       setConnected(next, machineId, connected);
+      if (next.view.version !== state.view.version) commit(next);
+    },
+    presentOtherKey(machineId) {
+      const next = structuredClone(state);
+      presentOtherKey(next, machineId);
       if (next.view.version !== state.view.version) commit(next);
     },
     failNext(next) { failure = next; },

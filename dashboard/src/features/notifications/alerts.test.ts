@@ -163,7 +163,7 @@ test("a lost instruction of the operator is one alert for each message, and agen
   expect(keys(view).filter(key => key.startsWith("delivery:"))).toEqual([]);
 
   const sent = { ...view.messages[0]!, id: "m-lost", sender: "operator", kind: "instruction" as const,
-    text: "Private words" };
+    to: { kind: "group" as const, ids: ["flint", "sable", "moss"] }, text: "Private words" };
   view.messages.push({ ...sent, deliveries: [
     { agent: "flint", state: "failed", reason: "Flint refused the connection." },
     { agent: "sable", state: "failed", reason: null }, { agent: "moss", state: "delivered", reason: null }] });
@@ -179,6 +179,20 @@ test("a lost instruction of the operator is one alert for each message, and agen
   // Waiting is no failure.
   for (const delivery of view.messages.at(-1)!.deliveries) delivery.state = "queued";
   expect(found()).toEqual([]);
+});
+
+test("a role text that never left names the role and no former holder", () => {
+  const view = fixture("Normal day");
+  const title = (agentId: string, state: "failed" | "unknown") => {
+    view.messages = [{ ...view.messages[0]!, id: "m-role", sender: "operator", kind: "instruction", to: { kind: "role", role: "builder" },
+      deliveries: [{ agent: agentId, state, reason: null }] }];
+    return deriveAlerts(view).find(item => item.key === "delivery:m-role")!.title;
+  };
+  expect(title("flint", "failed")).toBe("Your instruction to Flint");
+  expect(title("sable", "failed")).toBe("Your instruction to the builder role");
+  expect(title("next primary builder", "failed")).toBe("Your instruction to the next primary builder");
+  // It left, and nobody knows whether it arrived. That is about the one it went to.
+  expect(title("sable", "unknown")).toBe("Your instruction to Sable");
 });
 
 test("an agent that does not respond is an alert only while work depends on it", () => {
@@ -207,4 +221,30 @@ test("an agent that does not respond is an alert only while work depends on it",
   expect(keys(other).filter(key => key.startsWith("unresponsive:"))).toEqual(["unresponsive:iris"]);
   // Its builders may still start what they accepted, so nothing more is claimed.
   expect(deriveAlerts(other).find(item => item.key === "unresponsive:iris")!.detail).toMatch(/^It directs \d+ open tasks\.$/);
+});
+
+test("another key for a connected machine is one alert, for as long as the warning is open", () => {
+  const view = fixture("Laptop offline");
+  const machine = view.machines.find(item => item.id === "mobile")!;
+  const warning = { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: view.now - 60_000, lastAt: view.now };
+  Object.assign(machine, { connected: true, presentedFingerprint: "aaaa-bbbb-cccc", identityWarning: warning });
+  const alert = () => deriveAlerts(view).filter(item => item.kind === "identity");
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Another key was shown", tone: "warn", at: warning.firstAt, urgent: false }]);
+  // Away, the same cause reads as a changed identity, and its work still waits.
+  Object.assign(machine, { connected: false, trust: "changed" });
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Identity changed", tone: "danger" }]);
+  expect(keys(view)).toContain("offline:mobile");
+  // The trusted key is back, so nothing says that it shows another one.
+  Object.assign(machine, { presentedFingerprint: machine.fingerprint });
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Another key was shown", tone: "warn",
+    detail: expect.stringContaining("its approval could not be confirmed") }]);
+  Object.assign(machine, { trust: "paired", identityWarning: null });
+  expect(alert()).toEqual([]);
+});
+
+test("an approval that could not be confirmed is an alert of its own, without another key", () => {
+  const view = fixture("Normal day");
+  Object.assign(view.machines.find(item => item.id === "mobile")!, { trust: "changed", connected: false });
+  expect(deriveAlerts(view).find(item => item.kind === "identity")).toMatchObject({ key: "identity:mobile",
+    label: "Needs approval again", detail: "Its stored approval could not be confirmed. Compare its fingerprint and approve it again." });
 });

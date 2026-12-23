@@ -5,6 +5,7 @@ import type { ComponentType } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, Machine, Scenario, Variation, WorkspaceView } from "../contracts";
 import type { PreviewSource } from "../shared/preview";
+import { previewSource } from "../preview/source";
 import { App } from "./app";
 import { reloadPage } from "./reload";
 
@@ -158,4 +159,16 @@ test("the words a full bar clips stay in the page and in the names of its contro
   const designs = within(screen.getByRole("group", { name: "Design" })).getAllByRole("radio");
   expect(designs.map(item => item.closest("label")!.textContent)).toEqual(["A", "B", "C", "D"].map(id =>
     expect.stringMatching(new RegExp(`^${id}.+`))));
+});
+
+test("Simulate can show another key, also for a machine that only the warning keeps apart", async () => {
+  const user = userEvent.setup();
+  const source = previewSource("Conflicting instructions");
+  render(<App source={source} />);
+  await user.click(await screen.findByRole("button", { name: "Simulate" }));
+  expect(screen.getByRole("menuitem", { name: "Reconnect Render box" })).toBeVisible();
+  await user.click(screen.getByRole("menuitem", { name: "Show another key for Build laptop" }));
+  const view = await source.snapshot();
+  expect(view.machines.find(item => item.id === "mobile")).toMatchObject({ trust: "paired", connected: true, identityWarning: { attempts: 1 } });
+  source.close();
 });

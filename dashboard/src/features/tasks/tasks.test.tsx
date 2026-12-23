@@ -730,3 +730,56 @@ test("a refused create says why in the form and can be reviewed again", async ()
   expect(newTask().getByRole("button", { name: "Review and create" })).toBeVisible();
   expect(await titled(source, "Test the river crossing")).toHaveLength(0);
 });
+
+test("a refusal that was dismissed in another section is still known to the form", async () => {
+  const { user, source } = await openPreview("Normal day");
+  const { release } = slow(source);
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  const seen = await source.snapshot();
+  void source.submit({ kind: "freeze", enabled: true, policyVersion: seen.policyVersion,
+    operationId: "elsewhere", expectedVersion: seen.version });
+  await settle();
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
+  await user.click(section("History"));
+  await release();
+  await user.click(within(results()).getByRole("button", { name: "Dismiss: Not done" }));
+  await user.click(section("Tasks"));
+  expect(newTask().getByRole("alert")).toHaveTextContent("Not done. Everything is frozen.");
+  expect(newTask().queryByText(/No answer yet/)).toBeNull();
+  expect(newTask().queryByRole("button", { name: "Retry same request" })).toBeNull();
+});
+
+test("a correction never sends a text that the view cut for its size", async () => {
+  const cut = "Pack the canyon… [180 more characters are not shown]";
+  const { user, source } = await openSection("Conflicting instructions", view => ({ ...view,
+    tasks: view.tasks.map(task => task.id === "demo-1" ? { ...task, instruction: cut, alternative: cut } : task) }));
+  const sent: Intent[] = [];
+  const real = source.submit.bind(source);
+  source.submit = intent => { sent.push(intent); return real(intent); };
+  const { title } = (await source.snapshot()).tasks.find(task => task.id === "demo-1")!;
+  await user.click(card(title));
+  await user.click(within(detail(title)).getByRole("button", { name: /^(Correct|Change)/ }));
+  const box = () => within(dialog()).getByRole("textbox", { name: /^New instruction/ });
+  expect(box()).toHaveValue("");
+  expect(dialog()).toHaveTextContent("The current instruction is longer than this view can show");
+  expect(within(dialog()).getByRole("button", { name: "Use the competing text" })).toHaveAccessibleDescription(/not complete here/);
+  const confirm = within(dialog()).getAllByRole("button").at(-1)!;
+  // Pasted from the page, it is still a cut text.
+  await user.click(box());
+  await user.paste(`${cut} Then stop.`);
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Remove the whole mark");
+  // A mark with a letter missing is still a mark.
+  for (const rest of ["Pack the canyon… [180 more charcters are not shown]", "Pack the canyon [180 more characters]", "Pack it. are not shown]"]) {
+    await user.clear(box());
+    await user.click(box());
+    await user.paste(rest);
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+  }
+  await user.clear(box());
+  await user.type(box(), "Pack all of it again.");
+  await user.click(confirm);
+  await settle();
+  expect(sent).toMatchObject([{ kind: "correct", instruction: "Pack all of it again." }]);
+});

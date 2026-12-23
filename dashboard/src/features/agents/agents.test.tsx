@@ -310,7 +310,8 @@ test("replacing a revoked agent says that its position may move, and the answer 
   expect(details("Moss").getByText("Cannot receive messages without a working session")).toBeVisible();
   let dialog = within(await choose(user, "Moss", "Replace Moss"));
   await user.selectOptions(dialog.getByLabelText(/^Replacement/), "sable");
-  expect(preview().getByText("Sable becomes primary builder only if Moss was primary when its access ended.")).toBeVisible();
+  expect(preview().getByText("Sable becomes primary builder only if Moss was primary builder when its access ended.")).toBeVisible();
+  expect(preview().getByText(/If Moss was not primary builder, the service refuses this/)).toBeVisible();
   await user.type(dialog.getByLabelText(/Why you replace Moss/), "It left.");
   await user.click(dialog.getByRole("button", { name: "Replace Moss with Sable" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent("There is nothing to move. Moss is not primary");

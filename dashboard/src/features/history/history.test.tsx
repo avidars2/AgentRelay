@@ -190,6 +190,8 @@ test("loading, empty and failed states are explicit, and nothing old is shown as
   const { source, calls } = slow();
   render(<Host source={source}><HistoryView /></Host>);
   expect(await screen.findByRole("status")).toHaveTextContent("Loading activity");
+  // The question leaves just after the first drawing.
+  await waitFor(() => expect(calls).toHaveLength(1));
   await act(async () => calls[0]!.answer({ entries: [], next: null }));
   expect(screen.getByText("No activity is recorded yet.")).toBeVisible();
   expect(screen.queryByRole("status")).toBeNull();
@@ -476,6 +478,22 @@ test("a message that moved to a new primary reads as a note of the service, not 
   expect(within(moved!).getByRole("listitem")).toHaveTextContent("Sable Waiting to be sent");
 });
 
+test("a role message in history names the role while it waits, not a former holder", async () => {
+  const view = seed("Normal day").view;
+  const message = { ...view.messages[0]!, id: "m-role", to: { kind: "role" as const, role: "builder" as const } };
+  const source = previewSource("Normal day");
+  const first = await source.snapshot();
+  source.snapshot = async () => ({ ...first, messages: [message] });
+  const about = (id: string, state: "queued" | "failed") => entry(id, id, { category: "message", action: "instruction",
+    deliveries: [{ agent: "sable", state, reason: null }] });
+  source.history = async () => ({ entries: [about("m-role", "queued"), about("m-gone", "queued")], next: null });
+  render(<Host source={source}><HistoryView /></Host>);
+  const [waits, older] = rows(await list());
+  expect(within(waits!).getByRole("listitem")).toHaveTextContent("Next primary builder Waiting to be sent");
+  // The view no longer has this one, so only the recorded recipient is known.
+  expect(within(older!).getByRole("listitem")).toHaveTextContent("Sable Waiting to be sent");
+});
+
 test("the compact feed shows the newest entries, follows the workspace and leads on", async () => {
   const user = userEvent.setup();
   const all = recorded("Normal day");
@@ -540,4 +558,39 @@ test("the feed keeps its request inside the limits and shows its own states", as
   expect(quiet.calls[0]!.query).toEqual({ limit: 1 });
   await act(async () => quiet.calls[0]!.answer({ entries: [], next: null }));
   expect(screen.getByText("No activity is recorded yet.")).toBeVisible();
+});
+
+test("a page without a match says that older activity was not searched yet, and goes on from there", async () => {
+  const user = userEvent.setup();
+  const source = previewSource("Normal day");
+  const pages: Record<string, HistoryPage> = {
+    first: { entries: [], next: "c1" }, c1: { entries: [], next: "c2" }, c2: { entries: [entry("old", "Found at last.")], next: null }
+  };
+  source.history = async query => pages[query.cursor ?? "first"]!;
+  render(<Host source={source}><HistoryView /><ActivityFeed taskId="demo-1" /></Host>);
+  expect(await screen.findByText(/Older activity was not searched yet/)).toBeVisible();
+  // The compact feed does not claim an empty history either.
+  expect(await screen.findByText(/Open history to look further back/)).toBeVisible();
+  expect(screen.queryByText(/Nothing matches|No activity is recorded/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Load older activity" }));
+  expect(await screen.findByText(/Older activity was not searched yet/)).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Load older activity" }));
+  expect(texts(await list())).toEqual(["Found at last."]);
+  expect(screen.getByText("This is the start of the recorded activity.")).toBeVisible();
+});
+
+test("a warning about another key reads apart from its end", async () => {
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  const about = { category: "device", action: "identity_warning", important: true } as const;
+  const summaries = ["The identity warning of Laptop ended after 2 attempts. The recorded key aaaa-1111-2222 was kept, not bbbb-1111-2222.",
+    "Another key (bbbb-1111-2222) claims to be Laptop. The recorded key is aaaa-1111-2222. It was not let in."];
+  await act(async () => calls[0]!.answer({ next: null, entries: [
+    entry("identity-2", summaries[0]!, { ...about, actor: "operator" }), entry("identity-1", summaries[1]!, { ...about, actor: "service" })] }));
+  const shown = rows(await list());
+  expect(texts(await list())).toEqual(summaries);
+  expect(shown[0]).toHaveTextContent("Machine · Identity warning ended");
+  expect(shown[1]).toHaveTextContent("Machine · Another key shown");
+  expect(document.body).not.toHaveTextContent("identity_warning");
 });
