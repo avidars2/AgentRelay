@@ -37,9 +37,12 @@ test("a blocked task that is retired reads as closed, not as blocked", () => {
 });
 
 test("every agent state has its own label, and unknown never looks fine", () => {
-  const states: Agent["state"][] = ["waiting", "working", "offline", "usage limited", "paused", "expired", "unknown"];
+  const states: Agent["state"][] = ["waiting", "working", "busy externally", "unresponsive", "offline", "usage limited",
+    "paused", "expired", "unknown"];
   const labels = states.map(state => agentStatus({ state }).label);
   expect(new Set(labels).size).toBe(states.length);
+  expect(agentStatus({ state: "busy externally" })).toEqual({ label: "Busy elsewhere", tone: "neutral" });
+  expect(agentStatus({ state: "unresponsive" })).toEqual({ label: "Not responding", tone: "danger" });
   expect(agentStatus({ state: "unknown" })).toEqual({ label: "Status unknown", tone: "unknown" });
   expect(agentStatus({ state: "offline" }).tone).toBe("danger");
 });

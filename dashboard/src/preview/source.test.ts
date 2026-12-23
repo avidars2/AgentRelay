@@ -149,10 +149,17 @@ test("a change from elsewhere makes the action stale, but never a freeze", async
   expect((await source.submit(intent(changed, "two", interrupt(changed)))).status).toBe("confirmed");
   source.failNext("version_conflict");
   expect(await source.submit(intent(changed, "three",
-    { kind: "pause", agentId: "moss", paused: true, policyVersion: changed.policyVersion }))).toMatchObject({ code: "stale" });
-  source.failNext("version_conflict");
-  expect(await source.submit(intent(changed, "four",
-    { kind: "freeze", enabled: true, policyVersion: changed.policyVersion }))).toMatchObject({ status: "confirmed" });
+    { kind: "tier", agentId: "moss", tier: "B", confirmed: false, policyVersion: changed.policyVersion }))).toMatchObject({ code: "stale" });
+  // Actions that only take authority away go through.
+  const protective: IntentBody[] = [
+    { kind: "pause", agentId: "moss", paused: true, policyVersion: changed.policyVersion },
+    { kind: "revoke", agentId: "moss", policyVersion: changed.policyVersion },
+    { kind: "freeze", enabled: true, policyVersion: changed.policyVersion }
+  ];
+  for (const body of protective) {
+    source.failNext("version_conflict");
+    expect(await source.submit(intent(changed, body.kind, body))).toMatchObject({ status: "confirmed" });
+  }
 });
 
 test("the source says which planned failure still waits", async () => {

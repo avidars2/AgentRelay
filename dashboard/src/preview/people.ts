@@ -2,7 +2,7 @@
 // policy version, which also ends approvals given under the old rules.
 import { sessionPresets, type Agent, type IntentBody } from "../contracts";
 import { followRole } from "./messages";
-import { activeAgent, findAgent, isClosed, primaryOf } from "./rules";
+import { activeAgent, findAgent, isActive, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -151,9 +151,12 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
     ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
 }
 
-export function extend(state: State, { agentId, durationMs }: Body<"session">) {
+export function extend(state: State, { agentId, durationMs, confirmed }: Body<"session">) {
   checkDuration(durationMs);
   const target = session(state, agentId);
+  // An ended session gave its authority back. Tier C returns only when asked for.
+  need(target.agent.tier !== "C" || isActive(state.view, target.agent) || confirmed, "confirmation_required",
+    `The session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
   target.session.expires = state.view.now + durationMs;
   return authority(state, "session", `The session of ${target.agent.name} now ends in ${hours(durationMs)}.`);
 }
