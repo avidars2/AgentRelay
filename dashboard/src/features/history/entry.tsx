@@ -37,7 +37,9 @@ export function kindText(entry: HistoryEntry) {
   return entry.category === "message" && Object.hasOwn(actions, entry.action) ? action
     : `${named(categories, entry.category)} · ${action}`;
 }
-export const stamp = (at: number) => new Date(at).toLocaleString("en-GB",
+// A time from the service that is no date must not take the page down.
+const isTime = (at: number) => !Number.isNaN(new Date(at).getTime());
+const stamp = (at: number) => new Date(at).toLocaleString("en-GB",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Opens the task when the current view still has it. History can be older
@@ -87,7 +89,8 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
   const handoff = handoffs.includes(entry.action);
   return <li className="history-entry" data-important={entry.important || undefined}>
     <p className="history-meta">
-      <time dateTime={new Date(entry.at).toISOString()}>{stamp(entry.at)}</time>{" "}
+      {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()}>{stamp(entry.at)}</time>
+        : <Unknown>Time not known</Unknown>}{" "}
       <strong>{nameOf(entry.actor)}</strong>{" "}
       <span>{kindText(entry)}</span>{" "}
       {entry.important && <Chip tone="warn">Important</Chip>}
@@ -109,8 +112,8 @@ export function CompactEntry({ entry }: { entry: HistoryEntry }) {
   const listed = id !== null && view.tasks.some(item => item.id === id);
   const text = <><strong>{nameOf(entry.actor)}</strong> <span className="history-line">{entry.summary}</span></>;
   return <li className="history-compact" data-important={entry.important || undefined}>
-    <time dateTime={new Date(entry.at).toISOString()} title={stamp(entry.at)} className="text-muted">
-      {ago(view, entry.at)}</time>{" "}
+    {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()} title={stamp(entry.at)}
+      className="text-muted">{ago(view, entry.at)}</time> : <Unknown>Time not known</Unknown>}{" "}
     {entry.important && <span className="sr-only">Important. </span>}
     {listed ? <button type="button" className="history-task" onClick={() => go("Tasks", { task: id })}>{text}</button>
       : <span>{text}</span>}

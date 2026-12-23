@@ -1,4 +1,4 @@
-import type { Agent, Section, TaskView, WorkspaceView } from "../../contracts";
+import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
 import { isOpen, span, usageText, type Tone } from "../../shared/format";
 import type { Selection } from "../../shared/workspace";
 
@@ -47,12 +47,36 @@ function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | 
   if (task.phase === "uncertain") {
     return cause("uncertain", "uncertain", "unknown", "Outcome unknown", "It may have had effects. Check before any retry.");
   }
+  // The owner cannot take on the new instruction before the earlier attempt is settled.
+  if (task.phase === "correction" && task.activeRevision !== null) {
+    return cause("uncertain", "uncertain", "unknown", "Earlier attempt not settled",
+      `Revision ${task.activeRevision} may have had effects. Settle its outcome so that revision ${task.revision} can start.`);
+  }
   if (task.phase === "cancelling") {
     return cause("stopping", "interrupted", "warn", "Stop not confirmed", "Settle the outcome to finish stopping it.");
   }
   // A hold on work of an agent without quota belongs to the quota alert.
   if (task.hold === "blocked" && !held) return cause("blocked", "interrupted", "warn", "Blocked", null);
+  if (task.pending === "profile_required") {
+    return cause("profile", "approval", "warn", "Profile needed", `No ${task.work} profile is set up, so this cannot start.`);
+  }
   return null;
+}
+
+// Only what the operator sent. Messages between agents are theirs to repeat,
+// and the message count shows them. The text itself is never part of an alert.
+function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urgent"> | null {
+  if (message.sender !== "operator") return null;
+  const lost = message.deliveries.filter(item => item.state === "failed" || item.state === "unknown");
+  if (!lost.length) return null;
+  const unknown = lost.some(item => item.state === "unknown");
+  const names = lost.map(item => view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent);
+  return { key: `delivery:${message.id}`, kind: unknown ? "uncertain" : "failure", tone: unknown ? "unknown" : "danger",
+    label: unknown ? "Delivery not known" : "Delivery failed",
+    title: `Your ${message.kind === "coordination" ? "message" : message.kind} to ${names.join(", ")}`,
+    detail: [...new Set(lost.flatMap(item => item.reason ?? [])),
+      unknown ? "Check what arrived before you send it again." : "It did not arrive."].join(" "),
+    at: null, target: { section: "Messages", selection: { message: message.id } } };
 }
 
 // Everything comes from this one view. Nothing is remembered between views.
@@ -68,6 +92,10 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
       add({ ...found, title: task.title, at: task.changedAt,
         target: { section: "Tasks", selection: { task: task.id } } });
     }
+  }
+  for (const message of view.messages) {
+    const found = deliveryAlert(view, message);
+    if (found) add(found);
   }
   for (const machine of view.machines) {
     const target: Alert["target"] = { section: "Machines", selection: { machine: machine.id } };
@@ -90,10 +118,14 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   for (const agent of view.agents) {
     const target: Alert["target"] = { section: "Agents", selection: { agent: agent.id } };
     const owned = open.filter(task => task.owner === agent.id);
-    if (sessionOver(view, agent) && owned.length) {
+    const directed = open.filter(task => task.origin === agent.id && task.owner !== agent.id);
+    if (sessionOver(view, agent) && (owned.length || directed.length)) {
       add({ key: `session:${agent.id}`, kind: "interrupted", tone: "warn", target, title: agent.name,
         label: agent.session ? "Working session ended" : "No working session", at: agent.session?.expires ?? null,
-        detail: `${many(owned.length, "open task waits", "open tasks wait")}. The work stays assigned.` });
+        detail: [
+          ...owned.length ? [`${many(owned.length, "open task waits", "open tasks wait")}. The work stays assigned.`] : [],
+          ...directed.length ? [`It directs ${many(directed.length, "open task", "open tasks")}. New work there waits.`] : []
+        ].join(" ") });
     }
     if (outOfQuota(agent)) {
       const held = owned.filter(task => task.hold === "blocked").length;

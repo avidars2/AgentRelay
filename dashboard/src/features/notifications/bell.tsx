@@ -1,14 +1,15 @@
 import "./notifications.css";
 import { Bell, BellOff } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Section } from "../../contracts";
 import { useOverlay } from "../../components/overlay";
 import { Button, Chip, Empty } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { deriveAlerts, deriveCompletions, type Alert } from "./alerts";
-import { useDesktopAlerts, useQuietHours, wallClock, type Clock } from "./desktop";
+import { newsText, showDesktop, useNewAlerts, useQuietHours, wallClock, type Clock } from "./desktop";
+import { usePreferences } from "./settings";
 
 const finishedShown = 3;
 
@@ -75,13 +76,31 @@ export function AlertList({ limit, onNavigate, clock = wallClock }: ListProps) {
   </div>;
 }
 
+// Says new alerts to a screen reader. The region is always there and empty at
+// first, because only a change inside it is spoken. The key makes the same
+// words twice in a row a change. The words go away once they were spoken.
+function News({ news }: { news: { id: number; count: number } | undefined }) {
+  return <span aria-live="polite" className="sr-only">{news && <span key={news.id}>{newsText(news.count)}</span>}</span>;
+}
+
 // The global control. It also sends the opt-in desktop notifications, because
 // it is the one part that every design shows all the time.
 export function AlertBell({ clock = wallClock }: { clock?: Clock }) {
   const { view, go } = useWorkspace();
   const { alerts } = useAlerts();
   const quiet = useQuietHours(clock);
-  useDesktopAlerts(alerts, view.id, view.mode === "preview", quiet.active);
+  const { desktop } = usePreferences();
+  useNewAlerts(alerts, () => !quiet.active, count => {
+    if (desktop) showDesktop(newsText(count), view.mode === "preview");
+  });
+  const [news, setNews] = useState<{ id: number; count: number }>();
+  useNewAlerts(alerts, alert => alert.urgent || !quiet.active,
+    count => setNews(old => ({ id: (old?.id ?? 0) + 1, count })));
+  useEffect(() => {
+    if (!news) return;
+    const timer = setTimeout(() => setNews(undefined), 10_000);
+    return () => clearTimeout(timer);
+  }, [news]);
   const overlay = useOverlay();
   const title = useId();
   const [open, setOpen] = useState(false);
@@ -96,7 +115,7 @@ export function AlertBell({ clock = wallClock }: { clock?: Clock }) {
     leave();
   };
   const count = alerts.filter(alert => alert.urgent || !quiet.active).length;
-  return <Popover.Root open={open} onOpenChange={setOpen} modal>
+  return <><News news={news} /><Popover.Root open={open} onOpenChange={setOpen} modal>
     <Popover.Trigger className="bar-button">
       {quiet.active ? <BellOff aria-hidden="true" size={14} /> : <Bell aria-hidden="true" size={14} />}
       <span>Alerts</span>
@@ -125,5 +144,5 @@ export function AlertBell({ clock = wallClock }: { clock?: Clock }) {
         </div>
       </Popover.Content>
     </Popover.Portal>
-  </Popover.Root>;
+  </Popover.Root></>;
 }

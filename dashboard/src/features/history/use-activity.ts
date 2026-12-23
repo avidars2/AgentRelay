@@ -23,43 +23,67 @@ const blank: Activity = {
 };
 const reason = (error: unknown) =>
   error instanceof Error && error.message ? error.message : "The workspace service did not answer.";
+const follows = ({ pages, more }: Activity) => pages === 1 && more === "idle";
 
 // Pages of recorded activity, newest first. While only the first page is
-// shown it follows the workspace, one request at a time. After "load more"
-// it stays as loaded, and `old` tells the caller to say so.
+// shown it follows the workspace, one request at a time. From "load more" on
+// it stays as loaded, and `old` tells the caller to say so. A page holds 1 to
+// 50 entries.
 export function useActivity({ search = "", taskId = "", importantOnly = false }: ActivityFilter, limit: number) {
   const { source, view, connection, scenario } = useWorkspace();
   const [activity, setActivity] = useState(blank);
   const online = connection.state === "online";
   const text = search.trim();
+  const size = Math.min(50, Math.max(1, Math.trunc(limit) || 1));
   const query = useMemo<HistoryQuery>(() => ({
-    limit, ...(text ? { search: text } : {}), ...(taskId ? { taskId } : {}), ...(importantOnly ? { importantOnly } : {})
-  }), [limit, text, taskId, importantOnly]);
+    limit: size, ...(text ? { search: text } : {}), ...(taskId ? { taskId } : {}), ...(importantOnly ? { importantOnly } : {})
+  }), [size, text, taskId, importantOnly]);
   // Answers to an older question must never land in a newer list.
   const ticket = useRef(0);
   const flying = useRef(false);
+  // "Load more" was chosen while a newer first page was on its way.
+  const wanted = useRef(false);
   const latest = useRef({ view, activity, online });
   latest.current = { view, activity, online };
+
+  const loadOlder = useCallback((cursor: string) => {
+    const mine = ticket.current;
+    source.history({ ...query, cursor }).then(page => {
+      if (mine !== ticket.current) return;
+      setActivity(old => {
+        const have = new Set(old.entries?.map(entry => entry.id));
+        return { ...old, entries: [...old.entries ?? [], ...page.entries.filter(entry => !have.has(entry.id))],
+          next: page.next, pages: old.pages + 1, more: "idle" };
+      });
+    }, error => {
+      if (mine === ticket.current) setActivity(old => ({ ...old, more: { problem: reason(error) } }));
+    });
+  }, [source, query]);
 
   const load = useCallback((refresh: boolean) => {
     const mine = ++ticket.current;
     const asked = latest.current.view;
     flying.current = true;
+    if (!refresh) wanted.current = false;
     setActivity(old => refresh ? { ...old, loading: true } : blank);
     source.history(query).then(page => {
       if (mine !== ticket.current) return;
       flying.current = false;
+      const older = wanted.current ? page.next : null;
+      wanted.current = false;
       setActivity({ entries: page.entries, next: page.next, pages: 1, version: asked.version, loadedAt: asked.now,
-        loading: false, problem: null, more: "idle" });
+        loading: false, problem: null, more: older === null ? "idle" : "loading" });
+      if (older !== null) return loadOlder(older);
       // The workspace moved on while this was on its way.
       if (latest.current.online && latest.current.view.version !== asked.version) load(true);
     }, error => {
       if (mine !== ticket.current) return;
       flying.current = false;
+      wanted.current = false;
       setActivity(old => ({ ...old, loading: false, problem: reason(error),
         more: old.more === "loading" ? "idle" : old.more }));
     });
-  }, [source, query]);
+  }, [source, query, loadOlder]);
 
   // Another workspace or scenario is another history, also for the same filter.
   useEffect(() => {
@@ -72,7 +96,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
     if (!online || flying.current || activity.version === null || activity.version === view.version) return;
     // A lower version is a workspace that started again. Older pages are not its history.
     if (view.version < activity.version) load(false);
-    else if (activity.pages === 1) load(true);
+    else if (follows(activity)) load(true);
   }, [view.version, online, load]);
   // Back online: ask once, also when the last try failed.
   useEffect(() => {
@@ -82,23 +106,14 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
 
   const loadMore = useCallback(() => {
     const { next, more, loading } = latest.current.activity;
-    if (!next || more === "loading" || loading) return;
-    const mine = ticket.current;
+    if (!next || more === "loading") return;
     setActivity(old => ({ ...old, more: "loading" }));
-    source.history({ ...query, cursor: next }).then(page => {
-      if (mine !== ticket.current) return;
-      setActivity(old => {
-        const have = new Set(old.entries?.map(entry => entry.id));
-        return { ...old, entries: [...old.entries ?? [], ...page.entries.filter(entry => !have.has(entry.id))],
-          next: page.next, pages: old.pages + 1, more: "idle" };
-      });
-    }, error => {
-      if (mine === ticket.current) setActivity(old => ({ ...old, more: { problem: reason(error) } }));
-    });
-  }, [source, query]);
+    if (loading) wanted.current = true;
+    else loadOlder(next);
+  }, [loadOlder]);
 
   // Loaded, but no longer known to match the workspace.
   const old = activity.entries !== null && !activity.loading && (!online || activity.problem !== null ||
-    (activity.pages > 1 && activity.version !== view.version));
+    (!follows(activity) && activity.version !== view.version));
   return { activity, online, old, loadMore, reload: () => load(activity.entries !== null) };
 }

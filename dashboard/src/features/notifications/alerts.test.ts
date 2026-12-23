@@ -11,7 +11,7 @@ const agent = (view: WorkspaceView, id: string) => view.agents.find(item => item
 const expected: Record<Scenario, string[]> = {
   "Normal day": ["approval:seam-merge:work:1"],
   "Overnight": ["uncertain:load-stall", "session:sable", "identity:render"],
-  "Build failure": ["uncertain:canyon-lights", "failure:demo-1", "blocked:canyon-parts", "blocked:playtest-upload"],
+  "Build failure": ["uncertain:seam-fix", "uncertain:canyon-lights", "failure:demo-1", "blocked:canyon-parts", "blocked:playtest-upload"],
   "Quota exhausted": ["quota:flint", "quota:sable", "approval:seam-merge:work:1"],
   "Laptop offline": ["uncertain:demo-1", "offline:mobile", "approval:seam-merge:work:1"],
   "Approvals pending": ["approval:load-stall:work:1", "approval:demo-1:work:1", "approval:seam-merge:work:1",
@@ -117,4 +117,66 @@ test("what the view does not report is said, not guessed", () => {
   // A session that was removed keeps its open work visible.
   agent(night, "sable").session = null;
   expect(deriveAlerts(night).find(item => item.key === "session:sable")).toMatchObject({ label: "No working session", at: null });
+});
+
+test("a correction whose earlier revision is still active asks for its outcome", () => {
+  const view = fixture("Build failure");
+  expect(task(view, "seam-fix")).toMatchObject({ phase: "correction", revision: 2, activeRevision: 1 });
+  expect(deriveAlerts(view)[0]).toMatchObject({ key: "uncertain:seam-fix", kind: "uncertain", urgent: true,
+    label: "Earlier attempt not settled", detail:
+      "Revision 1 may have had effects. Settle its outcome so that revision 2 can start.",
+    target: { section: "Tasks", selection: { task: "seam-fix" } } });
+  // Once settled, the owner takes the new instruction on alone.
+  task(view, "seam-fix").activeRevision = null;
+  expect(keys(view)).not.toContain("uncertain:seam-fix");
+});
+
+test("an ended session is an alert for the work it directs, not only for the work it owns", () => {
+  const view = fixture("Normal day");
+  const session = agent(view, "iris").session!;
+  session.expires = view.now;
+  const directed = view.tasks.filter(item => item.origin === "iris" &&
+    !["completed", "cancelled", "failed", "superseded"].includes(item.phase)).length;
+  expect(directed).toBeGreaterThan(1);
+  const alert = deriveAlerts(view).find(item => item.key === "session:iris");
+  expect(alert).toMatchObject({ kind: "interrupted", urgent: true, label: "Working session ended",
+    detail: `It directs ${directed} open tasks. New work there waits.` });
+  // Owning and directing is still one alert.
+  task(view, "export-guide").owner = "iris";
+  task(view, "export-guide").phase = "accepted";
+  const both = deriveAlerts(view).filter(item => item.key === "session:iris");
+  expect(both.map(item => item.detail)).toEqual([
+    `1 open task waits. The work stays assigned. It directs ${directed - 1} open tasks. New work there waits.`]);
+});
+
+test("work without a profile waits for the operator, behind everything urgent", () => {
+  const view = fixture("Normal day");
+  task(view, "playtest-upload").pending = "profile_required";
+  expect(deriveAlerts(view).find(item => item.key === "profile:playtest-upload")).toMatchObject({
+    kind: "approval", urgent: false, label: "Profile needed", detail: "No upload profile is set up, so this cannot start." });
+});
+
+test("a lost instruction of the operator is one alert for each message, and agent messages stay quiet", () => {
+  const view = fixture("Normal day");
+  const states = view.messages.flatMap(item => item.deliveries.map(delivery => delivery.state));
+  expect(states).toEqual(expect.arrayContaining(["failed", "unknown"]));
+  expect(keys(view).filter(key => key.startsWith("delivery:"))).toEqual([]);
+
+  const sent = { ...view.messages[0]!, id: "m-lost", sender: "operator", kind: "instruction" as const,
+    text: "Private words" };
+  view.messages.push({ ...sent, deliveries: [
+    { agent: "flint", state: "failed", reason: "Flint refused the connection." },
+    { agent: "sable", state: "failed", reason: null }, { agent: "moss", state: "delivered", reason: null }] });
+  const found = () => deriveAlerts(view).filter(item => item.key.startsWith("delivery:"));
+  expect(found()).toEqual([expect.objectContaining({ key: "delivery:m-lost", kind: "failure", urgent: true,
+    label: "Delivery failed", title: "Your instruction to Flint, Sable",
+    detail: "Flint refused the connection. It did not arrive.",
+    target: { section: "Messages", selection: { message: "m-lost" } } })]);
+  // The same message with another result is still the same cause.
+  view.messages.at(-1)!.deliveries[1]!.state = "unknown";
+  expect(found()).toEqual([expect.objectContaining({ key: "delivery:m-lost", kind: "uncertain", label: "Delivery not known" })]);
+  expect(JSON.stringify(found())).not.toContain("Private words");
+  // Waiting is no failure.
+  for (const delivery of view.messages.at(-1)!.deliveries) delivery.state = "queued";
+  expect(found()).toEqual([]);
 });

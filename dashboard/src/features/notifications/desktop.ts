@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useWorkspace } from "../../shared/workspace";
 import type { Alert } from "./alerts";
 import { isQuiet, usePreferences } from "./settings";
 
@@ -28,7 +29,9 @@ export async function askForDesktop(): Promise<DesktopState> {
 export function showDesktop(body: string, preview: boolean) {
   if (desktopState() !== "granted") return false;
   try {
-    const note = new Notification(preview ? "AgentRelay preview" : "AgentRelay", { body, tag: "agentrelay-alerts" });
+    // One tag keeps one notification on screen. A newer one must still be noticed.
+    const options: NotificationOptions & { renotify: boolean } = { body, tag: "agentrelay-alerts", renotify: true };
+    const note = new Notification(preview ? "AgentRelay preview" : "AgentRelay", options);
     note.onclick = () => {
       window.focus();
       note.close();
@@ -52,26 +55,27 @@ export function useQuietHours(clock: Clock) {
   return { active: isQuiet(quiet, clock()), until: quiet.end };
 }
 
-// One desktop notification for each new cause, never one for each view. The
-// first view of a workspace is what the operator opened, so it announces
-// nothing. A cause that arises in quiet hours is announced when they end, if
-// it is still there.
-export function useDesktopAlerts(alerts: Alert[], workspace: string, preview: boolean, quiet: boolean) {
-  const { desktop } = usePreferences();
-  const announced = useRef<{ workspace: string; keys: Set<string> }>(undefined);
-  const keys = JSON.stringify(alerts.map(alert => alert.key));
+export const newsText = (count: number) => count === 1 ? "1 new alert needs your attention."
+  : `${count} new alerts need your attention.`;
+
+// Calls tell once for each new cause, never once for each view. The first view
+// of a workspace is what the operator opened, so nothing in it is new. A cause
+// that is not ready, because of quiet hours, is told later if it is still there.
+export function useNewAlerts(alerts: Alert[], ready: (alert: Alert) => boolean, tell: (count: number) => void) {
+  const { view, scenario } = useWorkspace();
+  const known = useRef<{ place: string; version: number; keys: Set<string> }>(undefined);
   useEffect(() => {
-    const now: string[] = JSON.parse(keys);
-    const known = announced.current;
-    if (!known || known.workspace !== workspace) {
-      announced.current = { workspace, keys: new Set(now) };
-      return;
-    }
-    const fresh = now.filter(key => !known.keys.has(key)).length;
+    const before = known.current;
+    const place = JSON.stringify([view.id, scenario]);
+    const now = { place, version: view.version, keys: new Set(alerts.map(alert => alert.key)) };
+    known.current = now;
+    // In the preview a lower version is a reset. A live service that started
+    // again keeps its work, so what is new after that still counts.
+    if (!before || before.place !== place || (scenario !== null && view.version < before.version)) return;
+    const fresh = alerts.filter(alert => !before.keys.has(alert.key));
     // A cause that left is forgotten, so its return counts as new.
-    known.keys = new Set(quiet ? now.filter(key => known.keys.has(key)) : now);
-    if (quiet || !fresh || !desktop) return;
-    showDesktop(fresh === 1 ? "1 new alert needs your attention."
-      : `${fresh} new alerts need your attention.`, preview);
-  }, [keys, workspace, preview, quiet, desktop]);
+    for (const alert of fresh) if (!ready(alert)) now.keys.delete(alert.key);
+    const count = fresh.filter(ready).length;
+    if (count) tell(count);
+  });
 }

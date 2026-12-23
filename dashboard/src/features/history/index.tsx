@@ -20,6 +20,7 @@ import { clock } from "../../shared/format";
 import type { FeatureModule } from "../../shared/registry";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { CompactEntry, Entry } from "./entry";
+import { KeepFocus } from "./keep-focus";
 import { useActivity } from "./use-activity";
 
 export { Entry } from "./entry";
@@ -70,16 +71,18 @@ function Results({ feed, filtered, important }: { feed: Feed; filtered: boolean;
           : important ? "No important decision is recorded yet." : "No activity is recorded yet."}</Empty>
       : <ol className="history-list" aria-label="Activity, newest first" aria-busy={activity.loading}>
           {entries.map(entry => <Entry key={entry.id} entry={entry} />)}</ol>}
-    {typeof more === "object" && <div role="alert" className="callout history-old" data-tone="danger">
-      <p><strong>Older activity could not be loaded.</strong> {more.problem}</p>
-      <span><Button onClick={loadMore}>Try again</Button>
-        <Button tone="quiet" onClick={reload}>Start again from the newest</Button></span>
-    </div>}
-    {activity.next !== null && typeof more !== "object" && <div><Button onClick={loadMore}
-      gate={online ? undefined : { available: false, reason: "Not connected to the workspace service." }}>
-      {more === "loading" ? "Loading older activity" : "Load older activity"}</Button></div>}
-    {activity.next === null && entries.length > 0 &&
-      <p className="text-muted">This is the start of the recorded activity.</p>}
+    <KeepFocus label="Older activity" className="history-end">
+      {typeof more === "object" && <div role="alert" className="callout history-old" data-tone="danger">
+        <p><strong>Older activity could not be loaded.</strong> {more.problem}</p>
+        <span><Button onClick={loadMore}>Try again</Button>
+          <Button tone="quiet" onClick={reload}>Start again from the newest</Button></span>
+      </div>}
+      {activity.next !== null && typeof more !== "object" && <div><Button onClick={loadMore}
+        gate={online ? undefined : { available: false, reason: "Not connected to the workspace service." }}>
+        {more === "loading" ? "Loading older activity" : "Load older activity"}</Button></div>}
+      {activity.next === null && entries.length > 0 &&
+        <p className="text-muted">This is the start of the recorded activity.</p>}
+    </KeepFocus>
   </>;
 }
 
@@ -102,8 +105,9 @@ export function HistoryView() {
         {view.tasks.map(task => <option key={task.id} value={task.id}>{task.title}</option>)}
       </select></Field>
       <Button type="submit" tone="primary">Search</Button>
-      {(filters.text || filters.search || filters.taskId) &&
-        <Button tone="quiet" onClick={() => apply({ text: "", taskId: "" })}>Clear</Button>}
+      <Button tone="quiet" onClick={() => apply({ text: "", taskId: "" })}
+        gate={filters.text || filters.search || filters.taskId ? undefined
+          : { available: false, reason: "No search or task is set." }}>Clear</Button>
     </form>
     <fieldset className="history-views">
       <legend className="sr-only">Show</legend>
@@ -114,7 +118,9 @@ export function HistoryView() {
     </fieldset>
     {filters.important && <p className="text-muted">Decisions, conflicts, failures and handoffs.
       Routine progress is left out.</p>}
-    <Results feed={feed} filtered={!!(filters.search || filters.taskId)} important={filters.important} />
+    <KeepFocus label="Recorded activity" className="history-results">
+      <Results feed={feed} filtered={!!(filters.search || filters.taskId)} important={filters.important} />
+    </KeepFocus>
   </div>;
 }
 
@@ -123,9 +129,9 @@ type FeedProps = { limit?: number; taskId?: string; importantOnly?: boolean };
 export function ActivityFeed({ limit = 8, taskId = "", importantOnly = false }: FeedProps) {
   const { go } = useWorkspace();
   const [, setFilters] = useDraft(draftKey, noFilters);
-  const feed = useActivity({ taskId, importantOnly }, Math.min(50, Math.max(1, Math.trunc(limit) || 8)));
+  const feed = useActivity({ taskId, importantOnly }, limit);
   const { entries, problem, loading } = feed.activity;
-  return <div className="history-feed">
+  return <KeepFocus label="Recent activity" className="history-feed">
     {entries === null
       ? problem === null ? <p role="status" className="text-muted">Loading activity</p>
         : <div role="alert" className="callout history-old" data-tone="danger">
@@ -141,7 +147,7 @@ export function ActivityFeed({ limit = 8, taskId = "", importantOnly = false }: 
       if (taskId || importantOnly) setFilters({ ...noFilters, taskId, important: importantOnly });
       go("History");
     }}>Open history</Button></div>
-  </div>;
+  </KeepFocus>;
 }
 
 export const sections: FeatureModule["sections"] = { History: HistoryView };

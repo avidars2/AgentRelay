@@ -25,16 +25,18 @@ const source = { snapshot: never, subscribe: never, watchConnection: never, subm
 function desktop(permission: NotificationPermission, answer = permission) {
   let current = permission;
   const shown: { title: string; body: string }[] = [];
+  const options: NotificationOptions[] = [];
   const request = vi.fn(async () => current = answer);
   vi.stubGlobal("Notification", class {
     static get permission() { return current; }
     static requestPermission = request;
-    constructor(title: string, options: NotificationOptions = {}) {
-      shown.push({ title, body: options.body ?? "" });
+    constructor(title: string, given: NotificationOptions = {}) {
+      shown.push({ title, body: given.body ?? "" });
+      options.push(given);
     }
     close() {}
   });
-  return { shown, request };
+  return { shown, options, request };
 }
 
 function Where() {
@@ -61,6 +63,7 @@ function later(view: WorkspaceView, change: (next: WorkspaceView) => void = () =
 const conflict = (id: string) => (view: WorkspaceView) => {
   Object.assign(view.tasks.find(task => task.id === id)!, { hold: "conflict", changedAt: view.now });
 };
+const spoken = () => document.querySelector("[aria-live=polite]")!;
 const bell = () => screen.getByRole("button", { name: /^Alerts/ });
 
 beforeEach(() => {
@@ -254,6 +257,99 @@ test("one desktop notification for each new cause, with nothing private in it", 
   expect(request).not.toHaveBeenCalled();
 });
 
+test("a lost instruction of the operator reaches the desktop once, without its text", () => {
+  const { shown, options } = desktop("granted");
+  savePreferences({ desktop: true, quiet: { ...night, enabled: false } });
+  let view = fixture("Normal day");
+  const update = show(view);
+  const lose = (sender: string, id: string) => (next: WorkspaceView) => {
+    next.messages.push({ ...next.messages[0]!, id, sender, text: "Private words",
+      deliveries: [{ agent: "flint", state: "unknown", reason: null }] });
+  };
+  update(view = later(view, lose("iris", "m-agent")));
+  expect(shown).toEqual([]);
+  update(view = later(view, lose("operator", "m-own")));
+  update(view = later(view, next => { next.messages.at(-1)!.deliveries[0]!.state = "failed"; }));
+  expect(shown).toEqual([{ title: "AgentRelay preview", body: "1 new alert needs your attention." }]);
+  // It takes the place of the last one, and must still be noticed.
+  expect(options[0]).toMatchObject({ tag: "agentrelay-alerts", renotify: true });
+});
+
+test("a new alert is spoken once, never on load and not again with every view", () => {
+  vi.useFakeTimers();
+  let view = fixture("Normal day");
+  const update = show(view);
+  const region = spoken();
+  expect(region).toBeEmptyDOMElement();
+  update(view = later(view));
+  expect(region).toBeEmptyDOMElement();
+  update(view = later(view, conflict("demo-1")));
+  expect(region).toHaveTextContent("1 new alert needs your attention.");
+  const first = region.firstChild;
+  update(view = later(view));
+  expect(region.firstChild).toBe(first);
+  // The same words for another cause are a change, so they are spoken too.
+  update(view = later(view, conflict("load-stall")));
+  expect(region).toHaveTextContent("1 new alert needs your attention.");
+  expect(region.firstChild).not.toBe(first);
+  // An open list hides the rest of the page from a screen reader, but not this.
+  act(() => bell().click());
+  expect(region.closest("[aria-hidden=true]")).toBeNull();
+  // Views that keep coming do not keep the words there.
+  for (let count = 0; count < 5; count++) {
+    act(() => { vi.advanceTimersByTime(2_000); });
+    update(view = later(view));
+  }
+  expect(region).toBeEmptyDOMElement();
+  expect(spoken()).toBe(region);
+});
+
+test("in quiet hours only urgent alerts are spoken, and the others when they end", () => {
+  vi.useFakeTimers();
+  savePreferences({ desktop: false, quiet: night });
+  let now = at(23);
+  let view = fixture("Normal day");
+  const update = show(view, () => now);
+  update(view = later(view, next => { next.machines[1]!.trust = "changed"; }));
+  expect(spoken()).toBeEmptyDOMElement();
+  update(view = later(view, conflict("demo-1")));
+  expect(spoken()).toHaveTextContent("1 new alert needs your attention.");
+  act(() => { vi.advanceTimersByTime(20_000); });
+  now = at(7);
+  act(() => { vi.advanceTimersByTime(60_000); });
+  expect(spoken()).toHaveTextContent("1 new alert needs your attention.");
+});
+
+test("another scenario or a reset is a new start, not news", async () => {
+  const user = userEvent.setup();
+  const { shown } = desktop("granted");
+  savePreferences({ desktop: true, quiet: { ...night, enabled: false } });
+  const source = createPreview("");
+  render(<App source={source} />);
+  await screen.findByText(/synthetic data/i);
+  await user.selectOptions(screen.getByLabelText("Scenario"), "Build failure" satisfies Scenario);
+  expect(bell()).toHaveAccessibleName(/5 need attention/);
+  expect(shown).toEqual([]);
+  // One cause is settled. The reset brings it back.
+  const view = await source.snapshot();
+  const task = view.tasks.find(item => item.id === "canyon-lights")!;
+  await act(async () => { await source.submit({ kind: "reconcile", operationId: "one", expectedVersion: view.version,
+    taskId: task.id, taskVersion: task.version, outcome: "no_effect", evidence: "Nothing was written." }); });
+  expect(bell()).toHaveAccessibleName(/4 need attention/);
+  await user.click(screen.getByRole("button", { name: "Reset" }));
+  expect(bell()).toHaveAccessibleName(/5 need attention/);
+  expect(shown).toEqual([]);
+});
+
+test("a live service that starts again still tells what is new", () => {
+  const { shown } = desktop("granted");
+  savePreferences({ desktop: true, quiet: { ...night, enabled: false } });
+  const view: WorkspaceView = { ...fixture("Normal day"), mode: "live" };
+  const update = show(view);
+  update({ ...later(view, conflict("demo-1")), version: 1 });
+  expect(shown).toEqual([{ title: "AgentRelay", body: "1 new alert needs your attention." }]);
+});
+
 test("nothing is sent before the operator opts in, also with permission given earlier", () => {
   const { shown, request } = desktop("granted");
   const view = fixture("Normal day");
@@ -302,7 +398,7 @@ test("a refused permission is said plainly and the dashboard list keeps working"
 
   update(later(view, conflict("compass-icons")));
   expect(shown).toEqual([]);
-  expect(bell()).toHaveAccessibleName(/5 need attention/);
+  expect(bell()).toHaveAccessibleName(/6 need attention/);
   await user.click(bell());
   expect(within(screen.getByRole("dialog")).getByRole("button", { name: /Redraw the compass icons/ })).toBeVisible();
 });

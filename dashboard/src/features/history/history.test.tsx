@@ -93,6 +93,8 @@ test("activity comes in bounded pages, newest first, down to the first entry", a
   expect(screen.getByText(`Showing all ${all.length} entries.`)).toBeVisible();
   expect(screen.getByText("This is the start of the recorded activity.")).toBeVisible();
   expect(asked).toHaveBeenCalledTimes(3);
+  // The control is gone, and the keyboard stays where it was.
+  expect(screen.getByRole("group", { name: "Older activity" })).toHaveFocus();
 });
 
 test("an entry shows who did what, the evidence, the revision and each delivery", async () => {
@@ -155,7 +157,12 @@ test("search, task and important decisions narrow the pages by keyboard", async 
   await user.type(search, "no such words{Enter}");
   expect(await screen.findByText("Nothing matches. Change the search or clear it.")).toBeVisible();
   expect(screen.queryByRole("list", { name: "Activity, newest first" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Clear" }));
+  const clear = screen.getByRole("button", { name: "Clear" });
+  clear.focus();
+  await user.keyboard("{Enter}");
+  expect(clear).toHaveFocus();
+  expect(clear).toHaveAttribute("aria-disabled", "true");
+  expect(clear).toHaveAccessibleDescription("No search or task is set.");
   await waitFor(() => expect(asked).toHaveBeenLastCalledWith({ limit: 20, importantOnly: true }));
   expect(search).toHaveValue("");
   expect(await list()).toBeVisible();
@@ -270,8 +277,10 @@ test("the first page follows the workspace, and deeper pages say when they fall 
   expect(texts(shown)[0]).toMatch(/^Froze all new work\./);
   expect(rows(shown)).toHaveLength(40);
   expect(asked).toHaveBeenCalledTimes(3);
-  await user.click(within(note).getByRole("button", { name: "Show the latest" }));
+  within(note).getByRole("button", { name: "Show the latest" }).focus();
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(texts(shown)[0]).toBe("Resumed work."));
+  expect(screen.getByRole("group", { name: "Recorded activity" })).toHaveFocus();
   expect(rows(shown)).toHaveLength(20);
   expect(screen.queryByRole("status")).toBeNull();
 });
@@ -292,6 +301,59 @@ test("changes that arrive together cost one more request, not one each", async (
   await act(async () => calls[2]!.answer({ entries: [entry("h-3", "Third.")], next: null }));
   expect(calls).toHaveLength(3);
   expect(texts(await list())).toEqual(["Third."]);
+});
+
+test("an older page is never dropped because the workspace changed", async () => {
+  const user = userEvent.setup();
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.answer({ entries: [entry("h-9", "Nine.")], next: "h-9" }));
+  // Chosen while a newer first page is on its way: it follows that page.
+  await send(source, "one", freeze(true));
+  await user.click(screen.getByRole("button", { name: "Load older activity" }));
+  expect(screen.getByRole("button", { name: "Loading older activity" })).toBeVisible();
+  expect(calls).toHaveLength(2);
+  await act(async () => calls[1]!.answer({ entries: [entry("h-10", "Ten.")], next: "h-10" }));
+  expect(calls[2]!.query).toEqual({ limit: 20, cursor: "h-10" });
+  // A change while the older page is on its way does not replace it.
+  await send(source, "two", freeze(false));
+  expect(calls).toHaveLength(3);
+  await act(async () => calls[2]!.answer({ entries: [entry("h-9", "Nine.")], next: "h-9" }));
+  expect(texts(await list())).toEqual(["Ten.", "Nine."]);
+  expect(screen.getByRole("status")).toHaveTextContent("The workspace changed after this list was loaded");
+});
+
+test("a control that goes away moves only the focus it had", async () => {
+  const user = userEvent.setup();
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.fail(Error("Busy.")));
+  screen.getByRole("button", { name: "Try again" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("group", { name: "Recorded activity" })).toHaveFocus();
+  await act(async () => calls[1]!.answer({ entries: [entry("h-9", "Nine.")], next: "h-9" }));
+  expect(screen.getByRole("group", { name: "Recorded activity" })).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Load older activity" }));
+  await user.click(screen.getByRole("searchbox"));
+  await act(async () => calls[2]!.answer({ entries: [entry("h-8", "Eight.")], next: null }));
+  expect(screen.queryByRole("button", { name: /older activity/ })).toBeNull();
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+});
+
+test("an entry with a time that is no date is shown without one", async () => {
+  for (const ui of [<HistoryView />, <ActivityFeed />]) {
+    const { source, calls } = slow();
+    const page = render(<Host source={source}>{ui}</Host>);
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => calls[0]!.answer({ next: null, entries: [
+      entry("h-3", "No number.", { at: "soon" as never }), entry("h-2", "Too large.", { at: 1e20 }), entry("h-1", "Good.")] }));
+    const lines = rows(screen.getByRole("list", { name: /activity, newest first/i }));
+    expect(lines.map(line => line.textContent.includes("Time not known"))).toEqual([true, true, false]);
+    expect(lines[0]).toHaveTextContent("No number.");
+    page.unmount();
+  }
 });
 
 test("a late answer to an older question never replaces a newer one", async () => {
