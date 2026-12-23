@@ -58,6 +58,7 @@ export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; miss
 
 // Why an agent cannot be reached now. Null means that nothing known stops it.
 // never: a message would be refused or fail. Otherwise it waits.
+const holdLimit = " If it still waits after two hours, it fails and is not sent.";
 export type Barrier = { never: boolean; short: string; text: string };
 export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const { session, messaging } = agent;
@@ -70,13 +71,13 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   }
   if (session.expires <= view.now) {
     return { never: false, short: "session ended, a message waits",
-      text: "Not reachable now. Its working session has ended, so a message waits until you extend it." };
+      text: "Not reachable now. Its working session has ended, so a message waits until you extend it." + holdLimit };
   }
   if (session.paused) {
-    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." };
+    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + holdLimit };
   }
   return usedUp(agent) ? { never: false, short: "usage used up, a message waits",
-    text: "Its usage is used up, so a message waits until its client reports that there is some again." } : null;
+    text: "Its usage is used up, so a message waits until its client reports that there is some again." + holdLimit } : null;
 }
 
 // Why a message to a role waits, and for whom. Null while its primary works.
@@ -85,7 +86,7 @@ export function roleWait(view: WorkspaceView, role: Role): string | null {
   if (primary && primary.session!.expires > view.now) return null;
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
       `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
-    " If it still waits after two hours, it fails and is not sent.";
+    holdLimit;
 }
 
 export function recipientLabel(view: WorkspaceView, to: Address, delivery: Delivery, nameOf: (id: string) => string) {

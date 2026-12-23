@@ -69,12 +69,12 @@ test("a message to a paused or used-up agent waits, and an ended session or no i
   const flint = view.agents.find(agent => agent.id === "flint")!;
   const paused = { ...flint, session: { ...flint.session!, paused: true } };
   const used = { ...flint, usage: { used: 5, limit: 5, unit: "requests", resetsAt: null } };
-  expect(barrier(view, paused)).toMatchObject({ never: false, text: "Paused, so a message waits until you resume it." });
-  expect(barrier(view, used)).toMatchObject({ never: false, short: "usage used up, a message waits" });
+  expect(barrier(view, paused)).toMatchObject({ never: false, text: "Paused, so a message waits until you resume it. If it still waits after two hours, it fails and is not sent." });
+  expect(barrier(view, used)).toMatchObject({ never: false, short: "usage used up, a message waits", text: expect.stringContaining("after two hours") });
   // A limit that is not reported stops nothing.
   expect(barrier(view, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
   expect(barrier(view, { ...paused, session: { expires: view.now, paused: true } }))
-    .toMatchObject({ short: "session ended, a message waits" });
+    .toMatchObject({ short: "session ended, a message waits", text: expect.stringContaining("after two hours") });
   expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
 });
 

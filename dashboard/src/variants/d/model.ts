@@ -78,13 +78,6 @@ export const when = (now: number, at: number) => !isTime(at) ? words.timeNotKnow
 // "5 min ago" is only true while the view is current. Otherwise the time is given.
 export const age = (view: WorkspaceView, at: number, current: boolean) =>
   current && isTime(at) && at <= view.now ? ago(view, at) : when(view.now, at);
-// The newest time in the view itself. The view arrived no earlier than this.
-export const newestTime = (view: WorkspaceView) => {
-  const times = [...view.tasks.map(task => task.changedAt), ...view.messages.map(message => message.at),
-    ...view.approvals.map(approval => approval.requestedAt), ...view.machines.map(machine => machine.lastContact ?? NaN)]
-    .filter(at => isTime(at) && at <= view.now);
-  return times.length ? Math.max(...times) : view.now;
-};
 // The clock of a view that can be from another day.
 export const viewTime = (at: number) => isTime(at) ? `${date(at)}, ${clock(at)}` : words.timeNotKnown;
 // The newest thing that the view itself shows about a task.

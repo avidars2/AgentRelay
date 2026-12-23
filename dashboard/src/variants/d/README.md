@@ -61,9 +61,9 @@ with them. Labels and details of the shared alerts are not part of it.
 - When the connection is not online, the page gives clock times instead of ages and speaks
   of the last view in the past tense. The tape ends at the "time
   of this view" in every state.
-- The clock of the view goes on without a connection. This design stops it at the last
-  moment online, so the lists, the times and "Caught up" all belong to the last view.
-  When it never saw the view online, it says that the time is not known here.
+- The clock of the view goes on without a connection. This design then takes the time at
+  which the last view arrived, the same as the shared bar, so the lists, the times and
+  "Caught up" all belong to that view, also when the design is chosen during the outage.
 
 ## In the eight scenarios
 

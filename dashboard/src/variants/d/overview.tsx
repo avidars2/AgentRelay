@@ -155,8 +155,8 @@ function Jump({ to, children }: { to: Heading; children: ReactNode }) {
 }
 
 export function Overview() {
-  const { connection, go } = useWorkspace();
-  const { view, arrived, mark, since, gap, problem, briefing } = useMark();
+  const { connection, currentAt, go } = useWorkspace();
+  const { view, mark, since, gap, problem, briefing } = useMark();
   const { waits, unknown, changes, shownAbove, rest, unchanged } = briefing;
   const waiting = useRef<HTMLHeadingElement>(null), unsure = useRef<HTMLHeadingElement>(null);
   const { omitted } = view;
@@ -169,10 +169,10 @@ export function Overview() {
   const why = mark && since && gap && gap !== "missing" ? gapText[gap] : null;
   return <div className="d-brief">
     {!current && <p role="status" className="callout" data-tone="unknown">
-      <strong>{words.lastView(arrived === null ? null : viewTime(arrived))}</strong> {words.lastViewAfter}</p>}
+      <strong>{words.lastView(currentAt === null ? null : viewTime(currentAt))}</strong> {words.lastViewAfter}</p>}
     <div className="d-lede">
       <h1>{waits.length ? <Jump to={waiting}>{words.thingsWait(waits.length, current)}</Jump>
-        : words.nothingWaits}{" "}
+        : words.nothingWaits(current)}{" "}
         {unknown.length > 0 && <Jump to={unsure}><span>{words.thingsUnknown(unknown.length, current)}</span></Jump>}</h1>
       <p>{mark && since ? <>{words.since(when(view.now, mark.at))}{total
         ? <><mark>{words.changes(whole, total)}</mark> {words.recordedIn(total, view.name)}</>

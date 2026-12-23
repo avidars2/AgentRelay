@@ -12,13 +12,13 @@ const groups: [keyof Live, string][] = [
 ];
 
 function Row({ task, selected, stop }: { task: TaskView; selected: boolean; stop: boolean }) {
-  const { view, nameOf } = useWorkspace();
+  const { view, asOf, nameOf } = useWorkspace();
   const { enter } = useInspect();
   const running = task.phase === "running" && !task.hold;
   const state = waitsFor(view, task);
   const owner = task.owner === null ? "No owner" : nameOf(task.owner);
   // Progress does not move this time, so for running work it is how long it runs.
-  const since = span(view.now - task.changedAt);
+  const since = span(asOf - task.changedAt);
   const label = [task.title, running ? task.progress === null ? "Working, progress not reported" : `Working, ${task.progress}%`
     : state.label, owner, `in this state for ${since}`, ...task.overdue ? ["overdue"] : []].join(", ");
   return <li role="option" className="cc-row cc-task" data-row={task.id} data-task={task.id} data-kind="task"
