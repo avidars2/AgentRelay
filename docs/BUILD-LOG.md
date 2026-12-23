@@ -447,3 +447,16 @@ fixture passed. The owner gate remains open.
 Avi approved AR3 after the recovery audit at 818fe51 and authorized AR5.
 Preserve the reviewed ownership and reconciliation rules. No LAN peer
 receives task authority merely by pairing.
+
+### AR5 · Local transport experiment
+
+Node 24.19.0 typecheck and all 51 tests passed. Two independent CLI
+processes passed both manual and multicast loopback probes per the
+[AR5 runbook](milestones/AR5.md). Tested mutual confirmation, changed
+identity, both ping directions, automatic reconnect, replay refusal and
+revocation. Pinned multicast-dns 7.2.5 and selfsigned 5.5.0. npm reported
+zero known vulnerabilities on install. Discovery includes only the
+selected IPv4. No LAN listener is started by the existing relay.
+
+Still required on the actual Mac and Windows laptop with both routes.
+This experiment proves session pairing only. No AR6 or real task access.

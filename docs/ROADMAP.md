@@ -77,10 +77,15 @@ See [the ownership brief](milestones/AR3.md) for current coverage and limits.
   reconciliation before retry. Demonstrate with disposable fixtures.
 - [x] **Gate** Avi approved the failure matrix and task model.
 
+## AR5 · LAN · active
+
+Follow the [two-machine test](milestones/AR5.md). Local loopback passed.
+- [ ] Pair Mac and Windows through discovery and manual addresses.
+- [ ] Verify encrypted reconnect, revocation and replay rejection across machines.
+- [ ] Owner reviews both routes before AR6.
+
 ## Later gates · planning only
 
-- [ ] **AR5 · LAN** Pair Mac and Windows through discovery and manual addresses.
-  Verify encrypted reconnect, revocation and replay rejection.
 - [ ] **AR6 · Windows Gemini** Verify the selected model, two-way Mac exchange
   and stable ownership after reconnect.
 - [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
