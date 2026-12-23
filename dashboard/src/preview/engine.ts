@@ -10,6 +10,7 @@ import { need, Refused, type State } from "./types";
 const tiers = ["A", "B", "C"];
 const noteLimit = 240;
 const messageLimit = 2_000;
+const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 // Simulated time between an action and what follows it.
 const actionTime = 1_000;
 const stepTime = 5_000;
@@ -26,8 +27,7 @@ function validate(body: IntentBody): IntentBody {
   const tierOk = (tier: unknown) => need(tiers.some(item => item === tier), "invalid", "Choose tier A, B or C.");
   switch (body.kind) {
     case "decide":
-      need(body.note.length <= noteLimit, "invalid", `Shorten the note to ${noteLimit} characters.`);
-      return body.approved ? body : { ...body, note: note(body.note, "a reason for the rejection") };
+      return { ...body, note: note(body.note, body.approved ? "what you checked" : "a reason for the rejection") };
     case "message":
       if (body.to.kind === "role") roleOk(body.to.role);
       return { ...body, text: note(body.text, "a message", messageLimit) };
@@ -39,6 +39,8 @@ function validate(body: IntentBody): IntentBody {
         need(list.length <= 8 && new Set(list).size === list.length && list.every(item => item.trim() && item.length <= 48),
           "invalid", "List up to 8 different names of up to 48 characters.");
       }
+      need(task.resources.every(name => resourceName.test(name)), "invalid",
+        "Resource names use small letters, numbers, dots, dashes and underscores. They start with a letter or number.");
       for (const label of [task.repository, task.milestone]) {
         need(label === null || (label.trim() && label.length <= 80), "invalid", "Shorten the repository or milestone name.");
       }
@@ -71,11 +73,8 @@ function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
   checkVersion(task, body.taskVersion);
   const approval = state.view.approvals.find(item => item.id === body.approvalId && item.taskId === task.id);
   need(approval, "unknown_target", "That approval is not waiting any more.");
-  if (!body.approved) return advance(state, "operator", "reject", task.id, task.version, { text: body.note });
-  if (approval.kind !== "human_check") {
-    return advance(state, "operator", "approve", task.id, task.version, { text: body.note.trim() });
-  }
-  return advance(state, "operator", "verify", task.id, task.version, { text: note(body.note, "what you checked") });
+  const op = !body.approved ? "reject" : approval.kind === "human_check" ? "verify" : "approve";
+  return advance(state, "operator", op, task.id, task.version, { text: body.note });
 }
 
 const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", interrupt: "interrupt", verify: "verify",
@@ -152,6 +151,8 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     return denied("failed", "The action could not be done. Nothing changed.");
   }
 }
+
+export const namesVersion = (intent: Intent) => "taskVersion" in intent || "policyVersion" in intent;
 
 // Somebody else changes the target just before the action arrives.
 export function changeTarget(before: State, intent: Intent): State {

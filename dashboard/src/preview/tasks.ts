@@ -193,10 +193,13 @@ export function advance(state: State, actor: string, op: Op, id: string, version
       summary = `${agent!.name} took on the current version of ${title}.`;
       break;
     case "approve":
-      if (task.phase === "created" || task.phase === "delivered") meta.assignmentApproved = view.policyVersion;
-      else if (task.phase === "accepted") meta.workApproved = view.policyVersion;
-      else throw wrong(`${title} is not waiting for approval.`);
-      summary = `Approved ${title}.`;
+      if (task.phase === "created" || task.phase === "delivered") {
+        meta.assignmentApproved = view.policyVersion;
+        summary = `Approved the assignment of ${title}.`;
+      } else if (task.phase === "accepted") {
+        meta.workApproved = view.policyVersion;
+        summary = `Approved the ${task.work} work for ${title}.`;
+      } else throw wrong(`${title} is not waiting for approval.`);
       break;
     case "reject":
       need(!task.hold, "held", `${title} is already on hold.`);

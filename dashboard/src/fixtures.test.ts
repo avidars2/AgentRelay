@@ -64,6 +64,9 @@ test("each seed is a full workspace that stays still until somebody acts", () =>
     }
     expect(view.routes.length).toBeGreaterThan(0);
     expect(step(state)).toBeNull();
+    const title = (id: string | null) => view.tasks.find(task => task.id === id)!.title;
+    for (const entry of history.filter(item => item.category === "task")) expect(entry.summary).toContain(title(entry.taskId));
+    for (const approval of view.approvals) expect(approval.action).toContain(title(approval.taskId));
   }
 });
 

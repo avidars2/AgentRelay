@@ -148,10 +148,46 @@ test("an approval ends with the rules it was given under", () => {
 test("one rejection holds the task with the note, and needs one", () => {
   const start = seed("Approvals pending");
   refused(start, decision(start, "demo-1", false, " "), "invalid");
-  refused(start, decision(start, "site-publish", true, ""), "invalid");
+  refused(start, decision(start, "demo-1", false, "x".repeat(241)), "invalid");
   const state = done(start, decision(start, "demo-1", false, "Wait for the new textures."));
   expect(task(state, "demo-1")).toMatchObject({ hold: "blocked", phase: "accepted", evidence: "Wait for the new textures." });
   refused(state, { kind: "handoff", target: "moss", evidence: "Move.", ...on(state, "demo-1") }, "held");
+});
+
+test("an approval needs a note of up to 240 characters", () => {
+  const start = seed("Approvals pending");
+  for (const id of ["demo-1", "press-kit", "site-publish"]) {
+    refused(start, decision(start, id, true, " "), "invalid");
+    refused(start, decision(start, id, true, "x".repeat(241)), "invalid");
+    const state = done(start, decision(start, id, true, "x".repeat(240)));
+    expect(state.history.at(-1)!.evidence).toHaveLength(240);
+  }
+});
+
+test("reserved resources use the names that the service accepts", () => {
+  const start = seed("Normal day");
+  const create = (name: string): IntentBody => ({ kind: "create", task: { ...newTask, resources: [name] } });
+  for (const name of ["Canyon Map", "-map", "map/one", "é", "", "a".repeat(49)]) refused(start, create(name), "invalid");
+  for (const name of ["canyon-map", "0.map_2", "a".repeat(48)]) done(start, create(name));
+});
+
+test("a message waits for an ended session and moves after it is extended", () => {
+  let state = done(seed("Overnight"), say("sable"));
+  const result = () => state.view.messages.at(-1)!.deliveries[0]!;
+  expect(result()).toMatchObject({ state: "queued", reason: expect.stringContaining("The session of Sable has ended") });
+  expect(step(state)).toBeNull();
+  state = done(state, { kind: "session", agentId: "sable", durationMs: 1_800_000, ...rules(state) });
+  state = step(state)!.state;
+  expect(result()).toMatchObject({ state: "delivered", reason: null });
+});
+
+test("a message to a machine with unknown contact says so", () => {
+  const start = seed("Overnight");
+  const reason = "It is not known whether Moss is connected.";
+  expect(start.view.messages.flatMap(message => message.deliveries)).toContainEqual({ agent: "moss", state: "queued", reason });
+  const state = done(start, say("moss"));
+  expect(state.view.messages.at(-1)!.deliveries).toEqual([{ agent: "moss", state: "queued", reason }]);
+  expect(step(state)).toBeNull();
 });
 
 test("only the right person checks a result", () => {

@@ -155,6 +155,20 @@ test("a change from elsewhere makes the action stale, but never a freeze", async
     { kind: "freeze", enabled: true, policyVersion: changed.policyVersion }))).toMatchObject({ status: "confirmed" });
 });
 
+test("a planned conflict waits for an action that names a version", async () => {
+  const source = createPreview("");
+  const view = await source.snapshot();
+  source.failNext("version_conflict");
+  const sent = intent(view, "one", message("moss"));
+  expect((await source.submit(sent)).status).toBe("confirmed");
+  expect((await source.submit(sent)).status).toBe("confirmed");
+  expect((await source.submit(intent(view, "two",
+    { kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }))).status).toBe("confirmed");
+  expect(await source.submit(intent(view, "three", interrupt(view)))).toMatchObject({ code: "stale" });
+  const changed = await source.snapshot();
+  expect((await source.submit(intent(changed, "four", interrupt(changed)))).status).toBe("confirmed");
+});
+
 test("a stopped service confirms nothing and shows the current view on return", async () => {
   const source = createPreview("");
   const connections: Connection[] = [];

@@ -1,6 +1,6 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
 import { seed } from "../fixtures";
-import { apply, changeTarget, step } from "./engine";
+import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { setConnected } from "./people";
 import type { PreviewSource, State } from "./types";
@@ -84,10 +84,12 @@ export function previewSource(first: Scenario): PreviewSource {
     },
     async submit(intent: Intent): Promise<Outcome> {
       if (!online) return { status: "unknown", message: `The workspace service did not answer. ${noAnswer}` };
-      const planned = failure;
-      failure = null;
-      const repeated = Object.hasOwn(state.receipts, intent.operationId);
-      const current = planned === "version_conflict" && !repeated ? changeTarget(state, intent) : state;
+      // A conflict needs an action whose version is still to be checked.
+      const waits = failure === "version_conflict" &&
+        (!namesVersion(intent) || Object.hasOwn(state.receipts, intent.operationId));
+      const planned = waits ? null : failure;
+      if (!waits) failure = null;
+      const current = planned === "version_conflict" ? changeTarget(state, intent) : state;
       const { state: next, outcome } = apply(current, intent);
       commit(next);
       return planned === "lost_reply" ? { status: "unknown", message: `The answer was lost. ${noAnswer}` } : outcome;

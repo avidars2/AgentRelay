@@ -66,7 +66,14 @@ export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Deliver
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
   if (view.frozen) return { state: "queued", reason: "Everything is frozen. It is sent after you resume." };
-  if (!isReachable(view, agent)) {
+  if (agent.session.expires <= view.now) {
+    return { state: "queued", reason: `The session of ${agent.name} has ended. It is sent after you extend it.` };
+  }
+  const machine = view.machines.find(item => item.id === agent.machine);
+  if (!machine || machine.connected === null) {
+    return { state: "queued", reason: `It is not known whether ${agent.name} is connected.` };
+  }
+  if (!machine.connected) {
     return { state: "queued", reason: `${agent.name} is offline. It is sent when the machine is back.` };
   }
   return null;
@@ -111,8 +118,8 @@ function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
   return {
     id: `gate-${task.id}-${task.version}`, taskId: task.id, taskVersion: task.version,
     revision: task.revision, kind,
-    action: { assignment: "Give this task to the primary builder", work: `Start ${task.work} work`,
-      human_check: `Confirm the ${task.work} result` }[kind],
+    action: { assignment: `Assign “${task.title}”`, work: `Start ${task.work} work for “${task.title}”`,
+      human_check: `Confirm the ${task.work} result of “${task.title}”` }[kind],
     requester: kind === "assignment" ? origin.id : task.owner,
     target: kind === "assignment" ? primaryOf(view, "builder")?.name ?? "Primary builder"
       : task.repository ?? "No repository",
