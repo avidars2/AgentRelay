@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { defaultSession, roles, sessionPresets, type Role, type Tier } from "../../contracts";
+import { defaultSession, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
 import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import { capital, position, promotion } from "./model";
-import { Gone, Outdated } from "./parts";
+import { Expiring, Gone, Outdated } from "./parts";
 
 const tiers: Tier[] = ["A", "B", "C"];
 const nameLimit = 40;
@@ -19,11 +19,15 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const [role, setRole] = useState<Role>("builder");
   const [tier, setTier] = useState<Tier>("B");
   const [durationMs, setDurationMs] = useState<typeof sessionPresets[number]>(defaultSession);
+  // The exact choice that the operator confirmed for tier C. Any other
+  // name, role, position, length or state of the rules needs a new tick.
+  const [agreedTo, setAgreedTo] = useState<string>();
   const shown = name.trim() || "This client";
+  const pledge = (seen: WorkspaceView) => `I confirm tier C for ${name.trim() || "this agent"} as ` +
+    `${position(role, promotion(seen, role, null, null).becomesPrimary)}: ` +
+    "it asks only before deploy or destructive work.";
+  const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
   return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" {...flow}
-    acknowledge={tier === "C"
-      ? `I confirm tier C for ${name.trim() || "this agent"}: it asks only before deploy or destructive work.`
-      : undefined}
     impact={seen => {
       const client = seen.clients.find(item => item.id === action.clientId);
       if (!client) return <Gone what="client" />;
@@ -42,7 +46,11 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               {roles.map(item => <option key={item} value={item}>{capital(item)}</option>)}
             </select></Field>
           <Field label="Permission tier">
-            <select value={tier} onChange={event => setTier(event.target.value as Tier)}>
+            <select value={tier} onChange={event => {
+              setTier(event.target.value as Tier);
+              // Leaving tier C withdraws the confirmation, also when C is chosen again.
+              setAgreedTo(undefined);
+            }}>
               {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}
             </select></Field>
           <Field label="Session length">
@@ -62,15 +70,21 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             <li>The session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
             <li>No task is assigned and trust in the machine does not change.</li>
           </ul>
+          <Expiring seen={seen} primary={stays} instead={shown === "This client" ? "this client" : shown} />
         </section>
+        {tier === "C" && <label className="check">
+          <input type="checkbox" checked={agreedTo === choice(seen)}
+            onChange={event => setAgreedTo(event.target.checked ? choice(seen) : undefined)} />
+          {pledge(seen)}</label>}
         <Outdated seen={seen} />
       </>;
     }}
-    body={(seen, { confirmed }) => {
+    body={seen => {
       const client = seen.clients.find(item => item.id === action.clientId);
-      return !client || !name.trim() ? null : {
+      if (!client || !name.trim() || (tier === "C" && agreedTo !== choice(seen))) return null;
+      return {
         kind: "grant", clientId: client.id, name: name.trim(), role, tier, durationMs,
-        confirmed: tier === "C" && confirmed, policyVersion: seen.policyVersion
+        confirmed: tier === "C", policyVersion: seen.policyVersion
       };
     }} />;
 }

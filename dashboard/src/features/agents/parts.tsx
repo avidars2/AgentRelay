@@ -1,6 +1,8 @@
-import type { TaskView, WorkspaceView } from "../../contracts";
+import type { Agent, TaskView, WorkspaceView } from "../../contracts";
 import { TaskChip } from "../../components/ui";
+import { left, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { endsSoon } from "./model";
 
 const shownTasks = 6;
 
@@ -14,6 +16,19 @@ export function WorkList({ title, tasks }: { title: string; tasks: TaskView[] })
       {tasks.length > shownTasks && <li>and {tasks.length - shownTasks} more</li>}
     </ul>
   </div>;
+}
+
+// The tier goes with the agent into its new position, so it is on screen.
+export const TierLine = ({ agent }: { agent: Agent }) =>
+  <li>{agent.name} works at tier {agent.tier}: {tierText[agent.tier].toLowerCase()}.</li>;
+
+// "Stays primary" holds only while that session runs. Its end is not a
+// version change, so the service would not refuse the older preview.
+export function Expiring({ seen, primary, instead }: { seen: WorkspaceView; primary: Agent | null; instead: string }) {
+  if (!primary || !endsSoon(seen, primary)) return null;
+  return <p className="callout" data-tone="warn">The working session of {primary.name} has{" "}
+    {left(seen, primary.session!.expires)}. If it ends before you confirm, {instead} becomes
+    primary {primary.role} instead.</p>;
 }
 
 export const Gone = ({ what = "agent" }: { what?: "agent" | "client" }) =>

@@ -1,7 +1,7 @@
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { AgentActions } from "./actions";
 import { AgentDetail } from "./detail";
-import { count, describe, hierarchy } from "./model";
+import { count, describe, hierarchy, spread } from "./model";
 import { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
 
 const layouts = ["Hierarchy", "List"] as const;
@@ -28,10 +28,9 @@ export function Agents() {
   const waiting = view.clients.length;
   return <AgentActions fallback={hierarchy(view)[0]?.agent.id}>
     <div className="agents">
-      <header className="agent-row">
+      <div className="agent-row">
         <h1>Agents</h1>
-        <p className="text-muted">{count(view.agents.length, "agent")} on{" "}
-          {count(new Set(view.agents.flatMap(agent => agent.machine ?? [])).size, "machine")}
+        <p className="text-muted">{spread(view)}
           {waiting > 0 && `. ${count(waiting, "connected client")} without a working session`}</p>
         <fieldset className="agent-toggle">
           <legend className="sr-only">Show agents as</legend>
@@ -39,7 +38,7 @@ export function Agents() {
             <input type="radio" name="agents-layout" className="sr-only" checked={layout === item}
               onChange={() => setLayout(item)} />{item}</label>)}
         </fieldset>
-      </header>
+      </div>
       <Unconfirmed />
       <div className="agents-main">
         <div className="agents-side">

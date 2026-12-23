@@ -40,8 +40,8 @@
   .agent-meta { grid-column: 2 / -1; padding-left: .25rem; color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
 
   /* A place that takes the dragged agent. Dashed first, filled under the pointer. */
-  [data-drop] { outline: 2px dashed var(--accent); outline-offset: 2px; }
-  [data-drop=over] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+  :is(.agent-card, .agent-position)[data-drop] { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  :is(.agent-card, .agent-position)[data-drop=over] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
 
   .agent-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .625rem; }
   .agent-role-cell { display: grid; align-content: start; gap: .25rem; }

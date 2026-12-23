@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import type { Agent, Intent, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  describe, handoffCaution, handoffTargets, hierarchy, promotion, replacements, roleImpact, sessionGate,
-  takeoverGate, touched, transferable, type Branch
+  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, promotion, replacements, roleImpact, sessionGate,
+  spread, takeoverGate, touched, transferable, type Branch
 } from "./model";
 
 const agent = (view: WorkspaceView, id: string) => view.agents.find(item => item.id === id)!;
@@ -109,4 +109,23 @@ test("an unanswered action names the agents and clients it may have changed", ()
   expect(describe(view, sent({ kind: "role", agentId: "moss", role: "builder", primary: true, policyVersion: 9 })))
     .toBe("Make Moss primary builder");
   expect(describe(view, sent({ kind: "freeze", enabled: true, policyVersion: 9 }))).toBeNull();
+});
+
+test("agents without a reported machine are counted apart, never as no machine", () => {
+  const view = fixture("Normal day");
+  expect(spread(view)).toBe("7 agents on 3 machines");
+  for (const id of ["flint", "heron", "moss", "rowan"]) agent(view, id).machine = null;
+  expect(spread(view)).toBe("7 agents on 1 machine, machine not reported for 4");
+  for (const item of view.agents) item.machine = null;
+  expect(spread(view)).toBe("7 agents, machine not reported for 7");
+  expect(spread({ ...view, agents: [] })).toBe("0 agents on 0 machines");
+});
+
+test("only a running session that is about to end counts as ending soon", () => {
+  const view = fixture("Overnight");
+  const iris = agent(view, "iris");
+  expect(endsSoon(view, iris)).toBe(false);
+  expect(endsSoon({ ...view, now: iris.session!.expires - 60_000 }, iris)).toBe(true);
+  expect(endsSoon(view, agent(view, "sable"))).toBe(false);
+  expect(endsSoon(view, { ...iris, session: null })).toBe(false);
 });

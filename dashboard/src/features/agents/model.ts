@@ -16,6 +16,20 @@ export const findAgent = (view: WorkspaceView, id: string | null | undefined) =>
 export const hasActiveSession = (view: WorkspaceView, agent: Agent) =>
   !!agent.session && agent.session.expires > view.now;
 
+// A primary whose session is about to end. A preview that relies on it can be
+// overtaken, because an ended session changes no version.
+const soon = 600_000;
+export const endsSoon = (view: WorkspaceView, agent: Agent) =>
+  hasActiveSession(view, agent) && agent.session!.expires - view.now <= soon;
+
+// Null is not reported, so it is counted apart and never as no machine.
+export function spread(view: WorkspaceView) {
+  const known = new Set(view.agents.flatMap(agent => agent.machine ?? [])).size;
+  const unknown = view.agents.filter(agent => agent.machine === null).length;
+  return count(view.agents.length, "agent") + (known || !unknown ? ` on ${count(known, "machine")}` : "") +
+    (unknown ? `, machine not reported for ${unknown}` : "");
+}
+
 // Only a session that still runs can take a role or new work.
 export function sessionGate(view: WorkspaceView, agent: Agent): Capability {
   if (!agent.session) return { available: false, reason: `${agent.name} has no working session.` };

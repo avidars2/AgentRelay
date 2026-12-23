@@ -89,9 +89,11 @@ function Detail({ agent }: { agent: Agent }) {
     onClick={() => select({ agent: id })}>{nameOf(id)}</button>;
   const rows: [string, ReactNode][] = [
     ["Machine", !machine ? <Unknown>Machine not reported</Unknown> : <span className="agent-stack">
-      <span>{machine.name}{machine.platform && `, ${machine.platform}`}</span>
+      <span>{machine.name}, {machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
       {machine.connected === null ? <Unknown>Connection not known</Unknown>
-        : <span>{machine.connected ? "Connected" : "Not connected"}, last contact {ago(view, machine.lastContact)}</span>}
+        : <span>{machine.connected ? "Connected" : "Not connected"}</span>}
+      {machine.lastContact === null ? <Unknown>Last contact not reported</Unknown>
+        : <span>Last contact {ago(view, machine.lastContact)}</span>}
       <Button tone="quiet" onClick={() => go("Machines", { machine: machine.id, agent: agent.id })}>
         Open in Machines</Button>
     </span>],
@@ -122,11 +124,11 @@ function Detail({ agent }: { agent: Agent }) {
     ["Messages", agent.messaging.available ? "Can receive messages" : agent.messaging.reason]
   ];
   return <section className="agent-panel agent-detail" aria-label={`Details of ${agent.name}`}>
-    <header className="agent-row">
+    <div className="agent-row">
       <h2>{agent.name}</h2>
       <AgentChip agent={agent} />
       {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
-    </header>
+    </div>
     <div className="agent-row">
       {/* Keyed by place, so a button that changes its label keeps the focus. */}
       {actions.map((item, index) => item !== "separator" && <Button key={index} gate={item.gate}

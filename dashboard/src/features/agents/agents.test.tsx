@@ -476,3 +476,136 @@ test("the parts work alone in a design and follow the shared selection", async (
   await user.click(details("Wren").getByRole("button", { name: "Pause Wren" }));
   expect(await screen.findByRole("dialog", { name: "Pause Wren" })).toBeVisible();
 });
+
+test("the tier C confirmation belongs to the final choice and clears when that changes", async () => {
+  const { user, submit } = await open();
+  await user.click(screen.getByRole("button", { name: /Start a working session/ }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const confirm = dialog.getByRole("button", { name: "Start working session" });
+  const box = () => dialog.getByRole("checkbox", { name: /I confirm tier C/ });
+  await user.type(dialog.getByLabelText("Name"), "Aspen");
+  await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
+  await user.click(box());
+  expect(box()).toBeChecked();
+  expect(confirm).not.toHaveAttribute("aria-disabled");
+
+  await user.selectOptions(dialog.getByLabelText("Permission tier"), "B");
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
+  expect(box()).not.toBeChecked();
+  expect(box()).toHaveAccessibleName(/Aspen as supporting orchestrator/);
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(submit).not.toHaveBeenCalled();
+
+  await user.click(box());
+  await user.type(dialog.getByLabelText("Name"), "2");
+  expect(box()).not.toBeChecked();
+  await user.click(box());
+  await user.selectOptions(dialog.getByLabelText("Session length"), "8 h");
+  expect(box()).not.toBeChecked();
+  await user.click(confirm);
+  expect(submit).not.toHaveBeenCalled();
+  await user.click(box());
+  await user.click(confirm);
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect(submit.mock.calls[0]![0]).toMatchObject(
+    { kind: "grant", name: "Aspen2", role: "orchestrator", tier: "C", confirmed: true, durationMs: 28_800_000 });
+});
+
+test("after a review of the latest state, a listed task that changed must be chosen again", async () => {
+  const { user, source, submit, owner, view } = await open();
+  const dialog = within(await choose(user, "Flint", "Replace Flint"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "moss");
+  await user.click(preview().getByRole("checkbox", { name: /Merge the seam fix/ }));
+  await user.type(dialog.getByLabelText(/Why you replace Flint/), "Flint is offline.");
+  const before = (await view()).tasks.find(task => task.id === "seam-merge")!.version;
+  await act(async () => { await source.submit({ kind: "correct", taskId: "seam-merge", taskVersion: before,
+    instruction: "Merge only after the build passes.", operationId: "elsewhere", expectedVersion: 1 }); });
+  expect(dialog.getByRole("status")).toHaveTextContent("A listed task changed after you opened this.");
+  await user.click(dialog.getByRole("button", { name: "Replace Flint with Moss" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(/Not done.*changed after you opened it/);
+  expect(await owner("seam-merge")).toBe("flint");
+
+  await user.click(dialog.getByRole("button", { name: "Review the latest state" }));
+  expect(preview().getByRole("checkbox", { name: /Merge the seam fix/ })).not.toBeChecked();
+  expect(preview().getByRole("checkbox", { name: /Merge the seam fix.*changed since you chose it/ })).toBeVisible();
+  expect(preview().getByText("No task moves. Flint keeps all 2 open tasks.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Replace Flint with Moss" }));
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect(submit.mock.calls.at(-1)![0]).toMatchObject({ kind: "replace", tasks: [] });
+  expect(await owner("seam-merge")).toBe("flint");
+});
+
+test("an agent whose machine is not reported is counted as unknown, never as no machine", async () => {
+  const { source } = await open();
+  expect(screen.getByText(/^7 agents on 3 machines/)).toBeVisible();
+  const device = (action: "revoke" | "forget") => act(async () => { await source.submit({ kind: "device",
+    machineId: "mobile", action, fingerprint: null, operationId: action, expectedVersion: 1 }); });
+  await device("revoke");
+  await device("forget");
+  expect(screen.getByText(/^7 agents on 2 machines, machine not reported for 2/)).toBeVisible();
+  await userEvent.setup().click(screen.getByRole("radio", { name: "List" }));
+  expect(screen.getAllByText(/^Machine not reported · /)).toHaveLength(2);
+});
+
+test("replacing an orchestrator passes on only the listed work it directs, and a lost reply marks both agents", async () => {
+  const { user, source, agent, view } = await open();
+  const dialog = within(await choose(user, "Iris", "Replace Iris"));
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "rowan");
+  expect(preview().getByText("Rowan becomes primary orchestrator.")).toBeVisible();
+  expect(preview().getByText(/Rowan works at tier B/)).toBeVisible();
+  expect(preview().getByRole("group", { name: "Tasks that Rowan directs from now on" })).toBeVisible();
+  for (const box of preview().getAllByRole("checkbox")) expect(box).not.toBeChecked();
+  await user.click(preview().getByRole("checkbox", { name: /Merge the seam fix/ }));
+  await user.type(dialog.getByLabelText(/Why you replace Iris/), "Iris is out of quota soon.");
+  source.failNext("lost_reply");
+  await user.click(dialog.getByRole("button", { name: "Replace Iris with Rowan" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.getByText(/No answer arrived for 1 action/).closest("div")).toHaveTextContent("Replace Iris with Rowan");
+  expect(within(card("Iris")).getByText("Unconfirmed change")).toBeVisible();
+  expect(within(card("Rowan")).getByText("Unconfirmed change")).toBeVisible();
+  expect(within(card("Flint")).queryByText("Unconfirmed change")).toBeNull();
+  expect(screen.queryByText("Confirmed")).toBeNull();
+  expect(await agent("rowan")).toMatchObject({ primary: true });
+  const origin = (id: string) => view().then(now => now.tasks.find(task => task.id === id)!.origin);
+  expect([await origin("seam-merge"), await origin("demo-1")]).toEqual(["rowan", "iris"]);
+});
+
+test("a refused grant starts no session and leaves the client waiting", async () => {
+  const { user, source, view } = await open();
+  await user.click(screen.getByRole("button", { name: /Start a working session/ }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.type(dialog.getByLabelText("Name"), "Aspen");
+  source.failNext("version_conflict");
+  await user.click(dialog.getByRole("button", { name: "Start working session" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
+  expect(screen.queryByText("Confirmed")).toBeNull();
+  expect((await view()).clients).toHaveLength(1);
+  expect((await view()).agents).toHaveLength(7);
+});
+
+test("a replacement works with the keyboard alone", async () => {
+  const { user, agent, owner } = await open();
+  tree().getByRole("button", { name: "Actions for Flint" }).focus();
+  await user.keyboard("{Enter}{ArrowDown}{ArrowDown}{Enter}");
+  await settle();
+  const dialog = within(screen.getByRole("dialog", { name: "Replace Flint" }));
+  expect(dialog.getByLabelText(/^Replacement/)).toHaveFocus();
+  await user.selectOptions(dialog.getByLabelText(/^Replacement/), "moss");
+  await user.tab();
+  expect(preview().getByRole("checkbox", { name: /Package the canyon map/ })).toHaveFocus();
+  await user.tab();
+  await user.keyboard(" ");
+  expect(preview().getByRole("checkbox", { name: /Merge the seam fix/ })).toBeChecked();
+  await user.tab();
+  await user.keyboard("Moss takes the merge.");
+  await user.tab();
+  await user.tab();
+  expect(dialog.getByRole("button", { name: "Replace Flint with Moss" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect(await agent("moss")).toMatchObject({ primary: true });
+  expect([await owner("seam-merge"), await owner("demo-1")]).toEqual(["moss", "flint"]);
+});

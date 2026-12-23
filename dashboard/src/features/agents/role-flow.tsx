@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { roles, type Agent, type Role, type WorkspaceView } from "../../contracts";
+import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
@@ -8,7 +8,7 @@ import {
   capital, count, findAgent, handoffCaution, offeredWork, position, promotion, replacements, roleImpact,
   transferable
 } from "./model";
-import { Gone, Outdated, WorkList } from "./parts";
+import { Expiring, Gone, Outdated, TierLine, WorkList } from "./parts";
 
 // Changes only the assignment. Accepted and directed work stays where it is,
 // and a position that becomes empty stays empty until the operator fills it.
@@ -62,6 +62,7 @@ function RolePreview({ seen, agent, role, primary }: {
       {vacated && <li><strong>No agent becomes primary {vacated} in its place.</strong> Nobody is
         promoted automatically. Until you choose one, messages to the {vacated} role have no
         recipient{vacated === "builder" && " and offered work is not accepted"}.</li>}
+      {primary && <TierLine agent={agent} />}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -79,12 +80,14 @@ function RolePreview({ seen, agent, role, primary }: {
 export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
   const { nameOf } = useWorkspace();
   const [replacementId, setReplacementId] = useState(action.replacementId ?? "");
-  const [chosen, setChosen] = useState<string[]>([]);
+  // Task id to the version that was ticked. A tick counts only for that
+  // version, so a task that changed must be chosen again after a review.
+  const [chosen, setChosen] = useState<Record<string, number>>({});
   const name = nameOf(action.agentId);
   const listed = (seen: WorkspaceView, agent: Agent) =>
-    transferable(seen, agent).filter(task => chosen.includes(task.id));
-  const toggle = (id: string) =>
-    setChosen(old => old.includes(id) ? old.filter(item => item !== id) : [...old, id]);
+    transferable(seen, agent).filter(task => chosen[task.id] === task.version);
+  const toggle = (task: TaskView) => setChosen(({ [task.id]: ticked, ...rest }) =>
+    ticked === task.version ? rest : { ...rest, [task.id]: task.version });
   return <ActionDialog kind="replace" title={`Replace ${name}`}
     confirm={replacementId ? `Replace ${name} with ${nameOf(replacementId)}` : `Replace ${name}`} {...flow}
     note={{ label: `Why you replace ${name}`, required: true, hint: "Recorded with the change." }}
@@ -106,7 +109,7 @@ export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
           : <p className="callout" data-tone="warn">No other {agent.role} has an active working session.
               Change the role of another agent first, or start a session for a waiting client.</p>}
         {next && <ReplacePreview seen={seen} agent={agent} next={next} moving={moving.map(task => task.id)}
-          toggle={toggle} />}
+          lapsed={Object.keys(chosen)} toggle={toggle} />}
         <Outdated seen={seen} tasks={moving.map(task => task.id)} />
       </>;
     }}
@@ -124,8 +127,10 @@ export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
     }} />;
 }
 
-function ReplacePreview({ seen, agent, next, moving, toggle }: {
-  seen: WorkspaceView; agent: Agent; next: Agent; moving: string[]; toggle: (id: string) => void;
+function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
+  seen: WorkspaceView; agent: Agent; next: Agent; moving: string[];
+  // Ticked at some version. Those not in moving were ticked at an older one.
+  lapsed: string[]; toggle: (task: TaskView) => void;
 }) {
   const work = transferable(seen, agent);
   const directs = agent.role === "orchestrator";
@@ -137,6 +142,8 @@ function ReplacePreview({ seen, agent, next, moving, toggle }: {
       : <p><strong>The primary {agent.role} does not change.</strong>{" "}
           {stays?.id === next.id ? `${next.name} stays primary and` : `${stays?.name} stays primary. ${next.name}`}
           {" "}takes over only the tasks you list.</p>}
+    <ul><TierLine agent={next} /></ul>
+    <Expiring seen={seen} primary={stays?.id === next.id ? null : stays} instead={next.name} />
     {work.length > 0
       ? <fieldset className="agent-tasks">
           <legend>{directs ? `Tasks that ${next.name} directs from now on` : `Tasks that move to ${next.name}`}</legend>
@@ -144,8 +151,10 @@ function ReplacePreview({ seen, agent, next, moving, toggle }: {
           {work.map(task => {
             const caution = directs ? null : handoffCaution(seen, task);
             return <label key={task.id} className="agent-check">
-              <input type="checkbox" checked={moving.includes(task.id)} onChange={() => toggle(task.id)} />
+              <input type="checkbox" checked={moving.includes(task.id)} onChange={() => toggle(task)} />
               <span>{task.title} <TaskChip task={task} />
+                {!moving.includes(task.id) && lapsed.includes(task.id) && <small>This task changed since you
+                  chose it. Choose it again if it should still move.</small>}
                 {caution && <small>{caution}</small>}</span>
             </label>;
           })}
