@@ -34,6 +34,7 @@ test("preview seeds are isolated and retain valid references", () => {
       expect(people).toContain(message.sender);
       if (message.taskId) expect(tasks.has(message.taskId)).toBe(true);
       if (message.replyTo) expect(messages).toContain(message.replyTo);
+      if (message.to.kind === "role") expect(message.deliveries).toHaveLength(1);
       for (const delivery of message.deliveries) expect(agents).toContain(delivery.agent);
     }
     state.tasks.splice(0);

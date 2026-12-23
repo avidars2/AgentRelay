@@ -141,7 +141,7 @@ export const sharedEvents: Event[] = [
   [1_194, "iris", "create", "seam-merge"],
   [1_193, "iris", "create", "export-guide"],
   [1_205, "operator", "say", "instruction", "@builder", "The canyon playtest comes first. Leave the website for later.",
-    { ack: true, got: { flint: "accepted", sable: "accepted", moss: "acknowledged" } }],
+    { ack: true, got: { flint: "accepted" } }],
   [1_190, "iris", "say", "coordination", "rowan+wren", "I direct the game work. Rowan keeps the website. Wren reviews security.",
     { ack: true, got: { rowan: "acknowledged", wren: "delivered" } }],
   [1_180, "rowan", "say", "message", "heron", "Can you read the launch page when it is ready?", { task: "launch-page" }],
@@ -171,7 +171,7 @@ export const stories: Record<Scenario, Story> = {
       checkMap(79),
       [77, "flint", "say", "message", "iris", "Using the merged revision.", { task: "demo-1", answers: "iris", got: { iris: "acknowledged" } }],
       [20, "iris", "say", "correction", "sable", "Use medium quality, not high.", { task: "canyon-lights", ack: true, got: { sable: "accepted" } }],
-      [4, "iris", "say", "coordination", "@orchestrator", "The package should finish before noon.", { got: { rowan: "unknown" } }]
+      [4, "iris", "say", "coordination", "rowan", "The package should finish before noon.", { got: { rowan: "unknown" } }]
     ]
   },
   "Overnight": {
@@ -200,7 +200,7 @@ export const stories: Record<Scenario, Story> = {
       [212, "flint", "say", "message", "iris", "The loading test stopped. I cannot tell if it wrote its log.",
         { task: "load-stall", got: { iris: "acknowledged" } }],
       [335, "operator", "say", "instruction", "@orchestrator", "Finish the package tonight. Do not publish anything.",
-        { ack: true, got: { iris: "accepted", rowan: "acknowledged" } }],
+        { ack: true, got: { iris: "accepted" } }],
       [50, "iris", "say", "coordination", "moss", "Please test the package when you are back.", { task: "demo-1" }],
       [48, "iris", "say", "correction", "wren", "Review the save file notes, not the old draft.", { task: "save-review", got: { wren: "unknown" } }]
     ]
@@ -246,7 +246,7 @@ export const stories: Record<Scenario, Story> = {
       checkMap(177),
       [65, "flint", "say", "message", "iris", "My quota is used up. I keep the package task until you decide.",
         { task: "demo-1", got: { iris: "acknowledged" } }],
-      [57, "iris", "say", "coordination", "@builder", "Only Moss has quota now. Do not start other work.",
+      [57, "iris", "say", "coordination", "flint+sable+moss", "Only Moss has quota now. Do not start other work.",
         { ack: true, got: { flint: "delivered", sable: "delivered", moss: "accepted" } }],
       [50, "iris", "say", "correction", "moss", "Measure only the first load. It saves quota.", { task: "load-stall", got: { moss: "accepted" } }]
     ]
@@ -332,8 +332,8 @@ export const stories: Record<Scenario, Story> = {
         { report: "Both sections are written, 180 words.", verify: "Read it again and checked every name." }),
       ...work("site-publish", "flint", { deliver: 180, accept: 178, approve: 170, start: 165, report: 130, verify: 60 },
         { approve: "Publish to the live website.", report: "The page is live.", verify: "Opened the page. Text and images are right." }),
-      [238, "iris", "say", "coordination", "@orchestrator", "The canyon map is packaged and checked.", { got: { rowan: "acknowledged" } }],
-      [55, "operator", "say", "instruction", "@builder", "The canyon playtest is ready. Thank you. No new work today.",
+      [238, "iris", "say", "coordination", "rowan", "The canyon map is packaged and checked.", { got: { rowan: "acknowledged" } }],
+      [55, "operator", "say", "instruction", "flint+sable+moss", "The canyon playtest is ready. Thank you. No new work today.",
         { ack: true, got: { flint: "accepted", sable: "acknowledged", moss: "acknowledged" } }]
     ]
   }

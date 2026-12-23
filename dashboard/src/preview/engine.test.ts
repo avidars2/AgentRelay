@@ -309,8 +309,26 @@ test("messages report each recipient honestly", () => {
   expect(step(state)).toBeNull();
   expect(state.history.find(item => item.id === state.view.messages.at(-1)!.id)!.deliveries)
     .toEqual(state.view.messages.at(-1)!.deliveries);
-  const role = done(state, say("", { to: { kind: "role", role: "builder" }, ackRequested: false }));
-  expect(role.view.messages.at(-1)!.deliveries.map(item => item.agent)).toEqual(["flint", "sable", "moss"]);
+});
+
+test("a message to a role goes only to its primary agent", () => {
+  const to = (role: string) => say("", { to: { kind: "role", role } });
+  const sent = (state: State) => state.view.messages.at(-1)!.deliveries;
+  let state = done(seed("Normal day"), to("builder"));
+  expect(sent(state).map(item => item.agent)).toEqual(["flint"]);
+  // An ended session keeps the role, so nobody else receives the message.
+  expect(sent(done(seed("Overnight"), to("reviewer")))).toMatchObject([{ agent: "wren", state: "queued",
+    reason: expect.stringContaining("has ended") }]);
+  state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
+  refused(state, to("builder"), "unavailable");
+  state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
+  expect(sent(done(state, to("builder"))).map(item => item.agent)).toEqual(["sable"]);
+});
+
+test("a message has at most 1600 characters", () => {
+  const state = seed("Normal day");
+  done(state, say("flint", { text: "x".repeat(1_600) }));
+  refused(state, say("flint", { text: "x".repeat(1_601) }), "invalid");
 });
 
 test("a delivered task is taken on, done and checked by simulated agents", () => {
@@ -330,8 +348,7 @@ test("a delivered task is taken on, done and checked by simulated agents", () =>
 
 test("malformed input is refused without an exception", () => {
   const state = seed("Normal day");
-  for (const body of [{ kind: "shell", text: "x" }, { kind: "create" }, { kind: "message", to: null, text: "x" },
-    say("flint", { text: "x".repeat(2_001) })]) {
+  for (const body of [{ kind: "shell", text: "x" }, { kind: "create" }, { kind: "message", to: null, text: "x" }]) {
     expect(run(state, body as unknown as IntentBody).outcome.status).toBe("denied");
   }
   expect(run(state, say("flint"), "").outcome).toMatchObject({ code: "invalid" });

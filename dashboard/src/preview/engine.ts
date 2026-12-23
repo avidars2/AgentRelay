@@ -9,7 +9,7 @@ import { need, Refused, type State } from "./types";
 
 const tiers = ["A", "B", "C"];
 const noteLimit = 240;
-const messageLimit = 2_000;
+const messageLimit = 1_600;
 const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 // Simulated time between an action and what follows it.
 const actionTime = 1_000;

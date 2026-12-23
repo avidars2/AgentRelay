@@ -6,9 +6,11 @@ import { need, type State } from "./types";
 export function recipients(state: State, to: Address): Agent[] {
   const { agents } = state.view;
   if (to.kind === "role") {
-    const found = agents.filter(agent => agent.role === to.role && agent.session);
-    need(found.length, "unknown_target", `No ${to.role} has a session now.`);
-    return found;
+    // A role is an address for its primary session. An ended session still
+    // holds the role, so its messages wait instead of going to somebody else.
+    const primary = agents.find(agent => agent.role === to.role && agent.primary);
+    need(primary, "unavailable", `No agent is the primary ${to.role} now. Choose one first.`);
+    return [primary];
   }
   const ids = to.kind === "agent" ? [to.id] : [...new Set(to.ids)];
   need(ids.length, "invalid", "Choose at least one agent.");
