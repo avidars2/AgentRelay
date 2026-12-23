@@ -294,11 +294,18 @@ export type HistoryQuery = {
   // 1 to 50, default 20.
   limit?: number;
 };
+// A filtered page can hold few entries or none and still have a next cursor,
+// because one page reads a bounded part of the history. Only a null next means
+// that nothing older is left.
 export type HistoryPage = { entries: HistoryEntry[]; next: string | null };
 
 export type Connection =
-  | { state: "connecting" | "online" }
-  | { state: "reconnecting" | "offline" | "signed_out" | "error"; reason: string };
+  // signingIn while a link from the terminal is being exchanged.
+  | { state: "connecting"; signingIn?: true }
+  | { state: "online" }
+  | { state: "reconnecting" | "offline" | "error"; reason: string }
+  // link: nobody signed in here yet, or the link was no longer good.
+  | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };
 
 export interface WorkspaceSource {
   snapshot(): Promise<WorkspaceView>;

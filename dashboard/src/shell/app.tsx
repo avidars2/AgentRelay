@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { Connection, WorkspaceSource, WorkspaceView } from "../contracts";
 import { OverlayRoot } from "../components/overlay";
+import { isLive } from "../shared/live";
 import { findDesign } from "../shared/registry";
 import { useWorkspace, WorkspaceProvider } from "../shared/workspace";
 import { ShellBar } from "./bar";
 import { Boundary } from "./boundary";
+import { LiveGate } from "./gate";
 import { Notices } from "./notices";
 import { PlainLayout } from "./plain";
 import { reloadPage } from "./reload";
@@ -14,11 +16,21 @@ export function App({ source }: { source: WorkspaceSource }) {
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
   const [failure, setFailure] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  // The session is gone, so what it could see is covered until a new view comes.
+  const [covered, setCovered] = useState(false);
   useEffect(() => {
     let current = true;
     setFailure(undefined);
-    const offView = source.subscribe(next => { if (current) setView(next); });
-    const offConnection = source.watchConnection(next => { if (current) setConnection(next); });
+    const offView = source.subscribe(next => {
+      if (!current) return;
+      setView(next);
+      setCovered(false);
+    });
+    const offConnection = source.watchConnection(next => {
+      if (!current) return;
+      setConnection(next);
+      if (next.state === "signed_out" && isLive(source)) setCovered(true);
+    });
     source.snapshot().then(next => { if (current) setView(old => old ?? next); },
       () => { if (current) setFailure("The workspace could not be read."); });
     return () => { current = false; offView(); offConnection(); };
@@ -31,9 +43,16 @@ export function App({ source }: { source: WorkspaceSource }) {
       <p>The dashboard failed to draw. Your workspace is unaffected.</p>
       <button type="button" className="btn btn-primary" onClick={reloadPage}>Reload the page</button>
     </main></div>}>
-      <WorkspaceProvider source={source} view={view} connection={connection}><Frame /></WorkspaceProvider>
+      {/* Another workspace on the same address starts clean. The same one keeps
+          drafts and unanswered actions, also through a new sign-in. */}
+      <WorkspaceProvider key={view.id} source={source} view={view} connection={connection}>
+        {covered && isLive(source)
+          ? <><LiveGate source={source} connection={connection} /><div className="theme-plain"><Notices /></div></>
+          : <Frame />}
+      </WorkspaceProvider>
     </Boundary>;
   }
+  if (isLive(source)) return <LiveGate source={source} connection={connection} />;
   const reason = failure ?? ("reason" in connection ? connection.reason : undefined);
   return <div className="theme-plain gate"><main>
     <h1>AgentRelay</h1>

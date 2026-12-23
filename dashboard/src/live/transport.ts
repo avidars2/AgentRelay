@@ -1,21 +1,12 @@
-import type {
-  Connection, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceSource, WorkspaceView
-} from "../contracts";
+import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, WorkspaceView } from "../contracts";
+import type { LiveSource } from "../shared/live";
+import { ticking } from "./clock";
 import {
   eventsProtocol, paths, proofHeader, protocolVersion, type ClientFrame, type ServerFrame, type SessionReply
 } from "./contracts/wire";
+import { createViewStore, type ViewStore } from "./state";
 
-// The view store of ./state. Stated here so this file also builds alone.
-export type ViewStore = {
-  receive(frame: ServerFrame): "ok" | "resync" | "closed";
-  current(): WorkspaceView | null;
-  subscribe(listener: (view: WorkspaceView) => void): () => void;
-  clear(): void;
-};
-export type LiveSource = WorkspaceSource & {
-  // True once the service confirmed that the session is gone.
-  signOut(): Promise<boolean>;
-};
+export type { LiveSource, ViewStore };
 
 export const timing = {
   // Doubles after every failed attempt, up to the maximum.
@@ -31,10 +22,21 @@ export const timing = {
 } as const;
 
 const text = {
-  signedOut: "Not signed in. Use the sign-in link from the dashboard command. " +
-    "If that link was already used, start the dashboard again for a new one.",
+  signedOut: {
+    link: "This browser is not signed in to the workspace service.",
+    expired: "The operator session has ended, or the workspace service was started again.",
+    operator: "You signed out. Every tab of this browser is signed out."
+  },
+  // Each link works once and only for a few minutes.
+  badLink: "That link was already used or is too old.",
+  unreached: "The workspace service did not answer. Trying again.",
   reconnecting: "The connection to the workspace service was lost. Reconnecting.",
-  offline: "The workspace service is not answering. This view may be old.",
+  offline: "The workspace service is not answering. Trying again from time to time.",
+  // The service closes the socket like this instead of sending a frame that
+  // is larger than one tab may get, or a view that it cannot build.
+  noFrame: "The workspace service could not send its last update, which may be too large. Asking for a fresh view.",
+  noView: "The workspace service answers but cannot send a complete view, which may be too large. " +
+    "Trying again from time to time.",
   mismatch: "This page and the workspace service do not match. Reload the page.",
   noAnswer: "The workspace service did not answer. Check what the current view shows, then retry this same action.",
   session: "The operator session is no longer valid. Nothing was changed.",
@@ -92,6 +94,9 @@ type TabMessage =
   | { type: "signed_in" }
   // This one session is over, or the operator signed this browser out.
   | { type: "expired" | "signed_out"; proof: string };
+// How the service closes a socket after a frame that it cannot send.
+const cannotSend = 1011;
+type SignedOut = keyof typeof text.signedOut;
 // A browser may forbid storage. Then the proof lives in memory only.
 const proofIn = (storage: () => Storage) => ({
   get() { try { return storage().getItem(proofKey); } catch { return null; } },
@@ -109,8 +114,9 @@ const proofIn = (storage: () => Storage) => ({
 export function openTransport(store: ViewStore, storage: () => Storage = () => sessionStorage): LiveSource {
   const stored = proofIn(storage);
   const watchers = new Set<(connection: Connection) => void>();
-  let connection: Connection = { state: "connecting" };
   let launch = takeLaunchToken();
+  const connecting = (): Connection => launch ? { state: "connecting", signingIn: true } : { state: "connecting" };
+  let connection = connecting();
   // Null while signed out.
   let proof = stored.get();
   let socket: WebSocket | null = null;
@@ -118,6 +124,12 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
   let resyncing = false;
+  // The service refused the last link.
+  let badLink = false;
+  // The operator asked to sign out, so the goodbye of the service is no expiry.
+  let leaving = false;
+  // The proof that ended last. A sign-out in another tab can name it later.
+  let ended: string | null = null;
   // Rises whenever a pending attempt must give up: restart and close.
   let attempt = 0;
   // Actions whose outcome is not known. Only the service's own answer to
@@ -212,6 +224,7 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   // Every tab that holds this proof drops it too.
   function forget() {
     if (proof) tell({ type: "expired", proof });
+    ended = proof ?? ended;
     keep(null);
   }
 
@@ -221,17 +234,21 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     socket = null;
     old?.close();
   }
-  function signedOut() {
+  function signedOut(cause: SignedOut) {
     attempt++;
     drop();
     forget();
     store.clear();
-    report({ state: "signed_out", reason: text.signedOut });
+    report({ state: "signed_out", cause, reason: cause === "link" && badLink ? text.badLink : text.signedOut[cause] });
   }
-  function retry() {
+  // code says how the service closed the socket, when it did.
+  function retry(code?: number) {
     failures++;
+    const refused = code === cannotSend;
     report(failures > timing.offlineAfter
-      ? { state: "offline", reason: text.offline } : { state: "reconnecting", reason: text.reconnecting });
+      ? { state: "offline", reason: refused ? text.noView : text.offline }
+      : { state: "reconnecting", reason: refused ? text.noFrame
+        : store.current() ? text.reconnecting : text.unreached });
     timer = setTimeout(connect, Math.min(timing.maxBackoffMs, timing.backoffMs * 2 ** (failures - 1)));
   }
   function awaitSnapshot() {
@@ -251,7 +268,7 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     const result = store.receive(frame);
     if (frame.type === "bye") {
       drop();
-      if (frame.reason === "expired") return signedOut();
+      if (frame.reason === "expired") return signedOut(leaving ? "operator" : "expired");
       // A stopped service will not be back within the first few attempts.
       if (frame.reason === "shutdown") failures = timing.offlineAfter;
       return retry();
@@ -275,14 +292,18 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
 
   async function connect() {
     const mine = ++attempt;
+    const linked = launch !== null;
+    const held = proof !== null;
     let result = launch ? await exchange(launch, mine) : "refused";
     if (result === "stale") return;
     if (result !== "lost") launch = null;
+    badLink = linked && result === "refused";
     // Without a link, or with a used one, an earlier sign-in may still hold.
     if (result === "refused") result = await resume(mine);
     if (result === "stale") return;
-    if (result === "refused") return signedOut();
+    if (result === "refused") return signedOut(held && !badLink ? "expired" : "link");
     if (result === "lost") return retry();
+    if (connection.state === "connecting" && connection.signingIn) report(connecting());
     let opened: WebSocket;
     try {
       opened = new WebSocket(location.origin.replace(/^http/, "ws") + paths.events, [eventsProtocol, proof!]);
@@ -293,10 +314,10 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     resyncing = false;
     awaitSnapshot();
     opened.onmessage = event => { if (socket === opened) receive(event.data); };
-    opened.onclose = () => {
+    opened.onclose = event => {
       if (socket !== opened) return;
       drop();
-      retry();
+      retry(event.code);
     };
   }
 
@@ -304,7 +325,7 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     if (closed) return;
     drop();
     failures = 0;
-    report({ state: "connecting" });
+    report(connecting());
     void connect();
   }
   async function endSession() {
@@ -325,9 +346,13 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
       // own ends that one too. An expiry covers only the session it names.
       if (data.proof !== proof) void endSession();
       // Already told. Drop it without telling the others again.
+      ended = proof;
       keep(null);
       // A link being exchanged right now is a newer sign-in.
-      if (!launch) signedOut();
+      if (!launch) signedOut(data.type === "signed_out" ? "operator" : "expired");
+    } else if (data.type === "signed_out" && data.proof === ended && connection.state === "signed_out") {
+      // The goodbye of the service came first and looked like an expiry.
+      report({ state: "signed_out", cause: "operator", reason: text.signedOut.operator });
     }
   };
   // A new link can be opened in a tab that already shows the dashboard.
@@ -402,12 +427,17 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
     },
     async signOut() {
       const held = proof;
+      leaving = true;
       const gone = await endSession();
+      leaving = false;
       // The service says goodbye to the open sockets first, so this tab may
       // already have dropped the proof. The other tabs still need to know.
       if (gone && held) tell({ type: "signed_out", proof: held });
-      if (gone && held && proof === held) signedOut();
+      if (gone && held && proof === held) signedOut("operator");
       return gone;
+    },
+    reconnect() {
+      if (connection.state !== "online" && connection.state !== "connecting") restart();
     },
     close() {
       closed = true;
@@ -423,16 +453,8 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   };
 }
 
-// The store module belongs to the state slice. Looked up like the page
-// looks up its sources, so a build without it fails here with a reason.
-const stores = import.meta.glob<{ createViewStore: () => ViewStore }>("./state.ts", { eager: true });
-
 export function connectWorkspace(): LiveSource {
-  const module = stores["./state.ts"];
-  if (!module) {
-    // Even a broken build must not leave the token in the address.
-    takeLaunchToken();
-    throw Error("This build has no view store");
-  }
-  return openTransport(module.createViewStore());
+  const store = ticking(createViewStore());
+  const source = openTransport(store);
+  return { ...source, close() { source.close(); store.stop(); } };
 }
