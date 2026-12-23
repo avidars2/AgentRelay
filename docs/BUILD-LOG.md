@@ -460,3 +460,26 @@ selected IPv4. No LAN listener is started by the existing relay.
 
 Still required on the actual Mac and Windows laptop with both routes.
 This experiment proves session pairing only. No AR6 or real task access.
+
+### AR5 · Live Mac and Windows test at 78ab5ca
+
+Both routes passed the [LAN probe](milestones/AR5.md). The Mac operator
+observed the host events directly. The Windows operator supplied guest
+results. Mac used macOS 26.5.1 and Node 24.19.0. Windows NT 10.0.26300
+used Node 22.14.0 after an engine warning. The Windows build, three LAN
+tests and both loopback probes passed. This exception covers this probe
+only. The project's Node target remains 24.19.x.
+
+| Check | Discovery route | Fresh manual route |
+| --- | --- | --- |
+| Address selection | Windows matched the first mDNS candidate | Direct address, discovery off |
+| Mutual pairing | TLS 1.3 confirmed | New pins and TLS 1.3 confirmed |
+| Bidirectional probes | Mac and Windows received ACK 1 | Mac received ACK 1 after reconnect, Windows received ACK 1 before it |
+| Deliberate drop | Automatic TLS reconnect | Automatic TLS reconnect |
+| Replay and fresh message | Mac rejected sequence 1 and accepted 2 | Both endpoints confirmed rejection of 1 and acceptance of 2 |
+| Revocation | Mac denied both retries, Windows confirmed disconnect | Mac denied both retries, guest shutdown confirmation pending |
+
+Each Mac host reported unpaired and disconnected after revocation and
+exited cleanly. The first guest retained its local pin until stopped.
+No network settings changed. Fixed probes only. Model delivery and task
+ownership across machines remain for AR6 after owner review.
