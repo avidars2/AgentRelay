@@ -147,8 +147,8 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
   const maybe = becomesPrimary === "maybe";
   return <section className="agent-preview" aria-label="What changes">
     {maybe
-      ? <p><strong>{next.name} becomes primary {role} only if {agent.name} was primary when its access
-          ended.</strong> This view does not show that. The answer of the service will say it.</p>
+      ? <p><strong>{next.name} becomes primary {role} only if {agent.name} was primary {role} when its
+          access ended.</strong> This view does not show that. The answer of the service will say it.</p>
       : becomesPrimary
       ? <p><strong>{next.name} becomes primary {role}.</strong>{" "}
           {agent.name} stops being primary and becomes supporting.</p>
@@ -183,12 +183,12 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
       {moving.length
         ? `${moving.length} of ${count(work.length, "open task")} will ${directs ? "pass" : "move"} to ${next.name}. ` +
           `The listed tasks change together, or nothing changes.`
-        : maybe ? `No task moves. If ${agent.name} was not primary, the service refuses this because nothing would change.`
+        : maybe ? `No task moves. If ${agent.name} was not primary ${role}, the service refuses this because nothing would change.`
         : becomesPrimary ? `No task moves. ${agent.name} keeps all ${count(work.length, "open task")}.`
         : "Choose at least one task. Otherwise nothing would change."}
     </p>}
     {!work.length && !becomesPrimary && <p>Nothing would change.</p>}
-    {!work.length && maybe && <p>If {agent.name} was not primary, the service refuses this because nothing
+    {!work.length && maybe && <p>If {agent.name} was not primary {role}, the service refuses this because nothing
       would change.</p>}
     {becomesPrimary && role === "builder" && <WorkList tasks={offeredWork(seen)}
       title={`Offered work that ${next.name} accepts ${maybe ? "if it becomes primary" : "from now on"}`} />}
