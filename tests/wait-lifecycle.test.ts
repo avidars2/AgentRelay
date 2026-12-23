@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test, type TestContext } from "node:test";
 import { duplexPair } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "../src/client.js";
 import { Relay } from "../src/relay.js";
 import { Store } from "../src/store.js";
@@ -74,6 +75,21 @@ test("an expired wait is released and never answers a later submission", { timeo
   await finishOnce(() => f.relay, unreal, id);
 });
 
+test("an answered wait stays silent when its original deadline passes", { timeout: bound }, async t => {
+  const f = fixture(t);
+  const game = await f.client("game");
+  const unreal = await f.client("unreal");
+  const id = randomUUID();
+  await game.call({ op: "submit", id });
+  const { connections } = f.relay.status().metrics;
+  assert.equal((await unreal.call({ op: "wait", ms: 50 })).id, id);
+  // A second answer would make the client drop this connection.
+  await delay(120);
+  assert.equal((await unreal.call({ op: "status" })).role, "unreal");
+  assert.equal(f.relay.status().metrics.connections, connections);
+  assert.equal(f.relay.status().metrics.expired, 0);
+});
+
 test("reconnecting after a cancelled wait delivers pending work once", { timeout: bound }, async t => {
   const f = fixture(t);
   const game = await f.client("game");
@@ -100,10 +116,13 @@ test("a relay restart releases waiters and resumes without a repeated delivery",
   const f = fixture(t);
   const game = await f.client("game");
   const unreal = await f.client("unreal");
+  const timers = () => process.getActiveResourcesInfo().filter(name => name === "Timeout").length;
+  const before = timers();
   const waiting = unreal.call({ op: "wait", ms: longWait });
   await f.waiters(1);
   f.restart();
   assert.equal((await waiting).error, "disconnected");
+  assert.equal(timers(), before);
   assert.equal(f.relay.status().waiting, 0);
 
   // The durable pairing survives. The interrupted wait itself does not.
@@ -125,8 +144,9 @@ test("a killed waiting process is released and its replacement receives the work
   relay.pair("unreal", String((await lost.call("status")).fingerprint));
   const successor = String((await replacement.call("status")).fingerprint);
 
-  // The dead process cannot answer, so its own call fails rather than hangs.
-  const abandoned = assert.rejects(lost.call("wait", { ms: longWait }));
+  // The dead process cannot answer. The test adapter reads end of output
+  // and fails to parse it, so the call settles instead of hanging.
+  const abandoned = assert.rejects(lost.call("wait", { ms: longWait }), SyntaxError);
   await t.waitFor(() => assert.equal(relay.status().waiting, 1), { interval: 5 });
   const started = performance.now();
   lost.kill();
