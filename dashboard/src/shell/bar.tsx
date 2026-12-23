@@ -1,6 +1,6 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useId, useReducer, useRef, useState } from "react";
+import { useId, useReducer, useState } from "react";
 import { scenarios, variations, type Connection, type Scenario } from "../contracts";
 import { useOverlay } from "../components/overlay";
 import { clock } from "../shared/format";
@@ -81,13 +81,10 @@ export function ShellBar() {
 
 // Says that everything below is from before, for as long as that is so.
 function Stale() {
-  const { view, connection } = useWorkspace();
-  const online = connection.state === "online";
-  const until = useRef<number>(null);
-  if (online) until.current = view.now;
-  if (online) return null;
+  const { connection, currentAt } = useWorkspace();
+  if (connection.state === "online") return null;
   return <p className="stale"><strong>Old data.</strong> The workspace below is as it was
-    {until.current === null ? " before the connection was lost" : ` at ${clock(until.current)}`}. It may have
+    {currentAt === null ? " before the connection was lost" : ` at ${clock(currentAt)}`}. It may have
     changed. Actions wait until the connection is back.</p>;
 }
 
