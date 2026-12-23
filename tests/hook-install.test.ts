@@ -107,8 +107,9 @@ for (const scope of ["local", "global"] as const) {
 test("an active hook in the default directory is refused and preserved", limit, t => {
   const f = fixture(t);
   const target = f.repository("target");
-  // Leaves a file behind if anything runs it.
-  writeFileSync(join(target, ".git/hooks/pre-commit"),
+  // Any active hook counts, not only pre-commit. This one leaves a file
+  // behind if anything runs it.
+  writeFileSync(join(target, ".git/hooks/post-checkout"),
     "#!/bin/sh\ntouch hook-ran\n", { mode: 0o755 });
   const before = snapshot(f.root);
   const result = f.install(target);
