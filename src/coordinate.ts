@@ -8,7 +8,12 @@ if (mode === "join") {
   // A guest of the AgentRelay service. It is not part of the AR6 kit, which
   // builds without that file, so the compiler must not look for it.
   const guest: string = "./dashboard/text/guest.js";
-  await (await import(guest)).runGuest(process.argv.slice(3));
+  const program = await import(guest).catch(error => {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND" || error.url !== new URL(guest, import.meta.url).href) throw error;
+    console.error("join is not part of this kit.");
+    process.exit(1);
+  });
+  await program.runGuest(process.argv.slice(3));
   process.exit();
 }
 if (!address || !localAddress(address) || !["host", "guest"].includes(mode ?? "")) {

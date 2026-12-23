@@ -53,8 +53,16 @@ export function createTextLinks({ transport, endOf, holdOf, clock, timers }: {
       const link = open.get(text.agent);
       const reason = link ? holdOf(text.agent) : null;
       if (!link || reason === null) return transport.submit(text);
-      // So the next sweep that finds no reason lets the text leave.
-      link.hold(reason);
+      // So the next sweep that finds no reason lets the text leave. Only after the
+      // caller has recorded that the text waits, because the hold is announced.
+      queueMicrotask(() => {
+        if (open.get(text.agent) !== link) return;
+        try {
+          link.hold(reason);
+          // Does nothing, unless the reason has changed since.
+          link.hold(holdOf(text.agent));
+        } catch { /* Each text asks again before it leaves. */ }
+      });
       return { state: "deferred", reason };
     },
     freeze: transport.freeze,

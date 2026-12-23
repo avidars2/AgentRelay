@@ -2,9 +2,9 @@
 // private socket. See ar4-assembly-text-kit for what is not real.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +17,7 @@ import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { delivery, fakeProvider, grant, guest, rawGuest, reaches, relay, settle, tell, text } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
 import { within } from "./ar4-host-support.js";
-import { cleanupChild } from "./helpers.js";
+import { cleanupChild, disposable } from "./helpers.js";
 
 const slow = { timeout: 60_000 };
 
@@ -516,4 +516,18 @@ test("the real command joins, shows no text and ends with its input", slow, asyn
   // The provider ended first, and its directory went with it.
   assert.deepEqual(readdirSync(f.root).filter(name => name.startsWith("ar6-")), []);
   assert.equal(run.events.some(item => item.event === "provider_still_running"), false);
+});
+
+test("join says so where it is not part of the kit", slow, async t => {
+  // The AR6 kit has these files and no dashboard.
+  const root = disposable(t);
+  for (const name of ["coordinate", "coordination", "lan-peer", "neon", "wire"]) cpSync(`dist/src/${name}.js`, join(root, `${name}.js`));
+  cpSync("package.json", join(root, "package.json"));
+  symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
+  const child = spawn(process.execPath, [join(root, "coordinate.js"), "join", "/provider"], { stdio: ["ignore", "ignore", "pipe"] });
+  cleanupChild(t, child);
+  let errors = "";
+  child.stderr.on("data", data => { errors += data; });
+  assert.equal(await within(new Promise(done => { child.once("close", done); }), "the end", 15_000), 1);
+  assert.equal(errors.trim(), "join is not part of this kit.");
 });
