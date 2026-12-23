@@ -6,6 +6,7 @@ import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
 import { maxHoldMs } from "./messages";
 import { presentOtherKey, setConnected } from "./people";
+import { derive } from "./rules";
 import { advance, createTask } from "./tasks";
 import type { State } from "./types";
 
@@ -1039,4 +1040,30 @@ test("text for a paused or used-up agent waits and is sent once after that", () 
     state = settled(hold(state, true));
     expect(state.view.messages.find(item => item.id === id)!.deliveries).toMatchObject([{ state: "acknowledged" }]);
   }
+});
+
+test("an approval request keeps the time it was made until it is a new request", () => {
+  let state = seed("Approvals pending");
+  const asked = (id: string) => state.view.approvals.find(item => item.taskId === id)?.requestedAt;
+  const later = () => { state = structuredClone(state); state.view.now += 60_000; };
+  const first = asked("demo-1")!;
+  expect(first).toBeLessThan(state.view.now);
+  // The session ends and returns. The question stayed.
+  later();
+  const { owner } = task(state, "demo-1");
+  agent(state, owner!).session!.expires = state.view.now;
+  state = done(state, extend(state, owner!));
+  expect(asked("demo-1")).toBe(first);
+  // Another orchestrator changes the task, and the operator is still asked the same.
+  later();
+  expect(task(state, "demo-1").origin).toBe("iris");
+  state = structuredClone(state);
+  advance(state, "operator", "transferOrigin", "demo-1", task(state, "demo-1").version, { target: "rowan", text: "Iris rests." });
+  derive(state);
+  expect(task(state, "demo-1")).toMatchObject({ origin: "rowan", changedAt: state.view.now });
+  expect(asked("demo-1")).toBe(first);
+  // A new instruction is a new request.
+  later();
+  state = done(state, { kind: "correct", instruction: "Use three pictures.", ...on(state, "press-kit") });
+  expect(asked("press-kit")).toBe(state.view.now);
 });
