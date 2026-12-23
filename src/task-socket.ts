@@ -20,16 +20,24 @@ export type ServeOptions = {
   // The id of this computer, once device trust knows it. Asked per connection.
   machine?: () => string | null;
   trusted?: (machineId: string) => boolean;
+  // Takes the text frames of a client that is a managed text session. It never
+  // sees a command. Absent: such a frame is refused like any unknown command.
+  text?: { receive(client: TextClient, frame: unknown): void; left(client: TextClient): void };
 };
+export type TextClient = { fingerprint: string; send(frame: object): boolean; end(): void };
 
 const tierCReason = "A tier C session lasts at most 2 hours when it is started here. Use the dashboard for a longer one.";
 // Answers that a client has not read yet.
 const unreadBytes = 1_048_576;
+// One frame of a client. The longest answer of a text session, 3200 characters
+// that JSON writes as six bytes each, must fit.
+const frameBytes = 24_576;
+const isText = (input: unknown) => !!input && typeof input === "object" && "op" in input && input.op === "text";
 
 // Local operator input is separate from the authenticated client channel.
 // Acquire exclusive socket ownership before opening or recovering the DB.
 export async function serveTasks(directory: string, options: ServeOptions = {}) {
-  const { clock = Date.now, endpoint = taskEndpoint(directory), machine = () => null, trusted = () => false } = options;
+  const { clock = Date.now, endpoint = taskEndpoint(directory), machine = () => null, trusted = () => false, text } = options;
   endpoint.directory(true);
   const peers = new Map<Socket, string>();
   const server = createServer();
@@ -49,9 +57,11 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
       const nonce = challenge();
       const timer = setTimeout(() => socket.destroy(), 5000);
       let disconnect = () => {};
+      let client: TextClient | undefined;
       socket.once("close", () => {
         clearTimeout(timer);
         peers.delete(socket);
+        if (client) text?.left(client);
         disconnect();
       });
       send(socket, nonce);
@@ -62,17 +72,25 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
           // Throws when this key is connected already, which ends this socket.
           disconnect = live.connect({ fingerprint, machine: machine(), end: () => socket.destroy() });
           peers.set(socket, fingerprint);
+          client = { fingerprint, end: () => socket.destroy(), send(frame) {
+            if (socket.writableLength > unreadBytes) socket.destroy();
+            if (socket.destroyed) return false;
+            send(socket, frame);
+            return true;
+          } };
           clearTimeout(timer);
           send(socket, { workspace: "ar3", fingerprint });
           return;
         }
+        // Throws for a frame that no text session sends, which ends this socket.
+        if (text && isText(input)) return text.receive(client!, input);
         try {
           send(socket, tasks.request(key, input));
         } catch (error) {
           send(socket, failure(error));
         }
         if (socket.writableLength > unreadBytes) socket.destroy();
-      }, 8192);
+      }, frameBytes);
     });
 
     return {
