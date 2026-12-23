@@ -110,8 +110,8 @@ if (mode === "store") {
   const devices = createDeviceProvider({
     db, self: { name, platform }, address, credentials, log: entry => show({ log: entry })
   });
-  const machines = () => devices.list().map(({ id, name, host, trust, connected, lastContact, fingerprint, presentedFingerprint }) =>
-    ({ id, name, host, trust, connected, lastContact, fingerprint, presentedFingerprint }));
+  const machines = () => devices.list().map(({ id, name, host, trust, connected, lastContact, fingerprint, presentedFingerprint, identityWarning }) =>
+    ({ id, name, host, trust, connected, lastContact, fingerprint, presentedFingerprint, identityWarning }));
   devices.onChange(() => show({ capability: devices.capability(), machines: machines() }));
   devices.onMessage((from, body) => show({ from, body }));
   await devices.start();
@@ -125,7 +125,14 @@ if (mode === "store") {
       case "dial": show({ dialing: devices.dial(first, Number(second)) }); break;
       case "send": show({ sent: devices.send(first, second) }); break;
       case "trust": show({ outcome: await devices.act(device(first, "trust", second, operation())) }); break;
-      case "accept": show({ outcome: await devices.act(device(first, "accept_change", second, operation())) }); break;
+      case "accept": {
+        // Answers the warning that is open now. The list shows it.
+        const seen = devices.list().find(machine => machine.id === first)?.identityWarning;
+        const { fingerprint, firstAt } = seen ?? { fingerprint: "", firstAt: 0 };
+        show({ outcome: await devices.act({ ...device(first, "accept_change", second, operation()),
+          ...(seen ? { warning: { fingerprint, firstAt } } : {}) }) });
+        break;
+      }
       case "revoke": show({ outcome: await devices.act(device(first, "revoke", null, operation())) }); break;
       case "forget": show({ outcome: await devices.act(device(first, "forget", null, operation())) }); break;
       default: show({ invalid: true });

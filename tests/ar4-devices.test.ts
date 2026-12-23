@@ -6,7 +6,7 @@ import { test } from "node:test";
 import type { Discover } from "../src/dashboard/devices/index.js";
 import { deviceIdentity } from "../src/dashboard/devices/identity.js";
 import {
-  confirmed, device, linked, loopback, pair, pause, refused, retryNow, scripted, station, until
+  confirmed, decision, device, linked, loopback, pair, pause, refused, retryNow, scripted, station, until
 } from "./ar4-devices-kit.js";
 
 const stored = (db: DatabaseSync) =>
@@ -59,7 +59,7 @@ test("discovery grants nothing and trust needs the fingerprint both operators co
   refused(await a.devices.act(device(b.id, "trust", a.fingerprint)), "conflict");
   refused(await a.devices.act(device("e".repeat(32), "trust", b.fingerprint)), "unknown_target");
   refused(await a.devices.act(device(a.id, "revoke")), "forbidden");
-  refused(await a.devices.act(device(b.id, "accept_change", b.fingerprint)), "unavailable");
+  refused(await a.devices.act(decision(a, b.id, b.fingerprint)), "unavailable");
   refused(await a.devices.act(device(b.id, "revoke")), "unavailable");
   refused(await a.devices.act({ ...device(b.id, "trust", b.fingerprint), action: "run" } as never), "invalid");
   refused(await a.devices.act(null as never), "invalid");
@@ -202,7 +202,7 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   b.shut();
   await a.reopen();
   assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.presentedFingerprint], ["changed", b.fingerprint]);
-  refused(await a.devices.act(device(b.id, "accept_change", b.fingerprint)), "unavailable");
+  refused(await a.devices.act(decision(a, b.id, b.fingerprint)), "unavailable");
   await b.open();
   await retryNow(a);
   const seen = a.warning(b.id)!.attempts;
@@ -211,16 +211,16 @@ test("a changed identity is disconnected and waits for a fresh comparison", { ti
   await until(() => a.timers.waiting.size === 1, "a keeps asking");
 
   refused(await a.devices.act(device(b.id, "trust", b.fingerprint)), "unavailable");
-  refused(await a.devices.act(device(b.id, "accept_change")), "confirmation_required");
-  refused(await a.devices.act(device(b.id, "accept_change", "0000-0000-0000-0000-0000")), "conflict");
+  refused(await a.devices.act(decision(a, b.id, null)), "confirmation_required");
+  refused(await a.devices.act(decision(a, b.id, "0000-0000-0000-0000-0000")), "conflict");
   assert.equal(a.row(b.id)!.trust, "changed");
   // Keeping the old identity lets nobody in. The new key asks again.
-  confirmed(await a.devices.act(device(b.id, "accept_change", old)));
+  confirmed(await a.devices.act(decision(a, b.id, old)));
   assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.connected, a.warning(b.id)], ["paired", false, null]);
   await retryNow(b);
   await until(() => a.row(b.id)!.trust === "changed", "the new key once more");
   assert.equal(a.row(b.id)!.connected, false);
-  const accepted = confirmed(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
+  const accepted = confirmed(await a.devices.act(decision(a, b.id, b.fingerprint)));
   assert.equal(accepted.summary, "Accepted the new identity of Build laptop. Its agents still need a working session.");
   await linked(a, b);
   assert.deepEqual(a.row(b.id), { ...a.row(b.id), trust: "paired", fingerprint: b.fingerprint, presentedFingerprint: null });
@@ -395,9 +395,9 @@ test("a machine that lost its whole credential store is paired again by both ope
   assert.deepEqual([a.row(b.id)!.connected, b.row(a.id)!.connected], [false, false]);
   assert.equal(a.row(b.id)!.fingerprint, old);
 
-  confirmed(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
+  confirmed(await a.devices.act(decision(a, b.id, b.fingerprint)));
   await until(() => a.timers.waiting.size === 1, "a refused dial");
   assert.equal(a.row(b.id)!.connected, false);
-  confirmed(await b.devices.act(device(a.id, "accept_change", a.fingerprint)));
+  confirmed(await b.devices.act(decision(b, a.id, a.fingerprint)));
   await linked(a, b);
 });

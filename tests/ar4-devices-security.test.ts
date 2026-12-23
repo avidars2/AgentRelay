@@ -10,7 +10,7 @@ import { createDeviceProvider, platformCredentialStore } from "../src/dashboard/
 import { deviceIdentity } from "../src/dashboard/devices/identity.js";
 import { TaskService } from "../src/task-service.js";
 import {
-  confirmed, device, gone, linked, loopback, pair, refused, retryNow, scripted, station, trustScripted, until
+  confirmed, decision, device, gone, linked, loopback, pair, refused, retryNow, scripted, station, trustScripted, until
 } from "./ar4-devices-kit.js";
 
 test("a recorded handshake and a repeated or reordered message are refused", { timeout: 30_000 }, async t => {
@@ -366,8 +366,8 @@ test("secrets stay in the credential store: not in SQLite, logs, outcomes, the v
   b.vault.kept.delete("identity." + b.id);
   await b.open();
   await until(() => a.row(b.id)!.presentedFingerprint === b.fingerprint, "the new key");
-  outcomes.push(await a.devices.act(device(b.id, "accept_change", impostor.fingerprint)));
-  outcomes.push(await a.devices.act(device(b.id, "accept_change", b.fingerprint)));
+  outcomes.push(await a.devices.act(decision(a, b.id, impostor.fingerprint)));
+  outcomes.push(await a.devices.act(decision(a, b.id, b.fingerprint)));
   await linked(a, b);
   a.vault.state.broken = true;
   outcomes.push(await a.devices.act(device(b.id, "revoke")));
