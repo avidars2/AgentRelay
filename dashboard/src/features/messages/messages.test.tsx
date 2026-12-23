@@ -131,7 +131,7 @@ test("a quota scenario shows one result per recipient and who is out of quota", 
   const reached = within(composer()).getByRole("list", { name: "Who gets it" });
   expect(within(reached).getAllByRole("listitem").map(row => row.textContent))
     .toEqual([...["Flint", "Sable"].map(name => name +
-      "Out of quotaIts usage is used up, so a message waits until its client reports that there is some again."), "MossWorking"]);
+      "Out of quotaIts usage is used up, so a message waits until its client reports that there is some again. If it still waits after two hours, it fails and is not sent."), "MossWorking"]);
 });
 
 test("text for a paused agent can be sent, waits, and goes out once the agent is resumed", async () => {
@@ -143,7 +143,7 @@ test("text for a paused agent can be sent, waits, and goes out once the agent is
   };
   await pause(true);
   await choose(user, /^Flint(?!,)/);
-  expect(within(thread()).getByText("Paused, so a message waits until you resume it.")).toBeVisible();
+  expect(within(thread()).getByText("Paused, so a message waits until you resume it. If it still waits after two hours, it fails and is not sent.")).toBeVisible();
   await send(user, "Check the harbour next.", /^Send to Flint/);
   const mine = () => within(thread()).getByRole("article", { name: "Human instruction from You (operator)" });
   await waitFor(() => expect(results(mine())).toEqual([["Flint", "Waiting to be sent",
