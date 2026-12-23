@@ -9,7 +9,7 @@ import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import { findDesign } from "../../shared/registry";
 import { App } from "../../shell/app";
-import { describeNeed, groupWork, headline, machinesText, summary, team, waitingText } from "./model";
+import { describeNeed, groupWork, headline, machinesText, restText, summary, team, waitingText } from "./model";
 import { design } from "./index";
 
 const sources: PreviewSource[] = [];
@@ -89,7 +89,7 @@ test("an unknown outcome leads the page and never counts as active work", async 
   const active = region("In progress");
   expect(within(active).getAllByRole("listitem")).toHaveLength(1);
   expect(active).not.toHaveTextContent("Package the canyon map");
-  expect(active).toHaveTextContent("One task with an unsettled outcome is not counted here.");
+  expect(active).toHaveTextContent("The outcome of one task is not confirmed, so it is not counted here.");
 });
 
 test("each item opens its own section with that item selected, and focus follows", async () => {
@@ -119,16 +119,45 @@ test("a message of the operator that failed opens in Messages", async () => {
   expect(main("Messages")).toHaveTextContent("The machine refused it.");
 });
 
-test("a long list folds, says how many it hides and opens by keyboard", async () => {
+test("needs beyond the rows are counted, one step away and open in full together", async () => {
   const { user } = await open("Approvals pending", view => ({ ...view, approvals: [...view.approvals,
     ...["x", "y"].map(id => ({ ...view.approvals[0]!, id, taskId: id, action: `Extra ${id}`, requestedAt: 0 }))] }));
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Seven decisions wait for you");
-  expect(needs()).toHaveLength(5);
-  const more = screen.getByRole("button", { name: "Show 2 more" });
-  more.focus();
+  const inFull = () => within(screen.getByRole("list", { name: "Needs you, most urgent first" })).getAllByRole("listitem");
+  expect(inFull()).toHaveLength(5);
+  expect(within(region("Needs you")).getByRole("heading", { name: "Two more need you" })).toBeVisible();
+  screen.getByRole("button", { name: "Show all 7 in full" }).focus();
   await user.keyboard("{Enter}");
-  expect(needs()).toHaveLength(7);
-  expect(screen.getByRole("button", { name: "Show fewer" })).toHaveFocus();
+  expect(inFull()).toHaveLength(7);
+  expect(screen.queryByRole("heading", { name: "Two more need you" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Show fewer in full" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("button", { name: /^Extra y ?, / }));
+  expect(screen.getByRole("article", { name: "Extra y" })).toBeVisible();
+});
+
+test("every outcome that is not confirmed is counted, also a stop", async () => {
+  await open("Conflicting instructions");
+  const view = await sources[0]!.snapshot();
+  const { unsettled } = groupWork(view, deriveAlerts(view));
+  expect(unsettled.map(task => task.phase).sort()).toEqual(["cancelling", "uncertain"]);
+  for (const task of unsettled) expect(region("Needs you")).toHaveTextContent(task.title);
+  expect(region("In progress")).toHaveTextContent("The outcome of two tasks is not confirmed, so they are not counted here.");
+  expect(main("Overview")).toHaveTextContent("No agent reports work in progress. The outcome of two tasks is not confirmed, six");
+});
+
+test("a held task whose attempt may still have effects says so while it waits", async () => {
+  const view = await viewOf("Quota exhausted");
+  const task = view.tasks.find(item => item.id === "demo-1")!;
+  expect(waitingText(view, { ...task, activeRevision: 1 })).toMatch(/^On hold\. An earlier attempt may still have effects\. The weekly/);
+});
+
+test("the tasks that are not listed are counted by what they wait for", async () => {
+  const view = await viewOf("Quota exhausted");
+  const { waiting } = groupWork(view, deriveAlerts(view));
+  expect(restText(view, waiting.slice(3))).toBe("one on hold, one waiting for another task, two not sent yet and one with a builder");
+  await open("Quota exhausted");
+  expect(region("Waiting")).toHaveTextContent("Five more: one on hold, one waiting for another task");
 });
 
 test("selection, filters and drafts survive another design and back", async () => {

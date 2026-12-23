@@ -1,30 +1,31 @@
-import { ArrowRight, MessageSquare, Monitor, UserRound } from "lucide-react";
+import { ArrowRight, type LucideIcon, MessageSquare, Monitor, UserRound } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import type { TaskView } from "../../contracts";
+import type { Section, TaskView } from "../../contracts";
 import { Button, Chip, Empty, Progress } from "../../components/ui";
 import { useAlerts, type Alert } from "../../features/notifications";
 import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import {
-  activeText, count, describeNeed, groupWork, headline, machinesText, restText, results, summary, team, waitingText,
+  activeText, capital, count, describeNeed, groupWork, headline, machinesText, restText, results, summary, team, unsettledText, waitingText,
   type Work
 } from "./model";
 
-// The first need stands alone. These many follow it before the list folds.
+// The first need stands alone. These many follow it as rows. Any others are
+// links in one short list, so each is still one step away.
 const needsBeside = 4;
 const waitingShown = 3;
 const resultsShown = 3;
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // Decoration. The name stands in the text beside it. Null is nobody yet.
 function Avatar({ name, dim }: { name: string | null; dim?: boolean }) {
   return <span className="b-avatar" data-dim={dim || name === null || undefined} aria-hidden="true">
     {name === null ? <UserRound size={16} /> : name.charAt(0)}</span>;
 }
+const icons: Partial<Record<Section, LucideIcon>> = { Machines: Monitor, Messages: MessageSquare };
 function Face({ alert, person }: { alert: Alert; person: string | null }) {
   const { nameOf } = useWorkspace();
   if (person) return <Avatar name={nameOf(person)} />;
-  const Icon = { Machines: Monitor, Messages: MessageSquare }[alert.target.section as string];
+  const Icon = icons[alert.target.section];
   return Icon ? <span className="b-avatar" data-dim aria-hidden="true"><Icon size={16} /></span> : <Avatar name={null} />;
 }
 
@@ -43,6 +44,7 @@ function Needs({ alerts }: { alerts: Alert[] }) {
   if (!first) return null;
   const lead = describeNeed(view, first);
   const shown = all ? rest : rest.slice(0, needsBeside);
+  const folded = rest.slice(shown.length);
   const open = ({ target }: Alert) => go(target.section, target.selection);
   return <Group title="Needs you">
     <ol className="b-needs" aria-label="Needs you, most urgent first">
@@ -69,15 +71,22 @@ function Needs({ alerts }: { alerts: Alert[] }) {
         </li>;
       })}
     </ol>
+    {folded.length > 0 && <div className="b-folded">
+      <h3>{capital(count(folded.length, "more needs", "more need"))} you</h3>
+      <ul>{folded.map(alert => <li key={alert.key}>
+        <button type="button" className="b-link" onClick={() => open(alert)}>{describeNeed(view, alert).title}
+          <span className="sr-only">, {alert.label}</span></button>{" "}
+        <span className="b-quiet" aria-hidden="true">{alert.label}</span></li>)}</ul>
+    </div>}
     {rest.length > needsBeside && <Button tone="quiet" className="b-more" aria-expanded={all}
-      onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${rest.length - needsBeside} more`}</Button>}
+      onClick={() => setAll(!all)}>{all ? "Show fewer in full" : `Show all ${alerts.length} in full`}</Button>}
   </Group>;
 }
 
 function InProgress({ work }: { work: Work }) {
   const { view, go, nameOf } = useWorkspace();
-  const { active, unknown } = work;
-  if (!active.length && !unknown.length && !work.waiting.length) return null;
+  const { active, unsettled } = work;
+  if (!active.length && !unsettled.length && !work.waiting.length) return null;
   return <Group title="In progress">
     {active.length > 0 ? <ul className="b-list">{active.map(task => {
       const { text, doubt } = activeText(view, task);
@@ -89,8 +98,8 @@ function InProgress({ work }: { work: Work }) {
             : <Chip>Being checked</Chip>}</span>
       </button></li>;
     })}</ul> : <Empty>No task is confirmed to be running.</Empty>}
-    {unknown.length > 0 && <p className="b-aside">{capital(count(unknown.length, "task"))} with an unsettled outcome
-      {unknown.length === 1 ? " is" : " are"} not counted here. {unknown.length === 1 ? "It is" : "They are"} under Needs you.</p>}
+    {unsettled.length > 0 && <p className="b-aside">{capital(unsettledText(unsettled.length))}, so
+      {unsettled.length === 1 ? " it is" : " they are"} not counted here. See Needs you above.</p>}
   </Group>;
 }
 

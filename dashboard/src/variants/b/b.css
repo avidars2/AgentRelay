@@ -50,6 +50,10 @@
   .b-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .625rem; }
   .b-aside { color: var(--muted); font-size: .9375rem; }
   .b-link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .b-folded { display: grid; gap: .25rem; margin-top: .5rem; }
+  .b-folded h3 { color: var(--muted); font-size: .9375rem; }
+  .b-folded ul { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+  .b-folded .b-link { text-align: left; overflow-wrap: anywhere; }
   .b-more { justify-self: start; color: var(--accent); }
 
   .b-avatar {

@@ -6,7 +6,7 @@ import { waitingOn } from "../../features/tasks/model";
 import { agentStatus, ago, isOpen, left, span, type Tone } from "../../shared/format";
 
 const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const spoken = (count: number) => words[count] ?? String(count);
 export const count = (n: number, one: string, many = one + "s") => `${spoken(n)} ${n === 1 ? one : many}`;
 export const list = (parts: string[]) => parts.length < 2 ? parts.join("")
@@ -17,6 +17,12 @@ const taskOf = (view: WorkspaceView, id: string | null | undefined) => view.task
 const nameOf = (view: WorkspaceView, id: string | null, nobody: string) =>
   id === null ? nobody : agentOf(view, id)?.name ?? id;
 
+// An attempt that may have had effects, or was asked to stop, and has no confirmed
+// end. A reported result is not one of these. It waits for a check.
+export const unsettled = (task: TaskView) => isOpen(task) && task.phase !== "verification" &&
+  (task.activeRevision !== null || task.hold === "partial" || task.phase === "uncertain" || task.phase === "cancelling");
+export const unsettledText = (n: number) => `the outcome of ${count(n, "task")} is not confirmed`;
+
 // Open work in the order an operator reads it. A task that an alert names is
 // only in the first group, so an unknown outcome never counts as active.
 export function groupWork(view: WorkspaceView, alerts: Alert[]) {
@@ -24,8 +30,7 @@ export function groupWork(view: WorkspaceView, alerts: Alert[]) {
   const rest = view.tasks.filter(task => isOpen(task) && !asked.has(task.id));
   const active = (task: TaskView) => !task.hold && (task.phase === "running" || task.phase === "verification");
   return {
-    unknown: view.tasks.filter(task => isOpen(task) && asked.has(task.id) &&
-      (task.hold === "partial" || task.phase === "uncertain" || task.activeRevision !== null && task.phase === "correction")),
+    unsettled: view.tasks.filter(task => asked.has(task.id) && unsettled(task)),
     active: rest.filter(active).sort((a, b) =>
       Number(a.phase !== "running") - Number(b.phase !== "running") || b.changedAt - a.changedAt),
     waiting: rest.filter(task => !active(task)).sort((a, b) =>
@@ -54,6 +59,7 @@ export function summary(view: WorkspaceView, work: Work) {
   const done = view.tasks.filter(task => task.phase === "completed").length;
   // The noun is said once: "six tasks are waiting and two are done".
   const states = [
+    ...work.unsettled.length ? [unsettledText(work.unsettled.length)] : [],
     ...checking ? [`${count(checking, "result")} ${checking === 1 ? "is" : "are"} being checked`] : [],
     ...work.waiting.length ? [`${count(work.waiting.length, "task")} ${work.waiting.length === 1 ? "is" : "are"} waiting`] : [],
     ...done ? [`${work.waiting.length ? spoken(done) : count(done, "task")} ${done === 1 ? "is" : "are"} done`] : []
@@ -120,7 +126,7 @@ export function activeText(view: WorkspaceView, task: TaskView): { text: string;
 
 export function waitingText(view: WorkspaceView, task: TaskView) {
   const owner = nameOf(view, task.owner, "Its owner");
-  if (task.hold) return `On hold. ${task.evidence ?? "Reason not reported."}`;
+  if (task.hold) return `On hold. ${unsettled(task) ? "An earlier attempt may still have effects. " : ""}${task.evidence ?? "Reason not reported."}`;
   if (task.pending === "inactive_grant") return "Waits for a working session that ended.";
   const before = waitingOn(view, task);
   if (before.length) {
