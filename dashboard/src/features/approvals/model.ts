@@ -46,8 +46,9 @@ export type Followed = Pick<Approval, "id" | "taskId" | "kind"> & { changed: boo
 export const sameRequest = (view: WorkspaceView, of: Pick<Approval, "taskId" | "kind">) =>
   view.approvals.find(item => item.taskId === of.taskId && item.kind === of.kind);
 
-// Nothing selected shows the longest waiting request. A selected request that
-// left the list is "gone", so a decision never lands on a different request.
+// Nothing selected shows the longest waiting request, which ApprovalDetail
+// then selects. A selected request that left the list is "gone", so a
+// decision never lands on a different request.
 export function shownApproval(view: WorkspaceView, selected: string | null, followed: Followed | null) {
   if (selected === null) return waitingApprovals(view)[0] ?? null;
   return view.approvals.find(item => item.id === selected)

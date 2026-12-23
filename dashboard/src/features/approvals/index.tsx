@@ -7,9 +7,10 @@
 //   ApprovalQueue     The decision inbox, longest waiting first. Selecting
 //                     sets selection.approval. With link it also opens the
 //                     Approvals section, for an overview.
-//   ApprovalDetail    The request in selection.approval, or the longest
-//                     waiting one: requester, target, scope, revision, tier
-//                     and impact, then Approve and Reject with a note.
+//   ApprovalDetail    The request in selection.approval: requester, target,
+//                     scope, revision, tier and impact, then Approve and
+//                     Reject with a note. With nothing selected it selects
+//                     the longest waiting request.
 //   FreezeControl     Freeze all, or the frozen state with Resume work.
 //   FrozenWork        Only while frozen: work in flight and work held back.
 //   PermissionsPanel  Tier A, B or C for each agent and the limits between

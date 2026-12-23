@@ -57,7 +57,14 @@
     border-radius: 99px; background: var(--warn); color: var(--surface); font-weight: 600; cursor: pointer;
   }
   .ap-flag:hover { text-decoration: underline; }
-  @media (max-width: 1500px) { .shell-bar .ap-flag-more { display: none; } }
+  /* The frozen state must fit the one row of a full bar. */
+  @media (max-width: 1500px) {
+    .shell-bar .ap-freeze { gap: .25rem; }
+    .shell-bar .ap-freeze .ap-wide { display: none; }
+  }
   /* The bar sets its own accent, which is not made for button text. */
-  .shell-bar .ap-freeze .btn-primary:not([aria-disabled=true]) { background: var(--surface); border-color: var(--surface); color: var(--text); }
+  .shell-bar .ap-freeze .btn-primary { background: var(--surface); border-color: var(--surface); color: var(--text); }
+  /* The theme's text is made for its own surfaces. On the bar an unavailable
+     control takes the bar's text colour, whatever the theme. */
+  .shell-bar .ap-freeze .btn[aria-disabled=true] { background: transparent; border-color: currentColor; color: inherit; }
 }

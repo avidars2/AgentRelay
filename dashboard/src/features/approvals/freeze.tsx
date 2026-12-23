@@ -19,7 +19,7 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
       <li><strong>Reporting still works.</strong> Agents can report progress and results, and you
         can check them.</li>
       <li><strong>Work in flight is not interrupted.</strong>{" "}
-        {inFlight.length ? `${count(inFlight.length, "task")} in flight can go on: ${names(seen, "inFlight")}.`
+        {inFlight.length ? `The freeze leaves ${count(inFlight.length, "task")} in flight as ${inFlight.length === 1 ? "it is" : "they are"}: ${names(seen, "inFlight")}.`
           : "Nothing is in flight now."}{" "}
         A freeze does not stop processes outside AgentRelay.</li>
       <li>{approvalsEnd}</li>
@@ -33,10 +33,10 @@ function ResumeImpact({ seen }: { seen: WorkspaceView }) {
   return <>
     <ul>
       <li><strong>Dispatch starts again.</strong>{" "}
-        {held.length ? `${count(held.length, "held back task")} can be offered, accepted and started: ${names(seen, "held")}.`
+        {held.length ? `The freeze no longer holds back ${count(held.length, "task")}: ${names(seen, "held")}.`
           : "Nothing is held back now."}</li>
-      <li>Work that needs your approval still waits for your decision.</li>
-      <li>{inFlight.length ? `${count(inFlight.length, "task")} in flight went on during the freeze and still can.`
+      <li>A task that is on hold or needs your approval still waits for your decision.</li>
+      <li>{inFlight.length ? `The freeze did not stop ${count(inFlight.length, "task")} in flight.`
         : "Nothing is in flight now."}</li>
     </ul>
     <Outdated seen={seen} />
@@ -54,8 +54,9 @@ export function FreezeSwitch() {
     ({ kind: "freeze", enabled: !resume, policyVersion: seen.policyVersion }) as const;
   return <>
     <Button tone={view.frozen ? "primary" : "danger"} gate={can("freeze")} aria-haspopup="dialog"
-      onClick={() => setAction(view.frozen ? "resume" : "freeze")}>
-      {view.frozen ? <><Play aria-hidden="true" size={14} /> Resume work</>
+      aria-label={view.frozen ? "Resume work" : undefined} onClick={() => setAction(view.frozen ? "resume" : "freeze")}>
+      {view.frozen ? <><Play aria-hidden="true" size={14} className="ap-wide" />
+          <span>Resume<span className="ap-wide"> work</span></span></>
         : <><Snowflake aria-hidden="true" size={14} /> Freeze all</>}
     </Button>
     <ActionDialog kind="freeze" open={action !== null} onOpenChange={open => { if (!open) setAction(null); }}
@@ -72,8 +73,8 @@ export function FreezeControl() {
   return <span className="ap-freeze">
     {view.frozen && <button type="button" className="ap-flag" onClick={() => go("Approvals")}
       aria-label={`Frozen. ${count(inFlight.length, "task")} in flight, ${held.length} held back. Show them.`}>
-      <Snowflake aria-hidden="true" size={14} /> Frozen
-      <span className="ap-flag-more">· {inFlight.length} in flight · {held.length} held back</span></button>}
+      <Snowflake aria-hidden="true" size={14} className="ap-wide" /> Frozen
+      <span className="ap-wide">· {inFlight.length} in flight · {held.length} held back</span></button>}
     <FreezeSwitch />
   </span>;
 }

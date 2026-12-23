@@ -1,6 +1,8 @@
 import { ArrowRight } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { roles, type Role, type RouteRule, type Tier, type WorkspaceView } from "../../contracts";
+import {
+  roles, type Agent, type Capability, type Role, type RouteRule, type Tier, type WorkspaceView
+} from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { tierText } from "../../shared/format";
@@ -59,6 +61,10 @@ function AgentTiers() {
   }, []);
 
   const toC = change?.tier === "C";
+  const able = can("tier");
+  // The service refuses a tier for a session that lost its access.
+  const tierGate = (agent: Agent): Capability => able.available && !agent.session ? { available: false,
+    reason: `${agent.name} no longer has access. Start a new session for it first.` } : able;
   return <section aria-labelledby={heading} className="ap-block">
     <h2 id={heading} className="ap-heading">Permission tiers</h2>
     <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
@@ -75,7 +81,7 @@ function AgentTiers() {
             <td>{roleText(agent)}</td>
             <td><AgentChip agent={agent} /></td>
             <td>{tierText[agent.tier]}</td>
-            <td><TierChoice label={`Tier of ${agent.name}`} current={agent.tier} gate={can("tier")}
+            <td><TierChoice label={`Tier of ${agent.name}`} current={agent.tier} gate={tierGate(agent)}
               onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} /></td>
           </tr>;
         })}</tbody>

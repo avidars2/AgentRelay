@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, expect, test } from "vitest";
 import {
-  sections, type Connection, type Intent, type Scenario, type WorkspaceView
+  sections, type Connection, type Intent, type IntentBody, type Scenario, type WorkspaceView
 } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
@@ -15,7 +15,6 @@ import { Notices } from "../../shell/notices";
 import { SectionView } from "../../shell/section";
 import { ApprovalQueue, FreezeControl, globals, sections as provided } from "./index";
 
-const online: Connection = { state: "online" };
 const opened: PreviewSource[] = [];
 afterEach(() => {
   cleanup();
@@ -26,19 +25,21 @@ let api!: ReturnType<typeof useWorkspace>;
 function Grab() { api = useWorkspace(); return null; }
 
 // The real preview engine behind the real section, with the global control
-// where the shell puts it.
-function World({ source, connection, children }: {
-  source: PreviewSource; connection: Connection; children?: ReactNode;
-}) {
+// in a bar like the shell's. Sections of other features may have headers of
+// their own, so the bar is found by its class, never by the banner role.
+function World({ source, children }: { source: PreviewSource; children?: ReactNode }) {
   const [view, setView] = useState<WorkspaceView>();
+  const [connection, setConnection] = useState<Connection>({ state: "connecting" });
   useEffect(() => {
-    const off = source.subscribe(setView);
+    const offView = source.subscribe(setView);
+    const offConnection = source.watchConnection(setConnection);
     void source.snapshot().then(first => setView(old => old ?? first));
-    return off;
+    return () => { offView(); offConnection(); };
   }, [source]);
   if (!view) return null;
   return <WorkspaceProvider source={source} view={view} connection={connection}>
-    <OverlayRoot><Grab /><header><FreezeControl /></header>{children ?? <SectionView />}<Notices /></OverlayRoot>
+    <OverlayRoot><Grab /><div className="shell-bar"><FreezeControl /></div>
+      {children ?? <SectionView />}<Notices /></OverlayRoot>
   </WorkspaceProvider>;
 }
 
@@ -48,19 +49,28 @@ function source(scenario: Scenario) {
   const sent: Intent[] = [];
   const submit = made.submit;
   made.submit = intent => { sent.push(intent); return submit(intent); };
-  return { source: made, sent };
+  return { source: made, sent, direct: submit };
 }
-async function open(scenario: Scenario, { connection = online, children, at = "approvals" }: {
-  connection?: Connection; children?: ReactNode; at?: string;
-} = {}) {
+async function open(scenario: Scenario, { children, at = "approvals" }: { children?: ReactNode; at?: string } = {}) {
   location.hash = `#/A/${at}`;
   const world = source(scenario);
-  render(<World source={world.source} connection={connection}>{children}</World>);
-  await screen.findByRole("banner");
-  return { ...world, user: userEvent.setup() };
+  render(<World source={world.source}>{children}</World>);
+  await waitFor(() => bar());
+  return { ...world, user: userEvent.setup(),
+    // Something that happens without this operator, such as a second window.
+    elsewhere: (body: (view: WorkspaceView) => IntentBody) => act(async () => {
+      const view = await world.source.snapshot();
+      const outcome = await world.direct({ operationId: `elsewhere-${view.version}`, expectedVersion: view.version, ...body(view) });
+      expect(outcome.status).toBe("confirmed");
+    }) };
 }
 
-const bar = () => within(screen.getByRole("banner"));
+const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
+const bar = () => {
+  const found = document.querySelector<HTMLElement>(".shell-bar");
+  if (!found) throw Error("The bar is not on the page");
+  return within(found);
+};
 const main = () => within(screen.getByRole("main"));
 const dialog = () => within(screen.getByRole("dialog"));
 const queue = () => within(screen.getByRole("list", { name: /wait for your decision/ })).getAllByRole("button");
@@ -136,6 +146,21 @@ test("an approval names the versions the operator saw, needs a note and shows th
   expect(screen.getByRole("article", { name: "Assign “Collect the press kit images”" })).toBeVisible();
 });
 
+test("the request shown by default is pinned: decided elsewhere, the detail says so and shows no other request", async () => {
+  const { elsewhere } = await open("Approvals pending");
+  await waitFor(() => expect(api.selection.approval).toBe("gate-press-kit-1"));
+  expect(screen.getByRole("article", { name: "Assign “Collect the press kit images”" })).toBeVisible();
+  await elsewhere(view => {
+    const request = view.approvals.find(item => item.taskId === "press-kit")!;
+    return { kind: "decide", approvalId: request.id, approved: true, note: "Fine.", taskId: request.taskId,
+      taskVersion: request.taskVersion, policyVersion: view.policyVersion };
+  });
+  expect(queue()).toHaveLength(4);
+  expect(main().getByText(/no longer waiting/)).toBeVisible();
+  expect(main().queryByRole("article")).toBeNull();
+  expect(main().queryByRole("button", { name: /Approve|Confirm result|Reject/ })).toBeNull();
+});
+
 test("a rejection needs a reason and puts the task on hold", async () => {
   const { user, sent } = await open("Approvals pending");
   await pick(user, /Start merge work/);
@@ -161,7 +186,7 @@ test("a stale decision is refused, shown as refused, and decided again on the cu
     .toHaveTextContent("changed after you opened it");
   expect(queue()).toHaveLength(5);
   // The same request, now at the version that somebody else made.
-  expect(main().getByText(/This request changed after you selected it/)).toBeVisible();
+  expect(main().getByText(/This request changed while it was open here/)).toBeVisible();
   expect(screen.getByRole("article", { name: "Start build work for “Package the canyon map”" })).toBeVisible();
 
   await decide(user, "Approve", "Checked again.");
@@ -219,7 +244,7 @@ test("Freeze all is in the bar of every section and design, and freezing is one 
   expect(dialog().getByText("New dispatch stops.")).toBeVisible();
   expect(dialog().getByText("Reporting still works.")).toBeVisible();
   expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
-    .toHaveTextContent("3 tasks in flight can go on");
+    .toHaveTextContent("The freeze leaves 3 tasks in flight as they are");
   expect(sent).toEqual([]);
   await user.click(dialog().getByRole("button", { name: "Freeze all" }));
   expect(sent).toHaveLength(1);
@@ -268,13 +293,56 @@ test("while frozen, work in flight and held work are listed apart, results can b
 
   // Resuming is explicit and confirmed.
   await user.click(main().getByRole("button", { name: "Resume work" }));
-  expect(dialog().getByText("Dispatch starts again.")).toBeVisible();
+  expect(dialog().getByText("Dispatch starts again.").parentElement)
+    .toHaveTextContent("The freeze no longer holds back 7 tasks");
   expect(sent.filter(intent => intent.kind === "freeze")).toHaveLength(1);
   await user.click(dialog().getByRole("button", { name: "Resume work" }));
   expect(sent.at(-1)).toMatchObject({ kind: "freeze", enabled: false });
   expect(screen.queryByRole("region", { name: "Frozen work" })).toBeNull();
   expect(bar().getByRole("button", { name: "Freeze all" })).toBeVisible();
   expect(main().getByText(/Dispatch is running/)).toBeVisible();
+});
+
+test("frozen without a connection: the state stays visible and Resume work says why it is unavailable", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  act(() => source.setService(false));
+  expect(bar().getByRole("button", { name: /^Frozen. 1 task in flight, 7 held back/ })).toBeVisible();
+  for (const resume of [bar().getByRole("button", { name: "Resume work" }), main().getByRole("button", { name: "Resume work" })]) {
+    expect(resume).toHaveAttribute("aria-disabled", "true");
+    expect(resume).toHaveAccessibleDescription(/Not connected to the workspace service/);
+    await user.click(resume);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  expect(sent).toHaveLength(1);
+  act(() => source.setService(true));
+  expect(bar().getByRole("button", { name: "Resume work" })).not.toHaveAttribute("aria-disabled");
+});
+
+test("freeze and resume work by keyboard alone, and focus returns to the control", async () => {
+  const { user, sent } = await open("Normal day");
+  bar().getByRole("button", { name: "Freeze all" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await settle();
+  expect(sent).toEqual([]);
+  expect(bar().getByRole("button", { name: "Freeze all" })).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  dialog().getByRole("button", { name: "Freeze all" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(sent[0]).toMatchObject({ kind: "freeze", enabled: true });
+  expect(bar().getByRole("button", { name: "Resume work" })).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  dialog().getByRole("button", { name: "Resume work" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(sent[1]).toMatchObject({ kind: "freeze", enabled: false });
+  expect(bar().getByRole("button", { name: "Freeze all" })).toHaveFocus();
 });
 
 test("turning freeze on is never refused as stale, but a stale resume is", async () => {
@@ -307,7 +375,7 @@ test("conflicting instructions: an empty inbox says so and a freeze keeps the he
 
   await user.click(bar().getByRole("button", { name: "Freeze all" }));
   expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
-    .toHaveTextContent("2 tasks in flight can go on: Bake the canyon lighting, Find the cause of the loading stall.");
+    .toHaveTextContent("The freeze leaves 2 tasks in flight as they are: Bake the canyon lighting, Find the cause of the loading stall.");
   await user.click(dialog().getByRole("button", { name: "Freeze all" }));
   const flying = listed(/In flight, not interrupted \(2\)/);
   expect(flying).toHaveTextContent("Bake the canyon lightingPartly doneSable");
@@ -362,6 +430,19 @@ test("a stale tier change is refused and nothing changes", async () => {
   expect(dialog().getByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
   await user.click(dialog().getByRole("button", { name: "Keep as is" }));
   expect(pressed("Tier of Moss")).toHaveAccessibleName("Tier A");
+});
+
+test("an agent that lost its access says why its tier cannot change", async () => {
+  const { user, sent, elsewhere } = await open("Normal day");
+  await elsewhere(view => ({ kind: "revoke", agentId: "moss", policyVersion: view.policyVersion }));
+  const tier = within(screen.getByRole("group", { name: "Tier of Moss" })).getByRole("button", { name: "Tier B" });
+  expect(tier).toHaveAttribute("aria-disabled", "true");
+  expect(tier).toHaveAccessibleDescription("Moss no longer has access. Start a new session for it first.");
+  await user.click(tier);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toEqual([]);
+  expect(within(screen.getByRole("group", { name: "Tier of Flint" })).getByRole("button", { name: "Tier A" }))
+    .not.toHaveAttribute("aria-disabled");
 });
 
 test("limits between roles can be changed, removed and added", async () => {
@@ -423,8 +504,8 @@ test("the queue can stand outside the section and lead to the request", async ()
 });
 
 test("without a connection every control explains itself and nothing is sent", async () => {
-  const { user, sent } = await open("Approvals pending",
-    { connection: { state: "offline", reason: "The workspace service is stopped." } });
+  const { user, sent, source } = await open("Approvals pending");
+  act(() => source.setService(false));
   const controls = [
     bar().getByRole("button", { name: "Freeze all" }),
     main().getByRole("button", { name: "Approve" }),

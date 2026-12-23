@@ -90,9 +90,12 @@ export function ApprovalDetail() {
     // A decided request that comes back later is a new question. Only a
     // request that stays in the list through a change is followed.
     if (shown === "gone" && followed) setFollowed(undefined);
-    if (!approval || selection.approval === null) return;
+    if (!approval) return;
     const { id, taskId, kind } = approval;
-    if (moved) {
+    // The request shown by default is pinned too. If it is decided elsewhere,
+    // the detail says so instead of showing another request in its place.
+    if (selection.approval === null) select({ approval: id });
+    else if (moved) {
       setFollowed({ id, taskId, kind, changed: true });
       select({ approval: id });
     } else if (followed?.id !== id) setFollowed({ id, taskId, kind, changed: false });
@@ -109,12 +112,8 @@ export function ApprovalDetail() {
     ? { available: false as const, reason: "Everything is frozen. Resume before you approve new work." } : able;
   const yes = (kind: Approval["kind"]) => kind === "human_check" ? "Confirm result" : "Approve";
   const label = !deciding ? "" : deciding.approved ? yes(deciding.kind) : "Reject";
-  function open(approved: boolean) {
-    if (!approval) return;
-    // Pins the request, so the detail follows it if its task changes.
-    select({ approval: approval.id });
+  const open = (approved: boolean) => approval &&
     setDeciding({ taskId: approval.taskId, kind: approval.kind, action: approval.action, approved });
-  }
   const pinned = (seen: WorkspaceView) => deciding ? sameRequest(seen, deciding) : undefined;
 
   if (!approval && shown !== "gone" && !answer && !lost.length) return null;
@@ -131,7 +130,7 @@ export function ApprovalDetail() {
       <Button tone="quiet" onClick={() => setResult(undefined)}>Dismiss</Button>
     </div>}
     {shown === "gone" && <div className="ap-panel">
-      <p>The request you selected is no longer waiting. It was decided, or its task changed.</p>
+      <p>The request that was open here is no longer waiting. It was decided, or its task changed.</p>
       {next ? <div className="ap-actions"><Button onClick={() => select({ approval: next.id })}>
           Show the next of {count(view.approvals.length, "request")}</Button></div>
         : <p className="text-muted">Nothing else waits for your decision.</p>}
@@ -140,7 +139,7 @@ export function ApprovalDetail() {
       <div className="ap-request-head"><Chip>{kindText[approval.kind]}</Chip>
         <h3 id={heading} className="ap-heading">{approval.action}</h3></div>
       {followed?.id === approval.id && followed.changed && <p className="callout" data-tone="warn">
-        This request changed after you selected it. These are its current details.</p>}
+        This request changed while it was open here. These are its current details.</p>}
       <Facts rows={rows(view, approval, false)} />
       <p className="text-muted">The tier is the narrowest of the sender, the recipient and any limit
         between their roles.{view.frozen && !check
