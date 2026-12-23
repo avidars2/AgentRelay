@@ -1,0 +1,126 @@
+import type { Agent, Section, TaskView, WorkspaceView } from "../../contracts";
+import { isOpen, span, usageText, type Tone } from "../../shared/format";
+import type { Selection } from "../../shared/workspace";
+
+// Most pressing first. An alert list is always sorted in this order.
+export const alertKinds = [
+  "conflict", "uncertain", "failure", "interrupted", "quota", "identity", "approval"
+] as const;
+export type AlertKind = typeof alertKinds[number];
+
+export type Alert = {
+  // Names the underlying cause, not the view it was read from. A later view
+  // with the same cause gives the same key, so it is announced only once.
+  key: string;
+  kind: AlertKind;
+  // Something went wrong or may already have had effects. The other kinds
+  // wait safely, because the service holds the work until the operator acts.
+  urgent: boolean;
+  tone: Tone;
+  label: string;
+  title: string;
+  detail: string | null;
+  // When the cause arose, by the view clock. Null when the view does not say.
+  at: number | null;
+  target: { section: Section; selection: Partial<Selection> };
+};
+
+// Finished work. Shown quietly, never counted and never announced.
+export type Completion = { key: string; title: string; at: number; target: Alert["target"] };
+
+const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
+const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
+const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || agent.session.expires <= view.now;
+const outOfQuota = ({ usage }: Agent) => !!usage && usage.limit !== null && usage.used >= usage.limit;
+
+function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | "tone" | "label" | "detail"> | null {
+  const cause = (key: string, kind: AlertKind, tone: Tone, label: string, fallback: string | null) =>
+    ({ key: `${key}:${task.id}`, kind, tone, label, detail: task.evidence ?? fallback });
+  if (task.phase === "failed") return cause("failure", "failure", "danger", "Failed", null);
+  if (!isOpen(task)) return null;
+  if (task.hold === "conflict") {
+    return cause("conflict", "conflict", "danger", "Conflicting instructions", "Work waits for your decision.");
+  }
+  if (task.hold === "partial") {
+    return cause("uncertain", "uncertain", "unknown", "Partly done", "Settle the outcome before any retry.");
+  }
+  if (task.phase === "uncertain") {
+    return cause("uncertain", "uncertain", "unknown", "Outcome unknown", "It may have had effects. Check before any retry.");
+  }
+  if (task.phase === "cancelling") {
+    return cause("stopping", "interrupted", "warn", "Stop not confirmed", "Settle the outcome to finish stopping it.");
+  }
+  // A hold on work of an agent without quota belongs to the quota alert.
+  if (task.hold === "blocked" && !held) return cause("blocked", "interrupted", "warn", "Blocked", null);
+  return null;
+}
+
+// Everything comes from this one view. Nothing is remembered between views.
+export function deriveAlerts(view: WorkspaceView): Alert[] {
+  const alerts: Alert[] = [];
+  const add = (alert: Omit<Alert, "urgent">) => alerts.push({ ...alert, urgent: urgentKinds.includes(alert.kind) });
+  const open = view.tasks.filter(isOpen);
+  const exhausted = new Set(view.agents.filter(outOfQuota).map(agent => agent.id));
+
+  for (const task of view.tasks) {
+    const found = taskAlert(task, task.owner !== null && exhausted.has(task.owner));
+    if (found) {
+      add({ ...found, title: task.title, at: task.changedAt,
+        target: { section: "Tasks", selection: { task: task.id } } });
+    }
+  }
+  for (const machine of view.machines) {
+    const target: Alert["target"] = { section: "Machines", selection: { machine: machine.id } };
+    if (machine.trust === "changed") {
+      add({ key: `identity:${machine.id}`, kind: "identity", tone: "danger", label: "Identity changed",
+        title: machine.name, at: null, target,
+        detail: "It presents another fingerprint than the one you trusted. Compare both before you accept it." });
+    }
+    if (machine.trust !== "paired" || machine.connected) continue;
+    const owners = view.agents.filter(agent => agent.machine === machine.id &&
+      open.some(task => task.owner === agent.id));
+    const waiting = open.filter(task => owners.some(agent => agent.id === task.owner)).length;
+    if (!waiting) continue;
+    add({ key: `offline:${machine.id}`, kind: "interrupted", target, title: machine.name, at: machine.lastContact,
+      tone: machine.connected === null ? "unknown" : "warn",
+      label: machine.connected === null ? "Connection not known" : "Offline",
+      detail: `${many(waiting, "open task stays", "open tasks stay")} with ${
+        owners.map(agent => agent.name).join(", ")}. Nothing was moved.` });
+  }
+  for (const agent of view.agents) {
+    const target: Alert["target"] = { section: "Agents", selection: { agent: agent.id } };
+    const owned = open.filter(task => task.owner === agent.id);
+    if (sessionOver(view, agent) && owned.length) {
+      add({ key: `session:${agent.id}`, kind: "interrupted", tone: "warn", target, title: agent.name,
+        label: agent.session ? "Working session ended" : "No working session", at: agent.session?.expires ?? null,
+        detail: `${many(owned.length, "open task waits", "open tasks wait")}. The work stays assigned.` });
+    }
+    if (outOfQuota(agent)) {
+      const held = owned.filter(task => task.hold === "blocked").length;
+      const resets = agent.usage?.resetsAt ?? null;
+      add({ key: `quota:${agent.id}`, kind: "quota", tone: "warn", label: "Quota used up", title: agent.name,
+        at: null, target, detail: [
+          `${usageText(agent)}.`,
+          resets === null ? "Reset time not reported."
+            : resets <= view.now ? "The reset time has passed." : `Resets in ${span(resets - view.now)}.`,
+          ...held ? [`${many(held, "task is", "tasks are")} on hold.`] : []
+        ].join(" ") });
+    }
+  }
+  for (const approval of view.approvals) {
+    // The approval id changes with every task version. The request does not.
+    add({ key: `approval:${approval.taskId}:${approval.kind}:${approval.revision}`, kind: "approval", tone: "active",
+      label: approval.kind === "human_check" ? "Your check needed" : "Approval needed",
+      title: approval.action, detail: approval.impact, at: approval.requestedAt,
+      target: { section: "Approvals", selection: { approval: approval.id, task: approval.taskId } } });
+  }
+  return alerts.sort((a, b) => alertKinds.indexOf(a.kind) - alertKinds.indexOf(b.kind) ||
+    (b.at ?? 0) - (a.at ?? 0) || (a.key < b.key ? -1 : 1));
+}
+
+export function deriveCompletions(view: WorkspaceView): Completion[] {
+  return view.tasks.filter(task => task.phase === "completed")
+    .sort((a, b) => b.changedAt - a.changedAt || (a.id < b.id ? -1 : 1))
+    .map(task => ({ key: `done:${task.id}`, title: task.title, at: task.changedAt,
+      target: { section: "Tasks", selection: { task: task.id } } }));
+}
