@@ -1,0 +1,84 @@
+import { GripVertical, MoreHorizontal } from "lucide-react";
+import { useEffect, useState, type DragEvent, type HTMLAttributes } from "react";
+import type { Agent } from "../../contracts";
+import { Menu } from "../../components/menu";
+import { AgentChip, Chip } from "../../components/ui";
+import { usageText } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
+import { count, findAgent, ownedWork, roleName, sessionGate, touched } from "./model";
+
+// Marks a place that takes the dragged agent. The drop only opens the preview.
+export function useDrop(accepts: boolean, onDrop: () => void): HTMLAttributes<HTMLElement> & { "data-drop"?: string } {
+  const [over, setOver] = useState(false);
+  const { dragging, setDragging } = useAgentActions();
+  // A drag that was cancelled over this place leaves no mark for the next one.
+  useEffect(() => { if (!dragging) setOver(false); }, [dragging]);
+  if (!accepts) return {};
+  return {
+    "data-drop": over ? "over" : "ready",
+    onDragOver(event: DragEvent) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop(event: DragEvent) {
+      event.preventDefault();
+      setOver(false);
+      setDragging(null);
+      onDrop();
+    }
+  };
+}
+
+// Agents and clients named by an action that got no answer.
+export function useUnconfirmed() {
+  const { view, notices } = useWorkspace();
+  return new Set(notices.flatMap(notice => notice.intent ? touched(view, notice.intent) : []));
+}
+
+export function AgentCard({ agent, detail = false, note }: {
+  agent: Agent;
+  // Adds machine, provider, usage and work for the list.
+  detail?: boolean;
+  // Where the agent stands in the hierarchy.
+  note?: string;
+}) {
+  const { view, select, nameOf } = useWorkspace();
+  const { start, dragging, setDragging } = useAgentActions();
+  const shown = useShownAgent();
+  const dragged = findAgent(view, dragging);
+  const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role,
+    () => start({ kind: "replace", agentId: agent.id, replacementId: dragged!.id }));
+  const movable = sessionGate(view, agent).available;
+  const unconfirmed = useUnconfirmed().has(agent.id);
+  const menu = useAgentMenu(agent);
+  return <div className="agent-card" {...drop} draggable={movable}
+    data-dragging={dragging === agent.id || undefined}
+    onDragStart={event => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", agent.name);
+      setDragging(agent.id);
+    }}
+    onDragEnd={() => setDragging(null)}>
+    <span className="agent-grip" aria-hidden="true"
+      title={movable ? "Drag onto a position, or onto the agent it replaces" : undefined}>
+      {movable && <GripVertical size={14} />}</span>
+    <button type="button" className="agent-pick" onClick={() => select({ agent: agent.id })}
+      aria-current={shown === agent.id ? "true" : undefined}>
+      <span className="agent-name">{agent.name}</span>
+      <span className="agent-role">{roleName(agent)}</span>
+      {note && <span className="sr-only">, {note}</span>}
+    </button>
+    <AgentChip agent={agent} />
+    {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
+    <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
+      items={menu} />
+    {detail && <p className="agent-meta">
+      {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}
+      {" · "}{agent.provider ?? "Provider not reported"}{" · "}{agent.model ?? "Model not reported"}
+      {" · "}{usageText(agent)}{" · "}{count(ownedWork(view, agent.id).length, "open task")}
+    </p>}
+  </div>;
+}
