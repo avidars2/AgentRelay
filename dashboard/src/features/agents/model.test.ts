@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import type { Agent, Intent, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, promotion, replacements, roleImpact, sessionGate,
-  spread, takeoverGate, touched, transferable, type Branch
+  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, moveCaution, promotion, replacements, roleImpact,
+  sessionGate, spread, startPosition, takeoverGate, touched, transferable, type Branch
 } from "./model";
 
 const agent = (view: WorkspaceView, id: string) => view.agents.find(item => item.id === id)!;
@@ -51,17 +51,62 @@ test("a role change keeps accepted work and names who loses the primary position
     .toMatchObject({ unchanged: true, demoted: null, vacated: null, offered: [] });
 });
 
-test("a replacement becomes primary only for a primary or when no primary is active", () => {
+test("a replacement becomes primary only when it replaces the agent that holds the role", () => {
   const view = fixture("Normal day");
   const flint = agent(view, "flint");
-  expect(promotion(view, "builder", "moss", flint)).toMatchObject({ becomesPrimary: true, demoted: flint });
-  expect(promotion(view, "builder", "moss", agent(view, "sable")))
-    .toMatchObject({ becomesPrimary: false, demoted: null, stays: flint });
-  // The session of the primary reviewer has ended, so a new reviewer would step in.
+  expect(promotion(view, "builder", flint)).toEqual({ becomesPrimary: true, stays: null });
+  expect(promotion(view, "builder", agent(view, "sable"))).toEqual({ becomesPrimary: false, stays: flint });
+  // An ended session still holds its role, for itself and against others.
   const night = fixture("Overnight");
-  expect(promotion(night, "reviewer", null, null))
-    .toMatchObject({ becomesPrimary: true, demoted: agent(night, "wren") });
-  expect(promotion(view, "reviewer", null, null).becomesPrimary).toBe(false);
+  const wren = agent(night, "wren");
+  expect(promotion(night, "reviewer", wren).becomesPrimary).toBe(true);
+  expect(promotion(night, "reviewer", agent(night, "heron"))).toEqual({ becomesPrimary: false, stays: wren });
+  // An empty position promotes nobody. Only a revoked agent may have left it.
+  flint.primary = false;
+  expect(promotion(view, "builder", agent(view, "sable"))).toEqual({ becomesPrimary: false, stays: null });
+  flint.session = null;
+  expect(promotion(view, "builder", flint)).toEqual({ becomesPrimary: "maybe", stays: null });
+  agent(view, "sable").primary = true;
+  expect(promotion(view, "builder", flint).becomesPrimary).toBe(false);
+});
+
+test("a new session becomes primary when no primary of its role has an active session", () => {
+  const night = fixture("Overnight");
+  expect(startPosition(night, "reviewer")).toEqual({ becomesPrimary: true, demoted: agent(night, "wren"), stays: null });
+  const view = fixture("Normal day");
+  expect(startPosition(view, "reviewer")).toEqual({ becomesPrimary: false, demoted: null, stays: agent(view, "wren") });
+});
+
+test("an agent that left its role can be replaced by whoever may take over its earlier tasks", () => {
+  const view = fixture("Normal day");
+  const iris = agent(view, "iris");
+  Object.assign(iris, { role: "reviewer", primary: false });
+  expect(replacements(view, iris).map(item => item.id)).toEqual(["rowan", "wren", "heron"]);
+  expect(titles(transferable(view, iris, "orchestrator"))).toContain("save-review");
+  expect(transferable(view, iris, "reviewer")).toEqual([]);
+  // It owns nothing, so no builder can take anything over.
+  expect(transferable(view, iris, "builder")).toEqual([]);
+});
+
+test("a task that the replacement cannot take over says why", () => {
+  const view = fixture("Normal day");
+  const seam = view.tasks.find(item => item.id === "seam-merge")!;
+  const flint = agent(view, "flint");
+  expect(moveCaution(view, seam, agent(view, "moss"))).toBeNull();
+  expect(moveCaution(view, seam, { ...flint, role: "orchestrator" })).toBe("Flint owns this task, so it cannot direct it.");
+  expect(moveCaution(view, seam, { ...agent(view, "iris"), role: "builder" })).toBe("Iris directs this task, so it cannot own it.");
+  // Directing changes hands also while work is frozen or still has effects.
+  const running = view.tasks.find(item => item.id === "demo-1")!;
+  expect(moveCaution({ ...view, frozen: true }, running, agent(view, "rowan"))).toBeNull();
+  expect(moveCaution(view, running, agent(view, "moss"))).toMatch(/still have effects/);
+});
+
+test("tier C does not follow an agent into another role", () => {
+  const view = fixture("Normal day");
+  const flint = { ...agent(view, "flint"), tier: "C" as const };
+  expect(roleImpact(view, flint, "reviewer", true).lowered).toBe(true);
+  expect(roleImpact(view, flint, "builder", false).lowered).toBe(false);
+  expect(roleImpact(view, agent(view, "flint"), "reviewer", true).lowered).toBe(false);
 });
 
 test("only agents with an active session of the same role can replace or take over", () => {

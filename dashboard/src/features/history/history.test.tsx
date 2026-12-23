@@ -279,7 +279,7 @@ test("the first page follows the workspace, and deeper pages say when they fall 
   expect(asked).toHaveBeenCalledTimes(3);
   within(note).getByRole("button", { name: "Show the latest" }).focus();
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(texts(shown)[0]).toBe("Resumed work."));
+  await waitFor(() => expect(texts(shown)[0]).toBe("Resumed work. Earlier approvals must be given again."));
   expect(screen.getByRole("group", { name: "Recorded activity" })).toHaveFocus();
   expect(rows(shown)).toHaveLength(20);
   expect(screen.queryByRole("status")).toBeNull();

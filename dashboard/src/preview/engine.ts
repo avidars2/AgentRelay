@@ -1,7 +1,7 @@
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
-import { moveMessage, send } from "./messages";
+import { expireWaiting, moveMessage, send } from "./messages";
 import * as people from "./people";
 import { findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
@@ -68,13 +68,21 @@ function validate(body: IntentBody): IntentBody {
   }
 }
 
+function checkPolicy({ view }: State, seen: number) {
+  need(seen === view.policyVersion, "stale",
+    "The access rules changed after you opened this. Look at them and decide again.");
+}
+
 function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
   const task = findTask(state, body.taskId);
   checkVersion(task, body.taskVersion);
+  checkPolicy(state, body.policyVersion);
   const approval = state.view.approvals.find(item => item.id === body.approvalId && item.taskId === task.id);
   need(approval, "unknown_target", "That approval is not waiting any more.");
-  const op = !body.approved ? "reject" : approval.kind === "human_check" ? "verify" : "approve";
-  return advance(state, "operator", op, task.id, task.version, { text: body.note });
+  const op = !body.approved ? "block" : approval.kind === "human_check" ? "verify" : "approve";
+  const summary = advance(state, "operator", op, task.id, task.version, { text: body.note });
+  // The record is a block with the note. Only the answer calls it a rejection.
+  return body.approved ? summary : `Rejected “${task.title}”. It is on hold until you resolve it.`;
 }
 
 const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", interrupt: "interrupt", verify: "verify",
@@ -86,10 +94,8 @@ const protective = (body: IntentBody) => body.kind === "revoke" ||
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
-  if ("policyVersion" in body && !protective(body)) {
-    need(body.policyVersion === view.policyVersion, "stale",
-      "The access rules changed after you opened this. Look at them and decide again.");
-  }
+  // A decision checks its task first, so a closed task is called closed.
+  if ("policyVersion" in body && body.kind !== "decide" && !protective(body)) checkPolicy(state, body.policyVersion);
   switch (body.kind) {
     case "freeze": return people.freeze(state, body);
     case "decide": return decide(state, body);
@@ -142,11 +148,15 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   }
   const state = structuredClone(before);
   state.view.now += actionTime;
+  expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
     need(able.available, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
-    for (const id of touched(body as IntentBody)) if (!state.following.includes(id)) state.following.push(id);
+    // Closing a task can also trim it out of the view. Then nothing is left to follow.
+    for (const id of touched(body as IntentBody)) {
+      if (!state.following.includes(id) && state.view.tasks.some(task => task.id === id)) state.following.push(id);
+    }
     const { version } = state.view;
     state.receipts[operationId] = { request, summary, version };
     return { state, outcome: { status: "confirmed", duplicate: false, version, summary } };

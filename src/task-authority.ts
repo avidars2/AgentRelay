@@ -41,7 +41,8 @@ export class Authority {
     return { frozen: row.frozen !== 0, version: Number(row.version) };
   }
 
-  private changed() {
+  // Every change of what a session may do ends approvals given before it.
+  changed() {
     this.db.exec("UPDATE task_policy SET version=version+1");
     return this.policy();
   }
@@ -69,6 +70,23 @@ export class Authority {
     if (!priorPrimary) this.primary(session, now);
     else this.changed();
     return { session, role, tier, expires: now + ttlMs, primary: !priorPrimary };
+  }
+
+  // Sets the end of a session, also of one that has ended. Only the operator
+  // decides this. Nothing else about the grant changes.
+  extend(session: string, expires: number) {
+    const { changes } = this.db.prepare("UPDATE task_grants SET expires=? WHERE session=?").run(expires, session);
+    if (!changes) throw new Denied("unknown_grant");
+    return this.changed();
+  }
+
+  // Records each end that the service has seen. An end of 0 is in the past for
+  // every clock, so setting the clock back cannot bring the session back. Only
+  // extend() or a new grant can. Returns the ends that were stored before.
+  closeEnded(now: number) {
+    const ended = this.db.prepare("SELECT session, expires FROM task_grants WHERE expires>0 AND expires<=?").all(now);
+    if (ended.length) this.db.prepare("UPDATE task_grants SET expires=0 WHERE expires>0 AND expires<=?").run(now);
+    return ended.map(row => ({ session: String(row.session), expires: Number(row.expires) }));
   }
 
   primary(session: string, now: number) {

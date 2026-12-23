@@ -17,7 +17,7 @@
 
   /* Belongs to the preview, not to any design. It looks the same in all four. */
   .shell-bar {
-    --accent: #f2c14e; display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .875rem;
+    --accent: #f2c14e; position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .875rem;
     padding: .375rem .875rem; background: #17191c; color: #e9eaec;
     font: .8125rem/1.4 "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
   }
@@ -41,7 +41,18 @@
   .connection-reason { font-weight: 400; }
   .armed { color: #f2c14e; font-weight: 600; }
   .control-failed { display: inline-flex; align-items: center; gap: .375rem; color: #ff9b8a; }
-  @media (max-width: 1500px) { .designs span { display: none; } .designs label:has(:checked) span { display: inline; } }
+  /* Only the eye needs the short form, so it is not text in the page. */
+  .armed-short { display: none; }
+  .armed-short::before { content: "Armed"; }
+  /* A full bar fits one row from 1280 px. What it leaves out is clipped, not
+     removed, so a screen reader still has it. No control is left out. */
+  @media (max-width: 1800px) {
+    .bar-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .armed-short { display: inline; }
+  }
+  @media (max-width: 1560px) {
+    .designs label:not(:has(:checked)) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
 
   .plain { display: grid; grid-template-columns: 11rem minmax(0, 1fr); min-height: 0; }
   .plain nav { display: grid; align-content: start; padding: 1rem .5rem; }
