@@ -31,6 +31,9 @@ function requireRule(ok: unknown, code = "forbidden"): asserts ok {
   if (!ok) throw new Denied(code);
 }
 
+// Before acceptance an approval request is about assigning, as in deliver.
+const gateOwner = (job: Job) => job.phase === "created" || job.phase === "delivered" ? null : job.owner;
+
 export class TaskService {
   private readonly auth: Authority;
   private readonly journal: TaskJournal;
@@ -92,6 +95,13 @@ export class TaskService {
     const page = this.journal.latest(bounds.open, bounds.closed);
     const involved = new Set<string>();
     const times: number[] = [];
+    // Tasks between the same two sessions share one tier.
+    const tiers = new Map<string, Principal["tier"] | null>();
+    const tierOf = (job: Job) => {
+      const pair = `${job.origin} ${gateOwner(job) ?? ""}`;
+      if (!tiers.has(pair)) tiers.set(pair, this.gateTier(job, now));
+      return tiers.get(pair)!;
+    };
     const tasks = page.rows.map(({ id, snapshot, evidence }) => {
       const job = snapshot as Job;
       const open = !isTerminal(job);
@@ -105,7 +115,7 @@ export class TaskService {
       return {
         id, job, evidence, pending, overdue: open && now - job.changedAt >= job.timeoutMs,
         tier: pending && pending !== "inactive_grant" && pending !== "profile_required"
-          ? this.gateTier(job, now) : null
+          ? tierOf(job) : null
       };
     });
     const sessions = this.db.prepare(`
@@ -139,8 +149,7 @@ export class TaskService {
   private gateTier(job: Job, now: number) {
     try {
       const origin = this.auth.active(job.origin, now);
-      // Before acceptance the request is about assigning, as in deliver.
-      const owner = job.phase === "created" || job.phase === "delivered" ? null : job.owner;
+      const owner = gateOwner(job);
       return this.auth.effective(origin,
         owner ? this.auth.active(owner, now) : { role: "builder", tier: "C" });
     } catch (error) {
@@ -151,7 +160,8 @@ export class TaskService {
 
   // One page of recorded task changes, newest first.
   timeline(filter: Parameters<TaskJournal["entries"]>[0]) {
-    return this.journal.entries(filter).map(({ snapshot, ...row }) => ({ ...row, job: snapshot as Job }));
+    const { rows, rest } = this.journal.entries(filter);
+    return { rest, rows: rows.map(({ snapshot, ...row }) => ({ ...row, job: snapshot as Job })) };
   }
   // AR4.14 dashboard reads end.
 

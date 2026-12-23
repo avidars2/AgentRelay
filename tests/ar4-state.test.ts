@@ -480,7 +480,8 @@ test("the view holds the open and closed limits and counts what it leaves out", 
   assert.deepEqual(view.tasks.map(task => task.id), names(0, total));
   assert.deepEqual(view.omitted, { tasks: 0, messages: 0 });
 
-  // Past them the oldest closed and the longest unchanged open tasks go.
+  // Past them the oldest closed tasks go, and the open ones that time out
+  // last. An overdue task or an old request is never the one left out.
   const extra = 3;
   add(total, extra, true);
   add(total + extra, extra, false);
@@ -491,7 +492,7 @@ test("the view holds the open and closed limits and counts what it leaves out", 
   assert.equal(view.tasks.length, total);
   assert.deepEqual(view.omitted, { tasks: 2 * extra, messages: 0 });
   assert.deepEqual(view.tasks.map(task => task.id), [
-    ...names(extra, limits.closedTasks), ...names(limits.closedTasks + extra, total + 2 * extra)
+    ...names(extra, limits.closedTasks), ...names(limits.closedTasks, total), ...names(total, total + extra)
   ]);
   assert.deepEqual(view.tasks.filter(task => task.phase === "cancelled").map(task => task.id),
     [...names(extra, limits.closedTasks), ...names(total, total + extra)]);
@@ -502,4 +503,84 @@ test("the view holds the open and closed limits and counts what it leaves out", 
   s.messages.changed();
   view = s.state.snapshot();
   assert.deepEqual([view.messages.length, view.messages[0]!.id, view.omitted.messages], [limits.messages, "m5", 5]);
+});
+
+test("two hundred work approvals look up their shared tier once", t => {
+  const s = studio(t);
+  for (let index = 0; index < limits.openTasks; index++) s.accepted("task" + index);
+  s.operator({ op: "tier", session: s.builder, tier: "A" });
+  let view = s.state.snapshot();
+  s.state.invalidate();
+  // The view, three rule checks for each task and three for the one pair.
+  assert.equal(s.sql(() => { view = s.state.snapshot(); }), 4 + 3 * limits.openTasks + 3);
+  assert.equal(view.approvals.length, limits.openTasks);
+  assert.ok(view.approvals.every(item => item.tier === "A"));
+});
+
+test("name and pause come from the session source, asked once for each rebuild", t => {
+  const known = new Map<string, { name: string | null; paused: boolean | null }>();
+  const asked: string[][] = [];
+  const s = studio(t, { sessionFacts: ids => { asked.push([...ids]); return known; } });
+  s.accepted("job", "research");
+  s.act(keys.builder, "start", "job", 3);
+  s.operator({ op: "tier", session: s.origin, tier: "A" });
+  s.create("next");
+  const tab = s.tab();
+  const label = "Builder " + s.builder.slice(0, 8);
+  const builder = () => find(tab.view.agents, s.builder);
+  // Nothing known: a label, and no claim of a pause.
+  assert.deepEqual([builder().name, builder().state, builder().session!.paused], [label, "working", false]);
+  known.set(s.builder, { name: null, paused: null });
+  s.state.invalidate();
+  assert.equal(tab.deltas.length, 0);
+  known.set(s.builder, { name: "Moss", paused: true });
+  s.state.invalidate();
+  assert.deepEqual([builder().name, builder().state, builder().session!.paused], ["Moss", "paused", true]);
+  assert.equal(tab.view.approvals[0]!.target, "Moss");
+  assert.deepEqual(asked, Array(3).fill([s.origin, s.builder, s.reviewer]));
+  // A revoked session that still owns work keeps its name.
+  s.operator({ op: "revoke", session: s.builder });
+  s.state.invalidate();
+  assert.deepEqual([builder().name, builder().state, builder().session], ["Moss", "expired", null]);
+});
+
+test("a deadline between the snapshot and the subscription costs a tab no resync", t => {
+  const s = studio(t);
+  s.create("slow", "edit", { timeoutMs: 60_000 });
+  const sent = s.state.snapshot();
+  s.advance(60_000);
+  const deltas: Parameters<Parameters<typeof s.state.onDelta>[0]>[0][] = [];
+  s.state.onDelta(delta => deltas.push(delta));
+  assert.deepEqual(deltas.map(delta => [delta.from, delta.to]), [[1, 2]]);
+  assert.deepEqual(applyDelta(sent, deltas[0]!, s.clock()), s.state.snapshot());
+});
+
+test("a rebuild that fails in the timer is tried again after a growing, bounded wait", t => {
+  const s = studio(t);
+  s.create("slow", "edit", { timeoutMs: 60_000 });
+  const tab = s.tab();
+  const list = s.devices.list;
+  s.devices.list = () => { throw Error("The device service stopped"); };
+  s.advance(60_000);
+  s.timers.fire();
+  const waits: number[] = [];
+  for (let round = 0; round < 8; round++) {
+    waits.push(s.timers.only().ms);
+    s.timers.fire();
+  }
+  assert.deepEqual(waits, [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+  assert.equal(tab.deltas.length, 0);
+  s.devices.list = list;
+  s.timers.fire();
+  assert.equal(taskOf(tab.view, "slow").overdue, true);
+  // Back to the one deadline.
+  assert.equal(s.timers.only().ms, grantMs - 60_000);
+});
+
+test("a capability object of the message provider stays its own", t => {
+  const s = studio(t);
+  const shared = { available: true } as const;
+  s.messages.capability = () => shared;
+  assert.deepEqual(s.state.snapshot().agents[0]!.messaging, shared);
+  assert.equal(Object.isFrozen(shared), false);
 });

@@ -35,14 +35,83 @@ test("a view over the byte budget loses its oldest closed tasks, then its oldest
   const allClosed = cost(closedOld, closedMid, closedNew);
   assert.deepEqual(shown(size - allClosed), ["open-old,open-new", "m-new,m-old,m-mid", 7, 6]);
   assert.deepEqual(shown(size - allClosed - 1), ["open-old,open-new", "m-new,m-mid", 7, 7]);
-  // Open tasks stay, even when they alone are too much.
-  assert.deepEqual(shown(10), ["open-old,open-new", "", 7, 9]);
   // Whenever leaving rows out is enough, the result is within the budget.
-  const least = bytes(fit(full, 10));
-  for (let budget = size; budget >= least; budget -= 7) {
+  const least = bytes({ ...full, tasks: full.tasks.filter(task => task.id.startsWith("open")), messages: [],
+    omitted: { tasks: 7, messages: 9 } });
+  for (let budget = size; budget >= least; budget--) {
+    const fitted = fit(full, budget);
+    assert.ok(bytes(fitted) <= budget, `budget ${budget}`);
+    assert.doesNotMatch(JSON.stringify(fitted), /not shown/);
+  }
+  assert.deepEqual(shown(least), ["open-old,open-new", "", 7, 9]);
+  assert.equal(full.tasks.length, 5);
+});
+
+test("the measured size counts, also when omitted gains digits and a last row has no comma", () => {
+  const full = { ...view([row("open", "running", 1), row("c1", "failed", 2), row("c2", "failed", 3)],
+    [message("m1", 1), message("m2", 2)]), omitted: { tasks: 8, messages: 99 } };
+  const least = bytes({ ...full, tasks: full.tasks.slice(0, 1), messages: [], omitted: { tasks: 10, messages: 101 } });
+  for (let budget = bytes(full); budget >= least; budget--) {
     assert.ok(bytes(fit(full, budget)) <= budget, `budget ${budget}`);
   }
-  assert.equal(full.tasks.length, 5);
+});
+
+test("text that no row can make room for is cut with a marker, and past that there is no view", () => {
+  const long = "\u0001".repeat(300), pair = "😀".repeat(300);
+  const open = (id: string, changedAt: number) => ({
+    ...row(id, "running", changedAt), title: "Bake", instruction: long, alternative: pair, report: null,
+    evidence: "short", repository: null, milestone: null, requires: ["x".repeat(48)], resources: ["y".repeat(48)]
+  });
+  const full = { ...view([open("one", 1), open("two", 2), row("closed", "failed", 1)], [message("m", 1)]),
+    machines: [], agents: [], approvals: [] } as WorkspaceView;
+  const fitted = fit(full, 5_000);
+  assert.ok(bytes(fitted) <= 5_000);
+  assert.deepEqual([fitted.tasks.map(task => task.id), fitted.messages, fitted.omitted],
+    [["one", "two"], [], { tasks: 5, messages: 7 }]);
+  for (const task of fitted.tasks) {
+    // What is kept and what the marker counts add up to the whole text.
+    for (const [text, whole] of [[task.instruction, long], [task.alternative!, pair]] as const) {
+      const [, kept, left] = /^(.*)… \[(\d+) more characters are not shown\]$/su.exec(text)!;
+      assert.ok(kept!.length > 0 && whole.startsWith(kept!));
+      assert.equal(kept!.length + Number(left), whole.length);
+      assert.equal(Buffer.from(kept!).toString(), kept);
+    }
+    // Short text, ids and unknown values stay as they are.
+    assert.deepEqual([task.title, task.evidence, task.report, task.requires, task.resources],
+      ["Bake", "short", null, ["x".repeat(48)], ["y".repeat(48)]]);
+  }
+  assert.equal(full.tasks[0]!.instruction, long);
+  assert.throws(() => fit(full, 500), /too large for one view/);
+});
+
+test("a view fits one frame at the row limits with text that JSON writes as six bytes", t => {
+  for (const unit of ["\u0001", "\ud800"]) {
+    const s = world(t);
+    s.grant(keys.issuer, "orchestrator");
+    const text = unit.repeat(240);
+    const name = (index: number) => ("t" + String(index).padStart(3, "0")).padEnd(48, "x");
+    const resources = Array.from({ length: 8 }, (_, index) => ("r" + index).padEnd(48, "y"));
+    for (let index = 0; index < limits.openTasks; index++) {
+      s.advance(10);
+      const id = name(index);
+      s.create(id, "edit", { instruction: text, resources,
+        requires: Array.from({ length: Math.min(8, index) }, (_, before) => name(before)) });
+      s.act(keys.issuer, "block", id, 1, { evidence: text });
+      s.act("", "resolve", id, 2, { evidence: text });
+      s.act(keys.issuer, "correct", id, 3, { instruction: text.slice(1) + "y" });
+      s.act(keys.issuer, "correct", id, 3, { instruction: text.slice(1) + "z" });
+    }
+    s.messages.rows = Array.from({ length: limits.messages }, (_, index) => message("m" + index, start, text));
+    const shown = s.state.snapshot();
+    const frame = bytes({ type: "snapshot", protocol: 1, now: s.clock(), view: shown });
+    assert.ok(frame <= limits.frameBytes, `${frame} bytes`);
+    assert.equal(shown.tasks.length, limits.openTasks);
+    assert.deepEqual(shown.omitted, { tasks: 0, messages: limits.messages });
+    assert.ok(shown.tasks.every(task => /\d+ more characters are not shown\]$/.test(task.instruction)));
+    // The store and the history keep the whole text.
+    assert.equal(s.state.history({ taskId: name(0), search: "resolve" }).entries[0]!.evidence!.length, 240);
+    t.diagnostic(`${JSON.stringify(unit)}: ${frame} bytes`);
+  }
 });
 
 test("full-length multi-byte text at the row limits still fits one frame", t => {

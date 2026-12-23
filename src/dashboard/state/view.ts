@@ -13,6 +13,10 @@ type TaskRow = Overview["tasks"][number];
 // of the client socket reports these. The task service only knows grants.
 export type Connected = { fingerprint: string; machine: string | null; connectedAt: number | null };
 
+// What the owner of working sessions knows about them. Null means that it
+// does not know. An id without an entry is not known at all.
+export type SessionFacts = { name: string | null; paused: boolean | null };
+
 // An approval request is one task version waiting for the operator.
 export const approvalId = (taskId: string, taskVersion: number) => `gate-${taskId}-${taskVersion}`;
 
@@ -66,7 +70,8 @@ const label = (role: Role, session: string) =>
 
 export function people(
   sessions: Overview["sessions"], tasks: TaskView[], connected: Connected[], now: number,
-  messaging: (agentId: string) => Capability
+  messaging: (agentId: string) => Capability,
+  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -82,26 +87,30 @@ export function people(
     if (task.phase === "running") working.add(task.owner);
     if ((latest.get(task.owner)?.changedAt ?? -Infinity) <= task.changedAt) latest.set(task.owner, task);
   }
-  // Not reported by any client yet: provider, model and usage. A session
-  // cannot be paused by the service, so paused is always false.
+  // A revoked session keeps its tasks until the operator moves them.
+  const granted = new Set(sessions.map(grant => grant.session));
+  const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
+  const facts = known([...granted, ...ended.map(([session]) => session)]);
+  const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
+  // Not reported by any client yet: provider, model and usage.
   const unknown = { provider: null, model: null, usage: null } as const;
   const agents = sessions.map((grant): Agent => {
     const link = links.get(grant.fingerprint);
+    // The contract has no word for a pause that is not known. The task
+    // service alone pauses nobody.
+    const paused = facts.get(grant.session)?.paused ?? false;
     return {
-      id: grant.session, name: label(grant.role, grant.session), machine: link?.machine ?? null,
+      id: grant.session, name: nameOf(grant.role, grant.session), machine: link?.machine ?? null,
       role: grant.role, primary: grant.primary, tier: grant.tier,
       state: !link ? "offline" : grant.expires <= now ? "expired"
-        : working.has(grant.session) ? "working" : "waiting",
+        : paused ? "paused" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: grant.expires, paused: false }, messaging: messaging(grant.session)
+      session: { expires: grant.expires, paused }, messaging: messaging(grant.session)
     };
   });
-  // A revoked session keeps its tasks until the operator moves them.
-  const granted = new Set(sessions.map(grant => grant.session));
-  for (const [session, role] of [...held].sort(([a], [b]) => a < b ? -1 : 1)) {
-    if (granted.has(session)) continue;
+  for (const [session, role] of ended) {
     agents.push({
-      id: session, name: label(role, session), machine: null, role, primary: false, tier: "A",
+      id: session, name: nameOf(role, session), machine: null, role, primary: false, tier: "A",
       state: "expired", ...unknown, reportsTo: latest.get(session)?.origin ?? null,
       session: null, messaging: messaging(session)
     });

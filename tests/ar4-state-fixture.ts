@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { createStateProvider, type Connected } from "../src/dashboard/state/index.js";
+import { createStateProvider, type Connected, type StateOptions } from "../src/dashboard/state/index.js";
 import { TaskService } from "../src/task-service.js";
 import type {
   Capability, HistoryEntry, HistoryPage, HistoryQuery, IntentKind, Machine, Message, WorkspaceView
@@ -47,7 +47,7 @@ const told = (item: Message): HistoryEntry => ({
   deliveries: item.deliveries, important: false
 });
 
-export function world(t: TestContext) {
+export function world(t: TestContext, extra: Pick<StateOptions, "sessionFacts" | "history"> = {}) {
   const path = join(disposable(t), "tasks.sqlite");
   let now = start;
   const clock = () => now;
@@ -120,7 +120,7 @@ export function world(t: TestContext) {
     const service = new TaskService(db, clock);
     const state = createStateProvider({
       workspace: { id: "ar3", name: "Studio" }, tasks: service, devices, messages, clients,
-      capabilities: () => capabilities, clock, timers
+      capabilities: () => capabilities, clock, timers, ...extra
     });
     return { db, service, state };
   }
@@ -138,6 +138,7 @@ export function world(t: TestContext) {
   const self = {
     keys, clock, devices, messages, clients, capabilities, timers, operator, request,
     get state() { return live.state; },
+    get service() { return live.service; },
     advance(ms: number) { now += ms; },
     connect(key: string, machineId: string | null = null) {
       clients.rows.push({ fingerprint: key, machine: machineId, connectedAt: now });
@@ -195,14 +196,14 @@ export function world(t: TestContext) {
 }
 
 // The three sessions of most tests. The reviewer is granted but not connected.
-export function studio(t: TestContext) {
-  const w = world(t);
+export function studio(t: TestContext, extra: Parameters<typeof world>[1] = {}) {
+  const w = world(t, extra);
   const origin = w.grant(keys.issuer, "orchestrator");
   const builder = w.grant(keys.builder, "builder");
   const reviewer = w.grant(keys.reviewer, "reviewer");
   w.connect(keys.issuer, "studio");
   w.connect(keys.builder, "mobile");
-  return { ...w, get state() { return w.state; }, origin, builder, reviewer };
+  return { ...w, get state() { return w.state; }, get service() { return w.service; }, origin, builder, reviewer };
 }
 
 export const find = <T extends { id: string }>(rows: T[], id: string): T => {

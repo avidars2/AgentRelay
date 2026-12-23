@@ -7,10 +7,11 @@ import type {
 } from "../../../dashboard/src/live/contracts/service.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { fit, viewBytes } from "./fit.js";
-import { createHistory } from "./history.js";
-import { approval, people, taskView, type Connected } from "./view.js";
+import { createHistory, type EntrySource } from "./history.js";
+import { approval, people, taskView, type Connected, type SessionFacts } from "./view.js";
 
-export { approvalId, type Connected } from "./view.js";
+export type { EntrySource } from "./history.js";
+export { approvalId, type Connected, type SessionFacts } from "./view.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 // The service can stop while a deadline is still ahead.
@@ -20,6 +21,8 @@ const systemTimers: Timers = {
 };
 // Longer waits overflow a timer. It then fires early and is set again.
 const longestWait = 2_147_483_647;
+// A rebuild that failed is tried again, each time after twice the wait.
+const firstRetry = 1_000, longestRetry = 60_000;
 
 export type StateOptions = {
   workspace: { id: string; name: string };
@@ -28,6 +31,12 @@ export type StateOptions = {
   messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange">;
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
+  // Name and pause of working sessions. Asked once for each rebuild, with
+  // every listed session. Without it names are labels and nobody is paused.
+  // Pass it before the pause action is available, or the view would be wrong.
+  sessionFacts?: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>;
+  // More history besides tasks and messages, by a short name, at most three.
+  history?: Record<string, EntrySource>;
   // The same clock as the task service, so both agree on what has expired.
   clock: () => number;
   timers?: Timers;
@@ -47,12 +56,15 @@ function freeze<T>(value: T): T {
 export function createStateProvider(options: StateOptions): StateProvider {
   const { workspace, tasks, devices, messages, clients, capabilities, clock } = options;
   const timers = options.timers ?? systemTimers;
+  const sessionFacts = options.sessionFacts ?? (() => new Map());
   const listeners = new Set<Listener>();
   let cached: WorkspaceView | null = null;
   // Set by a commit that nobody was listening to. The next reader rebuilds.
   let stale = false;
   // The next time that expiry or a timeout changes the view without a commit.
   let deadline: number | null = null;
+  // Rebuilds that failed since the last one that worked.
+  let failures = 0;
   let timer: unknown;
   let closed = false;
 
@@ -65,7 +77,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
-      agentId => messages.capability(agentId));
+      agentId => structuredClone(messages.capability(agentId)), sessionFacts);
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -85,7 +97,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
   const isFresh = (now: number) => !!cached && !stale && (deadline === null || now < deadline);
 
   // Nobody waits for a timer or a provider signal. A rebuild that fails
-  // there stays marked stale, so the next reader retries and gets the error.
+  // there stays marked stale. The timer or the next reader tries again.
   const unattended = (run: () => void) => () => {
     try {
       run();
@@ -95,18 +107,28 @@ export function createStateProvider(options: StateOptions): StateProvider {
   function arm(now: number) {
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
-    if (!listeners.size || deadline === null) return;
+    const wait = failures ? Math.min(longestRetry, firstRetry * 2 ** (failures - 1))
+      : deadline === null ? null : Math.max(0, deadline - now);
+    if (!listeners.size || wait === null) return;
     timer = timers.set(unattended(() => {
       timer = undefined;
       refresh(clock());
-    }), Math.min(Math.max(0, deadline - now), longestWait));
+    }), Math.min(wait, longestWait));
   }
 
   function refresh(now: number) {
     const before = cached;
     // A rebuild that fails must not leave the old view looking current.
     stale = true;
-    const after = build(now, (before?.version ?? 0) + 1);
+    let after: WorkspaceView;
+    try {
+      after = build(now, (before?.version ?? 0) + 1);
+    } catch (error) {
+      failures++;
+      arm(now);
+      throw error;
+    }
+    failures = 0;
     stale = false;
     const delta = before && diff(before, after);
     const visible = !delta || Object.keys(delta.set).some(key => key !== "version") ||
@@ -136,15 +158,16 @@ export function createStateProvider(options: StateOptions): StateProvider {
       if (!isFresh(now)) refresh(now);
       return { ...cached!, now };
     },
-    history: createHistory(tasks, messages),
+    history: createHistory(tasks, messages, options.history),
     invalidate,
     onDelta(listener) {
       if (closed) return () => {};
-      // Deltas continue from the view that a snapshot would return now.
       const now = clock();
-      if (cached && !isFresh(now)) refresh(now);
+      // Deltas continue from the last snapshot, also when a deadline passed
+      // since. So the listener joins before the view catches up.
       listeners.add(listener);
-      arm(now);
+      if (cached && !isFresh(now)) unattended(() => refresh(now))();
+      else arm(now);
       return () => {
         listeners.delete(listener);
         if (!listeners.size) arm(clock());

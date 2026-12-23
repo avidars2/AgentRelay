@@ -5,7 +5,8 @@ import { applyDelta, protocolVersion, type ServerFrame } from "./contracts/wire"
 
 export type ViewStore = {
   // Feed frames in arrival order. "resync" means: send { type: "resync" } once
-  // and ignore deltas until the next snapshot. "closed" follows a bye frame.
+  // and ignore deltas until the next snapshot. "closed" follows a bye frame,
+  // or a snapshot of another protocol version. Do not reconnect after that one.
   receive(frame: ServerFrame): "ok" | "resync" | "closed";
   current(): WorkspaceView | null;
   subscribe(listener: (view: WorkspaceView) => void): () => void;

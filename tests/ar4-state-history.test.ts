@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { HistoryEntry, HistoryQuery } from "../dashboard/src/contracts.js";
+import { createHistory } from "../src/dashboard/state/history.js";
+import type { EntrySource } from "../src/dashboard/state/index.js";
+import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { keys, message, start, studio } from "./ar4-state-fixture.js";
 
 const note = { evidence: "checked-the-local-log" };
@@ -201,9 +204,11 @@ test("a cursor or query that the service did not hand out is refused", t => {
   const cursor = (place: unknown) => Buffer.from(JSON.stringify(place)).toString("base64url");
   const next = s.state.history({ limit: 2 }).next!;
   for (const bad of [
-    "garbage", next.slice(0, -4), cursor({ before: 3 }), cursor({ before: -1, messages: null }),
-    cursor({ before: 3, messages: null, extra: 1 }), cursor({ before: "3", messages: null }),
-    cursor({ before: 3, messages: true }), "x".repeat(1_025)
+    "garbage", next.slice(0, -4), "x".repeat(513), cursor(null), cursor({ at: 1 }),
+    cursor({ at: 1, after: { journal: "3" } }), cursor({ at: 1, after: { journal: "3", messages: null, extra: "1" } }),
+    cursor({ at: 1, after: { journal: "3", messages: null }, extra: 1 }), cursor({ at: "1", after: { journal: "3", messages: null } }),
+    ...[3, true, "-1", "", "3 OR 1=1", "m1", "9".repeat(16)].map(journal => cursor({ at: 1, after: { journal, messages: null } })),
+    ...[true, "", "a b", "x".repeat(49)].map(messages => cursor({ at: 1, after: { journal: "3", messages } }))
   ]) {
     assert.throws(() => s.state.history({ cursor: bad }), /invalid/, bad);
   }
@@ -212,4 +217,163 @@ test("a cursor or query that the service did not hand out is refused", t => {
   }
   // A search past the bound is cut to it, not refused.
   assert.deepEqual(s.state.history({ search: "x".repeat(5_000) }), { entries: [], next: null });
+});
+
+test("search ignores case in every alphabet and takes the text literally", t => {
+  const s = studio(t);
+  const notes = ["Überprüfung fehlt", "ÉCOLE fermée", "Straße gesperrt", "ΟΔΟΣ ΑΒ", "ПРОВЕРКА", "U\u0308bung", "100%_done \\ 'x' OR 1=1"];
+  notes.forEach((evidence, index) => {
+    s.create("task" + index);
+    s.act(keys.issuer, "block", "task" + index, 1, { evidence });
+  });
+  const found = (search: string) => s.state.history({ search }).entries.map(entry => entry.taskId);
+  for (const [index, evidence] of notes.entries()) {
+    for (const search of [evidence, evidence.toLowerCase(), evidence.toUpperCase()]) {
+      assert.deepEqual(found(search), ["task" + index], search);
+    }
+  }
+  assert.deepEqual(found("ÜBERPRÜFUNG"), ["task0"]);
+  assert.deepEqual(found("überprüfung"), ["task0"]);
+  // Two ways to write the same letter.
+  assert.deepEqual(found("übung"), ["task5"]);
+  assert.deepEqual(found("οδοσ"), ["task3"]);
+  for (const search of ["%", "_", "\\", "'"]) assert.deepEqual(found(search), ["task6"], search);
+  assert.deepEqual(found("U%g"), []);
+  assert.deepEqual(found("' OR 1=1 --"), []);
+});
+
+test("a filter looks at a bounded number of rows for each page and then continues", t => {
+  const s = studio(t);
+  for (let index = 0; index < 25; index++) {
+    s.advance(1_000);
+    s.create("task" + index);
+    if (index === 2) s.messages.rows.push(message("needle", s.clock(), "A needle in the messages"));
+  }
+  s.act(keys.issuer, "block", "task0", 1, { evidence: "needle" });
+  const scans: number[] = [];
+  const history = createHistory({
+    timeline(filter) {
+      scans.push(filter.scan);
+      const page = s.service.timeline(filter);
+      if (page.rest) assert.equal(page.rest, (filter.before ?? 27) - filter.scan);
+      return page;
+    }
+  }, s.messages, {}, 10);
+  const pages: string[][] = [];
+  let cursor: string | undefined;
+  do {
+    const page = history({ search: "needle", cursor });
+    pages.push(ids(page.entries));
+    cursor = page.next ?? undefined;
+  } while (cursor);
+  // The message waits until every newer journal row was looked at.
+  assert.deepEqual(pages, [["journal-26"], [], ["needle"]]);
+  assert.deepEqual(scans, [10, 10, 10]);
+  assert.equal(s.sql(() => history({ search: "needle" })), 2);
+  assert.equal(s.sql(() => history({})), 1);
+});
+
+test("what arrives while a reader pages never shows below older entries", t => {
+  const s = studio(t);
+  s.messages.rows.push(message("old", start));
+  for (let index = 0; index < 6; index++) {
+    s.advance(1_000);
+    s.create("task" + index);
+  }
+  const first = s.state.history({ limit: 3 });
+  assert.deepEqual(ids(first.entries), ["journal-6", "journal-5", "journal-4"]);
+  s.advance(1_000);
+  for (let index = 0; index < 4; index++) s.messages.rows.push(message("new" + index, s.clock()));
+  assert.deepEqual(ids(everyPage(s, { limit: 3, cursor: first.next! }).entries),
+    ["journal-3", "journal-2", "journal-1", "old"]);
+
+  // More than one read of arrivals gives a short page, never a wrong one.
+  s.messages.rows.push(...Array.from({ length: 60 }, (_, index) => message("many" + index, s.clock())));
+  const short = s.state.history({ limit: 3, cursor: first.next! });
+  assert.deepEqual(short.entries, []);
+  assert.deepEqual(ids(everyPage(s, { limit: 3, cursor: short.next! }).entries),
+    ["journal-3", "journal-2", "journal-1", "old"]);
+
+  // The same for the journal when messages filled the first page.
+  const later = Array.from({ length: 3 }, (_, index) => message("top" + index, s.clock() + 1 + index));
+  s.messages.rows.push(...later);
+  const top = s.state.history({ limit: 3 });
+  assert.deepEqual(ids(top.entries), ["top2", "top1", "top0"]);
+  s.advance(5_000);
+  s.create("late");
+  assert.deepEqual(ids(s.state.history({ limit: 1, cursor: top.next! }).entries), ["many59"]);
+});
+
+test("a restart entry does not repeat the note of an earlier action", t => {
+  const s = studio(t);
+  s.accepted("job");
+  s.act(keys.builder, "start", "job", 3);
+  s.act(keys.builder, "block", "job", 4, { evidence: "the-asset-is-missing" });
+  s.restart();
+  const [restart, block] = s.state.history({ limit: 2 }).entries;
+  assert.deepEqual([restart!.actor, restart!.action, restart!.evidence], ["service", "interrupt", null]);
+  assert.equal(block!.evidence, "the-asset-is-missing");
+});
+
+const decision = (seq: number, at: number): HistoryEntry => ({
+  id: "action-" + seq, at, actor: "operator", category: "authority", action: "freeze",
+  summary: "Stopped new work.", taskId: null, revision: null, taskVersion: null, evidence: null,
+  deliveries: null, important: true
+});
+
+test("another source joins the pages, the filters and the cursor", t => {
+  const recorded: HistoryEntry[] = [];
+  const asked: HistoryQuery[] = [];
+  const actions: EntrySource = query => {
+    asked.push(query);
+    const all = [...recorded].reverse().filter(entry => !query.taskId || entry.taskId === query.taskId);
+    const from = query.cursor ? all.findIndex(entry => entry.id === query.cursor) + 1 : 0;
+    const entries = all.slice(from, from + query.limit!);
+    return { entries, next: from + entries.length < all.length ? entries.at(-1)!.id : null };
+  };
+  const s = studio(t, { history: { actions } });
+  for (let index = 1; index <= 4; index++) {
+    s.advance(1_000);
+    s.create("task" + index);
+    s.messages.rows.push(message("m" + index, s.clock()));
+    recorded.push(decision(index, s.clock()));
+  }
+  // On equal times: journal, messages, then the others.
+  const whole = [4, 3, 2, 1].flatMap(index => ["journal-" + index, "m" + index, "action-" + index]);
+  for (const limit of [1, 2, 3, 5, 12, 50]) {
+    assert.deepEqual(ids(everyPage(s, { limit }).entries), whole, `page size ${limit}`);
+  }
+  assert.deepEqual(ids(everyPage(s, { taskId: "task1" }).entries), ["journal-1"]);
+  asked.length = 0;
+  s.state.history({ search: " Freeze ", importantOnly: true, limit: 500 });
+  assert.deepEqual(asked, [{ search: "Freeze", taskId: undefined, importantOnly: true, cursor: undefined, limit: limits.historyPage }]);
+});
+
+test("a source that breaks its page rules fails by name, and the largest cursor passes the host", t => {
+  const s = studio(t);
+  s.create("job");
+  s.create("other");
+  const using = (more: Record<string, EntrySource>) => createHistory(s.service, s.messages, more);
+  const empty: EntrySource = () => ({ entries: [], next: null });
+  for (const next of ["x".repeat(49), "a b", "", "é"]) {
+    assert.throws(() => using({ actions: () => ({ entries: [], next }) })({}), /source actions broke its page rules/);
+  }
+  assert.throws(() => using({ actions: () => ({ entries: [decision(1, 1), decision(2, 1)], next: null }) })({ limit: 1 }),
+    /source actions broke/);
+  // A cursor that never moves would page for ever.
+  const stuck = using({ actions: () => ({ entries: [decision(1, start + 1)], next: "same" }) });
+  assert.throws(() => stuck({ limit: 1, cursor: stuck({ limit: 1 }).next! }), /source actions broke/);
+  for (const name of ["journal", "messages", "Actions", "a".repeat(13)]) {
+    assert.throws(() => using({ [name]: empty }), /Not a free history source name/);
+  }
+  assert.throws(() => using({ a: empty, b: empty, c: empty, d: empty }), /Too many/);
+
+  const long: EntrySource = ({ cursor, limit }) => ({ next: (cursor ? "y" : "z").repeat(48),
+    entries: Array.from({ length: limit! }, (_, index) => decision(index, start + 0.12345)) });
+  const names = ["a", "b", "c"].map(letter => letter.repeat(12));
+  const page = createHistory(s.service, { history: long }, Object.fromEntries(names.map(name => [name, long])));
+  s.messages.rows.push(message("m", start));
+  const next = page({ limit: 1 }).next!;
+  assert.ok(next.length <= 512, `${next.length}`);
+  assert.equal(page({ limit: 1, cursor: next }).entries.length, 1);
 });
