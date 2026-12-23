@@ -8,7 +8,7 @@ import {
   capital, count, findAgent, handoffCaution, offeredWork, position, promotion, replacements, roleImpact,
   transferable
 } from "./model";
-import { Expiring, Gone, Outdated, TierLine, WorkList } from "./parts";
+import { Expiring, Gone, MessageLine, Outdated, TierLine, WorkList } from "./parts";
 
 // Changes only the assignment. Accepted and directed work stays where it is,
 // and a position that becomes empty stays empty until the operator fills it.
@@ -60,9 +60,10 @@ function RolePreview({ seen, agent, role, primary }: {
     <ul>
       {demoted && <li>{demoted.name} stops being primary {role} and becomes supporting.</li>}
       {vacated && <li><strong>No agent becomes primary {vacated} in its place.</strong> Nobody is
-        promoted automatically. Until you choose one, messages to the {vacated} role have no
-        recipient{vacated === "builder" && " and offered work is not accepted"}.</li>}
+        promoted automatically. Until you choose one, messages to the {vacated} role
+        wait{vacated === "builder" && " and offered work is not accepted"}.</li>}
       {primary && <TierLine agent={agent} />}
+      {primary && <MessageLine seen={seen} role={role} next={agent.id} name={agent.name} />}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -142,7 +143,10 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
       : <p><strong>The primary {agent.role} does not change.</strong>{" "}
           {stays?.id === next.id ? `${next.name} stays primary and` : `${stays?.name} stays primary. ${next.name}`}
           {" "}takes over only the tasks you list.</p>}
-    <ul><TierLine agent={next} /></ul>
+    <ul>
+      <TierLine agent={next} />
+      {becomesPrimary && <MessageLine seen={seen} role={agent.role} next={next.id} name={next.name} />}
+    </ul>
     <Expiring seen={seen} primary={stays?.id === next.id ? null : stays} instead={next.name} />
     {work.length > 0
       ? <fieldset className="agent-tasks">

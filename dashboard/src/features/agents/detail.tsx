@@ -11,6 +11,8 @@ const finishedShown = 3;
 const stateNotes: Record<Agent["state"], string> = {
   waiting: "It can take new work.",
   working: "It has running work.",
+  "busy externally": "It reports work outside this workspace.",
+  unresponsive: "It was observed not answering. Running work may have an unknown outcome.",
   offline: "Its machine is not connected. Running work may have an unknown outcome.",
   "usage limited": "Its reported usage reached the limit, so it takes no new work.",
   paused: "You paused it. It takes no new work but can still report.",

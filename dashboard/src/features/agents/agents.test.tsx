@@ -333,19 +333,34 @@ test("a refused handoff is shown as not done, and a confirmed one moves exactly 
 });
 
 test("a target that changed first is refused, reviewed again and only then confirmed", async () => {
+  const { user, source, submit, agent } = await open("Conflicting instructions");
+  await pick(user, "Rowan");
+  await user.click(details("Rowan").getByRole("button", { name: "Resume Rowan" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  source.failNext("version_conflict");
+  await user.click(dialog.getByRole("button", { name: "Resume Rowan" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
+  expect((await agent("rowan")).session).toMatchObject({ paused: true });
+  expect(screen.queryByText("Confirmed")).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Review the latest state" }));
+  await user.click(dialog.getByRole("button", { name: "Resume Rowan" }));
+  expect(await screen.findByText("Confirmed")).toBeVisible();
+  expect(submit.mock.calls[1]![0]).toMatchObject({ policyVersion: 10 });
+  expect((await agent("rowan")).session).toMatchObject({ paused: false });
+});
+
+test("a pause only takes authority away, so older rules never stop or warn about it", async () => {
   const { user, source, submit, agent } = await open();
   await pick(user, "Flint");
   await user.click(details("Flint").getByRole("button", { name: "Pause Flint" }));
   const dialog = within(await screen.findByRole("dialog"));
+  await act(async () => { await source.submit({ kind: "freeze", enabled: true, policyVersion: 9,
+    operationId: "elsewhere", expectedVersion: 1 }); });
+  expect(dialog.queryByRole("status")).toBeNull();
   source.failNext("version_conflict");
   await user.click(dialog.getByRole("button", { name: "Pause Flint" }));
-  expect(await dialog.findByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
-  expect((await agent("flint")).session).toMatchObject({ paused: false });
-  expect(screen.queryByText("Confirmed")).toBeNull();
-  await user.click(dialog.getByRole("button", { name: "Review the latest state" }));
-  await user.click(dialog.getByRole("button", { name: "Pause Flint" }));
   expect(await screen.findByText("Confirmed")).toBeVisible();
-  expect(submit.mock.calls[1]![0]).toMatchObject({ policyVersion: 10 });
+  expect(submit.mock.calls.at(-1)![0]).toMatchObject({ kind: "pause", paused: true, policyVersion: 9 });
   expect((await agent("flint")).session).toMatchObject({ paused: true });
 });
 
@@ -489,6 +504,11 @@ test("the tier C confirmation belongs to the final choice and clears when that c
   expect(box()).toBeChecked();
   expect(confirm).not.toHaveAttribute("aria-disabled");
 
+  await user.selectOptions(dialog.getByLabelText("Role"), "reviewer");
+  expect(box()).not.toBeChecked();
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(box());
+
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "B");
   await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
@@ -608,4 +628,43 @@ test("a replacement works with the keyboard alone", async () => {
   expect(await screen.findByText("Confirmed")).toBeVisible();
   expect(await agent("moss")).toMatchObject({ primary: true });
   expect([await owner("seam-merge"), await owner("demo-1")]).toEqual(["moss", "flint"]);
+});
+
+test("observed states of the integrated contract are never shown as available", async () => {
+  location.hash = "#/A/agents";
+  const source = previewSource("Normal day");
+  sources.push(source);
+  const patch = (view: WorkspaceView): WorkspaceView => ({ ...view, agents: view.agents.map(item =>
+    item.id === "moss" ? { ...item, state: "unresponsive" }
+      : item.id === "sable" ? { ...item, state: "busy externally" } : item) });
+  const observed: PreviewSource = Object.assign(Object.create(source) as PreviewSource, {
+    snapshot: async () => patch(await source.snapshot()),
+    subscribe: (call: (view: WorkspaceView) => void) => source.subscribe(view => call(patch(view)))
+  });
+  const user = userEvent.setup();
+  render(<Harness source={observed}><Agents /></Harness>);
+  await screen.findAllByRole("button", { name: /^Iris/ });
+  expect(within(card("Moss")).getByText("Not responding")).toBeVisible();
+  expect(within(card("Sable")).getByText("Busy elsewhere")).toBeVisible();
+  await pick(user, "Moss");
+  expect(details("Moss").getByText(/observed not answering/)).toBeVisible();
+  await pick(user, "Sable");
+  expect(details("Sable").getByText("It reports work outside this workspace.")).toBeVisible();
+  expect(details("Sable").queryByText("It can take new work.")).toBeNull();
+});
+
+test("a new primary is told which waiting role messages move to it, and a vacated role keeps them waiting", async () => {
+  const { user, source } = await open();
+  act(() => source.setMachineConnected("mobile", false));
+  await act(async () => { await source.submit({ kind: "message", to: { kind: "role", role: "builder" },
+    text: "Stop after the package.", taskId: null, replyTo: null, ackRequested: false,
+    operationId: "note", expectedVersion: 1 }); });
+  await choose(user, "Flint", "Make supporting builder");
+  expect(preview().getByText(/Until you choose one, messages to the builder role wait and offered work is not accepted/))
+    .toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Keep as is" }));
+  await choose(user, "Moss", "Make primary builder");
+  expect(preview().getByText("1 waiting message for the builder role moves to Moss.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Make Moss primary builder" }));
+  expect(await screen.findByText(/1 waiting message for the builder role now goes to Moss/)).toBeVisible();
 });

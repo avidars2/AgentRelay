@@ -22,7 +22,9 @@ export function PauseFlow({ action, ...flow }: FlowOf<"pause">) {
       if (agent.session.paused === action.paused) {
         return <p>{agent.name} is already {action.paused ? "paused" : "taking work"}. Nothing would change.</p>;
       }
-      return <><PausePreview seen={seen} agent={agent} paused={action.paused} /><Outdated seen={seen} /></>;
+      // Pausing only takes authority away, so the service never refuses it as out of date.
+      return <><PausePreview seen={seen} agent={agent} paused={action.paused} />
+        {!action.paused && <Outdated seen={seen} />}</>;
     }}
     body={seen => {
       const session = findAgent(seen, action.agentId)?.session;

@@ -1,8 +1,8 @@
-import type { Agent, TaskView, WorkspaceView } from "../../contracts";
+import type { Agent, Role, TaskView, WorkspaceView } from "../../contracts";
 import { TaskChip } from "../../components/ui";
 import { left, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
-import { endsSoon } from "./model";
+import { count, endsSoon, waitingFor } from "./model";
 
 const shownTasks = 6;
 
@@ -21,6 +21,15 @@ export function WorkList({ title, tasks }: { title: string; tasks: TaskView[] })
 // The tier goes with the agent into its new position, so it is on screen.
 export const TierLine = ({ agent }: { agent: Agent }) =>
   <li>{agent.name} works at tier {agent.tier}: {tierText[agent.tier].toLowerCase()}.</li>;
+
+// A new primary also becomes the recipient of what waits for its role.
+export function MessageLine({ seen, role, next, name }: {
+  seen: WorkspaceView; role: Role; next: string | null; name: string;
+}) {
+  const waiting = waitingFor(seen, role, next);
+  return waiting ? <li>{count(waiting, "waiting message")} for the {role} role
+    {waiting === 1 ? " moves" : " move"} to {name}.</li> : null;
+}
 
 // "Stays primary" holds only while that session runs. Its end is not a
 // version change, so the service would not refuse the older preview.

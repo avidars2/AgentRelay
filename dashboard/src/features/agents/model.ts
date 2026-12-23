@@ -137,6 +137,11 @@ export function handoffCaution(view: WorkspaceView, task: TaskView) {
   return null;
 }
 
+// Messages to a role that still wait follow the role to its new primary.
+export const waitingFor = (view: WorkspaceView, role: Role, next: string | null) =>
+  view.messages.filter(message => message.to.kind === "role" && message.to.role === role &&
+    message.deliveries.some(item => item.state === "queued" && item.agent !== next)).length;
+
 // Agents and clients named by an action. Used to mark an unconfirmed change.
 export function touched(view: WorkspaceView, intent: Intent): string[] {
   switch (intent.kind) {

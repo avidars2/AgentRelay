@@ -6,7 +6,7 @@ import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import { capital, position, promotion } from "./model";
-import { Expiring, Gone, Outdated } from "./parts";
+import { Expiring, Gone, MessageLine, Outdated } from "./parts";
 
 const tiers: Tier[] = ["A", "B", "C"];
 const nameLimit = 40;
@@ -68,6 +68,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
           <ul>
             <li>Tier {tier}: {tierText[tier].toLowerCase()}.</li>
             <li>The session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
+            {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
+              name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
           </ul>
           <Expiring seen={seen} primary={stays} instead={shown === "This client" ? "this client" : shown} />
