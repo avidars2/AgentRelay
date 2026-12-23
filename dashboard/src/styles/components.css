@@ -40,6 +40,8 @@
     border-radius: var(--round); background: var(--surface); color: var(--text); font: inherit;
   }
   .control { width: auto; }
+  /* The browser would halve the colour of the text, which is too faint. */
+  :is(.control, .field *)::placeholder { color: var(--muted); opacity: 1; }
   .check { display: flex; gap: .5rem; align-items: baseline; font-weight: 600; }
   .facts { display: grid; gap: .375rem; }
   .facts > div { display: grid; grid-template-columns: minmax(7rem, 9rem) 1fr; gap: .75rem; }

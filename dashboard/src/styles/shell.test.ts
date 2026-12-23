@@ -47,3 +47,28 @@ test("a long state never pushes a task card past its column", () => {
   }
   expect(tasks).toMatch(/\.task-card \.chip \{ white-space: normal; \}/);
 });
+
+// The rules of one selector in a sheet.
+const rules = (text: string, selector: string) => text.split(`  ${selector} {`)[1]?.split("}")[0] ?? "";
+
+test("the hint in an empty field has the muted colour, which every theme can show on a field", () => {
+  const components = sheet("./components.css");
+  expect(rules(components, ":is(.control, .field *)::placeholder")).toContain("color: var(--muted); opacity: 1;");
+  expect(components).toMatch(/\.field :is\(input, textarea, select\), \.control \{[^}]*background: var\(--surface\)/);
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4);
+    return .2126 * r! + .7152 * g! + .0722 * b!;
+  };
+  const files = [...globSync("src/variants/*/*.css"), "src/styles/tokens.css"];
+  expect(files).toHaveLength(5);
+  for (const file of files) {
+    const token = (name: string) => readFileSync(file, "utf8").match(new RegExp(`--${name}: (#[0-9a-f]{6});`))![1]!;
+    const [high, low] = [light(token("muted")), light(token("surface"))].sort((a, b) => b - a);
+    expect((high! + .05) / (low! + .05), file).toBeGreaterThanOrEqual(4.5);
+  }
+  // The attribution of the map uses the same pair. The sheet of the map is in no layer and would win.
+  const chart = readFileSync("src/variants/c/c.css", "utf8");
+  expect(chart).toContain("--xy-attribution-background-color: var(--surface);");
+  expect(chart).toContain(".react-flow__attribution a { color: var(--muted) !important; }");
+});

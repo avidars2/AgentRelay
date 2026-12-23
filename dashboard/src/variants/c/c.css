@@ -94,7 +94,8 @@
     --xy-background-color: var(--bg); --xy-background-pattern-color: var(--grid);
     --xy-attribution-background-color: var(--surface);
   }
-  .c-frame .react-flow__attribution a { color: var(--muted); }
+  /* The sheet of the map is in no layer, so it wins without this. */
+  .c-frame .react-flow__attribution a { color: var(--muted) !important; }
   .c-frame .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; }
   .c-frame :is(.c-region-head, .c-agent, .c-pill) { pointer-events: auto; }
 
