@@ -12,7 +12,8 @@
   .machines-table :is(th, td) { padding: .5rem .75rem; text-align: left; vertical-align: top; }
   .machines-table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--line); }
   .machines-table tbody tr + tr { border-top: 1px solid var(--line); }
-  .machines-table tbody th { display: grid; gap: .125rem; font-weight: 400; }
+  .machines-table tbody th { font-weight: 400; }
+  .machine-cell { display: grid; gap: .125rem; }
   .machines-table tr[data-current] { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 3px 0 var(--accent); }
   .machine-pick { justify-self: start; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .host-flag { justify-self: start; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: .75rem; font-weight: 600; white-space: nowrap; }

@@ -2,6 +2,7 @@ import type { Machine } from "../../contracts";
 import { Chip, Empty, Unknown } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { useMachineChoice } from "./focus";
 import { authorization, connection, discovery, trust, type Status } from "./status";
 
 const state = ({ label, tone }: Status) => <Chip tone={tone}>{label}</Chip>;
@@ -14,10 +15,12 @@ export function Platform({ machine }: { machine: Machine }) {
 }
 
 // One column per fact, so paired never reads as connected or authorized.
-// Choosing a row writes the shared selection. current overrides which row
-// is marked, for a layout that shows a machine before anything is chosen.
+// Choosing a row writes the shared selection and shows that machine. current
+// overrides which row is marked, for a layout that shows a machine before
+// anything is chosen.
 export function MachineList({ current }: { current?: string }) {
-  const { view, selection, select } = useWorkspace();
+  const { view, selection } = useWorkspace();
+  const { show } = useMachineChoice();
   const marked = current ?? selection.machine;
   if (!view.machines.length) return <Empty>No machine is known to this workspace.</Empty>;
   // Focusable, so the keyboard can scroll it sideways in a narrow layout.
@@ -30,11 +33,11 @@ export function MachineList({ current }: { current?: string }) {
       <th scope="col">Last contact</th>
     </tr></thead>
     <tbody>{view.machines.map(machine => <tr key={machine.id} data-current={machine.id === marked || undefined}>
-      <th scope="row">
+      <th scope="row"><div className="machine-cell">
         <button type="button" className="machine-pick" aria-current={machine.id === marked ? "true" : undefined}
-          onClick={() => select({ machine: machine.id })}>{machine.name}</button>
+          onClick={() => show(machine.id)}>{machine.name}</button>
         <Platform machine={machine} />
-      </th>
+      </div></th>
       <td>{state(discovery(machine))}</td>
       <td>{state(trust(machine))}</td>
       <td>{state(connection(machine))}</td>

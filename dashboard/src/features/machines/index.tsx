@@ -11,6 +11,8 @@
 //   <DeviceActions machine/>, <Fingerprints machine/>
 //   useMachineFocus()           the machine that selection.agent or
 //                               selection.machine points at, latest wins.
+//   useMachineChoice()          show(id) chooses a machine in place, open(id)
+//                               comes to this section for it.
 //   status.ts                   the wording of every state as plain functions.
 import "./machines.css";
 import { useEffect, useRef } from "react";
@@ -23,7 +25,7 @@ import { ClientList, SessionList } from "./sessions";
 
 export { MachineDetail } from "./detail";
 export { DeviceActions, Fingerprints } from "./device";
-export { useMachineFocus } from "./focus";
+export { useMachineChoice, useMachineFocus } from "./focus";
 export { MachineList } from "./list";
 export { ClientList, SessionClock, SessionList } from "./sessions";
 export * from "./status";

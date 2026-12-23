@@ -10,6 +10,7 @@ import { defaultSession, sessionPresets } from "../../contracts";
 import { Button, Chip, Empty, Facts, Unknown } from "../../components/ui";
 import type { FeatureModule } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
+import { useMachineChoice } from "../machines/focus";
 import { presetLabel } from "../machines/status";
 import { guideText, onboarding, type Guide } from "./onboarding";
 import { NotificationPreferences } from "./slot";
@@ -17,7 +18,8 @@ import { NotificationPreferences } from "./slot";
 export { guideText, onboarding } from "./onboarding";
 
 export function WorkspaceFacts() {
-  const { view, go } = useWorkspace();
+  const { view } = useWorkspace();
+  const { open } = useMachineChoice();
   const hosts = view.machines.filter(machine => machine.host);
   return <Facts rows={[
     ["Workspace", view.name],
@@ -26,7 +28,7 @@ export function WorkspaceFacts() {
       : <><Chip tone="active">Live</Chip> Actions reach the agents of this workspace.</>],
     ["Hosted on", hosts.length ? hosts.map(host => <span key={host.id} className="settings-inline">
         {host.name}{host.platform ? `, ${host.platform}` : ""}
-        <Button onClick={() => go("Machines", { machine: host.id })}
+        <Button onClick={() => open(host.id)}
           aria-label={`Show ${host.name} in Machines`}>Show in Machines</Button></span>)
       : <Unknown>Host not reported</Unknown>],
     ["Dispatch", view.frozen
@@ -75,7 +77,8 @@ function GuideBlock({ guide }: { guide: Guide }) {
 export function Onboarding() {
   const { view, can } = useWorkspace();
   return <>
-    <p className="text-muted">Steps you can copy and pass on. They contain no secret, key, address or token.</p>
+    <p className="text-muted">Steps you can copy and pass on. They name no workspace or machine and contain
+      no secret, key, address or token. The reason for an unavailable step is shown here and is not copied.</p>
     {onboarding(view, can).map(guide => <GuideBlock key={guide.title} guide={guide} />)}
   </>;
 }

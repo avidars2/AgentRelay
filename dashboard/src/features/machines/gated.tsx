@@ -30,5 +30,5 @@ export function Reasons({ kinds }: { kinds: IntentKind[] }) {
   const { can } = useWorkspace();
   const reasons = new Set(kinds.map(can).flatMap(able => able.available ? [] : [able.reason]));
   if (!reasons.size) return null;
-  return <p className="callout" data-tone="unknown">Unavailable now. {[...reasons].join(" ")}</p>;
+  return <p className="callout" data-tone="warn">Unavailable now. {[...reasons].join(" ")}</p>;
 }

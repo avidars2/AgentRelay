@@ -8,7 +8,7 @@ import { sectionComponent } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
 import { Machines } from "./index";
 import { presetLabel, sessionClock } from "./status";
-import { closeSources, open } from "./testing";
+import { closeSources, open } from "./harness.test-support";
 
 beforeEach(() => { location.hash = ""; });
 afterEach(() => { cleanup(); closeSources(); vi.restoreAllMocks(); });
@@ -322,17 +322,84 @@ test("the selected agent or machine is shown, whichever was chosen last", async 
   expect(detail("Test bench")).toBeVisible();
 });
 
-test("arriving from another section lands on the selected session", async () => {
+test("a row shows its machine also when the selection already names it", async () => {
   const user = userEvent.setup();
-  function Sections() {
-    const { section, go } = useWorkspace();
-    return section === "Machines" ? <Machines />
-      : <button onClick={() => go("Machines", { agent: "flint" })}>Show the session of Flint</button>;
-  }
-  await open("Laptop offline", <Sections />);
+  const { workspace } = await open("Normal day", <Machines />);
+  await user.click(pick("Build laptop"));
+  act(() => workspace().select({ agent: "iris" }));
+  expect(detail("Studio Mac")).toBeVisible();
+  expect(workspace().selection.machine).toBe("mobile");
+  await user.click(pick("Build laptop"));
+  expect(detail("Build laptop")).toBeVisible();
+  expect(pick("Build laptop")).toHaveAttribute("aria-current", "true");
+});
+
+function Sections() {
+  const { section, go } = useWorkspace();
+  return section === "Machines" ? <Machines />
+    : <button onClick={() => go("Machines", { agent: "flint" })}>Show the session of Flint</button>;
+}
+
+test("arriving from another section lands on the selected session, every time", async () => {
+  const user = userEvent.setup();
+  const { workspace } = await open("Laptop offline", <Sections />);
   await user.click(screen.getByRole("button", { name: "Show the session of Flint" }));
   expect(detail("Build laptop")).toBeVisible();
   expect(session("Flint")).toHaveFocus();
+  // Looking at another machine and leaving must not hide Flint next time.
+  await user.click(pick("Studio Mac"));
+  expect(detail("Studio Mac")).toBeVisible();
+  act(() => workspace().go("Overview"));
+  await user.click(screen.getByRole("button", { name: "Show the session of Flint" }));
+  expect(detail("Build laptop")).toBeVisible();
+  expect(session("Flint")).toHaveFocus();
+});
+
+test("a machine asked for from another section wins over an agent selected since", async () => {
+  const user = userEvent.setup();
+  const { workspace } = await open("Normal day", <Sections />);
+  act(() => workspace().go("Machines", { machine: "bench" }));
+  expect(detail("Test bench")).toBeVisible();
+  act(() => { workspace().go("Overview"); workspace().select({ agent: "flint" }); });
+  act(() => workspace().go("Machines", { machine: "remote" }));
+  expect(detail("Design PC")).toBeVisible();
+  await user.click(pick("Build laptop"));
+  expect(detail("Build laptop")).toBeVisible();
+});
+
+test("a redraw in place, as for another design, keeps the machine that was shown", async () => {
+  location.hash = "#/A/machines/normal-day";
+  function Redrawn() {
+    const { variation } = useWorkspace();
+    return <Machines key={variation} />;
+  }
+  const { workspace } = await open("Normal day", <Redrawn />);
+  act(() => workspace().select({ agent: "moss" }));
+  await userEvent.setup().click(pick("Build laptop"));
+  act(() => workspace().setVariation("B"));
+  expect(detail("Build laptop")).toBeVisible();
+  expect(workspace().selection.agent).toBe("moss");
+});
+
+test("a machine that was never paired can be forgotten", async () => {
+  const user = userEvent.setup();
+  const { sent } = await open("Normal day", <Machines />);
+  await user.click(pick("Test bench"));
+  await user.click(pick("Forget Test bench"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Test bench is removed from this workspace. It must be paired again to return.");
+  await user.click(dialog().getByRole("button", { name: "Forget machine" }));
+  expect(sent[0]).toMatchObject({ kind: "device", machineId: "bench", action: "forget", fingerprint: null });
+  expect(screen.queryByRole("row", { name: /^Test bench/ })).toBeNull();
+});
+
+test("an end on another day carries its date", async () => {
+  const user = userEvent.setup();
+  await open("Normal day", <Machines />);
+  await user.click(pick("Build laptop"));
+  await user.click(pick("Extend the session of Heron"));
+  await user.click(dialog().getByRole("radio", { name: "24 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 24 hours" }));
+  expect(session("Heron")).toHaveTextContent(/24 h left\s*ends \d\d:\d\d on \d{1,2} \w+/);
 });
 
 test("dialogs open and close by keyboard and return focus to their control", async () => {
