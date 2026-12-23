@@ -1,0 +1,152 @@
+// #41. The one live service: every reviewed provider on one shared store.
+// Nothing here decides a rule. It only fixes who is given what, and the order
+// in which the parts start and stop.
+import type { Machine } from "../../dashboard/src/contracts.js";
+import type { Role } from "../task-protocol.js";
+import { serveTasks } from "../task-socket.js";
+import { createActionProvider } from "./actions/index.js";
+import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
+import { createHost, type HostOptions, type Timers } from "./host/index.js";
+import { serveLinks } from "./host/relaunch.js";
+import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
+import { createStateProvider, type SessionFacts } from "./state/index.js";
+import { createTextLinks } from "./text-links.js";
+
+export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
+  // Private directory of this workspace: the store, the sockets and the lock.
+  stateDirectory: string;
+  name: string;
+  // This computer as the operator and other machines see it.
+  machine: { name: string; platform: Machine["platform"] };
+  // Absent: no listener for other machines and no credential store at all. The
+  // store has no default here, so only a caller that names one can reach it.
+  pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
+  clock?: () => number;
+  timers?: Timers;
+  // Somebody asked the running service for a new sign-in link.
+  onNewLink?: () => void;
+};
+export type Assembly = Awaited<ReturnType<typeof assemble>>;
+
+const loopback = "127.0.0.1";
+const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on.";
+const noStore: CredentialStore = {
+  capability: () => ({ available: false, reason: pairingOff }),
+  get: () => Promise.reject(Error(pairingOff)),
+  set: () => Promise.reject(Error(pairingOff)),
+  delete: () => Promise.reject(Error(pairingOff))
+};
+// Nothing that waits may keep a stopping process alive.
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: handle => clearTimeout(handle as NodeJS.Timeout)
+};
+
+export async function assemble(options: AssemblyOptions) {
+  const { stateDirectory, pairing, timers = systemTimers } = options;
+  // What was started, in order. A stop and a failed start undo it backwards.
+  const started: (() => void | Promise<void>)[] = [];
+  async function undo() {
+    const problems: unknown[] = [];
+    for (let stop; (stop = started.pop());) {
+      // One part that cannot stop must not keep the others.
+      try { await stop(); } catch (error) { problems.push(error); }
+    }
+    if (problems.length) throw problems[0];
+  }
+
+  try {
+    // The private socket comes first. Whoever holds it owns the store.
+    let self: string | null = null;
+    let proven = (_machine: string) => false;
+    const service = await serveTasks(stateDirectory, {
+      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id)
+    }).catch(error => {
+      throw (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ? error : Error(
+        "The service of this workspace is already running. Stop it first, or use --link for a new sign-in link.");
+    });
+    started.push(service.close);
+    const { db, tasks, sessions } = service;
+    const { clock } = sessions;
+
+    // Built before any client can connect, so each one gets its machine.
+    const devices = createDeviceProvider({
+      db, self: options.machine, address: pairing?.address ?? loopback, credentials: pairing?.credentials ?? noStore,
+      clock, discover: pairing?.discover, log: pairing?.log,
+      schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
+    });
+    started.push(() => devices.close());
+    self = devices.list().find(machine => machine.host)!.id;
+    proven = devices.proven.bind(devices);
+    const guarded = sessions.guardDevices(tasks, devices);
+    await devices.start();
+    // Only once trust is known. Without it nobody there can work anyway.
+    if (devices.capability().available) sessions.endUntrusted(tasks);
+
+    const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
+      "WHERE p.role=? AND g.role=p.role AND g.expires>?");
+    const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
+    const text = createTextLinks({
+      transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
+      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; }
+    });
+    const messages = createMessageProvider({
+      db, transport: text.transport, clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
+      primary(role: Role) { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; }
+    });
+    started.push(() => messages.close(), () => text.close());
+
+    const actions = createActionProvider({
+      db, tasks, sessions, devices: guarded, messages,
+      viewVersion: () => state.snapshot().version,
+      invalidate() { sessions.dropRevoked(); text.sweep(); state.invalidate(); }
+    });
+    // Commits that no operator action made. The state provider hears them too.
+    started.push(sessions.onChange(text.sweep));
+
+    function sessionFacts(ids: readonly string[]) {
+      const facts = sessions.facts(ids);
+      const revoked = ids.filter(id => !facts.get(id)?.session);
+      const past = revoked.length ? sessions.past(revoked) : new Map<string, never>();
+      return new Map([...facts].map(([id, { name, machine, session, usage, state: held }]): [string, SessionFacts] => [id, {
+        name, machine, usage, paused: session?.paused ?? null, limited: held === "usage limited",
+        expires: session?.expires ?? null, last: past.get(id) ?? null
+      }]));
+    }
+    const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
+      .flatMap(([id, { name }]) => name === null ? [] : [[id, name] as const]));
+    const state = createStateProvider({
+      workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
+      clients: { list: sessions.connected, onChange: sessions.onChange },
+      sessionFacts, capabilities: actions.capabilities,
+      history: { actions: query => actions.history(query, namesOf) }
+    });
+    started.push(() => state.close());
+    // Whether an agent can get text is part of the view and no delivery, so
+    // the message provider announces only what else changed.
+    text.transport.subscribe(event => { if (event.type === "route") state.invalidate(); });
+
+    // Last, so nobody is served before everything above is ready.
+    const host = await createHost({
+      state, actions, clock, timers: options.timers, stateDirectory,
+      assets: options.assets, port: options.port, bounds: options.bounds
+    });
+    started.push(host.stop);
+    const links = await serveLinks(stateDirectory, () => { options.onNewLink?.(); return host.launch(); });
+    started.push(links.close);
+
+    let stopped: Promise<void> | undefined;
+    return {
+      origin: host.origin, port: host.port, launch: host.launch,
+      // How many tasks were running when the last service ended.
+      recovered: service.recovered,
+      // The same parts for the channels to agents, which are no operator input.
+      state, actions, tasks, sessions, devices, messages, attachText: text.attach,
+      // Repeated calls share one stop.
+      stop: () => stopped ??= undo()
+    };
+  } catch (error) {
+    await undo().catch(() => { /* The reason for the failed start counts. */ });
+    throw error;
+  }
+}
