@@ -4,6 +4,7 @@ import { seed } from "../fixtures";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
+import { maxHoldMs } from "./messages";
 import { setConnected } from "./people";
 import { advance, createTask } from "./tasks";
 import type { State } from "./types";
@@ -358,18 +359,32 @@ test("a revoked primary agent is not shown as primary, but its role waits for a 
   expect(agent(state, "flint")).toMatchObject({ session: null, primary: false });
   expect(state.history.at(-1)!.summary).toContain("There is no primary builder now.");
   state = done(state, freeze(state, false));
-  for (let next = step(state); next; next = step(state)) state = next.state;
-  // What waited for the role is not lost. New text is recorded, but nobody can receive it.
-  expect(sent()).toMatchObject([{ agent: "flint", state: "queued" }]);
+  const settle = () => { for (let next = step(state); next; next = step(state)) state = next.state; };
+  settle();
+  // What waited for the role is not lost, and new text for the role waits like it.
+  const reason = "No agent is the primary builder now. It is sent after you choose one.";
+  expect(sent()).toEqual([{ agent: "flint", state: "queued", reason }]);
   const late = run(state, say("", { to: { kind: "role", role: "builder" } }));
-  expect(late.outcome).toMatchObject({ status: "confirmed", summary: "Recorded, but it cannot reach Flint." });
-  expect(late.state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "failed" }]);
+  expect(late.outcome).toMatchObject({ status: "confirmed",
+    summary: "Recorded for the next primary builder. 1 waiting to be sent." });
+  state = late.state;
+  const second = state.view.messages.at(-1)!.id;
+  expect(state.view.messages.at(-1)!.deliveries).toEqual([{ agent: "flint", state: "queued", reason }]);
+  // Text for the revoked agent itself reaches nobody.
+  const direct = run(state, say("flint"));
+  expect(direct.outcome).toMatchObject({ status: "confirmed", summary: "Recorded, but it cannot reach Flint." });
+  expect(direct.state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "failed" }]);
   const before = state.view.policyVersion;
   state = done(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint left.", tasks: [], ...rules(state) });
   expect(state.view.policyVersion).toBe(before + 1);
   expect(agent(state, "flint").primary).toBe(false);
   expect(agent(state, "sable").primary).toBe(true);
+  expect(state.history.filter(item => item.action === "replace").at(-1)!.summary).toContain("replaced Flint as primary builder");
   expect(sent()).toMatchObject([{ agent: "sable", state: "queued" }]);
+  settle();
+  for (const each of [id, second]) {
+    expect(state.view.messages.find(item => item.id === each)!.deliveries).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+  }
 });
 
 const lead = (state: State, agentId: string, role: "orchestrator" | "builder" | "reviewer", primary = false): State =>
@@ -630,7 +645,11 @@ test("a message to a role goes only to its primary agent", () => {
   expect(sent(done(seed("Overnight"), to("reviewer")))).toMatchObject([{ agent: "wren", state: "queued",
     reason: expect.stringContaining("has ended") }]);
   state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
-  refused(state, to("builder"), "unavailable");
+  // Nobody holds the role, so its text waits and names no agent.
+  const waits = run(state, to("builder"));
+  expect(waits.outcome).toMatchObject({ status: "confirmed", summary: "Recorded for the next primary builder. 1 waiting to be sent." });
+  expect(sent(waits.state)).toEqual([{ agent: "next primary builder", state: "queued",
+    reason: "No agent is the primary builder now. It is sent after you choose one." }]);
   state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
   expect(sent(done(state, to("builder"))).map(item => item.agent)).toEqual(["sable"]);
 });
@@ -694,6 +713,80 @@ test("a role message waits while its role has no primary agent, then goes to the
   direct = done(direct, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.",
     tasks: [], ...rules(direct) });
   expect(direct.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "queued" }]);
+});
+
+const toBuilders = () => say("", { to: { kind: "role", role: "builder" } });
+const settled = (state: State) => {
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  return state;
+};
+
+test("text for a role that nobody holds goes once to the next primary and never to a former holder", () => {
+  let state = settled(done(lead(seed("Normal day"), "flint", "builder"), toBuilders()));
+  const { id } = state.view.messages.at(-1)!;
+  const sent = () => state.view.messages.find(item => item.id === id)!.deliveries;
+  expect(sent()).toMatchObject([{ agent: "next primary builder", state: "queued" }]);
+  const result = run(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
+  expect(result.outcome).toMatchObject({ summary: expect.stringContaining("1 waiting message for the builder role now goes to Sable.") });
+  expect(result.state.history.at(-1)!.summary).toBe("Moved a waiting message for the builder role to Sable.");
+  state = settled(result.state);
+  expect(sent()).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+  // It has left, so the primary after that one does not get it again and nothing is announced.
+  const later = run(state, { kind: "role", agentId: "flint", role: "builder", primary: true, ...rules(state) });
+  expect((later.outcome as Extract<Outcome, { status: "confirmed" }>).summary).not.toContain("waiting message");
+  state = settled(later.state);
+  expect(sent()).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+});
+
+test("text for a role whose session ended goes to the next primary, or to the same one after it is extended", () => {
+  const state = done(seed("Overnight"), say("", { to: { kind: "role", role: "reviewer" } }));
+  const sent = (from: State) => from.view.messages.at(-1)!.deliveries;
+  expect(sent(settled(state))).toEqual([{ agent: "wren", state: "queued",
+    reason: "The session of Wren has ended. It is sent after you extend it or choose another primary reviewer." }]);
+  expect(sent(settled(done(state, extend(state, "wren"))))).toMatchObject([{ agent: "wren", state: "acknowledged" }]);
+});
+
+test("a primary that cannot receive text does not end the wait of its role", () => {
+  let state = done(lead(seed("Normal day"), "flint", "builder"), toBuilders());
+  state = settled(lead(state, "heron", "builder", true));
+  expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "heron", state: "queued",
+    reason: expect.stringContaining("This text waits for another primary builder.") }]);
+  state = settled(lead(state, "sable", "builder", true));
+  expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "sable", state: "acknowledged" }]);
+});
+
+test("text that waited longer than two hours fails visibly and is never sent late", () => {
+  const start = done(lead(seed("Normal day"), "flint", "builder"), toBuilders());
+  const { id, at } = start.view.messages.at(-1)!;
+  const sent = (state: State) => state.view.messages.find(item => item.id === id)!.deliveries;
+  const waited = (ms: number) => {
+    const state = structuredClone(start);
+    state.view.now = at + ms;
+    // Longer than the wait, so only the age of the text decides.
+    for (const { session } of state.view.agents) if (session) session.expires = at + 2 * maxHoldMs;
+    return state;
+  };
+  // In time: an action takes one second and each step five.
+  const inTime = lead(waited(maxHoldMs - 10_000), "sable", "builder", true);
+  expect(sent(step(inTime)!.state)).toMatchObject([{ agent: "sable", state: "delivered" }]);
+  const failed = [{ agent: "next primary builder", state: "failed",
+    reason: "Not sent. It waited longer than two hours. Send it again if it still applies." }];
+  // It fails by itself, also while everything is frozen.
+  for (const state of [waited(maxHoldMs), done(waited(maxHoldMs - 2_000), freeze(start, true))]) {
+    const late = step(state)!;
+    expect(late.kind).toBe("message");
+    expect(late.state.view.version).toBe(state.view.version + 1);
+    expect(sent(late.state)).toEqual(failed);
+    expect(late.state.history.find(item => item.id === id)).toMatchObject({ important: true, deliveries: failed });
+  }
+  // A new primary that comes too late gets nothing, and the answer promises nothing.
+  const result = run(waited(maxHoldMs), { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(start) });
+  expect((result.outcome as Extract<Outcome, { status: "confirmed" }>).summary).not.toContain("waiting message");
+  expect(sent(settled(result.state))).toEqual(failed);
+  // Between the action and the next step it can still become too old.
+  const close = lead(waited(maxHoldMs - 3_000), "sable", "builder", true);
+  expect(sent(close)).toMatchObject([{ agent: "sable", state: "queued" }]);
+  expect(sent(settled(close))).toMatchObject([{ agent: "sable", state: "failed" }]);
 });
 
 test("the oldest closed tasks leave the view, are counted and stay in history", () => {

@@ -1,7 +1,7 @@
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
-import { moveMessage, send } from "./messages";
+import { expireWaiting, moveMessage, send } from "./messages";
 import * as people from "./people";
 import { findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
@@ -148,6 +148,7 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   }
   const state = structuredClone(before);
   state.view.now += actionTime;
+  expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
     need(able.available, "unavailable", able.available ? "" : able.reason);

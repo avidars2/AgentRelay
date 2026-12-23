@@ -5,7 +5,9 @@ import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
 import { useCompose } from "./compose";
-import { addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, type Conversation } from "./model";
+import {
+  addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, recipientLabel, roleWait, type Conversation
+} from "./model";
 
 // A real link, so it can be copied or opened like any other.
 export function SectionLink({ to, selection, children }: {
@@ -17,16 +19,16 @@ export function SectionLink({ to, selection, children }: {
 }
 
 // One row for each recipient. Delivery is never shown as acceptance.
-export function DeliveryList({ deliveries, ackRequested = false }: {
-  deliveries: Delivery[]; ackRequested?: boolean;
+export function DeliveryList({ deliveries, to, ackRequested = false }: {
+  deliveries: Delivery[]; to?: Address; ackRequested?: boolean;
 }) {
-  const { nameOf } = useWorkspace();
+  const { view, nameOf } = useWorkspace();
   if (!deliveries.length) return <p><Unknown>No result reported for any recipient</Unknown></p>;
   return <ul className="msg-deliveries" aria-label="Result for each recipient">
     {deliveries.map((item, index) => {
       const { label, tone, detail } = deliveryText(item, ackRequested);
       return <li key={item.agent + index}>
-        <span className="msg-recipient">{nameOf(item.agent)}</span>
+        <span className="msg-recipient">{to ? recipientLabel(view, to, item, nameOf) : nameOf(item.agent)}</span>
         <Chip tone={tone}>{label}</Chip>
         <span className="msg-detail">{detail ?? <Unknown>No reason reported</Unknown>}</span>
       </li>;
@@ -84,7 +86,7 @@ function MessageItem({ message, jump, reply }: {
         : <Unknown>a task that is not in this view</Unknown>}</span>}
       {message.ackRequested && <span>Acknowledgment requested</span>}
     </p>}
-    <DeliveryList deliveries={message.deliveries} ackRequested={message.ackRequested} />
+    <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} />
     <div className="msg-actions">
       <Button tone="quiet" aria-label={`Reply to ${name}`} onClick={() => reply(message)}>Reply</Button>
       {answers.map(answer => <Button key={answer.id} tone="quiet" onClick={() => jump(answer)}>
@@ -102,9 +104,9 @@ function AddressFacts({ to }: { to: Address }) {
   const [agent] = agents;
   const stop = agent && barrier(view, agent);
   if (to.kind === "role") {
-    return <p className="text-muted">Role address. {agent
-      ? `Reaches only its primary session, now ${agent.name}.` : "No session is primary for it now."}
-      {stop && ` ${stop.text}`}</p>;
+    const wait = roleWait(view, to.role);
+    return <p className="text-muted">Role address. {wait
+      ?? `Reaches only its primary session, now ${agent!.name}.${stop ? ` ${stop.text}` : ""}`}</p>;
   }
   if (!agent) return <p><Unknown>This agent is not in the workspace now</Unknown></p>;
   return <p className="msg-reach-line"><span className="text-muted">Direct, {agent.role}</span>
@@ -113,7 +115,7 @@ function AddressFacts({ to }: { to: Address }) {
 
 // Says when a result in the thread shown changes. Opening a thread says nothing.
 function useResultChanges(current: Conversation | null) {
-  const { nameOf } = useWorkspace();
+  const { view, nameOf } = useWorkspace();
   const before = useRef(new Map<string, string>());
   const [text, setText] = useState("");
   useEffect(() => {
@@ -125,7 +127,7 @@ function useResultChanges(current: Conversation | null) {
         const old = before.current.get(key);
         now.set(key, item.state);
         if (old !== undefined && old !== item.state) {
-          changed.push(`${nameOf(item.agent)}: ${deliveryText(item, message.ackRequested).label}`);
+          changed.push(`${recipientLabel(view, message.to, item, nameOf)}: ${deliveryText(item, message.ackRequested).label}`);
         }
       }
     }

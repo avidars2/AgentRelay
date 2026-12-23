@@ -156,9 +156,10 @@ export function moveCaution(view: WorkspaceView, task: TaskView, next: Agent) {
   return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : handoffCaution(view, task);
 }
 
-// Messages to a role that still wait follow the role to its new primary.
+// Messages to a role that still wait follow the role to its new primary. What
+// that agent wrote itself does not come back to it.
 export const waitingFor = (view: WorkspaceView, role: Role, next: string | null) =>
-  view.messages.filter(message => message.to.kind === "role" && message.to.role === role &&
+  view.messages.filter(message => message.to.kind === "role" && message.to.role === role && message.sender !== next &&
     message.deliveries.some(item => item.state === "queued" && item.agent !== next)).length;
 
 // Agents and clients named by an action. Used to mark an unconfirmed change.

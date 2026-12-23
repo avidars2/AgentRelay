@@ -728,14 +728,14 @@ test("observed states of the integrated contract are never shown as available", 
   expect(details("Sable").queryByText("It can take new work.")).toBeNull();
 });
 
-test("a new primary is told which waiting role messages move to it, and a vacated role refuses new ones", async () => {
+test("a new primary is told which waiting role messages move to it, and that a vacated role keeps new ones waiting", async () => {
   const { user, source } = await open();
   act(() => source.setMachineConnected("mobile", false));
   await act(async () => { await source.submit({ kind: "message", to: { kind: "role", role: "builder" },
     text: "Stop after the package.", taskId: null, replyTo: null, ackRequested: false,
     operationId: "note", expectedVersion: 1 }); });
   await choose(user, "Flint", "Make supporting builder");
-  expect(preview().getByText(/Until you choose one, new messages to the builder role are refused and offered work is not accepted/))
+  expect(preview().getByText(/Until you choose one, messages to the builder role wait and offered work is not accepted\. A message that still waits after two hours fails and is not sent/))
     .toBeVisible();
   await user.click(screen.getByRole("button", { name: "Keep as is" }));
   await choose(user, "Moss", "Make primary builder");

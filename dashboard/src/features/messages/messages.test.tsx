@@ -365,14 +365,19 @@ test("unknown results, tasks and quotes are named as not reported", async () => 
   expect(within(thread()).getByRole("article")).toHaveTextContent("No result reported for any recipient");
 });
 
-test("a role without a primary session and an unsupported service both explain the disabled control", async () => {
+test("a role without a primary session takes a message that waits, and an unsupported service explains the disabled control", async () => {
   const user = userEvent.setup();
   const base = fixture("Normal day");
   const page = show({ agents: base.agents.map(agent => ({ ...agent, primary: agent.role !== "reviewer" && agent.primary })) });
   await user.click(within(composer()).getByRole("radio", { name: "A role" }));
   await user.selectOptions(within(composer()).getByLabelText(/^Role/), "reviewer");
   await user.type(field(), "Review the notes.");
-  expect(sendButton()).toHaveAccessibleDescription("No session is primary for this role now. Choose one in Agents first.");
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(
+    "No session is the primary reviewer now. A message waits for the next one. If it still waits after two hours, it fails and is not sent.");
+  await user.click(sendButton());
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Send to Reviewer role/ }));
+  expect(page.submit.mock.calls[0]![0]).toMatchObject({ kind: "message", to: { kind: "role", role: "reviewer" } });
   page.unmount();
 
   const { message: _, ...rest } = base.capabilities;
@@ -403,7 +408,29 @@ test("a revoked primary is offered neither as a role nor as an agent that can be
   const role = within(composer()).getByLabelText(/^Role/);
   expect(within(role).getByRole("option", { name: "builder, no primary session" })).toBeInTheDocument();
   await user.selectOptions(role, "builder");
-  expect(sendButton()).toHaveAccessibleDescription("No session is primary for this role now. Choose one in Agents first.");
+  // The role is not the agent. Its text waits for the next primary, and Flint is not named.
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  const reached = within(composer()).getByRole("list", { name: "Who gets it" });
+  expect(reached).toHaveTextContent(/No session is the primary builder now\. A message waits for the next one/);
+  expect(reached).not.toHaveTextContent("Flint");
+});
+
+test("a message to a vacated role is shown as waiting for the next primary until that one gets it", async () => {
+  const { user, preview } = await open("Normal day");
+  const role = (agentId: string, primary: boolean, operationId: string) => act(async () => {
+    const { policyVersion } = await preview.snapshot();
+    expect(await preview.submit({ kind: "role", agentId, role: "builder", primary, policyVersion, operationId, expectedVersion: 1 }))
+      .toMatchObject({ status: "confirmed" });
+  });
+  await role("flint", false, "vacate");
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  await user.selectOptions(within(composer()).getByLabelText(/^Role/), "builder");
+  await send(user, "Pause new builds.", /^Send to Builder role/);
+  const mine = (await within(thread()).findByText("Pause new builds.")).closest("article")!;
+  expect(results(mine)).toEqual([["Next primary builder", "Waiting to be sent",
+    "No agent is the primary builder now. It is sent after you choose one."]]);
+  await role("sable", true, "fill");
+  await waitFor(() => expect(results(mine)[0]!.slice(0, 2)).toEqual(["Sable", "Delivered"]), { timeout: 3000 });
 });
 
 const agentField = () => within(composer()).getByLabelText("Agent");

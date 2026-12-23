@@ -60,9 +60,10 @@ function RolePreview({ seen, agent, role, primary }: {
     <ul>
       {demoted && <li>{demoted.name} stops being primary {role} and becomes supporting.</li>}
       {vacated && <li><strong>No agent becomes primary {vacated} in its place.</strong> Nobody is
-        promoted automatically. Until you choose one, new messages to the {vacated} role are
-        refused{vacated === "builder" && " and offered work is not accepted"}
-        {vacated === "orchestrator" && " and no task can be created"}.</li>}
+        promoted automatically. Until you choose one, messages to the {vacated} role
+        wait{vacated === "builder" && " and offered work is not accepted"}
+        {vacated === "orchestrator" && " and no task can be created"}. A message that still waits
+        after two hours fails and is not sent.</li>}
       {impact.directed.length > 0 && role !== "orchestrator" && <li>{agent.name} can no longer send or
         change the tasks it directs. To continue them, replace {agent.name} with an orchestrator.</li>}
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}

@@ -43,7 +43,8 @@ export function addressLabel(to: Address, nameOf: (id: string) => string) {
 
 // Who a message would reach as this view reports it. The service decides
 // again when it sends. A role reaches only its primary session, and an agent
-// whose access was revoked holds no role.
+// whose access was revoked holds no role. Nobody for a role is no refusal: the
+// message waits for the next primary.
 export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; missing: string[] } {
   if (to.kind === "role") {
     const primary = view.agents.find(agent => agent.role === to.role && agent.primary && agent.session);
@@ -67,6 +68,23 @@ export function barrier(view: WorkspaceView, { session, messaging }: Agent): Bar
   }
   return session.expires > view.now ? null : { never: false, short: "session ended, a message waits",
     text: "Not reachable now. Its working session has ended, so a message waits until you extend it." };
+}
+
+// Why a message to a role waits, and for whom. Null while its primary works.
+export function roleWait(view: WorkspaceView, role: Role): string | null {
+  const [primary] = reach(view, { kind: "role", role }).agents;
+  if (primary && primary.session!.expires > view.now) return null;
+  return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
+      `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
+    " If it still waits after two hours, it fails and is not sent.";
+}
+
+// Who a result is about. A text that waits for a role goes to its next primary,
+// so a former holder is never named as the one who will get it.
+export function recipientLabel(view: WorkspaceView, to: Address, { agent, state }: Delivery, nameOf: (id: string) => string) {
+  if (to.kind !== "role") return nameOf(agent);
+  return state === "queued" && !reach(view, to).agents.some(item => item.id === agent)
+    ? `Next primary ${to.role}` : capital(nameOf(agent));
 }
 
 // An operator message is always marked as human, whatever its kind.
