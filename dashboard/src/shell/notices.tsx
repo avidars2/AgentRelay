@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Button } from "../components/ui";
 import { useWorkspace } from "../shared/workspace";
 
@@ -13,7 +13,29 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     const timer = setTimeout(() => quiet.forEach(item => dismiss(item.id)), 6000);
     return () => clearTimeout(timer);
   }, [notices, dismiss]);
-  return <section className="notices" aria-label="Results of your actions" aria-live="polite">
+  // The page gets as much room at its end as the notices cover, see shell.css.
+  const box = useRef<HTMLElement>(null), room = useRef(0);
+  const measure = () => {
+    const own = box.current!;
+    const before = room.current;
+    room.current = own.childElementCount ? own.offsetHeight : 0;
+    own.closest<HTMLElement>(".frame")?.style.setProperty("--notice-room", `${room.current}px`);
+    if (room.current <= before) return;
+    // The newest is the last one, also when there are more than fit.
+    own.scrollTop = own.scrollHeight;
+    // The control that caused it often has the focus. It must not lie under its own result.
+    const at = document.activeElement;
+    if (!at?.closest("#content") || at.id === "content") return;
+    const cause = at.getBoundingClientRect(), notice = own.getBoundingClientRect();
+    if (cause.bottom > notice.top && cause.right > notice.left) at.scrollIntoView?.({ block: "nearest" });
+  };
+  // Another design or another text can change the height, so every drawing counts.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, []);
+  return <section ref={box} className="notices" aria-label="Results of your actions" aria-live="polite">
     {notices.filter(notice => !unresolvedOnly || notice.intent).map(notice => <article key={notice.id} className="notice" data-tone={notice.tone}>
       <div><strong>{notice.title}</strong><p>{notice.text}</p>
         {notice.intent && <p>Check the current state first. Retrying repeats the same request,

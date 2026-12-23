@@ -69,7 +69,17 @@
   .nav-item[aria-current=page] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
   .count { margin-left: auto; min-width: 1.25rem; padding: 0 .375rem; border-radius: 99px; background: var(--danger); color: var(--surface); font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.25rem; }
 
-  .notices { position: fixed; z-index: 30; right: 1rem; bottom: 1rem; width: min(24rem, calc(100vw - 2rem)); display: grid; gap: .5rem; }
+  /* The padding keeps the shadow of a notice inside the scrolling box. It takes no pointer. */
+  .notices {
+    position: fixed; z-index: 30; right: 0; bottom: 0; width: min(28rem, 100vw); max-height: 45dvh; overflow: auto;
+    display: grid; gap: .5rem; padding: 1rem 1rem 1rem max(1rem, min(3rem, 100vw - 25rem)); pointer-events: none;
+  }
+  .notices:empty { padding: 0; }
+  .notice { pointer-events: auto; }
+  /* A notice lies over the page, so the page ends above it. A section that
+     scrolls can bring every control clear of it. One that fills the window
+     gets lower. Repeated, so it wins over the padding of every design. */
+  .frame:has(.notice) .section.section.section { padding-bottom: var(--notice-room); scroll-padding-bottom: var(--notice-room); }
   .notice {
     display: grid; gap: .5rem; padding: .75rem .875rem; border: 1px solid var(--tone); border-radius: var(--round);
     background: var(--surface); color: var(--text); box-shadow: 0 12px 32px rgb(0 0 0 / .22); font-size: .875rem;

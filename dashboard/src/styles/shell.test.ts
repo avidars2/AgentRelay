@@ -51,6 +51,23 @@ test("a long state never pushes a task card past its column", () => {
 // The rules of one selector in a sheet.
 const rules = (text: string, selector: string) => text.split(`  ${selector} {`)[1]?.split("}")[0] ?? "";
 
+test("while a notice is shown every section ends above it, whatever padding its design gives it", () => {
+  const selector = ".frame:has(.notice) .section.section.section";
+  expect(rules(css, selector)).toMatch(/[^-]padding-bottom: var\(--notice-room\); scroll-padding-bottom: var\(--notice-room\);/);
+  // The part of a selector that decides which rule wins: classes and attributes.
+  const weight = (name: string) => name.replace(/:(has|is)\(([^)]*)\)/g, (_, __, inner: string) => inner.split(",")[0]!)
+    .match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0;
+  for (const file of globSync("src/variants/*/*.css")) {
+    for (const [, names, body] of readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\.section\b[^ ]*$|\.section:has\(.*\)$/.test(names!.trim()) || !/padding/.test(body!)) continue;
+      expect(weight(names!), `${file} ${names!.trim()}`).toBeLessThan(weight(selector));
+      expect(body, `${file} ${names!.trim()}`).not.toContain("!important");
+    }
+  }
+  // More notices than fit scroll in their own box, so there is always page left.
+  expect(rules(css, ".notices")).toMatch(/max-height: 45dvh; overflow: auto;/);
+});
+
 test("only the body of a dialog scrolls, so its actions stay in sight", () => {
   const components = sheet("./components.css");
   expect(rules(components, ".dialog")).toMatch(/max-height: [^;]+; display: flex; flex-direction: column;/);

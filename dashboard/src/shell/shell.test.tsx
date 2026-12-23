@@ -343,3 +343,45 @@ test("following a link that vanishes with its section moves focus to the new one
   await user.click(screen.getByText("jump"));
   expect(screen.getByText("there")).toHaveFocus();
 });
+
+test("the page gets the height of the notices as room, and the control under a new one comes into view", async () => {
+  const user = userEvent.setup();
+  const world = double();
+  function Send({ name }: { name: string }) {
+    const { submit } = useWorkspace();
+    return <button onClick={() => void submit({ kind: "freeze", enabled: true, policyVersion: 1 })}>{name}</button>;
+  }
+  // No layout here. The notices cover the lower right, 100 px for each.
+  const own = (item: HTMLElement) => item.classList.contains("notices");
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return own(this) ? this.childElementCount * 100 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return own(this) ? new DOMRect(600, 800 - this.childElementCount * 100, 400, this.childElementCount * 100)
+      : new DOMRect(900, this.textContent === "low" ? 750 : 100, 80, 30);
+  });
+  const shown: string[] = [];
+  HTMLElement.prototype.scrollIntoView = function () { shown.push(this.textContent!); };
+  try {
+    render(<div className="frame" data-testid="frame"><WorkspaceProvider source={world.source} view={base} connection={{ state: "online" }}>
+      <main id="content"><Send name="low" /><Send name="high" /></main><Notices /></WorkspaceProvider></div>);
+    const room = () => screen.getByTestId("frame").style.getPropertyValue("--notice-room");
+    expect(room()).toBe("0px");
+    for (const code of ["stale", "stale"] as const) world.answers.push({ status: "denied", code, message: "It changed." });
+    await user.click(screen.getByText("high"));
+    expect(room()).toBe("100px");
+    expect(shown).toEqual([]);
+    await user.click(screen.getByText("low"));
+    expect(room()).toBe("200px");
+    expect(shown).toEqual(["low"]);
+    expect(screen.getByText("low")).toHaveFocus();
+    for (const left of ["100px", "0px"]) {
+      await user.click(screen.getAllByRole("button", { name: /^Dismiss/ })[0]!);
+      expect(room()).toBe(left);
+    }
+    expect(shown).toEqual(["low"]);
+  } finally {
+    vi.restoreAllMocks();
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  }
+});
