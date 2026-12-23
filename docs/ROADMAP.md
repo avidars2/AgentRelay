@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR3 task ownership and recovery.** AR-C1 runs in parallel.
+**Product frontier — AR5 encrypted LAN pairing.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -65,7 +65,7 @@ Follow the [experiment brief](milestones/AR2.md) in order.
 - [x] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
   AR3. No dashboard or paid experiments.
 
-## AR3 · Task ownership and recovery · owner review pending
+## AR3 · Task ownership and recovery · accepted
 
 See [the ownership brief](milestones/AR3.md) for current coverage and limits.
 
@@ -75,7 +75,7 @@ See [the ownership brief](milestones/AR3.md) for current coverage and limits.
   unauthorized work. One active owner per task.
 - [x] **3.3 Recovery** Restart preserves uncertain effects and requires
   reconciliation before retry. Demonstrate with disposable fixtures.
-- [ ] **Gate** Owner verifies the failure matrix and approves the task model.
+- [x] **Gate** Avi approved the failure matrix and task model.
 
 ## Later gates · planning only
 

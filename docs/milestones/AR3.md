@@ -1,8 +1,8 @@
 # AR3 · Task ownership and recovery
 
-**Local implementation verified. Owner decision pending.** See the
+**Local implementation verified and accepted by Avi.** See the
 [approved task decisions](../design-interview.md#round-3--agreed-with-avi-2026-12-21).
-The acceptance question is whether to carry this model into AR5.
+Carry this model into AR5.
 No cross-machine operation is enabled.
 
 ## Failure matrix for owner review

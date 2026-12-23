@@ -441,3 +441,9 @@ afterward. The forced-exit fixture also pairs a new builder, rejects early
 handoff, confirms no effect, transfers ownership and permits one start
 after acknowledgment. Typecheck, all 48 tests and the offline AR3 Git
 fixture passed. The owner gate remains open.
+
+### AR3 decision
+
+Avi approved AR3 after the recovery audit at 818fe51 and authorized AR5.
+Preserve the reviewed ownership and reconciliation rules. No LAN peer
+receives task authority merely by pairing.

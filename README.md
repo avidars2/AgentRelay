@@ -8,7 +8,7 @@ its own context, model and permissions.
 chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
 passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
-passed its implementation checks and awaits owner review.
+was accepted. AR5 LAN pairing is active.
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
