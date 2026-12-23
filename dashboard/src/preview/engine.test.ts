@@ -530,6 +530,23 @@ test("a paused or used-up agent takes no new work", () => {
   expect(accept(state)).toThrow("cannot take new work");
 });
 
+test("a paused or used-up orchestrator hands out nothing new, may still report, and never stops the operator", () => {
+  let state = seed("Normal day");
+  const offer = (from: State) => () => advance(structuredClone(from), "iris", "deliver", "save-review", task(from, "save-review").version);
+  const create = (from: State) => () => createTask(structuredClone(from), "iris", newTask);
+  expect(offer(state)()).toContain("Offered");
+  expect(create(state)()).toContain("Created");
+  agent(state, "iris").usage = { used: 100, limit: 100, unit: "%", resetsAt: null };
+  for (const act of [offer, create]) expect(act(state)).toThrow("Iris cannot hand out new work now.");
+  agent(state, "iris").usage = null;
+  state = done(state, { kind: "pause", agentId: "iris", paused: true, ...rules(state) });
+  for (const act of [offer, create]) expect(act(state)).toThrow("Iris cannot hand out new work now.");
+  // Stopping work and answering for it is no new work.
+  expect(advance(structuredClone(state), "iris", "cancel", "save-review", task(state, "save-review").version)).toContain("Cancelled");
+  done(state, { kind: "create", task: newTask });
+  done(state, { kind: "deliver", ...on(state, "save-review") });
+});
+
 test("the open task limit binds the operator and the agents", () => {
   const state = seed("Normal day");
   const spare = task(state, "compass-icons");

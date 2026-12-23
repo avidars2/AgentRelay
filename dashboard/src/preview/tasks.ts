@@ -52,11 +52,16 @@ export function checkVersion(task: TaskView, version: number) {
     `“${task.title}” changed after you opened it. Look at the current version and decide again.`);
 }
 
+// Pausing and used-up quota stop new work, never reports about old work.
+const takesWork = (agent: Agent) => !agent.session?.paused && !isOutOfUsage(agent);
+
 export function createTask(state: State, actor: string, input: NewTask, id = `task-${state.sequence + 1}`) {
   const { view } = state;
   const origin = actor === "operator" ? primaryOf(view, "orchestrator") : activeAgent(view, actor);
   need(origin, "unavailable", "No primary orchestrator is active, so nobody can direct a new task.");
   need(origin.role === "orchestrator" && origin.primary, "forbidden", "Only the primary orchestrator creates tasks.");
+  // A paused orchestrator hands out nothing new. The operator still may.
+  need(actor === "operator" || takesWork(origin), "unavailable", `${origin.name} cannot hand out new work now.`);
   need(!view.frozen, "frozen", "Everything is frozen. Resume before you add work.");
   need(view.tasks.filter(task => !isClosed(task)).length < limits.openTasks, "capacity",
     "There are too many open tasks. Close some first.");
@@ -131,14 +136,14 @@ export function advance(state: State, actor: string, op: Op, id: string, version
     "approval_required", `Approve the assignment of ${title} first.`);
   const needOwner = () => need(owner, "forbidden", `Only the owner of ${title} can do that.`);
   const needOrigin = () => need(origin, "forbidden", `Only the agent that directs ${title} can do that.`);
-  // Pausing and used-up quota stop new work, never reports about old work.
-  const needReady = () => need(agent && !agent.session?.paused && !isOutOfUsage(agent),
+  const needReady = () => need(agent && takesWork(agent),
     "unavailable", `${nameOf(state, actor)} cannot take new work now.`);
 
   switch (op) {
     case "deliver":
       needOrigin();
       needOrchestrator(activeAgent(view, task.origin));
+      need(!agent || takesWork(agent), "unavailable", `${nameOf(state, actor)} cannot hand out new work now.`);
       needAssignment();
       if (task.phase !== "created") throw wrong(`${title} was already sent.`);
       task.phase = "delivered";
