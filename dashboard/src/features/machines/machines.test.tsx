@@ -219,6 +219,23 @@ test("removing trust and forgetting say what happens to the keys", async () => {
     "The block on its key ends. The same key can ask again under any name and could then be approved again.");
 });
 
+test("removing trust says how many waiting clients it drops", async () => {
+  const user = userEvent.setup();
+  const view = fixture("Normal day");
+  const client = (id: string, machine: string | null) => ({ id, machine, fingerprint: "aaaa-bbbb", connectedAt: null });
+  const said = async (clients: WorkspaceView["clients"]) => {
+    await open({ ...view, clients }, <Machines />);
+    await user.click(pick("Build laptop"));
+    await user.click(pick("Remove trust in Build laptop"));
+    const text = screen.getByRole("dialog").textContent;
+    cleanup();
+    return text;
+  };
+  expect(await said([client("a", "mobile"), client("b", "remote")])).toContain("1 waiting client on it is dropped.");
+  expect(await said([client("a", "mobile"), client("b", "mobile")])).toContain("2 waiting clients on it are dropped.");
+  expect(await said([client("a", "remote"), client("b", null)])).not.toContain("waiting client");
+});
+
 test("an unavailable device action stays reachable and says why", async () => {
   const user = userEvent.setup();
   const { sent } = await open("Overnight", <Machines />);
