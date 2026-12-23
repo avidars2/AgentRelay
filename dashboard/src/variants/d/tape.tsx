@@ -20,8 +20,8 @@ export function Tape() {
       <h2 id={title}>Where you left off</h2>
       {problem === null ? <p role="status" className="text-muted">Reading the recorded activity</p>
         : <div role="alert" className="callout d-problem" data-tone="unknown">
-            <p><strong>It is not known what changed.</strong> {problem} What waits for you is still
-              shown below.</p>
+            <p><strong>It is not known what changed.</strong> {problem} What is reported as waiting is
+              still shown below.</p>
             <Button onClick={reload}>Try again</Button></div>}
     </section>;
   }
@@ -48,7 +48,7 @@ export function Tape() {
     <div className="d-tape-head">
       <h2 id={title}>Where you left off</h2>
       <p>{mark.reason === "action"
-        ? <>Set to your last recorded action{own ? <>: <b>{own.summary}</b></> : "."} Move it if you left later.</>
+        ? <>Set to your last recorded action from before you opened this page{own ? <>: <b>{own.summary}</b></> : "."} Move it if you left later.</>
         : mark.reason === "none"
           ? <>{wholeRecord || (loadedFrom !== null && loadedFrom < monthAgo(now))
             ? "No action of yours was recorded in the 30 days before you opened this page"
@@ -61,7 +61,7 @@ export function Tape() {
             label: `${when(now, entry.at)} · ${entry.summary}`,
             onSelect: () => move(entry.at, entry.id)
           })) : [{ label: wholeRecord ? "None recorded" : "None in the loaded activity", onSelect: () => {},
-            gate: { available: false, reason: wholeRecord ? "The record holds no action of yours." : "Older activity is not loaded. History has it." } }]} />
+            gate: { available: false, reason: wholeRecord ? "The record holds no action of yours." : "Older activity is not loaded here." } }]} />
         <label className="d-span"><span>Tape</span>
           <select className="control" value={span}
             onChange={event => setMark({ ...mark, span: Number(event.target.value) })}>
@@ -101,6 +101,6 @@ export function Tape() {
         <p><strong>Part of the recorded activity could not be loaded.</strong> {problem} Changes can be missing here.</p>
         <Button onClick={reload}>Try again</Button></div>
       : gap === "short" && <p className="d-note">Only the newest {count(entries.length, "entry", "entries")} are loaded, so
-          earlier changes after your mark are missing here. History has them.</p>}
+          earlier changes after your mark can be missing here. History can load more.</p>}
   </section>;
 }

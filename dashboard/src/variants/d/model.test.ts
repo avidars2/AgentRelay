@@ -124,8 +124,7 @@ test("a task behind an agent or a machine is not listed as changed or calm", () 
   const laptop = open("Laptop offline", undefined, 12 * hour);
   const offline = strips(laptop).find(strip => strip.target.selection.machine)!;
   expect(offline.fresh).toBe(true);
-  expect(offline.since.some(entry => entry.category === "device")).toBe(true);
-  expect(laptop.changes!.flatMap(change => change.entries)).not.toContain(offline.since[0]);
+  expect(offline.detail).toBe("3 open tasks are assigned to Flint.");
 });
 
 test("running work of an agent whose session ended belongs to that session", () => {
@@ -226,4 +225,60 @@ test("another key for a trusted machine is an item, and does not claim its work"
     .toMatchObject({ title: "Build laptop", fresh: true, contact: false, tasks: [] });
   expect(result.waits).toHaveLength(plain.waits.length + 1);
   expect(result.rest).toEqual(plain.rest);
+});
+
+test("a task with any entry or message after the mark is never called unchanged", () => {
+  for (const scenario of scenarios) {
+    const { entries, view } = open(scenario);
+    for (const at of new Set(entries.flatMap(entry => [entry.at, entry.at - 1]))) {
+      const { since, rest, changes, shownAbove } = open(scenario, undefined, view.now - at);
+      const named = [...since.map(entry => entry.taskId), ...view.messages.filter(item => item.at > at).map(item => item.taskId)];
+      expect(rest.filter(task => named.includes(task.id)), `${scenario}, ${at}`).toEqual([]);
+      expect(changes!.reduce((sum, change) => sum + change.entries.length, shownAbove), scenario).toBe(since.length);
+    }
+  }
+});
+
+test("a message that is only in the view also counts as a change of its task", () => {
+  const { view, entries } = open("Overnight");
+  const at = view.now - 78 * minute;
+  const without = entries.filter(entry => entry.category !== "message");
+  const mark = moved(at);
+  const { rest, changes } = brief(view, deriveAlerts(view), { mark, since: after(mark, without), gap: null });
+  expect(titles(rest)).not.toContain("Review who can read save files");
+  expect(changes!.find(change => change.title === "Review who can read save files")).toMatchObject({ entries: [] });
+});
+
+test("an entry about a machine is never given to a machine", () => {
+  const rename = (first: string, second: string) => (view: WorkspaceView) => {
+    view.machines[0]!.name = first;
+    view.machines.find(machine => machine.id === "mobile")!.name = second;
+  };
+  for (const [first, second] of [["PC", "PC"], ["Build laptop 2", "Build laptop"], ["Old PC", "PC"], ["Studio", "Renamed laptop"]] as const) {
+    const result = open("Laptop offline", rename(first, second), 12 * hour);
+    expect(strips(result).flatMap(strip => strip.since).filter(entry => entry.category === "device")).toEqual([]);
+    const devices = result.since.filter(entry => entry.category === "device");
+    expect(devices.length).toBeGreaterThan(0);
+    expect(result.changes!.find(change => change.key === "kind:device")!.entries).toEqual(devices);
+    // After the last contact the view does not say when the connection was lost.
+    const later = strips(open("Laptop offline", rename(first, second), minute)).find(strip => strip.contact)!;
+    expect(later.fresh).toBeNull();
+  }
+});
+
+test("a key warning claims nothing about the work of a machine that is not connected", () => {
+  for (const connected of [true, false, null]) {
+    const { waits } = open("Normal day", view => {
+      Object.assign(view.machines.find(machine => machine.id === "mobile")!, { connected,
+        identityWarning: { attempts: 1, firstAt: view.now, lastAt: view.now } });
+    });
+    expect(waits.find(strip => strip.label === "Another key was presented")!.detail)
+      .toBe("Reported 1 time and not settled yet. This warning does not block work.");
+  }
+});
+
+test("no item says that work goes on or that nothing was moved", () => {
+  for (const scenario of scenarios) {
+    for (const { detail } of strips(open(scenario))) expect(detail ?? "", scenario).not.toMatch(/goes on|Nothing was moved|stays assigned/);
+  }
 });

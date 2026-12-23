@@ -110,7 +110,7 @@ export type Strip = {
   target: { section: Section; selection: Alert["target"]["selection"] };
 };
 // `entries` is empty when the view shows a change that is not loaded.
-export type Change = { key: string; task: TaskView | null; title: string; entries: HistoryEntry[] };
+export type Change = { key: string; task: TaskView | null; title: string; entries: HistoryEntry[]; at: number };
 // Why the loaded activity can miss a change after the mark. Null when it cannot.
 export type Gap = "missing" | "old" | "loading" | "short" | null;
 export const least = (gap: Gap) => gap === null ? "" : "at least ";
@@ -118,7 +118,7 @@ export const gapText: Record<NonNullable<Gap>, string> = {
   missing: "The recorded activity is not available.",
   old: "The recorded activity is from an earlier load, so newer changes can be missing.",
   loading: "Newer activity is still loading.",
-  short: "The loaded activity does not reach back to your mark, so earlier changes are missing."
+  short: "The loaded activity does not reach back to your mark, so earlier changes can be missing."
 };
 export type Reading = { mark: Mark | null; since: HistoryEntry[] | null; gap: Gap };
 export type Briefing = {
@@ -189,7 +189,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     if (!machine.identityWarning || machine.trust === "changed") continue;
     const { attempts, lastAt } = machine.identityWarning;
     drafts.push({ key: `claim:${machine.id}`, tone: "warn", label: "Another key was presented", title: machine.name,
-      detail: `${count(attempts, "attempt")} with a key that is not the trusted one. Work with the machine goes on.`,
+      detail: `Reported ${count(attempts, "time")} and not settled yet. This warning does not block work.`,
       at: lastAt, shared: "", target: { section: "Machines", selection: { machine: machine.id } } });
   }
   for (const message of view.messages) {
@@ -206,41 +206,41 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
       target: { section: "Agents", selection: { agent: silent.id } } });
   }
 
+  // What the view shows about the work of an agent or a machine that is away.
+  const assigned = ({ key, target: { selection } }: Draft) => {
+    if (!/^(offline|unresponsive|session):/.test(key)) return null;
+    const agents = view.agents.filter(item => selection.machine ? item.machine === selection.machine : item.id === selection.agent);
+    const owners = agents.filter(item => open.some(task => task.owner === item.id));
+    const owned = open.filter(task => owners.some(item => item.id === task.owner)).length;
+    const directed = selection.machine ? 0 : open.filter(task => task.origin === selection.agent && task.owner !== selection.agent).length;
+    return [owned && `${count(owned, "open task is", "open tasks are")} assigned to ${owners.map(item => item.name).join(", ")}.`,
+      directed && `It directs ${count(directed, "open task")}.`].filter(Boolean).join(" ");
+  };
+
   const taken = new Set(own);
   const strips = drafts.map((draft): Strip => {
     const { task } = draft.target.selection;
     const all = task ? open.filter(item => item.id === task) : behind(draft);
     const tasks = task ? all : all.filter(item => !taken.has(item.id));
     for (const item of tasks) taken.add(item.id);
-    return { ...draft, tasks, contact: draft.key.startsWith("offline:"), elsewhere: all.length - tasks.length, since: [], fresh: null };
+    return { ...draft, detail: assigned(draft) ?? draft.detail, tasks, contact: draft.key.startsWith("offline:"), elsewhere: all.length - tasks.length, since: [], fresh: null };
   });
 
-  // Each entry goes with the most exact item that it is about.
-  const speaksFor = (entry: HistoryEntry) => {
-    if (entry.category === "message") {
-      const message = view.messages.find(item => item.at === entry.at && item.sender === entry.actor && item.text === entry.summary);
-      const found = message && strips.filter(strip => strip.target.selection.message === message.id);
-      if (found?.length) return found;
-    }
-    if (entry.taskId !== null) {
-      const direct = strips.filter(strip => strip.target.selection.task === entry.taskId);
-      return direct.length ? direct : strips.filter(strip => strip.tasks.some(task => task.id === entry.taskId));
-    }
-    if (entry.category !== "device") return [];
-    // The record names the machine in words only. The longest name is the exact one.
-    const machine = view.machines.filter(item => entry.summary.includes(item.name))
-      .sort((a, b) => b.name.length - a.name.length)[0];
-    return machine ? strips.filter(strip => strip.target.selection.machine === machine.id) : [];
-  };
+  // Each entry is listed once: with the items of its task, or as a change. A
+  // message item shows its own entry as well. An entry names a machine or an
+  // agent in words only, so it is never matched to one.
   const groups = new Map<string, Change>();
   let shownAbove = 0;
   for (const entry of since ?? []) {
-    const above = speaksFor(entry);
-    for (const strip of above) strip.since.push(entry);
-    if (above.length) { shownAbove++; continue; }
+    // A message and its entry have the same id.
+    const told = strips.filter(strip => entry.category === "message" && strip.target.selection.message === entry.id);
+    const direct = strips.filter(strip => strip.target.selection.task === entry.taskId && entry.taskId !== null);
+    const above = direct.length ? direct : strips.filter(strip => strip.tasks.some(task => task.id === entry.taskId));
+    for (const strip of new Set([...told, ...above])) strip.since.push(entry);
+    if (above.length || (told.length && entry.taskId === null)) { shownAbove++; continue; }
     const key = entry.taskId === null ? `kind:${entry.category}` : `task:${entry.taskId}`;
     const task = view.tasks.find(item => item.id === entry.taskId) ?? null;
-    const group = groups.get(key) ?? { key, task, entries: [], title: entry.taskId === null ? kinds[entry.category]
+    const group = groups.get(key) ?? { key, task, entries: [], at: entry.at, title: entry.taskId === null ? kinds[entry.category]
       : task?.title ?? `Task ${entry.taskId}, not in the current view` };
     group.entries.push(entry);
     groups.set(key, group);
@@ -249,17 +249,22 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   for (const strip of strips) {
     if (!mark) continue;
     const { at } = strip;
-    if (mark.known) strip.fresh = !mark.known.includes(stamp(strip)) || (at !== null && at > mark.at);
-    else if (at === null) strip.fresh = null;
-    // The last contact is not when the connection was lost. Only the record says that.
-    else if (strip.contact) strip.fresh = at > mark.at || strip.since.length > 0 || (gap === null ? false : null);
-    else strip.fresh = at > mark.at || (at === mark.at && strip.since.length > 0);
+    // New on the page since "Caught up", or with a later time of its own.
+    if ((at !== null && at > mark.at) || (mark.known && !mark.known.includes(stamp(strip)))) strip.fresh = true;
+    // The last contact is not when the connection was lost, and an item
+    // without a time can have gone and come back.
+    else if (at === null || strip.contact) strip.fresh = null;
+    else if (at < mark.at || mark.known) strip.fresh = false;
+    // At the same clock time only the order of a complete record decides.
+    else strip.fresh = strip.since.length > 0 ? true : gap === null ? false : null;
   }
 
   const rest: TaskView[] = [];
   for (const task of open) {
     if (taken.has(task.id) || groups.has(`task:${task.id}`)) continue;
-    if (mark && since && task.changedAt > mark.at) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [] });
+    // The view can show something newer that no loaded entry tells about.
+    const newest = Math.max(task.changedAt, ...view.messages.filter(message => message.taskId === task.id).map(message => message.at));
+    if (mark && since && !(newest <= mark.at)) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [], at: newest });
     else rest.push(task);
   }
   return {

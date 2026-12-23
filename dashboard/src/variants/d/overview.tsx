@@ -74,7 +74,7 @@ function StripRow({ strip }: { strip: Strip }) {
   </li>;
 }
 
-function ChangeRow({ change: { task, title, entries } }: { change: Change }) {
+function ChangeRow({ change: { key, task, title, entries, at } }: { change: Change }) {
   const { view, go } = useWorkspace();
   return <li className="d-change">
     <div className="d-change-top">
@@ -82,12 +82,14 @@ function ChangeRow({ change: { task, title, entries } }: { change: Change }) {
         : <strong>{title}</strong>}
       {task && (task.phase === "running" && !task.hold && task.progress !== null
         ? <Progress value={task.progress} label={`Progress of ${title}`} /> : <TaskChip task={task} />)}
-      <span className="d-time">{age(view, entries[0]?.at ?? task!.changedAt)}</span>
+      <span className="d-time">{age(view, at)}</span>
     </div>
-    {!entries.length ? <p className="d-note">Changed after your mark. No entry about it is loaded.</p>
+    {!entries.length ? <p className="d-note">The view shows something newer than your mark. No entry about it is loaded.</p>
     : <details><summary><Trail entries={entries} />
       <span className="sr-only">Show {count(entries.length, "entry", "entries")} for {title}</span></summary>
       <Lines entries={entries} /></details>}
+    {key === "kind:device" && <p className="d-note">These entries name a machine only in words, so they are not
+      matched to an item.</p>}
   </li>;
 }
 
@@ -108,7 +110,7 @@ function Quiet({ tasks }: { tasks: TaskView[] }) {
       : columnOf(task) === "checking" ? "Waits for a check"
       : waits ? `Waits for ${count(waits, "prerequisite")}` : columns.find(item => item.id === columnOf(task))!.name;
   };
-  if (!sorted.length) return <p className="d-none">No other open task.</p>;
+  if (!sorted.length) return <p className="d-none">No other open task is in this view.</p>;
   return <>
     <ul className="d-quiet">{sorted.slice(0, quietShown).map(task => <li key={task.id}>
       <button type="button" className="d-link" onClick={() => go("Tasks", { task: task.id })}>{task.title}</button>
@@ -118,7 +120,6 @@ function Quiet({ tasks }: { tasks: TaskView[] }) {
         {held(task) && <Chip tone="warn">{held(task)}</Chip>}
         {task.overdue && <Chip tone="warn">Overdue</Chip>}</div>
     </li>)}</ul>
-    {sorted.some(task => task.overdue) && <p className="d-note">Overdue: no change for longer than the task allows.</p>}
     {sorted.length > quietShown && <Button tone="quiet" className="d-more" onClick={() => go("Tasks")}>
       {sorted.length - quietShown} more in Tasks</Button>}
   </>;
@@ -137,8 +138,7 @@ function Standing() {
     <dt>Agents</dt><dd>{[...states].map(([label, total]) => `${total} ${label.toLowerCase()}`).join(", ") || "None"}</dd>
     <dt>Machines</dt><dd>{paired.filter(machine => machine.connected).length} of {paired.length} paired connected
       {unsure > 0 && <>, <Unknown>{unsure} not known</Unknown></>}</dd>
-    {failed > 0 && <><dt>Messages</dt><dd>{count(failed, "message")} between agents did not arrive everywhere.
-      The sender can repeat {failed === 1 ? "it" : "them"}.</dd></>}
+    {failed > 0 && <><dt>Messages</dt><dd>{count(failed, "message")} from agents with a failed delivery</dd></>}
   </dl>;
 }
 
@@ -158,6 +158,7 @@ export function Overview() {
   const { omitted } = view;
   const left = omitted.tasks + omitted.messages > 0;
   const total = since?.length ?? 0;
+  const newer = !!changes?.length || [...waits, ...unknown].some(strip => strip.fresh);
   const why = mark && since && gap ? gapText[gap] : null;
   return <div className="d-brief">
     {connection.state !== "online" && <p role="status" className="callout" data-tone="unknown">
@@ -165,25 +166,26 @@ export function Overview() {
       not known.</p>}
     <div className="d-lede">
       <h1>{waits.length ? <Jump to={waiting}>{count(waits.length, "thing waits", "things wait")} for you.</Jump>
-        : "Nothing is recorded as waiting for you."}{" "}
+        : "Nothing is reported as waiting for you."}{" "}
         {unknown.length > 0 && <Jump to={unsure}><span>{count(unknown.length, "thing is", "things are")} not known.</span></Jump>}</h1>
       <p>{mark && since ? <>Since {when(view.now, mark.at)}, {total
         ? <><mark>{least(gap)}{count(total, "change")}</mark> {total === 1 ? "was" : "were"} recorded</>
-        : gap === null ? "nothing was recorded" : "no change is loaded"} in {view.name}. {why}</>
+        : gap === null ? "nothing was recorded" : "no change is loaded"} in {view.name}.
+        {!total && newer && " The lists below show something newer that has no entry here."} {why}</>
         : <Unknown>{problem === null ? "Reading what changed." : "What changed while you were away is not known."}</Unknown>}</p>
       {left && <p className="d-note">This view leaves out {count(omitted.tasks, "older task")} and{" "}
-        {count(omitted.messages, "older message")}, so the counts here do not cover them. History has them.</p>}
+        {count(omitted.messages, "older message")}, so the counts here do not cover them. Look for them in History.</p>}
     </div>
     <Tape />
     <div className="d-bays">
       <div>
         <Bay title="Waits for you" total={waits.length} heading={waiting}
-          hint="Open decisions, failures and interruptions, most pressing first.">
+          hint="Open decisions, failures, interruptions and warnings.">
           {waits.length ? <ul className="d-strips">{waits.map(strip => <StripRow key={strip.key} strip={strip} />)}</ul>
             : <p className="d-none">No decision, failure or interruption is reported as open.</p>}
         </Bay>
         <Bay title="Not known" total={unknown.length} tone="unknown" heading={unsure}
-          hint="It may have happened, or not. Do not count it as done, and check before any retry.">
+          hint="Not confirmed. Do not count it as done, and check before any retry.">
           {unknown.length ? <ul className="d-strips">{unknown.map(strip => <StripRow key={strip.key} strip={strip} />)}</ul>
             : <p className="d-none">No unknown outcome is reported.</p>}
         </Bay>
@@ -191,12 +193,12 @@ export function Overview() {
       <div>
         <FrozenWork />
         <Bay title="Changed since your mark" total={changes && `${least(gap)}${changes.length}`}
-          hint="Recorded after your mark, and not part of an item under “Waits for you” or “Not known”.">
+          hint="After your mark, and not listed with an item under “Waits for you” or “Not known”.">
           {why && <p className="d-note">{why}</p>}
           {changes === null ? <p className="d-none"><Unknown>Not known. The recorded activity is not available.</Unknown></p>
             : changes.length ? <ul className="d-changes">{changes.map(change => <ChangeRow key={change.key} change={change} />)}</ul>
             : <p className="d-none">{gap !== null ? "No other change is loaded."
-              : total ? "Nothing else changed." : "Nothing is recorded after your mark."}</p>}
+              : total || newer ? "No other change is recorded." : "Nothing is recorded after your mark."}</p>}
           {shownAbove > 0 && <p className="d-note">{count(shownAbove, "more change belongs", "more changes belong")} to
             items under “Waits for you” or “Not known” and {shownAbove === 1 ? "is" : "are"} shown there.</p>}
           <Button tone="quiet" className="d-more" onClick={() => go("History")}>Open history</Button>

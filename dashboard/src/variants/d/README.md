@@ -6,7 +6,8 @@ operator needs to know after time away, not by agent, task or place.
 - **Waits for you**: open decisions, failures and interruptions.
 - **Not known**: outcomes, stops, deliveries and statuses that nobody
   confirmed. Always hatched and dashed, never mixed with active work.
-- **Changed since your mark**: what else was recorded.
+- **Changed since your mark**: what else was recorded, also a message about a
+  task. A message can be shown with its delivery item too, and counts once.
 - **Nothing new**: open work without a recorded change. This name appears only
   when the loaded activity reaches back to the mark, is current, and the view
   leaves nothing out. Otherwise the list is "Other open work" and says why.
@@ -64,6 +65,8 @@ The first mark, and what the briefing says from there.
 - It loads up to 200 entries. Time that is not loaded is hatched and counts
   say "at least". A failed load says so and offers a retry. Without history it
   says that the changes are not known.
-- It does not say when a machine went offline. It shows the last contact, and
-  the recorded entry when that is loaded.
+- It does not match a recorded entry to a machine, because an entry names the
+  machine only in words. Those entries stay in the group "Machines". A machine
+  item shows its last contact, and "Since your mark" only when that is later
+  than the mark or the item is new since "Caught up".
 - It stays in this page, and the page says so. Reloading starts again from your last recorded action.

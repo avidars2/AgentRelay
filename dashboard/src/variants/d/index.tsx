@@ -73,7 +73,7 @@ function Layout() {
 
 export const design: Design = {
   name: "Catch-up",
-  summary: "A briefing for coming back: what waits for you, what is not known, what changed and what can wait",
+  summary: "A briefing for coming back: what waits for you, what is not known, what changed and what else is open",
   theme: "theme-d",
   Layout
 };

@@ -183,7 +183,7 @@ test("time that is not loaded is said to be missing, never shown as quiet", asyn
   const mark = await slider();
   expect(screen.getByText(/None of your actions from before you opened this page is in the loaded activity/)).toBeVisible();
   await waitFor(() => expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining("at least 8 changes")));
-  expect(screen.getByText(/earlier changes after your mark are missing here/)).toBeVisible();
+  expect(screen.getByText(/earlier changes after your mark can be missing here/)).toBeVisible();
 });
 
 const text = (name: string) => bay(name).textContent!;
@@ -235,7 +235,9 @@ test.each(["Caught up", "End"])("after %s, a disconnect at the same clock time i
   expect(within(bay("Not known")).getAllByText("Since your mark").length).toBeGreaterThan(0);
   // Taken in, it is old again.
   await user.click(screen.getByRole("button", { name: "Caught up" }));
-  expect(row("Waits for you", "Build laptop")).toHaveTextContent("Before your mark");
+  // The view does not say when the connection was lost, so no side is claimed.
+  expect(row("Waits for you", "Build laptop")).not.toHaveTextContent(/(Since|Before) your mark/);
+  expect(row("Not known", "Package the canyon map")).toHaveTextContent("Before your mark");
   expect(screen.getByRole("main")).toHaveTextContent("nothing was recorded");
 });
 
@@ -315,7 +317,7 @@ test("one unreadable time does not take the page down", async () => {
     const all = source.history.bind(source);
     vi.spyOn(source, "history").mockImplementation(async query => {
       const page = await all(query);
-      return { ...page, entries: page.entries.map((entry, index) => index ? entry : { ...entry, at: 1e20 }) };
+      return { ...page, entries: page.entries.map(entry => ({ ...entry, at: 1e20 })) };
     });
   });
   await slider();
@@ -331,4 +333,23 @@ test("the slider moves by whole steps from where the mark is", async () => {
   expect((Number(mark.max) - value) % step).toBe(0);
   fireEvent.change(mark, { target: { value: String(value + step) } });
   expect(Number(mark.value)).toBe(value + step);
+});
+
+test("a message about a task counts as a change of that task", async () => {
+  await open("Overnight");
+  const mark = await slider();
+  // From 23:12 to 03:12, before the correction of 03:42.
+  fireEvent.change(mark, { target: { value: String(Number(mark.value) + 240 * 60_000) } });
+  expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining("03:12"));
+  expect(within(bay("Changed since your mark")).getByRole("button", { name: "Review who can read save files" })).toBeVisible();
+  expect(bay("Nothing new")).not.toHaveTextContent("Review who can read save files");
+});
+
+test("an empty record does not hide what the view shows as newer", async () => {
+  await open("Normal day", source => {
+    vi.spyOn(source, "history").mockResolvedValue({ entries: [], next: null });
+  });
+  await slider();
+  expect(screen.getByRole("main")).toHaveTextContent("nothing was recorded in Example Game Studio. The lists below show something newer");
+  expect(bay("Changed since your mark")).toHaveTextContent("No entry about it is loaded.");
 });
