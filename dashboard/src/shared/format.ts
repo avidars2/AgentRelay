@@ -55,3 +55,8 @@ export const tierText: Record<Tier, string> = {
 export const usageText = (agent: Agent) => !agent.usage ? "Usage not reported"
   : agent.usage.limit === null ? `${agent.usage.used} ${agent.usage.unit} used, limit not reported`
   : `${agent.usage.used} of ${agent.usage.limit} ${agent.usage.unit}`;
+
+// How the service marks a text that it shortened to fit one view, see
+// src/dashboard/state/fit.ts. Such a text must never be sent as an instruction.
+const cutMark = /… \[\d+ more characters are not shown\]/;
+export const isCut = (text: string) => cutMark.test(text);
