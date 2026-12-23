@@ -36,6 +36,72 @@ export class TaskJournal {
     ).all(after, limit);
   }
 
+  // AR4.14 dashboard reads start. One statement each, no writes.
+  // The most recently changed unfinished and finished tasks up to each limit,
+  // oldest created first, and how many tasks exist in all. evidence is the
+  // last note that was not a result report, so a hold keeps its reason.
+  latest(open: number, closed: number) {
+    const rows = this.db.prepare(`
+      WITH newest AS (
+        SELECT task_id, max(version) AS version, min(rowid) AS created
+        FROM task_history GROUP BY task_id
+      ), state AS (
+        SELECT n.task_id, n.version, n.created,
+          json_extract(h.snapshot, '$.changedAt') AS changed,
+          json_extract(h.snapshot, '$.phase')
+            IN ('completed', 'cancelled', 'failed', 'superseded') AS closed
+        FROM newest AS n JOIN task_history AS h USING (task_id, version)
+      ), ranked AS (
+        SELECT *, count(*) OVER () AS total, row_number() OVER (
+          PARTITION BY closed ORDER BY changed DESC, created DESC) AS place
+        FROM state
+      )
+      SELECT r.task_id AS id, r.total AS total, h.snapshot AS snapshot, (
+        SELECT json_extract(e.snapshot, '$.evidence') FROM task_history AS e
+        WHERE e.task_id=r.task_id AND e.action<>'report'
+          AND json_extract(e.snapshot, '$.evidence') IS NOT NULL
+        ORDER BY e.version DESC LIMIT 1) AS evidence
+      FROM ranked AS r JOIN task_history AS h USING (task_id, version)
+      WHERE r.place <= CASE r.closed WHEN 1 THEN ? ELSE ? END
+      ORDER BY r.created`).all(closed, open);
+    return {
+      total: Number(rows[0]?.total ?? 0),
+      rows: rows.map(row => ({
+        id: String(row.id), snapshot: JSON.parse(String(row.snapshot)) as Task,
+        evidence: typeof row.evidence === "string" ? row.evidence : null
+      }))
+    };
+  }
+
+  // One page of recorded changes, newest first, below the row cursor `before`.
+  // search must be lower case. prior is the revision one version earlier.
+  entries(filter: {
+    before: number | null; limit: number; taskId: string | null;
+    actions: readonly string[] | null; search: string | null;
+  }) {
+    return this.db.prepare(`
+      SELECT h.rowid AS cursor, h.task_id AS id, h.action AS action, h.snapshot AS snapshot, (
+        SELECT json_extract(p.snapshot, '$.revision') FROM task_history AS p
+        WHERE p.task_id=h.task_id AND p.version=h.version-1) AS prior
+      FROM task_history AS h
+      WHERE (:before IS NULL OR h.rowid < :before)
+        AND (:task IS NULL OR h.task_id = :task)
+        AND (:actions IS NULL OR h.action IN (SELECT value FROM json_each(:actions)))
+        AND (:search IS NULL OR instr(lower(h.task_id), :search) OR instr(lower(h.action), :search)
+          OR instr(lower(coalesce(json_extract(h.snapshot, '$.title'), '')), :search)
+          OR instr(lower(coalesce(json_extract(h.snapshot, '$.actor'), '')), :search)
+          OR instr(lower(coalesce(json_extract(h.snapshot, '$.evidence'), '')), :search))
+      ORDER BY h.rowid DESC LIMIT :limit`).all({
+      before: filter.before, task: filter.taskId, search: filter.search, limit: filter.limit,
+      actions: filter.actions && JSON.stringify(filter.actions)
+    }).map(row => ({
+      cursor: Number(row.cursor), id: String(row.id), action: String(row.action),
+      snapshot: JSON.parse(String(row.snapshot)) as Task,
+      prior: row.prior === null ? null : Number(row.prior)
+    }));
+  }
+  // AR4.14 dashboard reads end.
+
   activeCount() {
     const row = this.db.prepare(`
       SELECT count(*) AS total FROM task_history

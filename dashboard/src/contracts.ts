@@ -171,7 +171,9 @@ export type WorkspaceView = {
   clients: Client[];
   agents: Agent[];
   // Open tasks up to a fixed limit, the newest closed ones and messages. A
-  // service refuses new tasks at that limit, so a view always fits one frame.
+  // service refuses new tasks at that limit. Row limits do not bound bytes,
+  // so the service also leaves out the oldest closed tasks, then the oldest
+  // messages, until the view fits one frame. It never leaves out an open task.
   tasks: TaskView[];
   approvals: Approval[];
   messages: Message[];
