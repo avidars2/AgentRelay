@@ -1,23 +1,30 @@
+import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { useState } from "react";
-import { scenarios, type Scenario } from "./contracts";
-import { fixture } from "./fixtures";
+import type { WorkspaceSource } from "./contracts";
+import { App } from "./shell/app";
 import "./style.css";
 
-function PreviewSeed() {
-  const [scenario, select] = useState<Scenario>("Normal day");
-  const state = fixture(scenario);
-  return <main>
-    <p>AgentRelay / Isolated preview fixture</p>
-    <h1>Example Game Studio</h1>
-    <label>Scenario <select value={scenario}
-      onChange={event => select(event.target.value as Scenario)}>
-      {scenarios.map(name => <option key={name}>{name}</option>)}
-    </select></label>
-    <ul>{state.tasks.map(task =>
-      <li key={task.id}>{task.title} · {task.phase}</li>
-    )}</ul>
-  </main>;
+// The local service rewrites this tag when it serves the page. A preview
+// never loads the live client, and a live page never loads the fixtures.
+const mode = document.querySelector<HTMLMetaElement>("meta[name=agentrelay-mode]")?.content;
+const live = import.meta.glob<{ connectWorkspace: () => WorkspaceSource }>("./live/transport.ts");
+const synthetic = import.meta.glob<{ createPreview: (hash: string) => WorkspaceSource }>("./preview/index.ts");
+
+async function open(): Promise<WorkspaceSource> {
+  if (mode === "live") {
+    const load = live["./live/transport.ts"];
+    if (load) return (await load()).connectWorkspace();
+  } else {
+    const load = synthetic["./preview/index.ts"];
+    if (load) return (await load()).createPreview(location.hash);
+  }
+  throw Error("This build has no workspace source");
 }
 
-createRoot(document.getElementById("root")!).render(<PreviewSeed />);
+const root = createRoot(document.getElementById("root")!);
+open().then(
+  source => root.render(<StrictMode><App source={source} /></StrictMode>),
+  () => root.render(<div className="theme-plain gate"><main role="alert">
+    <h1>AgentRelay</h1><p>The workspace could not be opened. Reload the page to try again.</p>
+  </main></div>)
+);

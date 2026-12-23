@@ -1,0 +1,30 @@
+/* Each design sets these on its theme class. Shared parts use nothing else. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-active: var(--active);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-unknown: var(--unknown);
+  --font-body: var(--body);
+  --font-display: var(--display);
+  --font-code: var(--code);
+  --radius-ui: var(--round);
+}
+.theme-plain {
+  --bg: #f4f5f3; --surface: #ffffff; --raised: #ffffff; --line: #d3d8d2;
+  --text: #1d2620; --muted: #58645b; --accent: #1f5d43; --on-accent: #ffffff;
+  --active: #1c5f8f; --ok: #22663f; --warn: #845000; --danger: #a92e22; --unknown: #6a45a0;
+  --body: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --display: var(--body);
+  --code: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+  --round: 6px; --gap: 1rem; --size: 0.9375rem;
+  color-scheme: light;
+}
