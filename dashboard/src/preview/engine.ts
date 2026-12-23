@@ -80,9 +80,13 @@ function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
 const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", interrupt: "interrupt", verify: "verify",
   resolve: "resolve", reconcile: "reconcile", handoff: "handoff" } as const satisfies Record<string, Op>;
 
+// These only take authority away, so old rules never stop them.
+const protective = (body: IntentBody) => body.kind === "revoke" ||
+  (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused);
+
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
-  if ("policyVersion" in body && !(body.kind === "freeze" && body.enabled)) {
+  if ("policyVersion" in body && !protective(body)) {
     need(body.policyVersion === view.policyVersion, "stale",
       "The access rules changed after you opened this. Look at them and decide again.");
   }
