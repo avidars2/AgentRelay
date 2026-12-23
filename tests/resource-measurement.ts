@@ -21,7 +21,8 @@ const processProbe: Probe = {
   rss: () => process.memoryUsage.rss()
 };
 
-// deadline: the interval ran in full. cancelled: the caller stopped it.
+// deadline: the interval's timer fired. It can fire a fraction early or
+// late, so compare using elapsedMs. cancelled: the caller stopped it.
 // ended: the activity finished by itself, so its interval is shorter.
 export type Outcome = "deadline" | "cancelled" | "ended";
 
@@ -34,7 +35,8 @@ export interface Sample {
   cpuSystemUs: number;
   rssStartBytes: number;
   rssEndBytes: number;
-  // This process cannot observe these. Never report them as zero.
+  // Not observed for this interval. Node exposes peak memory only for the
+  // whole process. Never report these as zero.
   peakMemoryBytes: "unknown";
   trafficBytes: "unknown";
   modelUsage: "unknown";
@@ -154,6 +156,9 @@ if (import.meta.main) {
   process.once("SIGTERM", cancel);
   const waiter = new SyntheticWaiter(Math.max(1, Math.ceil(ms / 4)));
   try {
+    // Discard one short comparison. Otherwise one-time startup work is
+    // charged to idle, which runs first, and hides the difference.
+    await compare(50, new SyntheticWaiter(10), { signal: controller.signal });
     const result = await compare(ms, waiter, { signal: controller.signal });
     console.log(JSON.stringify({ ...result, waits: waiter.waits }, null, 2));
     if (!result.comparable) process.exitCode = 1;

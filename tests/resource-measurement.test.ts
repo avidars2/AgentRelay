@@ -16,7 +16,7 @@ function scripted(times: number[]): Probe {
   return { now: () => next(times), cpu: () => next(cpu), rss: () => next(rss) };
 }
 
-test("a sample reports observed differences and marks the rest unknown", async t => {
+test("a sample reports observed differences and marks the rest unknown", { timeout: 5000 }, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pending = measure("idle", 50, idle, { probe: scripted([1000, 1050.5]) });
   t.mock.timers.tick(50);
@@ -28,7 +28,7 @@ test("a sample reports observed differences and marks the rest unknown", async t
   });
 });
 
-test("idle and waiting use equal intervals and release the waiter", async () => {
+test("idle and waiting use equal intervals and release the waiter", { timeout: 5000 }, async () => {
   const waiter = new SyntheticWaiter(5);
   const { comparable, samples } = await compare(20, waiter);
   assert.equal(comparable, true);
@@ -44,13 +44,13 @@ test("idle and waiting use equal intervals and release the waiter", async () => 
   assert.equal(waiter.pending, 0);
 });
 
-test("the real clock is unaffected by wall-clock changes", async t => {
+test("the real clock is unaffected by wall-clock changes", { timeout: 5000 }, async t => {
   let wall = 1_000_000;
   t.mock.method(Date, "now", () => wall -= 60_000);
   assert.ok((await measure("idle", 5, idle)).elapsedMs >= 0);
 });
 
-test("the deadline removes timers, listeners and waiters", async t => {
+test("the deadline removes timers, listeners and waiters", { timeout: 5000 }, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const controller = new AbortController();
   const waiter = new SyntheticWaiter(1000);
@@ -68,9 +68,10 @@ test("the deadline removes timers, listeners and waiters", async t => {
   // Nothing is left to renew the wait after the measurement.
   t.mock.timers.tick(5000);
   assert.equal(waiter.waits, 1);
+  assert.equal(waiter.pending, 0);
 });
 
-test("cancellation releases the waiter and stops the comparison", async t => {
+test("cancellation releases the waiter and stops the comparison", { timeout: 5000 }, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const controller = new AbortController();
   const waiter = new SyntheticWaiter(1000);
@@ -88,12 +89,40 @@ test("cancellation releases the waiter and stops the comparison", async t => {
   assert.equal(waiter.waits, 1);
 });
 
-test("an activity that ends early is not reported as a full interval", async () => {
+test("cancelling the second interval leaves the comparison incomplete", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new AbortController();
+  const waiter = new SyntheticWaiter(1000);
+  const pending = compare(50, waiter, { signal: controller.signal });
+  t.mock.timers.tick(50);
+  // Let the idle interval settle and the waiting one start.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(waiter.pending, 1);
+  controller.abort();
+  const { comparable, samples } = await pending;
+  assert.equal(comparable, false);
+  assert.deepEqual(samples.map(s => s.outcome), ["deadline", "cancelled"]);
+  assert.equal(waiter.pending, 0);
+});
+
+test("cancellation leaves no real timers running", { timeout: 5000 }, async () => {
+  const timers = () => process.getActiveResourcesInfo().filter(name => name === "Timeout").length;
+  const before = timers();
+  const controller = new AbortController();
+  const pending = measure("waiting", 60_000, new SyntheticWaiter(60_000).activity,
+    { signal: controller.signal, cleanupMs: 60_000 });
+  assert.ok(timers() > before);
+  controller.abort();
+  assert.equal((await pending).outcome, "cancelled");
+  assert.equal(timers(), before);
+});
+
+test("an activity that ends early is not reported as a full interval", { timeout: 5000 }, async () => {
   const sample = await measure("waiting", 60_000, async () => {});
   assert.equal(sample.outcome, "ended");
 });
 
-test("failed and stuck activities reject without leaking the interval", async t => {
+test("failed and stuck activities reject without leaking the interval", { timeout: 5000 }, async t => {
   const failing: Activity = async () => { throw new Error("synthetic failure"); };
   await assert.rejects(measure("waiting", 60_000, failing), /synthetic failure/);
 
@@ -109,7 +138,7 @@ test("failed and stuck activities reject without leaking the interval", async t 
   await rejected;
 });
 
-test("invalid intervals are refused before anything starts", async () => {
+test("invalid intervals are refused before anything starts", { timeout: 5000 }, async () => {
   let started = false;
   const activity: Activity = async () => { started = true; };
   for (const ms of [0, -1, 1.5, NaN, Infinity, 3_600_001]) {
