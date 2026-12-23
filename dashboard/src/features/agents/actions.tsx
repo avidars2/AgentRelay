@@ -91,7 +91,7 @@ export function useAgentMenu(agent: Agent): (MenuItem | "separator")[] {
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: agent.primary }) },
     { label: `Replace ${agent.name}`,
       gate: firstBlock(can("replace"), replacements(view, agent).length ? { available: true }
-        : { available: false, reason: `No other ${agent.role} has an active working session.` }),
+        : { available: false, reason: `No agent with an active working session can take over from ${agent.name}.` }),
       onSelect: () => start({ kind: "replace", agentId: agent.id, replacementId: null }) },
     "separator",
     { label: `${paused ? "Resume" : "Pause"} ${agent.name}`,

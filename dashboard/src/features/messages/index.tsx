@@ -7,7 +7,7 @@
 //   <Composer />          Direct, role or group addressing, task link, reply and
 //                         acknowledgment request. Sends the message intent after
 //                         a preview. Use one per page.
-//   <DeliveryList deliveries ackRequested? />  Per-recipient results alone.
+//   <DeliveryList deliveries to? ackRequested? />  Per-recipient results alone.
 //   <OmittedNotice />     The count of omitted messages with a link to History.
 //
 // All of them need only the workspace. The thread shows the conversation of

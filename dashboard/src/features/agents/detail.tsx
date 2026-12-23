@@ -123,7 +123,8 @@ function Detail({ agent }: { agent: Agent }) {
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
         Extend or revoke in Machines</Button>
     </span>],
-    ["Messages", agent.messaging.available ? "Can receive messages" : agent.messaging.reason]
+    ["Messages", !agent.messaging.available ? agent.messaging.reason
+      : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"]
   ];
   return <section className="agent-panel agent-detail" aria-label={`Details of ${agent.name}`}>
     <div className="agent-row">
