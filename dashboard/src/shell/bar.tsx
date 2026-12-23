@@ -120,6 +120,8 @@ function Simulate() {
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   if (!preview) return null;
   const armed = preview.failure ?? null;
+  const machines = view.machines.filter(machine => !machine.host &&
+    (machine.trust === "paired" || machine.identityWarning !== null));
   const failure = (kind: Failure) => <DropdownMenu.Item className="menu-item" onSelect={() => {
     preview.failNext(armed === kind ? null : kind);
     redraw();
@@ -131,10 +133,11 @@ function Simulate() {
       <DropdownMenu.Portal container={overlay}>
         <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
           {/* The host runs the workspace, so it cannot leave it. */}
-          {view.machines.filter(machine => machine.trust === "paired" && !machine.host).map(machine =>
-            <DropdownMenu.Item key={machine.id} className="menu-item"
-              onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
-              {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
+          {machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
+            onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
+            {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
+          {preview.presentOtherKey && machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
+            onSelect={() => preview.presentOtherKey?.(machine.id)}>Show another key for {machine.name}</DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

@@ -44,7 +44,7 @@ export function seed(scenario: Scenario): State {
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" }],
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])), ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, moving: [], following: []
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, moving: [], following: []
   };
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))
