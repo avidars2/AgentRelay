@@ -18,7 +18,7 @@ import { markerOf, verb, type Chart, type Link, type Marker } from "./model";
 
 const headings: Record<AlertKind, string> = {
   conflict: "Conflicting instructions", uncertain: "Outcome unknown", failure: "Failed",
-  interrupted: "Stopped or out of reach", quota: "Quota used up", identity: "Identity changed", approval: "Your approval"
+  interrupted: "Stopped or out of reach", quota: "Quota used up", identity: "Machine identity", approval: "Your approval"
 };
 
 function placeOf({ target: { section, selection } }: Alert): Place | null {

@@ -335,3 +335,16 @@ test("theme colours keep AA contrast on every ground", () => {
   }
   expect(contrast("on-accent", "accent")).toBeGreaterThanOrEqual(4.5);
 });
+
+test("the strip says that another key was shown, also while the machine is connected", async () => {
+  const { user, source } = await open();
+  const strip = () => within(panel("Workspace status"));
+  const laptop = () => strip().getByRole("button", { name: /Build laptop/ });
+  expect(laptop()).toHaveTextContent("Connected, 2 agents");
+  act(() => source.presentOtherKey!("mobile"));
+  expect(laptop()).toHaveTextContent("Another key was shown, 2 agents");
+  expect(within(laptop()).getByText(/Another key was shown/)).toHaveAttribute("data-tone", "warn");
+  expect(laptop()).toHaveAttribute("title", expect.stringMatching(/approved connection goes on\. Connected\.$/));
+  await user.click(laptop());
+  expect(screen.getByRole("main", { name: "Machines" })).toBeInTheDocument();
+});

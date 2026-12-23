@@ -222,7 +222,7 @@ test("an empty workspace claims nothing", async () => {
 
 test("what is not reported is said to be unknown", async () => {
   const view = await viewOf("Overnight");
-  expect(machinesText(view)).toBe("The connection of Design PC is not known.");
+  expect(machinesText(view)).toBe("The connection of Design PC is not known. Render box needs your decision.");
   expect(team(view).shown.find(item => item.agent.name === "Rowan")).toMatchObject({ text: "Status unknown", tone: "unknown" });
   expect(summary(view, groupWork(view, deriveAlerts(view)))).toMatch(/^No agent reports work in progress\./);
 
@@ -270,4 +270,21 @@ test("the theme keeps text at 4.5 to 1 on its page, surface and tint", () => {
     }
   }
   expect(ratio(token("on-accent"), token("accent"))).toBeGreaterThanOrEqual(4.5);
+});
+
+test("a refused key, a changed identity and an approval to repeat are told apart", async () => {
+  const view = await viewOf("Normal day");
+  const machine = view.machines.find(item => item.id === "mobile")!;
+  const told = () => describeNeed(view, deriveAlerts(view).find(item => item.kind === "identity")!).title;
+  machine.identityWarning = { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: view.now, lastAt: view.now };
+  machine.presentedFingerprint = "aaaa-bbbb-cccc";
+  expect(told()).toBe("Another key was shown for Build laptop");
+  expect(machinesText(view)).toBe("All three paired machines are connected. Build laptop needs your decision.");
+  Object.assign(machine, { trust: "changed", connected: false });
+  expect(told()).toBe("The identity of Build laptop changed");
+  expect(machinesText(view)).toBe("All two paired machines are connected. Build laptop needs your decision.");
+  machine.presentedFingerprint = machine.fingerprint;
+  expect(told()).toBe("Another key was shown for Build laptop");
+  machine.identityWarning = null;
+  expect(told()).toBe("Build laptop needs approval again");
 });
