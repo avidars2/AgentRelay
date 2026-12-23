@@ -4,7 +4,8 @@ import { Menu } from "../../components/menu";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
 import { useMark } from "./mark";
-import { age, count, gapText, isMine, least, monthAgo, spans, tapeSpan, when } from "./model";
+import { age, isMine, spans, tapeSpan, when } from "./model";
+import { words } from "./words";
 
 const actionsShown = 8;
 const at = (share: number) => ({ "--at": share }) as CSSProperties;
@@ -17,12 +18,11 @@ export function Tape() {
   const title = useId();
   if (!mark || !entries) {
     return <section className="d-tape" aria-labelledby={title}>
-      <h2 id={title}>Where you left off</h2>
-      {problem === null ? <p role="status" className="text-muted">Reading the recorded activity</p>
+      <h2 id={title}>{words.tape}</h2>
+      {problem === null ? <p role="status" className="text-muted">{words.tapeReading}</p>
         : <div role="alert" className="callout d-problem" data-tone="unknown">
-            <p><strong>It is not known what changed.</strong> {problem} What is reported as waiting is
-              still shown below.</p>
-            <Button onClick={reload}>Try again</Button></div>}
+            <p><strong>{words.tapeUnknown}</strong> {problem}</p>
+            <Button onClick={reload}>{words.tryAgain}</Button></div>}
     </section>;
   }
   const { now } = view;
@@ -32,7 +32,8 @@ export function Tape() {
   const mine = entries.filter(isMine);
   const own = mark.reason === "action" ? mine.find(entry => entry.id === mark.seen) : undefined;
   const changes = since?.length ?? 0;
-  const known = `${least(gap)}${count(changes, "change")} recorded since`;
+  // Only a complete record can say that there is nothing.
+  const whole = gap === null;
   const { waits, unknown } = briefing;
   const news = changes > 0 || !!briefing.changes?.length || [...waits, ...unknown].some(strip => strip.fresh);
   // The steps are counted from the mark, so one key press is one full step. The
@@ -46,40 +47,36 @@ export function Tape() {
 
   return <section className="d-tape" aria-labelledby={title}>
     <div className="d-tape-head">
-      <h2 id={title}>Where you left off</h2>
+      <h2 id={title}>{words.tape}</h2>
       <p>{mark.reason === "action"
-        ? <>Set to your last recorded action from before you opened this page{own ? <>: <b>{own.summary}</b></> : "."} Move it if you left later.</>
+        ? <>{own ? <>{words.setToAction} <b>{own.summary}</b></> : words.setToUnloadedAction} {words.ifLater}</>
         : mark.reason === "none"
-          ? <>{wholeRecord || (loadedFrom !== null && loadedFrom < monthAgo(now))
-            ? "No action of yours was recorded in the 30 days before you opened this page"
-            : "None of your actions from before you opened this page is in the loaded activity"}, so this starts 12 hours
-            back. Move it to when you left.</>
-          : "Set by you, until this page is reloaded. Everything after it is marked below."}</p>
+          ? <>{!mine.length && (whole && wholeRecord ? words.noAction : words.noActionLoaded)} {words.startedBack}</>
+          : words.setByYou}</p>
       <div className="d-tape-tools">
-        <Menu label="Move the mark to one of your actions" trigger={<><UserRound aria-hidden="true" size={15} />
-          Your actions</>} items={mine.length ? mine.slice(0, actionsShown).map(entry => ({
+        <Menu label={words.yourActionsLabel} trigger={<><UserRound aria-hidden="true" size={15} />
+          {words.yourActions}</>} items={mine.length ? mine.slice(0, actionsShown).map(entry => ({
             label: `${when(now, entry.at)} · ${entry.summary}`,
             onSelect: () => move(entry.at, entry.id)
-          })) : [{ label: wholeRecord ? "None recorded" : "None in the loaded activity", onSelect: () => {},
-            gate: { available: false, reason: wholeRecord ? "The record holds no action of yours." : "Older activity is not loaded here." } }]} />
-        <label className="d-span"><span>Tape</span>
+          })) : [{ label: whole && wholeRecord ? words.noneRecorded : words.noneLoaded, onSelect: () => {},
+            gate: { available: false, reason: whole && wholeRecord ? words.noneRecordedWhy : words.noneLoadedWhy } }]} />
+        <label className="d-span"><span>{words.span}</span>
           <select className="control" value={span}
             onChange={event => setMark({ ...mark, span: Number(event.target.value) })}>
-            {fits.map(item => <option key={item.ms} value={item.ms}>{item.label}</option>)}
+            {fits.map(item => <option key={item.ms} value={item.ms}>{words.spanLength(item.label)}</option>)}
           </select></label>
         {mark.before !== null && <Button tone="quiet"
           onClick={() => move(mark.before!.at, mark.before!.seen)}>
-          <Undo2 aria-hidden="true" size={15} /> Back to {when(now, mark.before.at)}</Button>}
+          <Undo2 aria-hidden="true" size={15} /> {words.back(when(now, mark.before.at))}</Button>}
         <Button onClick={catchUp}
-          gate={news ? undefined : { available: false, reason: gap === null ? "Nothing is recorded after your mark."
-            : "Nothing after your mark is loaded." }}>
-          <Check aria-hidden="true" size={15} /> Caught up</Button>
+          gate={news ? undefined : { available: false, reason: whole ? words.nothingAfter : words.nothingAfterLoaded }}>
+          <Check aria-hidden="true" size={15} /> {words.caughtUp}</Button>
       </div>
     </div>
     <div className="d-track">
       <div className="d-track-lines" aria-hidden="true">
         {unloaded > 0 && <span className="d-gap" style={at(unloaded)}>
-          {unloaded > .14 && (wholeRecord ? "Before the first record" : "Not loaded")}</span>}
+          {unloaded > .14 && (wholeRecord ? words.beforeFirst : words.notLoaded)}</span>}
         <span className="d-after" style={at(share(mark.at))} />
         {entries.filter(entry => entry.at >= start).map(entry => <span key={entry.id} className="d-tick"
           data-who={entry.actor === "operator" ? "you" : entry.important ? "important" : undefined}
@@ -89,18 +86,17 @@ export function Tape() {
       </div>
       {/* The browser rounds its thumb to a step, so the bar above is what shows. */}
       <input type="range" min={first} max={last} step={step} value={mark.at}
-        aria-label="Where you left off" aria-valuetext={`${when(now, mark.at)}, ${age(view, mark.at)}, ${known}`}
+        aria-label={words.tape} aria-valuetext={words.position(when(now, mark.at), age(view, mark.at), whole, changes)}
         onChange={event => move(Number(event.target.value))} />
     </div>
     <div className="d-scale" aria-hidden="true">
       <span>{when(now, start)}</span>
-      <span className="d-key"><i data-who="you" /> You <i data-who="important" /> Decision or interruption <i /> Routine</span>
-      <span>{when(now, now)}, now</span>
+      <span className="d-key"><i data-who="you" /> {words.keyYou} <i data-who="important" /> {words.keyImportant} <i /> {words.keyOther}</span>
+      <span>{words.now(when(now, now))}</span>
     </div>
     {problem !== null ? <div role="alert" className="callout d-problem" data-tone="unknown">
-        <p><strong>Part of the recorded activity could not be loaded.</strong> {problem} Changes can be missing here.</p>
-        <Button onClick={reload}>Try again</Button></div>
-      : gap === "short" && <p className="d-note">Only the newest {count(entries.length, "entry", "entries")} are loaded, so
-          earlier changes after your mark can be missing here. History can load more.</p>}
+        <p><strong>{words.partLost}</strong> {problem} {words.canBeMissing}</p>
+        <Button onClick={reload}>{words.tryAgain}</Button></div>
+      : gap === "short" && <p className="d-note">{words.onlyNewest(entries.length)}</p>}
   </section>;
 }

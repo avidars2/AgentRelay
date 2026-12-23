@@ -3,7 +3,7 @@
 A briefing for someone who comes back. The page is ordered by what the
 operator needs to know after time away, not by agent, task or place.
 
-- **Waits for you**: open decisions, failures and interruptions.
+- **Waits for you**: decisions, failures, holds and warnings.
 - **Not known**: outcomes, stops, deliveries and statuses that nobody
   confirmed. Always hatched and dashed, never mixed with active work.
 - **Changed since your mark**: what else was recorded, also a message about a
@@ -27,7 +27,8 @@ slides a mark to the moment they left off, and the briefing is written again
 from the entries after it. Yellow means one thing on every page: recorded
 after your mark.
 
-- It starts at the operator's own last recorded action and says so. The
+- When this briefing first opens, it starts at the newest recorded action of the
+  operator from the last 30 days and says which one it is. The
   service does not know when a person was away, so the page does not claim to.
 - Drag it, use the arrow, Page, Home and End keys, or choose one of your
   recorded actions from the menu. The tape covers 2 hours to 30 days.
@@ -39,6 +40,14 @@ after your mark.
 - The mark goes along into every section. With a task, approval or agent
   selected, the line under the navigation shows what was recorded about it.
 - Your own actions do not move it. A scenario or workspace reset clears it.
+
+## Wording
+
+Every text of this design is in `words.ts`. `words.test.tsx` has one row for each
+with the condition in the view that makes it true. It draws the page in all eight
+scenarios, in many states of the source and at several marks, and fails when a text
+shows without its condition, is missing, or has no row. Labels and details of the
+shared alerts are not part of it.
 
 ## In the eight scenarios
 
@@ -66,7 +75,7 @@ The first mark, and what the briefing says from there.
   say "at least". A failed load says so and offers a retry. Without history it
   says that the changes are not known.
 - It does not match a recorded entry to a machine, because an entry names the
-  machine only in words. Those entries stay in the group "Machines". A machine
-  item shows its last contact, and "Since your mark" only when that is later
+  machine only in words. Those entries stay in the group "Machines". An item
+  about a machine that is not connected shows its last contact, and "Since your mark" only when that is later
   than the mark or the item is new since "Caught up".
 - It stays in this page, and the page says so. Reloading starts again from your last recorded action.

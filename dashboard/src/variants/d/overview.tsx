@@ -3,16 +3,17 @@ import { useId, useRef, type ReactNode, type RefObject } from "react";
 import type { HistoryEntry, Section, TaskView } from "../../contracts";
 import { FrozenWork } from "../../features/approvals";
 import { useMachineChoice } from "../../features/machines/focus";
-import { columnOf, columns, pendingText, waitingOn } from "../../features/tasks/model";
+import { columnOf, columns, waitingOn } from "../../features/tasks/model";
 import { Button, Chip, Progress, TaskChip, Unknown } from "../../components/ui";
 import { agentStatus } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useMark } from "./mark";
-import { age, count, gapText, isTime, least, trail, when, type Change, type Strip } from "./model";
+import { age, gapText, isTime, trail, when, type Change, type Strip } from "./model";
 import { Tape } from "./tape";
+import { words } from "./words";
 
 const openText: Partial<Record<Section, string>> = {
-  Tasks: "Open task", Approvals: "Review", Agents: "See agent", Machines: "See machine", Messages: "See message"
+  Tasks: words.openTask, Approvals: words.review, Agents: words.seeAgent, Machines: words.seeMachine, Messages: words.seeMessage
 };
 const stepsShown = 5;
 
@@ -20,7 +21,7 @@ const stepsShown = 5;
 export function Trail({ entries }: { entries: HistoryEntry[] }) {
   const steps = trail(entries);
   const hidden = Math.max(0, steps.length - stepsShown);
-  return <span className="d-trail">{hidden > 0 && <span>{hidden} earlier</span>}
+  return <span className="d-trail">{hidden > 0 && <span>{words.earlierSteps(hidden)}</span>}
     {steps.slice(hidden).map((step, index) => <span key={index}>{step}</span>)}</span>;
 }
 
@@ -37,7 +38,7 @@ export function Lines({ entries }: { entries: HistoryEntry[] }) {
 
 type Heading = RefObject<HTMLHeadingElement | null>;
 function Bay({ title, hint, total = null, tone, heading, children }: {
-  title: string; hint: string; total?: number | string | null; tone?: "unknown"; heading?: Heading; children: ReactNode;
+  title: string; hint: ReactNode; total?: number | string | null; tone?: "unknown"; heading?: Heading; children: ReactNode;
 }) {
   const id = useId();
   return <section className="d-bay" data-tone={tone} aria-labelledby={id}>
@@ -52,23 +53,23 @@ function StripRow({ strip }: { strip: Strip }) {
   const { fresh, elsewhere } = strip;
   const { task, machine } = strip.target.selection;
   const others = task ? [] : strip.tasks.map(item => item.title);
-  if (others.length && elsewhere) others.push(`${count(elsewhere, "more task")} listed separately`);
-  const open = openText[strip.target.section] ?? "Open";
+  if (others.length && elsewhere) others.push(words.elsewhere(elsewhere));
+  const open = openText[strip.target.section] ?? words.openTask;
   return <li className="d-strip" data-tone={strip.tone} data-fresh={fresh || undefined}>
     <div className="d-strip-side">
-      <span>{strip.at === null ? <Unknown>Time not reported</Unknown>
-        : `${strip.contact ? "Last contact " : ""}${age(view, strip.at)}`}</span>
-      {fresh !== null && <span className="d-fresh">{fresh ? "Since your mark" : "Before your mark"}</span>}
+      <span>{strip.at === null ? <Unknown>{words.timeNotReported}</Unknown>
+        : strip.contact ? words.lastContact(age(view, strip.at)) : age(view, strip.at)}</span>
+      {fresh !== null && <span className="d-fresh">{fresh ? words.isSince : words.isBefore}</span>}
     </div>
     <div className="d-strip-main">
       <Chip tone={strip.tone}>{strip.label}</Chip>
       <h3>{strip.title}</h3>
       {strip.detail && <p>{strip.detail}</p>}
-      {others.length > 0 && <p className="d-with">{strip.shared}: {others.join(", ")}</p>}
+      {others.length > 0 && <p className="d-with">{(strip.shared === "hold" ? words.onHold : words.openWork)(others.join(", "))}</p>}
       {strip.since.length > 0 && trail(strip.since).join() !== strip.label && <div className="d-strip-since">
-        <span>After your mark:</span> <Trail entries={strip.since} /></div>}
+        <span>{words.afterMark}</span> <Trail entries={strip.since} /></div>}
     </div>
-    <Button aria-label={`${open}: ${strip.title}`} onClick={() => machine ? machines.open(machine)
+    <Button aria-label={words.openNamed(open, strip.title)} onClick={() => machine ? machines.open(machine)
       : go(strip.target.section, strip.target.selection)}>
       {open} <ArrowRight aria-hidden="true" size={15} /></Button>
   </li>;
@@ -81,15 +82,14 @@ function ChangeRow({ change: { key, task, title, entries, at } }: { change: Chan
       {task ? <button type="button" className="d-link" onClick={() => go("Tasks", { task: task.id })}>{title}</button>
         : <strong>{title}</strong>}
       {task && (task.phase === "running" && !task.hold && task.progress !== null
-        ? <Progress value={task.progress} label={`Progress of ${title}`} /> : <TaskChip task={task} />)}
+        ? <Progress value={task.progress} label={words.progressOf(title)} /> : <TaskChip task={task} />)}
       <span className="d-time">{age(view, at)}</span>
     </div>
-    {!entries.length ? <p className="d-note">The view shows something newer than your mark. No entry about it is loaded.</p>
+    {!entries.length ? <p className="d-note">{words.noEntry}</p>
     : <details><summary><Trail entries={entries} />
-      <span className="sr-only">Show {count(entries.length, "entry", "entries")} for {title}</span></summary>
+      <span className="sr-only">{words.showEntries(entries.length, title)}</span></summary>
       <Lines entries={entries} /></details>}
-    {key === "kind:device" && <p className="d-note">These entries name a machine only in words, so they are not
-      matched to an item.</p>}
+    {key === "kind:device" && <p className="d-note">{words.deviceNote}</p>}
   </li>;
 }
 
@@ -102,26 +102,24 @@ function Quiet({ tasks }: { tasks: TaskView[] }) {
   // An owner that cannot go on now is part of the state of its task.
   const held = (task: TaskView) => {
     const owner = view.agents.find(agent => agent.id === task.owner);
-    return owner && !["waiting", "working"].includes(owner.state) ? `Owner: ${agentStatus(owner).label.toLowerCase()}` : null;
+    return owner && !["waiting", "working"].includes(owner.state) ? words.ownerState(agentStatus(owner).label.toLowerCase()) : null;
   };
   const why = (task: TaskView) => {
     const waits = waitingOn(view, task).length;
-    return task.pending ? pendingText[task.pending]
-      : columnOf(task) === "checking" ? "Waits for a check"
-      : waits ? `Waits for ${count(waits, "prerequisite")}` : columns.find(item => item.id === columnOf(task))!.name;
+    return waits && columnOf(task) !== "checking" ? words.prerequisites(waits) : columns.find(item => item.id === columnOf(task))!.name;
   };
-  if (!sorted.length) return <p className="d-none">No other open task is in this view.</p>;
+  if (!sorted.length) return <p className="d-none">{words.noOther}</p>;
   return <>
     <ul className="d-quiet">{sorted.slice(0, quietShown).map(task => <li key={task.id}>
       <button type="button" className="d-link" onClick={() => go("Tasks", { task: task.id })}>{task.title}</button>
-      <span className="text-muted">{task.owner ? nameOf(task.owner) : "No owner"}</span>
-      <div>{task.phase === "running" ? <Progress value={task.progress} label={`Progress of ${task.title}`} />
+      <span className="text-muted">{task.owner ? nameOf(task.owner) : words.noOwner}</span>
+      <div>{task.phase === "running" ? <Progress value={task.progress} label={words.progressOf(task.title)} />
         : <span className="text-muted">{why(task)}</span>}
         {held(task) && <Chip tone="warn">{held(task)}</Chip>}
-        {task.overdue && <Chip tone="warn">Overdue</Chip>}</div>
+        {task.overdue && <Chip tone="warn">{words.overdue}</Chip>}</div>
     </li>)}</ul>
     {sorted.length > quietShown && <Button tone="quiet" className="d-more" onClick={() => go("Tasks")}>
-      {sorted.length - quietShown} more in Tasks</Button>}
+      {words.moreTasks(sorted.length - quietShown)}</Button>}
   </>;
 }
 
@@ -135,10 +133,10 @@ function Standing() {
   const failed = view.messages.filter(message => message.sender !== "operator" &&
     message.deliveries.some(item => item.state === "failed")).length;
   return <dl className="d-facts">
-    <dt>Agents</dt><dd>{[...states].map(([label, total]) => `${total} ${label.toLowerCase()}`).join(", ") || "None"}</dd>
-    <dt>Machines</dt><dd>{paired.filter(machine => machine.connected).length} of {paired.length} paired connected
-      {unsure > 0 && <>, <Unknown>{unsure} not known</Unknown></>}</dd>
-    {failed > 0 && <><dt>Messages</dt><dd>{count(failed, "message")} from agents with a failed delivery</dd></>}
+    <dt>{words.agents}</dt><dd>{states.size ? words.states([...states].map(([label, total]) => `${total} ${label.toLowerCase()}`).join(", ")) : words.none}</dd>
+    <dt>{words.machines}</dt><dd>{words.connected(paired.filter(machine => machine.connected).length, paired.length)}
+      {unsure > 0 && <>, <Unknown>{words.notKnown(unsure)}</Unknown></>}</dd>
+    {failed > 0 && <><dt>{words.messages}</dt><dd>{words.failed(failed)}</dd></>}
   </dl>;
 }
 
@@ -159,60 +157,54 @@ export function Overview() {
   const left = omitted.tasks + omitted.messages > 0;
   const total = since?.length ?? 0;
   const newer = !!changes?.length || [...waits, ...unknown].some(strip => strip.fresh);
-  const why = mark && since && gap ? gapText[gap] : null;
+  const whole = gap === null;
+  const why = mark && since && gap && gap !== "missing" ? gapText[gap] : null;
   return <div className="d-brief">
     {connection.state !== "online" && <p role="status" className="callout" data-tone="unknown">
-      <strong>This is the last view that arrived, from {when(view.now, view.now)}.</strong> What happened after it is
-      not known.</p>}
+      <strong>{words.lastView(when(view.now, view.now))}</strong> {words.lastViewAfter}</p>}
     <div className="d-lede">
-      <h1>{waits.length ? <Jump to={waiting}>{count(waits.length, "thing waits", "things wait")} for you.</Jump>
-        : "Nothing is reported as waiting for you."}{" "}
-        {unknown.length > 0 && <Jump to={unsure}><span>{count(unknown.length, "thing is", "things are")} not known.</span></Jump>}</h1>
-      <p>{mark && since ? <>Since {when(view.now, mark.at)}, {total
-        ? <><mark>{least(gap)}{count(total, "change")}</mark> {total === 1 ? "was" : "were"} recorded</>
-        : gap === null ? "nothing was recorded" : "no change is loaded"} in {view.name}.
-        {!total && newer && " The lists below show something newer that has no entry here."} {why}</>
-        : <Unknown>{problem === null ? "Reading what changed." : "What changed while you were away is not known."}</Unknown>}</p>
-      {left && <p className="d-note">This view leaves out {count(omitted.tasks, "older task")} and{" "}
-        {count(omitted.messages, "older message")}, so the counts here do not cover them. Look for them in History.</p>}
+      <h1>{waits.length ? <Jump to={waiting}>{words.thingsWait(waits.length)}</Jump>
+        : words.nothingWaits}{" "}
+        {unknown.length > 0 && <Jump to={unsure}><span>{words.thingsUnknown(unknown.length)}</span></Jump>}</h1>
+      <p>{mark && since ? <>{words.since(when(view.now, mark.at))}{total
+        ? <><mark>{words.changes(whole, total)}</mark> {words.recordedIn(total, view.name)}</>
+        : (whole ? words.nothingRecorded : words.noChangeLoaded)(view.name)} {!total && newer && words.newerBelow} {why}</>
+        : <Unknown>{problem === null ? words.reading : words.changesUnknown}</Unknown>}</p>
+      {left && <p className="d-note">{words.leftOut(omitted.tasks, omitted.messages)}</p>}
     </div>
     <Tape />
     <div className="d-bays">
       <div>
-        <Bay title="Waits for you" total={waits.length} heading={waiting}
-          hint="Open decisions, failures, interruptions and warnings.">
+        <Bay title={words.waits} total={waits.length} heading={waiting}
+          hint={words.waitsHint}>
           {waits.length ? <ul className="d-strips">{waits.map(strip => <StripRow key={strip.key} strip={strip} />)}</ul>
-            : <p className="d-none">No decision, failure or interruption is reported as open.</p>}
+            : <p className="d-none">{words.emptyList}</p>}
         </Bay>
-        <Bay title="Not known" total={unknown.length} tone="unknown" heading={unsure}
-          hint="Not confirmed. Do not count it as done, and check before any retry.">
+        <Bay title={words.unknown} total={unknown.length} tone="unknown" heading={unsure}
+          hint={words.unknownHint}>
           {unknown.length ? <ul className="d-strips">{unknown.map(strip => <StripRow key={strip.key} strip={strip} />)}</ul>
-            : <p className="d-none">No unknown outcome is reported.</p>}
+            : <p className="d-none">{words.emptyList}</p>}
         </Bay>
       </div>
       <div>
         <FrozenWork />
-        <Bay title="Changed since your mark" total={changes && `${least(gap)}${changes.length}`}
-          hint="After your mark, and not listed with an item under “Waits for you” or “Not known”.">
+        <Bay title={words.changed} total={changes && words.total(whole, changes.length)}
+          hint={words.changedHint}>
           {why && <p className="d-note">{why}</p>}
-          {changes === null ? <p className="d-none"><Unknown>Not known. The recorded activity is not available.</Unknown></p>
+          {changes === null ? <p className="d-none"><Unknown>{words.changedUnknown}</Unknown></p>
             : changes.length ? <ul className="d-changes">{changes.map(change => <ChangeRow key={change.key} change={change} />)}</ul>
-            : <p className="d-none">{gap !== null ? "No other change is loaded."
-              : total || newer ? "No other change is recorded." : "Nothing is recorded after your mark."}</p>}
-          {shownAbove > 0 && <p className="d-note">{count(shownAbove, "more change belongs", "more changes belong")} to
-            items under “Waits for you” or “Not known” and {shownAbove === 1 ? "is" : "are"} shown there.</p>}
-          <Button tone="quiet" className="d-more" onClick={() => go("History")}>Open history</Button>
+            : <p className="d-none">{!whole ? words.noOtherLoaded
+              : total || newer ? words.noOtherRecorded : words.nothingAfter}</p>}
+          {shownAbove > 0 && <p className="d-note">{words.above(shownAbove)}</p>}
+          <Button tone="quiet" className="d-more" onClick={() => go("History")}>{words.openHistory}</Button>
         </Bay>
-        <Bay title={unchanged ? "Nothing new" : "Other open work"} total={rest.length}
-          hint={`${unchanged ? "No recorded change since your mark."
-            : !mark || !since ? "Whether it changed is not known."
-            : gap ? "No change is loaded, but the activity here is not complete, so it can have changed."
-            : "No change is loaded, but this view leaves out older work and messages."} ${view.frozen
-            ? "New work waits until you resume." : "No decision or failure is reported for it."}`}>
+        <Bay title={unchanged ? words.nothingNew : words.otherWork} total={rest.length}
+          hint={<>{unchanged ? words.unchanged : !mark || !since ? words.maybeUnknown
+            : gap ? words.maybeGap : words.maybeLeftOut} {view.frozen && words.frozen}</>}>
           <Quiet tasks={rest} />
         </Bay>
       </div>
-      <Bay title="The workspace now" hint="As last reported."><Standing /></Bay>
+      <Bay title={words.workspace} hint={words.asReported}><Standing /></Bay>
     </div>
   </div>;
 }

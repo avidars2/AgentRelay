@@ -181,9 +181,9 @@ test("time that is not loaded is said to be missing, never shown as quiet", asyn
     });
   });
   const mark = await slider();
-  expect(screen.getByText(/None of your actions from before you opened this page is in the loaded activity/)).toBeVisible();
+  expect(screen.getByText(/No action of yours is in the loaded activity\./)).toBeVisible();
   await waitFor(() => expect(mark).toHaveAttribute("aria-valuetext", expect.stringContaining("at least 8 changes")));
-  expect(screen.getByText(/earlier changes after your mark can be missing here/)).toBeVisible();
+  expect(screen.getByText(/Only the newest 8 entries are loaded/)).toBeVisible();
 });
 
 const text = (name: string) => bay(name).textContent!;
@@ -254,7 +254,7 @@ test("the first mark finds the last action on a later page", async () => {
     vi.spyOn(source, "history").mockImplementation(query => all({ ...query, limit: 10 }));
   });
   expect(await slider()).toHaveAttribute("aria-valuetext", expect.stringContaining("5 h 18 min ago, 16 changes"));
-  expect(screen.queryByText(/None of your actions/)).toBeNull();
+  expect(screen.queryByText(/No action of yours/)).toBeNull();
 });
 
 test("a failed later page keeps the open question, and a retry finds the action", async () => {
@@ -267,7 +267,7 @@ test("a failed later page keeps the open question, and a retry finds the action"
     });
   });
   const mark = await slider();
-  expect(screen.getByText(/None of your actions from before you opened this page is in the loaded activity/)).toBeVisible();
+  expect(screen.getByText(/No action of yours is in the loaded activity\./)).toBeVisible();
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent("The page was lost.");
   expect(text("Other open work")).toContain("it can have changed");
@@ -285,7 +285,7 @@ test("a whole record without an action of the operator says so", async () => {
     });
   });
   await slider();
-  expect(screen.getByText(/No action of yours was recorded in the 30 days before you opened this page/)).toBeVisible();
+  expect(screen.getByText(/No action of yours is recorded\./)).toBeVisible();
 });
 
 test("a refresh that fails is said everywhere it matters and can be tried again", async () => {
@@ -317,12 +317,13 @@ test("one unreadable time does not take the page down", async () => {
     const all = source.history.bind(source);
     vi.spyOn(source, "history").mockImplementation(async query => {
       const page = await all(query);
-      return { ...page, entries: page.entries.map(entry => ({ ...entry, at: 1e20 })) };
+      return { ...page, entries: page.entries.map((entry, index) => index > 5 || entry.actor === "operator" ? entry : { ...entry, at: 1e20 }) };
     });
   });
   await slider();
   expect(screen.getAllByText("Time not known").length).toBeGreaterThan(0);
   expect(screen.queryByText(/failed to draw/)).toBeNull();
+  expect(bay("Other open work")).toHaveTextContent("it can have changed");
 });
 
 test("the slider moves by whole steps from where the mark is", async () => {
@@ -351,5 +352,51 @@ test("an empty record does not hide what the view shows as newer", async () => {
   });
   await slider();
   expect(screen.getByRole("main")).toHaveTextContent("nothing was recorded in Example Game Studio. The lists below show something newer");
-  expect(bay("Changed since your mark")).toHaveTextContent("No entry about it is loaded.");
+  expect(bay("Changed since your mark")).toHaveTextContent("No entry after your mark is loaded for it.");
+});
+
+test("after an action in another design, the mark says only that it is an action of the operator", async () => {
+  location.hash = "#/A/overview/overnight";
+  const source = previewSource("Overnight");
+  sources.push(source);
+  render(<App source={source} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Freeze all" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Freeze all" }));
+  await user.click(design("D"));
+  await slider();
+  const tape = screen.getByRole("region", { name: "Where you left off" });
+  expect(tape).toHaveTextContent(/Set to this recorded action of yours: Froze all new work/);
+  expect(tape).not.toHaveTextContent(/before you opened/);
+});
+
+test("a message can be in the changes and with its delivery item, and the hint says so", async () => {
+  await open("Overnight");
+  const mark = await slider();
+  fireEvent.change(mark, { target: { value: String(Number(mark.value) + 240 * 60_000) } });
+  const item = within(bay("Not known")).getAllByRole("listitem").find(row => row.textContent!.includes("Delivery not known"))!;
+  expect(item).toHaveTextContent("After your mark: Correction");
+  expect(bay("Changed since your mark")).toHaveTextContent("Review who can read save files");
+  expect(bay("Changed since your mark")).toHaveTextContent("A message can be listed here and also with its delivery item.");
+  expect(bay("Changed since your mark")).not.toHaveTextContent("not listed");
+});
+
+test("a task with a failed message is not said to be without a failure", async () => {
+  const { user } = await open("Overnight", source => {
+    const all = source.snapshot.bind(source);
+    vi.spyOn(source, "snapshot").mockImplementation(async () => {
+      const view = await all();
+      const task = view.tasks.find(item => item.title === "Publish the launch page")!;
+      const [agent] = view.agents;
+      view.messages.push({ id: "lost", sender: "operator", kind: "message", to: { kind: "agent", id: agent!.id }, text: "Wait.",
+        at: view.now - 60 * 60_000, taskId: task.id, replyTo: null, ackRequested: false,
+        deliveries: [{ agent: agent!.id, state: "failed", reason: null }] });
+      return view;
+    });
+  });
+  await slider();
+  await user.click(screen.getByRole("button", { name: "Caught up" }));
+  expect(bay("Waits for you")).toHaveTextContent("Delivery failed");
+  expect(bay("Nothing new")).toHaveTextContent("Publish the launch page");
+  expect(bay("Nothing new")).not.toHaveTextContent(/decision|failure/);
 });

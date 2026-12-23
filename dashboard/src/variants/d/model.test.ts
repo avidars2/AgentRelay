@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { scenarios, type HistoryEntry, type Scenario, type WorkspaceView } from "../../contracts";
 import { deriveAlerts } from "../../features/notifications/alerts";
+import { columnOf } from "../../features/tasks/model";
 import { seed } from "../../fixtures";
 import { isOpen } from "../../shared/format";
 import { after, brief, chooseAgain, firstMark, reaches, spanFor, spans, stamp, tapeSpan, trail, when, type Gap, type Mark } from "./model";
@@ -30,6 +31,7 @@ test("every open task is in exactly one place, wherever the mark is", () => {
       const above = new Set([...first!, ...second!]);
       const changed = changes!.flatMap(change => change.task && isOpen(change.task) ? change.task.id : []);
       const calm = rest.map(task => task.id);
+      expect(rest.filter(task => task.hold || task.pending || columnOf(task) === "attention"), scenario).toEqual([]);
       const label = `${scenario}, ${back}`;
       for (const task of view.tasks.filter(isOpen)) {
         expect([...above, ...changed, ...calm], label).toContain(task.id);
@@ -273,7 +275,7 @@ test("a key warning claims nothing about the work of a machine that is not conne
         identityWarning: { attempts: 1, firstAt: view.now, lastAt: view.now } });
     });
     expect(waits.find(strip => strip.label === "Another key was presented")!.detail)
-      .toBe("Reported 1 time and not settled yet. This warning does not block work.");
+      .toBe("Presented 1 time and not settled yet. This warning does not block work.");
   }
 });
 

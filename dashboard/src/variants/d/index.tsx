@@ -9,14 +9,15 @@ import { useWorkspace } from "../../shared/workspace";
 import { NavItem } from "../../shell/nav";
 import { SectionView } from "../../shell/section";
 import { MarkProvider, useMark } from "./mark";
-import { count, least, when } from "./model";
+import { when } from "./model";
 import { Lines, Overview } from "./overview";
+import { words } from "./words";
 
 // The order of someone who comes back: catch up, decide, then look things up.
 const groups: { name: string; sections: Section[] }[] = [
-  { name: "Catch up", sections: ["Overview"] },
-  { name: "Decide", sections: ["Approvals", "Tasks", "Messages"] },
-  { name: "Look up", sections: ["Agents", "Machines", "History", "Settings"] }
+  { name: words.groupCatchUp, sections: ["Overview"] },
+  { name: words.groupDecide, sections: ["Approvals", "Tasks", "Messages"] },
+  { name: words.groupLookUp, sections: ["Agents", "Machines", "History", "Settings"] }
 ];
 const icons: Record<Section, typeof Clock3> = {
   Overview: Rewind, Approvals: CircleCheckBig, Tasks: ListChecks, Messages: MessagesSquare,
@@ -45,18 +46,17 @@ function MarkLine() {
   const subject = task ? view.tasks.find(item => item.id === task)?.title : agent ? nameOf(agent) : undefined;
   const about = (entry: HistoryEntry) => task ? entry.taskId === task : entry.actor === agent;
   const found = subject && since ? since.filter(about) : [];
-  return <aside className="d-line" aria-label="Since your mark">
+  return <aside className="d-line" aria-label={words.lineName}>
     <button type="button" className="d-link" onClick={() => go("Overview")}>
-      <ArrowLeft aria-hidden="true" size={15} /> Briefing</button>
+      <ArrowLeft aria-hidden="true" size={15} /> {words.lineBack}</button>
     {mark && since
-      ? <p>Since your mark at <mark>{when(view.now, mark.at)}</mark>: {least(gap)}{count(since.length, "change")} recorded
-          {gap === "old" && ", as loaded earlier"}</p>
-      : <p className="text-unknown">{problem === null ? "Reading what changed" : "What changed is not known"}</p>}
+      ? <p>{words.lineSince} <mark>{when(view.now, mark.at)}</mark>{words.lineCount(gap === null, since.length)}</p>
+      : <p className="text-unknown">{problem === null ? words.lineReading : words.lineUnknown}</p>}
     {subject && since && (found.length
-      ? <details key={task ?? agent}><summary>{least(gap)}{found.length} {task ? "on" : "by"} “{subject}”</summary>
-          <div className="d-line-list" role="region" tabIndex={0} aria-label={`Since your mark: ${subject}`}>
+      ? <details key={task ?? agent}><summary>{(task ? words.lineOnTask : words.lineByAgent)(gap === null, found.length, subject)}</summary>
+          <div className="d-line-list" role="region" tabIndex={0} aria-label={words.lineList(subject)}>
             <Lines entries={found} /></div></details>
-      : <p>{gap === null ? "None" : "None loaded"} {task ? "on" : "by"} “{subject}”</p>)}
+      : <p>{(gap === null ? words.lineNone : words.lineNoneLoaded)(subject)}</p>)}
   </aside>;
 }
 
@@ -64,7 +64,7 @@ function Layout() {
   const { section } = useWorkspace();
   return <MarkProvider>
     <div className="d-layout">
-      <nav aria-label="Sections" className="d-nav">{groups.map(group => <NavGroup key={group.name} {...group} />)}</nav>
+      <nav aria-label={words.sections} className="d-nav">{groups.map(group => <NavGroup key={group.name} {...group} />)}</nav>
       {section !== "Overview" && <MarkLine />}
       <SectionView overview={<Overview />} />
     </div>
@@ -72,8 +72,8 @@ function Layout() {
 }
 
 export const design: Design = {
-  name: "Catch-up",
-  summary: "A briefing for coming back: what waits for you, what is not known, what changed and what else is open",
+  name: words.name,
+  summary: words.summary,
   theme: "theme-d",
   Layout
 };

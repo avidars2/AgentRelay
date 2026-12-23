@@ -3,7 +3,7 @@ import type { HistoryEntry } from "../../contracts";
 import { useActivity, type Activity } from "../../features/history";
 import { useAlerts } from "../../features/notifications/bell";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import { after, brief, chooseAgain, firstMark, isMine, reaches, stamp, tapeSpan, type Briefing, type Gap, type Mark } from "./model";
+import { after, brief, chooseAgain, firstMark, isMine, reaches, stamp, tapeSpan, unreadable, type Briefing, type Gap, type Mark } from "./model";
 
 // Enough for a long night, and a fixed limit on what one page asks for.
 const pageSize = 50, maxPages = 4;
@@ -90,7 +90,8 @@ function Provider({ children }: { children: ReactNode }) {
     const { entries, next } = filling ? joined(activity, last.current) : activity;
     const since = mark && entries ? after(mark, entries) : null;
     const gap: Gap = !mark || !entries || !since ? "missing" : !online || activity.problem !== null ? "old"
-      : version !== view.version ? "loading" : next !== null && !reaches(mark, entries) ? "short" : null;
+      : version !== view.version ? "loading" : next !== null && !reaches(mark, entries) ? "short"
+      : unreadable(view, entries) ? "unreadable" : null;
     const briefing = brief(view, alerts, { mark, since, gap });
     const catchUp = () => mark && setMark({ ...mark, at: view.now, reason: "moved", seen: entries?.[0]?.id ?? null,
       known: [...briefing.waits, ...briefing.unknown].map(stamp), before: { at: mark.at, seen: mark.seen } });

@@ -3,8 +3,9 @@
 import type { HistoryEntry, Section, TaskView, WorkspaceView } from "../../contracts";
 import { kindText } from "../../features/history/entry";
 import type { Alert } from "../../features/notifications/alerts";
-import { columnOf } from "../../features/tasks/model";
+import { pendingText } from "../../features/tasks/model";
 import { ago, clock, isOpen } from "../../shared/format";
+import { words } from "./words";
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 // One arrow key moves the mark by the step of the chosen span.
@@ -34,7 +35,6 @@ export type Mark = {
   before: Pick<Mark, "at" | "seen"> | null;
 };
 // The smallest tape that shows the mark with some room before it.
-export const monthAgo = (now: number) => now - longest.ms;
 export const spanFor = (age: number) => (spans.find(item => age <= item.ms * .8) ?? longest).ms;
 
 // Time goes on while the mark stays, so the chosen span can become too short.
@@ -60,8 +60,7 @@ export function chooseAgain(mark: Mark, entries: HistoryEntry[], now: number): M
 // Newest first, in the order of the record.
 export function after(mark: Mark, entries: HistoryEntry[]) {
   const seen = mark.seen === null ? -1 : entries.findIndex(entry => entry.id === mark.seen);
-  // A time that cannot be compared counts as after, so it is never passed over.
-  return seen >= 0 ? entries.slice(0, seen) : entries.filter(entry => !(entry.at <= mark.at));
+  return seen >= 0 ? entries.slice(0, seen) : entries.filter(entry => isTime(entry.at) && entry.at > mark.at);
 }
 // Whether the loaded entries reach back to the mark.
 export const reaches = (mark: Mark, entries: HistoryEntry[]) =>
@@ -71,10 +70,9 @@ export const reaches = (mark: Mark, entries: HistoryEntry[]) =>
 export const isTime = (at: number) => !Number.isNaN(new Date(at).getTime());
 const date = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 // A bare clock time is only clear for the current day.
-export const when = (now: number, at: number) => !isTime(at) ? "Time not known"
+export const when = (now: number, at: number) => !isTime(at) ? words.timeNotKnown
   : date(at) === date(now) ? clock(at) : `${date(at)}, ${clock(at)}`;
-export const age = (view: WorkspaceView, at: number) => isTime(at) ? ago(view, at) : "Time not known";
-export const count = (total: number, one: string, more = one + "s") => `${total} ${total === 1 ? one : more}`;
+export const age = (view: WorkspaceView, at: number) => isTime(at) && at <= view.now ? ago(view, at) : when(view.now, at);
 
 // "Started → Progress ×3 → Interrupted", oldest first, in recorded words.
 export function trail(entries: HistoryEntry[]) {
@@ -103,7 +101,7 @@ export type Strip = {
   // Open tasks that only this strip speaks for.
   tasks: TaskView[];
   // What those tasks have in common, and how many more have their own strip.
-  shared: string;
+  shared: "work" | "hold";
   elsewhere: number;
   // Recorded about it after the mark, newest first.
   since: HistoryEntry[];
@@ -112,13 +110,12 @@ export type Strip = {
 // `entries` is empty when the view shows a change that is not loaded.
 export type Change = { key: string; task: TaskView | null; title: string; entries: HistoryEntry[]; at: number };
 // Why the loaded activity can miss a change after the mark. Null when it cannot.
-export type Gap = "missing" | "old" | "loading" | "short" | null;
-export const least = (gap: Gap) => gap === null ? "" : "at least ";
-export const gapText: Record<NonNullable<Gap>, string> = {
-  missing: "The recorded activity is not available.",
-  old: "The recorded activity is from an earlier load, so newer changes can be missing.",
-  loading: "Newer activity is still loading.",
-  short: "The loaded activity does not reach back to your mark, so earlier changes can be missing."
+export type Gap = "missing" | "old" | "loading" | "short" | "unreadable" | null;
+// A time that cannot be compared is on no known side of the mark.
+export const unreadable = (view: WorkspaceView, entries: HistoryEntry[]) => entries.some(entry => !isTime(entry.at)) ||
+  view.messages.some(message => !isTime(message.at)) || view.tasks.some(task => !isTime(task.changedAt));
+export const gapText: Record<Exclude<Gap, "missing" | null>, string> = {
+  old: words.gapOld, loading: words.gapLoading, short: words.gapShort, unreadable: words.gapUnreadable
 };
 export type Reading = { mark: Mark | null; since: HistoryEntry[] | null; gap: Gap };
 export type Briefing = {
@@ -135,7 +132,7 @@ export type Briefing = {
 };
 
 const kinds: Record<HistoryEntry["category"], string> = {
-  task: "Other task activity", authority: "Access and permissions", message: "Messages", device: "Machines"
+  task: words.kindTask, authority: words.kindAuthority, message: words.kindMessage, device: words.kindDevice
 };
 // Changes when the item does, also within one tick of the clock.
 export const stamp = ({ key, target, tasks }: Strip) =>
@@ -153,7 +150,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     at: alert.at ?? view.messages.find(item => item.id === alert.target.selection.message)?.at ?? null,
     // A stop that nobody confirmed is an outcome that nobody knows.
     tone: taskOf(alert.target.selection.task)?.phase === "cancelling" ? "unknown" : alert.tone,
-    shared: alert.kind === "quota" ? "On hold" : "Open work"
+    shared: alert.kind === "quota" ? "hold" : "work"
   }));
   // The open tasks behind an item about an agent or a machine.
   const behind = ({ key, target: { selection } }: Draft) =>
@@ -169,7 +166,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
   const told = new Set(drafts.flatMap(draft => behind(draft).map(task => task.id)));
   const forTask = (task: TaskView, tone: Strip["tone"], label: string, detail: string | null) => {
     own.add(task.id);
-    drafts.push({ key: `task:${task.id}`, tone, label, title: task.title, detail, at: task.changedAt, shared: "",
+    drafts.push({ key: `task:${task.id}`, tone, label, title: task.title, detail, at: task.changedAt, shared: "work",
       target: { section: "Tasks", selection: { task: task.id } } });
   };
   for (const task of open) {
@@ -178,31 +175,32 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     const machine = view.machines.find(item => item.id === owner?.machine);
     if (task.phase === "running" && !task.hold && !(machine?.connected && owner?.state === "working")) {
       // "Working" is only as good as the last contact with the agent.
-      forTask(task, "unknown", "Last reported as working",
-        `${owner?.name ?? "Its owner"} is not confirmed to be working on it now.`);
-    } else if (!told.has(task.id) && (columnOf(task) === "attention" || task.pending === "inactive_grant")) {
-      forTask(task, "warn", "Held", task.evidence);
+      forTask(task, "unknown", words.lastWorking, words.lastWorkingWhy(owner?.name ?? null));
+    } else if (!told.has(task.id) && task.pending) {
+      // Every hold and unsettled attempt has an alert. The evidence of a task
+      // can be about something older, so it is not the reason here.
+      forTask(task, "warn", pendingText[task.pending], null);
     }
   }
   for (const machine of view.machines) {
     // A changed identity already has an item, and its own comparison.
     if (!machine.identityWarning || machine.trust === "changed") continue;
     const { attempts, lastAt } = machine.identityWarning;
-    drafts.push({ key: `claim:${machine.id}`, tone: "warn", label: "Another key was presented", title: machine.name,
-      detail: `Reported ${count(attempts, "time")} and not settled yet. This warning does not block work.`,
-      at: lastAt, shared: "", target: { section: "Machines", selection: { machine: machine.id } } });
+    drafts.push({ key: `claim:${machine.id}`, tone: "warn", label: words.claim, title: machine.name,
+      detail: words.claimWhy(attempts),
+      at: lastAt, shared: "work", target: { section: "Machines", selection: { machine: machine.id } } });
   }
   for (const message of view.messages) {
     const lost = message.deliveries.filter(item => item.state === "unknown").map(item => agent(item.agent)?.name ?? item.agent);
     if (message.sender === "operator" || !lost.length) continue;
-    drafts.push({ key: `message:${message.id}`, tone: "unknown", label: "Delivery not known", at: message.at, shared: "",
-      title: `${agent(message.sender)?.name ?? message.sender} to ${lost.join(", ")}`,
-      detail: `It is not known whether the message reached ${lost.length > 1 ? "them" : lost[0]}.`,
+    drafts.push({ key: `message:${message.id}`, tone: "unknown", label: words.delivery, at: message.at, shared: "work",
+      title: words.deliveryFromTo(agent(message.sender)?.name ?? message.sender, lost.join(", ")),
+      detail: words.deliveryWhy(lost),
       target: { section: "Messages", selection: { message: message.id } } });
   }
   for (const silent of view.agents.filter(item => item.state === "unknown")) {
-    drafts.push({ key: `silent:${silent.id}`, tone: "unknown", label: "Status unknown", at: null, shared: "",
-      title: silent.name, detail: "No current status is reported.",
+    drafts.push({ key: `silent:${silent.id}`, tone: "unknown", label: words.silent, at: null, shared: "work",
+      title: silent.name, detail: words.silentWhy,
       target: { section: "Agents", selection: { agent: silent.id } } });
   }
 
@@ -213,8 +211,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     const owners = agents.filter(item => open.some(task => task.owner === item.id));
     const owned = open.filter(task => owners.some(item => item.id === task.owner)).length;
     const directed = selection.machine ? 0 : open.filter(task => task.origin === selection.agent && task.owner !== selection.agent).length;
-    return [owned && `${count(owned, "open task is", "open tasks are")} assigned to ${owners.map(item => item.name).join(", ")}.`,
-      directed && `It directs ${count(directed, "open task")}.`].filter(Boolean).join(" ");
+    return [owned && words.assigned(owned, owners.map(item => item.name).join(", ")), directed && words.directs(directed)].filter(Boolean).join(" ");
   };
 
   const taken = new Set(own);
@@ -241,14 +238,14 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     const key = entry.taskId === null ? `kind:${entry.category}` : `task:${entry.taskId}`;
     const task = view.tasks.find(item => item.id === entry.taskId) ?? null;
     const group = groups.get(key) ?? { key, task, entries: [], at: entry.at, title: entry.taskId === null ? kinds[entry.category]
-      : task?.title ?? `Task ${entry.taskId}, not in the current view` };
+      : task?.title ?? words.goneTask(entry.taskId) };
     group.entries.push(entry);
     groups.set(key, group);
   }
 
   for (const strip of strips) {
-    if (!mark) continue;
     const { at } = strip;
+    if (!mark || (at !== null && !isTime(at))) continue;
     // New on the page since "Caught up", or with a later time of its own.
     if ((at !== null && at > mark.at) || (mark.known && !mark.known.includes(stamp(strip)))) strip.fresh = true;
     // The last contact is not when the connection was lost, and an item
@@ -264,7 +261,7 @@ export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }
     if (taken.has(task.id) || groups.has(`task:${task.id}`)) continue;
     // The view can show something newer that no loaded entry tells about.
     const newest = Math.max(task.changedAt, ...view.messages.filter(message => message.taskId === task.id).map(message => message.at));
-    if (mark && since && !(newest <= mark.at)) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [], at: newest });
+    if (mark && since && isTime(newest) && newest > mark.at) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [], at: newest });
     else rest.push(task);
   }
   return {
