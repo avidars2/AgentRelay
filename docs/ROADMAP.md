@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR2 availability experiments approved.** AR-C1 runs in parallel.
+**Product frontier — AR6 accepted. AR4 pending.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -41,43 +41,63 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
   and discover eligible work using only GitHub and the contributor's tools.
 - [ ] **C1.2** Public fork workflow, owner gate, free CI, templates and
   milestone-linked issue queue verified. Confirm main protection on GitHub.
-- [ ] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
+- [x] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
   Verify a reviewed upstream pilot PR and a reproducible handoff. Either
   owner's or contributor's agents may deliver the pilot.
 - [ ] **Gate** Avi accepts onboarding evidence. No product features required.
 
-## AR2 · Availability · active
+## AR2 · Availability · narrowed MVP accepted
+
+See the [decision and measured limits](milestones/AR2-results.md). Open
+items below record the original scope deferred beyond the MVP.
+Contributors may take explicitly ready offline fixture and documentation
+work under [#3](https://github.com/avidars2/AgentRelay/issues/3).
+Live follow-ups remain owner-only. No dashboard work is open.
 
 Follow the [experiment brief](milestones/AR2.md) in order.
-- [ ] **2.1** Record whether one native event can wake the original idle chat.
+- [x] **2.1** Record whether one native event can wake the original idle chat.
   Document unsupported paths with versions and evidence.
 - [ ] **2.2** Measure bounded listening, timeout, cancellation and a build-length
   interval. Separate notification, active wait, replacement and genuine wake-up.
 - [ ] **2.3** Check extension, managed-process and notification paths within
   permissions. Verify the strongest available path under failure and recovery.
-- [ ] **2.4** Compare matched idle and active costs, latency, manual steps and
+- [x] **2.4** Compare matched idle and active costs, latency, manual steps and
   uncertainty in a reproducible client matrix.
-- [ ] **2.5** Record supported Windows Gemini interfaces and unknowns from
+- [x] **2.5** Record supported Windows Gemini interfaces and unknowns from
   public documentation. Defer live provider verification to AR6.
-- [ ] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
+- [x] **Gate** Avi chooses continue, narrow or stop and reviews autonomy before
   AR3. No dashboard or paid experiments.
 
-## AR3 · Task ownership and recovery · planned
+## AR3 · Task ownership and recovery · accepted
 
-- [ ] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
+See [the ownership brief](milestones/AR3.md) for current coverage and limits.
+
+- [x] **3.1 Lifecycle** Acceptance, revisions, cancellation and stale claims
   have deterministic outcomes and tests.
-- [ ] **3.2 Authority** Permission changes, conflicts and freeze prevent
+- [x] **3.2 Authority** Permission changes, conflicts and freeze prevent
   unauthorized work. One active owner per task.
-- [ ] **3.3 Recovery** Restart preserves uncertain effects and requires
+- [x] **3.3 Recovery** Restart preserves uncertain effects and requires
   reconciliation before retry. Demonstrate with disposable fixtures.
-- [ ] **Gate** Owner verifies the failure matrix and approves the task model.
+- [x] **Gate** Avi approved the failure matrix and task model.
+
+## AR5 · LAN · accepted
+
+Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
+- [x] Pair Mac and Windows through discovery and manual addresses.
+- [x] Verify encrypted reconnect, revocation and replay rejection across machines.
+- [x] Avi accepted both routes and approved continued laptop coordination.
+
+## AR6 · Windows Gemini · accepted
+
+- [x] Verify the selected Windows model.
+- [x] Exchange messages in both directions with the Mac.
+- [x] Preserve ownership after reconnect without repeating a turn.
+
+Avi accepted the [text-only coordination session](milestones/AR6.md).
+See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
-- [ ] **AR5 · LAN** Pair Mac and Windows through discovery and manual addresses.
-  Verify encrypted reconnect, revocation and replay rejection.
-- [ ] **AR6 · Windows Gemini** Verify the selected model, two-way Mac exchange
-  and stable ownership after reconnect.
 - [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
   handle approval and freeze dispatch. Verify each action against service state.
 - [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,

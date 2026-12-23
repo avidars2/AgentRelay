@@ -7,7 +7,8 @@ its own context, model and permissions.
 **Status · AR1 passed with the approved mixed-model run.** The two original VS Code
 chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
-passed in both tested windows. AR2 availability experiments are active.
+passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
+was accepted. AR5 and AR6 were accepted. AR4 has not started.
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.

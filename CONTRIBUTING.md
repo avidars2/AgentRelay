@@ -51,8 +51,8 @@ checks before choosing the next action.
    hooks and scripts before enabling them. In a fresh clone run
    `npm ci --ignore-scripts --no-audit --no-fund`, `npm run hooks:install`,
    `npm run typecheck` and `npm test`. Report the baseline and all skips.
-   The original suite assumes macOS and writable /private/tmp. For the
-   portability pilot, record the Linux baseline failure and fix it in scope.
+   The portability pilot landed in #12. Expect the full suite to pass
+   on macOS and Linux with zero skips. Local Unix sockets are required.
    Windows contributors can use a Linux environment. Never modify a system
    directory to make a test pass.
 4. Local hooks check staged whitespace and common secrets, append

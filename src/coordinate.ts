@@ -1,0 +1,78 @@
+import { createInterface } from "node:readline";
+import { LanPeer, identity, localAddress } from "./lan-peer.js";
+import { Coordinator, Correspondent } from "./coordination.js";
+import { model, startNeon } from "./neon.js";
+
+const [mode, address, host, port, hostPin, binary] = process.argv.slice(2);
+if (!address || !localAddress(address) || !["host", "guest"].includes(mode ?? "")) {
+  throw Error("Choose host or guest and an interface");
+}
+const guest = mode === "guest";
+const show = (value: object) => console.log(JSON.stringify(value));
+const credentials = await identity();
+const input = createInterface({ input: process.stdin, terminal: false });
+const stop = () => input.close();
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);
+let neon: Awaited<ReturnType<typeof startNeon>> | undefined;
+let worker: Correspondent | undefined;
+const send = (packet: object): boolean => peer.transmit(packet);
+const coordinator = new Coordinator(send, show);
+const peer: LanPeer = new LanPeer(credentials, address, event => {
+  if (event === "tls13") worker?.online();
+  if (event === "disconnected") coordinator.disconnected();
+  if (event === "closed") stop();
+  show({ event });
+}, {
+  waitForPin: !guest,
+  message: data => {
+    if (guest) worker!.receive(data);
+    else coordinator.receive(data);
+  }
+});
+
+try {
+  if (guest) {
+    if (!host || !localAddress(host) || !hostPin || !binary) throw Error("Missing route");
+    peer.pair(hostPin);
+    neon = await startNeon(binary, () => { show({ event: "provider_exit" }); stop(); });
+    worker = new Correspondent(neon, send);
+    show({ event: "ready", pin: credentials.pin, model, version: neon.version });
+    peer.dial(host, Number(port));
+  } else {
+    const listening = await peer.listen();
+    show({ event: "ready", pin: credentials.pin, address, port: listening });
+  }
+
+  for await (const line of input) {
+    const [command, ...args] = line.trim().split(" ");
+    if (command === "stop" || command === "revoke") break;
+    try {
+      if (command === "status") {
+        show({ ...peer.status(), ...guest ? {} : coordinator.status() });
+      } else if (command === "drop") {
+        peer.drop();
+      } else if (guest && command === "reconnect") {
+        peer.dial(host!, Number(port));
+      } else if (!guest && command === "pair") {
+        peer.pair(args[0] ?? "");
+      } else if (!guest && command === "ask") {
+        show({ event: "submitted", id: coordinator.ask(args.join(" ")) });
+      } else if (!guest && (command === "freeze" || command === "resume")) {
+        coordinator.freeze(command === "freeze");
+        show(coordinator.status());
+      } else {
+        show({ event: "invalid" });
+      }
+    } catch {
+      show({ event: "denied" });
+    }
+  }
+} catch {
+  show({ event: "setup_failed" });
+  process.exitCode = 1;
+} finally {
+  peer.close();
+  neon?.close();
+  process.stdin.destroy();
+}

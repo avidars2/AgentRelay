@@ -371,3 +371,187 @@ deployment, billing or network changes are part of this decision.
   thread/loaded/list and thread/read on B. IDs matched, no turn started.
   A separate Unix proxy attempt timed out at initialization. No proof of
   access to an existing IDE conversation. Local evidence under ignored/ar2.
+
+### AR2 · Managed Terra edit and receipt
+
+On 2026-12-22, exercised the approved managed-worker alternative with
+Codex 0.179.0 and Node 24.19.0 on macOS. Two live trials each used one
+Terra turn. Submission through final acknowledgment took 5,914 ms and
+5,080 ms, excluding startup. The final trial reported 15,827 total
+tokens including context. Subscription percentage and cost are unknown.
+
+1. Clone [AgentRelayTest](https://github.com/avidars2/AgentRelayTest)
+   alongside AgentRelay with the fixtures-v1 history. From AgentRelay
+   use npm ci --ignore-scripts, npm run typecheck and npm test. All 18
+   tests passed without skips. The default suite invokes no model.
+2. Run `node dist/tests/managed-probe.js --offline` to check the relay,
+   scratch repository, sender verification and restart without inference.
+3. Only for authorized subscription use, replace --offline with --terra.
+   Requires signed-in Codex and gpt-6.1-terra. The worker uses a new
+   ephemeral app-server thread with workspace writes in a disposable
+   Git directory. No existing VS Code chat or live relay grants are used.
+   The helper cleans up the temporary directory and store even on failure.
+
+The probe instantiates the existing Relay and Client over a private Unix
+socket and SQLite. A local one-use callback binds a single fixture edit
+to a fresh, preselected request ID. No remote text is interpreted as an
+instruction. The normal AR1 protocol still requests and returns Git HEAD.
+The model adds ACK 001 to message.txt and reports completion. The harness
+checks bytes and scope, commits locally, and sends the revision. The sender
+checks the returned commit and contents before acknowledgment. Reopening
+the store and replaying the ID yielded the same result and no second edit.
+
+Offline regressions cover an interrupted claimed effect, withholding the
+final acknowledgment, extra files, changed bytes and symbolic links.
+These are bounded fixture observations. No arbitrary job transport, IDE
+wake-up, OS reboot, untrusted worker containment or LAN claim. Next
+review the MVP evidence before expanding authority. Keep the AR3 gate.
+
+### AR2 decision and AR3 entry
+
+Avi accepted the bounded managed-worker direction. See
+[AR2 results](milestones/AR2-results.md) for the client matrix, outstanding
+tests and Windows preflight. AR3 starts locally. No live dispatch expansion.
+
+### AR3 · Initial ownership model
+
+Local experiment only. See [AR3 scope and storage costs](milestones/AR3.md).
+Tested lifecycle, version checks and a separate SQLite journal. The live
+AR1 protocol and store are unchanged. Node 24.19.0 typecheck passed,
+npm test passed 25/25 with zero skips. Repeated
+`node --test dist/tests/task-journal.test.js` ten times. Each pair of
+workers read the same version, one accepted and one was rejected. Reopen
+preserved ownership. Explicit recovery marked running work uncertain
+exactly once. No replay started a second operation.
+
+Before dispatch, add authenticated policy and freeze checks, verification
+rules, evidence-backed reconciliation, handoff and reservation handling.
+Confirmed effects after correction or cancellation remain held for review.
+The journal is an isolated prototype. No live schema or deployment changes.
+
+### AR3 · Local verification and owner review
+
+See [the failure matrix and operator runbook](milestones/AR3.md).
+The opt-in service uses separate AR3 identities and state. Claude Haiku
+via API contributed permission rules and replay tests. Gemini Neon
+contributed reservations and reviewed the design. The orchestrator
+integrated the changes, checked review findings against behavior and
+added tests for directed assignment, primary replacement and historical
+reviewer participation.
+
+Node 24.19.0 passed `npm run typecheck` and `npm test` (47 passed, zero
+skips), including a forced operator exit with disposable socket cleanup.
+Both `node dist/tests/managed-probe.js --offline` and its `--ar3` variant
+passed. During development the authorized `--terra --ar3` run made one
+managed turn, added exactly ACK 001, verified the returned Git revision
+and denied a repeated start. A separate simulated build retained its
+reservation through restart. Final policy hardening was tested offline.
+
+No live client changes or arbitrary dispatch. Recovery of a stale socket
+requires operator inspection. Owner approval of this matrix remains the
+boundary before AR5.
+
+### AR3 · Recovery audit
+
+Reproduced a new start after a partial outcome overwrote an unresolved
+instruction conflict. The service now restores the prior hold when the
+effect is reconciled. The regression failed before the fix and passed
+afterward. The forced-exit fixture also pairs a new builder, rejects early
+handoff, confirms no effect, transfers ownership and permits one start
+after acknowledgment. Typecheck, all 48 tests and the offline AR3 Git
+fixture passed. The owner gate remains open.
+
+### AR3 decision
+
+Avi approved AR3 after the recovery audit at 818fe51 and authorized AR5.
+Preserve the reviewed ownership and reconciliation rules. No LAN peer
+receives task authority merely by pairing.
+
+### AR5 · Local transport experiment
+
+Node 24.19.0 typecheck and all 51 tests passed. Two independent CLI
+processes passed both manual and multicast loopback probes per the
+[AR5 runbook](milestones/AR5.md). Tested mutual confirmation, changed
+identity, both ping directions, automatic reconnect, replay refusal and
+revocation. Pinned multicast-dns 7.2.5 and selfsigned 5.5.0. npm reported
+zero known vulnerabilities on install. Discovery includes only the
+selected IPv4. No LAN listener is started by the existing relay.
+
+Still required on the actual Mac and Windows laptop with both routes.
+This experiment proves session pairing only. No AR6 or real task access.
+
+### AR5 · Live Mac and Windows test at 78ab5ca
+
+Both routes passed the [LAN probe](milestones/AR5.md). The Mac operator
+observed the host events directly. The Windows operator supplied guest
+results. Mac used macOS 26.5.1 and Node 24.19.0. Windows NT 10.0.26300
+used Node 22.14.0 after an engine warning. The Windows build, three LAN
+tests and both loopback probes passed. This exception covers this probe
+only. The project's Node target remains 24.19.x.
+
+| Check | Discovery route | Fresh manual route |
+| --- | --- | --- |
+| Address selection | Windows matched the first mDNS candidate | Direct address, discovery off |
+| Mutual pairing | TLS 1.3 confirmed | New pins and TLS 1.3 confirmed |
+| Bidirectional probes | Mac and Windows received ACK 1 | Mac received ACK 1 after reconnect, Windows received ACK 1 before it |
+| Deliberate drop | Automatic TLS reconnect | Automatic TLS reconnect |
+| Replay and fresh message | Mac rejected sequence 1 and accepted 2 | Both endpoints confirmed rejection of 1 and acceptance of 2 |
+| Revocation | Mac denied both retries, Windows confirmed disconnect | Mac denied both retries, guest shutdown confirmation pending |
+
+Each Mac host reported unpaired and disconnected after revocation and
+exited cleanly. The first guest retained its local pin until stopped.
+No network settings changed. Fixed probes only. Model delivery and task
+ownership across machines remain for AR6 after owner review.
+
+### AR5 decision
+
+Avi confirmed guest cleanup and accepted both live routes at 5475115.
+Continue with an open coordination channel during a paired work session.
+No permanent device trust, unattended build or startup change is implied.
+
+### AR6 · First managed conversation
+
+See [the Windows handoff](milestones/AR6.md). Mac Node 24.19.0 and
+Antigravity CLI 1.6.2. Typecheck and 55 tests passed. The opt-in
+coordinate-probe used two real synthetic Neon High turns on loopback.
+TLS dropped after submission. The same worker reconnected and returned
+the original marker twice, including a follow-up without that marker.
+Separate deterministic coverage counted exactly one provider invocation
+under duplicate delivery and lost response. No Windows claim yet.
+
+Use session-only tool denials, no credit overages and a dedicated process.
+No previous IDE chat, production task access, persisted pairing, automatic
+machine startup or background Codex wake-up. Verify the actual Windows CLI,
+model and two-way delivery before considering AR6 acceptance.
+
+### AR6 · Live Windows exchange at e5ceaee
+
+The Windows operator reported portable Node 24.19.0, Antigravity CLI
+1.6.1, a successful kit build and seven passing tests. The guest checked
+the requested Neon High model and review mode at initialization. The Mac
+observed TLS 1.3 and gemini-4-neon-high online over the private LAN.
+
+Following the [AR6 runbook](milestones/AR6.md), the Mac submitted a
+synthetic marker and immediately dropped the link. The same worker
+resumed over TLS and returned the marker for request 1. The follow-up
+omitted the marker and received an exact match for request 2. The host
+reported two requests, online, no pending request and no unknown outcome.
+No human forwarded either prompt or reply. Provider invocation count
+during replay is covered by the deterministic test, not a live billing
+measurement.
+
+Session left open at Avi's request. This verifies a managed conversation
+only. No IDE wake, build authority or cross-process recovery claim.
+
+### AR6 decision and contributor handoff
+
+Avi accepted the live managed text exchange at 2c83f7a. The dashboard
+remains unopened. Keep the contributor pilot and eligible offline
+availability follow-ups separate from owner-only live experiments.
+The portability PR landed in #12. Real contributor fork onboarding
+and the AR-C1 owner gate remain open.
+
+The integration includes #14 and preserves both chronological logs.
+Independent read-only reviews covered 0f86e0d..1b70825, 0f86e0d..307e732
+and 307e732..2c83f7a. No blocking findings for the opt-in experiments.
+One follow-up concerns empty scratch directories on CLI preflight failure.
