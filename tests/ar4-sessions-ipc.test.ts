@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { taskEndpoint, windowsScripts, type Host } from "../src/dashboard/sessions/ipc.js";
+import { applicationData } from "../src/paths.js";
+import { serveTasks } from "../src/task-socket.js";
+import { disposable } from "./helpers.js";
+
+test("state lives in the folder of this user on each platform", () => {
+  for (const platform of ["darwin", "linux"] as const) {
+    assert.equal(applicationData(platform, {}, "/home/avi"), "/home/avi/Library/Application Support/AgentRelay");
+  }
+  assert.equal(applicationData("win32", { LOCALAPPDATA: "C:\\Users\\Avi\\AppData\\Local" }, "unused"),
+    "C:\\Users\\Avi\\AppData\\Local\\AgentRelay");
+  for (const LOCALAPPDATA of [undefined, "", "AppData", "\\\\server\\share", "C:relative"]) {
+    assert.throws(() => applicationData("win32", { LOCALAPPDATA }, "C:\\Users\\Avi"), /required/);
+  }
+});
+
+test("on Unix the socket is private and a directory open to others is refused", async t => {
+  const home = join(disposable(t), "state");
+  for (const platform of ["darwin", "linux"] as const) {
+    assert.equal(taskEndpoint(home, { platform }).address, join(home, "tasks.sock"));
+  }
+  assert.throws(() => taskEndpoint("/" + "x".repeat(100)), /too long/);
+  const service = await serveTasks(home);
+  assert.equal(lstatSync(join(home, "tasks.sock")).mode & 0o777, 0o600);
+  await service.close();
+  const open = join(home, "open");
+  mkdirSync(open);
+  chmodSync(open, 0o755);
+  await assert.rejects(serveTasks(open), /Private/);
+  assert.throws(() => taskEndpoint(open).directory(false), /Private/);
+  assert.equal(existsSync(join(open, "tasks.sqlite")), false);
+});
+
+const directory = "C:\\Users\\Zoë\\AppData\\Local\\AgentRelay\\ar3";
+function windows(answer = { code: 0 as number | null, stdout: "private" }, env: Host["env"] = { SystemRoot: "C:\\Windows" }) {
+  const calls: { file: string; script: string; value: string; input: string }[] = [];
+  const endpoint = taskEndpoint(directory, { platform: "win32", env, run(file, args, input) {
+    calls.push({ file, script: args.at(-1)!, value: Buffer.from(input, "base64").toString(), input });
+    return answer;
+  } });
+  return { endpoint, calls };
+}
+
+test("on Windows one named pipe belongs to one directory and both are proven private", () => {
+  const { endpoint, calls } = windows();
+  assert.match(endpoint.address, /^\\\\\.\\pipe\\agentrelay-[0-9a-f]{32}$/);
+  assert.equal(taskEndpoint(directory.toUpperCase(), { platform: "win32", env: { SystemRoot: "C:\\Windows" } }).address,
+    taskEndpoint(directory.toLowerCase(), { platform: "win32", env: { SystemRoot: "C:\\Windows" } }).address);
+  assert.notEqual(taskEndpoint(directory + "x", { platform: "win32", env: { SystemRoot: "C:\\Windows" } }).address, endpoint.address);
+
+  endpoint.directory(true);
+  endpoint.directory(false);
+  endpoint.channel("service");
+  endpoint.channel("client");
+  assert.deepEqual(calls.map(call => call.script),
+    [windowsScripts.create, windowsScripts.inspect, windowsScripts.pipe, windowsScripts.pipe]);
+  const pipe = endpoint.address.slice("\\\\.\\pipe\\".length);
+  assert.deepEqual(calls.map(call => call.value), [directory, directory, pipe, pipe]);
+  for (const { file, script, input } of calls) {
+    assert.equal(file, "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    // No path in the arguments, no quote that ends one, and only ASCII on stdin.
+    assert.doesNotMatch(script, /"|Users|agentrelay-/);
+    assert.match(input, /^[A-Za-z0-9+/=]+\n$/);
+  }
+});
+
+test("on Windows anything but a clear answer fails closed", () => {
+  for (const answer of [{ code: 3, stdout: "" }, { code: 3, stdout: "private" }, { code: 0, stdout: "" },
+    { code: null, stdout: "" }, { code: 0, stdout: "private\r\nmore" }]) {
+    const { endpoint } = windows(answer);
+    assert.throws(() => endpoint.directory(true), /directory required/);
+    assert.throws(() => endpoint.directory(false), /directory required/);
+    assert.throws(() => endpoint.channel("service"), /pipe required/);
+    assert.throws(() => endpoint.channel("client"), /pipe required/);
+  }
+  for (const env of [{}, { SystemRoot: "Windows" }]) assert.throws(() => windows(undefined, env), /installed/);
+});
+
+test("a channel that is not proven private serves nobody and opens no store", async t => {
+  const home = disposable(t);
+  const endpoint = { ...taskEndpoint(home), channel() { throw Error("Private user-owned pipe required"); } };
+  await assert.rejects(serveTasks(home, { endpoint }), /pipe required/);
+  assert.equal(existsSync(join(home, "tasks.sqlite")), false);
+  // The address is free again.
+  await (await serveTasks(home)).close();
+});
