@@ -1,0 +1,109 @@
+import { roles, type Client, type Role } from "../../contracts";
+import { Button, Chip, Empty, Unknown } from "../../components/ui";
+import { ago } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { standalone, useAgentActions } from "./actions";
+import { AgentCard, useDrop, useUnconfirmed } from "./card";
+import { byRank, capital, findAgent, firstBlock, hierarchy, position, type Branch } from "./model";
+
+// One position of a role. Dropping an agent here opens the role preview.
+function Position({ role, primary }: { role: Role; primary: boolean }) {
+  const { view, select } = useWorkspace();
+  const { start, dragging } = useAgentActions();
+  const dragged = findAgent(view, dragging);
+  const drop = useDrop(!!dragged && !(dragged.role === role && dragged.primary === primary),
+    () => start({ kind: "role", agentId: dragged!.id, role, primary }));
+  const holders = view.agents.filter(agent => agent.role === role && agent.primary === primary);
+  return <div className="agent-position" role="group" aria-label={position(role, primary)} {...drop}>
+    <span className="agent-position-name">{primary ? "Primary" : "Supporting"}</span>
+    {holders.map(agent => <button key={agent.id} type="button" className="agent-link"
+      onClick={() => select({ agent: agent.id })}>{agent.name}</button>)}
+    {!holders.length && (primary ? <Chip tone="warn">No primary</Chip>
+      : <span className="text-muted">None</span>)}
+  </div>;
+}
+
+// Who holds each role. Also the places to drop an agent on.
+export const AgentRoles = standalone(function AgentRoles() {
+  return <section className="agent-panel" aria-label="Roles">
+    <h2>Roles</h2>
+    <div className="agent-roles">
+      {roles.map(role => <div key={role} className="agent-role-cell">
+        <h3>{capital(role)}</h3>
+        <Position role={role} primary />
+        <Position role={role} primary={false} />
+      </div>)}
+    </div>
+    <p className="agent-hint">Drag an agent onto a position to change its role, or onto another agent of
+      the same role to replace that one. The actions menu of each agent does the same without dragging.
+      Nothing changes before you confirm the preview.</p>
+  </section>;
+});
+
+function Tree({ branches, boss }: { branches: Branch[]; boss?: string }) {
+  return <ul className="agent-tree">
+    {branches.map(({ agent, reports }) => {
+      const top = agent.role === "orchestrator" && agent.primary;
+      return <li key={agent.id}>
+        {!boss && !top && <Unknown>Reporting line not reported</Unknown>}
+        <AgentCard agent={agent} note={boss ? `reports to ${boss}` : top ? "top of the hierarchy" : undefined} />
+        {reports.length > 0 && <Tree branches={reports} boss={agent.name} />}
+      </li>;
+    })}
+  </ul>;
+}
+
+// Directed delegation: each agent sits under the one that directs its work.
+export const AgentHierarchy = standalone(function AgentHierarchy() {
+  const { view } = useWorkspace();
+  if (!view.agents.length) return <Empty>No agent has a working session in this workspace.</Empty>;
+  return <section className="agent-panel" aria-label="Delegation hierarchy">
+    <h2>Delegation hierarchy</h2>
+    <p className="agent-hint">Work is directed from each agent to the ones below it.</p>
+    <Tree branches={hierarchy(view)} />
+  </section>;
+});
+
+export const AgentList = standalone(function AgentList() {
+  const { view } = useWorkspace();
+  if (!view.agents.length) return <Empty>No agent has a working session in this workspace.</Empty>;
+  return <section className="agent-panel" aria-label="Agent list">
+    <h2>Agent list</h2>
+    <ul className="agent-list">
+      {[...view.agents].sort(byRank).map(agent => <li key={agent.id}><AgentCard agent={agent} detail /></li>)}
+    </ul>
+  </section>;
+});
+
+function Waiting({ client }: { client: Client }) {
+  const { view, can } = useWorkspace();
+  const { start } = useAgentActions();
+  const unconfirmed = useUnconfirmed().has(client.id);
+  const machine = view.machines.find(item => item.id === client.machine);
+  // A session never stands in for trust in the machine.
+  const trusted = !machine || machine.trust === "paired" ? { available: true } as const
+    : { available: false, reason: `Trust ${machine.name} in Machines before you start a session on it.` };
+  return <li className="agent-client">
+    <span><code>{client.fingerprint}</code> on {machine ? machine.name : <Unknown>a machine that is not reported</Unknown>}</span>
+    <span className="text-muted">
+      {client.connectedAt === null ? "Connection time not reported" : `Connected ${ago(view, client.connectedAt)}`}
+    </span>
+    {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
+    <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
+      aria-label={`Start a working session for client ${client.fingerprint}`}
+      onClick={() => start({ kind: "grant", clientId: client.id })}>Start a working session</Button>
+  </li>;
+}
+
+// Connected programs that may not do anything yet.
+export const AgentClients = standalone(function AgentClients() {
+  const { view } = useWorkspace();
+  return <section className="agent-panel" aria-label="Clients without a working session">
+    <h2>Connected without a working session</h2>
+    {view.clients.length
+      ? <><p className="agent-hint">These clients are connected but have no role, tier or work until
+          you start a working session for them.</p>
+          <ul className="agent-list">{view.clients.map(client => <Waiting key={client.id} client={client} />)}</ul></>
+      : <Empty>No connected client waits for a working session.</Empty>}
+  </section>;
+});
