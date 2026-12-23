@@ -1,7 +1,7 @@
 // Sessions, roles, routes and devices. Every authority change raises the
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
-import { sessionPresets, type Agent, type IntentBody } from "../contracts";
+import { capability, sessionPresets, type Agent, type IntentBody, type Machine } from "../contracts";
 import { followRole } from "./messages";
 import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
@@ -52,6 +52,15 @@ function endSession(state: State, agent: Agent) {
   if (agent.primary) state.revokedHolders[agent.role] = agent.id;
   agent.primary = false;
   return interruptRunning(state, agent, "operator");
+}
+
+// The waiting clients of the machine go too. Returns how many sessions ended.
+function endSessionsOn(state: State, machineId: string) {
+  const { view } = state;
+  view.clients = view.clients.filter(client => client.machine !== machineId);
+  const holders = view.agents.filter(agent => agent.machine === machineId && agent.session);
+  for (const agent of holders) endSession(state, agent);
+  return holders.length;
 }
 
 // Returns how many tasks have an unknown outcome now.
@@ -215,35 +224,52 @@ export function device(state: State, { machineId, action, fingerprint, warning }
       `${machine.name} no longer uses that key. You replaced it, so it cannot be accepted again. ` +
       "Nothing changed. To go back to it, remove trust, forget the machine and pair it again.");
     // A decision names the warning that it answers, so an older display settles nothing.
-    need(open ? warning?.firstAt === open.firstAt && warning.fingerprint === machine.presentedFingerprint
+    need(open ? warning?.firstAt === open.firstAt && warning.fingerprint === open.fingerprint
       : !warning && (action === "trust" || machine.trust !== "paired"), "stale",
       `The identity of ${machine.name} was decided on or changed in the meantime. ` +
       "Nothing changed. Look at the machine and decide again.");
-    need(action === "trust" ? machine.trust === "unpaired" : open, "unavailable",
+    need(action === "trust" ? machine.trust === "unpaired" : open || machine.trust === "changed", "unavailable",
       action === "trust" ? `${machine.name} is not waiting to be trusted.` : `The identity of ${machine.name} did not change.`);
-    if (action === "accept_change" && fingerprint && fingerprint === machine.fingerprint) {
+    const same = action === "accept_change" && fingerprint !== null && fingerprint === machine.fingerprint;
+    if (open && same) {
+      // The trusted key that shows and still cannot connect has an approval
+      // that was not confirmed. Only the warning ends then.
+      recordWarning(state, machine, "kept");
+      if (machine.trust === "changed" && machine.presentedFingerprint === fingerprint) {
+        machine.identityWarning = null;
+        return done(`Kept the recorded identity of ${machine.name}. The other key stays refused. ` +
+          "It still has to be approved again before it can connect.");
+      }
       Object.assign(machine, { trust: "paired", presentedFingerprint: null, identityWarning: null });
       return done(`Kept the approved identity of ${machine.name}. The other key stays refused.`);
     }
+    const able = capability(view, "device");
+    need(able.available, "unavailable", able.available ? "" : able.reason);
     need(machine.presentedFingerprint, "unavailable", `${machine.name} does not show a fingerprint now.`);
     need(fingerprint, "confirmation_required", `Compare the fingerprint of ${machine.name} on both screens first.`);
     need(fingerprint === machine.presentedFingerprint, "conflict",
       `The fingerprint does not match what ${machine.name} shows. Do not trust it.`);
-    // The open connection was made with the key that this replaces.
+    // Sessions belong to the approved key, and another one never takes them
+    // over. The open connection was made with the key that this replaces.
+    let ended = 0;
     if (action === "accept_change") {
+      recordWarning(state, machine, "accepted");
+      ended = endSessionsOn(state, machineId);
+      if (ended) view.policyVersion++;
       if (machine.connected) setConnected(state, machineId, false);
-      if (machine.fingerprint) (state.replacedKeys[machineId] ??= []).push(machine.fingerprint);
+      if (machine.fingerprint && !same) (state.replacedKeys[machineId] ??= []).push(machine.fingerprint);
     }
     Object.assign(machine, { trust: "paired", fingerprint, presentedFingerprint: null, identityWarning: null, connected: true,
       route: machine.route ?? "Local network", lastContact: view.now });
     return done(`${action === "trust" ? "Trusted" : "Accepted the new identity of"} ${machine.name}. ` +
-      "Its agents still need a working session.");
+      "Its agents still need a working session." +
+      (ended ? ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.` : ""));
   }
   if (action === "revoke") {
     need(machine.trust === "paired" || machine.trust === "changed", "unavailable", `${machine.name} is not trusted.`);
+    recordWarning(state, machine, "removed");
     Object.assign(machine, { trust: "revoked", connected: false, presentedFingerprint: null, identityWarning: null });
-    view.clients = view.clients.filter(client => client.machine !== machineId);
-    for (const agent of agents) if (agent.session) endSession(state, agent);
+    endSessionsOn(state, machineId);
     view.policyVersion++;
     return done(`Removed trust in ${machine.name} and ended every session on it.`);
   }
@@ -277,6 +303,24 @@ export function setConnected(state: State, machineId: string, connected: boolean
     summary: connected ? `${machine.name} is connected again. No work was restarted.` : `${machine.name} went offline.` });
 }
 
+// The life of a warning in the history, in the words of
+// src/dashboard/devices/warnings.ts. Fingerprints and counts only.
+function recordWarning(state: State, { name, fingerprint, identityWarning }: Machine,
+  event: "opened" | "repeated" | "kept" | "accepted" | "removed") {
+  if (!identityWarning) return;
+  const { attempts, fingerprint: other } = identityWarning;
+  const tries = `${attempts} ${attempts === 1 ? "attempt" : "attempts"}`;
+  const ended = `The identity warning of ${name}`;
+  record(state, { actor: event === "opened" || event === "repeated" ? "service" : "operator", category: "device",
+    action: "identity_warning", important: true, summary: {
+      opened: `Another key (${other}) claims to be ${name}. The recorded key is ${fingerprint}. It was not let in.`,
+      repeated: `Another key claimed to be ${name} again, ${tries} so far, last with ${other}. It was not let in.`,
+      kept: `${ended} ended after ${tries}. The recorded key ${fingerprint} was kept, not ${other}.`,
+      accepted: `${ended} ended after ${tries}. The key ${other} was accepted instead of ${fingerprint}.`,
+      removed: `${ended} about ${other} ended after ${tries}, because its trust was removed.`
+    }[event] });
+}
+
 // Another device shows its own key for a trusted machine. It is refused, and the
 // operator is asked. Every call shows a new key, so a warning can also change
 // while a decision about it is open.
@@ -284,12 +328,15 @@ export function presentOtherKey(state: State, machineId: string) {
   const { view } = state;
   const machine = view.machines.find(item => item.id === machineId);
   if (!machine || machine.host || (machine.trust !== "paired" && !machine.identityWarning)) return;
-  const first = !machine.identityWarning;
-  const digits = (Math.imul(state.sequence + 1, 2_654_435_761) >>> 0).toString(16).padStart(8, "0");
-  machine.presentedFingerprint = `${digits.slice(0, 4)}-${digits.slice(4)}-${String(state.sequence % 10_000).padStart(4, "0")}`;
-  machine.identityWarning = { attempts: (machine.identityWarning?.attempts ?? 0) + 1,
+  const before = machine.identityWarning?.attempts ?? 0;
+  const seed = state.sequence + before;
+  const digits = (Math.imul(seed + 1, 2_654_435_761) >>> 0).toString(16).padStart(8, "0");
+  machine.presentedFingerprint = `${digits.slice(0, 4)}-${digits.slice(4)}-${String(seed % 10_000).padStart(4, "0")}`;
+  machine.identityWarning = { fingerprint: machine.presentedFingerprint, attempts: before + 1,
     firstAt: machine.identityWarning?.firstAt ?? view.now, lastAt: view.now };
   if (!machine.connected) machine.trust = "changed";
-  record(state, { actor: "service", category: "device", action: "identity_warning", important: first,
-    summary: `Another key was shown for ${machine.name}. It was refused.` });
+  // A flood of attempts adds a few entries, at 10, 100 and so on.
+  if (!before) recordWarning(state, machine, "opened");
+  else if (/^10+$/.test(String(before + 1))) recordWarning(state, machine, "repeated");
+  else view.version++;
 }

@@ -46,7 +46,9 @@ export type Workspace = {
   clearFilters(): void;
   drafts: Record<string, unknown>;
   setDraft(key: string, value: unknown): void;
-  can(kind: IntentKind): Capability;
+  // always: the service takes this one also while its kind is unavailable. Only
+  // a missing connection stops it then.
+  can(kind: IntentKind, always?: boolean): Capability;
   // Adds the operation identity. Never throws. Problems also become notices.
   submit(body: IntentBody): Promise<Outcome>;
   retry(notice: Notice): Promise<Outcome>;
@@ -192,7 +194,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       const { [key]: _, ...rest } = old;
       return item === undefined ? rest : { ...rest, [key]: item };
     }),
-    can: kind => connection.state === "online" ? capability(view, kind)
+    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(view, kind)
       : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." },
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version

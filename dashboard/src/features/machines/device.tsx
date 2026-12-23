@@ -1,6 +1,6 @@
 import type { Machine, WorkspaceView } from "../../contracts";
 import { identityOpen } from "../../shared/attention";
-import { ago, clock, isOpen } from "../../shared/format";
+import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
@@ -12,8 +12,9 @@ const names = (items: { name: string }[]) => items.map(item => item.name).join("
 export function Fingerprints({ machine }: { machine: Machine }) {
   return <dl className="fingerprints">
     {machine.fingerprint && <div><dt>Stored when you trusted it</dt><dd><code>{machine.fingerprint}</code></dd></div>}
-    {machine.presentedFingerprint && <div><dt>{identityCase(machine) === "new" ? "Other key that was shown" : "Presented now"}</dt>
-      <dd><code>{machine.presentedFingerprint}</code></dd></div>}
+    {machine.identityWarning && <div><dt>Other key that was shown</dt><dd><code>{machine.identityWarning.fingerprint}</code></dd></div>}
+    {machine.presentedFingerprint && machine.presentedFingerprint !== machine.identityWarning?.fingerprint &&
+      <div><dt>Presented now</dt><dd><code>{machine.presentedFingerprint}</code></dd></div>}
   </dl>;
 }
 
@@ -21,7 +22,6 @@ export function Fingerprints({ machine }: { machine: Machine }) {
 export function Shown({ machine: { identityWarning } }: { machine: Machine }) {
   const { view } = useWorkspace();
   if (!identityWarning) return null;
-  // The other key, also when it is not the one in the view.
   const { attempts, firstAt, lastAt } = identityWarning;
   const when = (at: number) => `${ago(view, at)} (${clock(at)})`;
   return <p>Other key shown {attempts === 1 ? `once, ${when(firstAt)}`
@@ -33,15 +33,17 @@ const find = (view: WorkspaceView, machine: Machine) => view.machines.find(item 
 
 // Both decisions name the warning exactly as it was on screen, so the service
 // refuses one that was made on an older display.
-const answer = (machine: Machine) => machine.identityWarning && machine.presentedFingerprint
-  ? { warning: { fingerprint: machine.presentedFingerprint, firstAt: machine.identityWarning.firstAt } } : {};
+const answer = ({ identityWarning }: Machine) => identityWarning
+  ? { warning: { fingerprint: identityWarning.fingerprint, firstAt: identityWarning.firstAt } } : {};
 
-// Says that the warning in this dialog is not the current one any more.
-function Moved({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
+// Says that the warning in this dialog is not the current one any more. What
+// the machine shows now counts only for an approval of it.
+function Moved({ seen, machine, approves = false }: { seen: WorkspaceView; machine: Machine; approves?: boolean }) {
   const { view } = useWorkspace();
   const [then, now] = [find(seen, machine), find(view, machine)];
   if (!then || (now?.identityWarning?.firstAt === then.identityWarning?.firstAt &&
-    now?.presentedFingerprint === then.presentedFingerprint && now?.fingerprint === then.fingerprint)) return null;
+    now?.identityWarning?.fingerprint === then.identityWarning?.fingerprint &&
+    (!approves || now?.presentedFingerprint === then.presentedFingerprint) && now?.fingerprint === then.fingerprint)) return null;
   return <p className="callout" data-tone="warn" role="status">
     <strong>The warning about {machine.name} changed while this was open.</strong>{" "}
     {!now ? "The machine is gone." : identityOpen(now) ? now.identityWarning ? "Another key or a newer warning is there now."
@@ -50,8 +52,6 @@ function Moved({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
     the machine again.
   </p>;
 }
-const unnamedReason = "The machine shows its trusted key again, and this view does not have the other one. " +
-  "Remove trust, forget the machine and pair it again.";
 const Settled = ({ machine }: { machine: Machine }) =>
   <p>There is no open warning about {machine.name} any more. This decision fits no longer. Close this.</p>;
 
@@ -62,15 +62,31 @@ const approvals = {
   new: { action: "accept_change", fits: (machine: Machine) => ["new", "different"].includes(identityCase(machine)) }
 } as const;
 
+// The working sessions and waiting clients that a decision about trust ends.
+function Ended({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
+  const sessions = agentsOn(seen, machine.id).filter(agent => agent.session);
+  const clients = seen.clients.filter(client => client.machine === machine.id).length;
+  return <>
+    {sessions.length > 0 && <>
+      <li>Every working session on it ends now: {names(sessions)}. They can no longer report.</li>
+      <EndedWork seen={seen} agents={sessions} />
+    </>}
+    {clients > 0 && <li>{clients === 1 ? "1 waiting client on it is" : `${clients} waiting clients on it are`} dropped.</li>}
+  </>;
+}
+
 // All of these need the operator to compare the presented fingerprint. The
 // intent carries exactly the one that was shown.
 function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof approvals; offered: boolean }) {
   const { action, fits } = approvals[as];
   const { name } = machine;
   const change = as === "new";
+  // The provider approves only the key that the machine shows now.
+  const hidden = machine.identityWarning && machine.presentedFingerprint !== machine.identityWarning.fingerprint;
   return <GatedAction kind="device" triggerTone={change ? "plain" : "primary"} offered={offered}
     label={change ? `Review the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
-    gate={identityCase(machine) === "unnamed" ? { available: false, reason: unnamedReason } : machine.presentedFingerprint ? undefined
+    gate={hidden ? { available: false, reason: `${name} does not show the other key now. It can be accepted only while it is shown.` }
+      : machine.presentedFingerprint ? undefined
       : { available: false, reason: as === "again" ? `${name} has not shown a key yet. You can compare it once it does.`
         : `${name} does not show a fingerprint now.` }}
     title={change ? `Accept the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
@@ -82,10 +98,8 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
       const now = find(seen, machine);
       if (!now) return gone(machine);
       if (!fits(now)) return <Settled machine={now} />;
-      const running = change && now.connected ? seen.tasks.filter(task => isOpen(task) && task.phase === "running" &&
-        agentsOn(seen, now.id).some(agent => agent.id === task.owner)).length : 0;
       return <>
-        <Moved seen={seen} machine={machine} />
+        <Moved seen={seen} machine={machine} approves />
         {change && <p className="callout" data-tone="warn"><strong>The identity changed.</strong> This can
           mean a reinstall, or another device using this name. If you cannot explain it, {now.identityWarning
             ? "keep the current identity instead." : "remove trust instead."}</p>}
@@ -101,9 +115,9 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
             <li>If AgentRelay was started again after the new key was shown, the machine must show it once more
               first. Until then the service refuses this and nothing changes.</li>
           </>}
-          {change && now.connected && <li>The open connection was made with the old key, so it ends now.
-            {running > 0 && ` ${running === 1 ? "1 running task loses" : `${running} running tasks lose`
-              } contact. Check what it did before you repeat the work.`}</li>}
+          {change && now.connected && <li>The open connection was made with the old key, so it ends now.</li>}
+          {/* A session belongs to the key that was approved when it started. */}
+          <Ended seen={seen} machine={now} />
           <li>Trust never grants or renews a working session. Each agent on it still needs its own.</li>
         </ul>
       </>;
@@ -117,21 +131,23 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
 
 // The safe answer to a warning. It approves nothing, so it needs no comparison.
 function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean }) {
-  return <GatedAction kind="device" triggerTone="primary" offered={offered}
+  // It approves nothing, so the service takes it also while pairing is off.
+  return <GatedAction kind="device" always triggerTone="primary" offered={offered}
     label="Keep current identity" title={`Keep the current identity of ${machine.name}`} confirm="Keep current identity" leave="Decide later"
-    gate={identityCase(machine) === "unnamed" ? { available: false, reason: unnamedReason } : machine.fingerprint ? undefined
+    gate={machine.fingerprint ? undefined
       : { available: false, reason: `No trusted fingerprint of ${machine.name} is reported, so there is none to keep.` }}
     impact={seen => {
       const now = find(seen, machine);
       if (!now) return gone(machine);
-      if (identityCase(now) !== "new") return <Settled machine={now} />;
+      if (!now.identityWarning) return <Settled machine={now} />;
       return <>
         <Moved seen={seen} machine={machine} />
         <Fingerprints machine={now} />
         <Shown machine={now} />
         <ul>
           <li>{now.name} keeps the key that you trusted. {now.connected ? "Its connection and its sessions go on."
-            : "It may connect with that key again."}</li>
+            : identityCase(now) === "returned" ? "Nothing is approved by this. It cannot connect until you compare that key and approve it again."
+            : "It may connect with that key again. If its stored approval could not be confirmed, you must approve it again first."}</li>
           <li>The other key stays refused. The warning ends, and it returns if another key is shown again.</li>
           <li>If {now.name} was set up again and has a new key, it cannot connect until you accept that key.</li>
         </ul>
@@ -139,7 +155,7 @@ function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean
     }}
     body={seen => {
       const now = find(seen, machine);
-      return now?.fingerprint && identityCase(now) === "new" ? { kind: "device", machineId: now.id, action: "accept_change",
+      return now?.fingerprint && now.identityWarning ? { kind: "device", machineId: now.id, action: "accept_change",
         fingerprint: now.fingerprint, ...answer(now) } : null;
     }} />;
 }
@@ -148,14 +164,9 @@ function RemoveTrust({ machine }: { machine: Machine }) {
   return <GatedAction kind="device" triggerTone="danger" tone="danger"
     label={`Remove trust in ${machine.name}`} title={`Remove trust in ${machine.name}`} confirm="Remove trust"
     impact={seen => {
-      const sessions = agentsOn(seen, machine.id).filter(agent => agent.session);
-      const clients = seen.clients.filter(client => client.machine === machine.id).length;
       return <ul>
         <li>{machine.name} is no longer trusted and is disconnected.</li>
-        {sessions.length > 0 && <li>Every working session on it ends now: {names(sessions)}. They can no
-          longer report.</li>}
-        <EndedWork seen={seen} agents={sessions} />
-        {clients > 0 && <li>{clients === 1 ? "1 waiting client on it is" : `${clients} waiting clients on it are`} dropped.</li>}
+        <Ended seen={seen} machine={machine} />
         {find(seen, machine)?.identityWarning && <li>Both keys are refused from then on, the trusted one and the
           other one that was shown. The warning ends.</li>}
         <li>It cannot return until you forget it and pair it again.</li>
@@ -184,17 +195,19 @@ function Forget({ machine }: { machine: Machine }) {
 }
 
 export function DeviceActions({ machine }: { machine: Machine }) {
+  const { connection } = useWorkspace();
   if (machine.host) {
     return <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
   const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));
   return <div className="device-actions">
-    <Reasons kinds={["device"]} />
+    <Reasons kinds={["device"]} except={connection.state === "online" && machine.identityWarning
+      ? "You can still keep the current identity." : undefined} />
     <div className="session-actions">
       {machine.trust === "unpaired" && <Approve machine={machine} as="trust" offered />}
-      {trusted && <KeepIdentity machine={machine} offered={is("new", "unnamed")} />}
-      {trusted && <Approve machine={machine} as="new" offered={is("new", "unnamed", "different")} />}
+      {trusted && <KeepIdentity machine={machine} offered={is("new", "returned")} />}
+      {trusted && <Approve machine={machine} as="new" offered={is("new", "returned", "different")} />}
       {trusted && <Approve machine={machine} as="again" offered={is("again")} />}
       {trusted && <RemoveTrust machine={machine} />}
       <Forget machine={machine} />

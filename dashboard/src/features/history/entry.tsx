@@ -36,7 +36,9 @@ const deliveryText: Record<Delivery["state"], [string, Tone]> = {
 const named = (names: Record<string, string>, key: string) => Object.hasOwn(names, key) ? names[key]! : key;
 // "Task · Handoff". The kinds of a message already say that it is one.
 export function kindText(entry: HistoryEntry) {
-  const action = named(actions, entry.action);
+  // One action for the whole life of a warning. The operator is who ends it.
+  const action = entry.action === "identity_warning" && entry.actor === "operator" ? "Identity warning ended"
+    : named(actions, entry.action);
   return entry.category === "message" && Object.hasOwn(actions, entry.action) ? action
     : `${named(categories, entry.category)} · ${action}`;
 }

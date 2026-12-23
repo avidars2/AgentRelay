@@ -578,3 +578,19 @@ test("a page without a match says that older activity was not searched yet, and 
   expect(texts(await list())).toEqual(["Found at last."]);
   expect(screen.getByText("This is the start of the recorded activity.")).toBeVisible();
 });
+
+test("a warning about another key reads apart from its end", async () => {
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  const about = { category: "device", action: "identity_warning", important: true } as const;
+  const summaries = ["The identity warning of Laptop ended after 2 attempts. The recorded key aaaa-1111-2222 was kept, not bbbb-1111-2222.",
+    "Another key (bbbb-1111-2222) claims to be Laptop. The recorded key is aaaa-1111-2222. It was not let in."];
+  await act(async () => calls[0]!.answer({ next: null, entries: [
+    entry("identity-2", summaries[0]!, { ...about, actor: "operator" }), entry("identity-1", summaries[1]!, { ...about, actor: "service" })] }));
+  const shown = rows(await list());
+  expect(texts(await list())).toEqual(summaries);
+  expect(shown[0]).toHaveTextContent("Machine · Identity warning ended");
+  expect(shown[1]).toHaveTextContent("Machine · Another key shown");
+  expect(document.body).not.toHaveTextContent("identity_warning");
+});

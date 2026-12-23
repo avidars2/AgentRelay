@@ -26,6 +26,8 @@ type Props = {
   // Extra inputs owned by the caller.
   children?: ReactNode;
   onDone?: (outcome: Outcome) => void;
+  // The service takes this one also while it reports its kind as unavailable.
+  always?: boolean;
 } & (
   | { trigger: ReactNode; triggerTone?: "plain" | "primary" | "danger" | "quiet"; triggerLabel?: string;
       triggerClass?: string; open?: never; onOpenChange?: never }
@@ -43,7 +45,7 @@ export function ActionDialog(props: Props) {
   const overlay = useOverlay();
   const opener = useRef<Element>(null);
   return <>
-    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={can(props.kind)}
+    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={can(props.kind, props.always)}
       className={props.triggerClass} aria-label={props.triggerLabel} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{props.trigger}</Button>}
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -75,7 +77,7 @@ function Form(props: Props & { close: () => void }) {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const gate = can(props.kind);
+  const gate = can(props.kind, props.always);
   const body = props.body(seen, { note: note.trim(), confirmed });
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps

@@ -151,7 +151,9 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
-    need(able.available, "unavailable", able.available ? "" : able.reason);
+    // Keeping an identity needs no pairing. people.device refuses the rest.
+    const answers = body.kind === "device" && body.action === "accept_change" && !!body.warning;
+    need(able.available || answers, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
     // Closing a task can also trim it out of the view. Then nothing is left to follow.
     for (const id of touched(body as IntentBody)) {

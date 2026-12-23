@@ -226,7 +226,7 @@ test("an agent that does not respond is an alert only while work depends on it",
 test("another key for a connected machine is one alert, for as long as the warning is open", () => {
   const view = fixture("Laptop offline");
   const machine = view.machines.find(item => item.id === "mobile")!;
-  const warning = { attempts: 1, firstAt: view.now - 60_000, lastAt: view.now };
+  const warning = { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: view.now - 60_000, lastAt: view.now };
   Object.assign(machine, { connected: true, presentedFingerprint: "aaaa-bbbb-cccc", identityWarning: warning });
   const alert = () => deriveAlerts(view).filter(item => item.kind === "identity");
   expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Another key was shown", tone: "warn", at: warning.firstAt, urgent: false }]);
@@ -234,6 +234,10 @@ test("another key for a connected machine is one alert, for as long as the warni
   Object.assign(machine, { connected: false, trust: "changed" });
   expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Identity changed", tone: "danger" }]);
   expect(keys(view)).toContain("offline:mobile");
+  // The trusted key is back, so nothing says that it shows another one.
+  Object.assign(machine, { presentedFingerprint: machine.fingerprint });
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Another key was shown", tone: "warn",
+    detail: expect.stringContaining("its approval could not be confirmed") }]);
   Object.assign(machine, { trust: "paired", identityWarning: null });
   expect(alert()).toEqual([]);
 });

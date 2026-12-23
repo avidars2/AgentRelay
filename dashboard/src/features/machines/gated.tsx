@@ -19,7 +19,7 @@ export function GatedAction({ label, triggerTone, triggerLabel, gate, onOpen, of
 }) {
   const { can } = useWorkspace();
   const [open, setOpen] = useState(false);
-  const able = can(dialog.kind);
+  const able = can(dialog.kind, dialog.always);
   return <>
     {offered && <Button tone={triggerTone} gate={able.available ? gate : able} aria-label={triggerLabel}
       aria-haspopup="dialog" onClick={() => { onOpen?.(); setOpen(true); }}>{label}</Button>}
@@ -29,9 +29,9 @@ export function GatedAction({ label, triggerTone, triggerLabel, gate, onOpen, of
 
 // A gated button tells its reason only on hover and to screen readers. This
 // line says it to everyone, once per group of controls.
-export function Reasons({ kinds }: { kinds: IntentKind[] }) {
+export function Reasons({ kinds, except }: { kinds: IntentKind[]; except?: string | undefined }) {
   const { can } = useWorkspace();
-  const reasons = new Set(kinds.map(can).flatMap(able => able.available ? [] : [able.reason]));
+  const reasons = new Set(kinds.map(kind => can(kind)).flatMap(able => able.available ? [] : [able.reason]));
   if (!reasons.size) return null;
-  return <p className="callout" data-tone="warn">Unavailable now. {[...reasons].join(" ")}</p>;
+  return <p className="callout" data-tone="warn">Unavailable now. {[...reasons].join(" ")}{except && ` ${except}`}</p>;
 }

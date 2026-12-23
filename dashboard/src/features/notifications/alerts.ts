@@ -1,5 +1,5 @@
 import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
-import { identityCase } from "../machines/status";
+import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
 import { isOpen, span, usageText, type Tone } from "../../shared/format";
 import { recipientOf } from "../../shared/recipient";
@@ -111,12 +111,13 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
     const warning = machine.identityWarning;
     if (identityOpen(machine)) {
       // One cause for as long as the warning is open, whatever the connection does.
-      const changed = machine.trust === "changed";
-      const again = identityCase(machine) === "again";
-      add({ key: `identity:${machine.id}`, kind: "identity", tone: changed && !again ? "danger" : "warn",
-        label: again ? "Needs approval again" : changed ? "Identity changed" : "Another key was shown", title: machine.name, at: warning?.firstAt ?? null, target,
-        detail: again ? "Its stored approval could not be confirmed. Compare its fingerprint and approve it again."
+      const now = identityCase(machine);
+      const changed = machine.trust === "changed" && (now === "new" || now === "different");
+      add({ key: `identity:${machine.id}`, kind: "identity", tone: changed ? "danger" : "warn",
+        label: identity(machine)!.label, title: machine.name, at: warning?.firstAt ?? null, target,
+        detail: now === "again" ? "Its stored approval could not be confirmed. Compare its fingerprint and approve it again."
           : changed ? "It presents another fingerprint than the one you trusted. Compare both before you accept it."
+          : now === "returned" ? "It was refused. The trusted key is back, but its approval could not be confirmed. End the warning, then approve it again."
           : "It was refused, and the approved connection goes on. Compare both fingerprints and decide." });
     }
     // An open warning does not end the approval, so its work waits here too.

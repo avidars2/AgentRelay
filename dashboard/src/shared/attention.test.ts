@@ -29,7 +29,7 @@ test("the Machines badge counts an open warning also while the machine is paired
   const view = fixture("Normal day");
   expect(waiting(view, "Machines")).toBe(0);
   const machine = view.machines.find(item => item.id === "mobile")!;
-  machine.identityWarning = { attempts: 1, firstAt: view.now, lastAt: view.now };
+  machine.identityWarning = { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: view.now, lastAt: view.now };
   expect(machine.trust).toBe("paired");
   expect(identityOpen(machine)).toBe(true);
   expect(waiting(view, "Machines")).toBe(1);

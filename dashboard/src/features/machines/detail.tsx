@@ -27,10 +27,10 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
             the approval that it stored, and no other key was reported. {machine.name} cannot connect until you compare its
             fingerprint and approve it. {machine.presentedFingerprint ? "It shows the same fingerprint that you trusted."
               : "It has not shown a key yet."}</>
-        : identityCase(machine) === "unnamed"
-        ? <><strong>Another key was shown for {machine.name}.</strong> Since then it shows the fingerprint that you
-            trusted, but the approval was not confirmed. The other key is not in this view, so this warning cannot be
-            answered here. Remove trust, forget the machine and pair it again.</>
+        : identityCase(machine) === "returned"
+        ? <><strong>Another key was shown for {machine.name}.</strong> It was refused. Now {machine.name} shows the
+            fingerprint that you trusted, but this computer could not confirm the approval that it stored. Keep the
+            current identity to end this warning, then compare the fingerprint and approve it again. The other key can be accepted only while it is shown.</>
         : identityCase(machine) === "different"
         ? <><strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
             one you trusted. Compare both, then accept the new one or remove trust.</>
@@ -52,8 +52,10 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
       ["Fingerprint", <>
         {machine.fingerprint && <><code>{machine.fingerprint}</code> stored when you trusted it. </>}
-        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> {identityCase(machine) === "new" ? "is the other key that was shown." : "presented now."} </>}
-        {!machine.fingerprint && !machine.presentedFingerprint && <Unknown />}
+        {machine.identityWarning && <><code>{machine.identityWarning.fingerprint}</code> is the other key that was shown. </>}
+        {machine.presentedFingerprint && machine.presentedFingerprint !== machine.identityWarning?.fingerprint
+          && <><code>{machine.presentedFingerprint}</code> presented now. </>}
+        {!machine.fingerprint && !machine.presentedFingerprint && !machine.identityWarning && <Unknown />}
       </>]
     ]} />
     <DeviceActions machine={machine} />
