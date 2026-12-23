@@ -1,0 +1,98 @@
+import { randomBytes } from "node:crypto";
+import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
+import type { Machine } from "../../../dashboard/src/contracts.js";
+
+// Non-secret facts about machines the operator has decided on. A machine
+// that was only seen on the network is never written here.
+export type StoredMachine = {
+  machine: string;
+  name: string;
+  platform: Machine["platform"];
+  trust: "paired" | "changed" | "revoked";
+  // Full public key fingerprint that the operator approved.
+  fingerprint: string;
+  // Null unless paired. See seal() in identity.ts.
+  seal: string | null;
+  host: string | null;
+  port: number | null;
+  lastContact: number | null;
+};
+export type Receipt = { request: string; version: number; summary: string };
+
+const keptReceipts = 200;
+
+export class DeviceRecords {
+  private readonly statements = new Map<string, StatementSync>();
+
+  constructor(private readonly db: DatabaseSync) {
+    db.exec(`CREATE TABLE IF NOT EXISTS dash_device_self (
+      slot INTEGER PRIMARY KEY CHECK(slot = 1), machine TEXT NOT NULL,
+      port INTEGER, revision INTEGER NOT NULL DEFAULT 0)`);
+    db.exec(`CREATE TABLE IF NOT EXISTS dash_device_machines (
+      machine TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT,
+      trust TEXT NOT NULL CHECK(trust IN ('paired','changed','revoked')),
+      fingerprint TEXT NOT NULL, seal TEXT, host TEXT, port INTEGER, lastContact INTEGER)`);
+    db.exec(`CREATE TABLE IF NOT EXISTS dash_device_receipts (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT UNIQUE NOT NULL,
+      request TEXT NOT NULL, version INTEGER NOT NULL, summary TEXT NOT NULL, at INTEGER NOT NULL)`);
+    this.run("INSERT OR IGNORE INTO dash_device_self(slot, machine) VALUES(1, ?)", randomBytes(16).toString("hex"));
+  }
+
+  private statement(sql: string) {
+    let statement = this.statements.get(sql);
+    if (!statement) this.statements.set(sql, statement = this.db.prepare(sql));
+    return statement;
+  }
+
+  private run(sql: string, ...values: SQLInputValue[]) {
+    return this.statement(sql).run(...values);
+  }
+
+  self() {
+    return this.statement("SELECT machine, port FROM dash_device_self").get() as { machine: string; port: number | null };
+  }
+
+  listenedOn(port: number) {
+    this.run("UPDATE dash_device_self SET port=?", port);
+  }
+
+  machines() {
+    return this.statement("SELECT * FROM dash_device_machines ORDER BY name, machine").all() as StoredMachine[];
+  }
+
+  save(row: StoredMachine) {
+    this.run(`INSERT INTO dash_device_machines VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(machine) DO UPDATE SET
+      name=excluded.name, platform=excluded.platform, trust=excluded.trust, fingerprint=excluded.fingerprint,
+      seal=excluded.seal, host=excluded.host, port=excluded.port, lastContact=excluded.lastContact`,
+      row.machine, row.name, row.platform, row.trust, row.fingerprint, row.seal, row.host, row.port, row.lastContact);
+  }
+
+  remove(machine: string) {
+    this.run("DELETE FROM dash_device_machines WHERE machine=?", machine);
+  }
+
+  receipt(operation: string) {
+    return this.statement("SELECT request, version, summary FROM dash_device_receipts WHERE operation=?")
+      .get(operation) as Receipt | undefined;
+  }
+
+  // The change and its receipt commit together or not at all. Returns the
+  // new device revision. change must not await.
+  confirm(operation: string, request: string, summary: string, at: number, change: () => void) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      change();
+      const { revision } = this.statement("UPDATE dash_device_self SET revision=revision+1 RETURNING revision")
+        .get() as { revision: number };
+      const { lastInsertRowid } = this.run(
+        "INSERT INTO dash_device_receipts(operation, request, version, summary, at) VALUES(?,?,?,?,?)",
+        operation, request, revision, summary, at);
+      this.run("DELETE FROM dash_device_receipts WHERE sequence<=?", Number(lastInsertRowid) - keptReceipts);
+      this.db.exec("COMMIT");
+      return revision;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
