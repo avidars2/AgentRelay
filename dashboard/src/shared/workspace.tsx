@@ -161,7 +161,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     return () => removeEventListener("hashchange", follow);
   }, [preview, restart]);
 
-  const send = useCallback(async (intent: Intent, replaces?: string): Promise<Outcome> => {
+  const send = useCallback(async (intent: Intent): Promise<Outcome> => {
     const started = generation.current;
     setBusy(count => count + 1);
     let outcome: Outcome;
@@ -184,9 +184,13 @@ export function WorkspaceProvider({ source, view, connection, children }: {
         : { id: intent.operationId, tone: "unknown", title: "No answer. It may have happened.",
             text: outcome.message, intent };
     // Never drop an unresolved one. It holds the only safe way to retry.
-    setNotices(all => [notice,
-      ...all.filter(item => item.id !== notice.id && item.id !== replaces && item.tone !== "ok")
-    ].filter((item, index) => index < 5 || item.intent));
+    // The answer to a retry has the same operation and takes the place of its notice.
+    setNotices(all => {
+      const known = all.some(item => item.id === notice.id);
+      return [...known ? [] : [notice], ...all.flatMap(item =>
+        item.id === notice.id ? [notice] : item.tone === "ok" ? [] : [item])
+      ].filter((item, index) => index < 5 || item.intent || item === notice);
+    });
     return outcome;
   }, [source]);
 
@@ -214,7 +218,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
-    retry: notice => notice.intent ? send(notice.intent, notice.id)
+    retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"

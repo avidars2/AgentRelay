@@ -14,9 +14,10 @@ const nowhere = () => !document.activeElement || document.activeElement === docu
 // watched until the operator moves on.
 export function returnFocus(opener: Element | null) {
   if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
-    // What is in the window stays where it is, also when a notice lies over it.
+    // What is in sight stays where it is, also when a notice lies over it. The page can have it under the bar.
+    const page = opener.closest("#content")?.getBoundingClientRect();
     const { top, bottom } = opener.getBoundingClientRect();
-    opener.focus({ preventScroll: top >= 0 && bottom <= innerHeight });
+    opener.focus({ preventScroll: top >= (page?.top ?? 0) && bottom <= (page?.bottom ?? innerHeight) });
   }
   // Also when the control is there but cannot take focus, for example hidden.
   if (!opener || document.activeElement !== opener) return land();

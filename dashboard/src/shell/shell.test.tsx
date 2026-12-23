@@ -7,6 +7,7 @@ import {
   scenarios, sections, type Connection, type Intent, type Outcome, type Scenario, type WorkspaceView
 } from "../contracts";
 import { ActionDialog } from "../components/action-dialog";
+import { returnFocus } from "../components/focus";
 import { Menu } from "../components/menu";
 import type { PreviewSource } from "../shared/preview";
 import { readHash, useDraft, useWorkspace, WorkspaceProvider, writeHash } from "../shared/workspace";
@@ -344,24 +345,56 @@ test("following a link that vanishes with its section moves focus to the new one
   expect(screen.getByText("there")).toHaveFocus();
 });
 
+test("focus returns without a scroll only to a control in sight, not to one under the bar", () => {
+  render(<main id="content"><button>opener</button></main>);
+  const opener = screen.getByText("opener");
+  document.getElementById("content")!.getBoundingClientRect = () => new DOMRect(0, 80, 1000, 700);
+  const focus = vi.spyOn(opener, "focus");
+  for (const [top, still] of [[90, true], [40, false], [790, false]] as const) {
+    opener.getBoundingClientRect = () => new DOMRect(0, top, 80, 30);
+    returnFocus(opener);
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: still });
+  }
+});
+
 describe("room for notices", () => {
   const user = userEvent.setup();
   function Send() {
     const { submit } = useWorkspace();
     return <button onClick={() => void submit({ kind: "freeze", enabled: true, policyVersion: 1 })}>send</button>;
   }
-  // No layout here. Each notice that stays is 100 px high, and the page is a box with its room at the end.
+  // No layout here. A lost answer is 180 px high, any other notice 100 px, unless its slot
+  // has a height. The stack shows 400 px of them, and the page is a box with its room at the end.
   let content = 1000;
   const frame = () => screen.getByTestId("frame");
   const room = () => parseInt(frame().style.getPropertyValue("--notice-room"));
   const page = () => document.getElementById("content")!;
+  const stack = () => document.querySelector<HTMLElement>(".notices-stack")!;
+  const tall = (item: Element) => parseFloat((item as HTMLElement).style.height) || ((item as HTMLElement).dataset.tone === "unknown" ? 180 : 100);
+  const sum = (items: Element[]) => items.reduce((all, item) => all + tall(item), 0);
+  const isStack = (item: Element) => item.classList.contains("notices-stack");
+  // From the lower edge of the window up to the end of each notice, by its text.
+  const places = () => Object.fromEntries(within(stack()).getAllByRole("article").map(item => {
+    const all = [...stack().children];
+    return [item.querySelector("p")!.textContent, sum(all.slice(all.indexOf(item) + 1)) - (stack().scrollHeight - stack().clientHeight - stack().scrollTop)];
+  }));
   function start() {
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains("notices-kept") ? this.childElementCount * 100 : 0;
+      return isStack(this) ? this.clientHeight : this.dataset.slot ? tall(this) : 0;
     });
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() =>
-      Math.max(600, content + ("noticeRoom" in frame().dataset ? room() : 0)));
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      const all = [...this.parentElement!.children];
+      return this.dataset.slot ? sum(all.slice(0, all.indexOf(this))) + 16 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, 0, 0, this.dataset.slot ? tall(this) : 0);
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+      return isStack(this) ? Math.min(400, sum([...this.children])) : 600;
+    });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+      return isStack(this) ? sum([...this.children]) : Math.max(600, content + ("noticeRoom" in frame().dataset ? room() : 0));
+    });
     const world = double();
     render(<div className="frame" data-testid="frame"><WorkspaceProvider source={world.source} view={base} connection={{ state: "online" }}>
       <main id="content"><Send /></main><Notices /></WorkspaceProvider></div>);
@@ -370,9 +403,13 @@ describe("room for notices", () => {
       await user.click(screen.getByText("send"));
     };
     const dismiss = () => user.click(screen.getAllByRole("button", { name: "Dismiss: Not done" })[0]!);
-    return { refuse, dismiss, confirm: () => user.click(screen.getByText("send")) };
+    const lose = async (message: string) => {
+      world.answers.push({ status: "unknown", message });
+      await user.click(screen.getByText("send"));
+    };
+    return { world, refuse, dismiss, lose, confirm: () => user.click(screen.getByText("send")) };
   }
-  afterEach(() => { content = 1000; vi.restoreAllMocks(); });
+  afterEach(() => { content = 1000; vi.useRealTimers(); vi.restoreAllMocks(); });
 
   test("a confirmation takes none, scrolls nothing and stands above those that stay", async () => {
     const { refuse, confirm } = start();
@@ -385,7 +422,6 @@ describe("room for notices", () => {
     await confirm();
     expect(room()).toBe(100);
     expect(screen.getAllByRole("article").map(item => item.dataset.tone)).toEqual(["ok", "danger"]);
-    expect(screen.getByText("Confirmed").closest(".notices-kept")).toBeNull();
     expect(page().scrollTop).toBe(400);
   });
 
@@ -416,6 +452,74 @@ describe("room for notices", () => {
     page().scrollTop = 300;
     fireEvent.scroll(page());
     expect(room()).toBe(0);
+  });
+
+  const retry = (text: string) => act(async () => {
+    fireEvent.click(within(screen.getByText(text).closest("article")!).getByRole("button", { name: "Retry same request" }));
+  });
+  const lost = ["first", "second", "third"];
+  const answers: Outcome[] = [
+    { status: "confirmed", duplicate: false, version: 2, summary: "answered" },
+    { status: "denied", code: "stale", message: "answered" },
+    { status: "unknown", message: "answered" }
+  ];
+  for (const answer of answers) for (const many of [2, 3]) for (let at = 0; at < many; at++) {
+    test(`the answer to retry ${at + 1} of ${many} stays in its place: ${answer.status}`, async () => {
+      const { world, lose } = start();
+      for (const text of lost.slice(0, many)) await lose(text);
+      const before = places();
+      world.answers.push(answer);
+      vi.useFakeTimers();
+      await retry(lost[at]!);
+      const { [lost[at]!]: own, ...others } = before;
+      expect(places()).toEqual({ ...others, answered: own });
+      if (answer.status !== "confirmed") return;
+      // Its time is over, without the operator.
+      act(() => { vi.advanceTimersByTime(6100); });
+      expect(screen.queryByText("answered")).toBeNull();
+      expect(places()).toEqual(others);
+    });
+  }
+
+  test("an empty slot closes when the operator acts elsewhere, and not over the notices", async () => {
+    const { lose, world } = start();
+    await lose("first");
+    await lose("second");
+    await user.click(within(screen.getByText("first").closest("article")!).getByRole("button", { name: /^Dismiss/ }));
+    expect(places()).toEqual({ second: 180 });
+    await user.click(screen.getByText("second"));
+    expect(places()).toEqual({ second: 180 });
+    world.answers.push({ status: "unknown", message: "third" });
+    await user.click(screen.getByText("send"));
+    expect(places()).toEqual({ second: 0, third: 180 });
+  });
+
+  test("a notice that comes while a confirmation shows does not take its place", async () => {
+    const { confirm, world } = start();
+    let answer!: (outcome: Outcome) => void;
+    world.source.submit = () => new Promise(done => { answer = done; });
+    await confirm();
+    const late = answer;
+    await confirm();
+    await act(async () => answer({ status: "confirmed", duplicate: false, version: 2, summary: "quick" }));
+    await act(async () => late({ status: "unknown", message: "late" }));
+    expect(places()).toEqual({ late: 100 });
+  });
+
+  test("a new notice in a full stack moves none, and a line at a fixed place leads to it", async () => {
+    const { lose } = start();
+    for (const text of lost) await lose(text);
+    const before = places();
+    expect(before).toEqual({ first: 0, second: 180, third: 360 });
+    expect(screen.getByRole("button", { name: "1 more result above" })).toBeVisible();
+    await lose("fourth");
+    expect(places()).toEqual({ ...before, fourth: 540 });
+    stack().scrollTo = ((to: ScrollToOptions) => { stack().scrollTop = Math.min(to.top!, stack().scrollHeight - 400); fireEvent.scroll(stack()); }) as HTMLElement["scrollTo"];
+    await user.click(screen.getByRole("button", { name: "2 more results above" }));
+    expect(stack().scrollTop).toBe(0);
+    await user.click(screen.getByRole("button", { name: "2 more results below" }));
+    expect(places()).toEqual({ ...before, fourth: 540 });
+    expect(screen.getByRole("button", { name: "2 more results above" })).toBeVisible();
   });
 
   test("a page that fits its window gets no scroll bar for it", async () => {

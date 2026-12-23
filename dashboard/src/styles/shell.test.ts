@@ -28,7 +28,7 @@ test("no width removes anything from the bar", () => {
 test("every box that scrolls is positioned, so hidden words inside never stretch the page", () => {
   // The alerts panel and the notices float, which positions them as well. A
   // section is positioned by its own rule.
-  const floating = [".alerts-panel", ".notices-kept", ".frame[data-notice-room] .section.section.section"];
+  const floating = [".alerts-panel", ".notices-stack", ".frame[data-notice-room] .section.section.section"];
   // Boxes of the designs. Measured at 1280 and 1440 px, none of them stretches
   // the page. A new one has to be positioned or measured first.
   const measured = [".cc-rail", ".cc-machines", ".cc-scroll", ".c-panel", ".c-list", ".theme-c .section:has(> .c-overview)"];
@@ -69,8 +69,8 @@ test("the room for notices is added after the page and changes the size of nothi
     [...readFileSync(file, "utf8").matchAll(/([^{}]*\.section[^{}]*)\{[^{}]*overflow: hidden/g)].map(([, name]) => name!.trim()));
   expect(fixed).toHaveLength(2);
   for (const name of fixed) expect(weight(name), name).toBeLessThan(weight(selector));
-  // Those that stay scroll in their own box when they are many, so a part of the page is always free.
-  expect(rules(css, ".notices-kept")).toMatch(/max-height: calc\(100dvh - 14rem\); overflow: auto;/);
+  // Many scroll in their own box, so a part of the page is always free. A bar that comes must not wrap the texts again.
+  expect(rules(css, ".notices-stack")).toMatch(/max-height: calc\(100dvh - 14rem\); overflow: auto; overflow-anchor: none; scrollbar-gutter: stable;/);
 });
 
 test("only the body of a dialog scrolls, so its actions stay in sight", () => {
