@@ -3,7 +3,7 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
-import { ago, clock } from "../../shared/format";
+import { ago, clock, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
@@ -60,14 +60,19 @@ export function EndedWork({ seen, agents }: { seen: WorkspaceView; agents: Agent
 }
 
 function ExtendSession({ agent }: { agent: Agent }) {
+  const { view } = useWorkspace();
   const [duration, setDuration] = useState<typeof sessionPresets[number]>(defaultSession);
   const group = useId();
+  // An ended session gave its authority back. Tier C returns only when the
+  // operator says so again, and in no other case is that question asked.
+  const returnsTierC = agent.tier === "C" && sessionState(view, agent.session) === "expired";
   const find = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id)?.session ?? null;
   return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the session of ${agent.name}`}
     gate={agent.session ? undefined : { available: false,
       reason: `${agent.name} has no working session. Start a new one for it in Agents.` }}
     onOpen={() => setDuration(defaultSession)}
     title={`Extend the session of ${agent.name}`} confirm={`Set to ${presetLabel(duration)}`}
+    acknowledge={returnsTierC ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
     impact={seen => {
       const session = find(seen);
       if (!session) return <p>{agent.name} has no working session any more. There is nothing to extend.</p>;
@@ -78,6 +83,8 @@ function ExtendSession({ agent }: { agent: Agent }) {
         <ul>
           <li>This sets the time left. It does not add to it.</li>
           {state === "expired" && <li>{agent.name} can take new work again. Its unfinished work was kept.</li>}
+          {returnsTierC && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
+            explicit confirmation, because the session had ended.</li>}
           {state === "paused" && <li>It stays paused.</li>}
           <li>Role, tier and tasks stay as they are.</li>
           <li>Only this step extends a session. Reconnecting or trusting a machine never does.</li>
@@ -86,8 +93,8 @@ function ExtendSession({ agent }: { agent: Agent }) {
           This is shorter than the time left now.</p>}
       </>;
     }}
-    body={seen => find(seen)
-      ? { kind: "session", agentId: agent.id, durationMs: duration, policyVersion: seen.policyVersion } : null}>
+    body={(seen, { confirmed }) => find(seen) ? { kind: "session", agentId: agent.id, durationMs: duration,
+      confirmed: returnsTierC && confirmed, policyVersion: seen.policyVersion } : null}>
     <fieldset className="presets">
       <legend>Session length</legend>
       {sessionPresets.map(ms => <label key={ms} className="check">

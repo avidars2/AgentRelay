@@ -195,7 +195,8 @@ test("a session is extended only by choosing one of four lengths, two hours by d
   expect(screen.getByRole("dialog")).not.toHaveTextContent("shorter than the time left");
   const { policyVersion } = workspace().view;
   await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
-  expect(sent[0]).toMatchObject({ kind: "session", agentId: "flint", durationMs: 28_800_000, policyVersion });
+  expect(sent[0]).toMatchObject(
+    { kind: "session", agentId: "flint", durationMs: 28_800_000, confirmed: false, policyVersion });
   expect(session("Flint")).toHaveTextContent("8 h left");
   // The machine is still away. Extending a session connects nothing.
   expect(within(row("Build laptop")).getByText("Not connected")).toBeVisible();
@@ -221,6 +222,41 @@ test("an expired session on a connected machine stops new work and keeps the old
   expect(sent[0]).toMatchObject({ kind: "session", agentId: "sable", durationMs: 1_800_000 });
   expect(session("Sable")).toHaveTextContent("30 min left");
   expect(session("Sable")).toHaveTextContent("It keeps 1 open task.");
+});
+
+test("only an expired tier C session asks for a second confirmation before it returns", async () => {
+  const user = userEvent.setup();
+  const { sent, workspace } = await open("Overnight", <Machines />);
+  await user.click(pick("Studio Mac"));
+  // Wren is expired at tier B: the ordinary case has no second question.
+  await user.click(pick("Extend the session of Wren"));
+  expect(dialog().queryByRole("checkbox")).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "wren", confirmed: false });
+  expect(session("Wren")).toHaveTextContent("2 h left");
+
+  await act(async () => { await workspace().submit({ kind: "tier", agentId: "sable", tier: "C", confirmed: true,
+    policyVersion: workspace().view.policyVersion }); });
+  expect(within(session("Sable")).getByText("Tier C")).toBeVisible();
+  await user.click(pick("Extend the session of Sable"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "Sable works at tier C again: ask only before deploy or destructive work. That needs your explicit confirmation");
+  const confirm = dialog().getByRole("button", { name: "Set to 2 hours" });
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(sent.filter(intent => intent.kind === "session")).toHaveLength(1);
+  expect(session("Sable")).toHaveTextContent("Session expired");
+  await user.click(dialog().getByRole("checkbox", { name: "I confirm that Sable may work at tier C again." }));
+  await user.click(confirm);
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", durationMs: 7_200_000, confirmed: true });
+  expect(session("Sable")).toHaveTextContent("2 h left");
+
+  // Tier C with a session that still runs is the ordinary case again.
+  await user.click(pick("Extend the session of Sable"));
+  expect(dialog().queryByRole("checkbox")).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", confirmed: false });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("a paused session is neither expired nor active", async () => {
