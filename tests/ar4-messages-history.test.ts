@@ -45,7 +45,8 @@ test("history is newest first in bounded pages and a cursor never repeats or ski
   assert.equal(f.provider.history({ limit: -4 }).entries.length, 1);
   assert.equal(f.provider.history({ limit: 60 }).next, "m.b");
   for (const cursor of ["", "m-3", "m.", "m.ZZ", "3", "m.1 OR 1=1"]) {
-    assert.throws(() => f.provider.history({ cursor }), /not available any more/);
+    assert.throws(() => f.provider.history({ cursor }),
+      error => invalid(error) && /not available any more/.test((error as Error).message));
   }
   assert.throws(() => f.provider.history({ limit: "20" } as never), invalid);
   assert.throws(() => f.provider.history({ order: "seq; DROP TABLE dash_messages" } as never), invalid);
@@ -90,6 +91,10 @@ test("a credential in operator text is refused before it is stored or sent", asy
   for (const secret of credentials) {
     assert.ok(hasCredential(secret));
     await assert.rejects(f.provider.send(intent("sable", `Use this: ${secret} today.`), ["sable"]), invalid);
+  }
+  // The names that are stored next to the text are checked too.
+  for (const extra of [{ taskId: credentials[2]! }, { operationId: credentials[2]! }]) {
+    await assert.rejects(f.provider.send(intent("sable", "Hello.", extra), ["sable"]), invalid);
   }
   assert.equal(f.provider.count(), 0);
   assert.equal(f.taken.length, 0);

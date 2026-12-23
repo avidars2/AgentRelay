@@ -1,7 +1,8 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
 // What a delivery can be inside the service. "sent" has left and has no
-// outcome yet. "withdrawn" was replaced by a correction before it left.
+// outcome yet. "withdrawn" never left and never will: the operator took it back,
+// a correction replaced it, or it is an answer that is only recorded.
 export type State = "queued" | "sent" | "delivered" | "acknowledged" | "accepted" | "failed"
   | "unsupported" | "unknown" | "withdrawn";
 
@@ -16,7 +17,7 @@ export type DeliveryRow = {
   // Who held this waiting text before the role changed its primary session.
   moved_from: string | null;
 };
-export type Waiting = DeliveryRow & { sender: string; body: string };
+export type Waiting = DeliveryRow & { sender: string; body: string; at: number };
 export type Filter = { before: number | null; task: string | null; search: string | null;
   important: boolean; limit: number };
 
@@ -91,7 +92,7 @@ export function openStore(db: DatabaseSync) {
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
   const open = prepare<{ total: number }>(
     "SELECT COUNT(*) AS total FROM dash_deliveries WHERE agent = ? AND state IN ('queued', 'sent')");
-  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body FROM dash_deliveries d
+  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND d.state = 'queued'
     ORDER BY d.message LIMIT ?`);
   const waitingAgents = prepare<{ agent: string }>(
@@ -103,7 +104,10 @@ export function openStore(db: DatabaseSync) {
   const lose = prepare(`UPDATE dash_deliveries SET state = 'unknown', reason = ?, changed = ?
     WHERE state = 'sent'`);
   const supersede = prepare(`UPDATE dash_messages SET superseded_by = ?1 WHERE task = ?2 AND seq < ?1
-    AND kind IN ('instruction', 'correction') AND superseded_by IS NULL`);
+    AND kind IN ('instruction', 'correction') AND superseded_by IS NULL
+    AND (?3 = 'operator' OR sender = ?3 OR (?4 = 1 AND sender <> 'operator'))`);
+  const takeBack = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
+    WHERE state = 'queued' AND message = ?`);
   const withdraw = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
     WHERE state = 'queued' AND message IN (SELECT seq FROM dash_messages WHERE superseded_by = ?)`);
   const handOver = prepare(`UPDATE dash_deliveries SET agent = ?3, moved_from = ?1, reason = NULL, changed = ?4
@@ -153,7 +157,12 @@ export function openStore(db: DatabaseSync) {
     explain: (reason: string, at: number, agent: string | null) => Number(explain.run(reason, at, agent).changes),
     // A text that left before a restart has no outcome that can still arrive.
     lose: (reason: string, at: number) => Number(lose.run(reason, at).changes),
-    supersede: (correction: number, task: string) => Number(supersede.run(correction, task).changes),
+    // By authority: the operator replaces any text, the orchestrator any text of
+    // an agent, and another agent only its own. Equal authority replaces nothing.
+    supersede: (correction: number, task: string, sender: string, lead: boolean) =>
+      Number(supersede.run(correction, task, sender, Number(lead)).changes),
+    // Takes back what still waits of one message. Returns how many rows.
+    takeBack: (message: number, reason: string, at: number) => Number(takeBack.run(reason, at, message).changes),
     withdraw: (correction: number, reason: string, at: number) => Number(withdraw.run(reason, at, correction).changes),
     // Moves waiting text of a role to its new primary. Returns how many moved.
     handOver: (from: string, role: string, to: string, at: number) =>

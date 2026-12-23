@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Correspondent, limits } from "../src/coordination.js";
-import { createCoordinationTransport, createMessageProvider } from "../src/dashboard/messages/index.js";
+import { createCoordinationTransport, createMessageProvider, maxHoldMs } from "../src/dashboard/messages/index.js";
 import { model } from "../src/neon.js";
 import { fakeTime, intent } from "./ar4-messages-doubles.js";
 import { disposable } from "./helpers.js";
@@ -16,12 +16,15 @@ const sent = "Sent. No answer has arrived yet.";
 const none = "No managed text session is connected for this agent. AgentRelay sends text only through one.";
 const stopped = "The text session of this agent stopped after an unknown outcome and takes no more text. " +
   "Start a new session, then send again.";
+const ended = "This agent has no usable text session now. This text waits for a new one, " +
+  "at most two hours from when it was written.";
+const spent = "This text session has used all 20 turns. Start a new session, then send again.";
 
 function setup(t: TestContext, orchestrator: string | null = null) {
   const db = new DatabaseSync(join(disposable(t), "store.db"));
   t.after(() => db.close());
   const time = fakeTime();
-  const transport = createCoordinationTransport();
+  const transport = createCoordinationTransport({ db });
   const provider = createMessageProvider({ db, transport, frozen: false, orchestrator: () => orchestrator,
     clock: time.clock, timers: time.timers });
   // One guest machine with one managed model session for this agent.
@@ -51,7 +54,11 @@ function setup(t: TestContext, orchestrator: string | null = null) {
   }
   const deliveries = () => provider.list(100).filter(message => message.sender === "operator")
     .map(message => message.deliveries[0]!);
-  return { provider, transport, time, guest, deliveries };
+  // What the store holds for each delivery, not what the provider says.
+  const stored = () => db.prepare(`SELECT m.body, d.agent, d.state, d.reason FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE m.sender = 'operator' ORDER BY m.seq, d.position`).all()
+    .map(row => ({ ...row }));
+  return { provider, transport, time, guest, deliveries, stored };
 }
 
 // A model turn that the test finishes by hand.
@@ -122,7 +129,7 @@ test("a failed model turn is unknown, stops the session and nothing is tried ano
   assert.deepEqual(f.deliveries(), [
     { agent: "sable", state: "unknown", reason: "The model session failed during this turn. It is not known " +
       "whether it read the text. It was not sent again." },
-    { agent: "sable", state: "unsupported", reason: stopped }]);
+    { agent: "sable", state: "queued", reason: ended }]);
   assert.deepEqual(f.provider.capability("sable"), { available: false, reason: stopped });
   assert.deepEqual(await f.provider.send(intent("sable", "Third."), ["sable"]),
     [{ agent: "sable", state: "unsupported", reason: stopped }]);
@@ -133,7 +140,7 @@ test("a failed model turn is unknown, stops the session and nothing is tried ano
   assert.equal(f.deliveries()[0]!.state, "unknown");
 });
 
-test("the turn budget is a quota: text waits for a new session and is never sent twice", async t => {
+test("a used-up turn budget fails the text and no later session sends it", async t => {
   const f = setup(t);
   const first = f.guest("moss", async text => `Answer to ${text}`);
   for (let index = 1; index <= limits.turns; index++) {
@@ -141,19 +148,19 @@ test("the turn budget is a quota: text waits for a new session and is never sent
     await setImmediate();
   }
   assert.ok(f.deliveries().every(delivery => delivery.state === "delivered"));
-  const spent = "This text session has used all 20 turns. It is sent after a new session starts.";
   assert.deepEqual(await f.provider.send(intent("moss", "Turn 21."), ["moss"]),
-    [{ agent: "moss", state: "queued", reason: spent }]);
-  // Still a way to this agent, so the operator may queue more.
-  assert.deepEqual(f.provider.capability("moss"), { available: true });
+    [{ agent: "moss", state: "failed", reason: spent }]);
+  assert.deepEqual(f.provider.capability("moss"), { available: false, reason: spent });
   assert.equal(first.packets.length, limits.turns);
 
   const second = f.guest("moss", async text => `New answer to ${text}`);
   await setImmediate();
-  assert.deepEqual(second.packets.map(packet => [packet.id, packet.text]), [[1, "Turn 21."]]);
-  assert.deepEqual(f.deliveries().at(-1), { agent: "moss", state: "delivered", reason: null });
-  assert.equal(f.provider.list(1)[0]!.text, "New answer to Turn 21.");
-  assert.equal(first.turns.length + second.turns.length, limits.turns + 1);
+  assert.equal(second.packets.length, 0);
+  assert.deepEqual(f.stored().at(-1), { body: "Turn 21.", agent: "moss", state: "failed", reason: spent });
+  await f.provider.send(intent("moss", "Turn 21 again."), ["moss"]);
+  await setImmediate();
+  assert.deepEqual(second.packets.map(packet => [packet.id, packet.text]), [[1, "Turn 21 again."]]);
+  assert.equal(f.stored().at(-1)!.state, "delivered");
   assert.equal(first.packets.length, limits.turns);
 });
 
@@ -229,10 +236,10 @@ test("a changed owner fails closed and a closed session leaves its text unknown"
   assert.deepEqual(f.deliveries(), [
     { agent: "sable", state: "unknown", reason: "The text session stopped before the answer arrived. " +
       "It is not known whether the text was read. It was not sent again." },
-    { agent: "sable", state: "unsupported", reason: stopped },
+    { agent: "sable", state: "queued", reason: ended },
     { agent: "flint", state: "unknown", reason: "The text session closed before the answer arrived. " +
       "It is not known whether the text was read. It was not sent again." },
-    { agent: "flint", state: "unsupported", reason: none }]);
+    { agent: "flint", state: "queued", reason: ended }]);
   assert.deepEqual([sable.packets.length, flint.packets.length], [1, 1]);
   assert.equal(f.provider.capability("flint").available, false);
 });
@@ -251,4 +258,165 @@ test("shell and tool syntax reaches the model as the same characters and a repea
   assert.deepEqual(sable.turns, [text]);
   assert.deepEqual(f.provider.list(10).map(message => message.text), [text, "$(echo not run) {\"tool\":\"bash\"}"]);
   assert.deepEqual(sable.link.status(), { online: true, frozen: false, unknown: false, pending: undefined, turns: 1 });
+});
+
+test("text that waits behind the last turn of a session fails instead of waiting for another session", async t => {
+  const f = setup(t);
+  const turn = slow();
+  let turns = 0;
+  const moss = f.guest("moss", async text => ++turns < limits.turns - 1 ? `Answer to ${text}` : turn.ask());
+  for (let index = 1; index < limits.turns; index++) {
+    await f.provider.send(intent("moss", `Turn ${index}.`), ["moss"]);
+    await setImmediate();
+  }
+  await f.provider.send(intent("moss", "Turn 20."), ["moss"]);
+  await f.provider.send(intent("moss", "Turn 21."), ["moss"]);
+  assert.deepEqual(f.stored().slice(-2).map(row => row.state), ["queued", "queued"]);
+  turn.finish("Read.");
+  await setImmediate();
+  assert.deepEqual(f.stored().slice(-2).map(row => [row.body, row.state, row.reason]),
+    [["Turn 20.", "delivered", null], ["Turn 21.", "failed", spent]]);
+  assert.equal(moss.packets.length, limits.turns);
+});
+
+test("text that waits when its session closes is kept and the next session sends it once", async t => {
+  const f = setup(t);
+  const first = f.guest("sable", async () => "Read.");
+  first.drop();
+  await f.provider.send(intent("sable", "While offline."), ["sable"]);
+  first.link.close();
+  assert.deepEqual(f.stored(), [{ body: "While offline.", agent: "sable", state: "queued", reason: ended }]);
+  // A new text has no session to wait for.
+  assert.deepEqual(await f.provider.send(intent("sable", "After it closed."), ["sable"]),
+    [{ agent: "sable", state: "unsupported", reason: none }]);
+  // Resuming with no session connected keeps it too.
+  f.provider.freeze(true);
+  f.provider.freeze(false);
+  assert.deepEqual(f.stored().map(row => [row.state, row.reason]), [["queued", ended], ["unsupported", none]]);
+
+  const second = f.guest("sable", async () => "Read.");
+  await setImmediate();
+  assert.deepEqual(second.packets.map(packet => packet.text), ["While offline."]);
+  assert.deepEqual(f.stored().map(row => row.state), ["delivered", "unsupported"]);
+  assert.equal(first.packets.length, 0);
+});
+
+test("text older than two hours is not sent when its agent reconnects", async t => {
+  const f = setup(t);
+  const sable = f.guest("sable", async () => "Read.");
+  sable.drop();
+  await f.provider.send(intent("sable", "Old."), ["sable"]);
+  f.time.advance(maxHoldMs);
+  await f.provider.send(intent("sable", "New."), ["sable"]);
+  f.time.advance(1);
+  sable.reconnect();
+  await setImmediate();
+  assert.deepEqual(sable.turns, ["New."]);
+  assert.deepEqual(f.stored(), [
+    { body: "Old.", agent: "sable", state: "failed",
+      reason: "Not sent. It waited longer than two hours. Send it again if it still applies." },
+    { body: "New.", agent: "sable", state: "delivered", reason: null }]);
+});
+
+test("a worker that survives a service restart is refused openly and a new session has its own identities", async t => {
+  const path = join(disposable(t), "store.db");
+  const turns: string[] = [];
+  const refusals: string[] = [];
+  let db = new DatabaseSync(path);
+  t.after(() => { if (db.isOpen) db.close(); });
+  // A guest process. Its packets arrive on a later tick, as over a network.
+  function worker() {
+    let send = (_: object) => {};
+    const guest: Correspondent = new Correspondent({ owner: randomUUID(),
+      ask: async text => { turns.push(text); return `Answer to ${text}`; } }, packet => { send(packet); return true; });
+    return { guest, connect(to: typeof send) { send = to; } };
+  }
+  function start() {
+    const time = fakeTime();
+    const transport = createCoordinationTransport({ db });
+    const provider = createMessageProvider({ db, transport, frozen: false, orchestrator: () => null,
+      clock: time.clock, timers: time.timers });
+    function attach({ guest, connect }: ReturnType<typeof worker>) {
+      const link = transport.attach("moss", packet => {
+        queueMicrotask(() => {
+          try { guest.receive(packet); } catch (error) { refusals.push((error as Error).message); }
+        });
+        return true;
+      });
+      connect(packet => queueMicrotask(() => link.receive(packet)));
+      guest.online();
+      return link;
+    }
+    return { provider, attach };
+  }
+  const requests = () => db.prepare(`SELECT request, state FROM dash_deliveries WHERE agent = 'moss'
+    ORDER BY message`).all() as { request: string | null; state: string }[];
+
+  const survivor = worker();
+  let service = start();
+  service.attach(survivor);
+  await setImmediate();
+  // The same words again after the restart would get the old answer of turn 1.
+  await service.provider.send(intent("moss", "Status?"), ["moss"]);
+  await setImmediate();
+  assert.deepEqual(requests().map(row => row.state), ["delivered"]);
+  service.provider.close();
+  db.close();
+  db = new DatabaseSync(path);
+
+  service = start();
+  service.attach(survivor);
+  await setImmediate();
+  const known = "This text session already took texts before the service restarted or its link was replaced. " +
+    "A new text could be mistaken for an earlier one. Start a new session, then send again.";
+  assert.deepEqual(service.provider.capability("moss"), { available: false, reason: known });
+  assert.deepEqual(await service.provider.send(intent("moss", "Status?"), ["moss"]),
+    [{ agent: "moss", state: "unsupported", reason: known }]);
+  await setImmediate();
+  assert.deepEqual(turns, ["Status?"]);
+
+  service.attach(worker());
+  await setImmediate();
+  assert.deepEqual(service.provider.capability("moss"), { available: true });
+  for (const text of ["Third.", "Fourth."]) {
+    await service.provider.send(intent("moss", text), ["moss"]);
+    await setImmediate();
+  }
+  assert.deepEqual(turns, ["Status?", "Third.", "Fourth."]);
+  assert.deepEqual(refusals, []);
+  assert.deepEqual(requests().map(row => row.state), ["delivered", "unsupported", "delivered", "delivered"]);
+  const identities = requests().flatMap(row => row.request ?? []);
+  assert.equal(identities.length, 3);
+  assert.equal(new Set(identities).size, 3);
+});
+
+test("two sessions that name the same worker have separate identities, so neither settles the other", async t => {
+  const f = setup(t);
+  const owner = randomUUID();
+  const links = ["sable", "flint"].map(agent => {
+    const link = f.transport.attach(agent, () => true);
+    link.receive({ kind: "online", owner, model });
+    return link;
+  });
+  await f.provider.send(intent("sable", "For Sable."), ["sable"]);
+  await f.provider.send(intent("flint", "For Flint."), ["flint"]);
+  links[1]!.receive({ kind: "answer", owner, id: 1, text: "Flint read it." });
+  assert.deepEqual(f.stored().map(row => [row.agent, row.state]), [["sable", "sent"], ["flint", "delivered"]]);
+  links[0]!.receive({ kind: "answer", owner, id: 1, text: "Sable read it." });
+  assert.deepEqual(f.stored().map(row => row.state), ["delivered", "delivered"]);
+});
+
+test("a replaced link does nothing: no repeat to its guest and no outcome", async t => {
+  const f = setup(t);
+  const owner = randomUUID();
+  const packets: object[] = [];
+  const old = f.transport.attach("sable", packet => { packets.push(packet); return true; });
+  old.receive({ kind: "online", owner, model });
+  await f.provider.send(intent("sable", "Under way."), ["sable"]);
+  f.guest("sable", async () => "Read.");
+  old.receive({ kind: "online", owner, model });
+  old.receive({ kind: "answer", owner, id: 1, text: "Late." });
+  assert.equal(packets.length, 1);
+  assert.deepEqual(f.stored().map(row => row.state), ["unknown"]);
+  assert.equal(f.provider.count(), 1);
 });

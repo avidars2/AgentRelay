@@ -1,9 +1,11 @@
-import type { Capability } from "../../../dashboard/src/contracts.js";
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 import { Coordinator, limits, type CoordinationEvent } from "../../coordination.js";
-import type { Outbound, Submission, TextTransport, TransportEvent } from "./transport.js";
+import type { Outbound, RouteRefusal, Submission, TextTransport, TransportEvent } from "./transport.js";
 
 // What the owner of the connection to one guest calls. receive() throws on a
 // protocol violation, like Coordinator.receive, so the caller drops the link.
+// After close() or a second attach() the old link does nothing.
 export type SessionLink = {
   receive(packet: unknown): void;
   disconnected(): void;
@@ -16,7 +18,9 @@ export type CoordinationTransport = TextTransport & {
   attach(agent: string, send: (packet: object) => boolean): SessionLink;
 };
 
-type Session = { coordinator: Coordinator; flight?: { id: number; request: string } };
+// id is new for every attach, so no request identity ever repeats. spentWorker
+// is a worker that already took turns from another session of this service.
+type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; flight?: { id: number; request: string } };
 
 const reasons = {
   none: "No managed text session is connected for this agent. AgentRelay sends text only through one.",
@@ -24,7 +28,10 @@ const reasons = {
     "Start a new session, then send again.",
   author: "The text session cannot show who wrote a text. It carries only the operator's own text.",
   shape: `The text session carries up to ${limits.input} characters with no white space at either end.`,
-  spent: `This text session has used all ${limits.turns} turns. It is sent after a new session starts.`,
+  spent: `This text session has used all ${limits.turns} turns. ` +
+    "Start a new session, then send again.",
+  known: "This text session already took texts before the service restarted or its link was replaced. " +
+    "A new text could be mistaken for an earlier one. Start a new session, then send again.",
   offline: "The machine of this agent is not connected. It is sent after it reconnects.",
   frozen: "Everything is frozen. It is sent after you resume.",
   busy: "The session is answering an earlier text. This one waits its turn.",
@@ -42,7 +49,13 @@ const reasons = {
 // Routes text through the AR6 coordinator. Text only: a request is the four
 // fields owner, id, kind "ask" and text. Its identity for replay is owner and
 // id, so a lost reply is repeated by the coordinator, never sent as a new turn.
-export function createCoordinationTransport(): CoordinationTransport {
+// Turn ids start at 1 for each coordinator. A worker that survives a restart is
+// past them: it would refuse a new text or answer it with an old answer. So the
+// workers that took a turn are stored, and none is used by a second session.
+export function createCoordinationTransport({ db }: { db: DatabaseSync }): CoordinationTransport {
+  db.exec("CREATE TABLE IF NOT EXISTS dash_message_workers (owner TEXT PRIMARY KEY) WITHOUT ROWID");
+  const findWorker = db.prepare("SELECT 1 FROM dash_message_workers WHERE owner = ?");
+  const addWorker = db.prepare("INSERT OR IGNORE INTO dash_message_workers (owner) VALUES (?)");
   const sessions = new Map<string, Session>();
   const listeners = new Set<(event: TransportEvent) => void>();
   const queue: TransportEvent[] = [];
@@ -50,7 +63,13 @@ export function createCoordinationTransport(): CoordinationTransport {
 
   // Events leave only after the coordinator has returned, in order.
   function flush() {
-    for (let event; (event = queue.shift());) for (const listener of [...listeners]) listener(event);
+    const problems: unknown[] = [];
+    for (let event; (event = queue.shift());) {
+      for (const listener of [...listeners]) {
+        try { listener(event); } catch (error) { problems.push(error); }
+      }
+    }
+    if (problems.length) throw problems[0];
   }
 
   // The text under way has no known outcome now. Waiting texts get a new reason.
@@ -60,6 +79,9 @@ export function createCoordinationTransport(): CoordinationTransport {
   }
 
   function observe(agent: string, session: Session, event: CoordinationEvent) {
+    if (event.event === "online" && !event.resumed) {
+      session.spentWorker = findWorker.get(session.coordinator.worker()!) !== undefined;
+    }
     if (event.event !== "online" && event.id === session.flight?.id) {
       const { request } = session.flight;
       session.flight = undefined;
@@ -70,10 +92,22 @@ export function createCoordinationTransport(): CoordinationTransport {
     if (event.event !== "unknown") queue.push({ type: "route", agent });
   }
 
+  function refusal(agent: string): RouteRefusal | null {
+    const session = sessions.get(agent);
+    if (!session) return { state: "unsupported", reason: reasons.none };
+    const { unknown, turns } = session.coordinator.status();
+    if (unknown) return { state: "unsupported", reason: reasons.stopped };
+    if (session.spentWorker) return { state: "unsupported", reason: reasons.known };
+    return turns >= limits.turns ? { state: "failed", reason: reasons.spent } : null;
+  }
+
   return {
+    refusal,
+
     attach(agent, send) {
       const old = sessions.get(agent);
-      const session: Session = { coordinator: new Coordinator(send, event => observe(agent, session, event)) };
+      const session: Session = { id: randomUUID(),
+        coordinator: new Coordinator(send, event => observe(agent, session, event)) };
       session.coordinator.freeze(frozen);
       sessions.set(agent, session);
       if (old) {
@@ -84,6 +118,7 @@ export function createCoordinationTransport(): CoordinationTransport {
       flush();
       return {
         receive(packet) {
+          if (sessions.get(agent) !== session) return;
           const stopped = session.coordinator.status().unknown;
           try {
             session.coordinator.receive(packet);
@@ -114,25 +149,20 @@ export function createCoordinationTransport(): CoordinationTransport {
       };
     },
 
-    capability(agent): Capability {
-      const session = sessions.get(agent);
-      if (!session) return { available: false, reason: reasons.none };
-      return session.coordinator.status().unknown ? { available: false, reason: reasons.stopped }
-        : { available: true };
-    },
-
     submit({ agent, sender, text }: Outbound): Submission {
-      const session = sessions.get(agent);
-      if (!session) return { state: "unsupported", reason: reasons.none };
+      const refused = refusal(agent);
+      if (refused) return refused;
+      const session = sessions.get(agent)!;
       const { coordinator } = session;
       const status = coordinator.status();
-      if (status.unknown) return { state: "unsupported", reason: reasons.stopped };
       if (sender !== "operator") return { state: "unsupported", reason: reasons.author };
       // The coordinator would trim it. Verbatim or not at all.
       if (text !== text.trim() || text.length > limits.input) return { state: "failed", reason: reasons.shape };
-      const waits = status.turns >= limits.turns ? reasons.spent : !status.online ? reasons.offline
+      const waits = !status.online ? reasons.offline
         : frozen ? reasons.frozen : status.pending !== undefined ? reasons.busy : null;
       if (waits) return { state: "deferred", reason: waits };
+      // Stored first, so a crash cannot leave a used worker unknown.
+      if (status.turns === 0) addWorker.run(coordinator.worker()!);
       try {
         coordinator.ask(text);
       } catch {
@@ -141,7 +171,7 @@ export function createCoordinationTransport(): CoordinationTransport {
       const id = coordinator.status().pending;
       const owner = coordinator.worker();
       if (id === undefined || !owner) return { state: "failed", reason: reasons.refused };
-      session.flight = { id, request: `${owner}:${id}` };
+      session.flight = { id, request: `${session.id}:${owner}:${id}` };
       return { state: "submitted", request: session.flight.request };
     },
 

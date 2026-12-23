@@ -1,7 +1,11 @@
-// Shapes of well-known credentials, including those the commit check of this
-// repository knows. Text of the operator that matches is refused before it is
-// stored or sent. Text that arrives is masked before it is stored. So no row
-// ever holds one.
+// A heuristic for well-known shapes, including those the commit check of this
+// repository knows: PEM private keys, sk- and rk- keys, GitHub and Slack tokens,
+// AWS key ids, Google API keys, Bearer tokens, JWTs and quoted values of 12 or
+// more characters after password, api key or access token. A sent text that
+// matches is refused before it is stored or sent. Text that arrives is masked
+// before it is stored. Anything else passes and is stored as it is: unquoted or
+// short passwords, AWS secret keys, Basic authorization, hex tokens and split
+// tokens. It does not prove that a stored text holds no credential.
 const credentials = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
   /\b(?:sk|rk)-[A-Za-z0-9_-]{20,}/g,

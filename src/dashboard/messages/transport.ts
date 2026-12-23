@@ -1,5 +1,3 @@
-import type { Capability } from "../../../dashboard/src/contracts.js";
-
 // One text for one recipient. delivery never changes, so a transport can
 // recognise a repeat. sender and copy are attribution, never part of the text.
 export type Outbound = { delivery: string; agent: string; sender: string; copy: boolean; text: string };
@@ -22,10 +20,15 @@ export type TransportEvent =
   // unknown can still be followed by the real outcome of the same request.
   | { type: "outcome"; request: string; state: "failed" | "unknown"; reason: string };
 
+// What submit() would answer for any text now, whatever it says.
+export type RouteRefusal = { state: "failed" | "unsupported"; reason: string };
+
 // Carries text and nothing else. A transport never runs, parses or expands it.
 export interface TextTransport {
-  // Unavailable exactly when submit() would answer "unsupported" for any text.
-  capability(agent: string): Capability;
+  // Null while a text can leave now or later. "unsupported" means that no session
+  // carries text for this agent, so a text that already waits is kept for the
+  // next one. "failed" means that this session is used up, so nothing is kept.
+  refusal(agent: string): RouteRefusal | null;
   submit(text: Outbound): Submission;
   // While frozen nothing new leaves and nothing is sent again. Outcomes of
   // texts that already left are still reported.

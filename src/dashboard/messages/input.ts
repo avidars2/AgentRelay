@@ -7,8 +7,11 @@ export const bounds = {
   waiting: 50
 } as const;
 
-// A refusal that the caller turns into a denied outcome. Nothing was stored.
+// A refusal for the caller to report as { status: "denied", code, message }.
+// Nothing was stored, changed or sent. The message is written for the operator
+// and never repeats the refused input. Any other error is a fault, not a refusal.
 export class MessageRefused extends Error {
+  override readonly name = "MessageRefused";
   constructor(readonly code: DenialCode, message: string) { super(message); }
 }
 

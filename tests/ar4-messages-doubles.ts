@@ -2,7 +2,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import type { Address, Capability, Intent } from "../dashboard/src/contracts.js";
+import type { Address, Intent } from "../dashboard/src/contracts.js";
 import {
   createMessageProvider, type Outbound, type Submission, type TextTransport, type TransportEvent
 } from "../src/dashboard/messages/index.js";
@@ -44,10 +44,10 @@ export function fakeTransport() {
   const taken: (Outbound & { request: string | null })[] = [];
   const freezes: boolean[] = [];
   const transport: TextTransport = {
-    capability(agent): Capability {
+    refusal(agent) {
       const plan = plans.get(agent);
-      return plan !== "throw" && plan?.state === "unsupported" ? { available: false, reason: plan.reason }
-        : { available: true };
+      return plan && plan !== "throw" && plan.state === "unsupported"
+        ? { state: "unsupported", reason: plan.reason } : null;
     },
     submit(text) {
       const plan = plans.get(text.agent) ?? { state: "submitted", request: `request-${++requests}` };

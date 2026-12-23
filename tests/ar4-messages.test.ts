@@ -130,14 +130,14 @@ test("a failure of the provider is failed, a lost reply is unknown and resolves 
   assert.equal(f.provider.count(), 3);
 });
 
-test("exhausted quota holds text in order and sends each one once when quota returns", async t => {
+test("deferred text waits in order and each one is sent once when the way is open", async t => {
   const f = setup(t);
-  const spent = "This text session has used all 20 turns. It is sent after a new session starts.";
-  f.plan("moss", { state: "deferred", reason: spent });
+  const offline = "The machine is not connected.";
+  f.plan("moss", { state: "deferred", reason: offline });
   assert.deepEqual(await f.provider.send(intent("moss", "One."), ["moss"]),
-    [{ agent: "moss", state: "queued", reason: spent }]);
+    [{ agent: "moss", state: "queued", reason: offline }]);
   assert.deepEqual(await f.provider.send(intent("moss", "Two."), ["moss"]),
-    [{ agent: "moss", state: "queued", reason: spent }]);
+    [{ agent: "moss", state: "queued", reason: offline }]);
   // Only the first waiting text is offered. Nothing goes another way.
   assert.deepEqual(f.taken.map(item => item.delivery), ["m-1:0", "m-1:0"]);
   f.emit({ type: "route", agent: "moss" });
@@ -318,7 +318,7 @@ test("a correction supersedes earlier text for its task and deletes nothing", as
   assert.throws(() => f.provider.post(from("iris", agent("sable"), "No task.", { kind: "correction" }), ["sable"]),
     refused("invalid"));
 
-  f.provider.post(from("iris", agent("sable"), "Use medium quality, not high.",
+  f.provider.post(from("operator", agent("sable"), "Use medium quality, not high.",
     { kind: "correction", taskId: "canyon", ackRequested: true }), ["sable"]);
   const replaced = { agent: "sable", state: "failed", reason: "Not sent. Correction m-4 replaced this text." };
   assert.deepEqual(f.provider.list(10).map(message => [message.kind, message.text, message.deliveries[0]!.state]), [
@@ -343,10 +343,10 @@ test("a correction supersedes earlier text for its task and deletes nothing", as
 
 test("text between agents is recorded with a copy for the orchestrator", async t => {
   const f = setup(t, { orchestrator: "iris" });
-  f.plan("iris", { state: "unsupported", reason: "No text session is connected." });
+  f.plan("iris", { state: "failed", reason: "The session refused this text." });
   assert.deepEqual(f.provider.post(from("rowan", agent("flint"), "Check the page on a phone too."), ["flint"]), [
     { agent: "flint", state: "queued", reason: sent },
-    { agent: "iris", state: "unsupported", reason: "Copy for the orchestrator. No text session is connected." }]);
+    { agent: "iris", state: "failed", reason: "Copy for the orchestrator. The session refused this text." }]);
   assert.deepEqual(f.taken.map(item => [item.agent, item.sender, item.copy, item.text]), [
     ["flint", "rowan", false, "Check the page on a phone too."],
     ["iris", "rowan", true, "Check the page on a phone too."]]);

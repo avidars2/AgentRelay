@@ -19,7 +19,7 @@ export const cursorOf = (seq: number) => `m.${seq.toString(36)}`;
 export function cursorSeq(cursor: string | undefined) {
   if (cursor === undefined) return null;
   const seq = parseInt(/^m\.([0-9a-z]{1,11})$/.exec(cursor)?.[1] ?? "", 36);
-  if (Number.isNaN(seq)) throw Error("That page is not available any more. Search again.");
+  if (Number.isNaN(seq)) throw new MessageRefused("invalid", "That page is not available any more. Search again.");
   return seq;
 }
 
