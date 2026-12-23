@@ -8,6 +8,7 @@
 // A pill sits on a straight stretch of its own line, with line to see on both
 // sides, and keeps a gap to every agent, arrow, other pill and other line. If
 // no such place exists, the channel or the gutter grows until there is one.
+import { agentStatus } from "../../shared/format";
 import type { Chart, Link, Mark, Region } from "./model";
 
 export const agentWidth = 224;
@@ -18,8 +19,10 @@ const above = 6, below = 22;
 // What a pill leaves free: beside it, on its own line, and at the arrow with its sign.
 export const clear = 8, stub = 10, tip = 30;
 
-// Names wrap to a second line. A chart with a long one gets taller cards.
-const agentHeight = (chart: Chart) => chart.regions.some(region => region.marks.some(mark => mark.agent.name.length > 10)) ? 140 : 104;
+// A name that does not fit beside its state wraps, and the state goes below.
+// A chart with such a name gets taller cards.
+const agentHeight = (chart: Chart) => chart.regions.some(region => region.marks.some(({ agent }) =>
+  agent.name.length * 10 + agentStatus(agent).label.length * 8 + 26 > agentWidth - 24)) ? 140 : 104;
 const headHeight = (chart: Chart) => Math.max(52, ...chart.regions.map(({ name, clients }) =>
   name.length > (clients ? 12 : 22) ? clients ? 96 : 74 : 52));
 const idleHeight = (chart: Chart) => chart.idle.some(({ name }) => name.length > 18) ? 56 : 40;

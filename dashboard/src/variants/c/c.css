@@ -71,7 +71,9 @@
   .c-panel .session-row { grid-template-columns: minmax(0, 1fr); }
   .c-panel :is(.session-note, .session-row .session-actions) { grid-column: 1; grid-row: auto; justify-content: flex-start; }
 
-  .c-chart { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem .75rem; min-width: 0; min-height: 0; padding: .625rem .875rem; }
+  .c-chart { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .75rem; min-width: 0; min-height: 0; padding: .625rem .875rem; }
+  /* No gap for the rows that are empty most of the time. */
+  .c-chart > :is(.callout, .c-large, .c-frame, .c-legend, .c-list) { margin-top: .5rem; }
   .c-chart-head { grid-area: 1 / 1; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
   .c-chart-head h1 { font: 600 1.375rem/1.2 var(--display); }
   .c-chart-head .text-muted { font-size: .8125rem; }
@@ -130,6 +132,7 @@
   .c-agent[aria-current] { outline: 3px solid var(--accent); outline-offset: 2px; }
   .c-agent-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .5rem; }
   .c-agent-name { min-width: 0; font: 600 1.125rem/1.2 var(--display); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .c-agent .chip, .c-region-clients { font-size: .875rem; }
   .c-agent-line { font-size: .875rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c-agent-line[data-work] { color: var(--text); }
   .c-frame :is(.c-agent, .c-region-head, .c-pill):focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
