@@ -21,6 +21,12 @@ export type StoredMachine = {
   rejected: string | null;
   // 1 while the pin secret of a revoked machine may still be stored.
   cleanup: number;
+  // The last other key that claimed this id since the operator last decided
+  // on it, how often that happened, and when. Null and 0 without a claim.
+  claimKey: string | null;
+  claims: number;
+  claimedFirst: number | null;
+  claimedLast: number | null;
 };
 export type Receipt = { request: string; version: number; summary: string };
 
@@ -37,7 +43,8 @@ export class DeviceRecords {
       machine TEXT PRIMARY KEY, name TEXT NOT NULL, platform TEXT,
       trust TEXT NOT NULL CHECK(trust IN ('paired','changed','revoked')),
       fingerprint TEXT NOT NULL, seal TEXT, host TEXT, port INTEGER, lastContact INTEGER,
-      rejected TEXT, cleanup INTEGER NOT NULL DEFAULT 0)`);
+      rejected TEXT, cleanup INTEGER NOT NULL DEFAULT 0,
+      claimKey TEXT, claims INTEGER NOT NULL DEFAULT 0, claimedFirst INTEGER, claimedLast INTEGER)`);
     db.exec(`CREATE TABLE IF NOT EXISTS dash_device_receipts (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT UNIQUE NOT NULL,
       request TEXT NOT NULL, version INTEGER NOT NULL, summary TEXT NOT NULL, at INTEGER NOT NULL)`);
@@ -67,12 +74,13 @@ export class DeviceRecords {
   }
 
   save(row: StoredMachine) {
-    this.run(`INSERT INTO dash_device_machines VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(machine) DO UPDATE SET
+    this.run(`INSERT INTO dash_device_machines VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(machine) DO UPDATE SET
       name=excluded.name, platform=excluded.platform, trust=excluded.trust, fingerprint=excluded.fingerprint,
       seal=excluded.seal, host=excluded.host, port=excluded.port, lastContact=excluded.lastContact,
-      rejected=excluded.rejected, cleanup=excluded.cleanup`,
+      rejected=excluded.rejected, cleanup=excluded.cleanup, claimKey=excluded.claimKey,
+      claims=excluded.claims, claimedFirst=excluded.claimedFirst, claimedLast=excluded.claimedLast`,
       row.machine, row.name, row.platform, row.trust, row.fingerprint, row.seal, row.host, row.port, row.lastContact,
-      row.rejected, row.cleanup);
+      row.rejected, row.cleanup, row.claimKey, row.claims, row.claimedFirst, row.claimedLast);
   }
 
   remove(machine: string) {

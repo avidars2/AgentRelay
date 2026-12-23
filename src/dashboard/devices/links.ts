@@ -66,28 +66,38 @@ type Slot = {
   group: string | null;
   // Shares the places for addresses that no paired machine is known to use.
   shared: boolean;
+  // When it was opened, in milliseconds of a clock that never goes back.
+  since: number;
 };
 // Two machines that dial each other do so within this time of one another.
 const crossingMs = 10_000;
 // From accept or dial to a link. A silent or slow peer cannot hold a connection open.
 const settleMs = 5000;
 // Inbound connections that are not a link yet: from one address or for one
-// approved key, and from all unknown addresses together. The oldest gives way.
+// approved key, and from all unknown addresses together.
 const maxPerGroup = 4;
 const maxShared = 16;
+// A handshake with an approved key looks like any other until it ends. So no
+// other address can end one that is this young, and more than maxShared may
+// be open for that long.
+const handshakeMs = 2000;
+const maxYoung = 256;
 const maxDials = 96;
 
-type Place = Pick<Slot, "group" | "shared">;
-// The connection that must go after one was added to this group, oldest
-// first. The newest always gets a place, so holding places open keeps nobody
-// out. When they run out, the address that holds the most gives one up.
-export function crowdedOut<T extends Place>(places: Iterable<T>, added: string | null): T | undefined {
+type Place = Pick<Slot, "group" | "shared" | "since">;
+// The connection that must go after this one was added. An address over its
+// own limit loses its oldest. When the shared places run out, the address
+// that holds the most gives one up, but only one that had its time for a
+// handshake. Only when all of maxYoung are younger is the added one refused.
+export function crowdedOut<T extends Place>(places: Iterable<T>, { group: added }: T, now: number): T | undefined {
   const waiting = [...places].filter(place => place.group !== null);
   const of = (group: string | null) => waiting.filter(place => place.group === group);
   if (of(added).length > maxPerGroup) return of(added)[0];
   const shared = waiting.filter(place => place.shared);
   if (shared.length <= maxShared) return undefined;
-  return shared.reduce((most, next) => of(next.group).length > of(most.group).length ? next : most);
+  const settled = shared.filter(place => now - place.since >= handshakeMs);
+  if (!settled.length) return shared.length > maxYoung ? shared.at(-1) : undefined;
+  return settled.reduce((most, next) => of(next.group).length > of(most.group).length ? next : most);
 }
 
 // Mutually pinned TLS 1.3 connections to trusted machines. A machine counts
@@ -185,7 +195,7 @@ export class Links {
   }
 
   private track(socket: Socket, group: string | null, shared: boolean) {
-    const slot: Slot = { socket, group, shared, late: setTimeout(() => slot.socket.destroy(), settleMs).unref() };
+    const slot: Slot = { socket, group, shared, since: performance.now(), late: setTimeout(() => slot.socket.destroy(), settleMs).unref() };
     this.slots.add(slot);
     socket.once("close", () => {
       clearTimeout(slot.late);
@@ -196,11 +206,11 @@ export class Links {
 
   private makeRoom(slot: Slot) {
     for (;;) {
-      const oldest = crowdedOut(this.slots, slot.group);
-      if (!oldest) return;
-      this.slots.delete(oldest);
+      const out = crowdedOut(this.slots, slot, performance.now());
+      if (!out) return;
+      this.slots.delete(out);
       this.hooks.refused("crowded");
-      oldest.socket.destroy();
+      out.socket.destroy();
     }
   }
 

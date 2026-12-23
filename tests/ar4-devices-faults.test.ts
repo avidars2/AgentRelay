@@ -2,7 +2,7 @@
 // database that refuses to write. Loopback and in-memory stores only.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import { connect, createServer, Socket, type AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { crowdedOut } from "../src/dashboard/devices/links.js";
@@ -62,34 +62,48 @@ test("silent connections never keep a paired machine out and are closed after fi
 });
 
 test("places for unproven connections are bounded for each address and over all of them", () => {
-  type Place = { group: string | null; shared: boolean; id: number };
+  type Place = { group: string | null; shared: boolean; since: number; id: number };
+  let now = 0;
   const places = new Set<Place>();
   let id = 0;
   const add = (group: string, shared = true) => {
-    const place = { group, shared, id: ++id };
+    const place = { group, shared, since: now, id: ++id };
     places.add(place);
     const out: number[] = [];
-    for (let next = crowdedOut(places, group); next; next = crowdedOut(places, group)) {
+    for (let next = crowdedOut(places, place, now); next; next = crowdedOut(places, place, now)) {
       places.delete(next);
       out.push(next.id);
     }
-    assert.ok(places.has(place), "the newest one always stays");
     return out;
   };
   for (let index = 0; index < 4; index++) assert.deepEqual(add("host x"), []);
   assert.deepEqual(add("host x"), [1]);
   for (let index = 0; index < 12; index++) assert.deepEqual(add("host " + index), []);
+  now += 2000;
   // The address with the most gives way, not the ones with a single connection.
   assert.deepEqual(add("host new"), [2]);
   // Known addresses and approved keys have their own places.
   for (let index = 0; index < 4; index++) assert.deepEqual(add("host paired", false), []);
   assert.deepEqual(add("host paired", false), [19]);
-  for (let index = 100; index < 200; index++) add("host " + index);
-  assert.equal([...places].filter(place => place.shared).length, 16);
+  const shared = () => [...places].filter(place => place.shared);
+  for (let index = 100; index < 115; index++) add("host " + index);
+  assert.equal(shared().length, 16);
+  // All of them are young now. None of those can be ended by another address.
+  for (let index = 115; index < 355; index++) assert.ok(!add("host " + index).some(gone => gone > 24));
+  const young = shared().map(place => place.id);
+  assert.equal(young.length, 256);
+  assert.deepEqual(add("host late"), [id]);
+  assert.deepEqual(shared().map(place => place.id), young);
+  // Once they had their time, a newcomer gets a place again and the rest is cut back.
+  now += 2000;
+  add("host next");
+  assert.equal(shared().length, 16);
+  assert.ok(shared().some(place => place.group === "host next"));
   assert.equal([...places].filter(place => !place.shared).length, 4);
   // A link uses no place at all.
-  places.add({ group: null, shared: false, id: 0 });
-  assert.equal(crowdedOut(places, null), undefined);
+  const link = { group: null, shared: false, since: 0, id: 0 };
+  places.add(link);
+  assert.equal(crowdedOut(places, link, now), undefined);
 });
 
 test("a dialed address that never answers is given up, and closing waits for nobody", { timeout: 30_000 }, async t => {
@@ -355,13 +369,21 @@ test("another key shown during a credential store call is not approved", { timeo
   confirmed(await during("trust", peer, async () => {}));
 
   // The approved key returns while the operator accepts another one. The
-  // older approval stands, also after a restart.
+  // decision of the operator counts, and the link of the old key ends.
   await show(other);
   assert.equal(a.row(machine)!.trust, "changed");
-  refused(await during("accept_change", other, () => show(peer)), "conflict");
-  assert.deepEqual([a.row(machine)!.trust, a.row(machine)!.fingerprint], ["paired", peer.fingerprint]);
+  let old: Awaited<ReturnType<typeof peer.open>> | undefined;
+  confirmed(await during("accept_change", other, async () => {
+    old = await peer.open();
+    assert.deepEqual(await old.hear(), { op: "ready" });
+    old.say({ op: "ready" });
+    await until(() => a.row(machine)!.connected, "the old key to be linked");
+  }));
+  await old!.closed;
+  assert.deepEqual([a.row(machine)!.trust, a.row(machine)!.fingerprint, a.row(machine)!.connected],
+    ["paired", other.fingerprint, false]);
   await a.reopen();
-  const link = await peer.open();
+  const link = await other.open();
   assert.deepEqual(await link.hear(), { op: "ready" });
   link.socket.destroy();
 });
@@ -477,4 +499,170 @@ test("a damaged identity gets its own explanation, and a damaged approval costs 
   const capability = a.devices.capability() as { available: boolean; reason: string };
   assert.equal(capability.available, false);
   assert.match(capability.reason, /identity of this computer is damaged/);
+});
+
+test("the warning about another key outlives the approved key, a restart and a full budget", { timeout: 30_000 }, async t => {
+  const a = await station(t, "Studio Mac").open();
+  const machine = "1".repeat(32);
+  const peer = await scripted(a.devices.port()!, { machine });
+  await trustScripted(a, peer);
+  const other = await scripted(a.devices.port()!, { machine });
+  const show = async (who: typeof peer) => { await (await who.open()).closed; };
+  const link = async () => {
+    const open = await peer.open();
+    assert.deepEqual(await open.hear(), { op: "ready" });
+    open.say({ op: "ready" });
+    await until(() => a.row(machine)!.connected, "the approved key");
+    return open;
+  };
+  const cut = async (open: Awaited<ReturnType<typeof link>>) => {
+    open.socket.destroy();
+    await until(() => !a.row(machine)!.connected, "the end of the link");
+  };
+  assert.equal(a.devices.warning(machine), null);
+  // Strangers used every change of this minute. The first claim shows all the same.
+  for (let index = 2; index < 16; index++) {
+    await show(await scripted(a.devices.port()!, { machine: index.toString(16).padStart(32, "0") }));
+  }
+  const firstAt = a.clock.now;
+  await show(other);
+  a.clock.now += 1000;
+  await show(other);
+  const warning = { fingerprint: other.fingerprint, attempts: 2, firstAt, lastAt: firstAt + 1000 };
+  const visible = (connected: boolean) => {
+    assert.deepEqual(a.row(machine), { ...a.row(machine), trust: "changed", connected,
+      fingerprint: peer.fingerprint, presentedFingerprint: other.fingerprint });
+    assert.deepEqual(a.devices.warning(machine), warning);
+  };
+  visible(false);
+  // The old key, or a copy of it, connects as often as it likes.
+  for (let round = 0; round < 3; round++) {
+    const open = await link();
+    visible(true);
+    await cut(open);
+    await a.reopen();
+    visible(false);
+  }
+
+  // Keeping the approved key is a decision, and needs the machine to be there.
+  refused(await a.devices.act(device(machine, "accept_change", peer.fingerprint)), "unavailable");
+  let open = await link();
+  refused(await a.devices.act(device(machine, "accept_change")), "unavailable");
+  const free = lock(t, a);
+  refused(await a.devices.act(device(machine, "accept_change", peer.fingerprint)), "failed");
+  visible(true);
+  free();
+  const kept = confirmed(await a.devices.act(device(machine, "accept_change", peer.fingerprint)));
+  assert.equal(kept.summary, "Kept the approved identity of Scripted. The other key stays refused.");
+  assert.deepEqual(a.row(machine), { ...a.row(machine), trust: "paired", connected: true, presentedFingerprint: null });
+  assert.equal(a.devices.warning(machine), null);
+
+  // A claim while the link is open is a new warning, and it is saved at once.
+  await show(other);
+  assert.equal(a.row(machine)!.trust, "changed");
+  assert.equal(a.db.prepare("SELECT claims FROM dash_device_machines").get()!.claims, 1);
+  await cut(open);
+  await a.reopen();
+  assert.equal(a.devices.warning(machine)!.attempts, 1);
+  open = await link();
+  // Accepting the other key ends the link of the approved one.
+  await show(other);
+  confirmed(await a.devices.act(device(machine, "accept_change", other.fingerprint)));
+  await open.closed;
+  assert.deepEqual([a.row(machine)!.connected, a.devices.warning(machine)], [false, null]);
+});
+
+test("the key of another stored machine is a warning too, and revoking does not touch its owner", { timeout: 30_000 }, async t => {
+  const a = await station(t, "Studio Mac").open();
+  const port = a.devices.port()!;
+  const first = await scripted(port, { machine: "1".repeat(32) });
+  const second = await scripted(port, { machine: "2".repeat(32) });
+  await trustScripted(a, first);
+  await trustScripted(a, second);
+  const mixed = await scripted(port, { machine: first.machine, secret: second.secret });
+  await (await mixed.open()).closed;
+  assert.equal(a.devices.warning(first.machine)!.fingerprint, second.fingerprint);
+  refused(await a.devices.act(device(first.machine, "accept_change", second.fingerprint)), "conflict");
+  confirmed(await a.devices.act(device(first.machine, "revoke")));
+  const link = await second.open();
+  assert.deepEqual(await link.hear(), { op: "ready" });
+  link.socket.destroy();
+});
+
+test("many unproven addresses cannot end or keep out a handshake with an approved key", { timeout: 30_000 }, async t => {
+  const a = await station(t, "Studio Mac").open();
+  const port = a.devices.port()!;
+  const peer = await scripted(port);
+  await trustScripted(a, peer);
+
+  // Loopback has one address. Each accepted connection gets the source
+  // address that the test names, and nothing leaves this computer.
+  type Named = Socket & { _getpeername(): { address?: string; port?: number } };
+  const prototype = Socket.prototype as Named;
+  const original = prototype._getpeername;
+  const sources = new Map<number, string>();
+  let next = loopback;
+  prototype._getpeername = function(this: Named) {
+    const name = original.call(this);
+    if (this.localPort !== port || name.port === undefined) return name;
+    if (!sources.has(name.port)) sources.set(name.port, next);
+    return { ...name, address: sources.get(name.port)! };
+  };
+  t.after(() => { prototype._getpeername = original; });
+  const strangers: Socket[] = [];
+  t.after(() => { for (const socket of strangers) socket.destroy(); });
+  let alive = 0;
+  const flood = async (from: number, count: number) => {
+    for (let index = from; index < from + count; index++) {
+      next = `10.0.${index >> 8}.${index & 255}`;
+      const { size } = sources;
+      const socket = connect(port, loopback);
+      strangers.push(socket);
+      alive++;
+      void gone(socket).then(() => { alive--; });
+      await until(() => sources.size > size, "the connection to be accepted");
+    }
+  };
+
+  // The relay stops the handshake after the first bytes of the client.
+  let resume = () => {};
+  const relay = createServer(client => {
+    const upstream = connect(port, loopback);
+    let held: Buffer[] | null = [];
+    client.on("data", chunk => { upstream.write(chunk); });
+    upstream.on("data", chunk => { if (held) held.push(chunk); else client.write(chunk); });
+    resume = () => { for (const chunk of held ?? []) client.write(chunk); held = null; };
+    const end = () => { client.destroy(); upstream.destroy(); };
+    for (const socket of [client, upstream]) socket.on("close", end).on("error", end);
+  });
+  relay.listen(0, loopback);
+  await once(relay, "listening");
+  t.after(() => relay.close());
+  next = "10.9.9.9";
+  const { size } = sources;
+  const opening = peer.open((relay.address() as AddressInfo).port);
+  await until(() => sources.size > size, "the start of the handshake");
+  await flood(1, 60);
+  resume();
+  const link = await opening;
+  assert.deepEqual(await link.hear(), { op: "ready" });
+  link.say({ op: "ready" });
+  await until(() => a.row(peer.machine)!.connected, "the link");
+
+  // A new handshake gets a place while all of them are still open.
+  assert.ok(alive > 16);
+  next = "10.9.9.10";
+  const again = await peer.open();
+  assert.deepEqual(await again.hear(), { op: "ready" });
+  again.say({ op: "ready" });
+  await link.closed;
+  await flood(100, 60);
+  again.say({ op: "data", sequence: 1, body: "still open" });
+  await until(() => a.messages.length === 1, "a message on the link");
+  // The deadline frees every place again.
+  await until(() => alive === 0, "the strangers to be closed", 9000);
+  again.socket.destroy();
+  await until(() => !a.row(peer.machine)!.connected, "the end of the link");
+  const { links } = a.devices as unknown as { links: { slots: Set<unknown> } };
+  await until(() => links.slots.size === 0, "no connection to be kept");
 });

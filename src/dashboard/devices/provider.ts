@@ -46,7 +46,11 @@ export type DeviceService = DeviceProvider & {
   send(machineId: string, body: unknown): boolean;
   onMessage(listener: (machineId: string, body: unknown) => void): () => void;
   refusals(): Refusals;
+  // Set from the first time another key claimed this id until the operator
+  // accepts a key or removes trust. The approved key alone never ends it.
+  warning(machineId: string): IdentityWarning | null;
 };
+export type IdentityWarning = { fingerprint: string; attempts: number; firstAt: number; lastAt: number };
 
 type Row = {
   id: string;
@@ -65,7 +69,11 @@ type Row = {
   cleanup: boolean;
   // Trust was removed, but SQLite did not take it. Refused until it does.
   blocked: boolean;
+  claim: Claim | null;
+  // The claim has news that SQLite does not have.
+  unsaved: boolean;
 };
+type Claim = { key: string; count: number; first: number; last: number };
 type Request = z.infer<typeof intent> & { body: string };
 // One operation in progress. withdrawn: trust in its machine was removed
 // after it was asked for, so it must not approve anything any more.
@@ -85,8 +93,8 @@ const starting = "Device trust is still starting.";
 const stopped = "Device trust has stopped.";
 const storeTrouble = "The credential store of this computer did not answer. " +
   "Unlock this computer, then restart AgentRelay to change trust.";
-const damagedTrouble = "The stored identity of this computer is damaged, and a restart does not repair it. " +
-  "Remove that entry from the credential store, restart AgentRelay and pair each machine again.";
+const damagedTrouble = "The stored identity of this computer is damaged or cannot be decrypted. " +
+  "Restart this computer first. If this stays, remove that entry from the credential store, restart AgentRelay and pair each machine again.";
 const secretKept = " Whether its stored secret is gone is not known yet. AgentRelay tries again when it starts.";
 const networkTrouble = "This computer could not open its network address for other machines.";
 const startTrouble = "Device trust could not start on this computer.";
@@ -163,9 +171,11 @@ class Devices implements DeviceService {
     this.self = { machine, name: options.self.name, platform: options.self.platform };
     this.savedPort = port;
     this.since = this.clock();
-    for (const { machine: id, ...stored } of this.records.machines()) {
-      this.rows.set(id, { id, ...stored, cleanup: stored.cleanup === 1, presented: null,
-        discovered: false, blocked: false });
+    for (const { machine: id, claimKey, claims, claimedFirst, claimedLast, ...stored } of this.records.machines()) {
+      const claim = claimKey === null ? null
+        : { key: claimKey, count: claims, first: claimedFirst ?? 0, last: claimedLast ?? 0 };
+      this.rows.set(id, { id, ...stored, trust: claim && stored.trust === "paired" ? "changed" : stored.trust,
+        cleanup: stored.cleanup === 1, presented: null, discovered: false, blocked: false, claim, unsaved: false });
     }
   }
 
@@ -269,11 +279,12 @@ class Devices implements DeviceService {
   close() {
     if (this.state === "closed") return;
     const now = this.clock();
-    const open = [...this.rows.values()].filter(row => this.links?.connected(row.id));
+    const connected = new Set([...this.rows.keys()].filter(id => this.links?.connected(id)));
     // The sockets first. Nothing below may keep them.
     this.links?.close();
-    for (const row of open) {
-      row.lastContact = now;
+    for (const row of this.rows.values()) {
+      if (connected.has(row.id)) row.lastContact = now;
+      else if (!row.unsaved) continue;
       // A locked database would keep every further row waiting as well.
       if (!this.save(row)) break;
     }
@@ -332,7 +343,8 @@ class Devices implements DeviceService {
       connected: links ? links.connected(row.id) : null,
       route: row.host ? "Local network" : null, lastContact: row.lastContact,
       fingerprint: row.fingerprint && shortFingerprint(row.fingerprint),
-      presentedFingerprint: row.presented && shortFingerprint(row.presented)
+      // Also the key of an earlier claim that nobody has decided about.
+      presentedFingerprint: row.presented ? shortFingerprint(row.presented) : row.claim && shortFingerprint(row.claim.key)
     }))];
   }
 
@@ -355,7 +367,9 @@ class Devices implements DeviceService {
     this.records.save({
       machine: row.id, name: row.name, platform: row.platform, trust: row.trust, fingerprint: row.fingerprint,
       seal: row.seal, host: row.host, port: row.port, lastContact: row.lastContact,
-      rejected: row.rejected, cleanup: row.cleanup ? 1 : 0
+      rejected: row.rejected, cleanup: row.cleanup ? 1 : 0,
+      claimKey: row.claim?.key ?? null, claims: row.claim?.count ?? 0,
+      claimedFirst: row.claim?.first ?? null, claimedLast: row.claim?.last ?? null
     });
   }
 
@@ -364,6 +378,7 @@ class Devices implements DeviceService {
   private save(row: Row) {
     try {
       this.store(row);
+      row.unsaved = false;
       return true;
     } catch {
       this.log({ event: "not_saved", machine: row.id });
@@ -398,6 +413,29 @@ class Devices implements DeviceService {
     return { ...this.counts };
   }
 
+  warning(machineId: string): IdentityWarning | null {
+    const claim = this.rows.get(machineId)?.claim;
+    return claim ? { fingerprint: shortFingerprint(claim.key), attempts: claim.count, firstAt: claim.first, lastAt: claim.last } : null;
+  }
+
+  // Another key claims the id of a machine with trust. An open link stays,
+  // and the approved key may still return, but the operator has to decide.
+  // The first claim always shows. Later ones are always counted, and shown
+  // and saved as far as strangers may cause changes. close() saves the rest.
+  private claimed(row: Row, key: string, solicited: boolean) {
+    const now = this.clock();
+    const first = !row.claim;
+    const news = first || row.presented !== key;
+    row.unsaved = true;
+    row.claim = { key: row.claim?.key ?? key, count: (row.claim?.count ?? 0) + 1, first: row.claim?.first ?? now, last: now };
+    if (!first && !solicited && !this.admit()) return;
+    row.claim.key = key;
+    Object.assign(row, { trust: "changed", presented: key });
+    this.save(row);
+    if (first) this.log({ event: "changed", machine: row.id });
+    if (news) this.notify();
+  }
+
   // Limits what machines without trust can make this service do.
   private admit() {
     const now = this.clock();
@@ -409,14 +447,13 @@ class Devices implements DeviceService {
     const found = peer.dialed && this.candidates.has(peer.host + ":" + peer.port);
     const row = this.rows.get(peer.machine);
     if (row && this.approved(row) && row.fingerprint === peer.fingerprint) {
-      // Also ends a changed state. Whoever claimed this id with another key
-      // proved nothing about it, and this is the key the operator approved.
+      // The link works, also after another key claimed this id. Trust stays
+      // changed then: a copy of the approved key must not end the warning.
       const next = { name: peer.name, platform: peer.platform, host: peer.host, port: peer.port ?? row.port };
-      const returned = row.trust === "changed";
-      const visible = returned || next.name !== row.name || next.platform !== row.platform || (found && !row.discovered);
+      const visible = next.name !== row.name || next.platform !== row.platform || (found && !row.discovered);
       const moved = next.host !== row.host || next.port !== row.port;
-      Object.assign(row, next, { trust: "paired", presented: null, discovered: row.discovered || found });
-      if (returned) this.log({ event: "recovered", machine: row.id });
+      Object.assign(row, next, { discovered: row.discovered || found });
+      if (row.trust === "changed") this.log({ event: "approved_key_returned", machine: row.id });
       const kept = !(visible || moved) || this.save(row);
       if (visible) this.notify();
       return kept ? "trusted" : "pending";
@@ -426,9 +463,12 @@ class Devices implements DeviceService {
       return "pending";
     }
     // The id is only claimed. The key decides who this is.
+    const stranger = row && row.trust !== "unpaired" && row.fingerprint !== peer.fingerprint;
+    if (stranger) this.claimed(row, peer.fingerprint, peer.solicited);
     const holder = this.holder(peer.fingerprint, peer.machine);
     if (holder) return this.refuse(holder.trust === "revoked" || holder.blocked ? "revoked" : "key_in_use", holder.id);
     if (row && this.links?.holds(row.id)) return this.refuse("impostor", row.id);
+    if (stranger) return "pending";
     // Only what the network started counts. A stranger cannot use up the
     // turn of a machine that this side asked for.
     const admitted = () => peer.solicited || this.admit();
@@ -439,16 +479,10 @@ class Devices implements DeviceService {
       if (unpaired.length >= maxUnpaired) this.rows.delete(unpaired[0]!.id);
       this.rows.set(peer.machine, {
         id: peer.machine, ...shown, trust: "unpaired", fingerprint: null, seal: null, host: peer.host, port: peer.port,
-        lastContact: null, discovered: found, rejected: null, cleanup: false, blocked: false
+        lastContact: null, discovered: found, rejected: null, cleanup: false, blocked: false,
+        claim: null, unsaved: false
       });
       this.log({ event: "presented", machine: peer.machine });
-    } else if (row.trust === "paired") {
-      // A known machine with another key and no open link. The new key does
-      // not connect until the operator decides.
-      if (!admitted()) return "pending";
-      Object.assign(row, { trust: "changed", presented: peer.fingerprint });
-      this.save(row);
-      this.log({ event: "changed", machine: row.id });
     } else {
       const next = row.trust === "unpaired"
         ? { ...shown, host: peer.host, port: peer.port, discovered: row.discovered || found }
@@ -640,7 +674,10 @@ class Devices implements DeviceService {
       return stopped.status === "confirmed" ? stopped : denied("failed", summary + " This answer could not be saved.");
     }
     for (const approval of approvals) approval.withdrawn = true;
-    const next = { trust: "revoked" as const, seal: null, presented: null, rejected: row.presented ?? row.rejected, cleanup: true,
+    // Both keys go. A key that another stored machine uses is not this one's.
+    const other = row.presented ?? row.claim?.key ?? row.rejected;
+    const next = { trust: "revoked" as const, seal: null, presented: null, claim: null, cleanup: true,
+      rejected: other && !this.holder(other, row.id) ? other : null,
       lastContact: this.links?.connected(row.id) ? this.clock() : row.lastContact };
     // The link first. Even the database may keep this waiting.
     this.links?.drop(row.id);
@@ -722,6 +759,18 @@ class Devices implements DeviceService {
         ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
     }
     if (this.state !== "running") return denied("unavailable", this.reason ?? starting);
+    // The operator compared the approved fingerprint with the connected
+    // machine and keeps it. Nothing new is approved. Only the warning ends.
+    if (action === "accept_change" && this.approved(row) && this.links!.connected(row.id) &&
+        fingerprint === shortFingerprint(row.fingerprint!)) {
+      const kept = { trust: "paired" as const, presented: null, claim: null };
+      return this.confirm(request, `Kept the approved identity of ${row.name}. The other key stays refused.`,
+        () => this.store({ ...row, ...kept }),
+        () => {
+          Object.assign(row, kept, { unsaved: false });
+          this.log({ event: "kept", machine: row.id });
+        });
+    }
     const approved = row.presented;
     if (!approved) return denied("unavailable", `${row.name} does not show a fingerprint now.`);
     if (!fingerprint) {
@@ -764,14 +813,16 @@ class Devices implements DeviceService {
       await this.abandon(row, secret);
       return refusal;
     }
-    const next = { trust: "paired" as const, fingerprint: approved, presented: null, rejected: null, cleanup: false,
+    const next = { trust: "paired" as const, fingerprint: approved, presented: null, rejected: null, cleanup: false, claim: null,
       blocked: false, seal: seal(secret, this.self.machine, row.id, approved) };
     const outcome = this.confirm(request, action === "trust"
       ? `Trusted ${row.name}. Its agents still need a working session.`
       : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,
     () => this.store({ ...row, ...next }),
     () => {
-      Object.assign(row, next);
+      // A link that is open now was made with the key that this replaces.
+      this.links?.drop(row.id);
+      Object.assign(row, next, { unsaved: false });
       this.pins.add(row.id);
       this.retries.delete(row.id);
       this.log({ event: action === "trust" ? "trusted" : "accepted", machine: row.id });
@@ -793,7 +844,9 @@ class Devices implements DeviceService {
           `The stored secret of ${row.name} could not be removed, so it stays revoked. Try again.`);
       }
     }
-    return this.confirm(request, `Forgot ${row.name}. It must be paired again to return.`,
+    return this.confirm(request, row.trust === "revoked"
+      ? `Forgot ${row.name}. The block on its key ends. The same key can ask again under any name and could then be approved again.`
+      : `Forgot ${row.name}. It must be paired again to return.`,
       () => this.records.remove(row.id),
       () => {
         this.rows.delete(row.id);
