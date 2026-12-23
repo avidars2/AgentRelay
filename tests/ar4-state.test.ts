@@ -47,9 +47,9 @@ test("a live view maps every field from service state and says unknown otherwise
   ]);
   assert.deepEqual(approvals, [{
     id: "gate-canyon-3", taskId: "canyon", taskVersion: 3, revision: 1, kind: "work",
-    action: "Start push work for “canyon”", requester: s.builder, target: "Not reported",
+    action: "Start push work for “canyon”", requester: s.builder, target: "No repository",
     scope: ["push", "mesh"], tier: "B", requestedAt: start,
-    impact: "The owner may start this work once. A new instruction or a change of the access rules ends the approval."
+    impact: "Other people can see the pushed branch."
   }]);
   // No key, receipt or policy stamp of the journal reaches the view.
   assert.doesNotMatch(JSON.stringify({ tasks, agents, approvals }), /a{32}|b{32}|d{32}|opId|"policy"/);
@@ -218,7 +218,7 @@ test("an assignment under tier A asks the operator and names the primary builder
     id: "gate-site-1", taskId: "site", taskVersion: 1, revision: 1, kind: "assignment",
     action: "Assign “site”", requester: s.origin, target: "Builder " + s.builder.slice(0, 8),
     scope: ["deploy", "website"], tier: "A", requestedAt: start,
-    impact: "The task may be offered and accepted. Work that needs approval still asks again."
+    impact: "The builder may accept it. Work that needs approval still asks again."
   }]);
   s.act("", "approve", "site", 1, note);
   assert.deepEqual(s.state.snapshot().approvals, view.approvals);
@@ -237,9 +237,10 @@ test("a human check waits for the operator, also after the grants have ended", t
   const request = { id: "gate-site-6", kind: "human_check", requester: s.builder,
     action: "Confirm the deploy result of “site”" };
   assert.deepEqual(waiting(), [{ ...request, tier: "B" }]);
-  // Without an active grant nothing is trusted: the narrowest tier is shown.
+  // The request keeps the tier of its sessions, as in the preview. The service
+  // still accepts nothing from an ended session.
   s.advance(grantMs);
-  assert.deepEqual(waiting(), [{ ...request, tier: "A" }]);
+  assert.deepEqual(waiting(), [{ ...request, tier: "B" }]);
   assert.equal(taskOf(s.state.snapshot(), "site").pending, "human_check");
 });
 

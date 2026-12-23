@@ -1,7 +1,7 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
 import type { TaskService } from "../../task-service.js";
-import type { WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
@@ -28,10 +28,11 @@ export type StateOptions = {
   workspace: { id: string; name: string };
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
-  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange">;
+  // count is every message kept. Without it only rows cut here are counted.
+  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number };
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
-  // Name and pause of working sessions. Asked once for each rebuild, with
+  // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
   sessionFacts?: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>;
@@ -52,6 +53,14 @@ function freeze<T>(value: T): T {
   }
   return value;
 }
+
+// Exactly the fields of the contract. A device provider may know more.
+const machine = ({ identityWarning: warning, ...row }: Machine): Machine => ({
+  id: row.id, name: row.name, platform: row.platform, host: row.host, discovered: row.discovered, trust: row.trust,
+  connected: row.connected, route: row.route, lastContact: row.lastContact, fingerprint: row.fingerprint,
+  presentedFingerprint: row.presentedFingerprint,
+  identityWarning: warning && { attempts: warning.attempts, firstAt: warning.firstAt, lastAt: warning.lastAt }
+});
 
 export function createStateProvider(options: StateOptions): StateProvider {
   const { workspace, tasks, devices, messages, clients, capabilities, clock } = options;
@@ -84,12 +93,11 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const shown = listed.slice(-limits.messages);
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
-      mode: "live", now, frozen: facts.policy.frozen, machines: structuredClone(devices.list()),
+      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
       clients: waiting, agents, tasks: rows,
-      approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!.tier, name) ?? []),
+      approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!.tier, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
-      // The message provider reports no total, so only rows cut here count.
-      omitted: { tasks: facts.omitted, messages: listed.length - shown.length },
+      omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, capabilities: structuredClone(capabilities())
     }, viewBytes);
   }
