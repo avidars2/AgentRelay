@@ -475,6 +475,8 @@ test("a held task that is cancelled reads as closed and asks for nothing", async
   await settle();
   expect(task.getByText("Cancelled.", { selector: "strong" })).toBeVisible();
   expect(task.queryByText("Blocked.", { selector: "strong" })).toBeNull();
+  expect(task.getByText("Cancelled", { selector: ".chip" })).toBeVisible();
+  expect(screen.getByRole("list", { name: /^Closed/ })).not.toHaveTextContent("Blocked");
   expect(task.queryByText(/until you resolve the hold/)).toBeNull();
   expect(task.queryByRole("group")).toBeNull();
   expect(screen.queryByRole("button", { name: "Actions for Upload the playtest build" })).toBeNull();
