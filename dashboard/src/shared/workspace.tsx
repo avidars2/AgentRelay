@@ -6,6 +6,7 @@ import {
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
+import { clock } from "./format";
 import { isPreview, type PreviewSource } from "./preview";
 
 export type Selection = {
@@ -20,6 +21,8 @@ export type Notice = {
   id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
   // Present when no answer arrived. Retry reuses the same operation.
   intent?: Intent;
+  // How often it was tried again without an answer.
+  tries?: number;
 };
 
 export type Settled = Exclude<Outcome, { status: "unknown" }>;
@@ -186,10 +189,14 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     // Never drop an unresolved one. It holds the only safe way to retry.
     // The answer to a retry has the same operation and takes the place of its notice.
     setNotices(all => {
-      const known = all.some(item => item.id === notice.id);
-      return [...known ? [] : [notice], ...all.flatMap(item =>
-        item.id === notice.id ? [notice] : item.tone === "ok" ? [] : [item])
-      ].filter((item, index) => index < 5 || item.intent || item === notice);
+      const before = all.find(item => item.id === notice.id);
+      const tries = (before?.tries ?? 0) + 1;
+      // The same words again would tell nobody that anything happened.
+      const now = before?.intent && notice.intent ? { ...notice, tries,
+        text: `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}. Still no answer.` } : notice;
+      return [...before ? [] : [now], ...all.flatMap(item =>
+        item === before ? [now] : item.tone === "ok" ? [] : [item])
+      ].filter((item, index) => index < 5 || item.intent || item === now);
     });
     return outcome;
   }, [source]);

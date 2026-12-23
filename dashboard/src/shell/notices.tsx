@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { returnFocus } from "../components/focus";
 import { Button } from "../components/ui";
 import { useWorkspace, type Notice } from "../shared/workspace";
 
-// first: what the slot was measured with. Anything else in it keeps that height.
 // id: null once its notice is gone. Nothing comes into an empty slot again.
-type Slot = { key: number; id: string | null; first: Notice };
+type Slot = { key: number; id: string | null };
 
 function arrange(slots: Slot[], shown: Notice[]) {
   const gone = slots.some(slot => slot.id && !shown.some(item => item.id === slot.id));
@@ -12,11 +12,15 @@ function arrange(slots: Slot[], shown: Notice[]) {
   if (!shown.length) return slots.length ? [] : slots;
   if (!gone && !added.length) return slots;
   const top = (slots[0]?.key ?? 0) + added.length;
-  return [...added.map((item, index) => ({ key: top - index, id: item.id, first: item })),
+  return [...added.map((item, index) => ({ key: top - index, id: item.id })),
     ...slots.map(slot => shown.some(item => item.id === slot.id) ? slot : { ...slot, id: null })];
 }
 const close = (slots: Slot[]) => slots.some(slot => !slot.id) ? slots.filter(slot => slot.id) : slots;
-const more = (count: number) => `${count} more ${count === 1 ? "result" : "results"}`;
+const more = (count: number) => count ? `${count} more` : "No more";
+const cards = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(".notice")];
+const above = (box: HTMLElement) => cards(box).filter(item => item.offsetTop < box.scrollTop - 1);
+const below = (box: HTMLElement) => cards(box).filter(item => item.offsetTop >= box.scrollTop - 1
+  && item.offsetTop + item.offsetHeight > box.scrollTop + box.clientHeight + 1);
 
 // Confirmations leave on their own. Refusals and lost answers stay.
 // Signed out, only an action without a known outcome may stay readable. Its
@@ -38,26 +42,39 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
   const next = arrange(slots, shown);
   if (next !== slots) setSlots(next);
   const region = useRef<HTMLElement>(null), box = useRef<HTMLDivElement>(null);
-  const heights = useRef(new Map<number, number>());
-  const room = useRef(0), end = useRef(0);
+  const room = useRef(0), seen = useRef({ last: 0, top: 0 });
+  // Where the focus is in here, where it was last outside, and which control each slot came from.
+  const inside = useRef<{ control: Element; slot: string | undefined }>(null), outside = useRef<Element>(null);
+  const causes = useRef(new Map<string, Element | null>()), keys = useRef(false);
   const [hidden, setHidden] = useState({ above: 0, below: 0 });
   const count = () => {
     const own = box.current;
-    let above = 0, below = 0;
-    if (own) for (const item of own.querySelectorAll<HTMLElement>(".notice")) {
-      if (item.offsetTop < own.scrollTop - 1) above++;
-      else if (item.offsetTop + item.offsetHeight > own.scrollTop + own.clientHeight + 1) below++;
-    }
-    setHidden(old => old.above === above && old.below === below ? old : { above, below });
+    if (own) seen.current.top = own.scrollTop;
+    const next = { above: own ? above(own).length : 0, below: own ? below(own).length : 0 };
+    setHidden(old => old.above === next.above && old.below === next.below ? old : next);
+  };
+  // One step brings the nearest hidden notice in, with as many more as fit.
+  const step = (up: boolean) => {
+    const own = box.current!, item = up ? above(own).at(-1) : below(own)[0];
+    if (!item) return;
+    const first = item.offsetTop - 16, last = item.offsetTop + item.offsetHeight + 16 - own.clientHeight;
+    own.scrollTop = up ? Math.min(first, last) : Math.max(first, last);
+    count();
   };
   const measure = () => {
     const own = box.current;
     if (own) {
+      // The height is set before anything else can come into the slot. Set with
+      // the answer it would be late: the browser would cut the scroll position.
+      for (const slot of own.children as HTMLCollectionOf<HTMLElement>) {
+        if (!slot.style.height) slot.style.height = `${slot.getBoundingClientRect().height}px`;
+      }
       // The stack grows at its top, so its distance to the end is what must not change.
-      const last = own.scrollHeight - own.clientHeight;
-      if (last !== end.current) own.scrollTop += last - end.current;
-      end.current = last;
-    } else end.current = 0;
+      const last = own.scrollHeight - own.clientHeight, before = seen.current;
+      const top = own.scrollTop === Math.min(before.top, last) ? before.top : own.scrollTop;
+      if (last !== before.last) own.scrollTop = last - (before.last - top);
+      seen.current = { last, top: own.scrollTop };
+    } else seen.current = { last: 0, top: 0 };
     count();
     const frame = region.current?.closest<HTMLElement>(".frame");
     if (!frame) return;
@@ -69,8 +86,8 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     const needed = own && highest
       ? Math.min(own.offsetHeight, own.scrollHeight - highest.offsetTop + 16) + (line?.offsetHeight ?? 0) : 0;
     // Room that is on the screen stays until it is scrolled away. Without it the page would jump.
-    const below = page?.scrollTop ? page.scrollHeight - page.clientHeight - page.scrollTop : Infinity;
-    const size = Math.max(needed, Math.ceil(room.current - Math.max(0, below)));
+    const rest = page?.scrollTop ? page.scrollHeight - page.clientHeight - page.scrollTop : Infinity;
+    const size = Math.max(needed, Math.ceil(room.current - Math.max(0, rest)));
     // A page that needs no scroll bar without the room must not get one, because a bar can take width.
     const bare = !page || page.scrollHeight - room.current <= page.clientHeight;
     room.current = size;
@@ -78,20 +95,47 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     if (size) frame.dataset.noticeRoom = bare ? "bare" : "";
     else delete frame.dataset.noticeRoom;
   };
-  // Another section, design or text can change the heights, so every drawing counts.
+  // The button with the focus can go with its answer or its notice. The focus
+  // goes to a notice, not to its button: another Enter would act on that one.
+  const follow = () => {
+    const was = inside.current;
+    if (!was || was.control.isConnected) return;
+    inside.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const all = [...box.current?.children ?? []] as HTMLElement[];
+    const at = Math.max(0, all.findIndex(item => item.dataset.slot === was.slot));
+    const stays = [...all.slice(at), ...all.slice(0, at).reverse()]
+      .map(item => item.querySelector<HTMLElement>(".notice:not([data-tone=ok])")).find(item => item);
+    // Only for the keyboard may it scroll, to bring the place into sight.
+    if (stays) stays.focus({ preventScroll: !keys.current });
+    else returnFocus(causes.current.get(was.slot ?? "") ?? null, !keys.current);
+  };
+  // Another section, design or text can change the room, so every drawing counts.
   useLayoutEffect(() => {
-    for (const item of box.current?.querySelectorAll<HTMLElement>("[data-slot]") ?? [])
-      heights.current.set(Number(item.dataset.slot), item.getBoundingClientRect().height);
+    for (const { key } of next) if (!causes.current.has(`${key}`)) causes.current.set(`${key}`, outside.current);
     measure();
+    follow();
+    // The key of a slot that closed can come again.
+    for (const key of causes.current.keys()) if (!next.some(slot => `${slot.key}` === key)) causes.current.delete(key);
   });
   useEffect(() => {
-    addEventListener("resize", measure);
+    const resized = () => {
+      for (const slot of box.current?.children ?? []) if (slot.firstChild) (slot as HTMLElement).style.height = "";
+      measure();
+    };
+    addEventListener("resize", resized);
+    const entered = (event: Event) => {
+      const at = event.target as Element;
+      if (!region.current!.contains(at) && !at.closest("[role=dialog], [role=menu]")) outside.current = at;
+    };
+    document.addEventListener("focusin", entered);
     // A scroll does not bubble. Only room that is left over can go.
     const scrolled = (event: Event) => {
       if ((event.target as Element).id === "content" && room.current) measure();
     };
     // The empty slots close when the operator acts elsewhere, never under the pointer.
     const acted = (event: Event) => {
+      keys.current = event.type === "keydown";
       if (event instanceof MouseEvent) {
         const at = region.current!.getBoundingClientRect();
         if (region.current!.contains(event.target as Node)
@@ -103,14 +147,14 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     document.addEventListener("pointerdown", acted, true);
     document.addEventListener("keydown", acted, true);
     return () => {
-      removeEventListener("resize", measure);
+      removeEventListener("resize", resized);
+      document.removeEventListener("focusin", entered);
       document.removeEventListener("scroll", scrolled, true);
       document.removeEventListener("pointerdown", acted, true);
       document.removeEventListener("keydown", acted, true);
     };
   }, []);
-  const card = (notice: Notice, slot: Slot) => <article key={slot.key} className="notice" data-tone={notice.tone}
-      data-slot={slot.key} style={notice === slot.first ? undefined : { height: heights.current.get(slot.key) }}>
+  const card = (notice: Notice) => <article className="notice" data-tone={notice.tone} tabIndex={-1} aria-label={notice.title}>
       <div><strong>{notice.title}</strong><p>{notice.text}</p>
         {notice.intent && <p>Check the current state first. Retrying repeats the same request,
           so it cannot run twice.</p>}</div>
@@ -123,15 +167,17 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
           aria-label={`Dismiss: ${notice.title}`}>Dismiss</Button>
       </div>
     </article>;
-  return <section ref={region} className="notices" aria-label="Results of your actions" aria-live="polite">
-    {(hidden.above > 0 || hidden.below > 0) && <div className="notices-more" aria-live="off">
-      <Button onClick={() => box.current!.scrollTo({ top: hidden.above ? 0 : box.current!.scrollHeight })}>
-        {hidden.above ? `${more(hidden.above)} above` : `${more(hidden.below)} below`}</Button></div>}
+  return <section ref={region} className="notices" aria-label="Results of your actions" aria-live="polite"
+    onBlur={() => { inside.current = null; }}
+    onFocus={({ target }) => { inside.current = { control: target, slot: target.closest<HTMLElement>("[data-slot]")?.dataset.slot }; }}>
+    {hidden.above + hidden.below > 0 && <div className="notices-more" aria-live="off">
+      {[true, false].map(up => <Button key={`${up}`} onClick={() => step(up)}
+        gate={(up ? hidden.above : hidden.below) ? undefined : { available: false, reason: "The last one is in sight." }}>
+        {more(up ? hidden.above : hidden.below)} {up ? "above" : "below"}</Button>)}</div>}
     {next.length > 0 && <div ref={box} className="notices-stack" onScroll={count}>
-      {next.map(slot => {
-        const notice = shown.find(item => item.id === slot.id);
-        return notice ? card(notice, slot)
-          : <div key={slot.key} data-slot={slot.key} style={{ height: heights.current.get(slot.key) }} />;
+      {next.map(({ key, id }) => {
+        const notice = shown.find(item => item.id === id);
+        return <div key={key} data-slot={key}>{notice && card(notice)}</div>;
       })}</div>}
   </section>;
 }

@@ -79,8 +79,10 @@
   }
   /* The line takes its height from the top of the stack. The stack stands on its lower edge, so nothing in it moves. */
   .notices-more + .notices-stack { max-height: calc(100dvh - 16.5rem); }
-  .notices-more { display: flex; justify-content: flex-end; padding: .25rem 1rem 0 0; }
-  .notices-more > .btn { pointer-events: auto; }
+  /* Two fixed places, so a count that changes moves neither. */
+  .notices-more { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; padding: .25rem 1rem 0 var(--side); }
+  .notices-more > .btn { pointer-events: auto; background: var(--surface); opacity: 1; }
+  .notices-stack > * { display: grid; grid-template-rows: minmax(0, 1fr); }
   .notice { pointer-events: auto; }
   /* They lie over the page, so it can be scrolled on until its last control is
      above them. The room comes after the content and changes no size, so nothing
@@ -88,7 +90,7 @@
   .frame[data-notice-room] .section.section.section { overflow-y: auto; scroll-padding-bottom: var(--notice-room); }
   .frame[data-notice-room] .section::after { content: ""; display: block; height: var(--notice-room); }
   .frame[data-notice-room=bare] .section { scrollbar-width: none; }
-  /* The answer to a retry has the height of the notice before it. */
+  /* The answer to a retry has the height of its slot. */
   .notice > :first-child { position: relative; min-height: 0; overflow: auto; }
   .notice {
     display: grid; grid-template-rows: 1fr auto; gap: .5rem; padding: .75rem .875rem; border: 1px solid var(--tone); border-radius: var(--round);

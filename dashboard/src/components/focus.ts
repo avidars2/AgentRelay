@@ -11,13 +11,13 @@ const nowhere = () => !document.activeElement || document.activeElement === docu
 
 // Returns focus after a dialog. The action often removes the control that
 // opened it, and sometimes only once its result arrives. So the control is
-// watched until the operator moves on.
-export function returnFocus(opener: Element | null) {
+// watched until the operator moves on. still: never scroll to it.
+export function returnFocus(opener: Element | null, still = false) {
   if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
     // What is in sight stays where it is, also when a notice lies over it. The page can have it under the bar.
     const page = opener.closest("#content")?.getBoundingClientRect();
     const { top, bottom } = opener.getBoundingClientRect();
-    opener.focus({ preventScroll: top >= (page?.top ?? 0) && bottom <= (page?.bottom ?? innerHeight) });
+    opener.focus({ preventScroll: still || top >= (page?.top ?? 0) && bottom <= (page?.bottom ?? innerHeight) });
   }
   // Also when the control is there but cannot take focus, for example hidden.
   if (!opener || document.activeElement !== opener) return land();
