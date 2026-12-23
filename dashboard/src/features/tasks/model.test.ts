@@ -81,6 +81,25 @@ test("closed tasks offer nothing, and an unknown outcome offers no way around re
   }
 });
 
+test("a held task that is closed offers nothing, whichever offered action closed it", () => {
+  let held = 0;
+  for (const scenario of scenarios) {
+    const state = seed(scenario);
+    for (const task of state.view.tasks) {
+      for (const action of offered(task)) {
+        for (const body of requests(state.view, task, action)) {
+          const next = apply(state, { ...body, operationId: "close", expectedVersion: state.view.version }).state;
+          const after = next.view.tasks.find(item => item.id === task.id)!;
+          if (columnOf(after) !== "closed") continue;
+          if (after.hold) held++;
+          expect([scenario, task.id, body.kind, offered(after)]).toEqual([scenario, task.id, body.kind, []]);
+        }
+      }
+    }
+  }
+  expect(held).toBeGreaterThan(5);
+});
+
 test("a hold removes what the service would refuse and leads with resolving it", () => {
   const view = fixture("Build failure");
   const blocked = view.tasks.find(task => task.id === "playtest-upload")!;

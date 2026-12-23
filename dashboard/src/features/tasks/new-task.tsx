@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
-import { workKinds, type Capability, type NewTask, type Work, type WorkspaceView } from "../../contracts";
-import { useDraft, useWorkspace } from "../../shared/workspace";
+import { workKinds, type Capability, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
+import { useDraft, useWorkspace, type Notice } from "../../shared/workspace";
 import { detailId } from "./parts";
 
 export const newTaskId = "task-new";
@@ -13,6 +13,13 @@ type Draft = {
 const empty: Draft = {
   title: "", instruction: "", work: "edit", repository: "", milestone: "", priority: "", requires: [], resources: ""
 };
+// What was sent and which tasks existed before, to find the task that the service created.
+type Sent = { draft: Draft; before: string[] };
+// A request without an answer. The notice holds the operation, also after it is dismissed.
+type Lost = Sent & { notice?: Notice };
+const isResult = (task: TaskView, { draft, before }: Sent) => !before.includes(task.id) && task.revision === 1 &&
+  task.title === draft.title.trim() && task.instruction === draft.instruction.trim() && task.work === draft.work;
+
 // The bounds of the service, so a mistake shows before the request is sent.
 const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 const most = 8;
@@ -56,34 +63,69 @@ function request(view: WorkspaceView, draft: Draft): NewTask {
 // The draft lives in the workspace, so the text survives a change of
 // section or design. onClose runs for Close and after a confirmed creation.
 export function NewTaskForm({ onClose }: { onClose?: () => void }) {
-  const { view, can, select } = useWorkspace();
+  const { view, can, select, notices, retry, connection } = useWorkspace();
   const [draft, setDraft] = useDraft<Draft>("tasks.new", empty);
   const [review, setReview] = useState(false);
-  // Ids from before the request, to find the task that the service created.
   const [before, setBefore] = useState<string[]>([]);
-  const [created, setCreated] = useState<string>();
+  const [created, setCreated] = useState<Sent>();
+  // Kept with the drafts, so leaving the section never turns a retry into a second task.
+  const [lost, setLost] = useDraft<Lost | undefined>("tasks.new.lost", undefined);
+  const latest = useRef(draft);
+  latest.current = draft;
   const lists = useId();
-  const set = (next: Partial<Draft>) => setDraft({ ...draft, ...next });
+  const set = (next: Partial<Draft>) => {
+    // Work on another task has begun, so a late result must not close the form.
+    setCreated(undefined);
+    setDraft({ ...draft, ...next });
+  };
   const allowed = can("create");
   const wrong = problem(view, draft);
-  const gate: Capability | undefined = !allowed.available ? allowed
-    : wrong ? { available: false, reason: wrong } : undefined;
+  const gate: Capability | undefined = lost ? connection.state === "online" ? undefined
+      : { available: false, reason: "Reconnect to the workspace service first." }
+    : !allowed.available ? allowed : wrong ? { available: false, reason: wrong } : undefined;
   const names = (values: (string | null)[]) => [...new Set(values.filter(value => value !== null))].sort();
 
   useEffect(() => {
     if (created === undefined) return;
-    const task = view.tasks.find(item => item.title === created && !before.includes(item.id));
-    if (!task) return;
+    const found = view.tasks.filter(task => isResult(task, created));
+    if (!found.length) return;
     setCreated(undefined);
-    select({ task: task.id });
     onClose?.();
+    // Two equal tasks appeared at once. Selecting one would be a guess.
+    if (found.length > 1) return;
+    select({ task: found[0]!.id });
     // The closing dialog hands focus back one tick later. Go to the new task after that.
     setTimeout(() => setTimeout(() => document.getElementById(detailId)?.focus()));
   }, [view, created]);
 
+  function finish(sent: Sent) {
+    setLost(undefined);
+    // Text written since then belongs to another task.
+    if (latest.current !== sent.draft) return;
+    setCreated(sent);
+    setDraft(undefined);
+  }
+  // The answer can come from a retry here or from the notice.
+  useEffect(() => {
+    if (!lost) return;
+    if (!lost.notice) {
+      const notice = notices.find(item => item.intent?.kind === "create");
+      setLost(notice && { ...lost, notice });
+      return;
+    }
+    const answer = notices.find(item => item.id === lost.notice?.id);
+    if (answer?.tone === "ok") finish(lost);
+    else if (answer?.tone === "danger") setLost(undefined);
+  }, [notices, lost]);
+
   // The dialog stays outside the form, so its own submit never reaches this one.
   return <><form id={newTaskId} className="task-new" aria-label="New task" onSubmit={event => {
     event.preventDefault();
+    if (lost) {
+      if (lost.notice) void retry(lost.notice);
+      return;
+    }
+    setCreated(undefined);
     setBefore(view.tasks.map(task => task.id));
     setReview(true);
   }}>
@@ -130,19 +172,28 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
             : draft.requires.filter(id => id !== task.id) })} />
         <span>{task.title}</span><TaskChip task={task} /></label>)}
     </fieldset>
-    {wrong && <p className="text-muted" role="status">{wrong}</p>}
+    {lost ? <div className="callout" data-tone="unknown" role="status">
+      <strong>No answer yet about “{lost.draft.title.trim()}”.</strong> It may already exist. Check the list first.
+      {" "}Retrying repeats the same request, so it cannot create a second task. Clear the form to give up on the
+      {" "}answer and describe another task.</div>
+      : wrong && <p className="text-muted" role="status">{wrong}</p>}
     <div className="task-actions">
-      <Button type="submit" tone="primary" gate={gate} aria-haspopup="dialog">Review and create</Button>
-      <Button tone="quiet" onClick={() => setDraft(undefined)}>Clear form</Button>
+      {/* One button for both, so closing the dialog after a lost answer returns the keyboard here. */}
+      <Button type="submit" tone="primary" gate={gate} formNoValidate={!!lost}
+        aria-haspopup={lost ? undefined : "dialog"}>{lost ? "Retry same request" : "Review and create"}</Button>
+      <Button tone="quiet" onClick={() => {
+        setCreated(undefined);
+        setLost(undefined);
+        setDraft(undefined);
+      }}>Clear form</Button>
     </div>
   </form>
     <ActionDialog kind="create" title="Create task" confirm="Create task" open={review} onOpenChange={setReview}
       impact={seen => <Preview seen={seen} task={request(seen, draft)} />}
       body={seen => problem(seen, draft) ? null : { kind: "create", task: request(seen, draft) }}
       onDone={outcome => {
-        if (outcome.status !== "confirmed") return;
-        setCreated(draft.title.trim());
-        setDraft(undefined);
+        if (outcome.status === "confirmed") finish({ draft, before });
+        else if (outcome.status === "unknown") setLost({ draft, before });
       }} />
   </>;
 }

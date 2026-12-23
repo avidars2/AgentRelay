@@ -9,6 +9,8 @@ import { columnOf } from "./model";
 import { NewTaskForm, newTaskId } from "./new-task";
 import { TaskTable } from "./table";
 
+const openNewTaskId = "task-new-open";
+
 // The shared Tasks section: one list in two layouts. The selected task and
 // the new task form stand beside it, so neither hides the other.
 export function Tasks() {
@@ -24,7 +26,7 @@ export function Tasks() {
         <p className="text-muted">{open.length} open, {attention} {attention === 1 ? "needs" : "need"} attention,
           {" "}{view.tasks.length - open.length} closed</p></div>
       <TaskLayoutSwitch />
-      <Button tone="primary" gate={can("create")} aria-expanded={creating} onClick={() => {
+      <Button tone="primary" id={openNewTaskId} gate={can("create")} aria-expanded={creating} onClick={() => {
         setCreating(!creating);
         // Only on this click. Coming back to the section must not move the keyboard.
         if (!creating) setTimeout(() => document.querySelector<HTMLElement>(`#${newTaskId} input`)?.focus());
@@ -35,7 +37,10 @@ export function Tasks() {
       <div className="tasks-main">{filters.layout === "board" ? <TaskBoard /> : <TaskTable />}</div>
       {side && <aside className="tasks-side">
         <TaskDetail />
-        {creating && <NewTaskForm onClose={() => setCreating(false)} />}
+        {creating && <NewTaskForm onClose={() => {
+          setCreating(false);
+          document.getElementById(openNewTaskId)?.focus();
+        }} />}
       </aside>}
     </div>
   </div>;

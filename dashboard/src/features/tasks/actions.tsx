@@ -96,7 +96,7 @@ function TaskActionDialog({ taskId, action, home, open, onOpenChange }: {
     }}
     body={(seen, values) => {
       const found = fits(seen);
-      return found ? intent(action, found, values.note, inputs) : null;
+      return found ? intent(action, found, seen, values.note, inputs) : null;
     }}
     onDone={result => {
       if (result.status !== "confirmed") return;
@@ -105,7 +105,9 @@ function TaskActionDialog({ taskId, action, home, open, onOpenChange }: {
     }} />;
 }
 
-function intent(action: TaskAction, task: TaskView, evidence: string, inputs: Inputs): IntentBody | null {
+// A choice that is no longer listed after a review of the latest state counts as not made.
+function intent(action: TaskAction, task: TaskView, seen: WorkspaceView, evidence: string,
+  inputs: Inputs): IntentBody | null {
   const at = { taskId: task.id, taskVersion: task.version };
   switch (action) {
     case "deliver": case "cancel": case "interrupt": return { kind: action, ...at };
@@ -114,8 +116,14 @@ function intent(action: TaskAction, task: TaskView, evidence: string, inputs: In
       const instruction = inputs.instruction.trim();
       return instruction && instruction !== task.instruction ? { kind: action, instruction, ...at } : null;
     }
-    case "reconcile": return inputs.outcome && { kind: action, evidence, outcome: inputs.outcome, ...at };
-    case "handoff": return inputs.target ? { kind: action, target: inputs.target, evidence, ...at } : null;
+    case "reconcile": {
+      const found = reconcileChoices(task, "").find(choice => choice.outcome === inputs.outcome);
+      return found ? { kind: action, evidence, outcome: found.outcome, ...at } : null;
+    }
+    case "handoff": {
+      const next = handoffTargets(seen, task).find(agent => agent.id === inputs.target);
+      return next ? { kind: action, target: next.id, evidence, ...at } : null;
+    }
     case "retire": return inputs.closeAs && { kind: action, outcome: inputs.closeAs, evidence, ...at };
   }
 }

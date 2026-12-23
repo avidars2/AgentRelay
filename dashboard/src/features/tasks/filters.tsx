@@ -2,6 +2,7 @@ import { useId, useMemo } from "react";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
 import { activeFilters, filterOptions, filterTasks } from "./model";
+import { searchId } from "./parts";
 
 // The filtered and ordered tasks that the board and the table both show.
 export function useTaskList() {
@@ -23,7 +24,7 @@ export function TaskFilterBar() {
   const active = activeFilters(filters).length;
   return <div className="task-filters" role="search" aria-label="Filter tasks">
     <label className="task-filter task-filter-search"><span>Search</span>
-      <input type="search" className="control" value={filters.search} placeholder="Title, instruction or name"
+      <input id={searchId} type="search" className="control" value={filters.search} placeholder="Title, instruction or name"
         onChange={event => setFilters({ search: event.target.value })} /></label>
     {selects.map(([name, label, any]) => <label key={name} className="task-filter"><span>{label}</span>
       <select className="control" value={filters[name]} title={name === "agent" ? "Owns or directs the task"
@@ -43,9 +44,11 @@ export function TaskFilterBar() {
         {shown === view.tasks.length ? `${shown} ${shown === 1 ? "task" : "tasks"}`
           : `${shown} of ${view.tasks.length} tasks match`}
         {view.omitted.tasks > 0 && <>{" · "}{view.omitted.tasks} older {view.omitted.tasks === 1 ? "task is" : "tasks are"}
-          {" "}left out of this view. <button type="button" className="task-link" onClick={() => go("History")}>
-            Read them in History</button></>}
+          {" "}left out of this view.</>}
       </p>
+      {/* Outside the status, so a new count does not announce the link again. */}
+      {view.omitted.tasks > 0 && <button type="button" className="task-link task-count" onClick={() => go("History")}>
+        Read them in History</button>}
       {/* Always present, so clearing by keyboard never drops the focus. */}
       <Button tone="quiet" onClick={clearFilters} gate={active ? undefined
         : { available: false, reason: "No filter is set." }}>Clear filters</Button>

@@ -117,8 +117,10 @@ const phaseActions: Record<Phase, TaskAction[]> = {
 };
 const refusedOnHold: TaskAction[] = ["deliver", "handoff", "verify"];
 
-// The actions that fit the phase and hold, most likely first.
+// The actions that fit the phase and hold, most likely first. A closed task
+// can still carry its last hold, which asks nothing any more.
 export function offered(task: TaskView): TaskAction[] {
+  if (!isOpen(task)) return [];
   if (task.hold === "partial") return task.phase === "cancelling" ? ["reconcile"] : ["reconcile", "cancel"];
   let actions = phaseActions[task.phase];
   if (task.phase === "correction" && task.activeRevision !== null) actions = ["reconcile", "correct", "cancel"];

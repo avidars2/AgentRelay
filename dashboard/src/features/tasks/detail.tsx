@@ -16,13 +16,15 @@ function notes(view: WorkspaceView, task: TaskView, owner: string): Note[] {
   const list: Note[] = [];
   const reason = task.evidence;
   const active = task.activeRevision;
-  if (task.hold === "conflict") list.push({ tone: "danger", title: "Conflicting instructions", reason,
+  // A closed task keeps its last hold. Nothing waits for it any more.
+  const hold = isOpen(task) ? task.hold : null;
+  if (hold === "conflict") list.push({ tone: "danger", title: "Conflicting instructions", reason,
     text: "No work can start until you decide which instruction stands and resolve the hold." });
-  if (task.hold === "blocked") list.push({ tone: "danger", title: "Blocked", reason,
+  if (hold === "blocked") list.push({ tone: "danger", title: "Blocked", reason,
     text: "No work can start until you resolve the hold." });
-  if (task.hold === "partial") list.push({ tone: "unknown", title: "Partly done", reason,
+  if (hold === "partial") list.push({ tone: "unknown", title: "Partly done", reason,
     text: `Revision ${active} left some effects. Reconcile the rest before anything is retried.` });
-  if (task.phase === "uncertain" && task.hold !== "partial") list.push({ tone: "unknown", title: "Outcome unknown",
+  if (task.phase === "uncertain" && hold !== "partial") list.push({ tone: "unknown", title: "Outcome unknown",
     text: `Revision ${active} may or may not have taken effect. Reconcile the outcome with evidence before any retry.` });
   if (task.phase === "cancelling") list.push({ tone: "warn", title: "Stopping",
     text: `${owner} was asked to stop revision ${active}. The task closes after you reconcile what happened.` });

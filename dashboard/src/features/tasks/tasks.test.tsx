@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { OverlayRoot } from "../../components/overlay";
@@ -163,7 +164,9 @@ test("the detail tells revisions, people, prerequisites, resources, check, resul
   expect(seam.getByText("No result reported for revision 2")).toBeVisible();
   expect(seam.getByText("Review. The directing agent or you check the result.")).toBeVisible();
   expect(seam.getByText("exporter-code")).toBeVisible();
-  expect(seam.getByText("Not running")).toBeVisible();
+  // Revision 1 may still be running, so silence is not "Not running".
+  expect(seam.getByText("Progress not reported")).toBeVisible();
+  expect(seam.queryByText("Not running")).toBeNull();
   expect(actionsOf("Fix tile seams in the map exporter")).toEqual(["Reconcile outcome", "Change instruction", "Ask to stop"]);
   await user.click(seam.getByRole("button", { name: "Flint" }));
   expect(api()).toMatchObject({ section: "Agents", selection: { agent: "flint", task: "seam-fix" } });
@@ -461,4 +464,176 @@ test("what was not reported is named as such and never shown as zero", async () 
   expect(task.queryByText("0%")).toBeNull();
   await user.click(card("Merge the seam fix"));
   expect(within(detail("Merge the seam fix")).getByText("Not running")).toBeVisible();
+});
+
+test("a held task that is cancelled reads as closed and asks for nothing", async () => {
+  const { user } = await openPreview("Build failure");
+  await user.click(card("Upload the playtest build"));
+  const task = within(detail("Upload the playtest build"));
+  await user.click(task.getByRole("button", { name: "Cancel task" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Cancel task" }));
+  await settle();
+  expect(task.getByText("Cancelled.", { selector: "strong" })).toBeVisible();
+  expect(task.queryByText("Blocked.", { selector: "strong" })).toBeNull();
+  expect(task.queryByText(/until you resolve the hold/)).toBeNull();
+  expect(task.queryByRole("group")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Actions for Upload the playtest build" })).toBeNull();
+});
+
+test("an unknown outcome is never shown as not running", async () => {
+  const { user } = await openPreview("Laptop offline");
+  await user.click(screen.getByRole("radio", { name: "Table" }));
+  const row = screen.getByRole("row", { name: /Package the canyon map/ });
+  expect(row).toHaveTextContent("Outcome unknown");
+  expect(row).toHaveTextContent("Progress not reported");
+  expect(row).not.toHaveTextContent("Not running");
+});
+
+const newTask = () => within(screen.getByRole("form", { name: "New task" }));
+async function writeTask(user: ReturnType<typeof userEvent.setup>, title: string, instruction: string) {
+  await user.click(screen.getByRole("button", { name: "New task" }));
+  await settle();
+  await user.type(newTask().getByLabelText("Title"), title);
+  await user.type(newTask().getByLabelText(/^Instruction/), instruction);
+}
+async function loseCreate(user: ReturnType<typeof userEvent.setup>, source: PreviewSource) {
+  source.failNext("lost_reply");
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  await user.click(within(dialog()).getByRole("button", { name: "Close" }));
+  await settle();
+}
+const titled = async (source: PreviewSource, title: string) =>
+  (await source.snapshot()).tasks.filter(task => task.title === title);
+
+test("after a lost answer the form repeats the same create, so no second task appears", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await loseCreate(user, source);
+  expect(newTask().queryByRole("button", { name: "Review and create" })).toBeNull();
+  expect(newTask().getByRole("status")).toHaveTextContent(/No answer yet about “Test the river crossing”.*cannot create a second task/);
+  expect(newTask().getByRole("button", { name: "Retry same request" })).toHaveFocus();
+
+  // Neither dismissing the notice nor leaving the section forgets the operation.
+  await user.click(within(results()).getByRole("button", { name: /^Dismiss/ }));
+  await user.click(section("History"));
+  await user.click(section("Tasks"));
+  await user.click(newTask().getByRole("button", { name: "Retry same request" }));
+  await waitFor(() => expect(detail("Test the river crossing")).toHaveFocus());
+  expect(await titled(source, "Test the river crossing")).toHaveLength(1);
+  expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
+});
+
+test("a retry from the notice settles the form too, and later text is kept", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await loseCreate(user, source);
+  await user.type(newTask().getByLabelText("Title"), " again");
+  await user.click(within(results()).getByRole("button", { name: "Retry same request" }));
+  await settle();
+  expect(await titled(source, "Test the river crossing")).toHaveLength(1);
+  expect(newTask().getByLabelText("Title")).toHaveValue("Test the river crossing again");
+  expect(newTask().getByRole("button", { name: "Review and create" })).not.toHaveAttribute("aria-disabled");
+});
+
+test("clearing the form gives up on a lost answer", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await loseCreate(user, source);
+  await user.click(newTask().getByRole("button", { name: "Clear form" }));
+  expect(newTask().getByLabelText("Title")).toHaveValue("");
+  expect(newTask().getByRole("button", { name: "Review and create" })).toHaveAccessibleDescription("Enter a title.");
+});
+
+test("a task with the same title from elsewhere is never taken for the new one", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  const version = (await source.snapshot()).version;
+  await act(async () => { await source.submit({ kind: "create", operationId: "elsewhere", expectedVersion: version, task: {
+    title: "Test the river crossing", instruction: "Swim it.", work: "edit", repository: null, milestone: null,
+    priority: null, requires: [], resources: []
+  } }); });
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
+  await settle();
+  expect(await titled(source, "Test the river crossing")).toHaveLength(2);
+  expect(within(detail("Test the river crossing")).getByText("Walk the crossing.")).toBeVisible();
+});
+
+test("two equal new tasks select neither", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  const version = (await source.snapshot()).version;
+  await act(async () => { await source.submit({ kind: "create", operationId: "elsewhere", expectedVersion: version, task: {
+    title: "Test the river crossing", instruction: "Walk the crossing.", work: "edit", repository: null, milestone: null,
+    priority: null, requires: [], resources: []
+  } }); });
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
+  await settle();
+  expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /^Task:/ })).toBeNull();
+  expect(document.body).not.toHaveFocus();
+});
+
+test("controls that remove themselves hand the keyboard on", async () => {
+  const { user } = await openPreview("Normal day");
+  await user.click(screen.getByRole("button", { name: "New task" }));
+  await settle();
+  newTask().getByRole("button", { name: "Close" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();
+
+  const search = within(screen.getByRole("search", { name: "Filter tasks" })).getByLabelText("Search");
+  await user.type(search, "no such task");
+  const empty = screen.getByText("No task matches these filters.").parentElement!;
+  within(empty).getByRole("button", { name: "Clear filters" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(search).toHaveValue("");
+  expect(search).toHaveFocus();
+});
+
+test("a finding that no longer fits after a review of the latest state is not sent", async () => {
+  const { user, source } = await openPreview("Laptop offline");
+  await user.click(card("Package the canyon map"));
+  await user.click(within(detail("Package the canyon map")).getByRole("button", { name: "Reconcile outcome" }));
+  await user.click(within(dialog()).getByRole("radio", { name: /^It is partly done/ }));
+  await user.type(within(dialog()).getByLabelText(/^Evidence/), "Half of the files are there.");
+  const seen = await source.snapshot();
+  const task = seen.tasks.find(item => item.title === "Package the canyon map")!;
+  await act(async () => { await source.submit({ kind: "reconcile", outcome: "partial", evidence: "Seen elsewhere.",
+    taskId: task.id, taskVersion: task.version, operationId: "elsewhere", expectedVersion: seen.version }); });
+  const confirm = () => within(dialog()).getByRole("button", { name: "Reconcile outcome" });
+  await user.click(confirm());
+  await user.click(within(dialog()).getByRole("button", { name: "Review the latest state" }));
+  expect(within(dialog()).queryByRole("radio", { name: /^It is partly done/ })).toBeNull();
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a hand-off target that left the list is not sent", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await user.click(card("Merge the seam fix"));
+  await user.click(within(detail("Merge the seam fix")).getByRole("button", { name: "Hand off" }));
+  await user.selectOptions(within(dialog()).getByLabelText(/^New owner/), "moss");
+  await user.type(within(dialog()).getByLabelText(/^Why you hand it over/), "Moss knows it.");
+  const seen = await source.snapshot();
+  await act(async () => { await source.submit({ kind: "revoke", agentId: "moss", policyVersion: seen.policyVersion,
+    operationId: "elsewhere", expectedVersion: seen.version }); });
+  source.failNext("version_conflict");
+  const confirm = () => within(dialog()).getByRole("button", { name: "Hand off" });
+  await user.click(confirm());
+  await user.click(within(dialog()).getByRole("button", { name: "Review the latest state" }));
+  expect(within(dialog()).queryByRole("option", { name: /^Moss/ })).toBeNull();
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("the match count announces no link, and the side panel keeps the tab order", async () => {
+  await openSection("Normal day", view => ({ ...view, omitted: { tasks: 3, messages: 0 } }));
+  const filters = within(screen.getByRole("search", { name: "Filter tasks" }));
+  expect(within(filters.getByRole("status")).queryByRole("button")).toBeNull();
+  expect(filters.getByRole("button", { name: "Read them in History" })).toBeVisible();
+  expect(readFileSync("src/features/tasks/tasks.css", "utf8")).not.toMatch(/[\s{;]order:/);
 });

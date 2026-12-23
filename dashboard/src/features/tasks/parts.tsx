@@ -4,6 +4,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { activeFilters, pendingText, waitingOn } from "./model";
 
 export const detailId = "task-detail";
+export const searchId = "task-search";
 
 // Selecting a task moves the keyboard to its detail, when one is shown.
 export function useOpenTask() {
@@ -44,9 +45,10 @@ export function TaskOpenButton({ task }: { task: TaskView }) {
     onClick={() => open(task.id)}>{task.title}</button>;
 }
 
-// A reported value always shows. Without one, only running work owes a report.
+// A reported value always shows. Without one, an active attempt may still be
+// running, so only a task without an attempt is said not to run.
 export const TaskProgress = ({ task }: { task: TaskView }) =>
-  task.progress !== null || task.phase === "running"
+  task.progress !== null || task.phase === "running" || task.activeRevision !== null
     ? <Progress value={task.progress} label={`Progress of ${task.title}`} />
     : <span className="text-muted">Not running</span>;
 
@@ -68,5 +70,9 @@ export function NoTasks() {
   const { view, filters, clearFilters } = useWorkspace();
   if (!view.tasks.length) return <Empty>No tasks in this workspace yet.</Empty>;
   return <div className="task-none"><Empty>No task matches these filters.</Empty>
-    {activeFilters(filters).length > 0 && <Button onClick={clearFilters}>Clear filters</Button>}</div>;
+    {activeFilters(filters).length > 0 && <Button onClick={() => {
+      clearFilters();
+      // This button leaves with the empty state. Keep the keyboard at the filters.
+      (document.getElementById(searchId) ?? document.getElementById("content"))?.focus();
+    }}>Clear filters</Button>}</div>;
 }
