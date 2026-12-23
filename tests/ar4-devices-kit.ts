@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { connect, type TLSSocket } from "node:tls";
 import type { Intent, Outcome } from "../dashboard/src/contracts.js";
 import {
-  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceLog, type DeviceMachine, type DeviceOptions,
+  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceIntent, type DeviceLog, type DeviceMachine, type DeviceOptions,
   type DeviceService
 } from "../src/dashboard/devices/index.js";
 import { deviceIdentity, newIdentitySecret, protocol, shortFingerprint } from "../src/dashboard/devices/identity.js";
@@ -90,6 +90,13 @@ let operations = 0;
 export function device(machineId: string, action: Extract<Intent, { kind: "device" }>["action"],
   fingerprint: string | null = null, operationId = "op-" + ++operations): Extract<Intent, { kind: "device" }> {
   return { kind: "device", operationId, expectedVersion: 0, machineId, action, fingerprint };
+}
+
+// A decision about a changed identity by an operator who sees the current state.
+export function decision(from: Station, machineId: string, fingerprint: string | null, operationId?: string): DeviceIntent {
+  const seen = from.warning(machineId);
+  return { ...device(machineId, "accept_change", fingerprint, operationId),
+    ...(seen ? { warning: { fingerprint: seen.fingerprint, firstAt: seen.firstAt } } : {}) };
 }
 
 export function confirmed(outcome: Outcome) {

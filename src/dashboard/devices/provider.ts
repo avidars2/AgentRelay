@@ -55,9 +55,8 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
 // fingerprint is that of the other key.
 export type IdentityWarning = { attempts: number; firstAt: number; lastAt: number; fingerprint: string };
 // warning names the identity warning that an accept_change answers, exactly as
-// list() showed it. The shared intent has no field for it yet. Without it a
-// decision to keep the current key also settles a warning that is newer than
-// the display it was made on.
+// list() showed it. Required while one is open, and only then. The shared
+// intent on the epic branch has the same field, so this type can go there.
 export type DeviceIntent = Extract<Intent, { kind: "device" }> & {
   warning?: Pick<IdentityWarning, "fingerprint" | "firstAt"> | undefined;
 };
@@ -779,8 +778,9 @@ class Devices implements DeviceService {
     // A decision made on an older display. The operator has to look again.
     const stale = () => denied("stale", `The identity of ${row.name} was decided on or changed in the meantime. ` +
       "Nothing changed. Look at the machine and decide again.");
-    const answered = () => !warning || (action === "accept_change" && row.claim?.first === warning.firstAt &&
-      shortFingerprint(row.claim.key) === warning.fingerprint);
+    // An open warning must be named. Otherwise an older display could settle it.
+    const answered = () => action === "trust" || !row.claim ? !warning : warning !== undefined &&
+      row.claim.first === warning.firstAt && shortFingerprint(row.claim.key) === warning.fingerprint;
     if (action === "accept_change" && row.trust === "paired" && !row.claim) return stale();
     if (action === "accept_change" && row.replaced.some(key => shortFingerprint(key) === fingerprint)) {
       return denied("stale", `${row.name} no longer uses that key. You replaced it, so it cannot be accepted again. ` +
