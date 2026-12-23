@@ -4,7 +4,7 @@ import type { HistoryEntry, Section, TaskView, WorkspaceView } from "../../contr
 import { kindText } from "../../features/history/entry";
 import type { Alert } from "../../features/notifications/alerts";
 import { columnOf } from "../../features/tasks/model";
-import { clock, isOpen } from "../../shared/format";
+import { ago, clock, isOpen } from "../../shared/format";
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 // One arrow key moves the mark by the step of the chosen span.
@@ -23,10 +23,18 @@ export type Mark = {
   at: number;
   span: number;
   reason: "action" | "none" | "moved";
-  // Where it was before "Caught up", so that one click can be taken back.
-  before: number | null;
+  // The newest entry when the first mark was chosen. Later actions are news.
+  opened: string | null;
+  // The newest entry before the mark. Things can happen at the same clock
+  // time, and only the order of the record tells those apart.
+  seen: string | null;
+  // The items on the page when the mark was put at now. See stamp().
+  known: string[] | null;
+  // The mark before "Caught up", so that one click can be taken back.
+  before: Pick<Mark, "at" | "seen"> | null;
 };
 // The smallest tape that shows the mark with some room before it.
+export const monthAgo = (now: number) => now - longest.ms;
 export const spanFor = (age: number) => (spans.find(item => age <= item.ms * .8) ?? longest).ms;
 
 // Time goes on while the mark stays, so the chosen span can become too short.
@@ -34,14 +42,38 @@ export const tapeSpan = (mark: Mark, now: number) =>
   spans.find(item => item.ms >= Math.max(mark.span, now - mark.at)) ?? longest;
 
 export function firstMark(entries: HistoryEntry[], now: number): Mark {
-  const mine = entries.find(entry => entry.actor === "operator" && now - entry.at <= longest.ms);
+  const mine = entries.find(entry => isMine(entry) && entry.at <= now && now - entry.at <= longest.ms);
   const at = mine?.at ?? now - fallback;
-  return { at, span: spanFor(now - at), reason: mine ? "action" : "none", before: null };
+  return { at, span: spanFor(now - at), reason: mine ? "action" : "none", opened: entries[0]?.id ?? null, seen: mine?.id ?? null,
+    known: null, before: null };
+}
+export const isMine = (entry: HistoryEntry) => entry.actor === "operator";
+
+// An action from before the page was opened can still arrive with a later page.
+export function chooseAgain(mark: Mark, entries: HistoryEntry[], now: number): Mark | null {
+  const start = mark.opened === null ? -1 : entries.findIndex(entry => entry.id === mark.opened);
+  if (mark.reason !== "none" || start < 0) return null;
+  const found = firstMark(entries.slice(start), now);
+  return found.reason === "action" ? found : null;
 }
 
+// Newest first, in the order of the record.
+export function after(mark: Mark, entries: HistoryEntry[]) {
+  const seen = mark.seen === null ? -1 : entries.findIndex(entry => entry.id === mark.seen);
+  // A time that cannot be compared counts as after, so it is never passed over.
+  return seen >= 0 ? entries.slice(0, seen) : entries.filter(entry => !(entry.at <= mark.at));
+}
+// Whether the loaded entries reach back to the mark.
+export const reaches = (mark: Mark, entries: HistoryEntry[]) =>
+  entries.some(entry => entry.id === mark.seen || entry.at < mark.at);
+
+// A time from the service that is no date must not take the page down.
+export const isTime = (at: number) => !Number.isNaN(new Date(at).getTime());
 const date = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 // A bare clock time is only clear for the current day.
-export const when = (now: number, at: number) => date(at) === date(now) ? clock(at) : `${date(at)}, ${clock(at)}`;
+export const when = (now: number, at: number) => !isTime(at) ? "Time not known"
+  : date(at) === date(now) ? clock(at) : `${date(at)}, ${clock(at)}`;
+export const age = (view: WorkspaceView, at: number) => isTime(at) ? ago(view, at) : "Time not known";
 export const count = (total: number, one: string, more = one + "s") => `${total} ${total === 1 ? one : more}`;
 
 // "Started → Progress ×3 → Interrupted", oldest first, in recorded words.
@@ -64,89 +96,137 @@ export type Strip = {
   title: string;
   detail: string | null;
   at: number | null;
-  // Open tasks that this strip speaks for, and what they have in common.
-  shared: string;
+  // Null when the view does not say on which side of the mark it belongs.
+  fresh: boolean | null;
+  // Open tasks that only this strip speaks for.
   tasks: TaskView[];
-  // Recorded after the mark, newest first.
+  // What those tasks have in common, and how many more have their own strip.
+  shared: string;
+  elsewhere: number;
+  // Recorded about it after the mark, newest first.
   since: HistoryEntry[];
   target: { section: Section; selection: Alert["target"]["selection"] };
 };
+// `entries` is empty when the view shows a change that is not loaded.
 export type Change = { key: string; task: TaskView | null; title: string; entries: HistoryEntry[] };
+// Why the loaded activity can miss a change after the mark. Null when it cannot.
+export type Gap = "missing" | "old" | "loading" | "short" | null;
+export const least = (gap: Gap) => gap === null ? "" : "at least ";
+export const gapText: Record<NonNullable<Gap>, string> = {
+  missing: "The recorded activity is not available.",
+  old: "The recorded activity is from an earlier load, so newer changes can be missing.",
+  loading: "Newer activity is still loading.",
+  short: "The loaded activity does not reach back to your mark, so earlier changes are missing."
+};
+export type Reading = { mark: Mark | null; since: HistoryEntry[] | null; gap: Gap };
 export type Briefing = {
   waits: Strip[];
   unknown: Strip[];
   // Null when the recorded activity is not available.
   changes: Change[] | null;
-  // Changes after the mark that belong to a strip in waits or unknown.
+  // Entries after the mark that are shown with a strip in waits or unknown.
   shownAbove: number;
-  // Open tasks that ask nothing and did not change after the mark.
-  quiet: TaskView[];
+  // The other open tasks. `unchanged` when the loaded activity proves that
+  // nothing was recorded about them after the mark.
+  rest: TaskView[];
+  unchanged: boolean;
 };
 
 const kinds: Record<HistoryEntry["category"], string> = {
   task: "Other task activity", authority: "Access and permissions", message: "Messages", device: "Machines"
 };
+// Changes when the item does, also within one tick of the clock.
+export const stamp = ({ key, target, tasks }: Strip) =>
+  target.selection.task ? `${key} ${tasks.map(task => task.version).join()}` : key;
 
-export function brief(view: WorkspaceView, alerts: Alert[], since: HistoryEntry[] | null): Briefing {
+type Draft = Omit<Strip, "fresh" | "tasks" | "elsewhere" | "since">;
+
+export function brief(view: WorkspaceView, alerts: Alert[], { mark, since, gap }: Reading): Briefing {
   const open = view.tasks.filter(isOpen);
   const agent = (id: string | null) => view.agents.find(item => item.id === id);
-  const about = (id: string | null | undefined) => id ? since?.filter(entry => entry.taskId === id) ?? [] : [];
+  const taskOf = (id: string | null | undefined) => open.find(task => task.id === id);
 
-  // The open tasks behind an alert about an agent or a machine.
-  const behind = ({ kind, target: { selection } }: Alert) => {
-    if (selection.task) return open.filter(task => task.id === selection.task);
-    if (selection.machine) return open.filter(task => agent(task.owner)?.machine === selection.machine);
-    if (!selection.agent) return [];
-    if (kind === "quota") return open.filter(task => task.owner === selection.agent && task.hold === "blocked");
-    return open.filter(task => task.owner === selection.agent ||
-      (task.origin === selection.agent && task.pending === "inactive_grant"));
-  };
-  // A stop that nobody confirmed is an outcome that nobody knows.
-  const stopping = ({ target }: Alert) => open.some(task => task.id === target.selection.task && task.phase === "cancelling");
-  const strips = alerts.map((alert): Strip => ({
-    key: alert.key, tone: stopping(alert) ? "unknown" : alert.tone, label: alert.label, title: alert.title, detail: alert.detail, at: alert.at,
-    tasks: behind(alert), shared: alert.kind === "quota" ? "On hold" : "Open work", since: about(alert.target.selection.task), target: alert.target
+  const drafts = alerts.map((alert): Draft => ({
+    key: alert.key, label: alert.label, title: alert.title, detail: alert.detail, target: alert.target,
+    at: alert.at ?? view.messages.find(item => item.id === alert.target.selection.message)?.at ?? null,
+    // A stop that nobody confirmed is an outcome that nobody knows.
+    tone: taskOf(alert.target.selection.task)?.phase === "cancelling" ? "unknown" : alert.tone,
+    shared: alert.kind === "quota" ? "On hold" : "Open work"
   }));
-  const forTask = (task: TaskView, tone: Strip["tone"], label: string, detail: string | null): Strip => ({
-    key: `task:${task.id}`, tone, label, title: task.title, detail, at: task.changedAt, tasks: [task], shared: "",
-    since: about(task.id), target: { section: "Tasks", selection: { task: task.id } }
-  });
-  const unknown = strips.filter(strip => strip.tone === "unknown");
-  const waits = strips.filter(strip => strip.tone !== "unknown");
-  const told = new Set(strips.flatMap(strip => strip.tasks.map(task => task.id)));
-  const quiet: TaskView[] = [];
+  // The open tasks behind an item about an agent or a machine.
+  const behind = ({ key, target: { selection } }: Draft) =>
+    selection.machine ? open.filter(task => agent(task.owner)?.machine === selection.machine)
+    : !selection.agent || key.startsWith("silent:") ? []
+    : key.startsWith("quota:") ? open.filter(task => task.owner === selection.agent && task.hold === "blocked")
+    : open.filter(task => task.owner === selection.agent ||
+      (task.origin === selection.agent && task.pending === "inactive_grant"));
+
+  // A task has its own strip, or belongs to the first item that speaks for it.
+  const own = new Set(drafts.flatMap(draft => draft.target.selection.task ?? []));
+  const told = new Set(drafts.flatMap(draft => behind(draft).map(task => task.id)));
+  const forTask = (task: TaskView, tone: Strip["tone"], label: string, detail: string | null) => {
+    own.add(task.id);
+    drafts.push({ key: `task:${task.id}`, tone, label, title: task.title, detail, at: task.changedAt, shared: "",
+      target: { section: "Tasks", selection: { task: task.id } } });
+  };
   for (const task of open) {
-    if (told.has(task.id)) continue;
+    if (own.has(task.id)) continue;
     const owner = agent(task.owner);
     const machine = view.machines.find(item => item.id === owner?.machine);
-    if (columnOf(task) === "attention" || task.pending === "inactive_grant") {
-      waits.push(forTask(task, "warn", "Held", task.evidence));
-    } else if (task.phase === "running" && !(machine?.connected && owner?.state === "working")) {
+    if (task.phase === "running" && !task.hold && !(machine?.connected && owner?.state === "working")) {
       // "Working" is only as good as the last contact with the agent.
-      unknown.push(forTask(task, "unknown", "Last reported as working",
-        `${owner?.name ?? "Its owner"} is not confirmed to be working on it now.`));
-    } else quiet.push(task);
+      forTask(task, "unknown", "Last reported as working",
+        `${owner?.name ?? "Its owner"} is not confirmed to be working on it now.`);
+    } else if (!told.has(task.id) && (columnOf(task) === "attention" || task.pending === "inactive_grant")) {
+      forTask(task, "warn", "Held", task.evidence);
+    }
   }
-  const lost = view.messages.filter(message => message.sender !== "operator" &&
-    message.deliveries.some(item => item.state === "unknown"));
-  if (lost.length) {
-    unknown.push({ key: "messages", tone: "unknown", label: "Delivery not known", at: lost.at(-1)!.at, tasks: [], shared: "", since: [],
-      title: count(lost.length, "message") + " between agents", detail: "It is not known whether every recipient has it.",
-      target: { section: "Messages", selection: { message: lost.at(-1)!.id } } });
+  for (const message of view.messages) {
+    const lost = message.deliveries.filter(item => item.state === "unknown").map(item => agent(item.agent)?.name ?? item.agent);
+    if (message.sender === "operator" || !lost.length) continue;
+    drafts.push({ key: `message:${message.id}`, tone: "unknown", label: "Delivery not known", at: message.at, shared: "",
+      title: `${agent(message.sender)?.name ?? message.sender} to ${lost.join(", ")}`,
+      detail: `It is not known whether the message reached ${lost.length > 1 ? "them" : lost[0]}.`,
+      target: { section: "Messages", selection: { message: message.id } } });
   }
-  const silent = view.agents.filter(item => item.state === "unknown");
-  if (silent.length) {
-    unknown.push({ key: "agents", tone: "unknown", label: "Status unknown", at: null, tasks: [], shared: "", since: [],
-      title: silent.map(item => item.name).join(", "), detail: "No current status is reported. Silence is not a failure and not a success.",
-      target: { section: "Agents", selection: { agent: silent[0]!.id } } });
+  for (const silent of view.agents.filter(item => item.state === "unknown")) {
+    drafts.push({ key: `silent:${silent.id}`, tone: "unknown", label: "Status unknown", at: null, shared: "",
+      title: silent.name, detail: "No current status is reported.",
+      target: { section: "Agents", selection: { agent: silent.id } } });
   }
 
-  if (!since) return { waits, unknown, changes: null, shownAbove: 0, quiet };
-  const above = new Set([...waits, ...unknown].flatMap(strip => strip.target.selection.task ?? []));
+  const taken = new Set(own);
+  const strips = drafts.map((draft): Strip => {
+    const { task } = draft.target.selection;
+    const all = task ? open.filter(item => item.id === task) : behind(draft);
+    const tasks = task ? all : all.filter(item => !taken.has(item.id));
+    for (const item of tasks) taken.add(item.id);
+    return { ...draft, tasks, elsewhere: all.length - tasks.length, since: [], fresh: null };
+  });
+
+  // Each entry goes with the most exact item that it is about.
+  const speaksFor = (entry: HistoryEntry) => {
+    if (entry.category === "message") {
+      const message = view.messages.find(item => item.at === entry.at && item.sender === entry.actor && item.text === entry.summary);
+      const found = message && strips.filter(strip => strip.target.selection.message === message.id);
+      if (found?.length) return found;
+    }
+    if (entry.taskId !== null) {
+      const direct = strips.filter(strip => strip.target.selection.task === entry.taskId);
+      return direct.length ? direct : strips.filter(strip => strip.tasks.some(task => task.id === entry.taskId));
+    }
+    if (entry.category !== "device") return [];
+    // The record names the machine in words only. The longest name is the exact one.
+    const machine = view.machines.filter(item => entry.summary.includes(item.name))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    return machine ? strips.filter(strip => strip.target.selection.machine === machine.id) : [];
+  };
   const groups = new Map<string, Change>();
   let shownAbove = 0;
-  for (const entry of since) {
-    if (entry.taskId !== null && above.has(entry.taskId)) { shownAbove++; continue; }
+  for (const entry of since ?? []) {
+    const above = speaksFor(entry);
+    for (const strip of above) strip.since.push(entry);
+    if (above.length) { shownAbove++; continue; }
     const key = entry.taskId === null ? `kind:${entry.category}` : `task:${entry.taskId}`;
     const task = view.tasks.find(item => item.id === entry.taskId) ?? null;
     const group = groups.get(key) ?? { key, task, entries: [], title: entry.taskId === null ? kinds[entry.category]
@@ -154,5 +234,26 @@ export function brief(view: WorkspaceView, alerts: Alert[], since: HistoryEntry[
     group.entries.push(entry);
     groups.set(key, group);
   }
-  return { waits, unknown, changes: [...groups.values()], shownAbove, quiet: quiet.filter(task => !groups.has(`task:${task.id}`)) };
+
+  for (const strip of strips) {
+    if (!mark) continue;
+    const { at } = strip;
+    if (mark.known) strip.fresh = !mark.known.includes(stamp(strip)) || (at !== null && at > mark.at);
+    else if (at === null) strip.fresh = null;
+    // The last contact is not when the connection was lost. Only the record says that.
+    else if (strip.target.selection.machine) strip.fresh = at > mark.at || strip.since.length > 0 || (gap === null ? false : null);
+    else strip.fresh = at > mark.at || (at === mark.at && strip.since.length > 0);
+  }
+
+  const rest: TaskView[] = [];
+  for (const task of open) {
+    if (taken.has(task.id) || groups.has(`task:${task.id}`)) continue;
+    if (mark && since && task.changedAt > mark.at) groups.set(`task:${task.id}`, { key: `task:${task.id}`, task, title: task.title, entries: [] });
+    else rest.push(task);
+  }
+  return {
+    waits: strips.filter(strip => strip.tone !== "unknown"), unknown: strips.filter(strip => strip.tone === "unknown"),
+    changes: since && [...groups.values()], shownAbove, rest,
+    unchanged: mark !== null && since !== null && gap === null && view.omitted.tasks + view.omitted.messages === 0
+  };
 }

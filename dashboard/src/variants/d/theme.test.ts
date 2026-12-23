@@ -37,3 +37,9 @@ test("colours are set in the theme only", () => {
   expect(css.replace(theme, "")).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
   expect(css).not.toMatch(/url\(|@import/);
 });
+
+// A test page has no layout, so this only guards the rule. The widths are
+// checked in the browser.
+test("a long unbroken name can wrap everywhere in the frame of this design", () => {
+  expect(css).toMatch(/\.d-brief, \.d-line \{[^}]*overflow-wrap: anywhere/);
+});

@@ -9,7 +9,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { NavItem } from "../../shell/nav";
 import { SectionView } from "../../shell/section";
 import { MarkProvider, useMark } from "./mark";
-import { count, when } from "./model";
+import { count, least, when } from "./model";
 import { Lines, Overview } from "./overview";
 
 // The order of someone who comes back: catch up, decide, then look things up.
@@ -38,26 +38,25 @@ function NavGroup({ name, sections }: typeof groups[number]) {
 // the same question for that one thing.
 function MarkLine() {
   const { view, section, selection, go, nameOf } = useWorkspace();
-  const { mark, since, complete, old, problem } = useMark();
+  const { mark, since, gap, problem } = useMark();
   const task = section === "Tasks" ? selection.task
     : section === "Approvals" ? view.approvals.find(item => item.id === selection.approval)?.taskId ?? null : null;
   const agent = section === "Agents" ? selection.agent : null;
   const subject = task ? view.tasks.find(item => item.id === task)?.title : agent ? nameOf(agent) : undefined;
   const about = (entry: HistoryEntry) => task ? entry.taskId === task : entry.actor === agent;
   const found = subject && since ? since.filter(about) : [];
-  const least = complete ? "" : "at least ";
   return <aside className="d-line" aria-label="Since your mark">
     <button type="button" className="d-link" onClick={() => go("Overview")}>
       <ArrowLeft aria-hidden="true" size={15} /> Briefing</button>
     {mark && since
-      ? <p>Since your mark at <mark>{when(view.now, mark.at)}</mark>: {least}{count(since.length, "change")} recorded
-          {old && ", as loaded earlier"}</p>
+      ? <p>Since your mark at <mark>{when(view.now, mark.at)}</mark>: {least(gap)}{count(since.length, "change")} recorded
+          {gap === "old" && ", as loaded earlier"}</p>
       : <p className="text-unknown">{problem === null ? "Reading what changed" : "What changed is not known"}</p>}
     {subject && since && (found.length
-      ? <details key={task ?? agent}><summary>{least}{found.length} {task ? "on" : "by"} “{subject}”</summary>
+      ? <details key={task ?? agent}><summary>{least(gap)}{found.length} {task ? "on" : "by"} “{subject}”</summary>
           <div className="d-line-list" role="region" tabIndex={0} aria-label={`Since your mark: ${subject}`}>
             <Lines entries={found} /></div></details>
-      : <p>{complete ? "None" : "None loaded"} {task ? "on" : "by"} “{subject}”</p>)}
+      : <p>{gap === null ? "None" : "None loaded"} {task ? "on" : "by"} “{subject}”</p>)}
   </aside>;
 }
 

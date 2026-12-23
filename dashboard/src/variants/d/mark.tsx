@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { HistoryEntry } from "../../contracts";
-import { useActivity } from "../../features/history";
+import { useActivity, type Activity } from "../../features/history";
+import { useAlerts } from "../../features/notifications/bell";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import { firstMark, tapeSpan, type Mark } from "./model";
+import { after, brief, chooseAgain, firstMark, isMine, reaches, stamp, tapeSpan, type Briefing, type Gap, type Mark } from "./model";
 
 // Enough for a long night, and a fixed limit on what one page asks for.
 const pageSize = 50, maxPages = 4;
@@ -12,18 +13,20 @@ type MarkState = {
   // mark comes from it.
   mark: Mark | null;
   setMark(next: Mark): void;
+  // Puts the mark after the entry `seen`, or at a time.
+  move(at: number, seen?: string | null): void;
+  // Puts the mark after everything that is on the page now.
+  catchUp(): void;
   // Loaded entries, newest first. Null when none could be loaded.
   entries: HistoryEntry[] | null;
   // Recorded after the mark. Null when that is not known.
   since: HistoryEntry[] | null;
+  gap: Gap;
+  briefing: Briefing;
   // The oldest loaded time, and whether the record itself starts there.
   loadedFrom: number | null;
   wholeRecord: boolean;
-  // False when entries after the mark can be missing from `since`.
-  complete: boolean;
   problem: string | null;
-  // Loaded before the connection or the service failed.
-  old: boolean;
   reload(): void;
 };
 const Context = createContext<MarkState | null>(null);
@@ -39,19 +42,34 @@ export function MarkProvider({ children }: { children: ReactNode }) {
   return <Provider key={`${view.id} ${scenario}`}>{children}</Provider>;
 }
 
+type List = Pick<Activity, "entries" | "next">;
+// The new first page, followed by the older entries that were loaded before.
+function joined(fresh: List, last: List | null): List {
+  const oldest = fresh.entries?.at(-1)?.id;
+  const at = last?.entries?.findIndex(entry => entry.id === oldest) ?? -1;
+  return at < 0 ? fresh : { entries: [...fresh.entries!, ...last!.entries!.slice(at + 1)], next: last!.next };
+}
+
 function Provider({ children }: { children: ReactNode }) {
   const { view } = useWorkspace();
+  const { alerts } = useAlerts();
   // A draft survives a change of design and ends with a reset.
   const [mark, setMark] = useDraft<Mark | null>("d.mark", null);
   const { activity, online, old, loadMore, reload } = useActivity({}, pageSize);
-  const { next, pages, loading, more, problem, version } = activity;
-  const oldest = activity.entries?.at(-1)?.at ?? null;
-  const short = mark !== null && next !== null && oldest !== null && oldest > Math.min(mark.at, view.now - tapeSpan(mark, view.now).ms);
-  const filling = short && pages < maxPages && online && typeof more !== "object" && problem === null;
+  const { entries: loaded, next, pages, loading, more, version } = activity;
+  const problem = activity.problem ?? (typeof more === "object" ? more.problem : null);
+  const oldest = loaded?.at(-1)?.at ?? null;
+  // Before there is a mark, look for the last action of the operator.
+  const short = next !== null && loaded !== null && (mark === null ? !loaded.some(isMine)
+    : !reaches(mark, loaded) || oldest! > view.now - tapeSpan(mark, view.now).ms);
+  const filling = short && pages < maxPages && online && problem === null;
 
   useEffect(() => {
-    if (mark === null && activity.entries && !loading && version === view.version) {
-      setMark(firstMark(activity.entries, view.now));
+    if (!loaded || loading || filling || version !== view.version) return;
+    if (mark === null) setMark(firstMark(loaded, view.now));
+    else {
+      const found = chooseAgain(mark, loaded, view.now);
+      if (found) setMark(found);
     }
   });
   // `pages` counts too: an answer can arrive before "loading" was ever drawn.
@@ -62,22 +80,27 @@ function Provider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (old && online && problem === null) reload();
   });
-  // Keep the last full list on screen while older pages load again.
-  const last = useRef<Pick<typeof activity, "entries" | "next">>(null);
+  // Keep the older entries on screen while their pages load again.
+  const last = useRef<List>(null);
   useEffect(() => {
     if (!filling) last.current = activity;
   }, [filling, activity]);
-  const shown = filling && last.current?.entries ? last.current : activity;
 
   const value = useMemo<MarkState>(() => {
-    const { entries } = shown;
-    const loadedFrom = entries?.at(-1)?.at ?? null;
+    const { entries, next } = filling ? joined(activity, last.current) : activity;
+    const since = mark && entries ? after(mark, entries) : null;
+    const gap: Gap = !mark || !entries || !since ? "missing" : !online || activity.problem !== null ? "old"
+      : version !== view.version ? "loading" : next !== null && !reaches(mark, entries) ? "short" : null;
+    const briefing = brief(view, alerts, { mark, since, gap });
+    const catchUp = () => mark && setMark({ ...mark, at: view.now, reason: "moved", seen: entries?.[0]?.id ?? null,
+      known: [...briefing.waits, ...briefing.unknown].map(stamp), before: { at: mark.at, seen: mark.seen } });
     return {
-      mark, setMark, entries, problem, reload, loadedFrom, wholeRecord: entries !== null && shown.next === null,
-      since: mark && entries ? entries.filter(entry => entry.at > mark.at) : null,
-      complete: shown.next === null || (mark !== null && loadedFrom !== null && loadedFrom <= mark.at),
-      old: entries !== null && (!online || problem !== null)
+      mark, setMark, entries, since, gap, briefing, problem, reload, catchUp,
+      // The end of the tape is now, however the mark gets there.
+      move: (at, seen = null) => at >= view.now && seen === null ? catchUp()
+        : mark && setMark({ ...mark, at, seen, reason: "moved", known: null, before: null }),
+      loadedFrom: entries?.at(-1)?.at ?? null, wholeRecord: entries !== null && next === null
     };
-  }, [mark, shown, problem, online]);
+  }, [view, alerts, mark, activity, filling, online, problem]);
   return <Context value={value}>{children}</Context>;
 }

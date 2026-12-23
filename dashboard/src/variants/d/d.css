@@ -47,9 +47,13 @@
   .d-note { color: var(--muted); font-size: .875rem; }
 
   /* Briefing */
-  .d-brief { display: grid; gap: 1.25rem; max-width: 100rem; margin-inline: auto; }
+  .d-brief, .d-line { min-width: 0; overflow-wrap: anywhere; }
+  .d-brief { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; width: 100%; max-width: 100rem; margin-inline: auto; }
   .d-lede h1 { font: 700 2rem/1.15 var(--display); letter-spacing: -.005em; text-wrap: balance; }
   .d-lede h1 span { color: var(--unknown); }
+  .d-jump { text-align: left; text-decoration: underline 2px; text-underline-offset: .2em; cursor: pointer; }
+  .d-jump:hover { text-decoration-thickness: 4px; }
+  .d-brief h2[tabindex] { scroll-margin-top: 1rem; }
   .d-lede p { margin-top: .25rem; font-size: 1.0625rem; }
   .d-brief h2 { font: 700 1.25rem/1.2 var(--display); }
 
@@ -103,7 +107,9 @@
   .d-key i[data-who=you] { width: 5px; height: .875rem; border: 1px solid var(--text); background: var(--surface); }
 
   .d-bays { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 1.75rem; align-items: start; }
+  .d-bays { grid-template-rows: auto 1fr; }
   .d-bays > div { display: grid; gap: 1.75rem; min-width: 0; }
+  .d-bays > div:nth-child(2) { grid-area: 1 / 2 / span 2; }
   .d-bay { display: grid; gap: .625rem; min-width: 0; }
   .d-bay > header { display: grid; gap: .125rem; padding-bottom: .375rem; border-bottom: 2px solid var(--text); }
   .d-bay > header p { color: var(--muted); font-size: .875rem; }
