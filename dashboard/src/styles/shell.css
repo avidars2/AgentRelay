@@ -69,17 +69,19 @@
   .nav-item[aria-current=page] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
   .count { margin-left: auto; min-width: 1.25rem; padding: 0 .375rem; border-radius: 99px; background: var(--danger); color: var(--surface); font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.25rem; }
 
-  /* The padding keeps the shadow of a notice inside the scrolling box. It takes no pointer. */
-  .notices {
-    position: fixed; z-index: 30; right: 0; bottom: 0; width: min(28rem, 100vw); max-height: 45dvh; overflow: auto;
-    display: grid; gap: .5rem; padding: 1rem 1rem 1rem max(1rem, min(3rem, 100vw - 25rem)); pointer-events: none;
-  }
-  .notices:empty { padding: 0; }
+  .notices { position: fixed; z-index: 30; right: 0; bottom: 0; width: min(28rem, 100vw); --side: max(1rem, min(3rem, 100vw - 25rem)); pointer-events: none; }
+  .notices > .notice { margin: 0 1rem 0 var(--side); }
+  .notices > .notice:last-child { margin-bottom: 1rem; }
+  /* Those that stay. More than fit scroll here, so a part of the page is always
+     free. The padding keeps their shadow inside. */
+  .notices-kept { max-height: calc(100dvh - 14rem); overflow: auto; display: grid; gap: .5rem; padding: 1rem 1rem 1rem var(--side); }
   .notice { pointer-events: auto; }
-  /* A notice lies over the page, so the page ends above it. A section that
-     scrolls can bring every control clear of it. One that fills the window
-     gets lower. Repeated, so it wins over the padding of every design. */
-  .frame:has(.notice) .section.section.section { padding-bottom: var(--notice-room); scroll-padding-bottom: var(--notice-room); }
+  /* They lie over the page, so it can be scrolled on until its last control is
+     above them. The room comes after the content and changes no size, so nothing
+     in sight moves. Repeated, so it wins over a design that never scrolls. */
+  .frame[data-notice-room] .section.section.section { overflow-y: auto; scroll-padding-bottom: var(--notice-room); }
+  .frame[data-notice-room] .section::after { content: ""; display: block; height: var(--notice-room); }
+  .frame[data-notice-room=bare] .section { scrollbar-width: none; }
   .notice {
     display: grid; gap: .5rem; padding: .75rem .875rem; border: 1px solid var(--tone); border-radius: var(--round);
     background: var(--surface); color: var(--text); box-shadow: 0 12px 32px rgb(0 0 0 / .22); font-size: .875rem;

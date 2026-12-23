@@ -13,7 +13,11 @@ const nowhere = () => !document.activeElement || document.activeElement === docu
 // opened it, and sometimes only once its result arrives. So the control is
 // watched until the operator moves on.
 export function returnFocus(opener: Element | null) {
-  if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) opener.focus();
+  if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
+    // What is in the window stays where it is, also when a notice lies over it.
+    const { top, bottom } = opener.getBoundingClientRect();
+    opener.focus({ preventScroll: top >= 0 && bottom <= innerHeight });
+  }
   // Also when the control is there but cannot take focus, for example hidden.
   if (!opener || document.activeElement !== opener) return land();
   const stop = () => {

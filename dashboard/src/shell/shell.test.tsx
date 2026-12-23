@@ -1,8 +1,8 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   scenarios, sections, type Connection, type Intent, type Outcome, type Scenario, type WorkspaceView
 } from "../contracts";
@@ -344,44 +344,86 @@ test("following a link that vanishes with its section moves focus to the new one
   expect(screen.getByText("there")).toHaveFocus();
 });
 
-test("the page gets the height of the notices as room, and the control under a new one comes into view", async () => {
+describe("room for notices", () => {
   const user = userEvent.setup();
-  const world = double();
-  function Send({ name }: { name: string }) {
+  function Send() {
     const { submit } = useWorkspace();
-    return <button onClick={() => void submit({ kind: "freeze", enabled: true, policyVersion: 1 })}>{name}</button>;
+    return <button onClick={() => void submit({ kind: "freeze", enabled: true, policyVersion: 1 })}>send</button>;
   }
-  // No layout here. The notices cover the lower right, 100 px for each.
-  const own = (item: HTMLElement) => item.classList.contains("notices");
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-    return own(this) ? this.childElementCount * 100 : 0;
-  });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return own(this) ? new DOMRect(600, 800 - this.childElementCount * 100, 400, this.childElementCount * 100)
-      : new DOMRect(900, this.textContent === "low" ? 750 : 100, 80, 30);
-  });
-  const shown: string[] = [];
-  HTMLElement.prototype.scrollIntoView = function () { shown.push(this.textContent!); };
-  try {
+  // No layout here. Each notice that stays is 100 px high, and the page is a box with its room at the end.
+  let content = 1000;
+  const frame = () => screen.getByTestId("frame");
+  const room = () => parseInt(frame().style.getPropertyValue("--notice-room"));
+  const page = () => document.getElementById("content")!;
+  function start() {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("notices-kept") ? this.childElementCount * 100 : 0;
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() =>
+      Math.max(600, content + ("noticeRoom" in frame().dataset ? room() : 0)));
+    const world = double();
     render(<div className="frame" data-testid="frame"><WorkspaceProvider source={world.source} view={base} connection={{ state: "online" }}>
-      <main id="content"><Send name="low" /><Send name="high" /></main><Notices /></WorkspaceProvider></div>);
-    const room = () => screen.getByTestId("frame").style.getPropertyValue("--notice-room");
-    expect(room()).toBe("0px");
-    for (const code of ["stale", "stale"] as const) world.answers.push({ status: "denied", code, message: "It changed." });
-    await user.click(screen.getByText("high"));
-    expect(room()).toBe("100px");
-    expect(shown).toEqual([]);
-    await user.click(screen.getByText("low"));
-    expect(room()).toBe("200px");
-    expect(shown).toEqual(["low"]);
-    expect(screen.getByText("low")).toHaveFocus();
-    for (const left of ["100px", "0px"]) {
-      await user.click(screen.getAllByRole("button", { name: /^Dismiss/ })[0]!);
-      expect(room()).toBe(left);
-    }
-    expect(shown).toEqual(["low"]);
-  } finally {
-    vi.restoreAllMocks();
-    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+      <main id="content"><Send /></main><Notices /></WorkspaceProvider></div>);
+    const refuse = async () => {
+      world.answers.push({ status: "denied", code: "stale", message: "It changed." });
+      await user.click(screen.getByText("send"));
+    };
+    const dismiss = () => user.click(screen.getAllByRole("button", { name: "Dismiss: Not done" })[0]!);
+    return { refuse, dismiss, confirm: () => user.click(screen.getByText("send")) };
   }
+  afterEach(() => { content = 1000; vi.restoreAllMocks(); });
+
+  test("a confirmation takes none, scrolls nothing and stands above those that stay", async () => {
+    const { refuse, confirm } = start();
+    page().scrollTop = 400;
+    await confirm();
+    expect(screen.getByText("Confirmed")).toBeVisible();
+    expect(room()).toBe(0);
+    expect(frame()).not.toHaveAttribute("data-notice-room");
+    await refuse();
+    await confirm();
+    expect(room()).toBe(100);
+    expect(screen.getAllByRole("article").map(item => item.dataset.tone)).toEqual(["ok", "danger"]);
+    expect(screen.getByText("Confirmed").closest(".notices-kept")).toBeNull();
+    expect(page().scrollTop).toBe(400);
+  });
+
+  test("one that stays adds its height at the end and leaves the scroll position alone", async () => {
+    const { refuse, dismiss } = start();
+    page().scrollTop = 250;
+    await refuse();
+    await refuse();
+    expect(room()).toBe(200);
+    expect(page().scrollTop).toBe(250);
+    expect(frame()).toHaveAttribute("data-notice-room", "");
+    // Nobody scrolled into the room, so it can go at once.
+    await dismiss();
+    await dismiss();
+    expect(room()).toBe(0);
+    expect(frame()).not.toHaveAttribute("data-notice-room");
+  });
+
+  test("room that is on the screen goes only as far as it is scrolled away", async () => {
+    const { refuse, dismiss } = start();
+    await refuse();
+    page().scrollTop = 500;
+    await dismiss();
+    expect(room()).toBe(100);
+    page().scrollTop = 440;
+    fireEvent.scroll(page());
+    expect(room()).toBe(40);
+    page().scrollTop = 300;
+    fireEvent.scroll(page());
+    expect(room()).toBe(0);
+  });
+
+  test("a page that fits its window gets no scroll bar for it", async () => {
+    content = 600;
+    const { refuse } = start();
+    await refuse();
+    await refuse();
+    expect(frame()).toHaveAttribute("data-notice-room", "bare");
+    expect(room()).toBe(200);
+  });
 });

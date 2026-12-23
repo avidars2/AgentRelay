@@ -26,8 +26,9 @@ test("no width removes anything from the bar", () => {
 });
 
 test("every box that scrolls is positioned, so hidden words inside never stretch the page", () => {
-  // The alerts panel floats, which positions it as well.
-  const floating = [".alerts-panel"];
+  // The alerts panel and the notices float, which positions them as well. A
+  // section is positioned by its own rule.
+  const floating = [".alerts-panel", ".notices-kept", ".frame[data-notice-room] .section.section.section"];
   // Boxes of the designs. Measured at 1280 and 1440 px, none of them stretches
   // the page. A new one has to be positioned or measured first.
   const measured = [".cc-rail", ".cc-machines", ".cc-scroll", ".c-panel", ".c-list", ".theme-c .section:has(> .c-overview)"];
@@ -51,21 +52,25 @@ test("a long state never pushes a task card past its column", () => {
 // The rules of one selector in a sheet.
 const rules = (text: string, selector: string) => text.split(`  ${selector} {`)[1]?.split("}")[0] ?? "";
 
-test("while a notice is shown every section ends above it, whatever padding its design gives it", () => {
-  const selector = ".frame:has(.notice) .section.section.section";
-  expect(rules(css, selector)).toMatch(/[^-]padding-bottom: var\(--notice-room\); scroll-padding-bottom: var\(--notice-room\);/);
-  // The part of a selector that decides which rule wins: classes and attributes.
-  const weight = (name: string) => name.replace(/:(has|is)\(([^)]*)\)/g, (_, __, inner: string) => inner.split(",")[0]!)
-    .match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0;
-  for (const file of globSync("src/variants/*/*.css")) {
-    for (const [, names, body] of readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      if (!/\.section\b[^ ]*$|\.section:has\(.*\)$/.test(names!.trim()) || !/padding/.test(body!)) continue;
-      expect(weight(names!), `${file} ${names!.trim()}`).toBeLessThan(weight(selector));
-      expect(body, `${file} ${names!.trim()}`).not.toContain("!important");
-    }
+test("the room for notices is added after the page and changes the size of nothing in it", () => {
+  const selector = ".frame[data-notice-room] .section.section.section";
+  expect(rules(css, selector).trim()).toBe("overflow-y: auto; scroll-padding-bottom: var(--notice-room);");
+  expect(rules(css, ".frame[data-notice-room] .section::after").trim()).toBe('content: ""; display: block; height: var(--notice-room);');
+  // A new scroll bar would make the page narrower.
+  expect(rules(css, ".frame[data-notice-room=bare] .section").trim()).toBe("scrollbar-width: none;");
+  // No other rule may react to a notice, because it would move the page.
+  expect(css.match(/data-notice-room|:has\(\.notice/g)).toHaveLength(3);
+  for (const file of globSync("src/**/*.css").filter(name => !name.endsWith("shell.css"))) {
+    expect(readFileSync(file, "utf8"), file).not.toMatch(/notice-room|:has\(\.notice/);
   }
-  // More notices than fit scroll in their own box, so there is always page left.
-  expect(rules(css, ".notices")).toMatch(/max-height: 45dvh; overflow: auto;/);
+  // The room must reach a section that a design never lets scroll. Classes and attributes decide which rule wins.
+  const weight = (name: string) => name.replace(/:has\(([^)]*)\)/g, "$1").match(/\.[\w-]+|\[[^\]]*\]/g)?.length ?? 0;
+  const fixed = globSync("src/variants/*/*.css").flatMap(file =>
+    [...readFileSync(file, "utf8").matchAll(/([^{}]*\.section[^{}]*)\{[^{}]*overflow: hidden/g)].map(([, name]) => name!.trim()));
+  expect(fixed).toHaveLength(2);
+  for (const name of fixed) expect(weight(name), name).toBeLessThan(weight(selector));
+  // Those that stay scroll in their own box when they are many, so a part of the page is always free.
+  expect(rules(css, ".notices-kept")).toMatch(/max-height: calc\(100dvh - 14rem\); overflow: auto;/);
 });
 
 test("only the body of a dialog scrolls, so its actions stay in sight", () => {
