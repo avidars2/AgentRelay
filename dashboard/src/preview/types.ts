@@ -7,6 +7,8 @@ export interface PreviewSource extends WorkspaceSource {
   load(scenario: Scenario): void;
   reset(): void;
   setMachineConnected(machineId: string, connected: boolean): void;
+  // Somebody else shows another key for this machine, as in a warning.
+  presentOtherKey(machineId: string): void;
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
@@ -35,6 +37,8 @@ export type State = {
   // Who held a primary role when its access was revoked. The service keeps
   // that holder until somebody takes the role, but no view shows it as primary.
   revokedHolders: Partial<Record<Role, string>>;
+  // Keys that an accepted new identity replaced, by machine. They never count again.
+  replacedKeys: Record<string, string[]>;
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.

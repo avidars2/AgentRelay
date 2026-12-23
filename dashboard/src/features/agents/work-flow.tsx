@@ -47,6 +47,7 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
     <p><strong>{agent.name} takes no new work.</strong> It can still report on the work it has.</p>
     <ul>
       <li>Work that has not started waits until you resume {agent.name}.</li>
+      {agent.role === "orchestrator" && <li>It creates and sends no tasks meanwhile. You still can.</li>}
       {agent.primary && <li>{agent.name} stays {position(agent.role, true)}. Nobody is promoted in its
         place{accepts && ", so offered work is not accepted meanwhile"}.</li>}
       <li>Its role, its working session and its tasks do not change.</li>

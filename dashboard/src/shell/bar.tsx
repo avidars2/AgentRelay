@@ -1,8 +1,10 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useId, useReducer } from "react";
+import { useId, useReducer, useRef, useState } from "react";
 import { scenarios, variations, type Connection, type Scenario } from "../contracts";
 import { useOverlay } from "../components/overlay";
+import { clock } from "../shared/format";
+import { isLive, type LiveSource } from "../shared/live";
 import type { PreviewSource } from "../shared/preview";
 import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
@@ -13,6 +15,10 @@ const connectionText = {
   connecting: "Connecting", online: "Connected", reconnecting: "Reconnecting",
   offline: "Service offline", signed_out: "Signed out", error: "Connection problem"
 };
+// What an answering service would not give. It is not offline then.
+const refusedText = { tabs: "Too many open tabs", view: "No current view" };
+const label = (connection: Connection) => (connection.state === "reconnecting" || connection.state === "offline") &&
+  connection.cause ? refusedText[connection.cause] : connectionText[connection.state];
 // These do not end by waiting, so the operator gets a way out.
 const stuck: Connection["state"][] = ["offline", "signed_out", "error"];
 
@@ -26,7 +32,10 @@ const failures: Record<Failure, { item: string; armed: string }> = {
 
 export function ShellBar() {
   const workspace = useWorkspace();
-  const { view, preview, variation, setVariation, scenario, connection } = workspace;
+  const { view, source, preview, variation, setVariation, scenario, connection } = workspace;
+  const live = isLive(source) ? source : null;
+  // A stopped service may come back, and reloading would drop unanswered actions.
+  const again = live && connection.state !== "error" ? live : null;
   return <header className="shell-bar">
     {preview
       ? <p className="synthetic"><FlaskConical aria-hidden="true" size={14} />
@@ -54,17 +63,57 @@ export function ShellBar() {
       {/* The reason is text, because a tooltip needs a pointer. */}
       <span role="status" className="connection" data-state={connection.state}
         title={"reason" in connection ? connection.reason : undefined}>
-        {connectionText[connection.state]}
+        {label(connection)}
         {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
-      {stuck.includes(connection.state) &&
-        <button type="button" className="bar-button" onClick={reloadPage}>Reload</button>}
+      {(stuck.includes(connection.state) || ("cause" in connection && connection.cause)) &&
+        <button type="button" className="bar-button" onClick={again ? () => again.reconnect() : reloadPage}>
+          {again ? "Try now" : "Reload"}</button>}
       {/* One boundary each, so a broken control never hides Freeze all. */}
       {globalControls.map((Control, index) => <Boundary key={index} fallback={retry =>
         <span role="alert" className="control-failed">A control here failed to draw.
           <button type="button" className="bar-button" onClick={retry}>Draw it again</button></span>}>
         <Control /></Boundary>)}
+      {live && <Session source={live} />}
     </div>
+    <Stale />
   </header>;
+}
+
+// Says that everything below is from before, for as long as that is so.
+function Stale() {
+  const { view, connection } = useWorkspace();
+  const online = connection.state === "online";
+  const until = useRef<number>(null);
+  if (online) until.current = view.now;
+  if (online) return null;
+  return <p className="stale"><strong>Old data.</strong> The workspace below is as it was
+    {until.current === null ? " before the connection was lost" : ` at ${clock(until.current)}`}. It may have
+    changed. Actions wait until the connection is back.</p>;
+}
+
+// Ending the session is no workspace action. The menu makes it two steps.
+function Session({ source }: { source: LiveSource }) {
+  const overlay = useOverlay();
+  const [state, setState] = useState<"idle" | "waiting" | "failed">("idle");
+  async function leave() {
+    setState("waiting");
+    // Confirmed, the page is replaced by the signed-out one.
+    setState(await source.signOut() ? "idle" : "failed");
+  }
+  return <>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="bar-button">Session</DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={overlay}>
+        <DropdownMenu.Content className="menu" align="end" sideOffset={4}>
+          <DropdownMenu.Item className="menu-item" onSelect={() => void leave()}>Sign out
+            <small>Signs out every tab of this browser. To return you need a new link from the terminal.
+              Agents keep working.</small></DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+    <span role="status" className="sign-out">{state === "waiting" ? "Signing out"
+      : state === "failed" ? "Not signed out. The service did not confirm it." : ""}</span>
+  </>;
 }
 
 function Simulate() {
@@ -75,6 +124,8 @@ function Simulate() {
   const [, redraw] = useReducer((count: number) => count + 1, 0);
   if (!preview) return null;
   const armed = preview.failure ?? null;
+  const machines = view.machines.filter(machine => !machine.host &&
+    (machine.trust === "paired" || machine.identityWarning !== null));
   const failure = (kind: Failure) => <DropdownMenu.Item className="menu-item" onSelect={() => {
     preview.failNext(armed === kind ? null : kind);
     redraw();
@@ -86,10 +137,11 @@ function Simulate() {
       <DropdownMenu.Portal container={overlay}>
         <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
           {/* The host runs the workspace, so it cannot leave it. */}
-          {view.machines.filter(machine => machine.trust === "paired" && !machine.host).map(machine =>
-            <DropdownMenu.Item key={machine.id} className="menu-item"
-              onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
-              {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
+          {machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
+            onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
+            {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
+          {preview.presentOtherKey && machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
+            onSelect={() => preview.presentOtherKey?.(machine.id)}>Show another key for {machine.name}</DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

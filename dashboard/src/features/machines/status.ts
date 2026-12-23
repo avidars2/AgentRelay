@@ -22,15 +22,40 @@ const trustText: Record<Machine["trust"], Status> = {
   revoked: { label: "Trust removed", tone: "neutral",
     detail: "You removed trust. It must be forgotten and paired again to return." }
 };
-export const trust = (machine: Machine): Status => trustText[machine.trust];
+// "changed" has two causes. Another key was shown, or the service could not
+// confirm its stored approval. Both can be true at once.
+//   again      no other key is known. The same key needs a fresh approval.
+//   new        another key was shown. Keep the trusted one or accept that one.
+//   returned   as new, but the machine shows its trusted key again and still
+//              cannot connect. Its approval was not confirmed.
+//   different  another key is shown now, and there is no approval left to keep.
+export type IdentityCase = "none" | "again" | "new" | "returned" | "different";
+export function identityCase({ trust, fingerprint, presentedFingerprint, identityWarning }: Machine): IdentityCase {
+  const other = presentedFingerprint !== null && presentedFingerprint !== fingerprint;
+  if (identityWarning) return trust === "changed" && fingerprint !== null && presentedFingerprint === fingerprint ? "returned" : "new";
+  return trust !== "changed" ? "none" : other ? "different" : "again";
+}
+export const trust = (machine: Machine): Status => !["again", "returned"].includes(identityCase(machine)) ? trustText[machine.trust]
+  : { label: "Needs approval again", tone: "warn",
+      detail: "The stored approval could not be confirmed. It cannot connect until you compare and approve it again." };
+// What waits for the operator about the identity. Null when nothing does.
+export function identity(machine: Machine): Status | null {
+  const now = identityCase(machine);
+  if (now === "none") return null;
+  if (now === "returned") return { label: "Another key was shown", tone: "warn", detail: "It was refused. The trusted key is back, but its approval must be given again." };
+  return machine.trust === "changed" ? trust(machine)
+    : { label: "Another key was shown", tone: "warn", detail: "It was refused, and the approved connection goes on." };
+}
 
 // Only a paired machine is expected to be reachable, so only it can be offline.
+// An open warning does not end the approval, so such a machine is expected too.
+const expected = (machine: Machine) => machine.trust === "paired" || machine.identityWarning !== null;
 export const connection = (machine: Machine): Status => machine.connected === null
   ? { label: "Connection unknown", tone: "unknown", detail: "The service did not report whether it is connected." }
   : machine.connected
     ? { label: "Connected", tone: "ok", detail: "Reachable now. Being connected never renews a working session." }
-    : { label: "Not connected", tone: machine.trust === "paired" ? "danger" : "neutral",
-        detail: machine.trust === "paired" ? "Not reachable now. Session clocks keep running while it is away."
+    : { label: "Not connected", tone: expected(machine) ? "danger" : "neutral",
+        detail: expected(machine) ? "Not reachable now. Session clocks keep running while it is away."
           : "Not reachable now." };
 
 export type SessionState = "none" | "expired" | "paused" | "active";

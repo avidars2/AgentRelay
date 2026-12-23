@@ -2,6 +2,7 @@
 // The service decides every action again. These rules only choose what to
 // offer and explain, from what the operator can already see.
 import type { Agent, Capability, Phase, TaskView, WorkspaceView } from "../../contracts";
+import { needsAttention } from "../../shared/attention";
 import { agentStatus, isOpen, taskStatus } from "../../shared/format";
 import type { TaskFilters } from "../../shared/workspace";
 
@@ -70,13 +71,9 @@ export const columns = [
 ] as const;
 type ColumnId = typeof columns[number]["id"];
 
-// An attempt that may have effects and that only the operator can settle.
-const needsSettling = (task: TaskView) => task.activeRevision !== null &&
-  (task.phase === "uncertain" || task.phase === "cancelling" || task.phase === "correction");
-
 export function columnOf(task: TaskView): ColumnId {
   if (!isOpen(task)) return "closed";
-  if (task.hold || needsSettling(task)) return "attention";
+  if (needsAttention(task)) return "attention";
   if (task.phase === "created") return "unsent";
   if (task.phase === "running") return "working";
   return task.phase === "verification" ? "checking" : "queued";

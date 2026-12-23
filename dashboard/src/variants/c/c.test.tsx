@@ -168,6 +168,8 @@ test("a map too large to read says so and offers the list", async () => {
   });
   await user.click(within(chart()).getByRole("button", { name: "show the list" }));
   expect(screen.getByRole("radio", { name: "List" })).toBeChecked();
+  // The button is gone, so the keyboard goes on at the choice it made.
+  expect(screen.getByRole("radio", { name: "List" })).toHaveFocus();
   expect(at("agent:extra-22")).toBeVisible();
 });
 
@@ -335,4 +337,18 @@ test("every text color of the theme meets AA on every ground it stands on", () =
     for (const ground of grounds) expect(contrast(token(name), ground), `${name} on ${ground}`).toBeGreaterThanOrEqual(4.5);
   }
   expect(contrast(token("on-accent"), token("accent"))).toBeGreaterThanOrEqual(4.5);
+});
+
+test("another key is told on the map, in the list and under a heading that fits a refused one", async () => {
+  const { user, source } = await open("Normal day");
+  act(() => source.presentOtherKey!("mobile"));
+  await settle();
+  const group = within(panel()).getByRole("region", { name: "Machine identity" });
+  expect(group).toHaveTextContent("Another key was shown");
+  expect(panel()).not.toHaveTextContent("Identity changed");
+  expect(at("machine:mobile")).toHaveTextContent(/Another key was shown.*Connected/);
+  await user.click(screen.getByRole("radio", { name: "List" }));
+  const facts = within(chart()).getByRole("region", { name: "Build laptop" });
+  expect(within(facts).getByText("Another key was shown")).toHaveAttribute("data-tone", "warn");
+  expect(within(facts).getByText("Connected")).toBeVisible();
 });

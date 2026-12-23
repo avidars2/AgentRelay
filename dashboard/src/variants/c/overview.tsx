@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import { count, spread } from "../../features/agents/model";
 import { useWorkspace } from "../../shared/workspace";
@@ -33,6 +33,7 @@ export function Overview() {
   const focus = useFocus();
   const data = useMemo(() => chart(view), [view]);
   const name = useId();
+  const asList = useRef<HTMLInputElement>(null);
   // The map cannot be drawn where elements report no size. The list always can.
   const measurable = typeof ResizeObserver !== "undefined";
   const drawn = measurable ? form : "List";
@@ -43,7 +44,7 @@ export function Overview() {
         <h1>Delegation</h1>
         <fieldset className="c-forms"><legend className="sr-only">Show delegation as</legend>
           {forms.map(item => <label key={item}><input type="radio" name={name} className="sr-only"
-            checked={drawn === item} onChange={() => setForm(item)} />{item}</label>)}
+            ref={item === "List" ? asList : undefined} checked={drawn === item} onChange={() => setForm(item)} />{item}</label>)}
         </fieldset>
         <p className="text-muted">{spread(view)}{connection.state !== "online" && ". Not live now"}
           {view.frozen && ". New work is frozen"}</p>
@@ -51,7 +52,11 @@ export function Overview() {
       {data.loose.length > 0 && <p className="callout c-loose">{count(data.loose.length, "open task")} with no agent in this
         view. <Button tone="quiet" onClick={() => go("Tasks", { task: data.loose[0]!.id })}>Show in Tasks</Button></p>}
       {!measurable && form === "Map" && <p className="callout">This browser cannot draw the map. The list shows the same.</p>}
-      {drawn === "Map" ? <DelegationMap data={data} focus={focus} onList={() => setForm("List")} /> : <DelegationList data={data} focus={focus} />}
+      {drawn === "Map" ? <DelegationMap data={data} focus={focus} onList={() => {
+        // The button leaves with the map, so the keyboard moves to the choice.
+        asList.current?.focus();
+        setForm("List");
+      }} /> : <DelegationList data={data} focus={focus} />}
     </section>
   </div>;
 }

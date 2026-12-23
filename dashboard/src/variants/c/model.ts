@@ -2,7 +2,7 @@
 // Neither of them reads the view on its own, so they cannot disagree.
 import type { Agent, Machine, TaskView, WorkspaceView } from "../../contracts";
 import { byRank, count, hierarchy, roleName, type Branch } from "../../features/agents/model";
-import { connection, trust } from "../../features/machines/status";
+import { connection, identity, trust } from "../../features/machines/status";
 import { isOpen, type Tone } from "../../shared/format";
 
 // Worst first. A task counts once, under the first that fits it.
@@ -130,6 +130,8 @@ export const clientText = ({ clients }: Region) => clients ? `${count(clients, "
 export const regionFacts = ({ machine }: Region): { text: string; tone: Tone }[] => machine ? [
     { text: machine.platform ?? "Platform not reported", tone: machine.platform ? "neutral" : "unknown" },
     ...machine.trust === "paired" ? [] : [trust(machine)].map(({ label, tone }) => ({ text: label, tone })),
+    // A warning next to a trust that still holds, or that has another problem too.
+    ...[identity(machine)].flatMap(found => found && found.label !== trust(machine).label ? [{ text: found.label, tone: found.tone }] : []),
     // Only a paired machine is expected to connect.
     ...machine.trust === "paired" ? [connection(machine)].map(({ label, tone }) => ({ text: label, tone })) : []
   ] : [{ text: "Connection unknown", tone: "unknown" }];

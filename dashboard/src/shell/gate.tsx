@@ -1,0 +1,46 @@
+import { useEffect, useRef } from "react";
+import type { Connection } from "../contracts";
+import type { LiveSource } from "../shared/live";
+import { reloadPage } from "./reload";
+
+const signedOut = {
+  link: "Sign in from the terminal", expired: "Your session has ended", operator: "You are signed out"
+};
+function heading(connection: Connection) {
+  const cause = "cause" in connection ? connection.cause : undefined;
+  if (cause === "tabs") return "Too many open tabs";
+  if (cause === "view") return "No current view";
+  switch (connection.state) {
+    case "signed_out": return signedOut[connection.cause ?? "link"];
+    case "reconnecting": return "Reconnecting";
+    case "offline": return "Service offline";
+    case "error": return "Connection problem";
+    default: return connection.state === "connecting" && connection.signingIn ? "Signing in" : "Opening the workspace";
+  }
+}
+
+// What a live page shows while it has no view that it may show: before the
+// first one, and after the session is gone. It never shows workspace data.
+export function LiveGate({ source, connection }: { source: LiveSource; connection: Connection }) {
+  const title = heading(connection);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => { document.title = `${title} · AgentRelay`; }, [title]);
+  // The control that had the focus is gone together with the workspace.
+  useEffect(() => { if (document.activeElement === document.body) main.current?.focus(); }, []);
+  const out = connection.state === "signed_out";
+  return <div className="theme-plain gate"><main ref={main} tabIndex={-1} className="live-gate">
+    <h1>{title}</h1>
+    <div role={"reason" in connection ? "alert" : "status"}>
+      <p>{"reason" in connection ? connection.reason
+        : connection.state === "connecting" && connection.signingIn ? "Checking the link from the terminal."
+        : "Connecting to the workspace service on this computer."}</p>
+      {out && <p>Open a new link from the terminal. Run the dashboard command there again, with --link if the
+        service is still running. Then open the link that it prints in this browser, also in this tab.</p>}
+    </div>
+    {connection.state === "error"
+      ? <button type="button" className="btn btn-primary" onClick={reloadPage}>Reload the page</button>
+      : "reason" in connection && <button type="button" className="btn btn-primary"
+          // Another tab may have signed in, or the service may be back.
+          onClick={() => source.reconnect()}>{out ? "Check again" : "Try now"}</button>}
+  </main></div>;
+}

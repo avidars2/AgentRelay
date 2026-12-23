@@ -44,7 +44,8 @@ export const machines: Machine[] = [
 const bench: Machine = { ...machine("bench", "Test bench", "Linux", ""), trust: "unpaired", connected: false, route: null,
   fingerprint: null, presentedFingerprint: "e410-6a7b-03fd" };
 const renderBox: Machine = { ...machine("render", "Render box", "Linux", "91d4-c3e8-7f20"), trust: "changed", connected: false,
-  route: null, lastContact: seedTime - 2_900 * minute, presentedFingerprint: "5b07-fe19-d6a2" };
+  route: null, lastContact: seedTime - 2_900 * minute, presentedFingerprint: "5b07-fe19-d6a2",
+  identityWarning: { fingerprint: "5b07-fe19-d6a2", attempts: 3, firstAt: seedTime - 190 * minute, lastAt: seedTime - 12 * minute } };
 const loaner: Machine = { ...machine("loaner", "Loaner laptop", "macOS", "0dd6-7e52-a18c"), discovered: false, trust: "revoked",
   connected: false, route: null, lastContact: seedTime - 8_600 * minute };
 

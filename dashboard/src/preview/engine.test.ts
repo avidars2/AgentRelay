@@ -5,7 +5,7 @@ import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
 import { maxHoldMs } from "./messages";
-import { setConnected } from "./people";
+import { presentOtherKey, setConnected } from "./people";
 import { advance, createTask } from "./tasks";
 import type { State } from "./types";
 
@@ -530,6 +530,23 @@ test("a paused or used-up agent takes no new work", () => {
   expect(accept(state)).toThrow("cannot take new work");
 });
 
+test("a paused or used-up orchestrator hands out nothing new, may still report, and never stops the operator", () => {
+  let state = seed("Normal day");
+  const offer = (from: State) => () => advance(structuredClone(from), "iris", "deliver", "save-review", task(from, "save-review").version);
+  const create = (from: State) => () => createTask(structuredClone(from), "iris", newTask);
+  expect(offer(state)()).toContain("Offered");
+  expect(create(state)()).toContain("Created");
+  agent(state, "iris").usage = { used: 100, limit: 100, unit: "%", resetsAt: null };
+  for (const act of [offer, create]) expect(act(state)).toThrow("Iris cannot hand out new work now.");
+  agent(state, "iris").usage = null;
+  state = done(state, { kind: "pause", agentId: "iris", paused: true, ...rules(state) });
+  for (const act of [offer, create]) expect(act(state)).toThrow("Iris cannot hand out new work now.");
+  // Stopping work and answering for it is no new work.
+  expect(advance(structuredClone(state), "iris", "cancel", "save-review", task(state, "save-review").version)).toContain("Cancelled");
+  done(state, { kind: "create", task: newTask });
+  done(state, { kind: "deliver", ...on(state, "save-review") });
+});
+
 test("the open task limit binds the operator and the agents", () => {
   const state = seed("Normal day");
   const spare = task(state, "compass-icons");
@@ -603,10 +620,119 @@ test("pausing and revoking are never refused as stale, but giving back is", () =
   for (const body of widening) refused(start, body, "stale");
 });
 
+const machine = (state: State, id: string) => state.view.machines.find(item => item.id === id)!;
+const warningOf = (state: State, id: string) =>
+  ({ fingerprint: machine(state, id).identityWarning!.fingerprint, firstAt: machine(state, id).identityWarning!.firstAt });
+const decideKey = (state: State, id: string, fingerprint: string | null, warning = warningOf(state, id)): IntentBody =>
+  ({ kind: "device", machineId: id, action: "accept_change", fingerprint, warning });
+const shown = (from: State, id: string) => {
+  const state = structuredClone(from);
+  presentOtherKey(state, id);
+  return state;
+};
+
+test("another key warns without touching the approved connection, and keeping the identity ends it", () => {
+  const start = seed("Normal day");
+  let state = shown(shown(start, "mobile"), "mobile");
+  expect(machine(state, "mobile")).toMatchObject({ trust: "paired", connected: true, fingerprint: "b83f-1d06-ce47",
+    identityWarning: { attempts: 2, firstAt: start.view.now, lastAt: start.view.now } });
+  // Sessions and running work go on.
+  expect(state.view.agents).toEqual(start.view.agents);
+  expect(task(state, "demo-1").phase).toBe("running");
+  // Away, only the other key is left to see. Back, the approved one works again.
+  setConnected(state, "mobile", false);
+  expect(machine(state, "mobile").trust).toBe("changed");
+  setConnected(state, "mobile", true);
+  expect(machine(state, "mobile")).toMatchObject({ trust: "paired", identityWarning: { attempts: 2 } });
+  state = done(state, decideKey(state, "mobile", "b83f-1d06-ce47"));
+  expect(machine(state, "mobile")).toMatchObject({ trust: "paired", connected: true, fingerprint: "b83f-1d06-ce47",
+    presentedFingerprint: null, identityWarning: null });
+});
+
+test("a decision must name the open warning, and an older one changes nothing", () => {
+  const before = shown(seed("Normal day"), "mobile");
+  const old = warningOf(before, "mobile");
+  const state = shown(before, "mobile");
+  const now = warningOf(state, "mobile");
+  expect(now.fingerprint).not.toBe(old.fingerprint);
+  for (const key of [machine(state, "mobile").fingerprint!, now.fingerprint]) {
+    refused(state, decideKey(state, "mobile", key, old), "stale");
+    refused(state, decideKey(state, "mobile", key, { ...now, firstAt: now.firstAt - 1 }), "stale");
+    refused(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key }, "stale");
+  }
+  refused(state, decideKey(state, "mobile", old.fingerprint), "conflict");
+  // Nothing is open any more, so the same answer comes too late.
+  const settled = done(state, decideKey(state, "mobile", "b83f-1d06-ce47"));
+  refused(settled, decideKey(state, "mobile", now.fingerprint), "stale");
+  // Trusting a new machine answers no warning.
+  refused(state, { kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd", warning: now }, "stale");
+});
+
+test("an accepted new key ends the old connection, and the replaced key never counts again", () => {
+  let state = shown(seed("Normal day"), "mobile");
+  const next = machine(state, "mobile").presentedFingerprint!;
+  state = done(state, decideKey(state, "mobile", next));
+  expect(machine(state, "mobile")).toMatchObject({ trust: "paired", fingerprint: next, identityWarning: null });
+  // The sessions belonged to the old key. Their running work is unknown now.
+  expect(state.view.agents.filter(item => item.machine === "mobile").map(item => item.session)).toEqual([null, null]);
+  expect(task(state, "demo-1").phase).toBe("uncertain");
+  expect(state.history.some(item => item.summary.includes("2 working sessions ended."))).toBe(true);
+  refused(state, { kind: "pause", agentId: "flint", paused: true, ...rules(state) }, "unknown_target");
+  state = shown(state, "mobile");
+  machine(state, "mobile").presentedFingerprint = "b83f-1d06-ce47";
+  refused(state, decideKey(state, "mobile", "b83f-1d06-ce47"), "stale");
+  // Removing trust ends the warning too, and forgetting lifts the block.
+  state = done(state, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null });
+  expect(machine(state, "mobile")).toMatchObject({ trust: "revoked", identityWarning: null, presentedFingerprint: null });
+  const forgot = run(state, { kind: "device", machineId: "mobile", action: "forget", fingerprint: null });
+  expect(forgot.outcome).toMatchObject({ status: "confirmed", summary: expect.stringContaining("The block on its key ends.") });
+  expect(forgot.state.replacedKeys).toEqual({});
+});
+
+test("an approval that was not confirmed: keeping ends only the warning, and the same key is approved after it", () => {
+  let state = shown(seed("Normal day"), "mobile");
+  const key = "b83f-1d06-ce47";
+  Object.assign(machine(state, "mobile"), { trust: "changed", connected: false, presentedFingerprint: key });
+  refused(state, decideKey(state, "mobile", warningOf(state, "mobile").fingerprint), "conflict");
+  state = done(state, decideKey(state, "mobile", key));
+  expect(machine(state, "mobile")).toMatchObject({ trust: "changed", connected: false, presentedFingerprint: key, identityWarning: null });
+  state = done(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key });
+  expect(machine(state, "mobile")).toMatchObject({ trust: "paired", fingerprint: key });
+  expect(state.replacedKeys).toEqual({});
+});
+
+test("while pairing is off only keeping the identity goes through", () => {
+  const state = shown(seed("Normal day"), "mobile");
+  state.view.capabilities.device = { available: false, reason: "Machine pairing is off." };
+  const { fingerprint } = warningOf(state, "mobile");
+  refused(state, decideKey(state, "mobile", fingerprint), "unavailable");
+  refused(state, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null }, "unavailable");
+  refused(state, decideKey(state, "mobile", "b83f-1d06-ce47", { fingerprint, firstAt: 1 }), "stale");
+  expect(machine(done(state, decideKey(state, "mobile", "b83f-1d06-ce47")), "mobile").identityWarning).toBeNull();
+});
+
+test("the history tells the life of a warning in fingerprints and counts, and a flood adds little", () => {
+  const told = (state: State) => state.history.filter(item => item.action === "identity_warning").map(item => [item.actor, item.summary]);
+  let state = seed("Normal day");
+  const old = told(state).length;
+  for (let count = 0; count < 11; count++) state = shown(state, "mobile");
+  const key = warningOf(state, "mobile").fingerprint;
+  const kept = done(state, decideKey(state, "mobile", "b83f-1d06-ce47"));
+  expect(told(kept).slice(old)).toEqual([
+    ["service", expect.stringMatching(/^Another key \([0-9a-f-]+\) claims to be Build laptop\. The recorded key is b83f-1d06-ce47\. It was not let in\.$/)],
+    ["service", expect.stringMatching(/^Another key claimed to be Build laptop again, 10 attempts so far, last with /)],
+    ["operator", `The identity warning of Build laptop ended after 11 attempts. The recorded key b83f-1d06-ce47 was kept, not ${key}.`]
+  ]);
+  expect(told(done(state, decideKey(state, "mobile", key))).at(-1)).toEqual(["operator",
+    `The identity warning of Build laptop ended after 11 attempts. The key ${key} was accepted instead of b83f-1d06-ce47.`]);
+  expect(told(done(state, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null })).at(-1)).toEqual(["operator",
+    `The identity warning of Build laptop about ${key} ended after 11 attempts, because its trust was removed.`]);
+});
+
 test("devices need a matching fingerprint and never bring a session", () => {
   let state = seed("Conflicting instructions");
   const act = (machineId: string, action: "trust" | "accept_change" | "revoke" | "forget", fingerprint: string | null = null): IntentBody =>
-    ({ kind: "device", machineId, action, fingerprint });
+    ({ kind: "device", machineId, action, fingerprint, ...(action === "accept_change" ? { warning: warningOf(state, machineId) } : {}) });
   refused(state, act("render", "accept_change"), "confirmation_required");
   refused(state, act("studio", "revoke"), "forbidden");
   refused(state, act("remote", "forget"), "conflict");
