@@ -899,9 +899,10 @@ class Devices implements DeviceService {
     }
     const next = { trust: "paired" as const, fingerprint: approved, presented: null, rejected: null, cleanup: false, claim: null,
       blocked: false, replaced, seal: seal(secret, this.self.machine, row.id, approved) };
-    const outcome = this.confirm(request, action === "trust"
-      ? `Trusted ${row.name}. Its agents still need a working session.`
-      : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,
+    // The recorded key can need its approval again. It is no new identity then.
+    const done = action === "trust" ? `Trusted ${row.name}` : row.fingerprint === approved ? `Approved ${row.name} again`
+      : `Accepted the new identity of ${row.name}`;
+    const outcome = this.confirm(request, `${done}. Its agents still need a working session.`,
     () => {
       this.store({ ...row, ...next });
       this.warn("accepted", row);

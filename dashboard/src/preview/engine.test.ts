@@ -696,7 +696,11 @@ test("an approval that was not confirmed: keeping ends only the warning, and the
   refused(state, decideKey(state, "mobile", warningOf(state, "mobile").fingerprint), "conflict");
   state = done(state, decideKey(state, "mobile", key));
   expect(machine(state, "mobile")).toMatchObject({ trust: "changed", connected: false, presentedFingerprint: key, identityWarning: null });
-  state = done(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key });
+  // The recorded key is no new identity.
+  const again = run(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key });
+  expect(again.outcome).toMatchObject({ status: "confirmed", summary: expect.stringMatching(/^Approved Build laptop again\. /) });
+  state = again.state;
+  expect(state.history.at(-1)!.summary).toMatch(/^Approved Build laptop again\. /);
   expect(machine(state, "mobile")).toMatchObject({ trust: "paired", fingerprint: key });
   expect(state.replacedKeys).toEqual({});
 });
