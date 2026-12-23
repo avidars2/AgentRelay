@@ -46,6 +46,18 @@ export class TaskJournal {
     return Number(row?.total);
   }
 
+  // Tasks that are not closed. The dashboard refuses new ones at its limit.
+  openCount() {
+    const row = this.db.prepare(`
+      SELECT count(*) AS total FROM task_history
+      WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase') NOT IN
+        ('completed', 'cancelled', 'failed', 'superseded')
+    `).get();
+    return Number(row?.total);
+  }
+
   history(id: string, version: number): Task {
     const row = this.db.prepare(
       "SELECT snapshot FROM task_history WHERE task_id=? AND version=?"

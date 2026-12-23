@@ -77,6 +77,40 @@ export class Authority {
     return this.changed();
   }
 
+  // Moves a session to a role as primary or supporting. Accepted work stays
+  // with its owner. Tier C never follows a session into another role.
+  assign(session: string, role: Role, primary: boolean, now: number) {
+    const current = this.active(session, now);
+    const moved = current.role !== role;
+    const tier: Tier = moved && current.tier === "C" ? "B" : current.tier;
+    if (moved || !primary) {
+      this.db.prepare("DELETE FROM task_primaries WHERE session=?").run(session);
+    }
+    if (moved) {
+      this.db.prepare("UPDATE task_grants SET role=?, tier=? WHERE session=?").run(role, tier, session);
+    }
+    if (primary) {
+      this.db.prepare("INSERT OR REPLACE INTO task_primaries VALUES (?,?)").run(role, session);
+    }
+    return { ...this.changed(), role, tier, primary, lowered: tier !== current.tier };
+  }
+
+  // The session that holds a role, also after its working session ended.
+  holder(role: Role) {
+    const row = this.db.prepare("SELECT session FROM task_primaries WHERE role=?").get(role);
+    return row ? String(row.session) : null;
+  }
+
+  // The operator console creates tasks through this session.
+  activePrimary(role: Role, now: number) {
+    const row = this.db.prepare(
+      "SELECT session, task_grants.role AS role, tier, expires FROM task_primaries " +
+      "JOIN task_grants USING(session) WHERE task_primaries.role=? AND expires>?"
+    ).get(role, now);
+    if (!row) throw new Denied("no_primary");
+    return row as Principal;
+  }
+
   isPrimary(actor: Principal) {
     return !!this.db.prepare("SELECT 1 FROM task_primaries WHERE role=? AND session=?")
       .get(actor.role, actor.session);

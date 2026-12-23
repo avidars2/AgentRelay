@@ -4,11 +4,14 @@ import { Authority, type Principal } from "./task-authority.js";
 import { TaskJournal } from "./task-journal.js";
 import { createTask, isTerminal, transition, type Task } from "./task-lifecycle.js";
 import { mayVerify, needsApproval, requiredCheck } from "./task-policy.js";
-import { operatorCommand, taskCommand, type Mutation, type OperatorCommand } from "./task-protocol.js";
+import {
+  operatorCommand, taskCommand, type Mutation, type OperatorCommand, type Role
+} from "./task-protocol.js";
 import { Reservations } from "./task-reservations.js";
 
 type Spec = Pick<Extract<Mutation, { op: "create" }>,
-  "work" | "instruction" | "resources" | "requires" | "timeoutMs">;
+  "work" | "instruction" | "resources" | "requires" | "timeoutMs" |
+  "title" | "repository" | "milestone" | "priority">;
 
 type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
   origin: string;
@@ -27,6 +30,16 @@ type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
 };
 
 type Actor = Principal | null; // null is reserved for the local operator console
+
+// What a caller of batch() may do inside its transaction.
+export type OperatorConsole = {
+  readonly now: number;
+  run(input: unknown): Record<string, unknown>;
+  policy(): { frozen: boolean; version: number };
+  holder(role: Role): string | null;
+  openTasks(): number;
+};
+
 function requireRule(ok: unknown, code = "forbidden"): asserts ok {
   if (!ok) throw new Denied(code);
 }
@@ -98,6 +111,35 @@ export class TaskService {
     return this.atomic(() => this.run(null, command.data, this.clock()));
   }
 
+  // One transaction for several operator commands and the caller's own
+  // writes on the shared handle. A throw rolls all of it back. The console
+  // stops working when the transaction ends.
+  batch<T>(run: (console: OperatorConsole) => T): T {
+    let open = true;
+    const inside = <R>(read: () => R) => {
+      if (!open) throw Error("Batch closed");
+      return read();
+    };
+    try {
+      return this.atomic(() => {
+        const now = this.clock();
+        return run({
+          now,
+          run: input => inside(() => {
+            const command = operatorCommand.safeParse(input);
+            if (!command.success) throw new Denied("invalid");
+            return this.run(null, command.data, now);
+          }),
+          policy: () => inside(() => this.auth.policy()),
+          holder: role => inside(() => this.auth.holder(role)),
+          openTasks: () => inside(() => this.journal.openCount())
+        });
+      });
+    } finally {
+      open = false;
+    }
+  }
+
   private visible(job: Job, actor: Actor) {
     return !actor || actor.session === job.origin || actor.session === job.owner ||
       (actor.role === "builder" && this.auth.isPrimary(actor) && !job.owner && job.phase === "delivered") ||
@@ -143,6 +185,7 @@ export class TaskService {
           ? { ...actor, primary: this.auth.isPrimary(actor), ...this.auth.policy() }
           : { sessions: this.auth.sessions(now), ...this.auth.policy() };
       case "primary": return this.auth.primary(command.session, now);
+      case "role": return this.auth.assign(command.session, command.role, command.primary, now);
       case "freeze": return this.auth.freeze(command.enabled);
       case "grant": return this.auth.grant(command, now);
       case "revoke": return this.auth.update(command.session);
@@ -203,16 +246,22 @@ export class TaskService {
   }
 
   private create(actor: Actor, command: Extract<Mutation, { op: "create" }>, now: number): Job {
-    requireRule(actor?.role === "orchestrator" && this.auth.isPrimary(actor));
+    // The operator console creates through the active primary orchestrator,
+    // which then directs the task. The instruction keeps operator priority.
+    const issuer = actor ?? this.auth.activePrimary("orchestrator", now);
+    requireRule(issuer.role === "orchestrator" && this.auth.isPrimary(issuer));
     requireRule(!this.auth.policy().frozen, "frozen");
     const { work, resources, requires, timeoutMs, instruction } = command;
+    const { title, repository, milestone, priority } = command;
     requireRule(!this.db.prepare("SELECT 1 FROM task_history WHERE task_id=?")
       .get(command.id), "task_exists");
-    for (const id of requires) requireRule(this.job(id).origin === actor.session);
+    for (const id of requires) requireRule(this.job(id).origin === issuer.session);
     requireRule(work !== "build" || resources.length, "resource_required");
     return {
       ...createTask(now), work, resources, requires, timeoutMs, instruction,
-      origin: actor.session, check: requiredCheck(work), action: "create", actor: actor.session, policy: 0
+      title, repository, milestone, priority,
+      origin: issuer.session, check: requiredCheck(work), action: "create", actor: issuer.session, policy: 0,
+      ...(actor ? {} : { instructionAuthority: "operator" as const })
     };
   }
 
