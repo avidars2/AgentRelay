@@ -592,7 +592,17 @@ describe("room for notices", () => {
     await user.click(button("third", /^Dismiss/));
     expect(card("second")).toHaveFocus();
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    // Of five, the lower two are in sight. The next one is, so nothing scrolls.
+    for (const text of ["fourth", "fifth", "sixth"]) await lose(text);
     button("second", /^Dismiss/).focus();
+    await user.keyboard("{Enter}");
+    expect(card("first")).toHaveFocus();
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    // Now no other one is in sight.
+    await user.keyboard("{Shift}");
+    button("fourth", /^Dismiss/).focus();
+    stack().scrollTop = 250;
+    fireEvent.scroll(stack());
     await user.keyboard("{Enter}");
     expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
   });

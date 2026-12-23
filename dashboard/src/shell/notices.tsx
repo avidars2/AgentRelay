@@ -102,12 +102,16 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     if (!was || was.control.isConnected) return;
     inside.current = null;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const all = [...box.current?.children ?? []] as HTMLElement[];
+    const own = box.current, all = own ? [...own.children] as HTMLElement[] : [];
     const at = Math.max(0, all.findIndex(item => item.dataset.slot === was.slot));
-    const stays = [...all.slice(at), ...all.slice(0, at).reverse()]
-      .map(item => item.querySelector<HTMLElement>(".notice:not([data-tone=ok])")).find(item => item);
-    // Only for the keyboard may it scroll, to bring the place into sight.
-    if (stays) stays.focus({ preventScroll: !keys.current });
+    const stay = [...all.slice(at), ...all.slice(0, at).reverse()]
+      .flatMap(item => [...item.querySelectorAll<HTMLElement>(".notice:not([data-tone=ok])")]);
+    const same = stay.find(item => item.closest("[data-slot]") === all[at] && all[at]?.dataset.slot === was.slot);
+    const cut = own ? [...above(own), ...below(own)] : [];
+    const to = same ?? stay.find(item => !cut.includes(item)) ?? stay[0];
+    // An answer comes by itself, so the stack scrolls only when no other notice
+    // is in sight, and only for the keyboard.
+    if (to) to.focus({ preventScroll: to === same || !cut.includes(to) || !keys.current });
     else returnFocus(causes.current.get(was.slot ?? "") ?? null, !keys.current);
   };
   // Another section, design or text can change the room, so every drawing counts.
