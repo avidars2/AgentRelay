@@ -35,7 +35,8 @@ const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the 
 const held = {
   paused: "This agent is paused. It is sent after you resume the agent.",
   usage: "This agent has used up its usage. It is sent after its client reports that there is some again.",
-  untrusted: "The machine of this agent is not trusted now."
+  untrusted: "The machine of this agent is not trusted now.",
+  frozen: "The machine of this agent is frozen. It is sent after its operator resumes."
 };
 const noStore: CredentialStore = {
   capability: () => ({ available: false, reason: pairingOff }),
@@ -101,10 +102,11 @@ export async function assemble(options: AssemblyOptions) {
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
       endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
-      // The same rule as for new work. Only the reason is worked out here.
+      // The same rule as for new work, and the freeze of another machine for its
+      // own guests. Only the reason is worked out here.
       holdOf(agent) {
-        if (sessions.mayTakeWork(agent)) return null;
-        const { session, usage } = sessions.facts([agent]).get(agent)!;
+        const { session, usage, machine } = sessions.facts([agent]).get(agent)!;
+        if (sessions.mayTakeWork(agent)) return machine !== null && channel?.isFrozen(machine) ? held.frozen : null;
         return session?.paused ? held.paused
           : usage && usage.limit !== null && usage.used >= usage.limit ? held.usage : held.untrusted;
       }
@@ -158,9 +160,11 @@ export async function assemble(options: AssemblyOptions) {
     }
     const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
       "fingerprint IN (SELECT value FROM json_each(?))");
+    const policy = db.prepare("SELECT frozen FROM task_policy");
     // Guests are programs of their own. Nothing here starts one.
     channel = createTextChannel({
       devices, clock, timers, connect: sessions.connect, attach: attachText,
+      frozen: () => policy.get()!.frozen !== 0, freezeChanged: text.sweep,
       agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
     });
     started.push(channel.close);

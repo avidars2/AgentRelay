@@ -33,7 +33,7 @@ const defaultLifetime = 7_200_000;
 const providerEndMs = 5_000;
 const usage = "Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE]\n" +
   "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.\n" +
-  "Its operator then decides what the guest is asked. Freeze here does not stop that. Stop the guest or remove trust.";
+  "Its operator then decides what the guest is asked. While AgentRelay is frozen here, the guest is asked nothing.";
 
 export async function joinService({ directory, binary, machine, show, retryAfter = defaultRetries,
   lifetimeMs = defaultLifetime, endpoint = taskEndpoint(directory) }: GuestOptions) {

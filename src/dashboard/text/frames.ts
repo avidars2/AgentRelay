@@ -39,7 +39,9 @@ export const machineFrame = z.union([
   z.strictObject({ op: z.literal("text_guests"),
     guests: z.array(z.strictObject({ guest: key, packet: online })).max(maxGuests) }),
   z.strictObject({ op: z.literal("text_seen"), guests: z.array(key).max(maxGuests) }),
-  z.strictObject({ op: z.literal("text"), guest: key, packet: z.union([request, reply]).nullable() })
+  z.strictObject({ op: z.literal("text"), guest: key, packet: z.union([request, reply]).nullable() }),
+  // Whether the sender is frozen. Its guests then get no text from anybody.
+  z.strictObject({ op: z.literal("text_frozen"), frozen: z.boolean() })
 ]);
 export type MachineFrame = z.infer<typeof machineFrame>;
 

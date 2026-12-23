@@ -607,7 +607,17 @@ test("a text held during a refused device decision leaves after it", slow, async
   const release = f.vault.hold();
   const decision = f.submit({ kind: "device", machineId: idA, action: "accept_change", fingerprint, warning: { fingerprint, firstAt } });
   await until(() => f.vault.state.waiting, "the credential store");
+  // A tab sees at once why it waits, and never that it was sent.
+  const open = await f.tab();
+  const shown = new Set<string>();
+  const note = () => open.shows(view => {
+    for (const item of view.messages) shown.add(String(item.deliveries[0]!.reason));
+    return [...shown].some(reason => /not trusted now/.test(reason));
+  }, "the reason");
+  const noted = note();
   await tell(f, id, "Meanwhile");
+  await noted;
+  assert.deepEqual([...shown], ["The machine of this agent is not trusted now."]);
   assert.match(delivery(f, "Meanwhile").reason!, /not trusted now/);
   assert.deepEqual(answers(line), []);
   f.vault.state.broken = true;
@@ -686,4 +696,178 @@ test("texts around crossing machine links give one turn each", { timeout: 120_00
   assert.deepEqual(provider.turns(), texts);
   assert.equal(host.view().messages.filter(item => item.sender === id).length, 18);
   assert.ok(crossed > 0, "no links crossed");
+});
+
+// Loses each frame about a freeze that the test names, as a crossing link does.
+function losing(f: Service, lost: (frozen: boolean) => boolean) {
+  const { devices } = f.app;
+  const { send } = devices;
+  const sent: boolean[] = [];
+  devices.send = (machine, body) => {
+    const { op, frozen } = body as { op: string; frozen: boolean };
+    if (op !== "text_frozen") return send.call(devices, machine, body);
+    sent.push(frozen);
+    return lost(frozen) ? true : send.call(devices, machine, body);
+  };
+  return sent;
+}
+const freeze = async (f: Service, enabled: boolean) => confirmed(await f.submit({ kind: "freeze", enabled }));
+const frozenThere = /machine of this agent is frozen/;
+const held = (f: Service, body: string) => until(() => frozenThere.test(delivery(f, body).reason ?? ""), `${body} to be held`);
+
+test("a frozen machine gets no new text for its guests, and the operator there sees why", slow, async t => {
+  const { host, away, provider, id } = await ready(t);
+  await freeze(away, true);
+  await tell(host, id, "While frozen there");
+  await held(host, "While frozen there");
+  host.settled("a freeze on another machine");
+  assert.equal(delivery(host, "While frozen there").state, "queued");
+  host.time.advance(5 * minute);
+  await settle();
+  assert.deepEqual(provider.turns(), []);
+  // Another agent, on this computer, is not touched.
+  const near = await rawGuest(host);
+  near.say(online());
+  await tell(host, await grant(host, near.fingerprint, "Near"), "For the near one");
+  await until(() => near.asked().length, "the text for the near one");
+  await freeze(away, false);
+  await reaches(host, "While frozen there", "delivered");
+  host.time.advance(5 * minute);
+  await settle();
+  assert.deepEqual(provider.turns(), ["While frozen there"]);
+});
+
+test("a text that meets the freeze on its way is held and gives one turn after it", slow, async t => {
+  const { host, away, provider, id } = await ready(t);
+  // The word about the freeze is lost, so the text leaves. Its answer is the word again.
+  let lose = true;
+  const told = losing(away, () => lose);
+  await freeze(away, true);
+  assert.deepEqual(told, [true]);
+  lose = false;
+  await tell(host, id, "On its way");
+  await until(() => told.length === 2, "the answer");
+  assert.equal(delivery(host, "On its way").state, "queued");
+  await tell(host, id, "Behind it");
+  await held(host, "Behind it");
+  host.time.advance(minute);
+  await settle();
+  assert.deepEqual(told, [true, true]);
+  assert.deepEqual(provider.turns(), []);
+  await freeze(away, false);
+  await reaches(host, "On its way", "delivered");
+  await reaches(host, "Behind it", "delivered");
+  assert.deepEqual(provider.turns(), ["On its way", "Behind it"]);
+});
+
+test("a lost word about a resume is told again", slow, async t => {
+  const { host, away, provider, id } = await ready(t);
+  await freeze(away, true);
+  await tell(host, id, "Waits");
+  await held(host, "Waits");
+  let lose = true;
+  const told = losing(away, () => lose);
+  await freeze(away, false);
+  await settle();
+  assert.match(delivery(host, "Waits").reason!, frozenThere);
+  lose = false;
+  away.time.advance(1_000);
+  await reaches(host, "Waits", "delivered");
+  away.time.advance(10 * minute);
+  assert.deepEqual(told, Array(7).fill(false));
+  assert.deepEqual(provider.turns(), ["Waits"]);
+});
+
+test("a turn that runs when its machine is frozen still answers, and the next text waits", slow, async t => {
+  const { host, away, provider, id } = await ready(t);
+  await tell(host, id, "SLOW and running");
+  await until(() => provider.turns().length, "the turn");
+  await freeze(away, true);
+  await tell(host, id, "The next one");
+  await held(host, "The next one");
+  provider.open();
+  await reaches(host, "SLOW and running", "delivered");
+  await settle();
+  assert.deepEqual(provider.turns(), ["SLOW and running"]);
+  await freeze(away, false);
+  await reaches(host, "The next one", "delivered");
+  assert.deepEqual(provider.turns(), ["SLOW and running", "The next one"]);
+});
+
+test("a machine that restarts frozen says so again, and a lost link shows its own reason", slow, async t => {
+  const { host, away, awayId, provider, id } = await ready(t);
+  await freeze(away, true);
+  await tell(host, id, "Over a restart");
+  await held(host, "Over a restart");
+  await away.stop();
+  await until(() => !host.machine(awayId)!.connected, "the lost link");
+  await until(() => /not connected/.test(delivery(host, "Over a restart").reason!), "the other reason");
+  await away.restart();
+  for (let waits = 0; !frozenThere.test(delivery(host, "Over a restart").reason!); waits++) {
+    assert.ok(waits < 200, "the freeze was never told");
+    await new Promise(done => setTimeout(done, 25));
+    host.time.advance(1_000);
+    away.time.advance(1_000);
+  }
+  await until(() => host.agent("Neon").state !== "offline", "the guest");
+  await settle();
+  assert.deepEqual(provider.turns(), []);
+  await freeze(away, false);
+  await reaches(host, "Over a restart", "delivered");
+  assert.deepEqual(provider.turns(), ["Over a restart"]);
+});
+
+test("a machine that does not know the word about a freeze still starts no turn", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const old = await scriptedMachine(f, { machine: idA });
+  await old.trust();
+  const line = (await old.open())!;
+  const raw = await rawGuest(f);
+  const owner = randomUUID();
+  raw.raw({ op: "text", packet: online(owner), machine: idA });
+  await until(() => listed(line)?.length, "the list");
+  line.tell({ op: "text_seen", guests: [raw.fingerprint] });
+  await freeze(f, true);
+  // It ignores the word and repeats its request, as an older service would.
+  const ask = { op: "text", guest: raw.fingerprint, packet: { kind: "ask", owner, id: 1, text: "Whatever" } };
+  const words = () => line.bodies.filter(body => body.op === "text_frozen").map(body => body.frozen);
+  for (let times = 1; times <= 3; times++) {
+    const before = words().length;
+    line.tell(ask);
+    await until(() => words().length > before, "the answer");
+  }
+  assert.equal(words().at(-1), true);
+  // Malformed ones change nothing here.
+  for (const frozen of ["true", null, 1]) line.tell({ op: "text_frozen", frozen });
+  line.tell({ op: "text_frozen", frozen: true, guest: raw.fingerprint });
+  // What a guest has already answered passes, and so does its end.
+  raw.say({ kind: "answer", owner, id: 1, text: "From before" });
+  await until(() => answers(line).length, "the answer from before");
+  assert.deepEqual(raw.asked(), []);
+  await freeze(f, false);
+  await until(() => words().at(-1) === false, "the resume");
+  line.tell(ask);
+  await until(() => raw.asked().length === 1, "the request");
+  line.socket.destroy();
+});
+
+test("a machine is told about the freeze before it hears of the guests, also after a lost link", slow, async t => {
+  const f = await assembled(t, { pairing: true });
+  const other = await scriptedMachine(f, { machine: idA });
+  await other.trust();
+  const first = (await other.open())!;
+  const raw = await rawGuest(f);
+  raw.raw({ op: "text", packet: online(), machine: idA });
+  await until(() => listed(first)?.length, "the list");
+  assert.deepEqual(first.bodies[0], { op: "text_frozen", frozen: false });
+  for (const enabled of [true, false]) {
+    first.socket.destroy();
+    await until(() => !f.machine(idA)!.connected, "the lost link");
+    await freeze(f, enabled);
+    const next = (await other.open())!;
+    await until(() => listed(next)?.length, "the next list");
+    assert.deepEqual(next.bodies[0], { op: "text_frozen", frozen: enabled });
+    next.socket.destroy();
+    await until(() => !f.machine(idA)!.connected, "the end of the next link");
+  }
 });

@@ -14,6 +14,10 @@ export function createTextChannel(options: {
   connect(link: { fingerprint: string; machine: string; end(): void }): () => void;
   agentsOf(keys: string[]): ReadonlyMap<string, string>;
   attach(agent: string, send: (packet: object) => boolean, closed: () => void): SessionLink;
+  // The stored freeze of this workspace.
+  frozen(): boolean;
+  // Another machine was frozen or resumed. The text for its guests follows.
+  freezeChanged(): void;
   clock: () => number;
   timers: Timers;
 }) {
@@ -23,8 +27,14 @@ export function createTextChannel(options: {
   let closed = false;
 
   return {
-    // Call after each commit that may have started a session.
-    sync: guests.sync,
+    // Call after each commit that may have started a session, or frozen or
+    // resumed this workspace.
+    sync() {
+      if (closed) return;
+      machines.sync();
+      guests.sync();
+    },
+    isFrozen: machines.isFrozen,
 
     // One frame of an authenticated client on the private socket. Throws for a
     // frame that no guest sends, and the caller then ends the connection.

@@ -11,7 +11,8 @@ export type Client = { fingerprint: string; send(frame: ServiceFrame): boolean; 
 type Connect = (link: { fingerprint: string; machine: string; end(): void }) => () => void;
 
 const seconds = (...list: number[]) => list.map(item => item * 1_000);
-// Waits before the list of guests is sent again when no answer came.
+// Waits before the list of guests is sent again when no answer came, and
+// before a freeze or a resume is told again, which nobody answers.
 const announceAfter = seconds(1, 2, 4, 8, 16, 30);
 const askAfter = seconds(1, 5, 15);
 const framesPerMinute = 120;
@@ -26,10 +27,14 @@ const reasons = {
   removed: "The machine that this guest is for is no longer trusted here, or has another key now. Start a new guest."
 };
 
-export function createMachineText({ devices, guests, connect, clock, timers }: {
+export function createMachineText({ devices, guests, connect, frozen, freezeChanged, clock, timers }: {
   devices: DeviceService;
   guests: ReturnType<typeof createGuests>;
   connect: Connect;
+  // The stored freeze of this workspace, read again for each text.
+  frozen(): boolean;
+  // Another machine was frozen or resumed, or its link ended.
+  freezeChanged(): void;
   clock: () => number;
   timers: Timers;
 }) {
@@ -57,6 +62,16 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
         timer = undefined;
       }
     };
+  }
+
+  // Linked machines whose operator stopped everything there.
+  const freezes = new Set<string>();
+  // What the other machines were told last about this one.
+  let told = frozen();
+  const telling = new Map<string, ReturnType<typeof repeating>>();
+  function tell(machine: string) {
+    telling.get(machine)?.stop();
+    telling.set(machine, repeating(announceAfter, () => { send(machine, { op: "text_frozen", frozen: frozen() }); }));
   }
 
   // Guests on this machine that another machine's service gives text to.
@@ -198,12 +213,18 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
       if (works === linked.has(id)) continue;
       if (works) {
         linked.add(id);
+        // First, so the other end holds its text before it knows the guests.
+        if (frozen() || routes.get(id)?.guests.size) tell(id);
         announce(id);
         // The other end may not have noticed that the link was gone.
         if (missing.has(id)) ask(id);
       } else {
         linked.delete(id);
+        telling.get(id)?.stop();
+        telling.delete(id);
         lost(id);
+        // Its text waits for the link now. The freeze is told again with it.
+        if (freezes.delete(id)) freezeChanged();
       }
     }
   }
@@ -218,8 +239,17 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
     const frame = parsed.data;
     if (frame.op === "text_guests") return roster(machine, frame.guests);
     if (frame.op === "text_seen") return seen(machine, frame.guests);
+    if (frame.op === "text_frozen") {
+      if (frame.frozen === freezes.has(machine)) return;
+      if (frame.frozen) freezes.add(machine);
+      else freezes.delete(machine);
+      return freezeChanged();
+    }
     const { guest, packet } = frame;
     if (packet?.kind === "ask") {
+      // No new turn here while this machine is frozen, whoever asks. The other
+      // end repeats the text under the same id once it hears of the resume.
+      if (frozen()) return void send(machine, { op: "text_frozen", frozen: true });
       // Only the machine that the guest itself named may ask it.
       routes.get(machine)?.guests.get(guest)?.client.send({ op: "text", packet });
       return;
@@ -232,6 +262,17 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
   changed();
 
   return {
+    // Whether the operator of that machine has frozen it.
+    isFrozen: (machine: string) => freezes.has(machine),
+
+    // Call after each commit that may have frozen or resumed this workspace.
+    sync() {
+      const now = frozen();
+      if (now === told) return;
+      told = now;
+      for (const machine of linked) tell(machine);
+    },
+
     // Whether another machine's service gives this guest its text.
     carries: (client: Client) => carried.has(client),
 
@@ -262,6 +303,8 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
       route.guests.set(client.fingerprint, { client, online, registered: false });
       carried.set(client, machine);
       if (!linked.has(machine)) client.send({ op: "text", state: "waiting", reason: reasons.away });
+      // The other end may still know a freeze from before a restart here.
+      else if (route.guests.size === 1) tell(machine);
       announce(machine);
     },
 
@@ -275,6 +318,7 @@ export function createMachineText({ devices, guests, connect, clock, timers }: {
       for (const stop of stopListening) stop();
       for (const route of routes.values()) route.announcing?.stop();
       for (const asking of missing.values()) asking?.stop();
+      for (const repeats of telling.values()) repeats.stop();
     }
   };
 }
