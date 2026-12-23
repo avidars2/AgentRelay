@@ -3,7 +3,7 @@ import type { HistoryEntry, WorkspaceView } from "../../contracts";
 import { useActivity, type Activity } from "../../features/history";
 import { deriveAlerts } from "../../features/notifications/alerts";
 import { useDraft, useWorkspace } from "../../shared/workspace";
-import { after, brief, chooseAgain, firstMark, isMine, isTime, newestTime, reaches, stamp, tapeSpan, unreadable, type Briefing, type Gap, type Mark } from "./model";
+import { after, brief, chooseAgain, firstMark, isMine, isTime, reaches, stamp, tapeSpan, unreadable, type Briefing, type Gap, type Mark } from "./model";
 
 // Enough for a long night, and a fixed limit on what one page asks for.
 const pageSize = 50, maxPages = 4;
@@ -12,8 +12,6 @@ type MarkState = {
   // The view to draw. Its clock stops with the connection, because the shared
   // clock goes on and would make an old view look recent.
   view: WorkspaceView;
-  // When that view was last known to be current. Null when that was not seen.
-  arrived: number | null;
   // Null until the recorded activity arrived, because the first place of the
   // mark comes from it.
   mark: Mark | null;
@@ -56,12 +54,8 @@ function joined(fresh: List, last: List | null): List {
 }
 
 function Provider({ children }: { children: ReactNode }) {
-  const { view: latest, connection } = useWorkspace();
-  const last = useRef<number>(null);
-  const connected = connection.state === "online";
-  if (connected) last.current = latest.now;
-  const arrived = last.current;
-  const view = useMemo(() => connected ? latest : { ...latest, now: arrived ?? newestTime(latest) }, [latest, connected, arrived]);
+  const { view: latest, asOf } = useWorkspace();
+  const view = useMemo(() => asOf === latest.now ? latest : { ...latest, now: asOf }, [latest, asOf]);
   const alerts = useMemo(() => deriveAlerts(view), [view]);
   // A draft survives a change of design and ends with a reset.
   const [mark, setMark] = useDraft<Mark | null>("d.mark", null);
@@ -106,12 +100,12 @@ function Provider({ children }: { children: ReactNode }) {
     const catchUp = () => mark && setMark({ ...mark, at: view.now, reason: "moved", seen: entries?.[0]?.id ?? null,
       known: [...briefing.waits, ...briefing.unknown].map(stamp), before: { at: mark.at, seen: mark.seen } });
     return {
-      view, arrived, mark, setMark, entries, since, gap, briefing, problem, reload, catchUp,
+      view, mark, setMark, entries, since, gap, briefing, problem, reload, catchUp,
       // The end of the tape is now, however the mark gets there.
       move: (at, seen = null) => at >= view.now && seen === null ? catchUp()
         : mark && setMark({ ...mark, at, seen, reason: "moved", known: null, before: null }),
       loadedFrom: entries?.findLast(entry => isTime(entry.at))?.at ?? null, wholeRecord: entries !== null && next === null
     };
-  }, [view, arrived, alerts, mark, activity, filling, online, problem]);
+  }, [view, alerts, mark, activity, filling, online, problem]);
   return <Context value={value}>{children}</Context>;
 }

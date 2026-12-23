@@ -451,7 +451,7 @@ test("a view that is not current claims nothing about this moment", async () => 
   expect(screen.getByRole("heading", { name: "The workspace in the last view" })).toBeVisible();
 });
 
-test("a view that this design never saw online does not say when it arrived", async () => {
+test("the design chosen during an outage gives the time of the shared bar", async () => {
   location.hash = "#/A/overview/overnight";
   const source = previewSource("Overnight");
   sources.push(source);
@@ -460,7 +460,16 @@ test("a view that this design never saw online does not say when it arrived", as
   await screen.findByRole("button", { name: "Freeze all" });
   act(() => source.setService(false));
   await user.click(design("D"));
-  expect(await screen.findByText("This is the last view that arrived. It is not known here when.")).toBeVisible();
+  expect(await screen.findByText(`This is the last view that arrived, from 14 Sept, ${clock(0)}.`)).toBeVisible();
+  expect(document.querySelector(".stale")).toHaveTextContent(`as it was at ${clock(0)}.`);
+});
+
+test("an empty list speaks of the last view while the connection is gone", async () => {
+  const { source } = await open("Completed");
+  const headline = await screen.findByRole("heading", { level: 1 });
+  expect(headline).toHaveTextContent("Nothing is listed as waiting for you.");
+  act(() => source.setService(false));
+  expect(headline).toHaveTextContent("Nothing was listed as waiting for you.");
 });
 
 test("one identity warning is one item, and its decision names the other key", async () => {
