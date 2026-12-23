@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { scenarios, type Scenario, type WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
+import { moment } from "../../shared/format";
 import { alertKinds, deriveAlerts, deriveCompletions } from "./alerts";
 
 const keys = (view: WorkspaceView) => deriveAlerts(view).map(alert => alert.key);
@@ -70,6 +71,14 @@ test("a later view of the same causes gives the same alerts", () => {
   }
 });
 
+test("no alert counts down, so an old view does not state a wrong time left", () => {
+  for (const scenario of scenarios) {
+    const view = fixture(scenario);
+    const later = { ...view, now: view.now + 600_000 };
+    expect(deriveAlerts(later).map(alert => alert.detail)).toEqual(deriveAlerts(view).map(alert => alert.detail));
+  }
+});
+
 test("a cause is one alert, whatever it holds up", () => {
   const view = fixture("Quota exhausted");
   // Both tasks on hold belong to agents without quota. The quota is the cause.
@@ -77,9 +86,9 @@ test("a cause is one alert, whatever it holds up", () => {
   expect(keys(view)).not.toContain("blocked:demo-1");
   const [flint, sable] = deriveAlerts(view);
   expect(flint).toMatchObject({ title: "Flint", kind: "quota", urgent: false,
-    detail: "100 of 100 % of the weekly quota. Resets in 31 h. 1 task is on hold.",
+    detail: `100 of 100 % of the weekly quota. Resets ${moment(agent(view, "flint").usage!.resetsAt!)}. 1 task is on hold.`,
     target: { section: "Agents", selection: { agent: "flint" } } });
-  expect(sable!.detail).toBe("400 of 400 requests. Resets in 3 h. 1 task is on hold.");
+  expect(sable!.detail).toBe(`400 of 400 requests. Resets ${moment(agent(view, "sable").usage!.resetsAt!)}. 1 task is on hold.`);
   // The hold stays after the quota is back, and then it is its own cause.
   agent(view, "flint").usage!.used = 20;
   expect(keys(view)).toEqual(["blocked:demo-1", "quota:sable", "approval:seam-merge:work:1"]);
