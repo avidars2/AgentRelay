@@ -6,9 +6,11 @@ import type {
   ActionProvider, DeviceProvider, MessageProvider
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
+import { nextPrimary } from "../messages/input.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
-import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
+import { createActionHistory, type ActionHistory } from "./history.js";
+import { command, explain, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
@@ -55,10 +57,8 @@ function recipients(tx: OperatorConsole, to: Address): string[] {
   if (to.kind === "agent") return [to.id];
   if (to.kind === "group") return [...new Set(to.ids)];
   // A role is an address for the session that holds it, also after that
-  // session ended. Its messages wait instead of going to somebody else.
-  const holder = tx.holder(to.role);
-  need(holder, "unavailable", `No agent is the primary ${to.role} now. Choose one first.`);
-  return [holder];
+  // session ended. While nobody does, the message waits for the next one.
+  return [tx.holder(to.role) ?? nextPrimary(to.role)];
 }
 
 function sent(deliveries: Delivery[]) {
@@ -72,7 +72,9 @@ function sent(deliveries: Delivery[]) {
 
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
-export function createActionProvider(options: ActionOptions): ActionProvider & { audit: Ledger["page"] } {
+export function createActionProvider(options: ActionOptions): ActionProvider & {
+  audit: Ledger["page"]; history: ActionHistory;
+} {
   const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
@@ -138,7 +140,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "route": return route(step, intent);
       case "revoke": return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
-      case "grant": return grant(step, intent, sessions!);
+      case "grant": return grant(step, intent, sessions!, db);
       case "session": return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
       default: return advance(step, intent);
@@ -242,7 +244,13 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       return receipt.request === request ? confirmed(intent, receipt.summary, true) : denied("op_conflict", reused);
     }
     const able = capabilities()[intent.kind];
-    if (!able.available) return denied("unavailable", able.reason);
+    // An answer to an identity warning goes to the provider in any case. To
+    // keep the current key needs no credential store. It refuses the rest.
+    const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
+    if (!answers && !able.available) return denied("unavailable", able.reason);
+    if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
+      return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
+    }
     if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
 
     const first = waiting.get(intent.operationId);
@@ -266,6 +274,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   return {
     capabilities,
     audit: ledger.page,
+    history: createActionHistory(ledger),
     // Never rejects. A fault that nobody expected is reported as unknown.
     async submit(input) {
       try {

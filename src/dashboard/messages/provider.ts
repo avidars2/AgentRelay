@@ -7,7 +7,7 @@ import {
 import type { MessageProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import {
-  bounds, historyQuery, intent, MessageRefused, name, parse, posted, recipientList, submission,
+  bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
 import { hasCredential, redact } from "./redact.js";
@@ -347,7 +347,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function create(message: Posted, recipients: string[], operation: string, digest: string) {
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
-      : to.kind === "role" ? recipients.length === 1
+      : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
       : new Set(to.ids).size === to.ids.length && recipients.every(agent => to.ids.includes(agent));
     if (!fits || new Set(recipients).size !== recipients.length) {
       throw new MessageRefused("invalid", "The recipients do not match the address.");

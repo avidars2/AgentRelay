@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { eventsProtocol, limits, paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
 import { loadAssets } from "../src/dashboard/host/assets.js";
+import { createGate } from "../src/dashboard/host/gate.js";
 import { createHost, defaults } from "../src/dashboard/host/index.js";
 import { acquireLock, lockName, takeoverName, type LockProbe } from "../src/dashboard/host/lock.js";
+import type { Sessions } from "../src/dashboard/host/sessions.js";
 import { call, json, openTab, parked, place, raw, signIn, start, tab, tokenOf, turn, until, within } from "./ar4-host-support.js";
 
 const freeze = { operationId: "op-1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
@@ -601,4 +604,18 @@ test("connections that ignore shutdown are cut off after the grace period", asyn
   await within(gone, "the stuck connection to end");
   assert.equal(await hanging, "cut");
   assert.equal(time.pending, 0);
+});
+
+test("a list of subprotocols that is too long is refused before it is read", () => {
+  const origin = "http://127.0.0.1:4180";
+  const asked: string[] = [];
+  const session = { expires: 1 };
+  const gate = createGate(origin, { find(proof: string) { asked.push(proof); return session; } } as unknown as Sessions);
+  const admit = (list: string) => gate.admit({ headersDistinct: { host: ["127.0.0.1:4180"], origin: [origin],
+    "sec-websocket-protocol": [list] } } as unknown as IncomingMessage, { write: true, proof: "protocol" });
+  const start = `${eventsProtocol}, `;
+  const longest = start + "p".repeat(128 - start.length);
+  assert.deepEqual(admit(longest), { session });
+  assert.deepEqual(admit(longest + "p"), { status: 401, error: "session" });
+  assert.equal(asked.length, 1);
 });

@@ -83,6 +83,7 @@ export function create({ tx, name }: Step, intent: Body<"create">, id: string): 
 
 function refine(tx: OperatorConsole, intent: Body<TaskKind>): Special {
   const job = () => readTask(tx, intent.taskId).job;
+  const notBuilder: Reading = ["forbidden", "The new owner must be a builder, and not the agent that directs this task."];
   const stuck = (message: string): Reading => ["unavailable", message];
   switch (intent.kind) {
     case "deliver": return code =>
@@ -117,8 +118,8 @@ function refine(tx: OperatorConsole, intent: Body<TaskKind>): Special {
       return activeRevision !== null
         ? ["conflict", "This task may still have effects. Settle its outcome first."]
         : !owner ? stuck("This task has no owner yet.")
-        : owner === intent.target ? ["invalid", "That agent already owns this task."]
-        : ["forbidden", "The new owner must be a builder, and not the agent that directs this task."];
+        : tx.session(intent.target)?.role !== "builder" ? notBuilder
+        : owner === intent.target ? ["invalid", "That agent already owns this task."] : notBuilder;
     };
     case "retire": return () => undefined;
   }

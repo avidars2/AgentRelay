@@ -69,13 +69,15 @@ test("a message goes to the resolved recipients once and its receipt stops a sec
   assert.match(confirmed(await f.submit(message({ kind: "agent", id: f.spare }))).summary, /cannot reach/);
   assert.equal(f.view.invalidated, 4);
 
-  // Nothing is sent for a task that does not exist or a role that nobody holds.
+  // Nothing is sent for a task that does not exist. Text for a role that nobody
+  // holds is accepted and waits for the next primary (ruling in AR4.18).
   const before = f.stored();
   refused(await f.submit(message({ kind: "agent", id: f.builder }, { taskId: "missing" })), "unknown_target");
   f.operator({ op: "role", session: f.reviewer, role: "reviewer", primary: false });
   const held = f.stored();
-  refused(await f.submit(message({ kind: "role", role: "reviewer" })), "unavailable");
-  assert.deepEqual([control.calls.length, f.stored() === held, before !== held], [3, true, true]);
+  assert.notEqual(before, held);
+  confirmed(await f.submit(message({ kind: "role", role: "reviewer" })));
+  assert.deepEqual([control.calls.length, control.calls[3]!.to], [4, ["next primary reviewer"]]);
 });
 
 test("a message with no answer is unknown, leaves no receipt and can be retried", async t => {

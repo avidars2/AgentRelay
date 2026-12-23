@@ -14,10 +14,11 @@ import { call, fakeTime, json, place, signIn, tab, within } from "./ar4-host-sup
 const launch = (...args: string[]) =>
   spawnSync(process.execPath, ["dist/src/dashboard.js", ...args], { encoding: "utf8", timeout: 10_000 });
 
-test("the launch refuses to start without --demo or away from a terminal", () => {
+test("the launch refuses to start away from a terminal", () => {
   const plain = launch();
   assert.equal(plain.status, 1);
-  assert.match(plain.stderr, /not assembled yet\. Its real state and action providers arrive in a later step/);
+  // Refused before anything of the real workspace is opened.
+  assert.match(plain.stderr, /Run this in a terminal/);
   // A pipe is not a terminal, so no sign-in link may be written to it.
   const piped = launch("--demo");
   assert.equal(piped.status, 1);

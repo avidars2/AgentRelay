@@ -35,6 +35,9 @@ export type StoredMachine = {
 };
 export type Receipt = { request: string; version: number; summary: string };
 
+// Runs the writes of one decision in one transaction, or throws and keeps none.
+export type Commit = <T>(write: () => T) => T;
+
 const keptReceipts = 200;
 
 export class DeviceRecords {
@@ -101,11 +104,11 @@ export class DeviceRecords {
   }
 
   // The change and its receipt commit together or not at all. Returns the
-  // new device revision. change must not await.
-  confirm(operation: string, request: string, summary: string, at: number, change: () => void) {
-    // Outside the try. When this fails there is nothing of ours to roll back.
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
+  // new device revision. change must not await. commit runs the writes in a
+  // transaction of the caller, which then holds or undoes them with its own.
+  confirm(operation: string, request: string, summary: string, at: number, change: () => void,
+    commit: Commit = write => this.atomic(write)) {
+    return commit(() => {
       change();
       const { revision } = this.statement("UPDATE dash_device_self SET revision=revision+1 RETURNING revision")
         .get() as { revision: number };
@@ -113,8 +116,17 @@ export class DeviceRecords {
         "INSERT INTO dash_device_receipts(operation, request, version, summary, at) VALUES(?,?,?,?,?)",
         operation, request, revision, summary, at);
       this.run("DELETE FROM dash_device_receipts WHERE sequence<=?", Number(lastInsertRowid) - keptReceipts);
-      this.db.exec("COMMIT");
       return revision;
+    });
+  }
+
+  private atomic<T>(write: () => T): T {
+    // Outside the try. When this fails there is nothing of ours to roll back.
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = write();
+      this.db.exec("COMMIT");
+      return result;
     } catch (error) {
       try {
         this.db.exec("ROLLBACK");
