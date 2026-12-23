@@ -1,0 +1,93 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
+
+// The fields of each intent that the audit record keeps. Instructions,
+// notes, evidence, message text, names and fingerprints are left out.
+const kept = {
+  freeze: ["enabled", "policyVersion"],
+  decide: ["approvalId", "approved", "taskVersion", "policyVersion"],
+  message: ["to", "taskId", "replyTo", "ackRequested"],
+  create: [],
+  deliver: ["taskVersion"],
+  correct: ["taskVersion"],
+  cancel: ["taskVersion"],
+  interrupt: ["taskVersion"],
+  verify: ["taskVersion"],
+  resolve: ["taskVersion"],
+  reconcile: ["taskVersion", "outcome"],
+  handoff: ["taskVersion", "target"],
+  retire: ["taskVersion", "outcome"],
+  grant: ["role", "tier", "confirmed", "durationMs", "policyVersion"],
+  role: ["role", "primary", "policyVersion"],
+  replace: ["replacementId", "tasks", "policyVersion"],
+  tier: ["tier", "confirmed", "policyVersion"],
+  route: ["from", "to", "tier", "policyVersion"],
+  pause: ["paused", "policyVersion"],
+  session: ["confirmed", "durationMs", "policyVersion"],
+  revoke: ["policyVersion"],
+  device: ["action"]
+} as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
+
+function redact(intent: Intent) {
+  const fields: readonly string[] = kept[intent.kind];
+  const detail: Record<string, unknown> = { expectedVersion: intent.expectedVersion };
+  for (const [name, value] of Object.entries(intent)) if (fields.includes(name)) detail[name] = value;
+  if (intent.kind === "create") {
+    const { work, priority, requires, resources } = intent.task;
+    Object.assign(detail, { work, priority, requires, resources });
+  }
+  return detail;
+}
+
+export type Committed = {
+  summary: string;
+  // The task, agent, client or machine that the action was about.
+  target: string | null;
+  // What the service stored: new versions, phase and hold. Never free text.
+  result: Record<string, unknown>;
+};
+export type AuditEntry = {
+  seq: number; operationId: string; at: number; actor: "operator"; kind: IntentKind;
+  target: string | null; detail: Record<string, unknown>; summary: string;
+};
+export type Ledger = ReturnType<typeof openLedger>;
+
+// One row is both the receipt of an operation and its audit record. It is
+// written in the transaction of the action, so it exists exactly when the
+// action happened.
+export function openLedger(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS dash_actions (
+    seq INTEGER PRIMARY KEY, operation TEXT NOT NULL UNIQUE, request TEXT NOT NULL,
+    at INTEGER NOT NULL, actor TEXT NOT NULL, kind TEXT NOT NULL, target TEXT,
+    detail TEXT NOT NULL, summary TEXT NOT NULL
+  )`);
+
+  return {
+    find(operationId: string) {
+      const row = db.prepare("SELECT request, summary FROM dash_actions WHERE operation=?")
+        .get(operationId);
+      return row ? { request: String(row.request), summary: String(row.summary) } : null;
+    },
+
+    record(intent: Intent, request: string, at: number, done: Committed) {
+      if (!db.isTransaction) throw Error("Ledger write outside transaction");
+      db.prepare(`INSERT INTO dash_actions
+        (operation, request, at, actor, kind, target, detail, summary) VALUES (?,?,?,?,?,?,?,?)`)
+        .run(intent.operationId, request, at, "operator", intent.kind, done.target,
+          JSON.stringify({ ...redact(intent), result: done.result }), done.summary.slice(0, 400));
+    },
+
+    // Newest first. Pass the last seq of a page to read the page before it.
+    page(before: number | null, limit: number): AuditEntry[] {
+      const size = Math.min(50, Math.max(1, Math.trunc(limit) || 1));
+      return db.prepare(`SELECT seq, operation, at, kind, target, detail, summary FROM dash_actions
+        WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
+        .all(before ?? Number.MAX_SAFE_INTEGER, size).map(row => ({
+          seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
+          actor: "operator", kind: String(row.kind) as IntentKind,
+          target: row.target === null ? null : String(row.target),
+          detail: JSON.parse(String(row.detail)), summary: String(row.summary)
+        }));
+    }
+  };
+}

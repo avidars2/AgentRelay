@@ -46,6 +46,19 @@ export class TaskJournal {
     return Number(row?.total);
   }
 
+  // What create needs to know, in one statement: whether the name is used
+  // and how many tasks are not closed.
+  admission(id: string) {
+    const row = this.db.prepare(`
+      SELECT EXISTS(SELECT 1 FROM task_history WHERE task_id=?) AS taken, count(*) AS open
+      FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase') NOT IN
+        ('completed', 'cancelled', 'failed', 'superseded')
+    `).get(id);
+    return { taken: row?.taken !== 0, open: Number(row?.open) };
+  }
+
   history(id: string, version: number): Task {
     const row = this.db.prepare(
       "SELECT snapshot FROM task_history WHERE task_id=? AND version=?"

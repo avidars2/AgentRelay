@@ -77,6 +77,48 @@ export class Authority {
     return this.changed();
   }
 
+  // Moves a session to a role as primary or supporting. Accepted work stays
+  // with its owner. Tier C never follows a session into another role.
+  assign(session: string, role: Role, primary: boolean, now: number) {
+    const current = this.active(session, now);
+    const moved = current.role !== role;
+    const tier: Tier = moved && current.tier === "C" ? "B" : current.tier;
+    if (moved || !primary) {
+      this.db.prepare("DELETE FROM task_primaries WHERE session=?").run(session);
+    }
+    if (moved) {
+      this.db.prepare("UPDATE task_grants SET role=?, tier=? WHERE session=?").run(role, tier, session);
+    }
+    if (primary) {
+      this.db.prepare("INSERT OR REPLACE INTO task_primaries VALUES (?,?)").run(role, session);
+    }
+    return { ...this.changed(), role, tier, primary, lowered: tier !== current.tier };
+  }
+
+  // The session that holds a role, also after its working session ended.
+  holder(role: Role) {
+    const row = this.db.prepare("SELECT session FROM task_primaries WHERE role=?").get(role);
+    return row ? String(row.session) : null;
+  }
+
+  // A grant as it is stored, also after it expired. Null once it is revoked.
+  stored(session: string) {
+    const row = this.db.prepare(
+      "SELECT session, role, tier, expires FROM task_grants WHERE session=?"
+    ).get(session);
+    return row ? row as Principal : null;
+  }
+
+  // The operator console creates tasks through this session.
+  activePrimary(role: Role, now: number) {
+    const row = this.db.prepare(
+      "SELECT session, task_grants.role AS role, tier, expires FROM task_primaries " +
+      "JOIN task_grants USING(session) WHERE task_primaries.role=? AND expires>?"
+    ).get(role, now);
+    if (!row) throw new Denied("no_primary");
+    return row as Principal;
+  }
+
   isPrimary(actor: Principal) {
     return !!this.db.prepare("SELECT 1 FROM task_primaries WHERE role=? AND session=?")
       .get(actor.role, actor.session);
@@ -116,9 +158,11 @@ export class Authority {
   }
 
   route(from: Role, to: Role, tier: Tier | null) {
-    if (tier) this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)")
-      .run(from, to, tier);
-    else this.db.prepare("DELETE FROM task_routes WHERE sender=? AND recipient=?").run(from, to);
+    const { changes } = tier
+      ? this.db.prepare("INSERT OR REPLACE INTO task_routes VALUES (?,?,?)").run(from, to, tier)
+      : this.db.prepare("DELETE FROM task_routes WHERE sender=? AND recipient=?").run(from, to);
+    // Removing nothing must not raise the policy version and end approvals.
+    if (!changes) throw new Denied("unknown_route");
     return this.changed();
   }
 
@@ -139,10 +183,14 @@ export class Authority {
   }
 
   // A directed override can narrow either endpoint's grant, never
-  // silently restore trusted authority on a replacement session.
+  // silently restore trusted authority on a replacement session. Every task
+  // is issued by an orchestrator and accepted by a builder, so that route
+  // always applies, whatever role either session has now. A route between
+  // their present roles can only narrow it further.
   effective(sender: Principal, recipient: Pick<Principal, "role" | "tier">): Tier {
     const route = this.db.prepare(
-      "SELECT tier FROM task_routes WHERE sender=? AND recipient=?"
+      "SELECT min(tier) AS tier FROM task_routes WHERE (sender,recipient) IN " +
+      "(('orchestrator','builder'),(?,?))"
     ).get(sender.role, recipient.role);
     return [sender.tier, recipient.tier, (route?.tier ?? "C") as Tier].sort()[0]!;
   }

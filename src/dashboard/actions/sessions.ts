@@ -1,0 +1,82 @@
+import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { OperatorConsole } from "../../task-service.js";
+import { activeSessions } from "./authority.js";
+import type { Committed } from "./ledger.js";
+import { checkPolicy, need } from "./refusal.js";
+import type { Body, Done, Step } from "./tasks.js";
+
+// How long a working session lasts, and whether it takes new work. #38
+// implements this. Every method runs inside the transaction of the action
+// and uses its console for service commands, so a throw undoes everything.
+// Throw Refusal, or the service's Denied, to refuse.
+export interface WorkingSessions {
+  // Starts a session for a connected client that waits for one. Returns the
+  // id of the new agent. When its key still has an ended session, revoke that
+  // one through tx first, so that work it left running becomes unknown. A
+  // grant alone replaces the ended session without settling its work.
+  start(tx: OperatorConsole, request: {
+    clientId: string; name: string; role: Role; tier: Tier; durationMs: number;
+  }): string;
+  // Sets the end to now plus the duration, also for an ended session. Keeps
+  // the agent id, role, tier and work. Tier C was confirmed before this call.
+  extend(tx: OperatorConsole, agentId: string, durationMs: number): void;
+  // A paused agent takes no new work. It can still report.
+  pause(tx: OperatorConsole, agentId: string, paused: boolean): void;
+  // False while the agent is paused or its reported usage is used up. Pass the
+  // same function to the TaskService constructor, which enforces it. It reads
+  // the shared handle, because it also runs inside the task transaction.
+  mayTakeWork(agentId: string): boolean;
+  // Every agent on that machine whose grant is still stored, also an ended
+  // one. The action revokes them when the machine loses its trust.
+  onMachine(tx: OperatorConsole, machineId: string): string[];
+}
+
+export const noSessions = "Working-session controls are not connected to this workspace service yet.";
+
+// The collaborator decides how. This checks that the service ended up with
+// exactly the authority that the operator confirmed, and not more.
+function confirmSession(tx: OperatorConsole, agentId: string, durationMs: number) {
+  const session = activeSessions(tx).find(item => item.session === agentId);
+  if (!session || session.expires > tx.now + durationMs) throw Error("Session does not match the request");
+  return session;
+}
+
+export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSessions): Done {
+  const { clientId, name, role, tier, durationMs } = intent;
+  checkPolicy(tx, intent.policyVersion);
+  need(tier !== "C" || intent.confirmed, "confirmation_required",
+    "Confirm that this agent may work with few questions.");
+  const from = tx.holder(role);
+  const agentId = sessions.start(tx, { clientId, name, role, tier, durationMs });
+  const session = confirmSession(tx, agentId, durationMs);
+  if (session.role !== role || session.tier !== tier) throw Error("Session does not match the request");
+  return {
+    target: agentId, ...(session.primary ? { primary: { role, from, to: agentId } } : {}),
+    result: { policyVersion: tx.policy().version, role, tier, primary: session.primary, expires: session.expires },
+    summary: `Started a working session as ${session.primary ? "primary " : ""}${role}, tier ${tier}.`
+  };
+}
+
+export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingSessions): Committed {
+  checkPolicy(tx, intent.policyVersion);
+  const held = tx.session(intent.agentId);
+  need(held, "unknown_target", "That agent has no working session in this workspace.");
+  // An ended session gave its authority back. Tier C returns only when asked for.
+  need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
+    "This session has ended. Confirm that the agent may work with few questions again.");
+  sessions.extend(tx, intent.agentId, intent.durationMs);
+  const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
+  if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");
+  return { target: intent.agentId, result: { policyVersion: tx.policy().version, expires, tier },
+    summary: "Set a new end for the working session. The agent keeps its work." };
+}
+
+export function pause({ tx }: Step, intent: Body<"pause">, sessions: WorkingSessions): Committed {
+  // Stopping new work must always work, also from a view that is out of date.
+  if (!intent.paused) checkPolicy(tx, intent.policyVersion);
+  sessions.pause(tx, intent.agentId, intent.paused);
+  if (intent.paused && sessions.mayTakeWork(intent.agentId)) throw Error("The agent was not paused");
+  return { target: intent.agentId, result: { policyVersion: tx.policy().version, paused: intent.paused },
+    summary: intent.paused ? "Paused the agent. It takes no new work, but it can report."
+      : "The agent can take work again." };
+}
