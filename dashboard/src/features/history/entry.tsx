@@ -19,7 +19,8 @@ const actions: Record<string, string> = {
   replace: "Agent replaced", tier: "Tier changed", route: "Route changed", pause: "Paused", unpause: "Unpaused",
   session: "Session extended", revoke: "Access removed", trust: "Trusted", accept_change: "New identity accepted",
   forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
-  message: "Message", coordination: "Coordination", correction: "Correction"
+  message: "Message", coordination: "Coordination", correction: "Correction",
+  transfer: "Message moved"
 };
 const handoffs = ["handoff", "replace", "transferOrigin"];
 // Delivered means received. Only accepted means the recipient took it on.
@@ -95,7 +96,8 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
       <span>{kindText(entry)}</span>{" "}
       {entry.important && <Chip tone="warn">Important</Chip>}
     </p>
-    {entry.category === "message"
+    {/* A transfer is the service's own sentence about a message, not its text. */}
+    {entry.category === "message" && entry.action !== "transfer"
       ? <blockquote className="history-text">{entry.summary}</blockquote>
       : <p className="history-text">{entry.summary}</p>}
     {handoff ? <Handoff entry={entry} />

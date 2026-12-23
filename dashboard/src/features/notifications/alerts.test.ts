@@ -180,3 +180,31 @@ test("a lost instruction of the operator is one alert for each message, and agen
   for (const delivery of view.messages.at(-1)!.deliveries) delivery.state = "queued";
   expect(found()).toEqual([]);
 });
+
+test("an agent that does not respond is an alert only while work depends on it", () => {
+  const view = fixture("Normal day");
+  agent(view, "flint").state = "unresponsive";
+  const owned = view.tasks.filter(item => item.owner === "flint" &&
+    !["completed", "cancelled", "failed", "superseded"].includes(item.phase)).length;
+  expect(owned).toBeGreaterThan(1);
+  // Interrupted work comes before the approval that waits.
+  expect(deriveAlerts(view)[0]).toMatchObject({ key: "unresponsive:flint", kind: "interrupted", urgent: true,
+    label: "Not responding", detail: `${owned} open tasks stay with it. Nothing was moved.` });
+  // The offline machine and the ended session each already say why.
+  view.machines.find(item => item.id === "mobile")!.connected = false;
+  expect(keys(view)).toContain("offline:mobile");
+  expect(keys(view)).not.toContain("unresponsive:flint");
+  view.machines.find(item => item.id === "mobile")!.connected = true;
+  agent(view, "flint").session!.expires = view.now;
+  expect(keys(view)).toContain("session:flint");
+  expect(keys(view)).not.toContain("unresponsive:flint");
+
+  // The directing agent counts too. An agent without work, or one that is busy elsewhere, does not.
+  const other = fixture("Normal day");
+  agent(other, "iris").state = "unresponsive";
+  agent(other, "wren").state = "unresponsive";
+  agent(other, "flint").state = "busy externally";
+  expect(keys(other).filter(key => key.startsWith("unresponsive:"))).toEqual(["unresponsive:iris"]);
+  // Its builders may still start what they accepted, so nothing more is claimed.
+  expect(deriveAlerts(other).find(item => item.key === "unresponsive:iris")!.detail).toMatch(/^It directs \d+ open tasks\.$/);
+});

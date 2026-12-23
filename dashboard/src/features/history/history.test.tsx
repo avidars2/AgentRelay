@@ -463,6 +463,19 @@ test("what the service recorded is shown as text, also when it is unexpected", a
   expect(replaced).toHaveTextContent(/Reason given\s*No reason recorded/);
 });
 
+test("a message that moved to a new primary reads as a note of the service, not as message text", async () => {
+  const { source, calls } = slow();
+  render(<Host source={source}><HistoryView /></Host>);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await act(async () => calls[0]!.answer({ next: null, entries: [
+    entry("h-2", "Moved a waiting message for the builder role from Flint to Sable.", { category: "message",
+      action: "transfer", actor: "service", important: true, deliveries: [{ agent: "sable", state: "queued", reason: null }] })] }));
+  const [moved] = rows(await list());
+  expect(moved).toHaveTextContent(/Service Message moved Important/);
+  expect(moved!.querySelector("blockquote")).toBeNull();
+  expect(within(moved!).getByRole("listitem")).toHaveTextContent("Sable Waiting to be sent");
+});
+
 test("the compact feed shows the newest entries, follows the workspace and leads on", async () => {
   const user = userEvent.setup();
   const all = recorded("Normal day");

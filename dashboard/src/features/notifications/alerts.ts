@@ -97,6 +97,8 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
     const found = deliveryAlert(view, message);
     if (found) add(found);
   }
+  // Agents whose machine already has the alert for their work.
+  const unreachable = new Set<string>();
   for (const machine of view.machines) {
     const target: Alert["target"] = { section: "Machines", selection: { machine: machine.id } };
     if (machine.trust === "changed") {
@@ -109,6 +111,7 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
       open.some(task => task.owner === agent.id));
     const waiting = open.filter(task => owners.some(agent => agent.id === task.owner)).length;
     if (!waiting) continue;
+    for (const agent of owners) unreachable.add(agent.id);
     add({ key: `offline:${machine.id}`, kind: "interrupted", target, title: machine.name, at: machine.lastContact,
       tone: machine.connected === null ? "unknown" : "warn",
       label: machine.connected === null ? "Connection not known" : "Offline",
@@ -119,12 +122,19 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
     const target: Alert["target"] = { section: "Agents", selection: { agent: agent.id } };
     const owned = open.filter(task => task.owner === agent.id);
     const directed = open.filter(task => task.origin === agent.id && task.owner !== agent.id);
+    const directs = directed.length ? [`It directs ${many(directed.length, "open task", "open tasks")}.`] : [];
     if (sessionOver(view, agent) && (owned.length || directed.length)) {
       add({ key: `session:${agent.id}`, kind: "interrupted", tone: "warn", target, title: agent.name,
         label: agent.session ? "Working session ended" : "No working session", at: agent.session?.expires ?? null,
         detail: [
           ...owned.length ? [`${many(owned.length, "open task waits", "open tasks wait")}. The work stays assigned.`] : [],
-          ...directed.length ? [`It directs ${many(directed.length, "open task", "open tasks")}. New work there waits.`] : []
+          ...directs, ...directed.length ? ["New work there waits."] : []
+        ].join(" ") });
+    } else if (agent.state === "unresponsive" && !unreachable.has(agent.id) && (owned.length || directed.length)) {
+      add({ key: `unresponsive:${agent.id}`, kind: "interrupted", tone: "danger", target, title: agent.name,
+        label: "Not responding", at: null, detail: [
+          ...owned.length ? [`${many(owned.length, "open task stays", "open tasks stay")} with it. Nothing was moved.`] : [],
+          ...directs
         ].join(" ") });
     }
     if (outOfQuota(agent)) {
