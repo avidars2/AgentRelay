@@ -1,25 +1,31 @@
-import { roles, type Address, type WorkspaceView } from "../../contracts";
+import { useRef } from "react";
+import { roles, type Address, type Role, type WorkspaceView } from "../../contracts";
 import { AgentChip, Field } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
 import { reach, type Target } from "./model";
 
 const kinds: [Target["kind"], string][] = [["agent", "One agent"], ["role", "A role"], ["group", "A group"]];
-// Keeps one chosen agent when changing between direct and group.
-function ofKind(kind: Target["kind"], from: Target): Target {
-  const ids = from.kind === "agent" ? [from.id].filter(Boolean) : from.kind === "group" ? from.ids : [];
-  return kind === "agent" ? { kind, id: ids.length === 1 ? ids[0]! : "" }
-    : kind === "role" ? { kind, role: "" } : { kind, ids };
-}
+type Kept = { ids: string[]; role: Role | "" };
+const ofKind = (kind: Target["kind"], { ids, role }: Kept): Target =>
+  kind === "agent" ? { kind, id: ids.length === 1 ? ids[0]! : "" } : kind === "role" ? { kind, role } : { kind, ids };
 
 export function AddressFields({ target, aim }: { target: Target; aim: (next: Target) => void }) {
   const { view, nameOf } = useWorkspace();
   const cannot = (available: boolean) => available ? "" : " (cannot receive messages)";
+  // What was chosen under another kind comes back. Arrow keys pass through
+  // every kind on the way, so the choice must survive that too.
+  const kept = useRef<Kept>({ ids: [], role: "" });
+  function change(kind: Target["kind"]) {
+    if (target.kind === "role") kept.current.role = target.role;
+    else kept.current.ids = target.kind === "agent" ? [target.id].filter(Boolean) : target.ids;
+    aim(ofKind(kind, kept.current));
+  }
   return <>
     <fieldset className="msg-choice">
       <legend>Send to</legend>
       {kinds.map(([kind, label]) => <label key={kind} className="check">
         <input type="radio" name="message-address" checked={target.kind === kind}
-          onChange={() => aim(ofKind(kind, target))} />{label}</label>)}
+          onChange={() => change(kind)} />{label}</label>)}
     </fieldset>
     {target.kind === "agent" && <Field label="Agent">
       <select value={target.id} onChange={event => aim({ kind: "agent", id: event.target.value })}>
@@ -46,6 +52,10 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
           onChange={event => aim({ kind: "group", ids: event.target.checked
             ? [...target.ids, agent.id] : target.ids.filter(id => id !== agent.id) })} />
         {agent.name}, {agent.role}{cannot(agent.messaging.available)}</label>)}
+      {target.ids.filter(id => !view.agents.some(agent => agent.id === id)).map(id => <label key={id} className="check">
+        <input type="checkbox" checked
+          onChange={() => aim({ kind: "group", ids: target.ids.filter(item => item !== id) })} />
+        {nameOf(id)} (not in this workspace)</label>)}
     </fieldset>}
   </>;
 }

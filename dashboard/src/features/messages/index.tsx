@@ -10,10 +10,12 @@
 //   <DeliveryList deliveries ackRequested? />  Per-recipient results alone.
 //   <OmittedNotice />     The count of omitted messages with a link to History.
 //
-// All of them need only the workspace. The three main blocks share one address:
-// it follows selection.message, or the composer's choice when nothing is
-// selected. The draft is kept under "messages.compose" with useDraft. Open a
-// message from elsewhere with go("Messages", { message: id }).
+// All of them need only the workspace. The thread shows the conversation of
+// selection.message, or the one the composer is addressed to when nothing is
+// selected. The composer follows a newly opened conversation only while no
+// addressed message is being written. After that, only the operator moves it.
+// The draft is kept under "messages.compose" with useDraft. Open a message
+// from elsewhere with go("Messages", { message: id }).
 import "./messages.css";
 import type { FeatureModule } from "../../shared/registry";
 import { Composer } from "./composer";

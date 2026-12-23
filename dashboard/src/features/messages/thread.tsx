@@ -1,11 +1,11 @@
 import { Bot, MessageSquare, PencilLine, UserRound, Waypoints } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Delivery, Message, Section } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
 import { useCompose } from "./compose";
-import { addressLabel, deliveryText, excerpt, kindText, reach } from "./model";
+import { addressKey, addressLabel, deliveryText, excerpt, kindText, reach, type Conversation } from "./model";
 
 // A real link, so it can be copied or opened like any other.
 export function SectionLink({ to, selection, children }: {
@@ -48,7 +48,7 @@ export function OmittedNotice() {
 const icons = { instruction: Bot, message: MessageSquare, coordination: Waypoints, correction: PencilLine };
 
 function MessageItem({ message, jump, reply }: {
-  message: Message; jump: (id: string) => void; reply: (message: Message) => void;
+  message: Message; jump: (message: Message) => void; reply: (message: Message) => void;
 }) {
   const { view, nameOf } = useWorkspace();
   const human = message.sender === "operator";
@@ -62,14 +62,18 @@ function MessageItem({ message, jump, reply }: {
     data-human={human || undefined} aria-label={`${kindText(message)} from ${name}`}>
     <header className="msg-head">
       <strong>{name}</strong>
-      {sender && <span className="text-muted">{sender.role}</span>}
+      {sender ? <span className="text-muted">{sender.role}</span>
+        : !human && <Unknown>not in this workspace now</Unknown>}
       <span className="msg-kind"><Icon aria-hidden="true" size={14} />{kindText(message)}</span>
       <span className="text-muted">to {addressLabel(message.to, nameOf)}</span>
-      <time className="msg-time" dateTime={new Date(message.at).toISOString()}>{ago(view, message.at)}</time>
+      {/* A time that is not a number must not break the whole section. */}
+      {Number.isFinite(message.at)
+        ? <time className="msg-time" dateTime={new Date(message.at).toISOString()}>{ago(view, message.at)}</time>
+        : <span className="msg-time"><Unknown>Time not reported</Unknown></span>}
     </header>
     {message.replyTo !== null && <p className="msg-quote">
       {original ? <>Answers {original.sender === "operator" ? "you" : nameOf(original.sender)}: “{excerpt(original.text)}”
-        {" "}<Button tone="quiet" onClick={() => jump(original.id)}>Show it</Button></>
+        {" "}<Button tone="quiet" onClick={() => jump(original)}>Show it</Button></>
         : <Unknown>Answers a message that is not in this view</Unknown>}
     </p>}
     {/* Message text is data. Plain text only: nothing is parsed or linked. */}
@@ -83,7 +87,7 @@ function MessageItem({ message, jump, reply }: {
     <DeliveryList deliveries={message.deliveries} ackRequested={message.ackRequested} />
     <div className="msg-actions">
       <Button tone="quiet" aria-label={`Reply to ${name}`} onClick={() => reply(message)}>Reply</Button>
-      {answers.map(answer => <Button key={answer.id} tone="quiet" onClick={() => jump(answer.id)}>
+      {answers.map(answer => <Button key={answer.id} tone="quiet" onClick={() => jump(answer)}>
         Answered by {answer.sender === "operator" ? "you" : nameOf(answer.sender)}</Button>)}
     </div>
   </article>;
@@ -105,28 +109,57 @@ function AddressFacts({ to }: { to: Address }) {
     <AgentChip agent={agent} /></p>;
 }
 
-// Everything sent to the chosen address, oldest first, with every sender named.
+// Says when a result in the thread shown changes. Opening a thread says nothing.
+function useResultChanges(current: Conversation | null) {
+  const { nameOf } = useWorkspace();
+  const before = useRef(new Map<string, string>());
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const now = new Map<string, string>();
+    const changed: string[] = [];
+    for (const message of current?.messages ?? []) {
+      for (const item of message.deliveries) {
+        const key = JSON.stringify([message.id, item.agent]);
+        const old = before.current.get(key);
+        now.set(key, item.state);
+        if (old !== undefined && old !== item.state) {
+          changed.push(`${nameOf(item.agent)}: ${deliveryText(item, message.ackRequested).label}`);
+        }
+      }
+    }
+    before.current = now;
+    if (changed.length) setText(changed.join(". "));
+  }, [current]);
+  return text;
+}
+
+// Everything sent to one address, oldest first, with every sender named.
 export function Thread() {
-  const { select, nameOf } = useWorkspace();
-  const { address, current, reply } = useCompose();
+  const { nameOf } = useWorkspace();
+  const { address, shown, current, read, aim, reply } = useCompose();
+  const changes = useResultChanges(current);
   // Following a quote replaces the thread. Focus goes to the message shown.
   const wanted = useRef<string | null>(null);
   useEffect(() => {
     if (wanted.current) document.getElementById(`message-${wanted.current}`)?.focus();
     wanted.current = null;
   });
-  const jump = (id: string) => { wanted.current = id; select({ message: id }); };
+  const jump = (message: Message) => { wanted.current = message.id; read(message); };
+  const apart = shown !== null && (!address || addressKey(address) !== addressKey(shown));
   return <section className="msg-thread" aria-label="Thread">
     <header>
-      <h2 className="msg-title">{address ? `To ${addressLabel(address, nameOf)}` : "No conversation chosen"}</h2>
-      {address && <AddressFacts to={address} />}
+      <h2 className="msg-title">{shown ? `To ${addressLabel(shown, nameOf)}` : "No conversation chosen"}</h2>
+      {shown && <AddressFacts to={shown} />}
+      {/* Reading a thread never re-addresses a started message. This does. */}
+      {shown && apart && <Button onClick={() => aim(shown)}>Write to this conversation</Button>}
     </header>
     <OmittedNotice />
     {current
       ? <ol className="msg-items">{current.messages.map(message => <li key={message.id}>
           <MessageItem message={message} jump={jump} reply={reply} /></li>)}</ol>
-      : <Empty>{address ? "Nothing was sent to this address in this view."
+      : <Empty>{shown ? "Nothing was sent to this address in this view."
           : "Choose a conversation, or choose who to write to."}</Empty>}
+    <p className="sr-only" role="status">{changes}</p>
     <p className="msg-private">Only messages sent through this workspace appear here.
       The private chat of an agent is never shown.</p>
   </section>;

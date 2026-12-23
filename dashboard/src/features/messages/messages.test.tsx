@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Message, Scenario, WorkspaceSource, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import { createPreview, type PreviewSource } from "../../preview";
-import { WorkspaceProvider, writeHash } from "../../shared/workspace";
+import { useWorkspace, WorkspaceProvider, writeHash, type Workspace } from "../../shared/workspace";
 import { App } from "../../shell/app";
 import { sections } from "./index";
 
@@ -25,18 +25,22 @@ async function open(scenario: Scenario) {
   await screen.findByRole("navigation", { name: "Conversations" });
   return { preview, sent, user: userEvent.setup() };
 }
-// One fixed view, for states that no scenario seeds.
+// One view that only the test changes, for states that no scenario seeds.
 function show(change: Partial<WorkspaceView>) {
-  const view = { ...fixture("Normal day"), ...change };
+  const submit = vi.fn<WorkspaceSource["submit"]>(async () => ({ status: "unknown", message: "No service." }));
   const fixed: WorkspaceSource = {
-    snapshot: async () => view, subscribe: () => () => {}, watchConnection: () => () => {},
-    submit: async () => ({ status: "unknown", message: "No service." }),
-    history: async () => ({ entries: [], next: null }), close() {}
+    snapshot: async () => fixture("Normal day"), subscribe: () => () => {}, watchConnection: () => () => {},
+    submit, history: async () => ({ entries: [], next: null }), close() {}
   };
   location.hash = "#/A/messages";
   const { Messages } = sections;
-  return render(<WorkspaceProvider source={fixed} view={view} connection={{ state: "online" }}>
-    <Messages /></WorkspaceProvider>);
+  let workspace!: Workspace;
+  function Grab() { workspace = useWorkspace(); return null; }
+  const draw = (next: Partial<WorkspaceView>) =>
+    <WorkspaceProvider source={fixed} view={{ ...fixture("Normal day"), ...next }} connection={{ state: "online" }}>
+      <Grab /><Messages /></WorkspaceProvider>;
+  const page = render(draw(change));
+  return { ...page, submit, workspace: () => workspace, update: (next: Partial<WorkspaceView>) => page.rerender(draw(next)) };
 }
 const note = (id: string, change: Partial<Message>): Message => ({
   id, sender: "iris", kind: "message", to: { kind: "agent", id: "flint" }, text: id, at: fixture("Normal day").now - 60_000,
@@ -162,10 +166,14 @@ test("a sent message stays pending until the recipient answers, and is never sho
   await send(user, "Report when the bake is checked.", /^Send to Sable/);
   const mine = await within(thread()).findByRole("article", { name: "Human instruction from You (operator)" });
   expect(results(mine)).toEqual([["Sable", "Waiting to be sent", "Not sent yet."]]);
+  const changes = within(thread()).getByRole("status");
+  expect(changes).toBeEmptyDOMElement();
   await waitFor(() => expect(results(mine)).toEqual([["Sable", "Delivered", "Received. No acknowledgment yet."]]),
     { timeout: 3000 });
+  await waitFor(() => expect(changes).toHaveTextContent("Sable: Delivered"));
   await waitFor(() => expect(results(mine)).toEqual([["Sable", "Acknowledged", "Confirmed receipt. This is not acceptance."]]),
     { timeout: 3000 });
+  await waitFor(() => expect(changes).toHaveTextContent("Sable: Acknowledged"));
   expect(within(mine).queryByText("Accepted")).toBeNull();
 });
 
@@ -246,7 +254,10 @@ test("a lost answer is not success, blocks a second send and retries as the same
   expect(screen.queryByRole("dialog")).toBeNull();
 
   await user.click(within(composer()).getByRole("button", { name: "Retry same request" }));
-  expect(await within(composer()).findByRole("status")).toHaveTextContent("nothing was sent twice");
+  const recorded = await within(composer()).findByRole("status");
+  expect(recorded).toHaveTextContent("nothing was sent twice");
+  // Recorded is not delivered, so it does not look like a success.
+  expect(recorded).not.toHaveAttribute("data-tone");
   expect(sent).toHaveBeenCalledTimes(2);
   expect(sent.mock.calls[1]![0]).toEqual(sent.mock.calls[0]![0]);
   expect(within(thread()).getAllByText("Check the output folder.")).toHaveLength(1);
@@ -368,4 +379,206 @@ test("a role without a primary session and an unsupported service both explain t
   expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   expect(sendButton()).toHaveAccessibleDescription("This workspace service does not support that action.");
   expect(within(composer()).getByText("This workspace service does not support that action.", { selector: ".callout" })).toBeVisible();
+});
+
+const agentField = () => within(composer()).getByLabelText("Agent");
+const notices = () => screen.getByRole("region", { name: "Results of your actions" });
+
+test("reading another conversation never re-addresses a message that is being written", async () => {
+  const { user, sent } = await open("Normal day");
+  await user.selectOptions(agentField(), "sable");
+  await user.type(field(), "Stop the bake now.");
+  await choose(user, /^Iris/);
+  expect(thread()).toHaveTextContent("To Iris");
+  expect(agentField()).toHaveValue("sable");
+  expect(composer()).toHaveTextContent("This draft goes to Sable, not to the conversation shown.");
+  await user.click(within(thread()).getByRole("button", { name: "Show it" }));
+  expect(thread()).toHaveTextContent("To Flint");
+  expect(agentField()).toHaveValue("sable");
+  // Emptying the text and writing again keeps the recipient too.
+  await user.clear(field());
+  expect(agentField()).toHaveValue("sable");
+  await user.type(field(), "Stop the bake now.");
+  await user.click(sendButton());
+  await user.click(screen.getByRole("button", { name: "Send to Sable" }));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.calls[0]![0]).toMatchObject({ to: { kind: "agent", id: "sable" }, text: "Stop the bake now." });
+  // The thread then shows where it went.
+  expect(await within(thread()).findByRole("article", { name: "Human instruction from You (operator)" }))
+    .toHaveTextContent("Stop the bake now.");
+  expect(thread()).toHaveTextContent("To Sable");
+});
+
+test("a started message moves to the conversation shown only when the operator says so", async () => {
+  const { user } = await open("Normal day");
+  await user.selectOptions(agentField(), "sable");
+  await user.type(field(), "Wait.");
+  await choose(user, /^Rowan, Wren/);
+  expect(agentField()).toHaveValue("sable");
+  await user.click(within(thread()).getByRole("button", { name: "Write to this conversation" }));
+  expect(within(composer()).getByRole("radio", { name: "A group" })).toBeChecked();
+  expect(within(composer()).getByRole("checkbox", { name: /^Rowan/ })).toBeChecked();
+  expect(field()).toHaveValue("Wait.");
+  expect(within(thread()).queryByRole("button", { name: "Write to this conversation" })).toBeNull();
+  expect(composer()).not.toHaveTextContent("not to the conversation shown");
+});
+
+test("a message opened from another section addresses an empty draft only", async () => {
+  const user = userEvent.setup();
+  const page = show({ messages: [note("m-1", {}), note("m-2", { to: { kind: "agent", id: "sable" } })] });
+  act(() => page.workspace().go("Messages", { message: "m-2" }));
+  expect(thread()).toHaveTextContent("To Sable");
+  expect(agentField()).toHaveValue("sable");
+  await user.type(field(), "Half written");
+  act(() => page.workspace().go("Messages", { message: "m-1" }));
+  expect(thread()).toHaveTextContent("To Flint");
+  expect(agentField()).toHaveValue("sable");
+  expect(field()).toHaveValue("Half written");
+});
+
+test("a conversation chosen by its row keeps its address when its messages leave the view", async () => {
+  const user = userEvent.setup();
+  const page = show({});
+  await choose(user, /^Heron/);
+  page.update({ messages: [] });
+  expect(thread()).toHaveTextContent("To Heron");
+  expect(agentField()).toHaveValue("heron");
+});
+
+test("a linked task that leaves the view blocks sending until the link is removed", async () => {
+  const user = userEvent.setup();
+  const page = show({});
+  const tasks = fixture("Normal day").tasks;
+  await choose(user, /^Flint/);
+  const link = within(composer()).getByLabelText("About a task (optional)");
+  await user.selectOptions(link, "Package the canyon map");
+  await user.type(field(), "Use the merged revision.");
+  page.update({ tasks: tasks.filter(task => task.id !== "demo-1") });
+  expect(link).toHaveValue("demo-1");
+  expect(link).toHaveDisplayValue("A task that is not in this view");
+  expect(sendButton()).toHaveAccessibleDescription(
+    "The task that you linked is not in this view any more. Remove that link first.");
+  await user.click(sendButton());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.selectOptions(link, "No task");
+  await user.click(sendButton());
+  expect(screen.getByRole("dialog")).toHaveTextContent("AboutNo task");
+  await user.click(screen.getByRole("button", { name: "Send to Flint" }));
+  await waitFor(() => expect(page.submit).toHaveBeenCalledOnce());
+  expect(page.submit.mock.calls[0]![0]).toMatchObject({ taskId: null });
+});
+
+test("a task that leaves the view while the preview is open cannot be sent unseen", async () => {
+  const user = userEvent.setup();
+  const page = show({});
+  await choose(user, /^Flint/);
+  await user.selectOptions(within(composer()).getByLabelText("About a task (optional)"), "Package the canyon map");
+  await user.type(field(), "Use the merged revision.");
+  await user.click(sendButton());
+  page.update({ tasks: fixture("Normal day").tasks.filter(task => task.id !== "demo-1") });
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("The task that you linked is not in this view any more.");
+  const confirm = within(dialog).getByRole("button", { name: "Send to Flint" });
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(page.submit).not.toHaveBeenCalled();
+});
+
+async function loseAnswer(user: UserEvent, preview: PreviewSource) {
+  await choose(user, /^Sable(?!,)/);
+  preview.failNext("lost_reply");
+  const dialog = await send(user, "Check the output folder.", /^Send to Sable/);
+  await user.click(await within(dialog).findByRole("button", { name: "Close" }));
+}
+
+test("a retry from the notice clears the draft, so it cannot go out as a second message", async () => {
+  const { user, preview, sent } = await open("Normal day");
+  await loseAnswer(user, preview);
+  expect(field()).toHaveValue("Check the output folder.");
+  await user.click(within(notices()).getByRole("button", { name: "Retry same request" }));
+  await waitFor(() => expect(field()).toHaveValue(""));
+  expect(within(composer()).getByRole("status")).toHaveTextContent("Nothing was sent twice.");
+  expect(sendButton()).toHaveAccessibleDescription("Write the message first.");
+  expect(sent).toHaveBeenCalledTimes(2);
+  expect(within(thread()).getAllByText("Check the output folder.")).toHaveLength(1);
+});
+
+test("dismissing the notice of a lost answer clears the draft once the message is in the thread", async () => {
+  const { user, preview, sent } = await open("Normal day");
+  await loseAnswer(user, preview);
+  await user.click(within(notices()).getByRole("button", { name: /^Dismiss/ }));
+  await waitFor(() => expect(field()).toHaveValue(""));
+  expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sent).toHaveBeenCalledOnce();
+  expect(within(thread()).getAllByText("Check the output folder.")).toHaveLength(1);
+});
+
+test("a lost message that never arrived keeps its draft and can be sent again after the notice is dismissed", async () => {
+  const { user, sent } = await open("Normal day");
+  await choose(user, /^Sable(?!,)/);
+  sent.mockResolvedValueOnce({ status: "unknown", message: "The request never left." });
+  const dialog = await send(user, "Check the output folder.", /^Send to Sable/);
+  await user.click(await within(dialog).findByRole("button", { name: "Close" }));
+  expect(sendButton()).toHaveAccessibleDescription(/cannot be sent twice/);
+  await user.click(within(notices()).getByRole("button", { name: /^Dismiss/ }));
+  expect(field()).toHaveValue("Check the output folder.");
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  expect(within(thread()).queryByText("Check the output folder.")).toBeNull();
+});
+
+test("a refused retry is announced as an alert", async () => {
+  const { user, sent } = await open("Normal day");
+  await choose(user, /^Sable(?!,)/);
+  sent.mockResolvedValueOnce({ status: "unknown", message: "The request never left." });
+  const dialog = await send(user, "Check the output folder.", /^Send to Sable/);
+  await user.click(await within(dialog).findByRole("button", { name: "Close" }));
+  sent.mockResolvedValueOnce({ status: "denied", code: "frozen", message: "Everything is frozen." });
+  await user.click(within(composer()).getByRole("button", { name: "Retry same request" }));
+  expect(await within(composer()).findByRole("alert")).toHaveTextContent("Not sent. Everything is frozen.");
+  expect(field()).toHaveValue("Check the output folder.");
+});
+
+test("arrow keys through the address kinds keep the chosen agent", async () => {
+  const { user } = await open("Normal day");
+  await user.selectOptions(agentField(), "sable");
+  within(composer()).getByRole("radio", { name: "One agent" }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(within(composer()).getByRole("radio", { name: "A role" })).toBeChecked();
+  await user.keyboard("{ArrowRight}");
+  expect(within(composer()).getByRole("radio", { name: "A group" })).toBeChecked();
+  expect(within(composer()).getByRole("checkbox", { name: /^Sable/ })).toBeChecked();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}");
+  expect(agentField()).toHaveValue("sable");
+});
+
+test("the simple reasons for a disabled send are visible next to it", async () => {
+  const { user } = await open("Normal day");
+  const hint = () => sendButton().parentElement!.querySelector("[aria-hidden=true]");
+  expect(hint()).toHaveTextContent("Choose an agent first.");
+  await user.selectOptions(agentField(), "sable");
+  expect(hint()).toHaveTextContent("Write the message first.");
+  await user.type(field(), "Ready");
+  expect(hint()).toBeNull();
+});
+
+test("a sender or a time that was not reported does not break the thread", async () => {
+  const user = userEvent.setup();
+  show({ messages: [note("m-1", { sender: "ghost", at: Number.NaN })] });
+  await choose(user, /^Flint/);
+  const item = within(thread()).getByRole("article");
+  expect(item).toHaveTextContent("ghost");
+  expect(item).toHaveTextContent("not in this workspace now");
+  expect(item).toHaveTextContent("Time not reported");
+});
+
+test("a group with an agent that left the workspace can be repaired in place", async () => {
+  const user = userEvent.setup();
+  show({ messages: [note("m-1", { to: { kind: "group", ids: ["flint", "sable", "ghost"] } })] });
+  await choose(user, /^Flint, Sable, ghost/);
+  await user.type(field(), "Hold on.");
+  expect(sendButton()).toHaveAccessibleDescription("ghost is not in this workspace now.");
+  await user.click(within(composer()).getByRole("checkbox", { name: "ghost (not in this workspace)" }));
+  expect(within(composer()).queryByRole("checkbox", { name: /ghost/ })).toBeNull();
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  expect(field()).toHaveValue("Hold on.");
 });

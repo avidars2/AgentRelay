@@ -75,6 +75,10 @@ export function deliveryText({ state, reason }: Pick<Delivery, "state" | "reason
   return { label, tone, detail: reason ?? meaning };
 }
 
+// How often the operator sent exactly this text to this address in the view.
+export const countSent = (view: WorkspaceView, text: string, to: Address) => view.messages.filter(message =>
+  message.sender === "operator" && message.text === text && addressKey(message.to) === addressKey(to)).length;
+
 export const attention = ["failed", "unknown", "unsupported", "queued"] as const;
 export const attentionText: Record<typeof attention[number], [label: string, tone: Tone]> = {
   failed: ["failed", "danger"], unknown: ["unknown", "unknown"],
