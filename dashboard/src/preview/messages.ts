@@ -1,17 +1,16 @@
 import type { Address, Agent, Delivery, Message, WorkspaceView } from "../contracts";
-import { deliveryBarrier, findAgent } from "./rules";
+import { deliveryBarrier, findAgent, holderOf } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
 export function recipients(state: State, to: Address): Agent[] {
-  const { agents } = state.view;
   if (to.kind === "role") {
-    // A role is an address for its primary session. An ended session still
-    // holds the role, so its messages wait instead of going to somebody else.
-    // A revoked one can never receive them, so somebody has to take over first.
-    const primary = agents.find(agent => agent.role === to.role && agent.primary && agent.session);
-    need(primary, "unavailable", `No agent is the primary ${to.role} now. Choose one first.`);
-    return [primary];
+    // A role is an address for the session that holds it. After that session
+    // ended its messages wait. After it was revoked they are recorded and
+    // cannot reach it. They never go to somebody else.
+    const holder = findAgent(state.view, holderOf(state, to.role));
+    need(holder, "unavailable", `No agent is the primary ${to.role} now. Choose one first.`);
+    return [holder];
   }
   const ids = to.kind === "agent" ? [to.id] : [...new Set(to.ids)];
   need(ids.length, "invalid", "Choose at least one agent.");
@@ -59,7 +58,7 @@ function settle(state: State, message: Message, deliveries: Delivery[]) {
 // primary it waits, also when the agent that held it can be reached again. A
 // revoked holder does not end the wait, because its successor takes this over.
 function barrier(view: WorkspaceView, message: Message, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
-  if (message.to.kind === "role" && !(agent.primary && agent.session && agent.role === message.to.role)) {
+  if (message.to.kind === "role" && !(agent.primary && agent.role === message.to.role)) {
     return { state: "queued", reason: `No agent is the primary ${message.to.role} now. It is sent after you choose one.` };
   }
   return deliveryBarrier(view, agent);

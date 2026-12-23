@@ -69,7 +69,7 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "retire", outcome: "failed", evidence: "Broken.", ...on(s, "canyon-lights") }), code: "conflict" },
   grant: { from: "Normal day", allow: grant, deny: s => ({ ...grant(s), tier: "C" }), code: "confirmation_required" },
   role: { from: "Normal day", allow: s => ({ kind: "role", agentId: "sable", role: "reviewer", primary: false, ...rules(s) }),
-    deny: s => ({ kind: "role", agentId: "nobody", role: "reviewer", primary: false, ...rules(s) }), code: "unknown_target" },
+    deny: s => ({ kind: "role", agentId: "nobody", role: "reviewer", primary: false, ...rules(s) }), code: "expired" },
   replace: { from: "Laptop offline", allow: s => ({ kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.",
       tasks: [on(s, "compass-icons")], ...rules(s) }),
     deny: s => ({ kind: "replace", agentId: "flint", replacementId: "wren", evidence: "Away.", tasks: [], ...rules(s) }), code: "forbidden" },
@@ -280,7 +280,8 @@ test("a role change never lets work escape the limit it was assigned under", () 
     done(start, role("iris", "builder"))]) {
     // Not sent yet: the origin still needs the assignment approval.
     expect(task(state, "save-review").pending).toBe("assignment_approval");
-    refused(state, { kind: "deliver", ...on(state, "save-review") }, "approval_required");
+    refused(state, { kind: "deliver", ...on(state, "save-review") },
+      agent(state, "iris").role === "orchestrator" ? "approval_required" : "unavailable");
     // Accepted: the owner still needs the work approval.
     expect(task(state, "compass-icons")).toMatchObject({ phase: "accepted", owner: "flint", pending: "work_approval" });
     expect(state.view.approvals.find(item => item.taskId === "compass-icons")).toMatchObject({ kind: "work", tier: "A" });
@@ -347,26 +348,153 @@ test("a replacement becomes primary only when it replaces the primary agent", ()
   expect(vacant.view.agents.some(item => item.role === "builder" && item.primary)).toBe(false);
 });
 
-test("a revoked primary agent holds the role until somebody takes it over", () => {
+test("a revoked primary agent is not shown as primary, but its role waits for a successor", () => {
   let state = seed("Normal day");
   state = done(state, freeze(state, true));
   state = done(state, say("", { to: { kind: "role", role: "builder" } }));
   const id = state.view.messages.at(-1)!.id;
   const sent = () => state.view.messages.find(item => item.id === id)!.deliveries;
   state = done(state, { kind: "revoke", agentId: "flint", ...rules(state) });
-  expect(agent(state, "flint")).toMatchObject({ session: null, primary: true });
-  expect(state.history.at(-1)!.summary).toContain("stays the primary builder until you choose another");
+  expect(agent(state, "flint")).toMatchObject({ session: null, primary: false });
+  expect(state.history.at(-1)!.summary).toContain("There is no primary builder now.");
   state = done(state, freeze(state, false));
   for (let next = step(state); next; next = step(state)) state = next.state;
-  // What waited for the role is not lost, and new messages need a successor.
+  // What waited for the role is not lost. New text is recorded, but nobody can receive it.
   expect(sent()).toMatchObject([{ agent: "flint", state: "queued" }]);
-  refused(state, say("", { to: { kind: "role", role: "builder" } }), "unavailable");
+  const late = run(state, say("", { to: { kind: "role", role: "builder" } }));
+  expect(late.outcome).toMatchObject({ status: "confirmed", summary: "Recorded, but it cannot reach Flint." });
+  expect(late.state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "failed" }]);
   const before = state.view.policyVersion;
   state = done(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint left.", tasks: [], ...rules(state) });
   expect(state.view.policyVersion).toBe(before + 1);
   expect(agent(state, "flint").primary).toBe(false);
   expect(agent(state, "sable").primary).toBe(true);
   expect(sent()).toMatchObject([{ agent: "sable", state: "queued" }]);
+});
+
+const lead = (state: State, agentId: string, role: "orchestrator" | "builder" | "reviewer", primary = false): State =>
+  done(state, { kind: "role", agentId, role, primary, ...rules(state) });
+const swap = (state: State, agentId: string, replacementId: string, tasks: string[]): IntentBody => ({ kind: "replace",
+  agentId, replacementId, evidence: "The role moved.", tasks: tasks.map(id => on(state, id)), ...rules(state) });
+
+test("a task of a former orchestrator is not sent or changed by it until another one directs it", () => {
+  const state = lead(seed("Normal day"), "iris", "builder");
+  refused(state, { kind: "deliver", ...on(state, "save-review") }, "unavailable");
+  expect(run(state, { kind: "deliver", ...on(state, "save-review") }).outcome).toMatchObject({
+    message: expect.stringContaining("Iris directs “Review who can read save files” but is no longer an orchestrator") });
+  const by = (actor: string, op: "correct" | "deliver" | "cancel") =>
+    advance(structuredClone(state), actor, op, "save-review", task(state, "save-review").version, { text: "Check one platform." });
+  expect(() => by("iris", "correct")).toThrow("no longer an orchestrator");
+  expect(() => by("iris", "deliver")).toThrow("no longer an orchestrator");
+  // It may still stop its task, and the operator may still change it.
+  expect(by("iris", "cancel")).toContain("Cancelled");
+  expect(by("operator", "correct")).toContain("Changed the instruction");
+  const moved = done(state, swap(state, "iris", "rowan", ["save-review"]));
+  done(moved, { kind: "deliver", ...on(moved, "save-review") });
+});
+
+test("the tasks of a former orchestrator can move while it is active and after it is revoked", () => {
+  const left = lead(seed("Normal day"), "iris", "reviewer");
+  const gone = done(left, { kind: "revoke", agentId: "iris", ...rules(left) });
+  for (const state of [left, gone]) {
+    const moved = done(state, swap(state, "iris", "rowan", ["save-review", "demo-1"]));
+    for (const id of ["save-review", "demo-1"]) expect(task(moved, id).origin).toBe("rowan");
+    // It gave the primary role up before, so nothing but the tasks moves.
+    expect(agent(moved, "rowan").primary).toBe(false);
+    expect(moved.view.policyVersion).toBe(state.view.policyVersion);
+    refused(state, swap(state, "iris", "moss", ["save-review"]), "forbidden");
+    refused(state, swap(state, "iris", "wren", ["save-review"]), "forbidden");
+  }
+  // Without tasks only the holder of the role can be replaced in it.
+  refused(left, swap(left, "iris", "rowan", []), "forbidden");
+  refused(gone, swap(gone, "iris", "rowan", []), "invalid");
+});
+
+test("a former builder hands its tasks to a builder", () => {
+  const start = lead(seed("Normal day"), "flint", "reviewer");
+  for (const state of [start, done(start, { kind: "revoke", agentId: "flint", ...rules(start) })]) {
+    const result = run(state, swap(state, "flint", "sable", ["seam-merge"]));
+    expect(result.outcome).toMatchObject({ status: "confirmed", summary:
+      "Sable replaced Flint and took over 1 task. It keeps tier B. It must take each task on before work continues." });
+    expect(task(result.state, "seam-merge")).toMatchObject({ owner: "sable", phase: "correction" });
+  }
+});
+
+test("a revoked primary orchestrator hands over its role together with its tasks", () => {
+  let state = seed("Normal day");
+  state = done(state, { kind: "revoke", agentId: "iris", ...rules(state) });
+  expect(state.view.agents.filter(item => item.role === "orchestrator" && item.primary)).toEqual([]);
+  refused(state, { kind: "create", task: newTask }, "unavailable");
+  state = done(state, swap(state, "iris", "rowan", ["save-review"]));
+  expect(agent(state, "rowan").primary).toBe(true);
+  done(state, { kind: "create", task: newTask });
+  // The role was taken, so the revoked agent does not hold it a second time.
+  refused(state, swap(state, "iris", "rowan", []), "invalid");
+  // Choosing another primary directly also ends the claim of a revoked one.
+  let chosen = seed("Normal day");
+  chosen = done(chosen, { kind: "revoke", agentId: "flint", ...rules(chosen) });
+  chosen = lead(lead(chosen, "sable", "builder", true), "sable", "builder", false);
+  refused(chosen, swap(chosen, "flint", "sable", []), "invalid");
+});
+
+test("a replacement that is unknown or ended is refused before its tasks are read", () => {
+  const state = seed("Overnight");
+  refused(state, swap(state, "flint", "nobody", []), "expired");
+  refused(state, swap(state, "flint", "sable", []), "expired");
+  refused(state, swap(state, "nobody", "moss", []), "invalid");
+  refused(state, swap(state, "nobody", "moss", ["demo-1"]), "forbidden");
+  const day = seed("Normal day");
+  refused(day, { kind: "handoff", target: "nobody", evidence: "Move.", ...on(day, "seam-merge") }, "expired");
+});
+
+test("a route between the present roles narrows a task further and never widens it", () => {
+  let state = lead(seed("Normal day"), "iris", "reviewer");
+  // Accepted by Flint, from an origin that is a reviewer now. Editing needs no approval at tier B.
+  state.view.tasks.find(item => item.id === "seam-merge")!.work = "edit";
+  state = done(state, { kind: "route", from: "orchestrator", to: "builder", tier: "C", ...rules(state) });
+  expect(task(state, "seam-merge").pending).toBeNull();
+  expect(task(state, "save-review").pending).toBeNull();
+  state = done(state, { kind: "route", from: "reviewer", to: "builder", tier: "A", ...rules(state) });
+  expect(task(state, "seam-merge").pending).toBe("work_approval");
+  expect(state.view.approvals.find(item => item.taskId === "seam-merge")!.tier).toBe("A");
+  expect(task(state, "save-review").pending).toBe("assignment_approval");
+});
+
+test("work that a revoke interrupts is recorded as the act of the operator", () => {
+  const start = seed("Normal day");
+  const revoke: IntentBody = { kind: "revoke", agentId: "flint", ...rules(start) };
+  const lost = run(start, revoke);
+  expect(lost.outcome).toMatchObject({ summary: expect.stringContaining("The outcome of 1 running task is unknown now.") });
+  const interrupt = (state: State) => state.history.findLast(item => item.taskId === "demo-1")!;
+  expect(interrupt(lost.state)).toMatchObject({ actor: "operator", action: "interrupt", evidence: null,
+    summary: "Interrupted “Package the canyon map”. Its outcome is unknown." });
+  const device = done(start, { kind: "device", machineId: "mobile", action: "revoke", fingerprint: null });
+  expect(interrupt(device).actor).toBe("operator");
+  // Losing the connection was nobody's decision.
+  const away = structuredClone(start);
+  setConnected(away, "mobile", false);
+  expect(interrupt(away).actor).toBe("service");
+});
+
+test("a rejection is recorded as a block with the note and asks again after it is resolved", () => {
+  const start = seed("Approvals pending");
+  for (const [id, pending] of [["press-kit", "assignment_approval"], ["demo-1", "work_approval"], ["site-publish", "human_check"]] as const) {
+    const result = run(start, decision(start, id, false, "Not today."));
+    expect(result.outcome).toMatchObject({ summary: `Rejected “${task(start, id).title}”. It is on hold until you resolve it.` });
+    const state = result.state;
+    expect(task(state, id)).toMatchObject({ hold: "blocked", evidence: "Not today.", pending: null, phase: task(start, id).phase });
+    expect(state.history.at(-1)).toMatchObject({ actor: "operator", action: "block", evidence: "Not today.", important: true,
+      summary: `“${task(start, id).title}” is blocked.` });
+    expect(task(done(state, { kind: "resolve", evidence: "Go on.", ...on(state, id) }), id).pending).toBe(pending);
+  }
+});
+
+test("a decision names a closed or changed task before it names changed rules", () => {
+  const start = seed("Approvals pending");
+  const old = { ...decision(start, "demo-1", true), policyVersion: 1 } as IntentBody;
+  const closed = done(start, { kind: "cancel", ...on(start, "demo-1") });
+  refused(closed, old, "terminal");
+  expect(run(start, old).outcome).toMatchObject({ code: "stale", message: expect.stringContaining("access rules") });
 });
 
 test("losing trust in a machine leaves its running work with an unknown outcome", () => {
@@ -409,10 +537,15 @@ test("sessions start, pause, extend and end without losing work", () => {
   expect(agent(day, "juniper")).toMatchObject({ role: "builder", primary: false, provider: null, reportsTo: "iris" });
   expect(day.view.clients).toEqual([]);
   day = done(day, { kind: "revoke", agentId: "flint", ...rules(day) });
-  expect(agent(day, "flint")).toMatchObject({ session: null, primary: true });
+  expect(agent(day, "flint")).toMatchObject({ session: null, primary: false });
   expect(task(day, "demo-1")).toMatchObject({ phase: "uncertain", owner: "flint" });
   expect(day.view.clients).toHaveLength(1);
-  refused(day, extend(day, "flint"), "expired");
+  // The service forgets a revoked session, so there is nothing to change.
+  refused(day, extend(day, "flint"), "unknown_target");
+  refused(day, { kind: "tier", agentId: "flint", tier: "A", confirmed: false, ...rules(day) }, "unknown_target");
+  refused(day, { kind: "revoke", agentId: "flint", ...rules(day) }, "unknown_target");
+  refused(day, { kind: "pause", agentId: "flint", paused: true, ...rules(day) }, "unknown_target");
+  refused(day, { kind: "role", agentId: "flint", role: "builder", primary: true, ...rules(day) }, "expired");
 });
 
 test("an expired tier C session returns only with an explicit confirmation", () => {
@@ -430,7 +563,7 @@ test("an expired tier C session returns only with an explicit confirmation", () 
   // The length is checked first, and revoked access never returns this way.
   refused(state, { ...extend(state, "wren", true), durationMs: 5 as 7_200_000 }, "invalid");
   state = done(state, { kind: "revoke", agentId: "wren", ...rules(state) });
-  refused(state, extend(state, "wren", true), "expired");
+  refused(state, extend(state, "wren", true), "unknown_target");
 });
 
 test("pausing and revoking are never refused as stale, but giving back is", () => {
@@ -512,7 +645,7 @@ test("a waiting role message follows the role to its new primary agent", () => {
   const replaced = run(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint rests.",
     tasks: [], ...rules(state) });
   expect(replaced.outcome).toMatchObject({ status: "confirmed",
-    summary: expect.stringMatching(/took over 0 tasks\. 1 waiting message for the builder role now goes to Sable\.$/) });
+    summary: expect.stringMatching(/took over 0 tasks\. It keeps tier B\. 1 waiting message for the builder role now goes to Sable\.$/) });
   state = replaced.state;
   expect(sent(state)).toEqual([{ agent: "sable", state: "queued", reason: expect.stringContaining("frozen") }]);
   expect(state.history.at(-1)).toMatchObject({ actor: "service", category: "message", action: "transfer", important: true,

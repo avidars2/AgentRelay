@@ -41,22 +41,31 @@ export const isActive = (view: WorkspaceView, agent: Agent | undefined): agent i
 export const primaryOf = (view: WorkspaceView, role: Role) =>
   view.agents.find(agent => agent.role === role && agent.primary && isActive(view, agent));
 
+// Who holds a role, also after the session ended or lost its access.
+export const holderOf = ({ view, revokedHolders }: State, role: Role) =>
+  view.agents.find(agent => agent.role === role && agent.primary)?.id ?? revokedHolders[role] ?? null;
+
 export function activeAgent(view: WorkspaceView, id: string | null) {
   const agent = findAgent(view, id);
-  need(agent, "unknown_target", "That agent is not in this workspace.");
+  // The service knows only sessions, so an unknown one reads as an ended one.
+  need(agent, "expired", "That agent has no active working session. Start a new one first.");
   need(agent.session, "expired", `${agent.name} no longer has access. Start a new session for it first.`);
   need(isActive(view, agent), "expired", `The working session of ${agent.name} has ended. Extend it first.`);
   return agent;
 }
 
-// The narrowest of both grants and the directed route. An orchestrator issues
+// The narrowest of both grants and the directed routes. An orchestrator issues
 // every task and a builder accepts it. That route keeps binding the task when
 // either session changes its role later, so a role change never lifts a limit.
-export function effectiveTier(view: WorkspaceView, origin: Pick<Agent, "tier">, owner: Pick<Agent, "tier">): Tier {
-  const route = view.routes.find(rule => rule.from === "orchestrator" && rule.to === "builder");
-  return [origin.tier, owner.tier, route?.tier ?? "C"].sort()[0] as Tier;
+// A route between their present roles can only narrow it further.
+type Party = Pick<Agent, "role" | "tier">;
+export function effectiveTier(view: WorkspaceView, origin: Party, owner: Party): Tier {
+  const routes = view.routes.filter(({ from, to }) => (from === "orchestrator" && to === "builder") ||
+    (from === origin.role && to === owner.role));
+  return [origin.tier, owner.tier, ...routes.map(route => route.tier)].sort()[0]!;
 }
-export const assignmentTier = (view: WorkspaceView, origin: Agent) => effectiveTier(view, origin, { tier: "C" });
+export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
+  effectiveTier(view, origin, { role: "builder", tier: "C" });
 
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
   view.machines.some(machine => machine.id === agent.machine && machine.connected);

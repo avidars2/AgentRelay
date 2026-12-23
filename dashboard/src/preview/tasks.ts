@@ -2,7 +2,7 @@
 // simulated agents and the seeds all pass through advance(), so no scenario
 // can show a state that the real rules would not allow.
 import { limits } from "../live/contracts/wire";
-import type { HistoryEntry, NewTask, TaskView } from "../contracts";
+import type { Agent, HistoryEntry, NewTask, TaskView } from "../contracts";
 import {
   activeAgent, activeLimit, assignmentTier, derive, effectiveTier, findAgent, isClosed, isOutOfUsage,
   mayVerify, needsApproval, primaryOf, requiredCheck, type Checker
@@ -10,7 +10,7 @@ import {
 import { need, Refused, type State } from "./types";
 
 export type Op =
-  | "deliver" | "accept" | "start" | "progress" | "report" | "acknowledge" | "approve" | "reject"
+  | "deliver" | "accept" | "start" | "progress" | "report" | "acknowledge" | "approve"
   | "verify" | "correct" | "block" | "conflict" | "resolve" | "cancel" | "interrupt"
   | "transferOrigin" | "handoff" | "reconcile" | "fail" | "supersede";
 export type Details = {
@@ -21,7 +21,7 @@ export type Details = {
 };
 
 const important: Op[] = [
-  "approve", "reject", "block", "conflict", "resolve", "interrupt", "transferOrigin", "handoff",
+  "approve", "block", "conflict", "resolve", "interrupt", "transferOrigin", "handoff",
   "reconcile", "fail", "supersede", "correct", "cancel"
 ];
 
@@ -105,6 +105,12 @@ export function advance(state: State, actor: string, op: Op, id: string, version
     });
   };
 
+  // An agent that left the orchestrator role may still stop and check its tasks,
+  // but it cannot send them or change what they ask for.
+  const needOrchestrator = (issuer: Agent) => need(issuer.role === "orchestrator", "unavailable",
+    `${issuer.name} directs ${title} but is no longer an orchestrator. Move the task to another one first.`);
+  if (op === "correct" && agent && origin && !isClosed(task)) needOrchestrator(agent);
+
   // Two instructions from the same source crossed. Ask instead of guessing.
   if (op === "correct" && origin && !isClosed(task) && meta.lastAction === "correct" &&
       version === task.version - 1 && text !== task.instruction && !task.hold &&
@@ -132,6 +138,7 @@ export function advance(state: State, actor: string, op: Op, id: string, version
   switch (op) {
     case "deliver":
       needOrigin();
+      needOrchestrator(activeAgent(view, task.origin));
       needAssignment();
       if (task.phase !== "created") throw wrong(`${title} was already sent.`);
       task.phase = "delivered";
@@ -201,12 +208,6 @@ export function advance(state: State, actor: string, op: Op, id: string, version
         meta.workApproved = view.policyVersion;
         summary = `Approved the ${task.work} work for ${title}.`;
       } else throw wrong(`${title} is not waiting for approval.`);
-      break;
-    case "reject":
-      need(!task.hold, "held", `${title} is already on hold.`);
-      task.hold = "blocked";
-      meta.assignmentApproved = meta.workApproved = null;
-      summary = `Rejected ${title}. It is on hold.`;
       break;
     case "verify": {
       need(!task.hold, "held", `${title} is on hold. Resolve the hold first.`);

@@ -68,13 +68,21 @@ function validate(body: IntentBody): IntentBody {
   }
 }
 
+function checkPolicy({ view }: State, seen: number) {
+  need(seen === view.policyVersion, "stale",
+    "The access rules changed after you opened this. Look at them and decide again.");
+}
+
 function decide(state: State, body: Extract<IntentBody, { kind: "decide" }>) {
   const task = findTask(state, body.taskId);
   checkVersion(task, body.taskVersion);
+  checkPolicy(state, body.policyVersion);
   const approval = state.view.approvals.find(item => item.id === body.approvalId && item.taskId === task.id);
   need(approval, "unknown_target", "That approval is not waiting any more.");
-  const op = !body.approved ? "reject" : approval.kind === "human_check" ? "verify" : "approve";
-  return advance(state, "operator", op, task.id, task.version, { text: body.note });
+  const op = !body.approved ? "block" : approval.kind === "human_check" ? "verify" : "approve";
+  const summary = advance(state, "operator", op, task.id, task.version, { text: body.note });
+  // The record is a block with the note. Only the answer calls it a rejection.
+  return body.approved ? summary : `Rejected “${task.title}”. It is on hold until you resolve it.`;
 }
 
 const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", interrupt: "interrupt", verify: "verify",
@@ -86,10 +94,8 @@ const protective = (body: IntentBody) => body.kind === "revoke" ||
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
-  if ("policyVersion" in body && !protective(body)) {
-    need(body.policyVersion === view.policyVersion, "stale",
-      "The access rules changed after you opened this. Look at them and decide again.");
-  }
+  // A decision checks its task first, so a closed task is called closed.
+  if ("policyVersion" in body && body.kind !== "decide" && !protective(body)) checkPolicy(state, body.policyVersion);
   switch (body.kind) {
     case "freeze": return people.freeze(state, body);
     case "decide": return decide(state, body);

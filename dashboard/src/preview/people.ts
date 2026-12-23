@@ -3,7 +3,7 @@
 // tasks alone is not an authority change.
 import { sessionPresets, type Agent, type IntentBody } from "../contracts";
 import { followRole } from "./messages";
-import { activeAgent, findAgent, isActive, isClosed, primaryOf } from "./rules";
+import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -20,7 +20,8 @@ function recordAuthority(state: State, action: string, summary: string, evidence
   return record(state, { actor, category: "authority", action, summary, evidence, important: true });
 }
 
-function makePrimary({ view }: State, agent: Agent) {
+function makePrimary({ view, revokedHolders }: State, agent: Agent) {
+  delete revokedHolders[agent.role];
   for (const other of view.agents) if (other.role === agent.role) other.primary = false;
   agent.primary = true;
 }
@@ -35,7 +36,7 @@ function withMessages(state: State, agent: Agent, summary: string) {
 function session(state: State, id: string) {
   const agent = findAgent(state.view, id);
   need(agent, "unknown_target", "That agent is not in this workspace.");
-  need(agent.session, "expired", `${agent.name} no longer has access. Start a new session for it instead.`);
+  need(agent.session, "unknown_target", `${agent.name} no longer has access. Start a new session for it instead.`);
   return { agent, session: agent.session };
 }
 
@@ -44,19 +45,21 @@ function checkDuration(ms: number) {
 }
 
 // A session that lost access can no longer report, so its work is unknown. It
-// still holds its primary role until somebody takes it, like an ended one.
+// is never shown as primary, but its role stays open for whoever replaces it.
+// Revoking was a decision of the operator, so the interrupts are too.
 function endSession(state: State, agent: Agent) {
   agent.session = null;
-  loseContact(state, agent, `Access of ${agent.name} was revoked.`);
+  if (agent.primary) state.revokedHolders[agent.role] = agent.id;
+  agent.primary = false;
+  return interruptRunning(state, agent, "operator");
 }
 
-export function loseContact(state: State, agent: Agent, why: string) {
+// Returns how many tasks have an unknown outcome now.
+function interruptRunning(state: State, agent: Agent, actor: "operator" | "service", why = "") {
   state.following = state.following.filter(id => findTask(state, id).owner !== agent.id);
-  for (const task of state.view.tasks) {
-    if (task.owner === agent.id && task.phase === "running") {
-      advance(state, "service", "interrupt", task.id, task.version, { text: why });
-    }
-  }
+  const running = state.view.tasks.filter(task => task.owner === agent.id && task.phase === "running");
+  for (const task of running) advance(state, actor, "interrupt", task.id, task.version, { text: why });
+  return running.length;
 }
 
 export function freeze(state: State, { enabled }: Body<"freeze">) {
@@ -64,7 +67,7 @@ export function freeze(state: State, { enabled }: Body<"freeze">) {
   const running = state.view.tasks.filter(task => task.phase === "running").length;
   return authority(state, enabled ? "freeze" : "resume", enabled
     ? `Froze all new work. ${running} running ${running === 1 ? "task" : "tasks"} can still report.`
-    : "Resumed work.");
+    : "Resumed work. Earlier approvals must be given again.");
 }
 
 export function grant(state: State, body: Body<"grant">) {
@@ -115,27 +118,36 @@ export function changeRole(state: State, body: Body<"role">) {
 export function replace(state: State, body: Body<"replace">) {
   const { view } = state;
   const agent = findAgent(view, body.agentId);
-  need(agent, "unknown_target", "That agent is not in this workspace.");
-  const next = activeAgent(view, body.replacementId);
-  need(next.id !== agent.id, "invalid", "Choose a different agent as the replacement.");
-  need(next.role === agent.role, "forbidden", `${next.name} is not ${agent.role === "orchestrator" ? "an" : "a"} ${agent.role}.`);
+  const name = agent?.name ?? "That agent";
   need(new Set(body.tasks.map(item => item.taskId)).size === body.tasks.length, "invalid", "A task is listed twice.");
-  // Primary moves only from the session that holds it, never by accident.
-  const takesOver = agent.primary;
+  need(body.replacementId !== body.agentId, "invalid", "Choose a different agent as the replacement.");
+  const next = activeAgent(view, body.replacementId);
+  // An agent that changed role still holds tasks from its old one. Each listed
+  // task is checked below, so only an empty list needs the match.
+  need(!isActive(view, agent) || agent.role === next.role || body.tasks.length, "forbidden",
+    `${next.name} is not ${agent?.role === "orchestrator" ? "an" : "a"} ${agent?.role}.`);
+  // Primary moves only from the session that holds it, never by accident. A
+  // revoked one still holds its role until somebody takes it.
+  const takesOver = holderOf(state, next.role) === body.agentId;
   need(takesOver || body.tasks.length, "invalid",
-    `There is nothing to move. ${agent.name} is not primary and no task is listed.`);
+    `There is nothing to move. ${name} is not primary and no task is listed.`);
+  need(next.role !== "reviewer" || !body.tasks.length, "forbidden", "A reviewer cannot take over tasks.");
+  // The role of the replacement decides what it takes over, because the
+  // replaced agent may have left the role that these tasks came from.
+  const directs = next.role === "orchestrator";
   // The caller drops this draft when any task is refused, so nothing moves alone.
   for (const { taskId, taskVersion } of body.tasks) {
     const task = findTask(state, taskId);
     checkVersion(task, taskVersion);
-    const directs = agent.role === "orchestrator";
-    need((directs ? task.origin : task.owner) === agent.id, "forbidden", `“${task.title}” does not belong to ${agent.name}.`);
+    need((directs ? task.origin : task.owner) === body.agentId, "forbidden",
+      `${name} does not ${directs ? "direct" : "own"} “${task.title}”, so it cannot move.`);
     advance(state, "operator", directs ? "transferOrigin" : "handoff", taskId, taskVersion,
       { target: next.id, text: body.evidence });
   }
   const count = body.tasks.length;
-  const summary = `${next.name} replaced ${agent.name}${takesOver ? ` as primary ${next.role}` : ""} and took over ` +
-    `${count} ${count === 1 ? "task" : "tasks"}.`;
+  const summary = `${next.name} replaced ${name}${takesOver ? ` as primary ${next.role}` : ""} and took over ` +
+    `${count} ${count === 1 ? "task" : "tasks"}. It keeps tier ${next.tier}.` +
+    (directs || !count ? "" : " It must take each task on before work continues.");
   if (!takesOver) return recordAuthority(state, "replace", summary, body.evidence);
   makePrimary(state, next);
   return withMessages(state, next, authority(state, "replace", summary, body.evidence));
@@ -177,13 +189,15 @@ export function extend(state: State, { agentId, durationMs, confirmed }: Body<"s
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {
   const { agent } = session(state, agentId);
-  const holds = agent.primary ? ` It stays the primary ${agent.role} until you choose another.` : "";
-  endSession(state, agent);
+  const gap = agent.primary ? ` There is no primary ${agent.role} now.` : "";
+  const lost = endSession(state, agent);
   const machine = state.view.machines.find(item => item.id === agent.machine);
   // The program still runs. It is a client without a session again.
   if (machine?.connected) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
     fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now });
-  return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.${holds}`);
+  return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.` +
+    (lost ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now.` +
+      " Settle it before the work is repeated." : "") + gap);
 }
 
 export function device(state: State, { machineId, action, fingerprint }: Body<"device">) {
@@ -229,7 +243,7 @@ export function setConnected(state: State, machineId: string, connected: boolean
   machine.lastContact = view.now;
   if (!connected) {
     for (const agent of view.agents) {
-      if (agent.machine === machineId) loseContact(state, agent, `${machine.name} went offline during the work.`);
+      if (agent.machine === machineId) interruptRunning(state, agent, "service", `${machine.name} went offline during the work.`);
     }
   }
   record(state, { actor: "service", category: "device", action: connected ? "connect" : "disconnect", important: true,
