@@ -242,8 +242,11 @@ export type IntentBody =
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
+  // warning names the identity warning that an accept_change answers: the
+  // other key shown and when it was first seen. A decision made on an
+  // older display is then refused as stale.
   | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
-      fingerprint: string | null };
+      fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
   // Reuse only to retry the identical intent.
