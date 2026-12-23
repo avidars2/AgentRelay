@@ -7,7 +7,7 @@ import { loopback, memoryCredentials } from "./ar4-devices-kit.js";
 const [stateDirectory, assets, now] = process.argv.slice(2);
 if (!stateDirectory || !assets || !now) throw Error("State directory, page and time required");
 await assemble({
-  stateDirectory, assets, clock: () => Number(now), name: "Studio", machine: { name: "Studio desk", platform: "macOS" },
+  stateDirectory, assets, clock: () => Number(now), showLink() {}, name: "Studio", machine: { name: "Studio desk", platform: "macOS" },
   pairing: { address: loopback, credentials: memoryCredentials().store }
 });
 console.log("ready");

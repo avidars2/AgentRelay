@@ -10,7 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assemble } from "../src/dashboard/assembly.js";
-import { askForLink } from "../src/dashboard/host/relaunch.js";
+import { linkRequests, requestLink } from "../src/dashboard/host/relaunch.js";
 import { lockName } from "../src/dashboard/host/lock.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback } from "./ar4-devices-kit.js";
@@ -63,6 +63,8 @@ test("a start that fails leaves no timer, lock or socket, and the next one works
     assert.equal(f.time.pending, 0, String(problem));
     assert.deepEqual(left(f.stateDirectory), [], String(problem));
   }
+  // A first start with pairing leaves the identity of this computer, and only that.
+  assert.equal(f.vault.kept.size, 1);
   await f.restart();
   assert.deepEqual(f.view().agents.map(item => item.name).sort(), ["Fable", "Sable"]);
 });
@@ -95,36 +97,68 @@ test("the service starts again after it was killed", { timeout: 30_000 }, async 
   assert.equal(f.row(id).phase, "uncertain");
   const back = await f.peer(builder.identity);
   assert.equal((await back.call({ op: "status" })).error, undefined);
-  assert.match(await askForLink(stateDirectory), /#launch=/);
+  assert.equal(await requestLink(stateDirectory), true);
 });
 
-test("the running service gives a new sign-in link over its private endpoint only", async t => {
+test("a new sign-in link appears only in the terminal of the service, at most one in 30 seconds", async t => {
   const f = await assembled(t);
   const unused = f.app.launch();
-  const link = await askForLink(f.stateDirectory);
-  assert.equal(new URL(link).origin, f.app.origin);
-  const exchange = (from: string) => call(f.app, paths.session, json({ token: tokenOf(from) }, { origin: f.app.origin }));
-  // The new link cancels the unused one. Who is signed in stays signed in.
-  assert.equal((await exchange(unused)).status, 401);
-  assert.equal((await exchange(link)).status, 200);
-  assert.equal((await call(f.app, paths.history, { headers: f.session.read })).status, 200);
-  // Anything but the one request ends the connection without an answer.
-  for (const text of ['{"op":"link","extra":1}\n', '{"op":"status"}\n', "nonsense\n", "x".repeat(1_000)]) {
+  const ask = async (text: string) => {
     const socket = connect(join(f.stateDirectory, "launch", "tasks.sock"));
     let heard = "";
     socket.on("data", chunk => { heard += chunk; });
     socket.on("error", () => {});
     socket.write(text);
-    await within(once(socket, "close"), "the refusal");
-    assert.equal(heard, "");
+    await within(once(socket, "close"), "the end of the request");
+    return heard;
+  };
+  // Everything that the one who asks can see.
+  assert.equal(await ask('{"op":"new_link"}\n'), '{"shown":true}\n');
+  assert.equal(f.terminal.length, 1);
+  const link = f.terminal[0]!;
+  assert.equal(new URL(link).origin, f.app.origin);
+  for (let again = 0; again < 20; again++) assert.equal(await ask('{"op":"new_link"}\n'), '{"shown":false}\n');
+  assert.equal(f.terminal.length, 1);
+  const exchange = (from: string) => call(f.app, paths.session, json({ token: tokenOf(from) }, { origin: f.app.origin }));
+  // The new link cancels the unused one. Who is signed in stays signed in.
+  assert.equal((await exchange(unused)).status, 401);
+  assert.equal((await exchange(link)).status, 200);
+  assert.equal((await call(f.app, paths.history, { headers: f.session.read })).status, 200);
+  f.time.advance(linkRequests.everyMs - 1);
+  assert.equal(await requestLink(f.stateDirectory), false);
+  f.time.advance(1);
+  assert.equal(await requestLink(f.stateDirectory), true);
+  assert.equal(f.terminal.length, 2);
+  // Anything but the one request ends the connection without an answer.
+  f.time.advance(linkRequests.everyMs);
+  for (const text of ['{"op":"new_link","extra":1}\n', '{"op":"status"}\n', "nonsense\n", "x".repeat(1_000)]) {
+    assert.equal(await ask(text), "");
   }
+  assert.equal(f.terminal.length, 2);
   await f.stop();
-  await assert.rejects(askForLink(f.stateDirectory), /No dashboard is running/);
-  await assert.rejects(askForLink(join(f.root, "elsewhere")), /No dashboard is running/);
+  await assert.rejects(requestLink(f.stateDirectory), /No dashboard is running/);
+  await assert.rejects(requestLink(join(f.root, "elsewhere")), /No dashboard is running/);
   assert.equal(existsSync(join(f.root, "elsewhere")), false);
 });
 
-test("the real command serves an empty workspace, gives a new link and stops once", { timeout: 60_000 }, async t => {
+test("silent clients cannot hold the place of one that asks for a link", async t => {
+  const f = await assembled(t);
+  const silent = [];
+  for (let index = 0; index <= linkRequests.maxClients; index++) {
+    const socket = connect(join(f.stateDirectory, "launch", "tasks.sock"));
+    t.after(() => socket.destroy());
+    socket.on("error", () => {});
+    const closed = once(socket.resume(), "close");
+    await once(socket, "connect");
+    silent.push({ socket, closed });
+  }
+  // One more than there are places: the oldest had to go, and no other.
+  await within(silent[0]!.closed, "the oldest silent client");
+  assert.deepEqual(silent.slice(1).map(({ socket }) => socket.closed), silent.slice(1).map(() => false));
+  assert.equal(await requestLink(f.stateDirectory), true);
+});
+
+test("the real command serves an empty workspace, prints a new link when asked and stops once", { timeout: 60_000 }, async t => {
   // A copy of the build with a small page, and a home directory of its own.
   // Without --lan the command opens no credential store and no LAN listener.
   const { root, assets } = place(t);
@@ -136,9 +170,9 @@ test("the real command serves an empty workspace, gives a new link and stops onc
   cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
   symlinkSync(resolve("node_modules"), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
-  function run(...args: string[]) {
+  function run(terminal: boolean, ...args: string[]) {
     // Only the terminal is pretended. It is what lets the link be printed.
-    const child: ChildProcess = spawn(process.execPath, ["--import", "data:text/javascript,process.stdout.isTTY=true",
+    const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []),
       join(root, "dist", "src", "dashboard.js"), ...args], { env: { HOME: home, PATH: "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "pipe"] });
     cleanupChild(t, child);
     const seen = { text: "", errors: "" };
@@ -157,22 +191,27 @@ test("the real command serves an empty workspace, gives a new link and stops onc
     return { child, seen, exited, says };
   }
   const linkText = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}(?=\n)/;
-  const service = run();
+  const service = run(true);
   const link = (await service.says(linkText))[0];
   await service.says(/Stop with Ctrl\+C/);
   // Everything it keeps is inside the temporary home directory.
   const state = join(home, "Library", "Application Support", "AgentRelay", "ar3");
   assert.ok(existsSync(join(state, "tasks.sqlite")));
-  const again = run("--link");
-  const fresh = (await again.says(linkText))[0];
+  // Whoever asks learns nothing. The link is in the terminal of the service.
+  const again = run(false, "--link");
   assert.deepEqual(await within(again.exited, "the end of --link"), [0, null]);
-  await service.says(/A new sign-in link was asked for/);
+  assert.deepEqual(again.seen, { text: "A new link was printed in the terminal where the dashboard is running\n", errors: "" });
+  const fresh = (await service.says(/(?<=asked for with --link[^]*)http:\S+#launch=[\w-]{43}(?=\n)/))[0];
+  const soon = run(false, "--link");
+  assert.deepEqual(await within(soon.exited, "the refused --link"), [1, null]);
+  assert.match(soon.seen.errors, /less than 30 seconds ago/);
+  assert.doesNotMatch(soon.seen.text + soon.seen.errors, /launch=/);
   assert.notEqual(fresh, link);
   const { origin } = new URL(fresh);
   const host = { origin, port: Number(new URL(origin).port), launch: () => fresh, stop: async () => {} };
   assert.equal((await call(host, "/")).status, 200);
   await signIn(host);
-  const second = run();
+  const second = run(true);
   assert.deepEqual(await within(second.exited, "the refusal", 20_000), [1, null]);
   assert.match(second.seen.errors, /already running/);
   assert.equal(second.seen.text, "");

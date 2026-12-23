@@ -7,7 +7,7 @@ import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
 import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
-import { serveLinks } from "./host/relaunch.js";
+import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
@@ -23,8 +23,9 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
   clock?: () => number;
   timers?: Timers;
-  // Somebody asked the running service for a new sign-in link.
-  onNewLink?: () => void;
+  // Shows a new sign-in link to the operator, where the service was started.
+  // Called when somebody asked for one. Absent: nobody can ask.
+  showLink?: (link: string) => void;
 };
 export type Assembly = Awaited<ReturnType<typeof assemble>>;
 
@@ -45,6 +46,8 @@ const systemTimers: Timers = {
 export async function assemble(options: AssemblyOptions) {
   const { stateDirectory, pairing, timers = systemTimers } = options;
   // What was started, in order. A stop and a failed start undo it backwards.
+  // Only the identity of this computer stays in the credential store when a
+  // first start with pairing fails later on. The next start uses it.
   const started: (() => void | Promise<void>)[] = [];
   async function undo() {
     const problems: unknown[] = [];
@@ -132,8 +135,11 @@ export async function assemble(options: AssemblyOptions) {
       assets: options.assets, port: options.port, bounds: options.bounds
     });
     started.push(host.stop);
-    const links = await serveLinks(stateDirectory, () => { options.onNewLink?.(); return host.launch(); });
-    started.push(links.close);
+    const { showLink } = options;
+    if (showLink) {
+      const requests = await serveLinkRequests(stateDirectory, { clock, show: () => showLink(host.launch()) });
+      started.push(requests.close);
+    }
 
     let stopped: Promise<void> | undefined;
     return {
@@ -141,7 +147,13 @@ export async function assemble(options: AssemblyOptions) {
       // How many tasks were running when the last service ended.
       recovered: service.recovered,
       // The same parts for the channels to agents, which are no operator input.
-      state, actions, tasks, sessions, devices, messages, attachText: text.attach,
+      state, actions, tasks, sessions, devices, messages,
+      attachText(agent: string, send: (packet: object) => boolean) {
+        const link = text.attach(agent, send);
+        // The agent can get text now, before its guest has said a word.
+        state.invalidate();
+        return link;
+      },
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };

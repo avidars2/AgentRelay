@@ -7,7 +7,7 @@ import { assemble } from "./dashboard/assembly.js";
 import { platformCredentialStore } from "./dashboard/devices/index.js";
 import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
-import { askForLink } from "./dashboard/host/relaunch.js";
+import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
 
@@ -26,7 +26,10 @@ served on this computer only.
                  only AgentRelay uses, or leave this out.
   --lan ADDRESS  Turn on pairing with other machines, on this private IPv4 address
                  of this computer. Uses the credential store of this computer.
-  --link         Print a new sign-in link for the dashboard that already runs.
+  --link         Ask the dashboard that already runs for a new sign-in link. It is
+                 printed in the terminal where the dashboard was started, never
+                 here. An earlier link that was not used stops working. Browsers
+                 that are signed in stay signed in.
   --demo         Start with placeholder data only. No real workspace is used.`;
 const assets = fileURLToPath(new URL("../../dashboard/dist", import.meta.url));
 
@@ -68,10 +71,16 @@ async function startDemo(port: number) {
   }
 }
 
+const show = (link: string) =>
+  console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
+
 const startLive = (port: number, lan: string | undefined) => assemble({
   stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port,
   ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
-  onNewLink: () => console.log("A new sign-in link was asked for with --link. If that was not you, stop this service.")
+  showLink(link) {
+    console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
+    show(link);
+  }
 });
 
 process.umask(0o077);
@@ -81,30 +90,30 @@ if (options.help) {
   console.log(usage);
   process.exit(0);
 }
+if (options.link) {
+  const shown = await requestLink(taskDirectory).catch(error => refuse(messageOf(error)));
+  if (!shown) refuse(`A new link was printed less than ${linkRequests.everyMs / 1000} seconds ago. Use that one, or try again soon.`);
+  console.log("A new link was printed in the terminal where the dashboard is running");
+  process.exit(0);
+}
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
 if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
 
-const show = (link: string) =>
-  console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
-if (options.link) {
-  show(await askForLink(taskDirectory).catch(error => refuse(messageOf(error))));
-} else {
-  const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan);
-  // npm passes on a Ctrl+C that the terminal already delivered. A repeated
-  // signal must not end the process before everything has stopped. One that
-  // comes during the start waits for it.
-  let stopping = false;
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
-    process.on(signal, () => {
-      if (stopping) return;
-      stopping = true;
-      starting.then(service => service.stop()).catch(error => refuse(messageOf(error)));
-    });
-  }
-  const service = await starting.catch(error => refuse(messageOf(error)));
-  if (!stopping) {
-    if (options.demo) console.log("AgentRelay dashboard with placeholder data. No real workspace is connected.");
-    show(service.launch());
-    console.log("Stop with Ctrl+C.");
-  }
+const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan);
+// npm passes on a Ctrl+C that the terminal already delivered. A repeated
+// signal must not end the process before everything has stopped. One that
+// comes during the start waits for it.
+let stopping = false;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    starting.then(service => service.stop()).catch(error => refuse(messageOf(error)));
+  });
+}
+const service = await starting.catch(error => refuse(messageOf(error)));
+if (!stopping) {
+  if (options.demo) console.log("AgentRelay dashboard with placeholder data. No real workspace is connected.");
+  show(service.launch());
+  console.log("Stop with Ctrl+C.");
 }

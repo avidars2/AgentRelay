@@ -45,9 +45,12 @@ export async function assembled(t: TestContext, options: { pairing?: boolean } =
   const where = place(t);
   const time = fakeTime();
   const vault = memoryCredentials();
+  // What the service printed in its own terminal.
+  const terminal: string[] = [];
   const setup: AssemblyOptions = {
     stateDirectory: where.stateDirectory, assets: where.assets, name: "Studio",
     machine: { name: "Studio desk", platform: "macOS" }, clock: time.clock, timers: time.timers,
+    showLink: link => { terminal.push(link); },
     ...(options.pairing ? { pairing: { address: loopback, credentials: vault.store } } : {})
   };
   let app: Assembly = await assemble(setup);
@@ -175,7 +178,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean } =
   }
 
   return {
-    ...where, setup, time, vault, committed, evidence, view, settled, submit, peer, agent, start, team, row, operate, step,
+    ...where, setup, time, vault, terminal, committed, evidence, view, settled, submit, peer, agent, start, team, row, operate, step,
     create, delivered, running, machine, pair, linked, remote, stop,
     get app() { return app; },
     get session() { return session; },

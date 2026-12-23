@@ -6,23 +6,30 @@ import { receive, send } from "../../wire.js";
 import { taskEndpoint } from "../sessions/ipc.js";
 import { listen } from "../sessions/listen.js";
 
-// A new sign-in link for a dashboard that already runs. It has a private
-// endpoint of its own, never HTTP and never the endpoint of the agents. Only
-// programs of this user can reach it, so it is no wall between those.
+// Asks a dashboard that already runs for a new sign-in link. The service shows
+// it in its own terminal. Any program of this user can ask, so the answer only
+// says whether one was shown. Nothing that signs in ever crosses this endpoint.
 const endpointOf = (stateDirectory: string) => taskEndpoint(join(stateDirectory, "launch"));
-const request = z.strictObject({ op: z.literal("link") });
-const reply = z.strictObject({ link: z.string().regex(/^http:\/\/127\.0\.0\.1:\d{1,5}\/#launch=[\w-]{43}$/) });
+const request = z.strictObject({ op: z.literal("new_link") });
+const reply = z.strictObject({ shown: z.boolean() });
 const waitMs = 5_000;
-const maxClients = 4;
+export const linkRequests = {
+  maxClients: 4,
+  // A new link cancels the last unused one. Within this time nobody can take
+  // away a link that was asked for, or fill the terminal.
+  everyMs: 30_000
+} as const;
 
-// link makes a new link, which cancels the last unused one.
-export async function serveLinks(stateDirectory: string, link: () => string) {
+export async function serveLinkRequests(stateDirectory: string, { show, clock }: { show: () => void; clock: () => number }) {
   const endpoint = endpointOf(stateDirectory);
   endpoint.directory(true);
+  // Oldest first.
   const sockets = new Set<Socket>();
+  let last = -Infinity;
   const server = createServer(socket => {
-    if (sockets.size >= maxClients) return socket.destroy();
     sockets.add(socket);
+    // A silent client makes room. A real one asks at once.
+    if (sockets.size > linkRequests.maxClients) [...sockets][0]!.destroy();
     const late = setTimeout(() => socket.destroy(), waitMs);
     socket.once("close", () => { clearTimeout(late); sockets.delete(socket); });
     let answered = false;
@@ -30,7 +37,13 @@ export async function serveLinks(stateDirectory: string, link: () => string) {
       if (answered) return;
       request.parse(frame);
       answered = true;
-      send(socket, { link: link() });
+      const now = clock();
+      const shown = now - last >= linkRequests.everyMs;
+      if (shown) {
+        last = now;
+        show();
+      }
+      send(socket, { shown });
       socket.end();
     }, 256);
   });
@@ -45,8 +58,8 @@ export async function serveLinks(stateDirectory: string, link: () => string) {
   return { close };
 }
 
-// Asks the running dashboard. Show the answer only on the operator's terminal.
-export async function askForLink(stateDirectory: string): Promise<string> {
+// False when a link was shown a moment ago and stays the one to use.
+export async function requestLink(stateDirectory: string): Promise<boolean> {
   const endpoint = endpointOf(stateDirectory);
   const none = () => Error("No dashboard is running for this workspace. Start it first.");
   try { endpoint.directory(false); } catch (error) {
@@ -56,10 +69,10 @@ export async function askForLink(stateDirectory: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const socket = connect(endpoint.address);
     socket.setTimeout(waitMs, () => socket.destroy());
-    socket.once("connect", () => send(socket, { op: "link" }));
+    socket.once("connect", () => send(socket, { op: "new_link" }));
     socket.once("error", error => reject(["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")
       ? none() : Error("The running dashboard could not be reached.")));
-    receive(socket, frame => { resolve(reply.parse(frame).link); socket.end(); }, 256);
-    socket.once("close", () => reject(Error("The running dashboard gave no sign-in link.")));
+    receive(socket, frame => { resolve(reply.parse(frame).shown); socket.end(); }, 256);
+    socket.once("close", () => reject(Error("The running dashboard did not answer.")));
   });
 }

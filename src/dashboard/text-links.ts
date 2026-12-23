@@ -56,7 +56,11 @@ export function createTextLinks({ transport, endOf, clock, timers }: {
       const link = transport.attach(agent, send);
       open.set(agent, link);
       arm();
-      return { ...link, close() {
+      return { ...link, receive(packet) {
+        // The timer can be late here too. An answer after the end does not count.
+        if (open.get(agent) === link && isOver(agent)) return sweep();
+        link.receive(packet);
+      }, close() {
         if (open.get(agent) === link) open.delete(agent);
         link.close();
         arm();

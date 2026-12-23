@@ -18,6 +18,8 @@ const deliveryOf = (f: Assembled, body: string) => f.view().messages.find(item =
 function guest(f: Assembled, agent: string, ask: (text: string) => Promise<string>) {
   const turns: string[] = [];
   const link = f.app.attachText(agent, packet => { worker.receive(packet); return true; });
+  // Before the guest says anything, which would announce it as well.
+  f.settled("an attached text session");
   const worker: Correspondent = new Correspondent({ owner: randomUUID(), ask: said => { turns.push(said); return ask(said); } },
     packet => { link.receive(packet); return true; });
   worker.online();
@@ -146,4 +148,57 @@ test("text sent while two machines dial each other arrives once", { timeout: 60_
     f.settled("an answer over a machine link");
   }
   assert.deepEqual(turns, said);
+});
+
+test("text for a role whose primary has ended waits for the next one", async t => {
+  const f = await assembled(t);
+  const { builderId } = await f.team();
+  f.time.advance(2 * hour);
+  confirmed(await f.submit(text({ kind: "role", role: "builder" }, "For the next one")));
+  // The ended session is not asked whether it can get text.
+  assert.deepEqual([deliveryOf(f, "For the next one").agent, deliveryOf(f, "For the next one").state], [builderId, "queued"]);
+  const spareId = await f.start(await f.peer(), "Moss", "builder");
+  assert.equal(deliveryOf(f, "For the next one").agent, spareId);
+});
+
+test("messages carry the time of the service, also when the computer's clock is set back", async t => {
+  const f = await assembled(t);
+  await f.team();
+  const { now } = f.view();
+  f.time.jump(-hour);
+  confirmed(await f.submit(text({ kind: "role", role: "reviewer" }, "Later")));
+  assert.equal(f.view().messages[0]!.at, now);
+});
+
+test("an unanswered request is repeated five times and then given up as unknown", async t => {
+  const f = await assembled(t);
+  const { builderId } = await f.team();
+  const packets: object[] = [];
+  const link = f.app.attachText(builderId, packet => { packets.push(packet); return true; });
+  link.receive({ kind: "online", model, owner: randomUUID() });
+  confirmed(await f.submit(text({ kind: "agent", id: builderId }, "Anybody there")));
+  assert.equal(packets.length, 1);
+  for (const [index, seconds] of [5, 10, 20, 40, 80].entries()) {
+    f.time.advance(seconds * 1_000 - 1);
+    assert.equal(packets.length, index + 1);
+    f.time.advance(1);
+    assert.equal(packets.length, index + 2);
+  }
+  f.time.advance(hour);
+  assert.equal(packets.length, 6);
+  assert.ok(packets.every(packet => JSON.stringify(packet) === JSON.stringify(packets[0])));
+  assert.equal(deliveryOf(f, "Anybody there").state, "unknown");
+});
+
+test("an answer that comes after the session ended does not count, also when the timer is late", async t => {
+  const f = await assembled(t);
+  const { builderId } = await f.team();
+  const owner = randomUUID();
+  const link = f.app.attachText(builderId, () => true);
+  link.receive({ kind: "online", model, owner });
+  confirmed(await f.submit(text({ kind: "agent", id: builderId }, "In time")));
+  f.time.jump(2 * hour);
+  link.receive({ kind: "answer", owner, id: 1, text: "Too late" });
+  assert.equal(deliveryOf(f, "In time").state, "unknown");
+  assert.equal(f.view().messages.some(item => item.text === "Too late"), false);
 });
