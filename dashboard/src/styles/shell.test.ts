@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 // Read from disk, because the test runner leaves stylesheets empty. It has no
@@ -22,5 +22,17 @@ test("no width removes anything from the bar", () => {
   for (const width of [1800, 1560]) {
     expect(narrow(width)).not.toBe("");
     expect(narrow(width)).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+  }
+});
+
+test("every box that scrolls is positioned, so hidden words inside never stretch the page", () => {
+  // The dialog and the alerts panel float, which positions them as well.
+  const floating = [".dialog", ".alerts-panel"];
+  const boxes = globSync("src/**/*.css").flatMap(file =>
+    [...readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*overflow(?:-[xy])?:\s*(?:auto|scroll)[^{}]*)\}/g)]
+      .map(([, name, rules]) => ({ name: name!.trim(), rules: rules! })));
+  expect(boxes.map(box => box.name)).toContain(".tasks-main, .tasks-side");
+  for (const box of boxes.filter(item => !floating.includes(item.name))) {
+    expect(`${box.name} ${box.rules}`).toMatch(/position:\s*(relative|absolute|fixed|sticky)/);
   }
 });

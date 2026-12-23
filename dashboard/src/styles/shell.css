@@ -62,7 +62,9 @@
 
   .plain { display: grid; grid-template-columns: 11rem minmax(0, 1fr); min-height: 0; }
   .plain nav { display: grid; align-content: start; padding: 1rem .5rem; }
-  .section { min-height: 0; overflow: auto; padding: 1.25rem; outline: none; }
+  /* A box that scrolls also holds its hidden words. Those are absolute, so
+     without a position here they would stretch the page behind it. */
+  .section { position: relative; min-height: 0; overflow: auto; padding: 1.25rem; outline: none; }
   .nav-item { display: flex; align-items: center; gap: .5rem; padding: .375rem .625rem; border-radius: var(--round); text-align: left; cursor: pointer; }
   .nav-item[aria-current=page] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
   .count { margin-left: auto; min-width: 1.25rem; padding: 0 .375rem; border-radius: 99px; background: var(--danger); color: var(--surface); font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.25rem; }

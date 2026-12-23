@@ -7,7 +7,7 @@
   :is(.machines, .fingerprints) code { font-family: var(--code); }
   .machines > section { display: grid; gap: .5rem; }
 
-  .machines-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+  .machines-scroll { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
   .machines-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
   .machines-table :is(th, td) { padding: .5rem .75rem; text-align: left; vertical-align: top; }
   .machines-table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--line); }
