@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
 import { seed } from "../fixtures";
+import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
+import { setConnected } from "./people";
 import type { State } from "./types";
 
 let operation = 0;
@@ -323,6 +325,102 @@ test("a message to a role goes only to its primary agent", () => {
   refused(state, to("builder"), "unavailable");
   state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
   expect(sent(done(state, to("builder"))).map(item => item.agent)).toEqual(["sable"]);
+});
+
+test("a waiting role message follows the role to its new primary agent", () => {
+  const toBuilders = say("", { to: { kind: "role", role: "builder" } });
+  let state = done(seed("Normal day"), freeze(seed("Normal day"), true));
+  state = done(state, toBuilders);
+  const id = state.view.messages.at(-1)!.id;
+  const sent = (from: State) => from.view.messages.find(item => item.id === id)!.deliveries;
+  expect(sent(state)).toMatchObject([{ agent: "flint", state: "queued" }]);
+  const replaced = run(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint rests.",
+    tasks: [], ...rules(state) });
+  expect(replaced.outcome).toMatchObject({ status: "confirmed",
+    summary: expect.stringMatching(/took over 0 tasks\. 1 waiting message for the builder role now goes to Sable\.$/) });
+  state = replaced.state;
+  expect(sent(state)).toEqual([{ agent: "sable", state: "queued", reason: expect.stringContaining("frozen") }]);
+  expect(state.history.at(-1)).toMatchObject({ actor: "service", category: "message", action: "transfer", important: true,
+    summary: "Moved a waiting message for the builder role from Flint to Sable.", deliveries: sent(state) });
+  expect(state.history.find(item => item.id === id)!.deliveries).toEqual(sent(state));
+  state = done(state, freeze(state, false));
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  expect(sent(state)).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+});
+
+test("a new session that becomes primary takes over what waited for an ended one", () => {
+  let state = done(seed("Overnight"), say("", { to: { kind: "role", role: "reviewer" } }));
+  const sent = () => state.view.messages.at(-1)!.deliveries;
+  expect(sent()).toMatchObject([{ agent: "wren", state: "queued", reason: expect.stringContaining("has ended") }]);
+  const before = state.history.length;
+  state = done(state, { ...grant(state), role: "reviewer" });
+  expect(agent(state, "juniper").primary).toBe(true);
+  expect(sent()).toEqual([{ agent: "juniper", state: "queued", reason: "It is not known whether Juniper is connected." }]);
+  expect(state.history.slice(before).map(item => item.action)).toEqual(["grant", "transfer"]);
+  // A supporting session takes nothing over.
+  const day = done(seed("Normal day"), freeze(seed("Normal day"), true));
+  const told = done(day, say("", { to: { kind: "role", role: "builder" } }));
+  const joined = done(told, grant(told));
+  expect(joined.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "queued" }]);
+  expect(joined.history.at(-1)!.action).toBe("grant");
+});
+
+test("a role message waits while its role has no primary agent, then goes to the one chosen", () => {
+  let state = done(seed("Laptop offline"), say("", { to: { kind: "role", role: "builder" } }));
+  const sent = () => state.view.messages.at(-1)!.deliveries;
+  expect(sent()).toMatchObject([{ agent: "flint", state: "queued", reason: expect.stringContaining("offline") }]);
+  state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
+  // The laptop returns, but Flint no longer speaks for the builders.
+  setConnected(state, "mobile", true);
+  const settle = () => { for (let next = step(state); next; next = step(state)) state = next.state; };
+  settle();
+  expect(sent()).toEqual([{ agent: "flint", state: "queued", reason: "No agent is the primary builder now. It is sent after you choose one." }]);
+  // Everything else that waited for the laptop did arrive.
+  expect(state.view.messages.flatMap(item => item.deliveries).filter(item => item.state === "queued")).toHaveLength(1);
+  state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
+  expect(sent()).toEqual([{ agent: "sable", state: "queued", reason: null }]);
+  settle();
+  expect(sent()).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+  // A message to one agent stays with that agent.
+  let direct = done(seed("Laptop offline"), say("flint"));
+  direct = done(direct, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.",
+    tasks: [], ...rules(direct) });
+  expect(direct.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "queued" }]);
+});
+
+test("the oldest closed tasks leave the view, are counted and stay in history", () => {
+  const start = seed("Normal day");
+  const closed = (state: State) => state.view.tasks.filter(item => ["completed", "cancelled", "failed", "superseded"].includes(item.phase));
+  const open = start.view.tasks.length - closed(start).length;
+  expect(closed(start).map(item => item.id).sort()).toEqual(["canyon-terrain", "old-minimap", "press-kit", "seam-fix"]);
+  let state = start;
+  for (let count = 1; count <= limits.closedTasks; count++) {
+    state = done(state, { kind: "create", task: { ...newTask, title: `Extra sound ${count}` } });
+    const added = state.view.tasks.at(-1)!;
+    state = done(state, { kind: "cancel", taskId: added.id, taskVersion: added.version });
+    expect(closed(state).length).toBeLessThanOrEqual(limits.closedTasks);
+    expect(state.view.omitted.tasks).toBe(Math.max(0, count + 4 - limits.closedTasks));
+  }
+  expect(state.view.omitted).toEqual({ tasks: 4, messages: 0 });
+  expect(closed(state)).toHaveLength(limits.closedTasks);
+  expect(state.view.tasks).toHaveLength(open + limits.closedTasks);
+  const ids = state.view.tasks.map(item => item.id);
+  // Open work still requires these two, so they outlive newer closed tasks.
+  expect(ids).toEqual(expect.arrayContaining(["canyon-terrain", "seam-fix"]));
+  expect(ids).not.toContain("old-minimap");
+  expect(ids).not.toContain("press-kit");
+  const titles = state.view.tasks.map(item => item.title);
+  expect(titles).not.toContain("Extra sound 2");
+  expect(titles).toContain("Extra sound 3");
+  for (const item of state.view.tasks) for (const required of item.requires) expect(ids).toContain(required);
+  expect(state.following.every(followed => ids.includes(followed))).toBe(true);
+  expect(Object.keys(state.meta).sort()).toEqual([...ids].sort());
+  expect(state.history.some(item => item.taskId === "old-minimap" && item.action === "supersede")).toBe(true);
+  refused(state, { kind: "cancel", taskId: "old-minimap", taskVersion: 1 }, "unknown_target");
+  refused(state, say("flint", { taskId: "press-kit" }), "unknown_target");
+  // Whatever happened before, the seed is the same again.
+  expect(seed("Normal day")).toEqual(start);
+  expect(start.view.omitted).toEqual({ tasks: 0, messages: 0 });
 });
 
 test("a message has at most 1600 characters", () => {

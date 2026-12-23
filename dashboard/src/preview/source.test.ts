@@ -155,6 +155,45 @@ test("a change from elsewhere makes the action stale, but never a freeze", async
     { kind: "freeze", enabled: true, policyVersion: changed.policyVersion }))).toMatchObject({ status: "confirmed" });
 });
 
+test("the source says which planned failure still waits", async () => {
+  const source = createPreview("");
+  const view = await source.snapshot();
+  expect(source.failure).toBeNull();
+  source.failNext("lost_reply");
+  expect(source.failure).toBe("lost_reply");
+  await source.submit(intent(view, "one", message("moss")));
+  expect(source.failure).toBeNull();
+  source.failNext("version_conflict");
+  await source.submit(intent(view, "two", message("moss")));
+  expect(source.failure).toBe("version_conflict");
+  await source.submit(intent(view, "three", interrupt(view)));
+  expect(source.failure).toBeNull();
+  source.failNext("lost_reply");
+  source.reset();
+  expect(source.failure).toBeNull();
+});
+
+test("a long session omits old closed tasks, and reset brings the seed back", async () => {
+  const source = createPreview("");
+  const start = await source.snapshot();
+  const task = { title: "Add bird sounds", instruction: "Add three quiet bird sounds.", work: "edit" as const,
+    repository: "example-game", milestone: null, priority: 3 as const, requires: [], resources: [] };
+  for (let count = 0; count < 60; count++) {
+    await source.submit(intent(await source.snapshot(), `create-${count}`, { kind: "create", task }));
+    const added = (await source.snapshot()).tasks.at(-1)!;
+    await source.submit(intent(await source.snapshot(), `cancel-${count}`,
+      { kind: "cancel", taskId: added.id, taskVersion: added.version }));
+  }
+  const long = await source.snapshot();
+  expect(long.omitted.tasks).toBe(14);
+  expect(long.tasks).toHaveLength(start.tasks.length + 60 - 14);
+  // Tasks that left the view are no longer followed, so this cannot stumble over them.
+  source.setMachineConnected("mobile", false);
+  expect((await source.snapshot()).agents.find(agent => agent.id === "flint")!.state).toBe("offline");
+  source.reset();
+  expect(await source.snapshot()).toEqual(start);
+});
+
 test("a planned conflict waits for an action that names a version", async () => {
   const source = createPreview("");
   const view = await source.snapshot();

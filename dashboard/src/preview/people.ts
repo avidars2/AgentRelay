@@ -1,6 +1,7 @@
 // Sessions, roles, routes and devices. Every authority change raises the
 // policy version, which also ends approvals given under the old rules.
 import { sessionPresets, type Agent, type IntentBody } from "../contracts";
+import { followRole } from "./messages";
 import { activeAgent, findAgent, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
@@ -17,6 +18,13 @@ export function authority(state: State, action: string, summary: string, evidenc
 function makePrimary({ view }: State, agent: Agent) {
   for (const other of view.agents) if (other.role === agent.role) other.primary = false;
   agent.primary = true;
+}
+
+// Ends the confirmation with the waiting role messages that a new primary took over.
+function withMessages(state: State, agent: Agent, summary: string) {
+  const moved = followRole(state, agent);
+  return !moved ? summary : `${summary} ${moved} waiting ${moved === 1 ? "message" : "messages"} for the ` +
+    `${agent.role} role now ${moved === 1 ? "goes" : "go"} to ${agent.name}.`;
 }
 
 function session(state: State, id: string) {
@@ -76,8 +84,8 @@ export function grant(state: State, body: Body<"grant">) {
   view.agents.push(agent);
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
-  return authority(state, "grant",
-    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${hours(body.durationMs)}.`);
+  return withMessages(state, agent, authority(state, "grant",
+    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${hours(body.durationMs)}.`));
 }
 
 export function changeRole(state: State, body: Body<"role">) {
@@ -90,8 +98,9 @@ export function changeRole(state: State, body: Body<"role">) {
   if (body.primary) makePrimary(state, agent);
   const kept = view.tasks.filter(task => task.owner === agent.id && !isClosed(task)).length;
   const gap = wasPrimary && !primaryOf(view, before) ? ` There is no primary ${before} now.` : "";
-  return authority(state, "role", `${agent.name} is now ${body.primary ? "primary" : "supporting"} ${body.role}.` +
-    (kept ? ` It keeps ${kept} open ${kept === 1 ? "task" : "tasks"}.` : "") + gap);
+  return withMessages(state, agent, authority(state, "role",
+    `${agent.name} is now ${body.primary ? "primary" : "supporting"} ${body.role}.` +
+    (kept ? ` It keeps ${kept} open ${kept === 1 ? "task" : "tasks"}.` : "") + gap));
 }
 
 export function replace(state: State, body: Body<"replace">) {
@@ -114,8 +123,8 @@ export function replace(state: State, body: Body<"replace">) {
   const takesOver = agent.primary || !primaryOf(view, next.role);
   if (takesOver) makePrimary(state, next);
   const count = body.tasks.length;
-  return authority(state, "replace", `${next.name} replaced ${agent.name}` +
-    `${takesOver ? ` as primary ${next.role}` : ""} and took over ${count} ${count === 1 ? "task" : "tasks"}.`, body.evidence);
+  return withMessages(state, next, authority(state, "replace", `${next.name} replaced ${agent.name}` +
+    `${takesOver ? ` as primary ${next.role}` : ""} and took over ${count} ${count === 1 ? "task" : "tasks"}.`, body.evidence));
 }
 
 export function changeTier(state: State, body: Body<"tier">) {
