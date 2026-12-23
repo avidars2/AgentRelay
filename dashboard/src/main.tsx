@@ -1,8 +1,9 @@
+// First, so its layer order also holds for the stylesheets of the designs.
+import "./style.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { WorkspaceSource } from "./contracts";
 import { App } from "./shell/app";
-import "./style.css";
 
 // The local service rewrites this tag when it serves the page. A preview
 // never loads the live client, and a live page never loads the fixtures.

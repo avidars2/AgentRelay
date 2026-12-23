@@ -7,8 +7,8 @@ export function span(ms: number) {
   if (minutes < 1) return "under a minute";
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
-  return `${Math.floor(hours / 24)} days`;
+  if (hours < 10 && minutes % 60) return `${hours} h ${minutes % 60} min`;
+  return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
 }
 export const ago = (view: WorkspaceView, at: number | null) =>
   at === null ? "never seen" : view.now - at < 60_000 ? "just now" : span(view.now - at) + " ago";
