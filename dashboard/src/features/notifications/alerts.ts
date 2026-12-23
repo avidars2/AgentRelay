@@ -1,7 +1,7 @@
 import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
 import { identity, identityCase } from "../machines/status";
 import { identityOpen } from "../../shared/attention";
-import { isOpen, span, usageText, type Tone } from "../../shared/format";
+import { isOpen, resetText, usageText, usedUp, type Tone } from "../../shared/format";
 import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
@@ -34,7 +34,6 @@ export type Completion = { key: string; title: string; at: number; target: Alert
 const urgentKinds: AlertKind[] = ["conflict", "uncertain", "failure", "interrupted"];
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
 const sessionOver = (view: WorkspaceView, agent: Agent) => !agent.session || agent.session.expires <= view.now;
-const outOfQuota = ({ usage }: Agent) => !!usage && usage.limit !== null && usage.used >= usage.limit;
 
 function taskAlert(task: TaskView, held: boolean): Pick<Alert, "key" | "kind" | "tone" | "label" | "detail"> | null {
   const cause = (key: string, kind: AlertKind, tone: Tone, label: string, fallback: string | null) =>
@@ -91,7 +90,7 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   const alerts: Alert[] = [];
   const add = (alert: Omit<Alert, "urgent">) => alerts.push({ ...alert, urgent: urgentKinds.includes(alert.kind) });
   const open = view.tasks.filter(isOpen);
-  const exhausted = new Set(view.agents.filter(outOfQuota).map(agent => agent.id));
+  const exhausted = new Set(view.agents.filter(usedUp).map(agent => agent.id));
 
   for (const task of view.tasks) {
     const found = taskAlert(task, task.owner !== null && exhausted.has(task.owner));
@@ -152,14 +151,12 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
           ...directs
         ].join(" ") });
     }
-    if (outOfQuota(agent)) {
+    if (usedUp(agent)) {
       const held = owned.filter(task => task.hold === "blocked").length;
-      const resets = agent.usage?.resetsAt ?? null;
       add({ key: `quota:${agent.id}`, kind: "quota", tone: "warn", label: "Quota used up", title: agent.name,
         at: null, target, detail: [
           `${usageText(agent)}.`,
-          resets === null ? "Reset time not reported."
-            : resets <= view.now ? "The reset time has passed." : `Resets in ${span(resets - view.now)}.`,
+          `${resetText(view, agent.usage?.resetsAt ?? null)}.`,
           ...held ? [`${many(held, "task is", "tasks are")} on hold.`] : []
         ].join(" ") });
     }

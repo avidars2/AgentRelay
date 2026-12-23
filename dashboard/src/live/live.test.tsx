@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Connection, Intent, WorkspaceView } from "../contracts";
 import { fixture } from "../fixtures";
+import { clock } from "../shared/format";
 import type { LiveSource } from "../shared/live";
 import { App } from "../shell/app";
 import { ticking } from "./clock";
@@ -123,6 +124,97 @@ test("a lost connection keeps the old view, marks it as old and holds the action
   await waitFor(() => expect(state()).toHaveTextContent("Connected"), slowly);
   expect(screen.queryByText("Old data.")).toBeNull();
   expect(freezeAll()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("the time of the last view stays while the clock of the page goes on, in every section that says it", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    await signedIn("tasks");
+    const { now } = host.view();
+    act(() => host.stop());
+    const said = `as it was at ${clock(now)}.`;
+    expect(banner()).toHaveTextContent(said);
+    act(() => vi.advanceTimersByTime(600_000));
+    // The clock did go on, so this is not a frozen view.
+    expect(clock(now + 600_000)).not.toBe(clock(now));
+    expect(banner()).toHaveTextContent(said);
+    // Opened only now, design B still knows it.
+    const design = within(screen.getByRole("group", { name: "Design" })).getByRole("radio", { name: /^B/ });
+    act(() => design.click());
+    act(() => within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Overview" }).click());
+    const page = await screen.findByRole("main", { name: "Overview" });
+    expect(page).toHaveTextContent(`It shows the workspace ${said}`);
+    act(() => vi.advanceTimersByTime(600_000));
+    expect(page).toHaveTextContent(`It shows the workspace ${said}`);
+    expect(banner()).toHaveTextContent(said);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("after a sleep the page still says when the last view arrived, not when it woke up", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    await signedIn("tasks");
+    const { now } = host.view();
+    // The page counts as online the whole time, and no frame comes.
+    act(() => vi.advanceTimersByTime(3 * 3_600_000));
+    expect(state()).toHaveTextContent("Connected");
+    act(() => host.cut());
+    expect(banner()).toHaveTextContent(`as it was at ${clock(now)}.`);
+    await waitFor(() => expect(state()).toHaveTextContent("Connected"), slowly);
+    // A new frame has a new time, also when it changes nothing in the rows.
+    act(() => host.change({ now: now + 600_000 }));
+    act(() => host.cut());
+    expect(banner()).toHaveTextContent(`as it was at ${clock(now + 600_000)}.`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("how long a task did not change is measured to the last view, not through the outage", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    const { now, tasks } = host.view();
+    host.change({ tasks: tasks.map(task => task.id === "demo-1" ? { ...task, overdue: true, changedAt: now - 3 * 3_600_000 } : task) });
+    const { user } = await signedIn("overview");
+    const row = () => document.querySelector('[data-task="demo-1"]')!;
+    expect(row()).toHaveAccessibleName(/in this state for 3 h,/);
+    act(() => vi.advanceTimersByTime(3_600_000));
+    expect(row()).toHaveAccessibleName(/in this state for 4 h,/);
+    act(() => host.stop());
+    act(() => vi.advanceTimersByTime(5 * 3_600_000));
+    expect(row()).toHaveAccessibleName(/in this state for 3 h,/);
+    await user.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Tasks" }));
+    await user.click(screen.getAllByRole("button", { name: new RegExp(`^${tasks.find(task => task.id === "demo-1")!.title}`) })[0]!);
+    expect(await screen.findByText("Nothing changed for 3 h.")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("design D chosen during an outage lists what waited when the last view arrived, no less and no more", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    const { now, agents, machines } = host.view();
+    // One session ended just before the view, after everything else in it. Another ends during the outage.
+    const ends: Record<string, number> = { flint: now - 30_000, moss: now + 60_000 };
+    host.change({
+      agents: agents.map(agent => agent.id in ends ? { ...agent, session: { expires: ends[agent.id]!, paused: false } } : agent),
+      machines: machines.map(machine => ({ ...machine, lastContact: null }))
+    });
+    await signedIn();
+    act(() => host.stop());
+    act(() => vi.advanceTimersByTime(3 * 3_600_000));
+    act(() => within(screen.getByRole("group", { name: "Design" })).getByRole<HTMLInputElement>("radio", { name: /^D/ }).click());
+    const waits = await screen.findByRole("region", { name: /^Waits for you/ });
+    expect(waits).toHaveTextContent("Flint");
+    expect(waits).toHaveTextContent(/session/i);
+    expect(waits).not.toHaveTextContent("Moss");
+    expect(screen.getByRole("main")).toHaveTextContent(`This is the last view that arrived, from`);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("a frame that is too large for one tab leads to a new connection and says why", async () => {

@@ -386,6 +386,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
               : { ...outcome, message: outcome.message + note } as Outcome;
           } finally {
             busy.splice(busy.indexOf(machineId), 1);
+            // Also after a refusal: agents on that machine may work again.
+            changed();
           }
         }
       };

@@ -14,8 +14,9 @@ test("a live view maps every field from service state and says unknown otherwise
   let view = s.state.snapshot();
   s.state.invalidate();
   // Policy, tasks, sessions and routes. The accepted task adds three rule
-  // checks, and three more find the tier behind its approval request.
-  assert.equal(s.sql(() => { view = s.state.snapshot(); }), 10);
+  // checks, three more find the tier behind its approval request, and one
+  // finds since when it waits.
+  assert.equal(s.sql(() => { view = s.state.snapshot(); }), 11);
 
   const { tasks, agents, approvals, ...rest } = view;
   assert.deepEqual(rest, {
@@ -515,7 +516,7 @@ test("two hundred work approvals look up their shared tier once", t => {
   let view = s.state.snapshot();
   s.state.invalidate();
   // The view, three rule checks for each task and three for the one pair.
-  assert.equal(s.sql(() => { view = s.state.snapshot(); }), 4 + 3 * limits.openTasks + 3);
+  assert.equal(s.sql(() => { view = s.state.snapshot(); }), 5 + 3 * limits.openTasks + 3);
   assert.equal(view.approvals.length, limits.openTasks);
   assert.ok(view.approvals.every(item => item.tier === "A"));
 });
@@ -586,4 +587,78 @@ test("a capability object of the message provider stays its own", t => {
   s.messages.capability = () => shared;
   assert.deepEqual(s.state.snapshot().agents[0]!.messaging, shared);
   assert.equal(Object.isFrozen(shared), false);
+});
+
+test("an approval request keeps the time it was made until it is a new request", t => {
+  const s = studio(t);
+  const view = () => {
+    s.state.invalidate();
+    return s.state.snapshot();
+  };
+  const asked = (id: string) => view().approvals.find(item => item.taskId === id)?.requestedAt;
+  // Every step happens at its own time, and the task says that it changed.
+  const step = (key: string, op: string, version: number, extra: object = {}, id = "site") => {
+    s.advance(1_000);
+    s.act(key, op, id, version, extra);
+    assert.equal(taskOf(view(), id).changedAt, s.clock());
+    return s.clock();
+  };
+  const other = s.grant(keys.second, "orchestrator");
+  for (const session of [s.origin, s.builder, other]) s.operator({ op: "tier", session, tier: "A" });
+  s.create("site", "push");
+  assert.equal(asked("site"), start);
+  // Another orchestrator changes the task, and the operator is still asked the same.
+  step("", "transferOrigin", 1, { ...note, target: other });
+  assert.equal(asked("site"), start);
+  // A new instruction is a new request.
+  const corrected = step(keys.second, "correct", 2, { instruction: "Shape the lake" });
+  assert.equal(asked("site"), corrected);
+  // A hold ends it. The answer to the hold asks again.
+  step(keys.second, "block", 3, { evidence: "wait" });
+  assert.equal(asked("site"), undefined);
+  const resolved = step("", "resolve", 4, { evidence: "go on" });
+  assert.equal(asked("site"), resolved);
+  step("", "approve", 5, note);
+  assert.equal(asked("site"), undefined);
+  // Starting the work is another question than assigning it.
+  step(keys.second, "deliver", 6);
+  const accepted = step(keys.builder, "accept", 7);
+  assert.equal(asked("site"), accepted);
+  // The time comes from the journal, so a restart keeps it.
+  s.advance(1_000);
+  s.restart();
+  assert.equal(asked("site"), accepted);
+});
+
+test("a request that comes back after its approval ended is a new request", t => {
+  const s = studio(t);
+  const asked = () => {
+    s.state.invalidate();
+    return s.state.snapshot().approvals.map(item => [item.kind, item.requestedAt]);
+  };
+  for (const session of [s.origin, s.builder]) s.operator({ op: "tier", session, tier: "A" });
+  // Any change of the rules ends an approval, so the operator is asked again.
+  const rules = () => s.operator({ op: "route", from: "reviewer", to: "builder", tier: "A" });
+  s.create("site", "push");
+  assert.deepEqual(asked(), [["assignment", start]]);
+  s.advance(1_000);
+  s.act("", "approve", "site", 1, note);
+  const assigned = s.clock();
+  assert.deepEqual(asked(), []);
+  s.advance(1_000);
+  rules();
+  // The journal has no time for the change of the rules. The approval is the
+  // last thing it knows, and the first request was answered before that.
+  assert.deepEqual(asked(), [["assignment", assigned]]);
+  s.act("", "approve", "site", 2, note);
+  s.act(keys.issuer, "deliver", "site", 3);
+  s.act(keys.builder, "accept", "site", 4);
+  assert.deepEqual(asked(), [["work", s.clock()]]);
+  s.advance(1_000);
+  s.act("", "approve", "site", 5, note);
+  const allowed = s.clock();
+  assert.deepEqual(asked(), []);
+  s.advance(1_000);
+  rules();
+  assert.deepEqual(asked(), [["work", allowed]]);
 });

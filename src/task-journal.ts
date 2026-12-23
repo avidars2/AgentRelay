@@ -83,6 +83,36 @@ export class TaskJournal {
     };
   }
 
+  // Since when each of these tasks waits for the operator in the way it does
+  // now. Later versions that still wait for the same thing do not count. The
+  // request starts anew with another revision, after a hold, and after an
+  // approval that was valid when it was recorded (its mark is the policy then).
+  waitingSince(ids: readonly string[]) {
+    const stage = (row: string) => `CASE WHEN json_extract(${row}.snapshot, '$.phase') IN ('created', 'delivered')
+      THEN 'assignment' ELSE json_extract(${row}.snapshot, '$.phase') END`;
+    return new Map(this.db.prepare(`
+      WITH newest AS (
+        SELECT task_id, max(version) AS version FROM task_history
+        WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id
+      ), latest AS (
+        SELECT n.task_id, n.version, ${stage("h")} AS stage, json_extract(h.snapshot, '$.revision') AS revision
+        FROM newest AS n JOIN task_history AS h USING (task_id, version)
+      ), begun AS (
+        SELECT l.task_id, min(l.version, 1 + coalesce((
+          SELECT p.version FROM task_history AS p
+          WHERE p.task_id=l.task_id AND (${stage("p")}<>l.stage
+            OR json_extract(p.snapshot, '$.revision')<>l.revision
+            OR json_extract(p.snapshot, '$.hold') IS NOT NULL
+            OR json_extract(p.snapshot, iif(l.stage='assignment', '$.assignmentApproved', '$.approval'))
+              =json_extract(p.snapshot, '$.policy'))
+          ORDER BY p.version DESC LIMIT 1), 0)) AS version
+        FROM latest AS l
+      )
+      SELECT b.task_id AS id, json_extract(h.snapshot, '$.changedAt') AS since
+      FROM begun AS b JOIN task_history AS h USING (task_id, version)`).all(JSON.stringify(ids))
+      .map(row => [String(row.id), Number(row.since)]));
+  }
+
   // One page of recorded changes, newest first, below the row cursor `before`.
   // A filter looks at no more than `scan` rows. rest is the cursor for what
   // it did not reach, zero when it reached the start. search ignores case.

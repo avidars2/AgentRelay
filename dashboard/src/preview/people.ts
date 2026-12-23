@@ -261,7 +261,8 @@ export function device(state: State, { machineId, action, fingerprint, warning }
     }
     Object.assign(machine, { trust: "paired", fingerprint, presentedFingerprint: null, identityWarning: null, connected: true,
       route: machine.route ?? "Local network", lastContact: view.now });
-    return done(`${action === "trust" ? "Trusted" : "Accepted the new identity of"} ${machine.name}. ` +
+    return done((action === "trust" ? `Trusted ${machine.name}. ` : same ? `Approved ${machine.name} again. `
+      : `Accepted the new identity of ${machine.name}. `) +
       "Its agents still need a working session." +
       (ended ? ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.` : ""));
   }

@@ -55,7 +55,7 @@
   .dialog-body .msg-reach { padding-left: 0; }
   .msg-reach li, .msg-reach-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; }
   .msg-lost li { display: grid; justify-items: start; gap: .25rem; margin-top: .375rem; }
-  .msg-warn { color: var(--warn); font-weight: 600; }
+  .msg-warn { min-width: 0; color: var(--warn); font-weight: 600; overflow-wrap: anywhere; }
   .msg-omitted, .msg-private { color: var(--muted); font-size: .875rem; }
   .msg-from { font-size: .875rem; }
 

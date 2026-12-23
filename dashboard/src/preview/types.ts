@@ -25,6 +25,8 @@ export type Meta = {
   instructionFrom: "operator" | "origin" | null;
   // Everyone who ever owned or assigned it. They cannot review it independently.
   participants: string[];
+  // What the operator was last asked about it, and when. Null once answered.
+  asked: { for: string; at: number } | null;
 };
 
 export type State = {

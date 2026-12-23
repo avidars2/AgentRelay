@@ -1,5 +1,6 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
-import { deliveryBarrier, findAgent, holderOf, isActive } from "./rules";
+import { held } from "../shared/held";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -24,6 +25,10 @@ function recipients(state: State, to: Address): string[] {
   });
 }
 
+// Texts of one agent leave in order, one after the other.
+const hasWaiting = (view: WorkspaceView, id: string) =>
+  view.messages.some(message => message.deliveries.some(item => item.agent === id && item.state === "queued"));
+
 // Results of the seeds are given. New messages start honestly: waiting, or refused.
 export function send(state: State, sender: string, message: Omit<Message, "id" | "sender" | "at" | "deliveries">,
   given: Record<string, Delivery["state"]> = {}) {
@@ -38,7 +43,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     if (agent && fixed && fixed !== barrier?.state) return { agent: agent.id, state: fixed, reason:
       fixed === "failed" ? `${agent.name} refused the connection.`
       : fixed === "unknown" ? `The connection ended before ${agent.name} answered.` : null };
-    return { agent: id, ...barrier ?? { state: "queued", reason: null } };
+    return { agent: id, ...barrier ?? { state: "queued", reason: hasWaiting(view, id) ? held.busy : null } };
   });
   need(deliveries.length, "invalid", "Choose somebody other than the sender.");
   const id = `m-${state.sequence + 1}`;
@@ -73,12 +78,12 @@ function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined): 
     `The session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
 }
 
-// The same for a text that waits already. A primary that cannot receive text
-// does not end the wait of its role, because another one still can.
+// The same for a text that waits already. An agent that cannot receive text now
+// does not end its wait, because a new session or another primary still can.
 function barrier(view: WorkspaceView, { to }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
   const stop = barrierTo(view, to, agent);
-  return to.kind === "role" && stop?.state === "unsupported"
-    ? { state: "queued", reason: `${stop.reason} This text waits for another primary ${to.role}.` } : stop;
+  return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role"
+    ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
 }
 
 // Fails every text that waited too long, before anything else can move or send
@@ -142,7 +147,7 @@ export function moveMessage(state: State): boolean {
         return waits ? { ...item, ...waits } : { ...item, state: "delivered", reason: null };
       }
       const answers = item.state === "delivered" && message.ackRequested && state.moving.includes(message.id);
-      return answers && agent && !deliveryBarrier(view, agent) ? { ...item, state: "acknowledged" } : item;
+      return answers && agent && canAnswer(view, agent) ? { ...item, state: "acknowledged" } : item;
     });
     if (JSON.stringify(moved) === JSON.stringify(message.deliveries)) continue;
     settle(state, message, moved);

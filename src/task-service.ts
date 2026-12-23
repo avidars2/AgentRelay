@@ -126,7 +126,7 @@ export class TaskService {
       if (!tiers.has(pair)) tiers.set(pair, this.gateTier(job, now));
       return tiers.get(pair)!;
     };
-    const tasks = page.rows.map(({ id, snapshot, evidence }) => {
+    const rows = page.rows.map(({ id, snapshot, evidence }) => {
       const job = snapshot as Job;
       const open = !isTerminal(job);
       if (open) {
@@ -142,6 +142,11 @@ export class TaskService {
           ? tierOf(job) : null
       };
     });
+    // When the operator was asked. The journal does not record a change of the
+    // rules, so a request that only such a change caused reads as older.
+    const asked = rows.filter(row => row.pending && row.pending !== "inactive_grant" && row.pending !== "profile_required");
+    const since = asked.length ? this.journal.waitingSince(asked.map(row => row.id)) : new Map<string, number>();
+    const tasks = rows.map(row => ({ ...row, askedAt: since.get(row.id) ?? null }));
     const sessions = this.db.prepare(`
       SELECT g.session, g.fingerprint, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
       FROM task_grants AS g

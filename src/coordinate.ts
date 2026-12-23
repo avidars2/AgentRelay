@@ -4,6 +4,18 @@ import { Coordinator, Correspondent } from "./coordination.js";
 import { model, startNeon } from "./neon.js";
 
 const [mode, address, host, port, hostPin, binary] = process.argv.slice(2);
+if (mode === "join") {
+  // A guest of the AgentRelay service. It is not part of the AR6 kit, which
+  // builds without that file, so the compiler must not look for it.
+  const guest: string = "./dashboard/text/guest.js";
+  const program = await import(guest).catch(error => {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND" || error.url !== new URL(guest, import.meta.url).href) throw error;
+    console.error("join is not part of this kit.");
+    process.exit(1);
+  });
+  await program.runGuest(process.argv.slice(3));
+  process.exit();
+}
 if (!address || !localAddress(address) || !["host", "guest"].includes(mode ?? "")) {
   throw Error("Choose host or guest and an interface");
 }

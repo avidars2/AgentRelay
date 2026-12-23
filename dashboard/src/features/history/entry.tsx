@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Address, Delivery, HistoryEntry } from "../../contracts";
 import { Chip, Facts, TaskChip, Unknown } from "../../components/ui";
-import { ago, type Tone } from "../../shared/format";
+import { ago, moment, type Tone } from "../../shared/format";
 import { recipientLabel } from "../messages/model";
 import { useWorkspace } from "../../shared/workspace";
 
@@ -44,8 +44,6 @@ export function kindText(entry: HistoryEntry) {
 }
 // A time from the service that is no date must not take the page down.
 const isTime = (at: number) => !Number.isNaN(new Date(at).getTime());
-const stamp = (at: number) => new Date(at).toLocaleString("en-GB",
-  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // Opens the task when the current view still has it. History can be older
 // than the view, so a task that is no longer listed stays plain text.
@@ -95,7 +93,7 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
   const handoff = handoffs.includes(entry.action);
   return <li className="history-entry" data-important={entry.important || undefined}>
     <p className="history-meta">
-      {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()}>{stamp(entry.at)}</time>
+      {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()}>{moment(entry.at)}</time>
         : <Unknown>Time not known</Unknown>}{" "}
       <strong>{nameOf(entry.actor)}</strong>{" "}
       <span>{kindText(entry)}</span>{" "}
@@ -120,7 +118,7 @@ export function CompactEntry({ entry }: { entry: HistoryEntry }) {
   const listed = id !== null && view.tasks.some(item => item.id === id);
   const text = <><strong>{nameOf(entry.actor)}</strong> <span className="history-line">{entry.summary}</span></>;
   return <li className="history-compact" data-important={entry.important || undefined}>
-    {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()} title={stamp(entry.at)}
+    {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()} title={moment(entry.at)}
       className="text-muted">{ago(view, entry.at)}</time> : <Unknown>Time not known</Unknown>}{" "}
     {entry.important && <span className="sr-only">Important. </span>}
     {listed ? <button type="button" className="history-task" onClick={() => go("Tasks", { task: id })}>{text}</button>

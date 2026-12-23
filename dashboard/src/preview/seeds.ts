@@ -248,7 +248,7 @@ export const stories: Record<Scenario, Story> = {
       [65, "flint", "say", "message", "iris", "My quota is used up. I keep the package task until you decide.",
         { task: "demo-1", got: { iris: "acknowledged" } }],
       [57, "iris", "say", "coordination", "flint+sable+moss", "Only Moss has quota now. Do not start other work.",
-        { ack: true, got: { flint: "delivered", sable: "delivered", moss: "accepted" } }],
+        { ack: true, got: { moss: "accepted" } }],
       [50, "iris", "say", "correction", "moss", "Measure only the first load. It saves quota.", { task: "load-stall", got: { moss: "accepted" } }]
     ]
   },

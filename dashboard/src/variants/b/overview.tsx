@@ -162,7 +162,7 @@ function Team() {
 }
 
 export function Today() {
-  const { view, connection, go } = useWorkspace();
+  const { view, connection, currentAt, go } = useWorkspace();
   const { alerts } = useAlerts();
   const work = groupWork(view, alerts);
   const online = connection.state === "online";
@@ -172,7 +172,7 @@ export function Today() {
       <h1>{headline(view, alerts, online)}</h1>
       <p>{summary(view, work)}</p>
       {!online && <p className="callout" data-tone="unknown"><strong>This page may be out of date.</strong>{" "}
-        It shows the workspace as it was at {clock(view.now)}. Nothing can be confirmed until the service answers.</p>}
+        It shows the workspace as it was {currentAt === null ? "before the connection was lost" : `at ${clock(currentAt)}`}. Nothing can be confirmed until the service answers.</p>}
       {view.frozen && <p className="callout" data-tone="warn"><strong>Work is frozen.</strong>{" "}
         Nothing new starts. Work in flight may still finish and report.{" "}
         <button type="button" className="b-link" onClick={() => go("Approvals")}>See what is held back</button></p>}

@@ -9,7 +9,7 @@
 // sides, and keeps a gap to every agent, arrow, other pill and other line. If
 // no such place exists, the channel or the gutter grows until there is one.
 import { agentStatus } from "../../shared/format";
-import type { Chart, Link, Mark, Region } from "./model";
+import { shownFacts, type Chart, type Link, type Mark, type Region } from "./model";
 
 export const agentWidth = 224;
 const pillHeight = 24;
@@ -23,9 +23,15 @@ export const clear = 8, stub = 10, tip = 30;
 // A chart with such a name gets taller cards.
 const agentHeight = (chart: Chart) => chart.regions.some(region => region.marks.some(({ agent }) =>
   agent.name.length * 10 + agentStatus(agent).label.length * 8 + 26 > agentWidth - 24)) ? 140 : 104;
-const headHeight = (chart: Chart) => Math.max(52, ...chart.regions.map(({ name, clients }) =>
-  name.length > (clients ? 12 : 22) ? clients ? 96 : 74 : 52));
-const idleHeight = (chart: Chart) => chart.idle.some(({ name }) => name.length > 18) ? 56 : 40;
+// A region is at least one agent wide. Facts longer than that take a second line.
+const factLine = 32, factHeight = 19;
+const factText = (region: Region) => shownFacts(region).map(fact => fact.text).join(" · ");
+const headHeight = (chart: Chart) => Math.max(...chart.regions.map(({ name, clients }) =>
+  name.length > (clients ? 12 : 22) ? clients ? 96 : 74 : 52), 52) +
+  (chart.regions.some(region => factText(region).length > factLine) ? factHeight : 0);
+// The same beside the name of a machine without an agent, in a narrower row.
+const idleHeight = (chart: Chart) => chart.idle.some(region => region.name.length > 18 ||
+  region.name.length * 9 + factText(region).length * 7.5 + (region.clients ? 120 : 0) > 280) ? 56 : 40;
 
 export type Point = { x: number; y: number };
 export type Box = Point & { width: number; height: number };

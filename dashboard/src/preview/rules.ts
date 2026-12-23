@@ -4,6 +4,7 @@ import type {
   Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
+import { held } from "../shared/held";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -72,23 +73,28 @@ export const isReachable = (view: WorkspaceView, agent: Agent) =>
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
-// Why a message to this agent cannot move now. Null means it can.
-export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
+type Stop = Pick<Delivery, "state" | "reason">;
+const waits = (reason: string): Stop => ({ state: "queued", reason });
+
+// Why a new text to this agent cannot leave now, in the order of the service.
+// Null means it can.
+export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
-  if (view.frozen) return { state: "queued", reason: "Everything is frozen. It is sent after you resume." };
-  if (agent.session.expires <= view.now) {
-    return { state: "queued", reason: `The session of ${agent.name} has ended. It is sent after you extend it.` };
-  }
+  if (!isActive(view, agent)) return { state: "unsupported", reason: held.ended };
+  if (view.frozen) return waits(held.frozen);
+  if (agent.session.paused) return waits(held.paused);
+  if (isOutOfUsage(agent)) return waits(held.usage);
   const machine = view.machines.find(item => item.id === agent.machine);
-  if (!machine || machine.connected === null) {
-    return { state: "queued", reason: `It is not known whether ${agent.name} is connected.` };
-  }
-  if (!machine.connected) {
-    return { state: "queued", reason: `${agent.name} is offline. It is sent when the machine is back.` };
-  }
-  return null;
+  if (machine && !machine.host && machine.trust !== "paired") return waits(held.untrusted);
+  if (!machine || machine.connected === null) return waits("It is not known whether this agent is connected.");
+  return machine.connected ? null : waits(held.offline);
 }
+
+// Whether an agent can still answer a text that it already has. A pause and
+// used-up usage stop only new ones.
+export const canAnswer = (view: WorkspaceView, agent: Agent) =>
+  agent.messaging.available && isActive(view, agent) && !view.frozen && isReachable(view, agent);
 
 function pendingFor(view: WorkspaceView, task: TaskView, meta: Meta): TaskView["pending"] {
   if (task.hold || isClosed(task)) return null;
@@ -120,7 +126,18 @@ const impacts: Partial<Record<Work, string>> = {
   security: "Reads security settings. Nothing is changed."
 };
 
-function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
+// A request keeps its time while it waits, also through a session that ends and
+// is extended. A new revision, a hold or an answer ends it. Like the service, a
+// request that only a change of the rules caused counts from the last change of
+// its task.
+function askedFor(task: TaskView, { asked }: Meta): Meta["asked"] {
+  if (task.pending === "inactive_grant") return asked;
+  if (task.pending === null || task.pending === "profile_required") return null;
+  const now = `${task.pending} ${task.revision}`;
+  return asked?.for === now ? asked : { for: now, at: task.changedAt };
+}
+
+function approvalFor(view: WorkspaceView, task: TaskView, { asked }: Meta): Approval | null {
   const kind = task.pending === "assignment_approval" ? "assignment" : task.pending === "work_approval" ? "work"
     : task.pending === "human_check" ? "human_check" : null;
   const origin = findAgent(view, task.origin);
@@ -139,7 +156,7 @@ function approvalFor(view: WorkspaceView, task: TaskView): Approval | null {
     impact: kind === "assignment" ? "The builder may accept it. Work that needs approval still asks again."
       : kind === "human_check" ? "Closes the task as done. Only you can confirm this kind of work."
       : impacts[task.work] ?? "Uses agent time. Nothing leaves this workspace.",
-    requestedAt: task.changedAt
+    requestedAt: asked?.at ?? task.changedAt
   };
 }
 
@@ -178,9 +195,11 @@ export function derive(state: State) {
   trimClosed(state);
   for (const task of view.tasks) {
     task.overdue = !isClosed(task) && view.now - task.changedAt >= taskTimeout;
-    task.pending = pendingFor(view, task, meta[task.id]!);
+    const own = meta[task.id]!;
+    task.pending = pendingFor(view, task, own);
+    own.asked = askedFor(task, own);
   }
-  view.approvals = view.tasks.flatMap(task => approvalFor(view, task) ?? []);
+  view.approvals = view.tasks.flatMap(task => approvalFor(view, task, meta[task.id]!) ?? []);
   for (const agent of view.agents) {
     agent.reportsTo = boss(view, agent);
     const machine = view.machines.find(item => item.id === agent.machine);
