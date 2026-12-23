@@ -6,6 +6,7 @@ import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
 import { maxHoldMs } from "./messages";
 import { presentOtherKey, setConnected } from "./people";
+import { derive } from "./rules";
 import { advance, createTask } from "./tasks";
 import type { State } from "./types";
 
@@ -696,7 +697,11 @@ test("an approval that was not confirmed: keeping ends only the warning, and the
   refused(state, decideKey(state, "mobile", warningOf(state, "mobile").fingerprint), "conflict");
   state = done(state, decideKey(state, "mobile", key));
   expect(machine(state, "mobile")).toMatchObject({ trust: "changed", connected: false, presentedFingerprint: key, identityWarning: null });
-  state = done(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key });
+  // The recorded key is no new identity.
+  const again = run(state, { kind: "device", machineId: "mobile", action: "accept_change", fingerprint: key });
+  expect(again.outcome).toMatchObject({ status: "confirmed", summary: expect.stringMatching(/^Approved Build laptop again\. /) });
+  state = again.state;
+  expect(state.history.at(-1)!.summary).toMatch(/^Approved Build laptop again\. /);
   expect(machine(state, "mobile")).toMatchObject({ trust: "paired", fingerprint: key });
   expect(state.replacedKeys).toEqual({});
 });
@@ -1000,4 +1005,65 @@ test("malformed input is refused without an exception", () => {
   for (const kind of ["constructor", "__proto__", "toString"]) {
     refused(state, { kind } as unknown as IntentBody, "unavailable");
   }
+});
+
+test("text for a paused or used-up agent waits and is sent once after that", () => {
+  const used = { used: 100, limit: 100, unit: "%", resetsAt: null };
+  const holds: [string, (state: State, on: boolean) => State][] = [
+    ["Flint is paused. It is sent after you resume it.",
+      (state, paused) => done(state, { kind: "pause", agentId: "flint", paused, ...rules(state) })],
+    ["Flint has used up its usage. It is sent after its client reports that there is some again.", (from, on) => {
+      const state = structuredClone(from);
+      agent(state, "flint").usage = on ? used : null;
+      return state;
+    }]
+  ];
+  for (const [reason, hold] of holds) {
+    for (const to of [{ kind: "agent", id: "flint" }, { kind: "role", role: "builder" }]) {
+      let state = hold(seed("Normal day"), true);
+      const result = run(state, say("", { to }));
+      expect(result.outcome).toMatchObject({ status: "confirmed", summary: expect.stringContaining("1 waiting to be sent") });
+      state = settled(result.state);
+      const { id } = state.view.messages.at(-1)!;
+      const sent = () => state.view.messages.find(item => item.id === id)!.deliveries;
+      expect(sent()).toEqual([{ agent: "flint", state: "queued", reason }]);
+      state = settled(hold(state, false));
+      expect(sent()).toEqual([{ agent: "flint", state: "acknowledged", reason: null }]);
+      // It has left, so another hold does not take it back.
+      state = settled(hold(state, true));
+      expect(sent()).toEqual([{ agent: "flint", state: "acknowledged", reason: null }]);
+    }
+    // What it got before the hold can still be answered.
+    let state = step(done(seed("Normal day"), say("flint")))!.state;
+    expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ state: "delivered" }]);
+    const { id } = state.view.messages.at(-1)!;
+    state = settled(hold(state, true));
+    expect(state.view.messages.find(item => item.id === id)!.deliveries).toMatchObject([{ state: "acknowledged" }]);
+  }
+});
+
+test("an approval request keeps the time it was made until it is a new request", () => {
+  let state = seed("Approvals pending");
+  const asked = (id: string) => state.view.approvals.find(item => item.taskId === id)?.requestedAt;
+  const later = () => { state = structuredClone(state); state.view.now += 60_000; };
+  const first = asked("demo-1")!;
+  expect(first).toBeLessThan(state.view.now);
+  // The session ends and returns. The question stayed.
+  later();
+  const { owner } = task(state, "demo-1");
+  agent(state, owner!).session!.expires = state.view.now;
+  state = done(state, extend(state, owner!));
+  expect(asked("demo-1")).toBe(first);
+  // Another orchestrator changes the task, and the operator is still asked the same.
+  later();
+  expect(task(state, "demo-1").origin).toBe("iris");
+  state = structuredClone(state);
+  advance(state, "operator", "transferOrigin", "demo-1", task(state, "demo-1").version, { target: "rowan", text: "Iris rests." });
+  derive(state);
+  expect(task(state, "demo-1")).toMatchObject({ origin: "rowan", changedAt: state.view.now });
+  expect(asked("demo-1")).toBe(first);
+  // A new instruction is a new request.
+  later();
+  state = done(state, { kind: "correct", instruction: "Use three pictures.", ...on(state, "press-kit") });
+  expect(asked("press-kit")).toBe(state.view.now);
 });

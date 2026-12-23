@@ -124,13 +124,41 @@ test("a quota scenario shows one result per recipient and who is out of quota", 
   within(list()).getByRole("button", { name: /^Flint, Sable, Moss/ }).focus();
   await user.keyboard("{Enter}");
   expect(results(within(thread()).getByRole("article", { name: "Coordination from Iris" }))).toEqual([
-    ["Flint", "Delivered", "Received. No acknowledgment yet."],
-    ["Sable", "Delivered", "Received. No acknowledgment yet."],
+    ["Flint", "Waiting to be sent", "Flint has used up its usage. It is sent after its client reports that there is some again."],
+    ["Sable", "Waiting to be sent", "Sable has used up its usage. It is sent after its client reports that there is some again."],
     ["Moss", "Accepted", "Took it on."]
   ]);
   const reached = within(composer()).getByRole("list", { name: "Who gets it" });
   expect(within(reached).getAllByRole("listitem").map(row => row.textContent))
-    .toEqual(["FlintOut of quota", "SableOut of quota", "MossWorking"]);
+    .toEqual([...["Flint", "Sable"].map(name => name +
+      "Out of quotaIts usage is used up, so a message waits until its client reports that there is some again. If it still waits after two hours, it fails and is not sent."), "MossWorking"]);
+});
+
+test("text for a paused agent can be sent, waits, and goes out once the agent is resumed", async () => {
+  const { preview, user } = await open("Normal day");
+  const pause = async (paused: boolean) => {
+    const { version, policyVersion } = await preview.snapshot();
+    await act(() => preview.submit({ kind: "pause", operationId: `pause-${paused}`, expectedVersion: version,
+      agentId: "flint", paused, policyVersion }));
+  };
+  await pause(true);
+  await choose(user, /^Flint(?!,)/);
+  expect(within(thread()).getByText("Paused, so a message waits until you resume it. If it still waits after two hours, it fails and is not sent.")).toBeVisible();
+  await send(user, "Check the harbour next.", /^Send to Flint/);
+  const mine = () => within(thread()).getByRole("article", { name: "Human instruction from You (operator)" });
+  await waitFor(() => expect(results(mine())).toEqual([["Flint", "Waiting to be sent",
+    "Flint is paused. It is sent after you resume it."]]));
+  await pause(false);
+  await waitFor(() => expect(results(mine())[0]![1]).toBe("Delivered"), { timeout: 4_000 });
+});
+
+test("a long reason why an agent cannot receive messages is shown in full", async () => {
+  const reason = `This client was started without an inbox. ${"Start it again with messages turned on. ".repeat(5)}`.trim();
+  const agents = fixture("Normal day").agents.map(agent => agent.id === "flint" ? { ...agent, messaging: { available: false as const, reason } } : agent);
+  show({ agents, messages: [note("hello", {})] });
+  await choose(userEvent.setup(), /^Flint(?!,)/);
+  expect(within(thread()).getByText(`Cannot receive messages. ${reason}`)).toBeVisible();
+  expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(`Cannot receive messages. ${reason}`);
 });
 
 test("a direct message to an offline agent is recorded as waiting, never as delivered", async () => {

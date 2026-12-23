@@ -28,6 +28,12 @@ const settledKept = 50;
 export type Workspace = {
   view: WorkspaceView;
   connection: Connection;
+  // When the last view arrived, by its own clock. view.now goes on between
+  // views, also while disconnected or after a sleep, so it never says how old
+  // the data is. Null before the first moment online.
+  currentAt: number | null;
+  // Up to when this view tells what happened: now while online, else currentAt.
+  asOf: number;
   source: WorkspaceSource;
   // Null in live mode.
   preview: PreviewSource | null;
@@ -109,6 +115,15 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const generation = useRef(0);
   const latest = useRef(view);
   latest.current = view;
+  // A tick of the clock changes only `now`. A view that arrived has another
+  // version, or at least other rows. See live/clock.ts.
+  const arrival = useRef({ view, at: view.now });
+  if (arrival.current.view.version !== view.version || arrival.current.view.tasks !== view.tasks) arrival.current = { view, at: view.now };
+  const online = connection.state === "online";
+  const seen = useRef<number>(null);
+  if (online) seen.current = arrival.current.at;
+  const currentAt = seen.current;
+  const asOf = online ? view.now : currentAt ?? view.now;
 
   useEffect(() => {
     const next = writeHash(place.variation, place.section, scenario);
@@ -177,7 +192,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
 
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -205,6 +220,6 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
   return <Context value={value}>{children}</Context>;
 }

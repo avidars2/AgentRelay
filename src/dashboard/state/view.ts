@@ -82,7 +82,7 @@ function lastTier(task: TaskView, kind: Approval["kind"], agents: Agent[], route
 }
 
 export function approval(
-  task: TaskView, tier: TaskRow["tier"], builder: string | null, agents: Agent[], routes: RouteRule[]
+  task: TaskView, { tier, askedAt }: Pick<TaskRow, "tier" | "askedAt">, builder: string | null, agents: Agent[], routes: RouteRule[]
 ): Approval | null {
   const kind = task.pending === "assignment_approval" ? "assignment" : task.pending === "work_approval" ? "work"
     : task.pending === "human_check" ? "human_check" : null;
@@ -95,7 +95,8 @@ export function approval(
     requester: kind === "assignment" ? task.origin : task.owner,
     target: kind === "assignment" ? builder ?? "Primary builder" : task.repository ?? "No repository",
     scope: [task.work, ...task.resources],
-    tier: tier ?? lastTier(task, kind, agents, routes), impact: impactOf(kind, task.work), requestedAt: task.changedAt
+    tier: tier ?? lastTier(task, kind, agents, routes), impact: impactOf(kind, task.work),
+    requestedAt: askedAt ?? task.changedAt
   };
 }
 

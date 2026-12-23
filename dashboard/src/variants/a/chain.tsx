@@ -1,7 +1,7 @@
 import { AgentChip, Button, Chip, Empty, Progress, Unknown } from "../../components/ui";
 import type { Agent } from "../../contracts";
 import { count, roleName } from "../../features/agents/model";
-import { agentStatus, span, usageText } from "../../shared/format";
+import { agentStatus, resetText, usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { moveCursor, onActivate } from "./cursor";
 import { useInspect } from "./inspect";
@@ -18,7 +18,7 @@ function Quota({ agent }: { agent: Agent }) {
       : `${used} ${unit}`}</span>
     <small>{limit === null ? <Unknown>Limit not reported</Unknown>
       : resetsAt === null ? <Unknown>Reset not reported</Unknown>
-      : resetsAt > view.now ? `Resets in ${span(resetsAt - view.now)}` : "Reset time has passed"}</small>
+      : resetText(view, resetsAt)}</small>
   </>;
 }
 

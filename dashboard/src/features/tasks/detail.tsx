@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, Empty, Facts, TaskChip, Unknown } from "../../components/ui";
-import type { TaskView, WorkspaceView } from "../../contracts";
+import type { TaskView } from "../../contracts";
 import { ago, isOpen, span, type Tone } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { TaskActions } from "./actions";
@@ -12,7 +12,7 @@ type Note = { tone: Tone; title: string; text: string; reason?: string | null };
 
 // Why the task is where it is and what has to happen next, worst first.
 // Evidence is quoted only where the step that led here always records it.
-function notes(view: WorkspaceView, task: TaskView, owner: string): Note[] {
+function notes(asOf: number, task: TaskView, owner: string): Note[] {
   const list: Note[] = [];
   const reason = task.evidence;
   const active = task.activeRevision;
@@ -39,7 +39,7 @@ function notes(view: WorkspaceView, task: TaskView, owner: string): Note[] {
   if (task.phase === "cancelled") list.push({ tone: "neutral", title: "Cancelled", text: "This task is closed." });
   if (task.phase === "completed") list.push({ tone: "ok", title: "Done", text: "The result was checked. This task is closed." });
   if (task.overdue) list.push({ tone: "warn", title: "Overdue",
-    text: `Nothing changed for ${span(view.now - task.changedAt)}.` });
+    text: `Nothing changed for ${span(asOf - task.changedAt)}.` });
   return list;
 }
 
@@ -80,7 +80,7 @@ const Block = ({ title, children }: { title: string; children: ReactNode }) =>
 
 // Everything about the selected task, with the actions that fit it now.
 export function TaskDetail() {
-  const { view, selection, nameOf, go } = useWorkspace();
+  const { view, asOf, selection, nameOf, go } = useWorkspace();
   const close = useCloseTask();
   const id = selection.task;
   if (id === null) return null;
@@ -111,7 +111,7 @@ export function TaskDetail() {
       <Button tone="quiet" aria-label="Close task detail" onClick={() => close(task.id)}>
         <X aria-hidden="true" size={16} /></Button>
     </header>
-    {notes(view, task, owner).map(note => <div key={note.title} className="callout" data-tone={note.tone}>
+    {notes(asOf, task, owner).map(note => <div key={note.title} className="callout" data-tone={note.tone}>
       <strong>{note.title}.</strong> {note.text}
       {note.reason && <p className="task-reason">Recorded reason: {note.reason}</p>}</div>)}
     <Pending task={task} />

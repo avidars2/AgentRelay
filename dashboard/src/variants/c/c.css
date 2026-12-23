@@ -110,15 +110,16 @@
   .c-region-clients { flex: none; color: var(--muted); font-size: .8125rem; }
   /* A long name takes a second line. The layout keeps room for it. */
   .c-region-name { min-width: 0; font: 600 1.1875rem/1.2 var(--display); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-  .c-region-facts { display: flex; flex-wrap: wrap; font-size: .875rem; color: var(--muted); }
-  .c-region-facts > span:not(:last-child)::after { content: "·"; margin: 0 .35rem; color: var(--muted); font-weight: 400; }
+  /* Every fact has its dot in front. The one at the start of a line is cut off. */
+  .c-region-facts { display: flex; flex-wrap: wrap; margin-left: -.95rem; clip-path: inset(0 0 0 .95rem); font-size: .875rem; color: var(--muted); }
+  .c-region-facts > span::before { content: "·"; display: inline-block; width: .95rem; text-align: center; color: var(--muted); font-weight: 400; }
   .c-region-facts [data-tone=danger] { color: var(--danger); font-weight: 650; }
   .c-region-facts [data-tone=warn] { color: var(--warn); font-weight: 650; }
   .c-region-facts [data-tone=unknown] { color: var(--unknown); font-weight: 650; }
-  .c-region-head .c-region-facts { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+  .c-region-head .c-region-facts { white-space: nowrap; }
   .c-region[data-state=idle] .c-region-head { display: flex; align-items: center; gap: .75rem; height: 100%; padding-block: 0; }
   .c-region[data-state=idle] .c-region-top { flex-wrap: nowrap; }
-  .c-region[data-state=idle] .c-region-facts { flex: none; }
+  .c-region[data-state=idle] .c-region-facts { flex: 0 1 auto; }
   .c-region[data-state=idle] .c-region-name { font-size: 1rem; }
 
   .c-agent {

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
-import { ago, agentStatus, clock, left, span, tierText, usageText } from "../../shared/format";
+import { ago, agentStatus, clock, left, resetText, tierText, usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
@@ -36,8 +36,7 @@ function Usage({ agent }: { agent: Agent }) {
     {usage.limit !== null && usage.limit > 0 && <Progress label={`Reported usage of ${agent.name}`}
       value={Math.min(100, Math.round(usage.used / usage.limit * 100))} />}
     {usage.resetsAt === null ? <Unknown>Reset time not reported</Unknown>
-      : <span className="text-muted">{usage.resetsAt > view.now
-          ? `Resets in ${span(usage.resetsAt - view.now)}` : "The reported reset time has passed"}</span>}
+      : <span className="text-muted">{resetText(view, usage.resetsAt)}</span>}
   </span>;
 }
 

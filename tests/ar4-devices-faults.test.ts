@@ -902,6 +902,8 @@ test("a machine whose approval cannot be verified has no warning to name", { tim
   const accept = device(peer.machine, "accept_change", peer.fingerprint);
   // A warning that is not there cannot be answered.
   refused(await a.devices.act({ ...accept, operationId: "named", warning: { fingerprint: peer.fingerprint, firstAt: 1 } } as DeviceIntent), "stale");
-  confirmed(await a.devices.act(accept));
+  // The recorded key is approved again. It is no new identity.
+  const again = `Approved ${a.row(peer.machine)!.name} again. Its agents still need a working session.`;
+  assert.equal(confirmed(await a.devices.act(accept)).summary, again);
   assert.equal(a.row(peer.machine)!.trust, "paired");
 });
