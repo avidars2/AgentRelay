@@ -1,7 +1,8 @@
 // Offline helper for the availability evidence table. It reads only the
-// synthetic fixture passed in. It never inspects the host, and it never
-// echoes supplied text: output is limited to the fixed names below,
-// numeric versions and fixed status words.
+// synthetic fixture passed in, as plain JSON data, and never inspects the
+// host. Output is limited to the fixed names below, fixed status words,
+// counts and version numbers. Any three-part number is taken as a version,
+// so keep fixtures synthetic: numeric identifiers cannot be recognized.
 export const components = ["node", "relay", "codex", "claude", "antigravity"] as const;
 export const capabilities = [
   "nativeWake", "activeListening", "managedProcess", "sessionResume", "notification"
@@ -10,7 +11,8 @@ export const capabilities = [
 // unknown: nothing was supplied. unavailable: checked and not present.
 // malformed: something was supplied but cannot be reported safely.
 type Status = "unknown" | "unavailable" | "malformed";
-type Version = Status | `${number}.${number}.${number}${string}`;
+type Prerelease = "" | `-${"alpha" | "beta" | "rc"}${string}`;
+type Version = Status | `${number}.${number}.${number}${Prerelease}`;
 type Flag = Status | "yes" | "no";
 
 export interface CapabilityReport {
@@ -21,10 +23,12 @@ export interface CapabilityReport {
 }
 
 // Accept an optional product name and label, as in "tool-cli 1.2.3" or
-// "1.2.3 (Tool Name)", and discard both. Exactly three numeric parts, so
-// an IPv4 address is never reported as a version.
+// "1.2.3 (Tool Name)", and discard both. Require exactly three numeric
+// parts without leading zeros, which rejects full IPv4 addresses and padded
+// dates. Only alpha, beta and rc suffixes are safe to repeat, optionally
+// followed by a dot and number. Other suffixes are malformed.
 const versionPattern =
-  /^(?:[a-z][a-z-]{0,31} )?v?(\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc)(?:\.\d{1,4})?)?)(?: \([A-Za-z ]{1,32}\))?$/i;
+  /^(?:[a-z][a-z-]{0,31} )?v?((?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}(?:-(?:alpha|beta|rc)(?:\.\d{1,4})?)?)(?: \([A-Za-z ]{1,32}\))?$/i;
 
 function version(value: unknown): Version {
   if (value === undefined) return "unknown";
@@ -49,7 +53,7 @@ function section<Name extends string, Value>(
   value: unknown, names: readonly Name[], read: (field: unknown) => Value
 ) {
   // A missing or unavailable section applies to each of its fields. Any
-  // other non-object is malformed throughout, never silently unknown.
+  // other JSON value is malformed throughout, never silently unknown.
   const fields = isRecord(value) ? value : undefined;
   const whole = value === undefined || value === null ? value : false;
   const result = Object.fromEntries(names.map(name => [

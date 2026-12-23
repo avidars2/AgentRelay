@@ -35,6 +35,15 @@ test("valid versions and flags are normalized without product labels", () => {
     },
     ignoredFields: 0
   });
+  for (const [supplied, expected] of [
+    ["0.179.0-alpha.3", "0.179.0-alpha.3"],
+    ["1.0.0-beta", "1.0.0-beta"],
+    ["26.1201.41126", "26.1201.41126"],
+    [`${"a".repeat(32)} 1.2.3`, "1.2.3"],
+    [`1.2.3 (${"a".repeat(32)})`, "1.2.3"]
+  ]) {
+    assert.equal(capabilityReport({ versions: { node: supplied } }).versions.node, expected);
+  }
 });
 
 test("absent fields are unknown and never reported as unsupported", () => {
@@ -70,7 +79,9 @@ test("unavailable is distinct from unknown and from a negative flag", () => {
 test("malformed values are flagged without guessing", () => {
   for (const value of [
     "", " ", "latest", "24", "24.19", "1.2.3.4", "192.0.2.10", "1.2.3-dev", "1.2.3+build",
-    "1.2.3 1.2.4", "tool\n1.2.3", "1234567.0.0", "1.2.3 (unclosed", 24, true, [], {}
+    "1.2.3 1.2.4", "tool\n1.2.3", "1234567.0.0", "1.2.3 (unclosed", "1990.01.02",
+    "1.2.3-rc1", "1.2.3 (Tool 2)", "1.2.3 (/synthetic/path)", `1.2.3 (${"a".repeat(33)})`,
+    `${"a".repeat(33)} 1.2.3`, 24, true, [], {}
   ]) {
     assert.equal(capabilityReport({ versions: { node: value } }).versions.node,
       "malformed", JSON.stringify(value));
