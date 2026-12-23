@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Capability, DenialCode, Machine, Outcome } from "../../../dashboard/src/contracts.js";
+import type { Capability, DenialCode, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
 import { CredentialFailure, platformCredentialStore, type CredentialStore } from "./credentials.js";
@@ -34,7 +34,8 @@ export type DeviceOptions = {
 // under the id of a machine whose link is open. revoked: by id or by key.
 // key_in_use: the key of another stored machine.
 export type Refusals = Record<Refusal | "impostor" | "revoked" | "key_in_use", number>;
-export type DeviceService = Omit<DeviceProvider, "list"> & {
+export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
+  act(intent: DeviceIntent): Promise<Outcome>;
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
   start(): Promise<void>;
@@ -53,6 +54,13 @@ export type DeviceService = Omit<DeviceProvider, "list"> & {
 // approved key is back. It is a notice next to the state and blocks nothing.
 // fingerprint is that of the other key.
 export type IdentityWarning = { attempts: number; firstAt: number; lastAt: number; fingerprint: string };
+// warning names the identity warning that an accept_change answers, exactly as
+// list() showed it. The shared intent has no field for it yet. Without it a
+// decision to keep the current key also settles a warning that is newer than
+// the display it was made on.
+export type DeviceIntent = Extract<Intent, { kind: "device" }> & {
+  warning?: Pick<IdentityWarning, "fingerprint" | "firstAt"> | undefined;
+};
 export type DeviceMachine = Machine & { identityWarning: IdentityWarning | null };
 
 type Row = {
@@ -73,6 +81,7 @@ type Row = {
   // Trust was removed, but SQLite did not take it. Refused until it does.
   blocked: boolean;
   claim: Claim | null;
+  replaced: string[];
   // The claim has news that SQLite does not have.
   unsaved: boolean;
 };
@@ -84,6 +93,7 @@ type Running = { body: string; machine: string; action: string; calls: number; w
 
 const maxTrusted = 32;
 const maxUnpaired = 16;
+const maxReplaced = 32;
 const maxCandidates = 32;
 const maxCandidatesPerHost = 4;
 const candidateMs = 120_000;
@@ -107,7 +117,8 @@ const intent = z.object({
   operationId: z.string().min(1).max(100),
   machineId: z.string().min(1).max(64),
   action: z.enum(["trust", "accept_change", "revoke", "forget"]),
-  fingerprint: z.string().max(64).nullable()
+  fingerprint: z.string().max(64).nullable(),
+  warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional()
 });
 const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
@@ -174,11 +185,11 @@ class Devices implements DeviceService {
     this.self = { machine, name: options.self.name, platform: options.self.platform };
     this.savedPort = port;
     this.since = this.clock();
-    for (const { machine: id, claimKey, claims, claimedFirst, claimedLast, ...stored } of this.records.machines()) {
+    for (const { machine: id, claimKey, claims, claimedFirst, claimedLast, replaced, ...stored } of this.records.machines()) {
       const claim = claimKey === null ? null
         : { key: claimKey, count: claims, first: claimedFirst ?? 0, last: claimedLast ?? 0 };
       this.rows.set(id, { id, ...stored, cleanup: stored.cleanup === 1, presented: null, discovered: false,
-        blocked: false, claim, unsaved: false });
+        blocked: false, claim, unsaved: false, replaced: replaced.split(" ").filter(Boolean) });
     }
   }
 
@@ -375,7 +386,8 @@ class Devices implements DeviceService {
       seal: row.seal, host: row.host, port: row.port, lastContact: row.lastContact,
       rejected: row.rejected, cleanup: row.cleanup ? 1 : 0,
       claimKey: row.claim?.key ?? null, claims: row.claim?.count ?? 0,
-      claimedFirst: row.claim?.first ?? null, claimedLast: row.claim?.last ?? null
+      claimedFirst: row.claim?.first ?? null, claimedLast: row.claim?.last ?? null,
+      replaced: row.replaced.join(" ")
     });
   }
 
@@ -398,10 +410,11 @@ class Devices implements DeviceService {
     return row.trust === "paired" && !row.blocked && this.pins.has(row.id);
   }
 
-  // Another stored machine that this key belongs to, or that was revoked with it.
+  // Another stored machine that this key belongs or belonged to, or that was
+  // revoked with it.
   private holder(fingerprint: string, except: string) {
     return [...this.rows.values()].find(row => row.id !== except && row.trust !== "unpaired" &&
-      (row.fingerprint === fingerprint || row.rejected === fingerprint));
+      (row.fingerprint === fingerprint || row.rejected === fingerprint || row.replaced.includes(fingerprint)));
   }
 
   // Every refusal counts. The log takes one line a minute for each reason.
@@ -487,7 +500,7 @@ class Devices implements DeviceService {
       this.rows.set(peer.machine, {
         id: peer.machine, ...shown, trust: "unpaired", fingerprint: null, seal: null, host: peer.host, port: peer.port,
         lastContact: null, discovered: found, rejected: null, cleanup: false, blocked: false,
-        claim: null, unsaved: false
+        claim: null, unsaved: false, replaced: []
       });
       this.log({ event: "presented", machine: peer.machine });
     } else {
@@ -606,8 +619,9 @@ class Devices implements DeviceService {
   async act(input: unknown): Promise<Outcome> {
     const parsed = intent.safeParse(input);
     if (!parsed.success) return denied("invalid", "This action is not valid.");
-    const { operationId, machineId, action, fingerprint } = parsed.data;
-    const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint]) };
+    const { operationId, machineId, action, fingerprint, warning } = parsed.data;
+    const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint,
+      ...(warning ? [warning.fingerprint, warning.firstAt] : [])]) };
     const running = this.running.get(operationId) ??
       { body: request.body, machine: machineId, action, calls: 0, withdrawn: false };
     if (running.body !== request.body) return this.reused();
@@ -757,11 +771,22 @@ class Devices implements DeviceService {
     const { outcome: earlier, row } = this.target(request);
     if (earlier) return earlier;
     if (request.action === "forget") return this.forget(request, row);
-    const { action, fingerprint } = request;
+    const { action, fingerprint, warning } = request;
     const withdrawn = () => denied("conflict", `Trust in ${row.name} was removed in the meantime. Nothing was approved.`);
     if (running.withdrawn) return withdrawn();
     const waiting = () => action === "trust" ? row.trust === "unpaired"
       : row.trust === "changed" || (row.trust === "paired" && row.claim !== null);
+    // A decision made on an older display. The operator has to look again.
+    const stale = () => denied("stale", `The identity of ${row.name} was decided on or changed in the meantime. ` +
+      "Nothing changed. Look at the machine and decide again.");
+    const answered = () => !warning || (action === "accept_change" && row.claim?.first === warning.firstAt &&
+      shortFingerprint(row.claim.key) === warning.fingerprint);
+    if (action === "accept_change" && row.trust === "paired" && !row.claim) return stale();
+    if (action === "accept_change" && row.replaced.some(key => shortFingerprint(key) === fingerprint)) {
+      return denied("stale", `${row.name} no longer uses that key. You replaced it, so it cannot be accepted again. ` +
+        "Nothing changed. To go back to it, remove trust, forget the machine and pair it again.");
+    }
+    if (!answered()) return stale();
     if (!waiting()) {
       return denied("unavailable", action === "trust"
         ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
@@ -798,6 +823,11 @@ class Devices implements DeviceService {
         [...this.rows.values()].filter(item => item.trust !== "unpaired").length >= maxTrusted) {
       return denied("capacity", "This workspace already keeps the most machines it can. Forget one first.");
     }
+    const replaced = action === "trust" || row.fingerprint === approved ? row.replaced
+      : [...row.replaced, row.fingerprint!];
+    if (replaced.length > maxReplaced) {
+      return denied("capacity", `The key of ${row.name} changed too often. Remove trust, forget it and pair it again.`);
+    }
     const secret = newPinSecret();
     try {
       await this.credentials.set(pinName(this.self.machine, row.id), secret);
@@ -816,13 +846,14 @@ class Devices implements DeviceService {
     const refusal = this.state !== "running" ? denied("unavailable", stopped)
       : running.withdrawn ? withdrawn()
       : this.rows.get(row.id) !== row || row.presented !== approved || !waiting() ? mismatch()
+      : !answered() ? stale()
       : taken();
     if (refusal) {
       await this.abandon(row, secret);
       return refusal;
     }
     const next = { trust: "paired" as const, fingerprint: approved, presented: null, rejected: null, cleanup: false, claim: null,
-      blocked: false, seal: seal(secret, this.self.machine, row.id, approved) };
+      blocked: false, replaced, seal: seal(secret, this.self.machine, row.id, approved) };
     const outcome = this.confirm(request, action === "trust"
       ? `Trusted ${row.name}. Its agents still need a working session.`
       : `Accepted the new identity of ${row.name}. Its agents still need a working session.`,

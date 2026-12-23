@@ -728,3 +728,129 @@ test("a flood of claims blocks nothing and writes a bounded amount", { timeout: 
   await linked(a, b);
   assert.deepEqual([a.row(b.id)!.trust, a.row(b.id)!.presentedFingerprint, a.warning(b.id)], ["paired", null, null]);
 });
+
+// A machine whose approved key F1 and another key F2 are both known, with
+// an open warning about F2.
+async function contested(t: TestContext) {
+  const a = await station(t, "Studio Mac").open();
+  const machine = "1".repeat(32);
+  const [f1, f2, f3] = await Promise.all([1, 2, 3].map(() => scripted(a.devices.port()!, { machine })));
+  const show = async (who: typeof f1) => { await (await who!.open()).closed; };
+  await trustScripted(a, f1!);
+  await show(f2!);
+  const decide = (who: typeof f1, warning?: { fingerprint: string; firstAt: number }) =>
+    a.devices.act({ ...device(machine, "accept_change", who!.fingerprint), ...(warning ? { warning } : {}) });
+  const seen = () => {
+    const { fingerprint, firstAt } = a.warning(machine)!;
+    return { fingerprint, firstAt };
+  };
+  // Everything the operator sees and everything that is stored.
+  const facts = () => JSON.stringify([a.row(machine), a.db.prepare("SELECT * FROM dash_device_machines").all(),
+    a.vault.kept.get(`peer.${a.id}.${machine}`)]);
+  return { a, machine, f1: f1!, f2: f2!, f3: f3!, show, decide, seen, facts };
+}
+
+test("a key that the operator replaced cannot be accepted again by an old decision", { timeout: 30_000 }, async t => {
+  const { a, machine, f1, f2, f3, show, decide, facts } = await contested(t);
+  confirmed(await decide(f2));
+  // Without a warning there is nothing to decide.
+  let before = facts();
+  refused(await decide(f1), "stale");
+  assert.equal(facts(), before);
+
+  // The replaced key is back, and an old display still offers to keep it.
+  await show(f1);
+  assert.equal(a.warning(machine)!.fingerprint, f1.fingerprint);
+  for (let restart = 0; restart < 2; restart++) {
+    before = facts();
+    assert.match(refused(await decide(f1), "stale").message, /You replaced it/);
+    assert.equal(facts(), before);
+    assert.equal(a.row(machine)!.fingerprint, f2.fingerprint);
+    await a.reopen();
+    await show(f1);
+  }
+  // It gets in under no other id either, and the current key still works.
+  const alias = await scripted(a.devices.port()!, { machine: "2".repeat(32), secret: f1.secret });
+  await (await alias.open()).closed;
+  assert.equal(a.row(alias.machine), undefined);
+  const link = await f2.open();
+  assert.deepEqual(await link.hear(), { op: "ready" });
+  link.socket.destroy();
+
+  // Every replaced key counts, not only the last one.
+  await show(f3);
+  confirmed(await decide(f3));
+  for (const old of [f1, f2]) {
+    await show(old);
+    refused(await decide(old), "stale");
+  }
+  assert.equal(a.row(machine)!.fingerprint, f3.fingerprint);
+  // Going back takes the whole way: remove, forget and pair.
+  confirmed(await a.devices.act(device(machine, "revoke")));
+  await show(f1);
+  assert.equal(a.row(machine)!.trust, "revoked");
+  confirmed(await a.devices.act(device(machine, "forget")));
+  await show(f1);
+  confirmed(await a.devices.act(device(machine, "trust", f1.fingerprint)));
+});
+
+test("of two racing identity decisions exactly one counts", { timeout: 30_000 }, async t => {
+  for (const named of [false, true]) {
+    for (const order of ["keep first", "accept first"]) {
+      const { a, machine, f1, f2, decide, seen } = await contested(t);
+      const warning = named ? seen() : undefined;
+      const [winner, loser] = order === "keep first" ? [f1, f2] : [f2, f1];
+      const release = a.vault.hold();
+      const both = [decide(winner, warning), decide(loser, warning)];
+      await pause(20);
+      release();
+      const [won, lost] = await Promise.all(both);
+      confirmed(won!);
+      refused(lost!, "stale");
+      for (let restart = 0; restart < 2; restart++) {
+        assert.deepEqual([a.row(machine)!.trust, a.row(machine)!.fingerprint, a.warning(machine)],
+          ["paired", winner.fingerprint, null], order);
+        await a.reopen();
+      }
+    }
+  }
+});
+
+test("a decision settles only the warning it was made for", { timeout: 30_000 }, async t => {
+  const { a, machine, f1, f2, f3, show, decide, seen, facts } = await contested(t);
+  const old = seen();
+  // A newer key took the place of F2 in the warning.
+  a.clock.now += 1000;
+  await show(f3);
+  for (let restart = 0; restart < 2; restart++) {
+    const before = facts();
+    // The key names the warning when it is the one to accept.
+    refused(await decide(f2), "conflict");
+    refused(await decide(f2, old), "stale");
+    refused(await decide(f1, old), "stale");
+    refused(await decide(f3, old), "stale");
+    assert.equal(facts(), before);
+    await a.reopen();
+    await show(f3);
+  }
+  confirmed(await decide(f1, seen()));
+  // The same two keys again are a new warning, which the old display does not answer.
+  a.clock.now += 1000;
+  await show(f2);
+  assert.equal(seen().fingerprint, old.fingerprint);
+  refused(await decide(f1, old), "stale");
+  refused(await decide(f2, old), "stale");
+  assert.equal(a.row(machine)!.fingerprint, f1.fingerprint);
+
+  // The warning changes while the store is busy with the decision about it.
+  const release = a.vault.hold();
+  const deciding = decide(f2, seen());
+  await until(() => a.vault.state.waiting === 1, "the store to be busy");
+  await show(f3);
+  release();
+  refused(await deciding, "conflict");
+  assert.deepEqual([a.row(machine)!.fingerprint, a.warning(machine)!.fingerprint], [f1.fingerprint, f3.fingerprint]);
+  confirmed(await decide(f3, seen()));
+  // A half named warning is no answer to anything.
+  refused(await a.devices.act({ ...device(machine, "accept_change", f3.fingerprint), warning: { fingerprint: "x" } } as never), "invalid");
+});
