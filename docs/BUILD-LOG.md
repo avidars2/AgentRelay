@@ -542,3 +542,16 @@ measurement.
 
 Session left open at Avi's request. This verifies a managed conversation
 only. No IDE wake, build authority or cross-process recovery claim.
+
+### AR6 decision and contributor handoff
+
+Avi accepted the live managed text exchange at 2c83f7a. The dashboard
+remains unopened. Keep the contributor pilot and eligible offline
+availability follow-ups separate from owner-only live experiments.
+The portability PR landed in #12. Real contributor fork onboarding
+and the AR-C1 owner gate remain open.
+
+The integration includes #14 and preserves both chronological logs.
+Independent read-only reviews covered 0f86e0d..1b70825, 0f86e0d..307e732
+and 307e732..2c83f7a. No blocking findings for the opt-in experiments.
+One follow-up concerns empty scratch directories on CLI preflight failure.

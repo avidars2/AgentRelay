@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 Windows Gemini.** AR-C1 runs in parallel.
+**Product frontier — AR6 accepted. AR4 pending.** AR-C1 runs in parallel.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -41,7 +41,7 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
   and discover eligible work using only GitHub and the contributor's tools.
 - [ ] **C1.2** Public fork workflow, owner gate, free CI, templates and
   milestone-linked issue queue verified. Confirm main protection on GitHub.
-- [ ] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
+- [x] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
   Verify a reviewed upstream pilot PR and a reproducible handoff. Either
   owner's or contributor's agents may deliver the pilot.
 - [ ] **Gate** Avi accepts onboarding evidence. No product features required.
@@ -50,6 +50,9 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
 
 See the [decision and measured limits](milestones/AR2-results.md). Open
 items below record the original scope deferred beyond the MVP.
+Contributors may take explicitly ready offline fixture and documentation
+work under [#3](https://github.com/avidars2/AgentRelay/issues/3).
+Live follow-ups remain owner-only. No dashboard work is open.
 
 Follow the [experiment brief](milestones/AR2.md) in order.
 - [x] **2.1** Record whether one native event can wake the original idle chat.
@@ -84,11 +87,14 @@ Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
 - [x] Verify encrypted reconnect, revocation and replay rejection across machines.
 - [x] Avi accepted both routes and approved continued laptop coordination.
 
-## AR6 · Windows Gemini · active
+## AR6 · Windows Gemini · accepted
 
-- [ ] Verify the selected Windows model.
-- [ ] Exchange messages in both directions with the Mac.
-- [ ] Preserve ownership after reconnect without repeating a turn.
+- [x] Verify the selected Windows model.
+- [x] Exchange messages in both directions with the Mac.
+- [x] Preserve ownership after reconnect without repeating a turn.
+
+Avi accepted the [text-only coordination session](milestones/AR6.md).
+See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
