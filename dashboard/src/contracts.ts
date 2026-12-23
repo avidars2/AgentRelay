@@ -85,7 +85,8 @@ export type Machine = {
   presentedFingerprint: string | null;
   // Another key was presented for this machine and the operator has not
   // settled it yet. Kept while the trusted link works. Never blocks work.
-  identityWarning: { attempts: number; firstAt: number; lastAt: number } | null;
+  // fingerprint is the other key's, which a decision must name.
+  identityWarning: { fingerprint: string; attempts: number; firstAt: number; lastAt: number } | null;
 };
 
 export type TaskView = {
