@@ -25,12 +25,14 @@ const trustText: Record<Machine["trust"], Status> = {
 export const trust = (machine: Machine): Status => trustText[machine.trust];
 
 // Only a paired machine is expected to be reachable, so only it can be offline.
+// An open warning does not end the approval, so such a machine is expected too.
+const expected = (machine: Machine) => machine.trust === "paired" || machine.identityWarning !== null;
 export const connection = (machine: Machine): Status => machine.connected === null
   ? { label: "Connection unknown", tone: "unknown", detail: "The service did not report whether it is connected." }
   : machine.connected
     ? { label: "Connected", tone: "ok", detail: "Reachable now. Being connected never renews a working session." }
-    : { label: "Not connected", tone: machine.trust === "paired" ? "danger" : "neutral",
-        detail: machine.trust === "paired" ? "Not reachable now. Session clocks keep running while it is away."
+    : { label: "Not connected", tone: expected(machine) ? "danger" : "neutral",
+        detail: expected(machine) ? "Not reachable now. Session clocks keep running while it is away."
           : "Not reachable now." };
 
 export type SessionState = "none" | "expired" | "paused" | "active";

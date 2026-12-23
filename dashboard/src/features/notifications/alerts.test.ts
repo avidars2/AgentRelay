@@ -208,3 +208,18 @@ test("an agent that does not respond is an alert only while work depends on it",
   // Its builders may still start what they accepted, so nothing more is claimed.
   expect(deriveAlerts(other).find(item => item.key === "unresponsive:iris")!.detail).toMatch(/^It directs \d+ open tasks\.$/);
 });
+
+test("another key for a connected machine is one alert, for as long as the warning is open", () => {
+  const view = fixture("Laptop offline");
+  const machine = view.machines.find(item => item.id === "mobile")!;
+  const warning = { attempts: 1, firstAt: view.now - 60_000, lastAt: view.now };
+  Object.assign(machine, { connected: true, presentedFingerprint: "aaaa-bbbb-cccc", identityWarning: warning });
+  const alert = () => deriveAlerts(view).filter(item => item.kind === "identity");
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Another key was shown", tone: "warn", at: warning.firstAt, urgent: false }]);
+  // Away, the same cause reads as a changed identity, and its work still waits.
+  Object.assign(machine, { connected: false, trust: "changed" });
+  expect(alert()).toMatchObject([{ key: "identity:mobile", label: "Identity changed", tone: "danger" }]);
+  expect(keys(view)).toContain("offline:mobile");
+  Object.assign(machine, { trust: "paired", identityWarning: null });
+  expect(alert()).toEqual([]);
+});

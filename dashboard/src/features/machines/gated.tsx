@@ -10,16 +10,19 @@ type Dialog = Omit<Extract<ComponentProps<typeof ActionDialog>, { open: boolean 
 // An action that can also be unavailable because of what it targets, for
 // example forgetting a machine that is still trusted. The capability of the
 // service is checked first, then the reason given here.
-export function GatedAction({ label, triggerTone, triggerLabel, gate, onOpen, ...dialog }: Dialog & {
+export function GatedAction({ label, triggerTone, triggerLabel, gate, onOpen, offered = true, ...dialog }: Dialog & {
   label: ReactNode; triggerTone?: "plain" | "primary" | "danger" | "quiet"; triggerLabel?: string;
   gate?: Capability; onOpen?: () => void;
+  // False takes the button away. A dialog that is open stays, so it can say
+  // what changed instead of vanishing under the operator.
+  offered?: boolean;
 }) {
   const { can } = useWorkspace();
   const [open, setOpen] = useState(false);
   const able = can(dialog.kind);
   return <>
-    <Button tone={triggerTone} gate={able.available ? gate : able} aria-label={triggerLabel}
-      aria-haspopup="dialog" onClick={() => { onOpen?.(); setOpen(true); }}>{label}</Button>
+    {offered && <Button tone={triggerTone} gate={able.available ? gate : able} aria-label={triggerLabel}
+      aria-haspopup="dialog" onClick={() => { onOpen?.(); setOpen(true); }}>{label}</Button>}
     <ActionDialog {...dialog} open={open} onOpenChange={setOpen} />
   </>;
 }

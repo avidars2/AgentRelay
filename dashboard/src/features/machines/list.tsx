@@ -39,7 +39,8 @@ export function MachineList({ current }: { current?: string }) {
         <Platform machine={machine} />
       </div></th>
       <td>{state(discovery(machine))}</td>
-      <td>{state(trust(machine))}</td>
+      <td>{state(trust(machine))}
+        {machine.trust === "paired" && machine.identityWarning && <> <Chip tone="warn">Another key was shown</Chip></>}</td>
       <td>{state(connection(machine))}</td>
       <td>{state(authorization(view, machine))}</td>
       <td>{machine.route ?? <Unknown />}</td>

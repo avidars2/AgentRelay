@@ -118,7 +118,7 @@ test("a changed identity warns with both fingerprints and needs fresh approval",
   expect(box.getAllByText("5b07-fe19-d6a2")[0]).toBeVisible();
   await user.click(pick("Review the new identity of Render box"));
   expect(dialog().getByText("Stored when you trusted it").parentElement).toHaveTextContent("91d4-c3e8-7f20");
-  expect(dialog().getByText("Presented now").parentElement).toHaveTextContent("5b07-fe19-d6a2");
+  expect(dialog().getByText("Other key that was shown").parentElement).toHaveTextContent("5b07-fe19-d6a2");
   const confirm = dialog().getByRole("button", { name: "Accept new identity" });
   await user.click(confirm);
   expect(sent).toEqual([]);
@@ -128,17 +128,99 @@ test("a changed identity warns with both fingerprints and needs fresh approval",
   await user.click(confirm);
   expect(dialog().getByRole("alert")).toHaveTextContent("Not done. The fingerprint does not match");
   await user.click(confirm);
-  expect(sent[1]).toMatchObject({ kind: "device", machineId: "render", action: "accept_change", fingerprint: "5b07-fe19-d6a2" });
+  expect(sent[1]).toMatchObject({ kind: "device", machineId: "render", action: "accept_change", fingerprint: "5b07-fe19-d6a2",
+    warning: { fingerprint: "5b07-fe19-d6a2", firstAt: fixture("Conflicting instructions").machines.find(item => item.id === "render")!.identityWarning!.firstAt } });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(within(row("Render box")).getByText("Paired")).toBeVisible();
   expect(within(row("Render box")).getByText("No working session")).toBeVisible();
+});
+
+const other = (view: WorkspaceView, id: string) => view.machines.find(item => item.id === id)!;
+
+test("another key for a connected machine warns, blocks no session, and the current identity can be kept", async () => {
+  const user = userEvent.setup();
+  const { source, sent, workspace } = await open("Normal day", <Machines />);
+  expect(screen.queryByRole("button", { name: "Keep current identity" })).toBeNull();
+  act(() => { source.presentOtherKey!("mobile"); source.presentOtherKey!("mobile"); });
+  const { presentedFingerprint, identityWarning } = other(workspace().view, "mobile");
+  const laptop = within(row("Build laptop"));
+  for (const text of ["Paired", "Connected", "2 active", "Another key was shown"]) expect(laptop.getByText(text)).toBeVisible();
+  // It waits for the operator, so it is shown without being chosen.
+  const box = within(detail("Build laptop"));
+  expect(box.getByText("Another key was shown for Build laptop.").closest(".callout")).toHaveTextContent(/The approved connection and its sessions go on/);
+  expect(box.getByText(/^Shown 2 times\. First just now \(\d\d:\d\d\), last just now/)).toBeVisible();
+  expect(box.getByText("Stored when you trusted it").parentElement).toHaveTextContent("b83f-1d06-ce47");
+  expect(box.getByText("Other key that was shown").parentElement).toHaveTextContent(presentedFingerprint!);
+  expect(pick("Extend the session of Flint")).not.toHaveAttribute("aria-disabled", "true");
+  await user.click(pick("Keep current identity"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("The other key stays refused.");
+  await user.click(dialog().getByRole("button", { name: "Keep current identity" }));
+  expect(sent[0]).toMatchObject({ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47",
+    warning: { fingerprint: presentedFingerprint, firstAt: identityWarning!.firstAt } });
+  expect(await screen.findByText(/Kept the approved identity of Build laptop/)).toBeVisible();
+  expect(screen.queryByText("Another key was shown")).toBeNull();
+  expect(pick("Remove trust in Build laptop")).toBeVisible();
+});
+
+test("a warning that changed under the open dialog is said there, and the old decision is refused", async () => {
+  const user = userEvent.setup();
+  const { source, sent, workspace } = await open("Normal day", <Machines />);
+  act(() => source.presentOtherKey!("mobile"));
+  const old = other(workspace().view, "mobile").presentedFingerprint;
+  await user.click(pick("Keep current identity"));
+  expect(dialog().queryByText(/changed while this was open/)).toBeNull();
+  act(() => source.presentOtherKey!("mobile"));
+  expect(dialog().getByText(/changed while this was open/).closest(".callout")).toHaveTextContent("Another key or a newer warning is there now.");
+  // The dialog still shows, and sends, what the operator looked at.
+  expect(dialog().getByText("Other key that was shown").parentElement).toHaveTextContent(old!);
+  await user.click(dialog().getByRole("button", { name: "Keep current identity" }));
+  expect(sent[0]).toMatchObject({ warning: { fingerprint: old } });
+  expect(dialog().getByRole("alert")).toHaveTextContent("The identity of Build laptop was decided on or changed in the meantime. Nothing changed.");
+  await user.click(dialog().getByRole("button", { name: "Review the latest state" }));
+  const next = other(workspace().view, "mobile").presentedFingerprint;
+  expect(dialog().queryByText(/changed while this was open/)).toBeNull();
+  expect(dialog().getByText("Other key that was shown").parentElement).toHaveTextContent(next!);
+  await user.click(dialog().getByRole("button", { name: "Keep current identity" }));
+  expect(sent[1]).toMatchObject({ warning: { fingerprint: next } });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a warning settled elsewhere leaves the open dialog to say so", async () => {
+  const user = userEvent.setup();
+  const { source, workspace } = await open("Normal day", <Machines />);
+  act(() => source.presentOtherKey!("mobile"));
+  await user.click(pick("Review the new identity of Build laptop"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("The open connection was made with the old key, so it ends now. 1 running task loses contact.");
+  const { presentedFingerprint, identityWarning, fingerprint } = other(workspace().view, "mobile");
+  await act(async () => { await source.submit({ operationId: "elsewhere", expectedVersion: 1, kind: "device", machineId: "mobile",
+    action: "accept_change", fingerprint, warning: { fingerprint: presentedFingerprint!, firstAt: identityWarning!.firstAt } }); });
+  expect(dialog().getByText(/changed while this was open/).closest(".callout")).toHaveTextContent("It was already settled.");
+  await user.click(dialog().getByRole("checkbox"));
+  await user.click(dialog().getByRole("button", { name: "Accept new identity" }));
+  await user.click(await dialog().findByRole("button", { name: "Review the latest state" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("There is no open warning about Build laptop any more.");
+  expect(dialog().getByRole("button", { name: "Accept new identity" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("removing trust and forgetting say what happens to the keys", async () => {
+  const user = userEvent.setup();
+  const { source } = await open("Normal day", <Machines />);
+  act(() => source.presentOtherKey!("mobile"));
+  await user.click(pick("Remove trust in Build laptop"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Both keys are refused from then on");
+  await user.click(dialog().getByRole("button", { name: "Remove trust" }));
+  await user.click(pick("Build laptop"));
+  expect(screen.queryByText("Another key was shown")).toBeNull();
+  await user.click(pick("Forget Build laptop"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "The block on its key ends. The same key can ask again under any name and could then be approved again.");
 });
 
 test("an unavailable device action stays reachable and says why", async () => {
   const user = userEvent.setup();
   const { sent } = await open("Overnight", <Machines />);
   expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of the Studio Mac is locked/)).toBeVisible();
-  for (const name of ["Review the new identity of Render box", "Remove trust in Render box", "Forget Render box"]) {
+  for (const name of ["Keep current identity", "Review the new identity of Render box", "Remove trust in Render box", "Forget Render box"]) {
     expect(pick(name)).toHaveAttribute("aria-disabled", "true");
     expect(pick(name)).toHaveAccessibleDescription(/credential store/);
     pick(name).focus();

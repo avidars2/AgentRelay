@@ -1,8 +1,9 @@
 import { useId, type Ref } from "react";
 import { Chip, Empty, Facts, Unknown } from "../../components/ui";
+import { identityOpen } from "../../shared/attention";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
-import { DeviceActions, Fingerprints } from "./device";
+import { DeviceActions, Fingerprints, Shown } from "./device";
 import { Platform } from "./list";
 import { SessionList } from "./sessions";
 import { agentsOn, authorization, connection, discovery, trust, type Status } from "./status";
@@ -20,9 +21,14 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
   const waiting = view.clients.filter(client => client.machine === machine.id).length;
   return <section ref={ref} tabIndex={-1} className="machine-detail" aria-labelledby={heading}>
     <header className="machine-head"><h2 id={heading}>{machine.name}</h2><Platform machine={machine} /></header>
-    {machine.trust === "changed" && <div className="callout" data-tone="warn">
-      <strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
-      one you trusted. Compare both. It needs your fresh approval before it is trusted again.
+    {identityOpen(machine) && <div className="callout" data-tone="warn">
+      {machine.trust === "changed"
+        ? <><strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
+            one you trusted. Compare both, then keep the current identity or accept the new one.</>
+        : <><strong>Another key was shown for {machine.name}.</strong> It is not the one you trusted, so it was
+            refused. The approved connection and its sessions go on. Compare both, then keep the current
+            identity or accept the new one.</>}
+      <Shown machine={machine} />
       <Fingerprints machine={machine} />
     </div>}
     <Facts rows={[
@@ -34,7 +40,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
       ["Fingerprint", <>
         {machine.fingerprint && <><code>{machine.fingerprint}</code> stored when you trusted it. </>}
-        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> presented now. </>}
+        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> {machine.identityWarning ? "is the other key that was shown." : "presented now."} </>}
         {!machine.fingerprint && !machine.presentedFingerprint && <Unknown />}
       </>]
     ]} />

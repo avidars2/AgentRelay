@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { phases, scenarios } from "../contracts";
 import { fixture } from "../fixtures";
 import { waiting } from "../shell/nav";
-import { needsAttention } from "./attention";
+import { identityOpen, needsAttention } from "./attention";
 
 const facts = { hold: null, activeRevision: null };
 
@@ -23,4 +23,14 @@ test("the Tasks badge counts by the shared rule in every scenario", () => {
   const view = fixture("Conflicting instructions");
   const stopping = view.tasks.find(task => task.phase === "cancelling")!;
   expect(waiting({ ...view, tasks: [stopping] }, "Tasks")).toBe(1);
+});
+
+test("the Machines badge counts an open warning also while the machine is paired and connected", () => {
+  const view = fixture("Normal day");
+  expect(waiting(view, "Machines")).toBe(0);
+  const machine = view.machines.find(item => item.id === "mobile")!;
+  machine.identityWarning = { attempts: 1, firstAt: view.now, lastAt: view.now };
+  expect(machine.trust).toBe("paired");
+  expect(identityOpen(machine)).toBe(true);
+  expect(waiting(view, "Machines")).toBe(1);
 });

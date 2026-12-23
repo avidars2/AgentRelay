@@ -1,4 +1,5 @@
 import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
+import { identityOpen } from "../../shared/attention";
 import { isOpen, span, usageText, type Tone } from "../../shared/format";
 import type { Selection } from "../../shared/workspace";
 
@@ -101,12 +102,17 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   const unreachable = new Set<string>();
   for (const machine of view.machines) {
     const target: Alert["target"] = { section: "Machines", selection: { machine: machine.id } };
-    if (machine.trust === "changed") {
-      add({ key: `identity:${machine.id}`, kind: "identity", tone: "danger", label: "Identity changed",
-        title: machine.name, at: null, target,
-        detail: "It presents another fingerprint than the one you trusted. Compare both before you accept it." });
+    const warning = machine.identityWarning;
+    if (identityOpen(machine)) {
+      // One cause for as long as the warning is open, whatever the connection does.
+      const changed = machine.trust === "changed";
+      add({ key: `identity:${machine.id}`, kind: "identity", tone: changed ? "danger" : "warn",
+        label: changed ? "Identity changed" : "Another key was shown", title: machine.name, at: warning?.firstAt ?? null, target,
+        detail: changed ? "It presents another fingerprint than the one you trusted. Compare both before you accept it."
+          : "It was refused, and the approved connection goes on. Compare both fingerprints and decide." });
     }
-    if (machine.trust !== "paired" || machine.connected) continue;
+    // An open warning does not end the approval, so its work waits here too.
+    if ((machine.trust !== "paired" && !warning) || machine.connected) continue;
     const owners = view.agents.filter(agent => agent.machine === machine.id &&
       open.some(task => task.owner === agent.id));
     const waiting = open.filter(task => owners.some(agent => agent.id === task.owner)).length;
