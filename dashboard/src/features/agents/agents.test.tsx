@@ -306,6 +306,8 @@ test("replacing a revoked agent says that its position may move, and the answer 
   const { user, source, agent } = await open();
   await change(source, { kind: "revoke", agentId: "flint" });
   await change(source, { kind: "revoke", agentId: "moss" });
+  await pick(user, "Moss");
+  expect(details("Moss").getByText("Cannot receive messages without a working session")).toBeVisible();
   let dialog = within(await choose(user, "Moss", "Replace Moss"));
   await user.selectOptions(dialog.getByLabelText(/^Replacement/), "sable");
   expect(preview().getByText("Sable becomes primary builder only if Moss was primary when its access ended.")).toBeVisible();
