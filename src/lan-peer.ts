@@ -33,11 +33,17 @@ export async function identity() {
 }
 
 type Credentials = Awaited<ReturnType<typeof identity>>;
+export type Coordination = {
+  waitForPin: boolean;
+  message: (data: unknown) => void;
+};
+
 type Notice = (event: string, sequence?: number) => void;
 
 // One short-lived pairing. Losing the replay counters also discards the keys.
 export class LanPeer {
   private server?: Server;
+  private waiting?: TLSSocket;
   private socket?: TLSSocket;
   private dialing?: TLSSocket;
   private pin?: string;
@@ -56,7 +62,8 @@ export class LanPeer {
   constructor(
     private readonly credentials: Credentials,
     private readonly address: string,
-    private readonly notice: Notice
+    private readonly notice: Notice,
+    private readonly coordination?: Coordination
   ) {
     if (!localAddress(address)) throw Error("Private IPv4 address required");
   }
@@ -67,7 +74,7 @@ export class LanPeer {
     return {
       key: this.credentials.key, cert: this.credentials.cert,
       minVersion: "TLSv1.3" as const, maxVersion: "TLSv1.3" as const,
-      ALPNProtocols: [protocol], rejectUnauthorized: false
+      ALPNProtocols: [this.coordination ? "agentrelay-ar6" : protocol], rejectUnauthorized: false
     };
   }
 
@@ -76,8 +83,17 @@ export class LanPeer {
         pin === this.credentials.pin || !/^[a-f0-9]{64}$/.test(pin)) {
       throw Error("Pairing denied");
     }
+    if (this.waiting && this.peerPin(this.waiting) !== pin) {
+      throw Error("Peer mismatch");
+    }
     this.pin = pin;
     this.notice("paired");
+    if (this.waiting) {
+      const socket = this.waiting;
+      this.waiting = undefined;
+      this.attach(socket);
+      socket.resume();
+    }
   }
 
   async listen(port = 0) {
@@ -131,10 +147,30 @@ export class LanPeer {
     this.retry = setTimeout(() => this.open(), 500 * this.retries);
   }
 
+  private peerPin(socket: TLSSocket) {
+    return socket.getPeerCertificate()?.fingerprint256?.replaceAll(":", "").toLowerCase();
+  }
+
   private attach(socket: TLSSocket) {
-    const peer = socket.getPeerCertificate()?.fingerprint256?.replaceAll(":", "").toLowerCase();
+    const peer = this.peerPin(socket);
+    const expected = this.coordination ? "agentrelay-ar6" : protocol;
+    // Permit one pending handshake while the operator checks the other
+    // display. No application data is read or written before approval.
+    if (this.coordination?.waitForPin && this.server && !this.pin && !this.closed &&
+        !this.waiting && peer && !this.revoked.has(peer) &&
+        socket.alpnProtocol === expected && localAddress(socket.remoteAddress ?? "")) {
+      socket.pause();
+      this.waiting = socket;
+      socket.setTimeout(300_000, () => socket.destroy());
+      socket.on("error", () => socket.destroy());
+      socket.once("close", () => {
+        if (this.waiting === socket) this.waiting = undefined;
+      });
+      this.notice("awaiting_pin");
+      return;
+    }
     if (this.closed || !this.pin || this.pin !== peer || this.socket ||
-        socket.alpnProtocol !== protocol || !localAddress(socket.remoteAddress ?? "")) {
+        socket.alpnProtocol !== expected || !localAddress(socket.remoteAddress ?? "")) {
       this.notice("denied");
       socket.destroy();
       return;
@@ -158,6 +194,11 @@ export class LanPeer {
         this.notice("tls13");
         return;
       }
+      if (this.coordination) {
+        this.coordination.message(raw);
+        this.lastContact = Date.now();
+        return;
+      }
       const { op, sequence } = frame.parse(raw);
       this.lastContact = Date.now();
       this.retries = 0;
@@ -175,11 +216,19 @@ export class LanPeer {
         this.pending = undefined;
         this.notice(op, sequence);
       }
-    }, 256);
+    }, this.coordination ? 32768 : 256);
     send(socket, { op: "ready" });
   }
 
+  transmit(data: object) {
+    if (!this.coordination || !this.confirmed || !this.socket || !this.pin ||
+        this.socket.destroyed) return false;
+    send(this.socket, data);
+    return true;
+  }
+
   ping(replay = false) {
+    if (this.coordination) throw Error("Probe only");
     if (!this.confirmed || !this.socket || !this.pin || this.pending || (replay && !this.sent)) {
       throw Error("Cannot send");
     }
@@ -201,6 +250,8 @@ export class LanPeer {
 
   revoke() {
     if (this.pin) this.revoked.add(this.pin);
+    this.waiting?.destroy();
+    this.waiting = undefined;
     this.pin = undefined;
     this.route = undefined;
     clearTimeout(this.retry);

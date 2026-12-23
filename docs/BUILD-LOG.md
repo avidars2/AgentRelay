@@ -489,3 +489,18 @@ ownership across machines remain for AR6 after owner review.
 Avi confirmed guest cleanup and accepted both live routes at 5475115.
 Continue with an open coordination channel during a paired work session.
 No permanent device trust, unattended build or startup change is implied.
+
+### AR6 · First managed conversation
+
+See [the Windows handoff](milestones/AR6.md). Mac Node 24.19.0 and
+Antigravity CLI 1.6.2. Typecheck and 55 tests passed. The opt-in
+coordinate-probe used two real synthetic Neon High turns on loopback.
+TLS dropped after submission. The same worker reconnected and returned
+the original marker twice, including a follow-up without that marker.
+Separate deterministic coverage counted exactly one provider invocation
+under duplicate delivery and lost response. No Windows claim yet.
+
+Use session-only tool denials, no credit overages and a dedicated process.
+No previous IDE chat, production task access, persisted pairing, automatic
+machine startup or background Codex wake-up. Verify the actual Windows CLI,
+model and two-way delivery before considering AR6 acceptance.
