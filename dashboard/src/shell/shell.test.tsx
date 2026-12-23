@@ -1,14 +1,17 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   scenarios, sections, type Connection, type Intent, type Outcome, type Scenario, type WorkspaceView
 } from "../contracts";
 import { ActionDialog } from "../components/action-dialog";
+import { Menu } from "../components/menu";
 import type { PreviewSource } from "../shared/preview";
 import { readHash, useDraft, useWorkspace, WorkspaceProvider, writeHash } from "../shared/workspace";
 import { App } from "./app";
+import { Notices } from "./notices";
 
 const base: WorkspaceView = {
   id: "w", name: "Example Studio", version: 1, policyVersion: 1, mode: "preview", now: 0,
@@ -91,7 +94,6 @@ function Probe() {
     <ActionDialog kind="freeze" title="Freeze all" confirm="Freeze" trigger="Open"
       impact={seen => <p>Policy {seen.policyVersion}</p>}
       body={seen => ({ kind: "freeze", enabled: true, policyVersion: seen.policyVersion })} />
-    <div id="overlays" />
   </>;
 }
 function probe(world = double(), connection: Connection = { state: "online" }) {
@@ -150,7 +152,6 @@ test("a lost answer is never shown as success and retries the same operation", a
     const { submit } = useWorkspace();
     return <button onClick={() => void submit({ kind: "freeze", enabled: true, policyVersion: 1 })}>send</button>;
   }
-  const { Notices } = await import("./notices");
   render(<WorkspaceProvider source={world.source} view={base} connection={{ state: "online" }}>
     <Send /><Notices /></WorkspaceProvider>);
   world.answers.push({ status: "unknown", message: "Connection closed." });
@@ -175,4 +176,120 @@ test("loading, failure and offline states are explicit", async () => {
   expect(read).toHaveBeenCalledTimes(2);
   act(() => world.connect({ state: "offline", reason: "Service stopped." }));
   expect(screen.getByText("Service offline")).toBeVisible();
+});
+
+function live(world = double(), extra: ReactNode = null) {
+  let api!: ReturnType<typeof useWorkspace>;
+  function Grab() { api = useWorkspace(); return null; }
+  const show = (view: WorkspaceView) =>
+    <WorkspaceProvider source={world.source} view={view} connection={{ state: "online" }}>
+      <Grab />
+      <ActionDialog kind="freeze" title="Freeze all" confirm="Freeze" trigger="Open"
+        note={{ label: "Why", required: false }} impact={() => null}
+        body={seen => ({ kind: "freeze", enabled: true, policyVersion: seen.policyVersion })}>
+        <input aria-label="One line" /></ActionDialog>
+      <Notices />{extra}
+    </WorkspaceProvider>;
+  const page = render(show(base));
+  return { ...world, api: () => api, freeze: () =>
+      api.submit({ kind: "freeze", enabled: true, policyVersion: 1 }),
+    update: (view: WorkspaceView) => page.rerender(show(view)) };
+}
+const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
+
+test("focus returns to the control that opened a dialog, also through a menu", async () => {
+  const user = userEvent.setup();
+  function Both() {
+    const [open, setOpen] = useState(false);
+    return <><Menu label="More" trigger="More" items={[{ label: "Freeze", onSelect: () => setOpen(true) }]} />
+      <ActionDialog kind="freeze" title="From menu" confirm="Go" open={open} onOpenChange={setOpen}
+        impact={() => null} body={() => null} /></>;
+  }
+  live(double(), <Both />);
+  const open = screen.getByRole("button", { name: "Open" });
+  open.focus();
+  await user.keyboard("{Enter}{Escape}");
+  await settle();
+  expect(open).toHaveFocus();
+  const more = screen.getByRole("button", { name: "More" });
+  more.focus();
+  await user.keyboard("{Enter}{Enter}");
+  await settle();
+  expect(screen.getByRole("dialog", { name: "From menu" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await settle();
+  expect(more).toHaveFocus();
+});
+
+test("menus open inside the theme on a fresh page", async () => {
+  const user = userEvent.setup();
+  render(<App source={double().source} />);
+  await user.click(await screen.findByRole("button", { name: "Simulate" }));
+  expect(screen.getByRole("menu").closest(".frame")).not.toBeNull();
+});
+
+test("Enter after a lost answer cannot send a second action", async () => {
+  const user = userEvent.setup();
+  const world = live();
+  world.answers.push({ status: "unknown", message: "Lost." });
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.click(screen.getByRole("button", { name: "Freeze" }));
+  await user.type(screen.getByLabelText("One line"), "{Enter}");
+  expect(world.sent).toHaveLength(1);
+});
+
+test("later refusals never push out an unresolved action", async () => {
+  const world = live();
+  world.answers.push({ status: "unknown", message: "Lost." });
+  for (let i = 0; i < 6; i++) world.answers.push({ status: "denied", code: "stale", message: "No." });
+  for (let i = 0; i < 7; i++) await act(async () => { await world.freeze(); });
+  expect(world.api().notices.filter(notice => notice.intent)).toHaveLength(1);
+  expect(world.api().notices).toHaveLength(6);
+});
+
+test("a late answer enters neither a reset workspace nor a reopened dialog", async () => {
+  const user = userEvent.setup();
+  const world = double();
+  const waiting: ((outcome: Outcome) => void)[] = [];
+  world.source.submit = () => new Promise(done => waiting.push(done));
+  const { api, freeze } = live(world);
+  act(() => { void freeze(); });
+  act(() => api().reset());
+  await act(async () => waiting.shift()!({ status: "unknown", message: "Lost." }));
+  expect(api().notices).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.click(screen.getByRole("button", { name: "Freeze" }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.type(screen.getByLabelText("Why"), "typed later");
+  await act(async () => waiting.shift()!(
+    { status: "confirmed", duplicate: false, version: 2, summary: "Frozen." }));
+  expect(screen.getByLabelText("Why")).toHaveValue("typed later");
+});
+
+test("a confirmation leaves on time while the workspace keeps changing", async () => {
+  const world = live();
+  await act(async () => { await world.freeze(); });
+  expect(screen.getByText("Confirmed")).toBeVisible();
+  vi.useFakeTimers();
+  world.update({ ...base, version: 2 });
+  await act(async () => { await world.freeze(); });
+  for (let version = 3; version < 7; version++) {
+    act(() => vi.advanceTimersByTime(2000));
+    world.update({ ...base, version });
+  }
+  vi.useRealTimers();
+  expect(screen.queryByText("Confirmed")).toBeNull();
+});
+
+test("following a link that vanishes with its section moves focus to the new one", async () => {
+  const user = userEvent.setup();
+  function Jump() {
+    const { section, go } = useWorkspace();
+    return section === "Overview" ? <button onClick={() => go("Tasks")}>jump</button>
+      : <main id="content" tabIndex={-1}>there</main>;
+  }
+  live(double(), <Jump />);
+  await user.click(screen.getByText("jump"));
+  expect(screen.getByText("there")).toHaveFocus();
 });

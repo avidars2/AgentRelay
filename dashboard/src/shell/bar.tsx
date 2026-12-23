@@ -1,6 +1,7 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { scenarios, variations, type Scenario } from "../contracts";
+import { useOverlay } from "../components/overlay";
 import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
 
@@ -46,10 +47,11 @@ export function ShellBar() {
 
 function Simulate() {
   const { preview, view, connection } = useWorkspace();
+  const overlay = useOverlay();
   if (!preview) return null;
   return <DropdownMenu.Root>
     <DropdownMenu.Trigger className="bar-button">Simulate</DropdownMenu.Trigger>
-    <DropdownMenu.Portal container={document.getElementById("overlays")}>
+    <DropdownMenu.Portal container={overlay}>
       <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
         {view.machines.filter(machine => machine.trust === "paired").map(machine =>
           <DropdownMenu.Item key={machine.id} className="menu-item"

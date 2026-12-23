@@ -1,7 +1,8 @@
 import { Dialog } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import { useWorkspace } from "../shared/workspace";
+import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
 export type ActionValues = { note: string; confirmed: boolean };
@@ -36,14 +37,23 @@ export function ActionDialog(props: Props) {
   const [own, setOwn] = useState(false);
   const open = props.open ?? own;
   const setOpen = props.onOpenChange ?? setOwn;
+  const overlay = useOverlay();
+  const opener = useRef<Element>(null);
   return <>
     {props.trigger !== undefined && <Button tone={props.triggerTone} gate={can(props.kind)}
       className={props.triggerClass} aria-label={props.triggerLabel} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{props.trigger}</Button>}
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Portal container={document.getElementById("overlays")}>
+      <Dialog.Portal container={overlay}>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content className="dialog" aria-describedby={undefined}>
+        <Dialog.Content className="dialog" aria-describedby={undefined}
+          onOpenAutoFocus={() => { opener.current = document.activeElement; }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            const back = opener.current;
+            if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
+            else document.getElementById("content")?.focus();
+          }}>
           <Dialog.Title className="dialog-title">{props.title}</Dialog.Title>
           <Form {...props} close={() => setOpen(false)} />
         </Dialog.Content>
@@ -59,21 +69,29 @@ function Form(props: Props & { close: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const gate = can(props.kind);
   const body = props.body(seen, { note: note.trim(), confirmed });
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
-  async function run() {
-    if (!body || !ready || sending) return;
-    setSending(true);
-    const result = await submit(body);
-    setSending(false);
-    props.onDone?.(result);
-    if (result.status === "confirmed") props.close();
-    else setOutcome(result);
-  }
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
   const locked = outcome?.status === "unknown";
+  async function run() {
+    if (!body || !ready || sending || locked || !gate.available) return;
+    setSending(true);
+    const result = await submit(body);
+    props.onDone?.(result);
+    // Closed while waiting. The notice reports it, and a dialog opened since
+    // then must stay.
+    if (!mounted.current) return;
+    setSending(false);
+    if (result.status === "confirmed") props.close();
+    else setOutcome(result);
+  }
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
     <div className="dialog-body">
       {props.impact(seen)}

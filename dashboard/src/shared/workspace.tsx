@@ -96,6 +96,8 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [busy, setBusy] = useState(0);
   const scenario = preview?.scenario ?? null;
+  // Late answers from before a reset belong to a workspace that is gone.
+  const generation = useRef(0);
   const latest = useRef(view);
   latest.current = view;
 
@@ -103,9 +105,17 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     const next = writeHash(place.variation, place.section, scenario);
     if (location.hash !== next) history.replaceState(null, "", next);
   }, [place, scenario]);
+  // A link that disappears with its section must not drop the keyboard user.
+  const entered = useRef(place.section);
+  useEffect(() => {
+    if (entered.current === place.section) return;
+    entered.current = place.section;
+    if (document.activeElement === document.body) document.getElementById("content")?.focus();
+  }, [place.section]);
   // A new seed is a different workspace. Keep only where the operator is.
   const restart = useCallback((run: (source: PreviewSource) => void) => {
     if (!preview) return;
+    generation.current++;
     setSelection(nothing);
     updateDrafts({});
     updateFilters(noFilters);
@@ -127,6 +137,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   }, [preview, restart]);
 
   const send = useCallback(async (intent: Intent, replaces?: string): Promise<Outcome> => {
+    const started = generation.current;
     setBusy(count => count + 1);
     let outcome: Outcome;
     try {
@@ -135,20 +146,23 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       outcome = { status: "unknown", message: "The service did not answer." };
     }
     setBusy(count => count - 1);
+    if (started !== generation.current) return outcome;
     const notice: Notice = outcome.status === "confirmed"
       ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
       : outcome.status === "denied"
         ? { id: intent.operationId, tone: "danger", title: "Not done", text: outcome.message }
         : { id: intent.operationId, tone: "unknown", title: "No answer. It may have happened.",
             text: outcome.message, intent };
+    // Never drop an unresolved one. It holds the only safe way to retry.
     setNotices(all => [notice,
       ...all.filter(item => item.id !== notice.id && item.id !== replaces && item.tone !== "ok")
-    ].slice(0, 5));
+    ].filter((item, index) => index < 5 || item.intent));
     return outcome;
   }, [source]);
 
+  const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, source, preview, scenario, selection, filters, drafts, notices, busy,
+    view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
     reset: () => restart(target => target.reset()),
@@ -171,11 +185,10 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     }),
     retry: notice => notice.intent ? send(notice.intent, notice.id)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
-    dismiss: id => setNotices(all => all.filter(item => item.id !== id)),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, place, send, restart]);
+  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, place, send, restart, dismiss]);
   return <Context value={value}>{children}</Context>;
 }

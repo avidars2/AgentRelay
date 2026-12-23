@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Connection, WorkspaceSource, WorkspaceView } from "../contracts";
+import { OverlayRoot } from "../components/overlay";
 import { findDesign } from "../shared/registry";
 import { useWorkspace, WorkspaceProvider } from "../shared/workspace";
 import { ShellBar } from "./bar";
@@ -48,9 +49,10 @@ function Frame() {
       event.preventDefault();
       document.getElementById("content")?.focus();
     }}>Skip to {section}</a>
-    <ShellBar />
-    <Boundary key={variation}><Layout /></Boundary>
-    <Notices />
-    <div id="overlays" />
+    <OverlayRoot>
+      <ShellBar />
+      <Boundary key={variation}><Layout /></Boundary>
+      <Notices />
+    </OverlayRoot>
   </div>;
 }
