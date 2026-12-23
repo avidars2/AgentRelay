@@ -24,6 +24,6 @@ test("an unavailable control in the bar takes the bar's text colour, not the the
 });
 
 test("a full bar shows the short frozen state", () => {
-  const narrow = css.slice(css.indexOf("@media (max-width: 1500px)"));
+  const narrow = css.slice(css.indexOf("@media (max-width: 2100px)"));
   expect(narrow.slice(0, narrow.indexOf("/*"))).toMatch(/\.shell-bar \.ap-freeze \.ap-wide\s*\{\s*display:\s*none/);
 });

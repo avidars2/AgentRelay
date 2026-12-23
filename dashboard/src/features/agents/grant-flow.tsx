@@ -5,7 +5,7 @@ import { Facts, Field, Unknown } from "../../components/ui";
 import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
-import { capital, position, promotion } from "./model";
+import { capital, position, startPosition } from "./model";
 import { Expiring, Gone, MessageLine, Outdated } from "./parts";
 
 const tiers: Tier[] = ["A", "B", "C"];
@@ -24,14 +24,14 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const [agreedTo, setAgreedTo] = useState<string>();
   const shown = name.trim() || "This client";
   const pledge = (seen: WorkspaceView) => `I confirm tier C for ${name.trim() || "this agent"} as ` +
-    `${position(role, promotion(seen, role, null, null).becomesPrimary)}: ` +
+    `${position(role, startPosition(seen, role).becomesPrimary)}: ` +
     "it asks only before deploy or destructive work.";
   const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
   return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" {...flow}
     impact={seen => {
       const client = seen.clients.find(item => item.id === action.clientId);
       if (!client) return <Gone what="client" />;
-      const { becomesPrimary, demoted, stays } = promotion(seen, role, null, null);
+      const { becomesPrimary, demoted, stays } = startPosition(seen, role);
       return <>
         <Facts rows={[
           ["Client", <code>{client.fingerprint}</code>],

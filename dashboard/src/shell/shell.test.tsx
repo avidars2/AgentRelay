@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   scenarios, sections, type Connection, type Intent, type Outcome, type Scenario, type WorkspaceView
@@ -219,6 +219,56 @@ test("focus returns to the control that opened a dialog, also through a menu", a
   await user.keyboard("{Escape}");
   await settle();
   expect(more).toHaveFocus();
+});
+
+test("focus moves to the section when the control that opened a dialog goes away", async () => {
+  const user = userEvent.setup();
+  // The row leaves with the confirmation, a moment after it, or stays but is hidden.
+  function Row({ leaves }: { leaves: "at once" | "later" | "hidden" | "to a sibling" }) {
+    const [here, setHere] = useState(true);
+    const next = useRef<HTMLButtonElement>(null);
+    useEffect(() => { if (!here && leaves === "to a sibling") next.current?.focus(); }, [here, leaves]);
+    return <main id="content" tabIndex={-1}><button ref={next}>Next row</button>
+      {(here || leaves === "hidden") && <div style={here ? undefined : { display: "none" }}>
+        <ActionDialog kind="freeze" title="Row action" confirm="Do it" trigger="Act" impact={() => null}
+          body={seen => ({ kind: "freeze", enabled: true, policyVersion: seen.policyVersion })}
+          onDone={() => { if (leaves === "at once" || leaves === "hidden") setHere(false); else setTimeout(() => setHere(false), 40); }} />
+      </div>}</main>;
+  }
+  for (const leaves of ["at once", "later", "hidden", "to a sibling"] as const) {
+    live(double(), <Row leaves={leaves} />);
+    screen.getByRole("button", { name: "Act" }).focus();
+    await user.keyboard("{Enter}");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Do it" }));
+    await settle();
+    await settle();
+    await settle();
+    expect(screen.queryByRole("button", { name: "Act" })).toBeNull();
+    expect(leaves === "to a sibling" ? screen.getByRole("button", { name: "Next row" }) : screen.getByRole("main")).toHaveFocus();
+    cleanup();
+  }
+});
+
+test("focus that the operator moved stays when the opener goes away later", async () => {
+  const user = userEvent.setup();
+  let remove!: () => void;
+  function Row() {
+    const [here, setHere] = useState(true);
+    remove = () => setHere(false);
+    return <main id="content" tabIndex={-1}><button>Other</button>
+      {here && <ActionDialog kind="freeze" title="Row action" confirm="Do it" trigger="Act" impact={() => null}
+        body={() => null} />}</main>;
+  }
+  live(double(), <Row />);
+  const opener = screen.getByRole("button", { name: "Act" });
+  opener.focus();
+  await user.keyboard("{Enter}{Escape}");
+  await settle();
+  expect(opener).toHaveFocus();
+  screen.getByRole("button", { name: "Other" }).focus();
+  act(() => remove());
+  await settle();
+  expect(screen.getByRole("button", { name: "Other" })).toHaveFocus();
 });
 
 test("menus open inside the theme on a fresh page", async () => {

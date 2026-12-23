@@ -34,7 +34,7 @@ export type Story = {
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
-  lastContact: seedTime - 20_000, fingerprint, presentedFingerprint: null
+  lastContact: seedTime - 20_000, fingerprint, presentedFingerprint: null, identityWarning: null
 });
 export const machines: Machine[] = [
   { ...machine("studio", "Studio Mac", "macOS", "7c1e-40ab-95d2"), host: true, route: "This machine", lastContact: seedTime },

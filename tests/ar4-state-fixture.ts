@@ -33,7 +33,7 @@ function changes() {
 
 export const machine = (id: string, connected: boolean): Machine => ({
   id, name: id, platform: null, host: id === "studio", discovered: true, trust: "paired", connected,
-  route: null, lastContact: null, fingerprint: null, presentedFingerprint: null
+  route: null, lastContact: null, fingerprint: null, presentedFingerprint: null, identityWarning: null
 });
 
 export const message = (id: string, at: number, text = "Please look at the build."): Message => ({
