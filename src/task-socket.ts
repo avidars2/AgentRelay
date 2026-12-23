@@ -29,7 +29,9 @@ export type TextClient = { fingerprint: string; send(frame: object): boolean; en
 const tierCReason = "A tier C session lasts at most 2 hours when it is started here. Use the dashboard for a longer one.";
 // Answers that a client has not read yet.
 const unreadBytes = 1_048_576;
-// One frame of a client. The longest answer of a text session, 3200 characters
+// What a connection may send before it has proven its key.
+const unprovenBytes = 8_192;
+// One frame of a client after that. The longest answer of a text session, 3200 characters
 // that JSON writes as six bytes each, must fit.
 const frameBytes = 24_576;
 const isText = (input: unknown) => !!input && typeof input === "object" && "op" in input && input.op === "text";
@@ -65,6 +67,10 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
         disconnect();
       });
       send(socket, nonce);
+      let unproven = 0;
+      const early = (data: Buffer) => { if ((unproven += data.length) > unprovenBytes) socket.destroy(); };
+      // Before receive(), so a chunk that is too much is not read any more.
+      socket.on("data", early);
       receive(socket, input => {
         const key = peers.get(socket);
         if (!key) {
@@ -79,6 +85,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
             return true;
           } };
           clearTimeout(timer);
+          socket.off("data", early);
           send(socket, { workspace: "ar3", fingerprint });
           return;
         }

@@ -48,6 +48,9 @@ export function createGuests({ agentsOf, attach }: {
     // Call after each commit that may have started a session.
     sync,
 
+    // Whether this workspace gives this key its text.
+    has: (key: string) => guests.has(key),
+
     // Throws when the same connection now claims to be another worker.
     join(key: string, online: Online, send: Guest["send"]) {
       const known = guests.get(key);

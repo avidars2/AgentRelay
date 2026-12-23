@@ -2,7 +2,7 @@
 // The text itself, its identity and its limits stay with AR6.
 import type { DeviceService } from "../devices/index.js";
 import type { SessionLink, Timers } from "../messages/coordination.js";
-import { guestFrame, limiter } from "./frames.js";
+import { guestFrame, limiter, type Pinned } from "./frames.js";
 import { createGuests } from "./guests.js";
 import { createMachineText, type Client } from "./machines.js";
 
@@ -36,9 +36,11 @@ export function createTextChannel(options: {
       if (!admit()) throw Error("Too many frames");
       const frame = guestFrame.parse(input);
       if (frame.packet?.kind === "online") {
-        const { machine } = frame as { machine?: string };
+        const { machine } = frame as { machine?: string | Pinned };
+        if (machine !== undefined ? guests.has(fingerprint) : machines.carries(client)) {
+          throw Error("A guest belongs to one machine");
+        }
         if (machine !== undefined) return machines.carry(client, machine, frame.packet);
-        if (machines.carries(client)) throw Error("This guest belongs to another machine");
         guests.join(fingerprint, frame.packet, packet => client.send({ op: "text", packet } as Parameters<Client["send"]>[0]));
         client.send({ op: "text", state: "registered", fingerprint });
       } else if (machines.carries(client)) {
@@ -51,8 +53,8 @@ export function createTextChannel(options: {
     // The connection of a client has ended.
     left(client: Client) {
       if (closed) return;
-      if (machines.carries(client)) machines.drop(client);
-      else guests.leave(client.fingerprint);
+      machines.drop(client);
+      guests.leave(client.fingerprint);
     },
 
     // Before the text sessions and the machine links close.

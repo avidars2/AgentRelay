@@ -9,8 +9,8 @@ import { Correspondent } from "../../coordination.js";
 import { model, startNeon } from "../../neon.js";
 import { taskDirectory } from "../../task-socket.js";
 import { Identity, receive, send } from "../../wire.js";
-import { taskEndpoint } from "../sessions/ipc.js";
-import { serviceFrame } from "./frames.js";
+import { taskEndpoint, type Endpoint } from "../sessions/ipc.js";
+import { serviceFrame, type Pinned } from "./frames.js";
 
 // Event names, counts and fixed reasons only. Never text of either side.
 export type Show = (event: { event: string; [field: string]: unknown }) => void;
@@ -23,22 +23,28 @@ export type GuestOptions = {
   // Waits before each try to come back to the service.
   retryAfter?: number[];
   lifetimeMs?: number;
+  endpoint?: Endpoint;
 };
 
 const defaultRetries = [1_000, 2_000, 5_000, 10_000, 30_000, 60_000, 60_000, 60_000];
 // As for an AR6 pairing: two hours from startup.
 const defaultLifetime = 7_200_000;
+// How long the command waits for the provider process to end.
+const providerEndMs = 5_000;
 const usage = "Usage: node dist/src/coordinate.js join PROVIDER_BINARY [MACHINE]\n" +
-  "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.";
+  "PROVIDER_BINARY is the full path of the signed-in provider CLI. MACHINE is the name or id of a paired machine.\n" +
+  "Its operator then decides what the guest is asked. Freeze here does not stop that. Stop the guest or remove trust.";
 
 export async function joinService({ directory, binary, machine, show, retryAfter = defaultRetries,
-  lifetimeMs = defaultLifetime }: GuestOptions) {
+  lifetimeMs = defaultLifetime, endpoint = taskEndpoint(directory) }: GuestOptions) {
   if (!isAbsolute(binary)) throw Error("Give the full path of the provider binary.");
-  const endpoint = taskEndpoint(directory);
   const identity = new Identity();
   let neon: Awaited<ReturnType<typeof startNeon>> | undefined;
   let worker: Correspondent | undefined;
   let socket: Socket | undefined;
+  // What was typed, until the service has named the one machine that it is.
+  // From then on this guest is for that machine and key, or for nobody.
+  let target: string | Pinned | undefined = machine;
   let ready = false;
   let stopped = false;
   let tries = 0;
@@ -49,7 +55,7 @@ export async function joinService({ directory, binary, machine, show, retryAfter
 
   function say(packet: { kind?: string } | null) {
     if (!ready || !socket || socket.destroyed) return false;
-    send(socket, { op: "text", packet, ...(machine !== undefined && packet?.kind === "online" ? { machine } : {}) });
+    send(socket, { op: "text", packet, ...(target !== undefined && packet?.kind === "online" ? { machine: target } : {}) });
     return true;
   }
 
@@ -65,6 +71,7 @@ export async function joinService({ directory, binary, machine, show, retryAfter
       return;
     }
     if (frame.state === "registered") tries = 0;
+    if (frame.state === "carried") target = frame.machine;
     const { op: _, state, ...rest } = frame;
     show({ event: state, ...rest });
     if (state === "refused") stop();
@@ -197,5 +204,11 @@ export async function runGuest(args: string[]) {
     input.close();
     // Windows writes to a pipe later than the call returns.
     await new Promise<void>(resolve => { process.stdout.write("", () => resolve()); });
+    process.stdin.destroy();
+    // Nothing is left to do once the provider is gone and its directory removed.
+    await new Promise<void>(resolve => {
+      process.once("beforeExit", () => resolve());
+      setTimeout(() => { show({ event: "provider_still_running" }); resolve(); }, providerEndMs).unref();
+    });
   }
 }

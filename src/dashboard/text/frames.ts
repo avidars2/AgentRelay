@@ -14,15 +14,20 @@ export type Online = z.infer<typeof online>;
 export type Reply = z.infer<typeof reply>;
 
 // From a guest on the private socket. null: its text session is over. machine
-// names the paired machine whose service it wants, instead of this one.
+// names the paired machine whose service it wants, instead of this one: as it was
+// typed the first time, then always the machine and key that the service chose.
+const pinned = z.strictObject({ id: key, fingerprint: z.string().min(1).max(64) });
+export type Pinned = z.infer<typeof pinned>;
 export const guestFrame = z.union([
-  z.strictObject({ op: z.literal("text"), packet: online, machine: z.string().min(1).max(64).optional() }),
+  z.strictObject({ op: z.literal("text"), packet: online, machine: z.union([z.string().min(1).max(64), pinned]).optional() }),
   z.strictObject({ op: z.literal("text"), packet: reply.nullable() })
 ]);
 // To a guest. fingerprint is what the operator sees where the text comes from.
 export const serviceFrame = z.union([
   z.strictObject({ op: z.literal("text"), packet: request }),
   z.strictObject({ op: z.literal("text"), state: z.literal("registered"), fingerprint: key }),
+  // Comes before anything else from there. The guest stays with that machine.
+  z.strictObject({ op: z.literal("text"), state: z.literal("carried"), machine: pinned }),
   z.strictObject({ op: z.literal("text"), state: z.enum(["waiting", "refused"]), reason: z.string().max(300) })
 ]);
 export type ServiceFrame = z.infer<typeof serviceFrame>;

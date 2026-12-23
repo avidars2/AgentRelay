@@ -50,8 +50,12 @@ export function createTextLinks({ transport, endOf, holdOf, clock, timers }: {
     senderRefusal: transport.senderRefusal,
     submit(text) {
       if (isOver(text.agent)) return ended;
-      const reason = open.has(text.agent) ? holdOf(text.agent) : null;
-      return reason === null ? transport.submit(text) : { state: "deferred", reason };
+      const link = open.get(text.agent);
+      const reason = link ? holdOf(text.agent) : null;
+      if (!link || reason === null) return transport.submit(text);
+      // So the next sweep that finds no reason lets the text leave.
+      link.hold(reason);
+      return { state: "deferred", reason };
     },
     freeze: transport.freeze,
     subscribe: transport.subscribe
