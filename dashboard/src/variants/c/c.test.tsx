@@ -347,6 +347,9 @@ test("another key is told on the map, in the list and under a heading that fits 
   expect(group).toHaveTextContent("Another key was shown");
   expect(panel()).not.toHaveTextContent("Identity changed");
   expect(at("machine:mobile")).toHaveTextContent(/Another key was shown.*Connected/);
+  // The map has no room for the platform then. It is still read aloud.
+  expect(within(at("machine:mobile")).getByText("Windows")).toHaveClass("sr-only");
+  expect(at("machine:mobile")).toHaveAccessibleName(/Build laptop.*Windows.*Another key was shown.*Connected/);
   await user.click(screen.getByRole("radio", { name: "List" }));
   const facts = within(chart()).getByRole("region", { name: "Build laptop" });
   expect(within(facts).getByText("Another key was shown")).toHaveAttribute("data-tone", "warn");
