@@ -1,0 +1,265 @@
+import type { DatabaseSync } from "node:sqlite";
+import type {
+  Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
+} from "../../../dashboard/src/contracts.js";
+import type {
+  ActionProvider, DeviceProvider, MessageProvider
+} from "../../../dashboard/src/live/contracts/service.js";
+import type { OperatorConsole, TaskService } from "../../task-service.js";
+import { freeze, replace, revoke, role, route, tier } from "./authority.js";
+import { openLedger, type Ledger } from "./ledger.js";
+import { explain, need, nothingChanged } from "./refusal.js";
+import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
+import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
+import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+
+export { Refusal } from "./refusal.js";
+export { approvalId } from "./tasks.js";
+export type { AuditEntry } from "./ledger.js";
+export type { WorkingSessions } from "./sessions.js";
+
+export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
+  // HOOK for #39, not in the shared contract yet. Called after a commit that
+  // gave a role a new primary session, so the message provider can move the
+  // queued deliveries that were addressed to that role.
+  primaryChanged?(role: Role, agentId: string): void;
+};
+
+export type ActionOptions = {
+  // The one shared handle. The task service must use the same one.
+  db: DatabaseSync;
+  tasks: TaskService;
+  // Called exactly once after each commit.
+  invalidate(): void;
+  // The version of the view that contains every committed change.
+  viewVersion(): number;
+  messages?: Messaging;
+  devices?: Pick<DeviceProvider, "act" | "capability">;
+  sessions?: WorkingSessions;
+  // How long a message or device action may take to answer.
+  timeoutMs?: number;
+};
+
+type Delegated = Body<"message"> | Body<"device">;
+type Local = Exclude<Intent, Delegated>;
+
+// Message and device actions that still wait for their provider.
+const waitingLimit = 32;
+const lookAgain = "Check what the current view shows, then retry this same action.";
+const reused = "This action was already used for something else. Start it again.";
+const denied = (code: Extract<Outcome, { status: "denied" }>["code"], message: string): Outcome =>
+  ({ status: "denied", code, message });
+
+function recipients(tx: OperatorConsole, to: Address): string[] {
+  if (to.kind === "agent") return [to.id];
+  if (to.kind === "group") return [...new Set(to.ids)];
+  // A role is an address for the session that holds it, also after that
+  // session ended. Its messages wait instead of going to somebody else.
+  const holder = tx.holder(to.role);
+  need(holder, "unavailable", `No agent is the primary ${to.role} now. Choose one first.`);
+  return [holder];
+}
+
+function sent(deliveries: Delivery[]) {
+  const count = (states: Delivery["state"][]) => deliveries.filter(item => states.includes(item.state)).length;
+  const refused = count(["unsupported", "failed"]);
+  const total = `${deliveries.length} ${deliveries.length === 1 ? "recipient" : "recipients"}`;
+  return refused === deliveries.length ? `Recorded, but it cannot reach ${total}.`
+    : `Recorded for ${total}. ${count(["queued"])} waiting to be sent` +
+      `${refused ? `, ${refused} cannot be reached` : ""}.`;
+}
+
+// The actor is always the authenticated local operator. Nothing in the
+// input names one, and the host only calls this for that operator.
+export function createActionProvider(options: ActionOptions): ActionProvider & { audit: Ledger["page"] } {
+  const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
+  const ledger = openLedger(db);
+  const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
+
+  function capabilities() {
+    const yes: Capability = { available: true };
+    const session: Capability = sessions ? yes : { available: false, reason: noSessions };
+    let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
+    try {
+      if (devices) device = devices.capability();
+    } catch {
+      device = { available: false, reason: "Machine pairing did not answer." };
+    }
+    return {
+      freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
+      verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
+      tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
+      message: messages ? yes
+        : { available: false, reason: "Messaging is not connected to this workspace service." },
+      device
+    } satisfies Record<IntentKind, Capability>;
+  }
+
+  // A view that cannot say its version must not turn a commit into a failure.
+  function confirmed(intent: Intent, summary: string, duplicate: boolean): Outcome {
+    let version = intent.expectedVersion;
+    try {
+      version = options.viewVersion();
+    } catch { /* keep the version that the operator saw */ }
+    return { status: "confirmed", duplicate, version, summary };
+  }
+
+  // After a commit. A listener that fails cannot undo what was stored.
+  function tell(listener: () => void) {
+    try {
+      listener();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function refusal(error: unknown): Outcome {
+    const refused = explain(error);
+    if (refused) return denied(refused.code, refused.message);
+    // The rollback itself failed, so nobody knows what was stored.
+    return db.isTransaction ? { status: "unknown", message: `The workspace service met a problem. ${lookAgain}` }
+      : denied("failed", nothingChanged);
+  }
+
+  function perform(tx: OperatorConsole, intent: Local): Done {
+    const step = { tx, name: commandIds(intent.operationId) };
+    switch (intent.kind) {
+      case "freeze": return freeze(step, intent);
+      case "decide": return decide(step, intent);
+      case "create": return create(step, intent, taskIdFor(intent.operationId));
+      case "role": return role(step, intent);
+      case "replace": return replace(step, intent);
+      case "tier": return tier(step, intent);
+      case "route": return route(step, intent);
+      case "revoke": return revoke(step, intent);
+      // capabilities() refused these three already when nothing is injected.
+      case "grant": return grant(step, intent, sessions!);
+      case "session": return extend(step, intent, sessions!);
+      case "pause": return pause(step, intent, sessions!);
+      default: return advance(step, intent);
+    }
+  }
+
+  function local(intent: Local, request: string): Outcome {
+    let done: Done;
+    try {
+      done = tasks.batch(tx => {
+        const result = perform(tx, intent);
+        ledger.record(intent, request, tx.now, result);
+        return result;
+      });
+    } catch (error) {
+      return refusal(error);
+    }
+    let { summary } = done;
+    if (intent.kind === "freeze" && messages && !tell(() => messages.freeze(intent.enabled))) {
+      summary += " The message service did not follow. Check Messages.";
+    }
+    const { primary } = done;
+    if (primary) tell(() => messages?.primaryChanged?.(primary.role, primary.agentId));
+    tell(() => options.invalidate());
+    return confirmed(intent, summary, false);
+  }
+
+  function within<T>(work: () => Promise<T>): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error("No answer in time")), timeoutMs);
+      Promise.resolve().then(work).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
+  }
+
+  // The provider acts first and the receipt follows, so both providers must
+  // treat a repeated operationId as the same action.
+  async function delegated(intent: Delegated, request: string): Promise<Outcome> {
+    const unknown = (who: string): Outcome => ({ status: "unknown", message: `${who} did not answer. ${lookAgain}` });
+    let summary: string;
+    let target: string | null = null;
+    let result: Record<string, unknown>;
+    let duplicate = false;
+    if (intent.kind === "message") {
+      let to: string[];
+      try {
+        to = tasks.batch(tx => {
+          if (intent.taskId) readTask(tx, intent.taskId);
+          return recipients(tx, intent.to);
+        });
+      } catch (error) {
+        return refusal(error);
+      }
+      let deliveries: Delivery[];
+      try {
+        deliveries = await within(() => messages!.send(intent, to));
+      } catch {
+        return unknown("The message service");
+      }
+      if (!deliveries.length) return denied("failed", "The message service recorded nothing. Nothing was sent.");
+      summary = sent(deliveries);
+      result = { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) };
+    } else {
+      let outcome: Outcome;
+      try {
+        outcome = await within(() => devices!.act(intent));
+      } catch {
+        return unknown("Machine pairing");
+      }
+      if (outcome.status !== "confirmed") return outcome;
+      ({ summary, duplicate } = outcome);
+      target = intent.machineId;
+      result = {};
+    }
+    try {
+      tasks.batch(tx => ledger.record(intent, request, tx.now, { summary, target, result }));
+    } catch {
+      // It happened, but no receipt says so. A retry reaches the provider again.
+      return { status: "unknown", message: `It was done, but the workspace service could not record it. ${lookAgain}` };
+    }
+    tell(() => options.invalidate());
+    return confirmed(intent, summary, duplicate);
+  }
+
+  async function handle(input: unknown): Promise<Outcome> {
+    const parsed = parseIntent(input);
+    if ("problem" in parsed) return denied("invalid", parsed.problem);
+    const { intent } = parsed;
+    const request = requestDigest(intent);
+    // The receipt comes first, before any version or rule is checked.
+    const receipt = ledger.find(intent.operationId);
+    if (receipt) {
+      return receipt.request === request ? confirmed(intent, receipt.summary, true) : denied("op_conflict", reused);
+    }
+    const able = capabilities()[intent.kind];
+    if (!able.available) return denied("unavailable", able.reason);
+    if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
+
+    const first = waiting.get(intent.operationId);
+    if (first) {
+      if (first.request !== request) return denied("op_conflict", reused);
+      const outcome = await first.answer;
+      return outcome.status === "confirmed" ? { ...outcome, duplicate: true } : outcome;
+    }
+    if (waiting.size >= waitingLimit) {
+      return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
+    }
+    const answer = delegated(intent, request);
+    waiting.set(intent.operationId, { request, answer });
+    try {
+      return await answer;
+    } finally {
+      waiting.delete(intent.operationId);
+    }
+  }
+
+  return {
+    capabilities,
+    audit: ledger.page,
+    // Never rejects. A fault that nobody expected is reported as unknown.
+    async submit(input) {
+      try {
+        return await handle(input);
+      } catch {
+        return { status: "unknown", message: `The workspace service met a problem. ${lookAgain}` };
+      }
+    }
+  };
+}
