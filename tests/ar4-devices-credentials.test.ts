@@ -6,6 +6,7 @@ import {
   CredentialFailure, dpapiScripts, platformCredentialStore, spawnRun, type Run
 } from "../src/dashboard/devices/credentials.js";
 
+const scripts = dpapiScripts();
 const secret = "5e".repeat(32);
 const other = "7a".repeat(32);
 const name = "peer." + "a".repeat(32) + "." + "b".repeat(32);
@@ -71,10 +72,10 @@ test("Windows protects the secret for the current user and passes path and secre
   const { calls, run } = recorder((_, args, input) => {
     const [entry, value] = input.split("\n");
     const script = args.at(-1);
-    if (script === dpapiScripts.write) files.set(entry!, value!);
-    else if (script === dpapiScripts.remove) files.delete(entry!);
+    if (script === scripts.write) files.set(entry!, value!);
+    else if (script === scripts.remove) files.delete(entry!);
     else if (!files.has(entry!)) return { code: 44, stdout: "" };
-    return { code: 0, stdout: script === dpapiScripts.read ? files.get(entry!)! : "" };
+    return { code: 0, stdout: script === scripts.read ? files.get(entry!)! : "" };
   });
   const store = platformCredentialStore({ platform: "win32", run, env: { SystemRoot: "C:\\Windows" } });
   assert.deepEqual(store.capability(), { available: true });
@@ -86,25 +87,37 @@ test("Windows protects the secret for the current user and passes path and secre
   assert.equal(await store.get(name), null);
 
   const shell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
-  const scripts = [dpapiScripts.read, dpapiScripts.write, dpapiScripts.read, dpapiScripts.read,
-    dpapiScripts.remove, dpapiScripts.read];
-  assert.equal(calls.length, scripts.length);
+  const expected = [scripts.read, scripts.write, scripts.read, scripts.read,
+    scripts.remove, scripts.read];
+  assert.equal(calls.length, expected.length);
   for (const [index, call] of calls.entries()) {
     assert.equal(call.file, shell);
-    assert.deepEqual(call.args, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", scripts[index]]);
-    assert.equal(call.input, scripts[index] === dpapiScripts.write ? `${name}\n${secret}\n` : `${name}\n`);
+    assert.deepEqual(call.args, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", expected[index]]);
+    assert.equal(call.input, expected[index] === scripts.write ? `${name}\n${secret}\n` : `${name}\n`);
   }
-  for (const script of Object.values(dpapiScripts)) {
+  for (const script of Object.values(scripts)) {
     // Node quotes arguments for Windows. A script without double quotes needs no escaping.
     assert.doesNotMatch(script, /"/);
-    assert.match(script, /^\$ErrorActionPreference='Stop';/);
+    // PowerShell reads redirected stdin itself. Nothing else may compete for it, and
+    // the script takes it first, before any line that could fail.
+    assert.match(script, /^\$lines=@\(\$input\);\$ErrorActionPreference='Stop';if\(\$lines\.Count -ne [12]\)\{exit 1\};/);
+    assert.equal(script.split("$input").length, 2);
+    assert.doesNotMatch(script, /\[Console\]::(In|OpenStandardInput|Read)|Read-Host/);
+    // Input that went missing is a failure. It must never look like exit 44, a missing entry.
+    assert.ok(script.indexOf("exit 1}") < (script.indexOf("exit 44") + 1 || Infinity));
     // The file sits in the profile that Windows reports, under a name the script checks again.
-    assert.match(script, /\$name=\[Console\]::In\.ReadLine\(\);if\(\$name -cnotmatch '\^\[a-z0-9\.\]\{1,80\}\$'\)\{exit 1\};/);
+    assert.match(script, /\$name=\[string\]\$lines\[0\];if\(\$name -cnotmatch '\^\[a-z0-9\.\]\{1,80\}\\z'\)\{exit 1\};/);
     assert.match(script, /GetFolderPath\('LocalApplicationData'\),'AgentRelay','credentials',\$name\+'\.bin'\)/);
   }
-  assert.match(dpapiScripts.write, /ProtectedData\]::Protect\(.*\$scope\)/);
-  assert.match(dpapiScripts.write, /DataProtectionScope\]::CurrentUser/);
-  assert.match(dpapiScripts.read, /ProtectedData\]::Unprotect\(/);
+  assert.match(scripts.read, /Count -ne 1/);
+  assert.match(scripts.remove, /Count -ne 1/);
+  assert.match(scripts.write, /Count -ne 2.*\$secret=\[string\]\$lines\[1\];if\(\$secret -cnotmatch '\^\[a-f0-9\]\{64\}\\z'\)\{exit 1\};/);
+  // A new entry is complete on disk before it takes the place of the old one.
+  assert.match(scripts.write, /Create\(\$new\).*Flush\(\$true\).*Replace\(\$new,\$path,.*Move\(\$new,\$path\)/);
+  assert.doesNotMatch(scripts.write, /WriteAllBytes/);
+  assert.match(scripts.write, /ProtectedData\]::Protect\(.*\$scope\)/);
+  assert.match(scripts.write, /DataProtectionScope\]::CurrentUser/);
+  assert.match(scripts.read, /ProtectedData\]::Unprotect\(/);
 });
 
 test("a native store fails closed on any answer it cannot trust", async () => {
@@ -124,6 +137,43 @@ test("a native store fails closed on any answer it cannot trust", async () => {
     await failure(reading(44, "").set(name, secret));
     await failure(reading(0, other).set(name, secret));
     await failure(reading(36, "").set(name, secret));
+  }
+});
+
+test("a damaged entry is told apart from a store that does not answer", async () => {
+  const env = { SystemRoot: "C:\\Windows" };
+  for (const platform of ["darwin", "win32"] as const) {
+    const state = async (code: number | null, stdout: string) => {
+      const store = platformCredentialStore({ platform, env, run: async () => ({ code, stdout }) });
+      const error = await store.get(name).then(() => assert.fail("no error"), (caught: unknown) => caught);
+      assert.ok(error instanceof CredentialFailure);
+      return error.damaged;
+    };
+    assert.equal(await state(0, "torn"), true);
+    assert.equal(await state(45, ""), true);
+    for (const code of [1, 36, null]) assert.equal(await state(code, ""), false);
+  }
+  assert.match(scripts.read, /try\{\$plain=.*Unprotect\(.*\)\}catch\{exit 45\};/);
+});
+
+test("the owner check keeps its entries under its own label, away from real pairings", async () => {
+  const seen: string[] = [];
+  const run: Run = async (_, args, input) => { seen.push([...args, input].join(" ")); return { code: 44, stdout: "" }; };
+  const mac = platformCredentialStore({ platform: "darwin", run, label: "k3x9" });
+  await failure(mac.set(name, secret));
+  await mac.delete(name);
+  assert.equal(seen.length, 3);
+  for (const call of seen) assert.match(call, /-s agentrelay\.devices\.check-k3x9( |$)/);
+  seen.length = 0;
+  const windows = platformCredentialStore({ platform: "win32", run, label: "k3x9", env: { SystemRoot: "C:\\Windows" } });
+  await failure(windows.set(name, secret));
+  await windows.delete(name);
+  for (const call of seen) {
+    assert.match(call, /'AgentRelay','credentials-check-k3x9'/);
+    assert.doesNotMatch(call, /'credentials'/);
+  }
+  for (const label of ["", "abc", "a b c", "../../x", "ABCD", "a".repeat(21), "abcd'"]) {
+    assert.throws(() => platformCredentialStore({ platform: "darwin", run, label }), /Invalid check label/);
   }
 });
 

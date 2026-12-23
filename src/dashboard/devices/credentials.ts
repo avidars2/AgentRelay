@@ -14,7 +14,10 @@ export interface CredentialStore {
 
 // Carries no detail on purpose. Tool output could hold a secret.
 export class CredentialFailure extends Error {
-  constructor() { super("Credential store unavailable"); }
+  // Damaged: the entry is there and unusable. Trying again cannot help.
+  constructor(readonly damaged = false) {
+    super(damaged ? "Credential entry damaged" : "Credential store unavailable");
+  }
 }
 
 // Runs one fixed program without a shell. Variable data goes through stdin
@@ -23,7 +26,8 @@ export type Run = (file: string, args: readonly string[], input: string) =>
   Promise<{ code: number | null; stdout: string }>;
 
 export const spawnRun: Run = (file, args, input) => new Promise(resolve => {
-  const child = spawn(file, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, timeout: 10_000 });
+  const child = spawn(file, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
+    timeout: 10_000, killSignal: "SIGKILL" });
   let stdout = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
     stdout = (stdout + chunk).slice(0, 4096);
@@ -38,8 +42,9 @@ export const spawnRun: Run = (file, args, input) => new Promise(resolve => {
 // a name from a network peer from adding a line or an option.
 const nameShape = /^[a-z0-9.]{1,80}$/;
 const secretShape = /^[a-f0-9]{64}$/;
-const service = "agentrelay.devices";
+const product = { service: "agentrelay.devices", folder: "credentials" };
 const notFound = 44;
+const damaged = 45;
 
 type Tool = {
   read(name: string): ReturnType<Run>;
@@ -53,7 +58,8 @@ function native(tool: Tool): CredentialStore {
     const { code, stdout } = await tool.read(name).catch(() => ({ code: null, stdout: "" }));
     if (code === notFound) return null;
     const secret = stdout.trim();
-    if (code !== 0 || !secretShape.test(secret)) throw new CredentialFailure();
+    if (code !== 0) throw new CredentialFailure(code === damaged);
+    if (!secretShape.test(secret)) throw new CredentialFailure(true);
     return secret;
   }
   return {
@@ -76,7 +82,7 @@ function native(tool: Tool): CredentialStore {
 
 // macOS login keychain. The interactive mode of the tool reads the command
 // from stdin, which keeps the secret out of the process list.
-export function keychainStore(run: Run): CredentialStore {
+export function keychainStore(run: Run, service: string): CredentialStore {
   const tool = "/usr/bin/security";
   return native({
     read: name => run(tool, ["find-generic-password", "-a", name, "-s", service, "-w"], ""),
@@ -87,31 +93,43 @@ export function keychainStore(run: Run): CredentialStore {
 
 // Windows data protection for the signed-in user. Each script is a constant
 // without double quotes. The entry name and the secret arrive on stdin, both
-// plain ASCII. Windows itself says where the profile of the user is.
-const prelude = "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;" +
-  "$scope=[Security.Cryptography.DataProtectionScope]::CurrentUser;" +
-  `$salt=[Text.Encoding]::UTF8.GetBytes('${service}');$name=[Console]::In.ReadLine();` +
-  "if($name -cnotmatch '^[a-z0-9.]{1,80}$'){exit 1};" +
-  "$path=[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'AgentRelay','credentials',$name+'.bin');";
-export const dpapiScripts = {
-  read: prelude + `if(-not [IO.File]::Exists($path)){exit ${notFound}};` +
-    "$plain=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($path),$salt,$scope);" +
-    "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($plain))",
-  write: prelude + "$secret=[Console]::In.ReadLine();" +
-    "[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path));" +
-    "$blob=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($secret),$salt,$scope);" +
-    "[IO.File]::WriteAllBytes($path,$blob)",
-  remove: prelude + "if([IO.File]::Exists($path)){[IO.File]::Delete($path)}"
-} as const;
+// plain ASCII, one per line. With -Command PowerShell itself reads redirected
+// stdin into $input, so that is the only place these scripts take it from.
+// Reading the console as well would race with PowerShell for the same lines.
+// Lines that did not arrive end the script before it looks for a file, so a
+// lost name never reads as a missing entry.
+export function dpapiScripts(service = product.service, folder = product.folder) {
+  const prelude = (lines: number) => "$lines=@($input);$ErrorActionPreference='Stop';" +
+    `if($lines.Count -ne ${lines}){exit 1};$name=[string]$lines[0];` +
+    "if($name -cnotmatch '^[a-z0-9.]{1,80}\\z'){exit 1};" +
+    "Add-Type -AssemblyName System.Security;" +
+    "$scope=[Security.Cryptography.DataProtectionScope]::CurrentUser;" +
+    `$salt=[Text.Encoding]::UTF8.GetBytes('${service}');` +
+    `$path=[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'AgentRelay','${folder}',$name+'.bin');`;
+  return {
+    read: prelude(1) + `if(-not [IO.File]::Exists($path)){exit ${notFound}};` +
+      "$blob=[IO.File]::ReadAllBytes($path);" +
+      `try{$plain=[Security.Cryptography.ProtectedData]::Unprotect($blob,$salt,$scope)}catch{exit ${damaged}};` +
+      "[Console]::Out.Write([Text.Encoding]::UTF8.GetString($plain))",
+    // The old entry stays whole until the new one is completely on disk.
+    write: prelude(2) + "$secret=[string]$lines[1];if($secret -cnotmatch '^[a-f0-9]{64}\\z'){exit 1};" +
+      "[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path));" +
+      "$blob=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($secret),$salt,$scope);" +
+      "$new=$path+'.new';$file=[IO.File]::Create($new);" +
+      "try{$file.Write($blob,0,$blob.Length);$file.Flush($true)}finally{$file.Dispose()};" +
+      "if([IO.File]::Exists($path)){[IO.File]::Replace($new,$path,[NullString]::Value)}else{[IO.File]::Move($new,$path)}",
+    remove: prelude(1) + "foreach($file in @($path,($path+'.new'))){if([IO.File]::Exists($file)){[IO.File]::Delete($file)}}"
+  };
+}
 
-export function dpapiStore(run: Run, systemRoot: string): CredentialStore {
+export function dpapiStore(run: Run, systemRoot: string, scripts: ReturnType<typeof dpapiScripts>): CredentialStore {
   const shell = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const call = (script: string, input: string) =>
     run(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], input);
   return native({
-    read: name => call(dpapiScripts.read, name + "\n"),
-    write: (name, secret) => call(dpapiScripts.write, `${name}\n${secret}\n`),
-    remove: name => call(dpapiScripts.remove, name + "\n")
+    read: name => call(scripts.read, name + "\n"),
+    write: (name, secret) => call(scripts.write, `${name}\n${secret}\n`),
+    remove: name => call(scripts.remove, name + "\n")
   });
 }
 
@@ -121,20 +139,26 @@ function unavailable(reason: string): CredentialStore {
 }
 
 // The only store a normal launch can get. No setting selects another one,
-// and a platform without a supported store has no durable pairing.
+// and a platform without a supported store has no durable pairing. label is
+// for the owner check alone. It keeps the entries of one check apart, so
+// removing them can never reach a real pairing.
 export function platformCredentialStore(host: {
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
   run?: Run;
+  label?: string;
 } = {}): CredentialStore {
-  const { platform = process.platform, env = process.env, run = spawnRun } = host;
-  if (platform === "darwin") return keychainStore(run);
+  const { platform = process.platform, env = process.env, run = spawnRun, label } = host;
+  if (label !== undefined && !/^[a-z0-9]{4,20}$/.test(label)) throw Error("Invalid check label");
+  const { service, folder } = label === undefined ? product
+    : { service: `${product.service}.check-${label}`, folder: "credentials-check-" + label };
+  if (platform === "darwin") return keychainStore(run, service);
   if (platform === "win32") {
     const { SystemRoot } = env;
     if (!SystemRoot || !win32.isAbsolute(SystemRoot)) {
       return unavailable("Windows did not report where it is installed, so pairing secrets cannot be kept safely here.");
     }
-    return dpapiStore(run, SystemRoot);
+    return dpapiStore(run, SystemRoot, dpapiScripts(service, folder));
   }
   return unavailable("Durable pairing needs the macOS Keychain or Windows data protection. " +
     "This computer has neither, so machines cannot be paired here.");
