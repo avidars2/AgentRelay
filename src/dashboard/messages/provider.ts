@@ -37,9 +37,11 @@ export type MessageService = MessageProvider & {
   accept(messageId: string, agent: string): Delivery;
   // A role has a new primary session. Text that still waits for the old one
   // moves to it. Text that already left stays where it went. Returns how many moved.
-  reassign(role: Role, from: string, to: string): number;
+  // from is null when nobody held the role just before. Then text of the role
+  // that waits for anybody else moves, because the new primary is its only holder.
+  reassign(role: Role, from: string | null, to: string): number;
   // The name that the action layer uses for reassign. Same arguments and result.
-  primaryChanged(role: Role, from: string, to: string): number;
+  primaryChanged(role: Role, from: string | null, to: string): number;
   // The operator takes back a text. Works only while a delivery still waits;
   // recipients that it already left for keep it. Repeating it changes nothing.
   withdraw(messageId: string): Delivery[];
@@ -334,16 +336,24 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return rows.map(row => build(row, found.filter(item => item.message === row.seq)));
   }
 
-  function reassign(role: Role, from: string, to: string) {
+  function reassign(role: Role, from: string | null, to: string) {
     return unit(() => {
       parse(z.enum(roles), role, "The role");
-      if (parse(name, from, "The old primary") === parse(name, to, "The new primary") || to === "operator") {
+      if (parse(name.nullable(), from, "The old primary") === parse(name, to, "The new primary") || to === "operator") {
         throw new MessageRefused("invalid", "Choose another session as the new primary.");
       }
       outsideTransaction();
       const at = clock();
-      const [moved, doubled] = store.atomic(() => [store.handOver(from, role, to, at),
-        store.dropDouble(from, role, "Not sent. The role moved to a session that already has this text.", at)]);
+      let moved = 0;
+      let doubled = 0;
+      store.atomic(() => {
+        // One holder at a time, so a text that waits for two of them moves once.
+        for (const holder of from === null ? store.holders(to, role) : [from]) {
+          moved += store.handOver(holder, role, to, at);
+          doubled += store.dropDouble(holder, role,
+            "Not sent. The role moved to a session that already has this text.", at);
+        }
+      });
       if (moved || doubled) dirty = true;
       if (moved && !frozen) drain(to);
       else if (moved) store.explain(reasons.frozen, at, to);

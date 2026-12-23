@@ -56,9 +56,10 @@ const schema = `
 `;
 const problem = "('failed', 'unsupported', 'unknown')";
 // Waiting text for a role: addressed to the role, or the orchestrator's copy.
-const ofRole = `state = 'queued' AND agent = ?1 AND message IN (SELECT seq FROM dash_messages
+const forRole = `message IN (SELECT seq FROM dash_messages
   WHERE (json_extract(address, '$.kind') = 'role' AND json_extract(address, '$.role') = ?2 AND copy = 0)
     OR (copy = 1 AND ?2 = 'orchestrator'))`;
+const ofRole = `state = 'queued' AND agent = ?1 AND ${forRole}`;
 
 export function openStore(db: DatabaseSync) {
   db.exec(schema);
@@ -114,6 +115,8 @@ export function openStore(db: DatabaseSync) {
     WHERE ${ofRole} AND NOT EXISTS (SELECT 1 FROM dash_deliveries other
       WHERE other.message = dash_deliveries.message AND other.agent = ?3)
     AND NOT EXISTS (SELECT 1 FROM dash_messages own WHERE own.seq = dash_deliveries.message AND own.sender = ?3)`);
+  const holders = prepare<{ agent: string }>(`SELECT DISTINCT agent FROM dash_deliveries
+    WHERE state = 'queued' AND agent <> ?1 AND ${forRole} ORDER BY agent`);
   const dropDouble = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?3, changed = ?4
     WHERE ${ofRole}`);
 
@@ -164,6 +167,8 @@ export function openStore(db: DatabaseSync) {
     // Takes back what still waits of one message. Returns how many rows.
     takeBack: (message: number, reason: string, at: number) => Number(takeBack.run(reason, at, message).changes),
     withdraw: (correction: number, reason: string, at: number) => Number(withdraw.run(reason, at, correction).changes),
+    // Everybody but the new primary for whom text of this role still waits.
+    holders: (to: string, role: string) => holders.all(to, role).map(row => row.agent),
     // Moves waiting text of a role to its new primary. Returns how many moved.
     handOver: (from: string, role: string, to: string, at: number) =>
       Number(handOver.run(from, role, to, at).changes),

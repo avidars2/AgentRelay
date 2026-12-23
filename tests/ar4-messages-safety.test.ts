@@ -167,6 +167,45 @@ test("the action layer reaches the role change by its own name", async t => {
     [{ agent: "moss", moved_from: "flint", state: "sent" }]);
 });
 
+test("a role without an earlier primary gives its waiting text to the first new one", async t => {
+  const f = setup(t, { orchestrator: "iris" });
+  for (const name of ["flint", "rowan", "iris", "wren"]) f.plan(name, offline);
+  const role = (name: "builder" | "reviewer" | "orchestrator") => ({ kind: "role" as const, role: name });
+  await f.provider.send(intent(role("builder"), "Left before."), ["heron"]);
+  await f.provider.send(intent(role("builder"), "For the builder."), ["flint"]);
+  await f.provider.send(intent(role("builder"), "Also for the builder."), ["rowan"]);
+  await f.provider.send(intent("flint", "For Flint only."), ["flint"]);
+  await f.provider.send(intent(role("reviewer"), "For the reviewer."), ["flint"]);
+  const stored = () => f.db.prepare(`SELECT message, agent, moved_from, state FROM dash_deliveries
+    ORDER BY message, position`).all().map(row => [row.message, row.agent, row.moved_from, row.state]);
+
+  assert.equal(f.provider.primaryChanged("builder", null, "moss"), 2);
+  assert.deepEqual(stored(), [[1, "heron", null, "sent"], [2, "moss", "flint", "sent"], [3, "moss", "rowan", "sent"],
+    [4, "flint", null, "queued"], [5, "flint", null, "queued"]]);
+  assert.deepEqual(f.taken.filter(item => item.agent === "moss").map(item => item.text),
+    ["For the builder.", "Also for the builder."]);
+  assert.match(f.provider.list(10)[1]!.deliveries[0]!.reason!, /^Moved from flint when the role changed/);
+  const changes = f.changes();
+  assert.equal(f.provider.primaryChanged("builder", null, "moss"), 0);
+  assert.equal(f.changes(), changes);
+
+  // Text that already waits for the new primary stays, unmoved. Frozen: nothing leaves.
+  f.provider.freeze(true);
+  const taken = f.taken.length;
+  assert.equal(f.provider.primaryChanged("reviewer", null, "flint"), 0);
+  assert.equal(f.provider.primaryChanged("reviewer", null, "sable"), 1);
+  assert.deepEqual(stored().at(-1), [5, "sable", "flint", "queued"]);
+
+  // One text waits for the old holder and, as a copy, for the orchestrator. It moves once.
+  f.provider.post(from("rowan", "wren", "For the orchestrator.", { to: role("orchestrator") }), ["wren"]);
+  assert.equal(f.provider.primaryChanged("orchestrator", null, "robin"), 1);
+  assert.deepEqual(stored().slice(5).map(row => row.slice(1)).sort(),
+    [["robin", "iris", "queued"], ["wren", null, "withdrawn"]]);
+  assert.equal(f.taken.length, taken);
+  assert.throws(() => f.provider.primaryChanged("builder", null, "operator"), refused("invalid"));
+  assert.throws(() => f.provider.primaryChanged("builder", undefined as never, "moss"), refused("invalid"));
+});
+
 test("a refusal is ready to be shown as a denied outcome and repeats no input", async t => {
   const f = setup(t);
   const secret = `ghp_${"aBcDeFgHiJkLmNoPqRsTuVwXyZ0123"}`;
