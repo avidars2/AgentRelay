@@ -1,10 +1,13 @@
 import { z } from "zod";
 import { model } from "./neon.js";
 
+// Turns per pairing and characters per text. Shared with callers so they
+// can say why a text does not fit without repeating the numbers.
+export const limits = { turns: 20, input: 1600, output: 3200 } as const;
 const owner = z.uuid();
-const id = z.int().min(1).max(20);
-const message = z.string().trim().min(1).max(1600);
-const response = z.string().trim().min(1).max(3200);
+const id = z.int().min(1).max(limits.turns);
+const message = z.string().trim().min(1).max(limits.input);
+const response = z.string().trim().min(1).max(limits.output);
 const request = z.strictObject({ kind: z.literal("ask"), owner, id, text: message });
 const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("online"), owner, model: z.literal(model) }),
@@ -12,6 +15,10 @@ const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unknown"), owner, id })
 ]);
 type Send = (packet: object) => boolean;
+export type CoordinationEvent =
+  | { event: "online"; model: string; resumed: boolean }
+  | { event: "answer"; id: number; text: string }
+  | { event: "unknown"; id: number };
 
 // One ordered, text-only conversation. Reconnect can retransmit the same
 // request to its bound worker, never reassign it to a replacement.
@@ -23,7 +30,10 @@ export class Coordinator {
   private failed = false;
   private online = false;
 
-  constructor(private send: Send, private show: (data: object) => void) {}
+  constructor(private send: Send, private show: (data: CoordinationEvent) => void) {}
+
+  // The bound worker. With a turn id it names one request for replay.
+  worker() { return this.owner; }
 
   disconnected() { this.online = false; }
 
