@@ -11,6 +11,7 @@ import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
+import { createTextChannel } from "./text/index.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -31,6 +32,12 @@ export type Assembly = Awaited<ReturnType<typeof assemble>>;
 
 const loopback = "127.0.0.1";
 const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on.";
+const held = {
+  paused: "This agent is paused. It is sent after you resume the agent.",
+  usage: "This agent has used up its usage. It is sent after its client reports that there is some again.",
+  untrusted: "The machine of this agent is not trusted now.",
+  frozen: "The machine of this agent is frozen. It is sent after its operator resumes."
+};
 const noStore: CredentialStore = {
   capability: () => ({ available: false, reason: pairingOff }),
   get: () => Promise.reject(Error(pairingOff)),
@@ -62,8 +69,11 @@ export async function assemble(options: AssemblyOptions) {
     // The private socket comes first. Whoever holds it owns the store.
     let self: string | null = null;
     let proven = (_machine: string) => false;
+    let channel: ReturnType<typeof createTextChannel> | undefined;
     const service = await serveTasks(stateDirectory, {
-      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id)
+      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
+      // A guest that comes before everything is ready tries again.
+      text: { receive: (client, frame) => channel ? channel.receive(client, frame) : client.end(), left: client => channel?.left(client) }
     }).catch(error => {
       throw (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ? error : Error(
         "The service of this workspace is already running. Stop it first, or use --link for a new sign-in link.");
@@ -91,7 +101,15 @@ export async function assemble(options: AssemblyOptions) {
     const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
-      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; }
+      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
+      // The same rule as for new work, and the freeze of another machine for its
+      // own guests. Only the reason is worked out here.
+      holdOf(agent) {
+        const { session, usage, machine } = sessions.facts([agent]).get(agent)!;
+        if (sessions.mayTakeWork(agent)) return machine !== null && channel?.isFrozen(machine) ? held.frozen : null;
+        return session?.paused ? held.paused
+          : usage && usage.limit !== null && usage.used >= usage.limit ? held.usage : held.untrusted;
+      }
     });
     const messages = createMessageProvider({
       db, transport: text.transport, clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
@@ -102,10 +120,15 @@ export async function assemble(options: AssemblyOptions) {
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages,
       viewVersion: () => state.snapshot().version,
-      invalidate() { sessions.dropRevoked(); text.sweep(); state.invalidate(); }
+      invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
     });
+    function followSessions() {
+      text.sweep();
+      channel?.sync();
+    }
     // Commits that no operator action made. The state provider hears them too.
-    started.push(sessions.onChange(text.sweep));
+    // Trust can also change without one, and text to that machine follows it.
+    started.push(sessions.onChange(followSessions), devices.onChange(followSessions));
 
     function sessionFacts(ids: readonly string[]) {
       const facts = sessions.facts(ids);
@@ -129,6 +152,23 @@ export async function assemble(options: AssemblyOptions) {
     // the message provider announces only what else changed.
     text.transport.subscribe(event => { if (event.type === "route") state.invalidate(); });
 
+    function attachText(agent: string, send: (packet: object) => boolean, closed?: () => void) {
+      const link = text.attach(agent, send, closed);
+      // The agent can get text now, before its guest has said a word.
+      state.invalidate();
+      return link;
+    }
+    const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
+      "fingerprint IN (SELECT value FROM json_each(?))");
+    const policy = db.prepare("SELECT frozen FROM task_policy");
+    // Guests are programs of their own. Nothing here starts one.
+    channel = createTextChannel({
+      devices, clock, timers, connect: sessions.connect, attach: attachText,
+      frozen: () => policy.get()!.frozen !== 0, freezeChanged: text.sweep,
+      agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
+    });
+    started.push(channel.close);
+
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
       state, actions, clock, timers: options.timers, stateDirectory,
@@ -148,12 +188,7 @@ export async function assemble(options: AssemblyOptions) {
       recovered: service.recovered,
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
-      attachText(agent: string, send: (packet: object) => boolean) {
-        const link = text.attach(agent, send);
-        // The agent can get text now, before its guest has said a word.
-        state.invalidate();
-        return link;
-      },
+      attachText,
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };

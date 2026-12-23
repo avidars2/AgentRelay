@@ -8,8 +8,8 @@ const owner = z.uuid();
 const id = z.int().min(1).max(limits.turns);
 const message = z.string().trim().min(1).max(limits.input);
 const response = z.string().trim().min(1).max(limits.output);
-const request = z.strictObject({ kind: z.literal("ask"), owner, id, text: message });
-const incoming = z.discriminatedUnion("kind", [
+export const request = z.strictObject({ kind: z.literal("ask"), owner, id, text: message });
+export const incoming = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("online"), owner, model: z.literal(model) }),
   z.strictObject({ kind: z.literal("answer"), owner, id, text: response }),
   z.strictObject({ kind: z.literal("unknown"), owner, id })
