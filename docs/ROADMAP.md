@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 pending.** AR-C1 runs in parallel.
+**Product frontier — AR6 accepted. AR4 active.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -35,16 +35,16 @@ the dashboard before cross-machine work begins. Keep every acceptance gate.
   exchange, durable offline delivery and safe replay verified in the approved
   mixed-model run and follow-up checks. [Evidence](milestones/AR1.md).
 
-## AR-C1 · Contributor onboarding · active in parallel
+## AR-C1 · Contributor onboarding · accepted
 
 - [x] **C1.1** A clean checkout can install the hooks, run baseline checks
   and discover eligible work using only GitHub and the contributor's tools.
-- [ ] **C1.2** Public fork workflow, owner gate, free CI, templates and
+- [x] **C1.2** Public fork workflow, owner gate, free CI, templates and
   milestone-linked issue queue verified. Confirm main protection on GitHub.
 - [x] **C1.3** Test fixtures run on macOS and Linux without privileged setup.
   Verify a reviewed upstream pilot PR and a reproducible handoff. Either
   owner's or contributor's agents may deliver the pilot.
-- [ ] **Gate** Avi accepts onboarding evidence. No product features required.
+- [x] **Gate** Avi accepted onboarding evidence from #19 and #20. No product features required.
 
 ## AR2 · Availability · narrowed MVP accepted
 
@@ -52,7 +52,7 @@ See the [decision and measured limits](milestones/AR2-results.md). Open
 items below record the original scope deferred beyond the MVP.
 Contributors may take explicitly ready offline fixture and documentation
 work under [#3](https://github.com/avidars2/AgentRelay/issues/3).
-Live follow-ups remain owner-only. No dashboard work is open.
+Live follow-ups remain owner-only.
 
 Follow the [experiment brief](milestones/AR2.md) in order.
 - [x] **2.1** Record whether one native event can wake the original idle chat.
@@ -96,10 +96,26 @@ Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
 Avi accepted the [text-only coordination session](milestones/AR6.md).
 See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
+## AR4 · Operator dashboard · active
+
+[Brief](milestones/AR4.md) · [Epic #21](https://github.com/avidars2/AgentRelay/issues/21)
+· [Contributor handoff](handoffs/AR4-overnight.md). Claim eligible children only.
+
+- [ ] **4.1** #22–23 switch designs and reset eight isolated scenarios.
+- [ ] **4.2** #24–27 demonstrate four distinct functional designs.
+- [ ] **4.3** #28–33 inspect delegation, tasks, messages, approvals,
+  machines and history. Exercise handoff, tiers, alerts and freeze.
+- [ ] **4.4** #34–36 authenticate a local operator, synchronize views and
+  verify permitted and denied actions against actual service state.
+- [ ] **4.5** #37–39 verify persistent trust, revocation, session expiry,
+  replay protection, recovery and text coordination on Mac and Windows.
+- [ ] **4.6** #40–42 reproduce the browser matrix, service tests, offline
+  fixture rehearsal, measured costs and clean launch from the handoff.
+- [ ] **Gate** Owner reviews design and service behavior, verifies live
+  Mac–Windows operation and records acceptance separately from PR merge.
+
 ## Later gates · planning only
 
-- [ ] **AR4 · Dashboard** Inspect the hierarchy, reassign roles, change tiers,
-  handle approval and freeze dispatch. Verify each action against service state.
 - [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated

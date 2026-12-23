@@ -555,3 +555,20 @@ The integration includes #14 and preserves both chronological logs.
 Independent read-only reviews covered 0f86e0d..1b70825, 0f86e0d..307e732
 and 307e732..2c83f7a. No blocking findings for the opt-in experiments.
 One follow-up concerns empty scratch directories on CLI preflight failure.
+
+### AR-C1 acceptance
+
+Avi accepted the contributor pilot after #20 and #19 landed via the
+protected fork workflow. The [combined run](https://github.com/avidars2/AgentRelay/actions/runs/51271138701)
+passed 82 tests each on macOS and Linux without skips. Main passed
+at 47c9bc4. The onboarding epic and milestone are closed.
+
+## 2026-12-23 · AR4 preparation
+
+Prepared #21 and children #22–42, visual references, typed fixture starter,
+isolated package, hosted checks and [handoff](handoffs/AR4-overnight.md).
+On Node 24.19.0 verified root typecheck and suite, dashboard clean install,
+build, unit test and Chromium smoke test. Ran the [AR4](milestones/AR4.md)
+offline rehearsal with five verified fixtures, replay denial and recovery.
+The starter has no live controls. Open eligible children after preparation
+merges. Owner verifies live equipment and accepts the integrated work.

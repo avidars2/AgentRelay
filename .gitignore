@@ -9,3 +9,10 @@
 !.env.example
 *.pem
 *.key
+
+# Dashboard dependencies, builds and local browser output
+/dashboard/node_modules/
+/dashboard/dist/
+/dashboard/test-results/
+/dashboard/playwright-report/
+/dashboard/.vite/

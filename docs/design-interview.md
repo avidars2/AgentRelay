@@ -351,3 +351,103 @@ coordinate early takeover when blocked, preserving partial results.
 Future work needs explicit approval per issue. Every milestone has a
 definition of done and acceptance evidence. AR2 remains on hold.
 Avi chose to preserve history after review and sanitize the current files.
+
+## AR4 · Round 1 · 2026-12-23
+
+- Support one dashboard host at a time, on either Windows or macOS.
+  Keep coordinator authority separate from presentation. A contributor
+  can develop on Windows without joining the live Mac workspace.
+- Include remembered pairing, reconnection and separately bounded working
+  sessions. Keep installation and automatic startup under AR10.
+- Combine hierarchy, tasks and communication. Include real, supported
+  operations and show limitations when a capability is unavailable.
+  Keep the AR6 text channel within its existing authority.
+- The registered contributor owns full frontend and backend delivery,
+  integration and testing under the scopes agreed in Round 3. Give
+  design freedom within shared rules. Deliver four viewable variations
+  for Avi to compare. Continue independent work without awaiting a choice.
+- Use one UI epic with separately reviewable issues, independent reviews,
+  explicit file and dependency scopes and owner-controlled upstream merge.
+  Prepare runnable previews and reviewable PRs before design selection.
+- Final acceptance requires live inspection of connected machines, roles
+  and availability, messaging with Windows Gemini, task management,
+  reassignment, tier changes, approvals and freeze. Verify actions against
+  service state, refresh without state loss and reconnect without duplicate
+  work. Synthetic previews alone cannot establish acceptance.
+
+## AR4 · Round 2 · 2026-12-23
+
+- Provide one locally runnable dashboard with a variation switcher. Keep
+  the same preview workspace and its state while switching. Include
+  review screenshots and launch instructions in the PR handoff.
+- Deliver four interactive designs sharing behavior and data. A is a
+  dense hierarchy and operations view, B is a minimalist task workspace,
+  C is a spatial view of delegation and relationships. Supply a written
+  brief and visual references for A through C.
+- D is Claude's original proposal. Leave its visual direction, information
+  architecture and interaction ideas open. It may surface useful insights
+  outside the brief while keeping the same core workflows and permission
+  boundaries. Do not make selection of a favorite a prerequisite.
+- Use a dedicated dashboard/ package with React, TypeScript, Vite,
+  Tailwind CSS, Lucide React, React Flow, Radix UI, Vitest, Testing Library
+  and Playwright subject to dependency review. Use free tools.
+- Owner side prepares the foundation, contracts, synthetic fixtures,
+  commands and issue authorizations. Include a fictional multi-machine
+  studio with progress, verification, approval, offline, quota, conflict,
+  reassignment and interrupted-work scenarios.
+- Claude may organize UI code, design and test interactions, review and
+  iterate independently in its fork. Stop at unapproved dependencies,
+  auth, network, permission, governance, CI or spending changes. Keep
+  final upstream approval and merge with the owner.
+- Organize shared functionality, variations, and remaining workflows
+  and verification into three reviewable groups within one UI epic.
+  Avoid a chain of pending PRs. Resolve the exact delivery arrangement
+  and high-risk prerequisite gate before opening the contributor queue.
+
+## AR4 · Round 3 · 2026-12-23
+
+- Avi accepted AR-C1. The registered contributor's Claude Code agent
+  implements all AR4 application work, including the backend, live service
+  integration, persistent pairing, controls, tests and documentation.
+  Owner side plans, prepares approved prerequisites, reviews behavior and
+  design, validates live equipment and controls final upstream integration.
+  Existing high-risk gates apply until an explicit exception is agreed.
+- Cover Overview, Agents, Tasks, Messages, Approvals, Machines, History
+  and Settings. Variations may change navigation. Show an agent's role,
+  machine, provider, model, availability, reported usage, work and evidence.
+  Support instructions, assignments, pause, handoff and replacement where
+  authorized. Explain unavailable capabilities.
+- Offer a shared board, table and detail view with dependencies, priorities,
+  ownership, progress, revisions, verification and blockers. Filter by
+  agent, machine, repository and milestone. Separate operator messages,
+  group messages, agent coordination, corrections and acknowledgment
+  requests. Keep private chat transcripts excluded by default.
+- Offer drag and accessible menu reassignment. Preview impacts, confirm
+  active-work and elevated-authority changes and preserve existing owners
+  unless a controlled handoff is requested.
+- Remember approved machines until revoked. Reconnect automatically.
+  Changed identities require fresh approval. Working sessions default to
+  two hours with 30-minute, 2-hour, 8-hour and 24-hour presets. Expiry
+  stops new assignments without discarding connectivity or unfinished
+  work. Pause and notify on exhausted usage. Paid fallback is disabled.
+- Include an activity feed, approval badges, notifications for failures,
+  interrupted work and exhaustion, urgent conflict and uncertain-outcome
+  alerts, quiet hours and opt-in desktop notifications.
+- Use the same resettable scenarios across all four designs. Include a
+  normal day, overnight work, failed packaging, quota exhaustion, offline
+  laptop, queued approvals, conflicting build instructions and milestone
+  completion. Keep previews isolated from live traffic and credentials.
+- Plan one epic PR with three review groups and separately reviewable
+  high-risk changes. Prepare prerequisites before handoff. No authority
+  to merge upstream or operate live machines is granted to contributors.
+
+## AR4 · Round 4 · 2026-12-23
+
+Avi approved the local authenticated HTTP and WebSocket service, existing
+TypeScript and SQLite stack, separate device trust and session authority,
+four previews, bounded dependency policy and full contributor implementation
+in the [brief](milestones/AR4.md). Independent exact-revision review allows
+high-risk integration in the registered contributor's fork for #21 only.
+Avi authorizes a one-time owner merge of the preparation PR after successful
+independent review and CI. Preserve branch protections and the final owner
+gate on the implementation. Include the pinned offline test workspace.

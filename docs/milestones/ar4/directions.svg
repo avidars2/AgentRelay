@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1290" width="1120" height="1290" role="img" aria-labelledby="title">
+<title id="title">Three starting points for the same fictional studio. An operations console, a light task workspace and a spatial map.</title>
+<defs>
+  <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#53496e"/></pattern>
+  <style>
+    text { font: 16px Arial, sans-serif; }
+    .small { font: bold 12px monospace; letter-spacing: 1px; }
+    .heading { font: bold 22px Arial,sans-serif; }
+    .title { font: 36px Georgia,serif; }
+    .label { font: bold 15px Arial,sans-serif; }
+  </style>
+</defs>
+<g fill="#e2eae6">
+  <rect width="1120" height="420" fill="#0c0f0e"/>
+  <text x="38" y="40" class="small" fill="#ffb34d">A  /  COMMAND CENTER</text>
+  <text x="853" y="40" class="small">3 MACHINES     1 DECISION</text>
+  <path d="M36 64H1084 M244 64V388 M778 64V388" stroke="#38413d"/>
+  <text x="38" y="112" class="small" fill="#91a49c">STUDIO  /  01</text>
+  <path d="M51 155V271H73 M51 207H73" fill="none" stroke="#647a70"/>
+  <circle cx="51" cy="155" r="6" fill="#77d6b2"/>
+  <text x="70" y="161" class="label">Iris · Lead</text>
+  <text x="85" y="212">Flint · Build</text><text x="85" y="276">Moss · UI</text>
+  <text x="274" y="112" class="heading">Active operations</text>
+  <rect x="272" y="137" width="479" height="62" rx="4" fill="#272116"/>
+  <text x="287" y="174">Publish canyon build</text>
+  <text x="604" y="174" class="small" fill="#ffb34d">APPROVAL</text>
+  <text x="287" y="239">Check merged revision</text>
+  <text x="604" y="239" class="small" fill="#77d6b2">VERIFYING</text>
+  <text x="287" y="305">Render preview</text><text x="604" y="305" class="small">62%</text>
+  <path d="M286 335H733" stroke="#28332d" stroke-width="5"/>
+  <path d="M286 335H563" stroke="#77d6b2" stroke-width="5"/>
+  <text x="807" y="112" class="small" fill="#ffb34d">REVIEW NEEDED</text>
+  <text x="807" y="166" class="heading">Publish build?</text>
+  <text x="807" y="204">Flint · Build laptop</text>
+  <text x="807" y="230">Revision 2 · Tier B</text>
+  <rect x="807" y="278" width="232" height="44" rx="5" fill="#ffb34d"/>
+  <text x="843" y="305" class="label" fill="#231e12">Inspect request →</text>
+</g>
+<g transform="translate(0 430)" fill="#1e2421">
+  <rect width="1120" height="420" fill="#f7f5f0"/>
+  <text x="38" y="40" class="small" fill="#2b59c3">B  /  WORKSPACE</text>
+  <text x="817" y="40" class="label">Studio     /     My work     /     Inbox</text>
+  <text x="135" y="112" class="title">A decision for the studio</text>
+  <rect x="135" y="142" width="850" height="137" rx="18" fill="#fff" stroke="#dedbd1"/>
+  <circle cx="182" cy="195" r="19" fill="#e1ecff"/>
+  <text x="177" y="200" class="label" fill="#2b59c3">F</text>
+  <text x="221" y="195" class="heading">Publish the canyon build</text>
+  <text x="221" y="228" fill="#545c55">Flint is waiting for your review of revision 2.</text>
+  <rect x="790" y="185" width="152" height="46" rx="23" fill="#2b59c3"/>
+  <text x="839" y="213" class="label" fill="white">Review</text>
+  <text x="136" y="327" class="small" fill="#666c64">IN PROGRESS</text>
+  <text x="136" y="367">Render preview</text>
+  <text x="752" y="367">Moss</text><text x="920" y="367">62%</text>
+</g>
+<g transform="translate(0 860)" fill="#eeeafc">
+  <rect width="1120" height="430" fill="#13111c"/>
+  <rect x="30" y="62" width="1060" height="338" fill="url(#dots)"/>
+  <text x="38" y="40" class="small" fill="#51dfbf">C  /  MISSION CONTROL</text>
+  <text x="860" y="40" class="small">MAP     LIST     FIT     +  −</text>
+  <g stroke-width="2" fill="none">
+    <path d="M319 231C408 231 384 139 470 139" stroke="#51dfbf"/>
+    <path d="M319 231C408 231 384 314 470 314" stroke="#9483c4"/>
+    <path d="M696 139H801" stroke="#51dfbf" stroke-dasharray="5 5"/>
+  </g>
+  <g fill="#211d30" stroke="#675988">
+    <rect x="92" y="180" width="227" height="102" rx="16"/>
+    <rect x="470" y="88" width="226" height="102" rx="16" stroke="#51dfbf"/>
+    <rect x="470" y="263" width="226" height="102" rx="16"/>
+    <rect x="801" y="88" width="245" height="211" rx="16"/>
+  </g>
+  <text x="116" y="219" class="heading">Iris</text><text x="116" y="252">Studio · Orchestrator</text>
+  <text x="493" y="129" class="heading">Flint</text><text x="493" y="162" fill="#51dfbf">Waiting for approval</text>
+  <text x="493" y="305" class="heading">Moss</text><text x="493" y="338">Rendering · 62%</text>
+  <text x="825" y="128" class="small" fill="#51dfbf">SELECTED BRANCH</text>
+  <text x="825" y="172" class="heading">Publish build</text>
+  <text x="825" y="205">Revision 2 · Tier B</text>
+  <text x="825" y="264" class="label" fill="#51dfbf">Inspect decision →</text>
+</g>
+</svg>
