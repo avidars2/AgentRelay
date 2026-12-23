@@ -20,7 +20,7 @@ vi.mock("../shared/registry", async original => {
 
 const machine = (id: string, name: string, more: Partial<Machine> = {}): Machine => ({
   id, name, platform: "macOS", host: false, discovered: true, trust: "paired", connected: true, route: null,
-  lastContact: 0, fingerprint: null, presentedFingerprint: null, ...more });
+  lastContact: 0, fingerprint: null, presentedFingerprint: null, identityWarning: null, ...more });
 const base: WorkspaceView = {
   id: "w", name: "Example Studio", version: 1, policyVersion: 1, mode: "preview", now: 0, frozen: false,
   machines: [machine("studio", "Studio Mac", { host: true }), machine("mobile", "Build laptop"),

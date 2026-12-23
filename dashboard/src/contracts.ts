@@ -83,6 +83,9 @@ export type Machine = {
   // Short public fingerprints, for comparing two displays. Never a secret.
   fingerprint: string | null;
   presentedFingerprint: string | null;
+  // Another key was presented for this machine and the operator has not
+  // settled it yet. Kept while the trusted link works. Never blocks work.
+  identityWarning: { attempts: number; firstAt: number; lastAt: number } | null;
 };
 
 export type TaskView = {
