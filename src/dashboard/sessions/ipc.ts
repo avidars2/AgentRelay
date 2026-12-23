@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync } from "node:fs";
+import { chmodSync, lstatSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { checkDirectory } from "../../paths.js";
 
@@ -34,7 +34,9 @@ const prelude = "$ErrorActionPreference='Stop';" +
   "$sid=[Security.Principal.SecurityIdentifier];$me=[Security.Principal.WindowsIdentity]::GetCurrent().User;" +
   "$trusted=@($me.Value,'S-1-5-18','S-1-5-32-544');";
 const verified = "[Console]::Out.Write('private')";
-const inspect = prelude +
+// A mapped network drive has a letter too, so the kind of drive is asked.
+const local = "if((New-Object IO.DriveInfo $value.Substring(0,2)).DriveType -ne [IO.DriveType]::Fixed){exit 3};";
+const inspect = prelude + local +
   "$folder=New-Object IO.DirectoryInfo $value;" +
   "if(-not $folder.Exists -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)){exit 3};" +
   "$acl=$folder.GetAccessControl();" +
@@ -44,12 +46,12 @@ const inspect = prelude +
 export const windowsScripts = {
   inspect,
   // The access list is part of the creation, so the directory is never open.
-  create: prelude +
+  create: prelude + local +
     "if(-not [IO.Directory]::Exists($value)){" +
     "$own=New-Object Security.AccessControl.DirectorySecurity;$own.SetOwner($me);$own.SetAccessRuleProtection($true,$false);" +
     "$own.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(" +
     "$me,'FullControl','ContainerInherit,ObjectInherit','None','Allow')));" +
-    "[void][IO.Directory]::CreateDirectory($value,$own)};" + inspect.slice(prelude.length),
+    "[void][IO.Directory]::CreateDirectory($value,$own)};" + inspect.slice((prelude + local).length),
   // Windows lets everyone open a new pipe for reading. Writing, or another
   // owner, means that somebody else could send commands or pose as the service.
   pipe: prelude +
@@ -90,7 +92,11 @@ export function taskEndpoint(directory: string, host: Host = {}): Endpoint {
   if (Buffer.byteLength(address) > 103) throw Error("Socket path too long");
   return {
     address,
-    directory: create => checkDirectory(directory, create),
+    directory(create) {
+      checkDirectory(directory, create);
+      // Listening follows a link, which could lead out of the directory.
+      if (lstatSync(address, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error("Socket path must not be a link");
+    },
     // The private directory already keeps other users away from the socket.
     channel(role) { if (role === "service") chmodSync(address, 0o600); }
   };

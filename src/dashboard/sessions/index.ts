@@ -3,10 +3,13 @@
 // end is stored as a time, so a restart restores it and cannot extend it.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { sessionPresets, type Agent, type Client, type WorkSession } from "../../../dashboard/src/contracts.js";
+import {
+  sessionPresets, type Agent, type Client, type Outcome, type WorkSession
+} from "../../../dashboard/src/contracts.js";
+import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { Denied } from "../../protocol.js";
 import { Authority } from "../../task-authority.js";
-import type { OperatorConsole } from "../../task-service.js";
+import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { Refusal } from "../actions/refusal.js";
 import type { WorkingSessions } from "../actions/sessions.js";
 
@@ -37,7 +40,7 @@ export type SessionFacts = {
 export type SessionOptions = {
   // The one shared handle, also used by the task service.
   db: DatabaseSync;
-  // The same clock as the task service.
+  // The computer's clock. Give everything else the clock that this returns.
   clock: () => number;
   // Device trust. Needed for work from another machine, and never enough.
   trusted(machineId: string): boolean;
@@ -49,16 +52,48 @@ const usageReport = z.strictObject({
   unit: z.string().trim().regex(/^[\p{L}\p{N} %/_.-]{1,24}$/u), resetsAt: z.int().nonnegative().nullable()
 });
 
-export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
+export function createWorkingSessions({ db, clock: source, trusted }: SessionOptions) {
   const authority = new Authority(db);
   // The end, role and tier stay in task_grants. This holds only the rest.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_sessions (
     session TEXT PRIMARY KEY, name TEXT, machine TEXT, paused INTEGER NOT NULL DEFAULT 0,
-    used REAL, quota REAL, unit TEXT, resets INTEGER
+    used REAL, quota REAL, unit TEXT, resets INTEGER, ended INTEGER
   )`);
   // session is the grant that this connection was last seen with.
   const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
   const listeners = new Set<() => void>();
+
+  // Machines that a device action is changing now. No session starts there.
+  const busy: string[] = [];
+  // The next stored end. Null when it must be read again.
+  let nextEnd: number | null = null;
+
+  // Tells the time, and stores each end that this time shows to have passed.
+  // The caller's transaction may roll back, so the record waits until after it.
+  function clock() {
+    const now = source();
+    if (nextEnd === null || now >= nextEnd) {
+      if (db.isTransaction) queueMicrotask(() => recordEnds(now));
+      else recordEnds(now);
+    }
+    return now;
+  }
+
+  function recordEnds(now: number) {
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      const keep = db.prepare("INSERT INTO dash_sessions (session, ended) VALUES (?,?) " +
+        "ON CONFLICT(session) DO UPDATE SET ended=excluded.ended");
+      for (const { session, expires } of authority.closeEnded(now)) keep.run(session, expires);
+      const next = db.prepare("SELECT min(expires) AS next FROM task_grants WHERE expires>0").get()?.next;
+      db.exec("COMMIT");
+      nextEnd = next === null ? Infinity : Number(next);
+    } catch {
+      // Closed or not writable. Telling the time must still work, and
+      // nextEnd did not move, so the next call tries again.
+      if (db.isOpen && db.isTransaction) db.exec("ROLLBACK");
+    }
+  }
 
   function changed() {
     for (const listener of [...listeners]) {
@@ -74,26 +109,37 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
     return new Map(rows.map(row => [String(row.fingerprint), String(row.session)]));
   }
 
-  // Facts about these agents, in one statement. Also for revoked ones, which
-  // keep their name while their tasks wait to be moved.
-  function facts(agentIds: readonly string[]): Map<string, SessionFacts> {
+  const allowed = (machine: string | null) => machine === null || (!busy.includes(machine) && trusted(machine));
+
+  // The facts, and whether each machine that the session belongs to has trust.
+  function inspect(agentIds: readonly string[]): Map<string, { facts: SessionFacts; allowed: boolean }> {
     const now = clock();
-    const rows = db.prepare(`SELECT asked.value AS id, fingerprint, expires, name, machine, paused, used, quota, unit, resets
+    const rows = db.prepare(`SELECT asked.value AS id, fingerprint, expires, ended, name, machine,
+      paused, used, quota, unit, resets
       FROM json_each(?) AS asked LEFT JOIN task_grants AS g ON g.session=asked.value
       LEFT JOIN dash_sessions AS s ON s.session=asked.value`).all(JSON.stringify(agentIds));
     return new Map(rows.map(row => {
       const link = row.expires === null ? undefined : links.get(String(row.fingerprint));
-      const session = row.expires === null ? null : { expires: Number(row.expires), paused: row.paused === 1 };
+      const over = Number(row.expires) <= now;
+      // A recorded end is shown as past, also after the clock was set back.
+      const expires = row.expires === 0 ? Math.min(Number(row.ended), now) : Number(row.expires);
+      const session = row.expires === null ? null : { expires, paused: row.paused === 1 };
       const usage = row.used === null ? null : { used: Number(row.used), unit: String(row.unit),
         limit: row.quota as number | null, resetsAt: row.resets as number | null };
-      const state = !session ? "expired" : !link ? "offline" : session.expires <= now ? "expired"
+      const state = !session ? "expired" : !link ? "offline" : over ? "expired"
         : session.paused ? "paused" : usedUp(usage) ? "usage limited" : null;
-      return [String(row.id), {
-        name: row.name as string | null, machine: link?.machine ?? row.machine as string | null,
+      const machine = row.machine as string | null;
+      return [String(row.id), { allowed: allowed(machine) && allowed(link?.machine ?? null), facts: {
+        name: row.name as string | null, machine: link?.machine ?? machine,
         connected: !!link, session, usage, state
-      }];
+      } }];
     }));
   }
+
+  // Facts about these agents, in one statement. Also for revoked ones, which
+  // keep their name while their tasks wait to be moved.
+  const facts = (agentIds: readonly string[]) =>
+    new Map([...inspect(agentIds)].map(([id, item]) => [id, item.facts]));
 
   // A reset time that has passed proves nothing. Only a new report does.
   function usedUp(usage: SessionFacts["usage"]) {
@@ -101,11 +147,9 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
   }
 
   function mayTakeWork(agentId: string) {
-    const { session, usage, machine } = facts([agentId]).get(agentId)!;
-    // Trust is asked again here, because a crash can separate the removal of
-    // trust from the end of the sessions on that machine.
-    return !!session && session.expires > clock() && !session.paused && !usedUp(usage) &&
-      (machine === null || trusted(machine));
+    const { facts: { session, usage }, allowed } = inspect([agentId]).get(agentId)!;
+    // Trust can also go without an operator action, when an identity changes.
+    return !!session && session.expires > clock() && !session.paused && !usedUp(usage) && allowed;
   }
 
   // Grants a session to a connected key. An ended session of the same key is
@@ -113,9 +157,10 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
   function grant(tx: OperatorConsole, input: { fingerprint: string; [field: string]: unknown }, name: string | null) {
     const link = links.get(input.fingerprint);
     if (!link) throw new Refusal("unknown_target", "That client is not waiting any more.");
-    if (link.machine !== null && !trusted(link.machine)) {
+    if (!allowed(link.machine)) {
       throw new Refusal("unavailable", "Trust the machine of this client before you start a session on it.");
     }
+    nextEnd = null;
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
     const result = tx.run({ ...input, op: "grant" });
@@ -137,6 +182,10 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
     },
     extend(tx, agentId, durationMs) {
       preset(durationMs);
+      if (!inspect([agentId]).get(agentId)!.allowed) {
+        throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new session.");
+      }
+      nextEnd = null;
       authority.extend(agentId, tx.now + durationMs);
     },
     pause(_tx, agentId, paused) {
@@ -157,9 +206,77 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
     }
   };
 
+  // Closes the open connections that lost their session. The authority itself
+  // ended in the commit.
+  function dropRevoked() {
+    if (!links.size) return;
+    const keys = granted();
+    for (const link of [...links.values()]) {
+      const session = keys.get(link.fingerprint) ?? null;
+      if (link.session && !session) {
+        links.delete(link.fingerprint);
+        // One connection that cannot close must not keep the others open.
+        try { link.end(); } catch { /* It has no authority any more. */ }
+      } else link.session = session;
+    }
+  }
+
+  // Ends every session on these machines in one transaction. Their running
+  // work becomes unknown, as for any revoke.
+  function endOn(tasks: Pick<TaskService, "batch">, machines: string[]) {
+    const ended = tasks.batch(tx => {
+      const ids = [...new Set(machines.flatMap(machine => working.onMachine(tx, machine)))];
+      for (const session of ids) tx.run({ op: "revoke", session });
+      return ids.length;
+    });
+    if (ended) {
+      dropRevoked();
+      changed();
+    }
+    return ended;
+  }
+
   return {
     ...working,
     facts,
+    clock,
+    // The same answer for an orchestrator that creates or delivers work.
+    mayStartWork: mayTakeWork,
+
+    // The device provider for the action layer. Sessions end and are stored as
+    // ended before trust changes, so a crash or a late answer cannot leave one
+    // alive, and trust that returns finds none to revive.
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Pick<DeviceProvider, "act" | "capability" | "list">):
+      Pick<DeviceProvider, "act" | "capability"> {
+      return {
+        capability: () => devices.capability(),
+        async act(intent) {
+          const { machineId, action } = intent;
+          // The provider refuses to change the machine that runs the service.
+          if (devices.list().some(machine => machine.id === machineId && machine.host)) return devices.act(intent);
+          busy.push(machineId);
+          try {
+            const ended = action === "revoke" || !trusted(machineId) ? endOn(tasks, [machineId]) : 0;
+            const outcome = await devices.act(intent);
+            if (!ended) return outcome;
+            const note = ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.`;
+            return outcome.status === "confirmed" ? { ...outcome, summary: outcome.summary + note }
+              : { ...outcome, message: outcome.message + note } as Outcome;
+          } finally {
+            busy.splice(busy.indexOf(machineId), 1);
+          }
+        }
+      };
+    },
+
+    // Call once at start, after device trust has loaded and not before. Ends
+    // what an interrupted service left on machines without trust.
+    endUntrusted(tasks: Pick<TaskService, "batch">) {
+      const stored = db.prepare("SELECT DISTINCT machine FROM dash_sessions JOIN task_grants USING (session) " +
+        "WHERE machine IS NOT NULL").all().map(row => String(row.machine));
+      const here = [...links.values()].flatMap(link => link.machine ?? []);
+      return endOn(tasks, [...new Set([...stored, ...here])].filter(machine => !trusted(machine)));
+    },
     // For the operator input of the task service, which has no names or presets.
     grant: (tx: OperatorConsole, input: { fingerprint: string }) => grant(tx, input, null),
 
@@ -193,19 +310,8 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
       }));
     },
 
-    // Call after each commit that may have revoked a session. Closes the open
-    // connections that lost theirs. The authority itself ended in the commit.
-    dropRevoked() {
-      if (!links.size) return;
-      const keys = granted();
-      for (const link of [...links.values()]) {
-        const session = keys.get(link.fingerprint) ?? null;
-        if (link.session && !session) {
-          links.delete(link.fingerprint);
-          link.end();
-        } else link.session = session;
-      }
-    },
+    // Call after each commit that may have revoked a session.
+    dropRevoked,
 
     // What an authenticated client says about its own usage. Used-up usage
     // stops new work until the client reports that there is some again.
@@ -213,12 +319,14 @@ export function createWorkingSessions({ db, clock, trusted }: SessionOptions) {
       const report = usageReport.safeParse(input);
       if (!report.success) throw new Denied("invalid");
       const { used, limit, unit, resetsAt } = report.data;
-      const { changes } = db.prepare(`INSERT INTO dash_sessions (session, used, quota, unit, resets)
-        SELECT session, ?, ?, ?, ? FROM task_grants WHERE fingerprint=?
+      const { session } = authority.authenticate(fingerprint, clock());
+      const { changes } = db.prepare(`INSERT INTO dash_sessions (session, used, quota, unit, resets) VALUES (?,?,?,?,?)
         ON CONFLICT(session) DO UPDATE SET used=excluded.used, quota=excluded.quota,
-          unit=excluded.unit, resets=excluded.resets`).run(used, limit, unit, resetsAt, fingerprint);
-      if (!changes) throw new Denied("unpaired");
-      changed();
+          unit=excluded.unit, resets=excluded.resets
+        WHERE (used, quota, unit, resets) IS NOT (excluded.used, excluded.quota, excluded.unit, excluded.resets)`)
+        .run(session, used, limit, unit, resetsAt);
+      // A repeated report must not make every reader build the view again.
+      if (changes) changed();
       return { recorded: true };
     },
 
