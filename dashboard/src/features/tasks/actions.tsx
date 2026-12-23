@@ -4,7 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
-import { agentStatus, isCut, taskStatus } from "../../shared/format";
+import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
   actionLabel, agentLine, checkText, dependents, findAgent, findTask, handoffTargets, offered, offers,
@@ -115,7 +115,7 @@ function intent(action: TaskAction, task: TaskView, seen: WorkspaceView, evidenc
     case "verify": case "resolve": return { kind: action, evidence, ...at };
     case "correct": {
       const instruction = inputs.instruction.trim();
-      return instruction && instruction !== task.instruction && !isCut(instruction) ? { kind: action, instruction, ...at } : null;
+      return instruction && instruction !== task.instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
     }
     case "reconcile": {
       const found = reconcileChoices(task, "").find(choice => choice.outcome === inputs.outcome);
@@ -201,8 +201,8 @@ function Impact({ action, task, seen, inputs }: {
           hint="Change the text to create the new revision. Up to 240 characters.">
           <textarea rows={4} maxLength={240} required value={inputs.instruction}
             onChange={event => inputs.setInstruction(event.target.value)} /></Field>
-        {isCut(inputs.instruction) && <p className="callout" data-tone="danger" role="alert">This text was cut to fit
-          the view. Remove the mark at the cut and write what is missing.</p>}
+        {hasCutMark(inputs.instruction) && <p className="callout" data-tone="danger" role="alert">This text was cut to fit
+          the view. Remove the whole mark at the cut and write what is missing.</p>}
       </>;
       break;
     case "cancel":

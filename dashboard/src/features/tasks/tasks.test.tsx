@@ -769,7 +769,14 @@ test("a correction never sends a text that the view cut for its size", async () 
   await user.click(box());
   await user.paste(`${cut} Then stop.`);
   expect(confirm).toHaveAttribute("aria-disabled", "true");
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Remove the mark");
+  expect(within(dialog()).getByRole("alert")).toHaveTextContent("Remove the whole mark");
+  // A mark with a letter missing is still a mark.
+  for (const rest of ["Pack the canyon… [180 more charcters are not shown]", "Pack the canyon [180 more characters]", "Pack it. are not shown]"]) {
+    await user.clear(box());
+    await user.click(box());
+    await user.paste(rest);
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+  }
   await user.clear(box());
   await user.type(box(), "Pack all of it again.");
   await user.click(confirm);
