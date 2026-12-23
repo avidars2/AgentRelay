@@ -190,6 +190,8 @@ test("loading, empty and failed states are explicit, and nothing old is shown as
   const { source, calls } = slow();
   render(<Host source={source}><HistoryView /></Host>);
   expect(await screen.findByRole("status")).toHaveTextContent("Loading activity");
+  // The question leaves just after the first drawing.
+  await waitFor(() => expect(calls).toHaveLength(1));
   await act(async () => calls[0]!.answer({ entries: [], next: null }));
   expect(screen.getByText("No activity is recorded yet.")).toBeVisible();
   expect(screen.queryByRole("status")).toBeNull();
@@ -540,4 +542,23 @@ test("the feed keeps its request inside the limits and shows its own states", as
   expect(quiet.calls[0]!.query).toEqual({ limit: 1 });
   await act(async () => quiet.calls[0]!.answer({ entries: [], next: null }));
   expect(screen.getByText("No activity is recorded yet.")).toBeVisible();
+});
+
+test("a page without a match says that older activity was not searched yet, and goes on from there", async () => {
+  const user = userEvent.setup();
+  const source = previewSource("Normal day");
+  const pages: Record<string, HistoryPage> = {
+    first: { entries: [], next: "c1" }, c1: { entries: [], next: "c2" }, c2: { entries: [entry("old", "Found at last.")], next: null }
+  };
+  source.history = async query => pages[query.cursor ?? "first"]!;
+  render(<Host source={source}><HistoryView /><ActivityFeed taskId="demo-1" /></Host>);
+  expect(await screen.findByText(/Older activity was not searched yet/)).toBeVisible();
+  // The compact feed does not claim an empty history either.
+  expect(await screen.findByText(/Open history to look further back/)).toBeVisible();
+  expect(screen.queryByText(/Nothing matches|No activity is recorded/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Load older activity" }));
+  expect(await screen.findByText(/Older activity was not searched yet/)).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Load older activity" }));
+  expect(texts(await list())).toEqual(["Found at last."]);
+  expect(screen.getByText("This is the start of the recorded activity.")).toBeVisible();
 });
