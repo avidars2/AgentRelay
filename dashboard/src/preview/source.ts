@@ -65,6 +65,7 @@ export function previewSource(first: Scenario): PreviewSource {
       if (next.view.version !== state.view.version) commit(next);
     },
     failNext(next) { failure = next; },
+    get failure() { return failure; },
     setService(next) {
       if (next === online) return;
       online = next;

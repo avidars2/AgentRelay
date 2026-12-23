@@ -3,6 +3,7 @@
 import type {
   Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
 } from "../contracts";
+import { limits } from "../live/contracts/wire";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -143,10 +144,28 @@ function boss(view: WorkspaceView, agent: Agent) {
   return fits ? current.id : top;
 }
 
+// The oldest closed tasks leave the view, like old messages. One that open
+// work still requires stays, so a prerequisite can always be checked.
+function trimClosed(state: State) {
+  const { view } = state;
+  const closed = view.tasks.filter(isClosed);
+  const extra = closed.length - limits.closedTasks;
+  if (extra <= 0) return;
+  const required = new Set(view.tasks.filter(task => !isClosed(task)).flatMap(task => task.requires));
+  const out = new Set(closed.filter(task => !required.has(task.id))
+    .sort((a, b) => a.changedAt - b.changedAt).slice(0, extra).map(task => task.id));
+  view.tasks = view.tasks.filter(task => !out.has(task.id));
+  view.omitted.tasks += out.size;
+  state.following = state.following.filter(id => !out.has(id));
+  for (const id of out) delete state.meta[id];
+}
+
 // Recomputes everything that follows from the recorded facts.
-export function derive({ view, meta }: State) {
+export function derive(state: State) {
+  const { view, meta } = state;
   view.omitted.messages += Math.max(0, view.messages.length - messageLimit);
   view.messages = view.messages.slice(-messageLimit);
+  trimClosed(state);
   for (const task of view.tasks) {
     task.overdue = !isClosed(task) && view.now - task.changedAt >= taskTimeout;
     task.pending = pendingFor(view, task, meta[task.id]!);
