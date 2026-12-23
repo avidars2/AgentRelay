@@ -4,6 +4,27 @@ Start with the [copyable onboarding prompt](docs/handoffs/contributor.md).
 GitHub is the entire contributor workspace. No Linear, live relay pairing,
 provider key from Avi or other project checkout is required.
 
+## AR4 exception for epic #21
+
+Only @mbshah12-ux on #22–42 may use this exception. Read the
+[brief](docs/milestones/AR4.md) and [handoff](docs/handoffs/AR4-overnight.md).
+Verify the registry, ready, contributor-ready and early-work labels,
+absence of blockers, and matching @avidars2 approval for each issue.
+Use the intersection of these rules, issue scope and approval. Claim
+each child separately. The owner-only parent tracks acceptance.
+
+After preparation lands, all children can start independently on the
+fixture baseline. For this epic only, even high-risk prerequisites may
+be used inside the fork after independent approval of the exact revision
+and integration into the fork epic. This replaces the separate upstream
+prerequisite PR and owner wait in the table below. Re-review changes.
+Keep high-risk commits separate, coordinate shared paths with one writer,
+and use separate worktrees for parallel issues. Include the three review
+groups and test evidence in one epic PR. Only approved synthetic captures
+may be committed under docs/ar4/evidence/. No governance, workflow, hook,
+billing, live client or deployment changes. Owner review and merge are
+required upstream. The exception ends with #21.
+
 ## Work without routine check-ins
 
 Claude Code contributors should also read the

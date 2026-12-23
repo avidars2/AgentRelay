@@ -42,8 +42,8 @@ jobs:
           sensitive='^(\.github/|\.githooks/|scripts/|src/(adapter|wire|store|protocol|relay|paths)\.|package(-lock)?\.json|AGENTS\.md|CLAUDE\.md|GEMINI\.md|CONTRIBUTING\.md|docs/(adr/|design-interview|ROADMAP))'
           git diff --no-renames --name-only "$BASE...$HEAD_SHA" > "$RUNNER_TEMP/paths"
           if grep -Eq "$sensitive" "$RUNNER_TEMP/paths"; then
-            echo '::warning::High risk. Require owner review before dependent work.'
-            echo 'High risk. Owner review required before dependent work.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::warning::High risk. Apply CONTRIBUTING.md prerequisite rules.'
+            echo 'High risk. Owner review required before upstream merge.' >> "$GITHUB_STEP_SUMMARY"
           fi
           for commit in $(git rev-list --no-merges "$BASE..$HEAD_SHA"); do
             git show -s --format='%(trailers:key=Project-owner,valueonly)' "$commit" |
@@ -68,6 +68,19 @@ jobs:
           node --test --test-reporter=tap dist/tests/*.test.js | tee "$RUNNER_TEMP/tests.tap"
           grep -Eq '^# skipped 0$' "$RUNNER_TEMP/tests.tap"
           grep -Eq '^# pass [1-9][0-9]*$' "$RUNNER_TEMP/tests.tap"
+
+      - name: Dashboard build and unit tests
+        working-directory: dashboard
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm test
+      - name: Dashboard browser tests
+        if: runner.os == 'Linux'
+        working-directory: dashboard
+        run: |
+          ./node_modules/.bin/playwright install chromium --only-shell
+          npm run e2e
 
   secrets:
     name: Secret scan

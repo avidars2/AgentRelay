@@ -8,7 +8,7 @@ its own context, model and permissions.
 chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
 passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
-was accepted. AR5 and AR6 were accepted. AR4 has not started.
+was accepted. AR5 and AR6 were accepted. AR4 is active under [#21](https://github.com/avidars2/AgentRelay/issues/21).
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
@@ -19,7 +19,7 @@ The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 [Contributor guide](CONTRIBUTING.md) · [Milestone checklists](docs/ROADMAP.md) ·
 [Eligible issues](https://github.com/avidars2/AgentRelay/issues?q=is%3Aissue+is%3Aopen+label%3Acontributor-ready+label%3Aready)
 
-AR-C1 is the parallel contributor pilot. Choose work from the approved
+AR-C1 passed. See the [AR4 handoff](docs/handoffs/AR4-overnight.md). Choose work from the approved
 queue. Product milestones require separate acceptance. [MIT license](LICENSE).
 
 ## Test workspace

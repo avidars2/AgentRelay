@@ -1,5 +1,7 @@
 # Start or resume an AgentRelay contribution
 
+For #21 use the [AR4 handoff](AR4-overnight.md) and the scoped exception in upstream CONTRIBUTING.md.
+
 Copy this block into your development agent with your own GitHub login.
 It covers both first-time setup and returning work.
 

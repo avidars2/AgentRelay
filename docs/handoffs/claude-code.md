@@ -1,5 +1,7 @@
 # Claude Code contributor guide
 
+For #21 use the [AR4 handoff](AR4-overnight.md) and the scoped exception in upstream CONTRIBUTING.md.
+
 Use the [shared workflow](../../CONTRIBUTING.md) from upstream main.
 The existing onboarding prompt is sufficient. A contributor can start
 in a dedicated development directory before the fork exists.

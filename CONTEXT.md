@@ -133,6 +133,26 @@ The machine with authority to grant workspace assignments, permissions
 and reservations. An orchestrator is a role held by a session.
 _Avoid_: Orchestrator, builder
 
+**Dashboard host**:
+The machine serving the operator dashboard for a workspace. Hosting
+the dashboard does not by itself confer coordinator authority.
+_Avoid_: Coordinator, orchestrator
+
+**Dashboard variation**:
+One of the alternative designs Avi can use to try the same workspace
+and compare how each presents the same actions and information.
+_Avoid_: Separate workspace, permission profile
+
+**Live workspace**:
+A workspace where an authorized action can affect actual participants,
+assignments and work.
+_Avoid_: Preview workspace, connected machine
+
+**Preview workspace**:
+A simulated workspace where Avi can compare dashboard variations and
+try actions without affecting real machines, agents or assignments.
+_Avoid_: Live workspace, test account
+
 **Outcome unknown**:
 A state where an operation may have taken effect but its result is
 unconfirmed. Reconcile the evidence before any retry.
