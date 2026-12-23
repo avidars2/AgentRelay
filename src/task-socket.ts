@@ -1,48 +1,65 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { homedir } from "node:os";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
-import { checkDirectory } from "./paths.js";
+import { applicationData } from "./paths.js";
 import { authenticate, challenge, receive, send } from "./wire.js";
-import { TaskService } from "./task-service.js";
 import { failure } from "./protocol.js";
+import { Refusal } from "./dashboard/actions/refusal.js";
+import { createWorkingSessions, type Timers } from "./dashboard/sessions/index.js";
+import { taskEndpoint, type Endpoint } from "./dashboard/sessions/ipc.js";
+import { SessionTasks } from "./dashboard/sessions/tasks.js";
 
-export const taskDirectory = join(homedir(), "Library/Application Support/AgentRelay/ar3");
-export const taskSocket = join(taskDirectory, "tasks.sock");
+export const taskDirectory = join(applicationData(), "ar3");
+
+export type ServeOptions = {
+  clock?: () => number;
+  timers?: Timers;
+  endpoint?: Endpoint;
+  // The id of this computer, once device trust knows it. Asked per connection.
+  machine?: () => string | null;
+  trusted?: (machineId: string) => boolean;
+};
+
+const tierCReason = "A tier C session lasts at most 2 hours when it is started here. Use the dashboard for a longer one.";
+// Answers that a client has not read yet.
+const unreadBytes = 1_048_576;
 
 // Local operator input is separate from the authenticated client channel.
 // Acquire exclusive socket ownership before opening or recovering the DB.
-export async function serveTasks(directory: string) {
-  checkDirectory(directory, true);
-  const path = join(directory, "tasks.sock");
-  if (Buffer.byteLength(path) > 103) throw Error("Socket path too long");
+export async function serveTasks(directory: string, options: ServeOptions = {}) {
+  const { clock = Date.now, endpoint = taskEndpoint(directory), machine = () => null, trusted = () => false } = options;
+  endpoint.directory(true);
   const peers = new Map<Socket, string>();
   const server = createServer();
-  server.listen(path);
+  server.listen(endpoint.address);
   await once(server, "listening");
   let db: DatabaseSync | undefined;
   try {
+    endpoint.channel("service");
     db = new DatabaseSync(join(directory, "tasks.sqlite"), { timeout: 3000 });
-    const tasks = new TaskService(db);
+    const sessions = createWorkingSessions({ db, clock, timers: options.timers, trusted });
+    const tasks = new SessionTasks(db, sessions);
     const recovered = tasks.recover();
-    const online = (key: string) => [...peers.values()].includes(key);
 
     server.on("connection", socket => {
       if (peers.size >= 16) return socket.destroy();
       peers.set(socket, "");
       const nonce = challenge();
       const timer = setTimeout(() => socket.destroy(), 5000);
+      let disconnect = () => {};
       socket.once("close", () => {
         clearTimeout(timer);
         peers.delete(socket);
+        disconnect();
       });
       send(socket, nonce);
       receive(socket, input => {
         const key = peers.get(socket);
         if (!key) {
           const fingerprint = authenticate(input, nonce, "AR3");
-          if (online(fingerprint)) return socket.destroy();
+          // Throws when this key is connected already, which ends this socket.
+          disconnect = sessions.connect({ fingerprint, machine: machine(), end: () => socket.destroy() });
           peers.set(socket, fingerprint);
           clearTimeout(timer);
           send(socket, { workspace: "ar3", fingerprint });
@@ -53,27 +70,30 @@ export async function serveTasks(directory: string) {
         } catch (error) {
           send(socket, failure(error));
         }
+        if (socket.writableLength > unreadBytes) socket.destroy();
       }, 8192);
     });
 
     return {
       recovered,
-      operator(input: unknown) {
-        if (input && typeof input === "object" && "op" in input &&
-            input.op === "grant" && (!("fingerprint" in input) ||
-            typeof input.fingerprint !== "string" || !online(input.fingerprint))) {
-          return { error: "not_connected" };
-        }
+      // For the dashboard, which shares this one handle and these rules.
+      db, tasks, sessions,
+      operator(input: unknown): Record<string, unknown> {
         try {
           return tasks.operator(input);
         } catch (error) {
-          return failure(error);
+          if (error instanceof Refusal) return { error: error.code };
+          const result = failure(error);
+          return result.error === "tier_c_limit" ? { ...result, reason: tierCReason } : result;
         }
       },
       async close() {
+        // Listeners of a closing connection may still read the store.
+        const closed = [...peers.keys()].map(socket => once(socket, "close"));
         for (const socket of peers.keys()) socket.destroy();
+        await Promise.all([new Promise<void>(resolve => server.close(() => resolve())), ...closed]);
+        sessions.close();
         db?.close();
-        await new Promise<void>(resolve => server.close(() => resolve()));
       }
     };
   } catch (error) {

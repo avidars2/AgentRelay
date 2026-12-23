@@ -145,6 +145,25 @@ test("the list works by keyboard and every alert leads to its cause", async () =
   expect(screen.getByRole("status")).toHaveTextContent("Settings");
 });
 
+test("an alert about a machine opens that machine, whatever was looked at before", async () => {
+  const user = userEvent.setup();
+  location.hash = "#/A/machines/conflicting-instructions";
+  render(<App source={createPreview(location.hash)} />);
+  const shown = (name: string) => screen.findByRole("heading", { name, level: 2 });
+  await screen.findByText(/synthetic data/i);
+  await user.click(screen.getByRole("button", { name: /^Render box/ }));
+  await shown("Render box");
+  // The selection still names the machine when an agent elsewhere is chosen.
+  const nav = within(screen.getByRole("navigation", { name: "Sections" }));
+  await user.click(nav.getByRole("button", { name: /^Agents/ }));
+  await user.click(screen.getAllByRole("button", { name: /^Flint/ })[0]!);
+  await user.click(bell());
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Render box/ }));
+  expect(screen.getByRole("main", { name: "Machines" })).toBeVisible();
+  await shown("Render box");
+  expect(screen.queryByRole("heading", { name: "Build laptop", level: 2 })).toBeNull();
+});
+
 test("alert times follow the view clock, not the browser clock", async () => {
   const user = userEvent.setup();
   vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2031, 0, 1));

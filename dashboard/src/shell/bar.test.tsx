@@ -20,7 +20,7 @@ vi.mock("../shared/registry", async original => {
 
 const machine = (id: string, name: string, more: Partial<Machine> = {}): Machine => ({
   id, name, platform: "macOS", host: false, discovered: true, trust: "paired", connected: true, route: null,
-  lastContact: 0, fingerprint: null, presentedFingerprint: null, ...more });
+  lastContact: 0, fingerprint: null, presentedFingerprint: null, identityWarning: null, ...more });
 const base: WorkspaceView = {
   id: "w", name: "Example Studio", version: 1, policyVersion: 1, mode: "preview", now: 0, frozen: false,
   machines: [machine("studio", "Studio Mac", { host: true }), machine("mobile", "Build laptop"),
@@ -149,4 +149,13 @@ test("Simulate leaves out the host and shows which failure is armed", async () =
   // The source drops it with a reset, and the bar follows the source.
   await user.click(screen.getByRole("button", { name: "Reset" }));
   expect(screen.queryByText(/^Armed/)).toBeNull();
+});
+
+test("the words a full bar clips stay in the page and in the names of its controls", async () => {
+  render(<App source={double().source} />);
+  expect(await screen.findByRole("combobox", { name: "Scenario" })).toBeEnabled();
+  expect(screen.getByText(/^Preview with synthetic data/)).toHaveTextContent("Nothing here reaches a real agent.");
+  const designs = within(screen.getByRole("group", { name: "Design" })).getAllByRole("radio");
+  expect(designs.map(item => item.closest("label")!.textContent)).toEqual(["A", "B", "C", "D"].map(id =>
+    expect.stringMatching(new RegExp(`^${id}.+`))));
 });

@@ -50,9 +50,10 @@ export const directedWork = (view: WorkspaceView, agentId: string) =>
   view.tasks.filter(task => task.origin === agentId && isOpen(task));
 export const finishedWork = (view: WorkspaceView, agentId: string) =>
   view.tasks.filter(task => task.owner === agentId && !isOpen(task)).sort((a, b) => b.changedAt - a.changedAt);
-// A replacement takes over what an orchestrator directs and what others own.
-export const transferable = (view: WorkspaceView, agent: Agent) =>
-  agent.role === "orchestrator" ? directedWork(view, agent.id) : ownedWork(view, agent.id);
+// The role of the replacement decides what it takes over: an orchestrator what
+// the agent directs, a builder what it owns. A reviewer takes over no task.
+export const transferable = (view: WorkspaceView, agent: Agent, role: Role = agent.role) =>
+  role === "orchestrator" ? directedWork(view, agent.id) : role === "builder" ? ownedWork(view, agent.id) : [];
 // Offered and not yet accepted. The primary builder is the one who accepts it.
 export const offeredWork = (view: WorkspaceView) =>
   view.tasks.filter(task => task.phase === "delivered" && task.owner === null);
@@ -94,6 +95,8 @@ export type RoleImpact = {
   demotedKeeps: TaskView[];
   // Offered builder work that a different primary accepts, or that waits.
   offered: TaskView[];
+  // Tier C was confirmed for the old role, so it does not follow into another.
+  lowered: boolean;
 };
 export function roleImpact(view: WorkspaceView, agent: Agent, role: Role, primary: boolean): RoleImpact {
   const unchanged = agent.role === role && agent.primary === primary;
@@ -104,24 +107,33 @@ export function roleImpact(view: WorkspaceView, agent: Agent, role: Role, primar
     unchanged, demoted, vacated,
     kept: ownedWork(view, agent.id), directed: directedWork(view, agent.id),
     demotedKeeps: demoted ? ownedWork(view, demoted.id) : [],
-    offered: builders ? offeredWork(view) : []
+    offered: builders ? offeredWork(view) : [],
+    lowered: agent.role !== role && agent.tier === "C"
   };
 }
 
-// An agent that starts as or replaces a role becomes primary only when the
-// replaced one was primary, or when no primary has an active session.
-export function promotion(view: WorkspaceView, role: Role, incoming: string | null, replaced: Agent | null) {
-  const current = activePrimary(view, role);
-  const becomesPrimary = !!replaced?.primary || !current;
-  return {
-    becomesPrimary,
-    demoted: becomesPrimary ? holder(view, role, incoming ?? "") : null,
-    stays: becomesPrimary ? null : current
-  };
+// A new session becomes primary only when no primary of its role has an
+// active session.
+export function startPosition(view: WorkspaceView, role: Role) {
+  const stays = activePrimary(view, role);
+  return { becomesPrimary: !stays, demoted: stays ? null : holder(view, role, ""), stays };
 }
 
+// A replacement gets the primary position only from the agent that holds it.
+// An empty position is no reason to promote anyone. The view never shows a
+// revoked agent as primary, although the service may still keep the position
+// for its replacement. Then this says "maybe" and does not guess.
+export function promotion(view: WorkspaceView, role: Role, replaced: Agent) {
+  const current = holder(view, role, "");
+  const becomesPrimary = current ? current.id === replaced.id : !replaced.session && "maybe" as const;
+  return { becomesPrimary, stays: becomesPrimary ? null : current };
+}
+
+// Agents of the same role. An agent that changed its role can still direct or
+// own open tasks from before, so whoever may take those over is listed too.
 export const replacements = (view: WorkspaceView, agent: Agent) =>
-  view.agents.filter(other => other.id !== agent.id && other.role === agent.role && hasActiveSession(view, other));
+  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) &&
+    (other.role === agent.role || transferable(view, agent, other.role).length > 0));
 
 // Never work that the builder directs itself.
 export const handoffTargets = (view: WorkspaceView, task: TaskView) =>
@@ -136,10 +148,18 @@ export function handoffCaution(view: WorkspaceView, task: TaskView) {
   if (task.activeRevision !== null) return "May still have effects. Settle its outcome in Tasks first.";
   return null;
 }
+// The same for a task that a replacement would take over.
+export function moveCaution(view: WorkspaceView, task: TaskView, next: Agent) {
+  if (next.role === "orchestrator") {
+    return task.owner === next.id ? `${next.name} owns this task, so it cannot direct it.` : null;
+  }
+  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : handoffCaution(view, task);
+}
 
-// Messages to a role that still wait follow the role to its new primary.
+// Messages to a role that still wait follow the role to its new primary. What
+// that agent wrote itself does not come back to it.
 export const waitingFor = (view: WorkspaceView, role: Role, next: string | null) =>
-  view.messages.filter(message => message.to.kind === "role" && message.to.role === role &&
+  view.messages.filter(message => message.to.kind === "role" && message.to.role === role && message.sender !== next &&
     message.deliveries.some(item => item.state === "queued" && item.agent !== next)).length;
 
 // Agents and clients named by an action. Used to mark an unconfirmed change.

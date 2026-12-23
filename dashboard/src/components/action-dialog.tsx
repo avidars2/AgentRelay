@@ -2,6 +2,7 @@ import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
 import { useWorkspace } from "../shared/workspace";
+import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
@@ -50,9 +51,7 @@ export function ActionDialog(props: Props) {
           onOpenAutoFocus={() => { opener.current = document.activeElement; }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            const back = opener.current;
-            if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
-            else document.getElementById("content")?.focus();
+            returnFocus(opener.current);
           }}>
           <Dialog.Title className="dialog-title">{props.title}</Dialog.Title>
           <Form {...props} close={() => setOpen(false)} />

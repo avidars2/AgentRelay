@@ -9,7 +9,7 @@ export const paths = {
   intents: "/api/intents",
   history: "/api/history"
 } as const;
-export const csrfHeader = "x-agentrelay-csrf";
+export const proofHeader = "x-agentrelay-proof";
 export const limits = { intentBytes: 16_384, frameBytes: 1_048_576, historyPage: 50,
   // Most rows kept in a view. create is refused with capacity at openTasks.
   // Long text can still pass frameBytes. The service then keeps fewer closed
@@ -39,10 +39,13 @@ export type ServerFrame =
   | { type: "delta"; now: number; delta: Delta }
   // Sent before a deliberate close so the client can explain it.
   | { type: "bye"; reason: "expired" | "shutdown" | "slow" };
-// The client only asks for a fresh snapshot. Actions use POST with anti-forgery.
+// The client only asks for a fresh snapshot. Actions use POST with the proof.
 export type ClientFrame = { type: "resync" };
-// Response to POST or GET of paths.session.
-export type SessionReply = { csrf: string; expires: number };
+// Response to POST of paths.session, the only one that ever carries the proof.
+// GET answers without it. The page sends it in proofHeader on every call and
+// after eventsProtocol in the subprotocol list of the upgrade.
+export type SessionReply = { proof: string; expires: number };
+export const eventsProtocol = "agentrelay.events";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

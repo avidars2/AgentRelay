@@ -1,4 +1,4 @@
-import type { DenialCode, HistoryEntry, Scenario, WorkspaceSource, WorkspaceView } from "../contracts";
+import type { DenialCode, HistoryEntry, Role, Scenario, WorkspaceSource, WorkspaceView } from "../contracts";
 
 // Extra controls that only the synthetic source has. The shell declares the
 // same shape, so neither side has to import the other.
@@ -32,6 +32,9 @@ export type State = {
   history: HistoryEntry[];
   receipts: Record<string, { request: string; summary: string; version: number }>;
   sequence: number;
+  // Who held a primary role when its access was revoked. The service keeps
+  // that holder until somebody takes the role, but no view shows it as primary.
+  revokedHolders: Partial<Record<Role, string>>;
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.

@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  addressKey, addressLabel, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach
+  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach,
+  recipientLabel, roleWait
 } from "./model";
 
 const view = fixture("Laptop offline");
@@ -48,6 +49,44 @@ test("a role reaches only its primary session, and unknown agents are named", ()
   const group = reach(view, { kind: "group", ids: ["sable", "gone", "sable"] });
   expect(group.agents.map(agent => agent.id)).toEqual(["sable"]);
   expect(group.missing).toEqual(["gone"]);
+});
+
+test("a revoked agent holds no role and is never reachable, and an ended session is not reachable now", () => {
+  const flint = view.agents.find(agent => agent.id === "flint")!;
+  expect(barrier(view, flint)).toBeNull();
+  const revoked = { ...flint, primary: true, session: null };
+  const without = { ...view, agents: view.agents.map(agent => agent.id === "flint" ? revoked : agent) };
+  expect(reach(without, { kind: "role", role: "builder" }).agents).toEqual([]);
+  expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
+  const ended = { ...flint, session: { expires: view.now, paused: false } };
+  expect(barrier(view, ended)).toMatchObject({ never: false, text: expect.stringContaining("Not reachable now") });
+  // What the client cannot do comes first. No session changes that.
+  expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
+    .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
+});
+
+test("a role without a working primary makes a message wait, and says for whom", () => {
+  expect(roleWait(view, "builder")).toBeNull();
+  const flint = (change: object) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint" ? { ...agent, ...change } : agent) });
+  for (const without of [flint({ primary: false }), flint({ session: null })]) {
+    expect(roleWait(without, "builder")).toBe("No session is the primary builder now. A message waits for the next one. " +
+      "If it still waits after two hours, it fails and is not sent.");
+  }
+  expect(roleWait(flint({ session: { expires: view.now, paused: false } }), "builder"))
+    .toMatch(/session of Flint has ended.*until you extend it or another session becomes primary builder.*after two hours/);
+});
+
+test("a former holder is not named as the recipient of what waits for its role", () => {
+  const name = (id: string) => view.agents.find(agent => agent.id === id)?.name ?? id;
+  const role = { kind: "role", role: "builder" } as const;
+  const label = (agent: string, state: "queued" | "delivered" | "failed") =>
+    recipientLabel(view, role, { agent, state, reason: null }, name);
+  expect(label("flint", "queued")).toBe("Flint");
+  expect(label("sable", "queued")).toBe("Next primary builder");
+  expect(label("next primary builder", "failed")).toBe("Next primary builder");
+  // What it received before stays its own.
+  expect(label("sable", "delivered")).toBe("Sable");
+  expect(recipientLabel(view, { kind: "agent", id: "sable" }, { agent: "sable", state: "queued", reason: null }, name)).toBe("Sable");
 });
 
 test("only accepted reads as taken on, and a missing reason stays missing", () => {
