@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  addressKey, addressLabel, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach
+  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach
 } from "./model";
 
 const view = fixture("Laptop offline");
@@ -48,6 +48,20 @@ test("a role reaches only its primary session, and unknown agents are named", ()
   const group = reach(view, { kind: "group", ids: ["sable", "gone", "sable"] });
   expect(group.agents.map(agent => agent.id)).toEqual(["sable"]);
   expect(group.missing).toEqual(["gone"]);
+});
+
+test("a revoked agent holds no role and is never reachable, and an ended session is not reachable now", () => {
+  const flint = view.agents.find(agent => agent.id === "flint")!;
+  expect(barrier(view, flint)).toBeNull();
+  const revoked = { ...flint, primary: true, session: null };
+  const without = { ...view, agents: view.agents.map(agent => agent.id === "flint" ? revoked : agent) };
+  expect(reach(without, { kind: "role", role: "builder" }).agents).toEqual([]);
+  expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
+  const ended = { ...flint, session: { expires: view.now, paused: false } };
+  expect(barrier(view, ended)).toMatchObject({ never: false, text: expect.stringContaining("Not reachable now") });
+  // What the client cannot do comes first. No session changes that.
+  expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
+    .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
 });
 
 test("only accepted reads as taken on, and a missing reason stays missing", () => {

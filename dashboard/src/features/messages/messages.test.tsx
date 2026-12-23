@@ -381,6 +381,30 @@ test("a role without a primary session and an unsupported service both explain t
   expect(within(composer()).getByText("This workspace service does not support that action.", { selector: ".callout" })).toBeVisible();
 });
 
+test("a revoked primary is offered neither as a role nor as an agent that can be reached", async () => {
+  const user = userEvent.setup();
+  const base = fixture("Normal day");
+  // Also when a service still reports the position of a revoked agent.
+  show({ agents: base.agents.map(agent => agent.id === "flint" ? { ...agent, session: null }
+    : agent.id === "sable" ? { ...agent, session: { expires: base.now - 1, paused: false } } : agent) });
+  await user.type(field(), "Stop the package.");
+  const names = () => within(composer()).getByLabelText("Agent");
+  expect(within(names()).getByRole("option", { name: "Flint, builder (no working session)" })).toBeInTheDocument();
+  await user.selectOptions(names(), "flint");
+  expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sendButton()).toHaveAccessibleDescription("Flint cannot receive messages. It no longer has a working session.");
+  // An ended session can come back, so its message may wait, and the operator is told.
+  expect(within(names()).getByRole("option", { name: "Sable, builder (session ended, a message waits)" })).toBeInTheDocument();
+  await user.selectOptions(names(), "sable");
+  expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(/Not reachable now/);
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  const role = within(composer()).getByLabelText(/^Role/);
+  expect(within(role).getByRole("option", { name: "builder, no primary session" })).toBeInTheDocument();
+  await user.selectOptions(role, "builder");
+  expect(sendButton()).toHaveAccessibleDescription("No session is primary for this role now. Choose one in Agents first.");
+});
+
 const agentField = () => within(composer()).getByLabelText("Agent");
 const notices = () => screen.getByRole("region", { name: "Results of your actions" });
 

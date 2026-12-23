@@ -5,7 +5,7 @@ import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
 import { ago } from "../../shared/format";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
 import { useCompose } from "./compose";
-import { addressKey, addressLabel, deliveryText, excerpt, kindText, reach, type Conversation } from "./model";
+import { addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, type Conversation } from "./model";
 
 // A real link, so it can be copied or opened like any other.
 export function SectionLink({ to, selection, children }: {
@@ -100,13 +100,15 @@ function AddressFacts({ to }: { to: Address }) {
     return <p className="text-muted">Group of {new Set(to.ids).size}. Every recipient reports its own result.</p>;
   }
   const [agent] = agents;
+  const stop = agent && barrier(view, agent);
   if (to.kind === "role") {
     return <p className="text-muted">Role address. {agent
-      ? `Reaches only its primary session, now ${agent.name}.` : "No session is primary for it now."}</p>;
+      ? `Reaches only its primary session, now ${agent.name}.` : "No session is primary for it now."}
+      {stop && ` ${stop.text}`}</p>;
   }
   if (!agent) return <p><Unknown>This agent is not in the workspace now</Unknown></p>;
   return <p className="msg-reach-line"><span className="text-muted">Direct, {agent.role}</span>
-    <AgentChip agent={agent} /></p>;
+    <AgentChip agent={agent} />{stop && <span className="msg-warn">{stop.text}</span>}</p>;
 }
 
 // Says when a result in the thread shown changes. Opening a thread says nothing.

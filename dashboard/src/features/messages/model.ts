@@ -42,15 +42,31 @@ export function addressLabel(to: Address, nameOf: (id: string) => string) {
 }
 
 // Who a message would reach as this view reports it. The service decides
-// again when it sends. A role reaches only its primary session.
+// again when it sends. A role reaches only its primary session, and an agent
+// whose access was revoked holds no role.
 export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; missing: string[] } {
   if (to.kind === "role") {
-    const primary = view.agents.find(agent => agent.role === to.role && agent.primary);
+    const primary = view.agents.find(agent => agent.role === to.role && agent.primary && agent.session);
     return { agents: primary ? [primary] : [], missing: [] };
   }
   const ids = to.kind === "agent" ? [to.id] : [...new Set(to.ids)];
   const agents = ids.flatMap(id => view.agents.find(agent => agent.id === id) ?? []);
   return { agents, missing: ids.filter(id => !agents.some(agent => agent.id === id)) };
+}
+
+// Why an agent cannot be reached now. Null means that nothing known stops it.
+// never: a message would be refused or fail. Otherwise it waits.
+export type Barrier = { never: boolean; short: string; text: string };
+export function barrier(view: WorkspaceView, { session, messaging }: Agent): Barrier | null {
+  if (!messaging.available) {
+    return { never: true, short: "cannot receive messages", text: `Cannot receive messages. ${messaging.reason}` };
+  }
+  if (!session) {
+    return { never: true, short: "no working session",
+      text: "Cannot receive messages. It no longer has a working session." };
+  }
+  return session.expires > view.now ? null : { never: false, short: "session ended, a message waits",
+    text: "Not reachable now. Its working session has ended, so a message waits until you extend it." };
 }
 
 // An operator message is always marked as human, whatever its kind.
