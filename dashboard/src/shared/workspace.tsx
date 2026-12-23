@@ -22,6 +22,9 @@ export type Notice = {
   intent?: Intent;
 };
 
+export type Settled = Exclude<Outcome, { status: "unknown" }>;
+const settledKept = 50;
+
 export type Workspace = {
   view: WorkspaceView;
   connection: Connection;
@@ -43,13 +46,18 @@ export type Workspace = {
   clearFilters(): void;
   drafts: Record<string, unknown>;
   setDraft(key: string, value: unknown): void;
-  can(kind: IntentKind): Capability;
+  // always: the service takes this one also while its kind is unavailable. Only
+  // a missing connection stops it then.
+  can(kind: IntentKind, always?: boolean): Capability;
   // Adds the operation identity. Never throws. Problems also become notices.
   submit(body: IntentBody): Promise<Outcome>;
   retry(notice: Notice): Promise<Outcome>;
   busy: number;
   notices: Notice[];
   dismiss(id: string): void;
+  // The settled answer to an operation, also after its notice is gone. Undefined
+  // while it is waiting or unknown. The newest ones are kept.
+  outcomeOf(operationId: string): Settled | undefined;
   nameOf(id: string | null): string;
 };
 
@@ -94,6 +102,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const [filters, updateFilters] = useState(noFilters);
   const [drafts, updateDrafts] = useState<Record<string, unknown>>({});
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [settled, setSettled] = useState<[string, Settled][]>([]);
   const [busy, setBusy] = useState(0);
   const scenario = preview?.scenario ?? null;
   // Late answers from before a reset belong to a workspace that is gone.
@@ -120,6 +129,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     updateDrafts({});
     updateFilters(noFilters);
     setNotices([]);
+    setSettled([]);
     run(preview);
   }, [preview]);
 
@@ -147,6 +157,11 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     }
     setBusy(count => count - 1);
     if (started !== generation.current) return outcome;
+    if (outcome.status !== "unknown") {
+      const answer = outcome;
+      setSettled(all => [[intent.operationId, answer] as [string, Settled],
+        ...all.filter(([id]) => id !== intent.operationId)].slice(0, settledKept));
+    }
     const notice: Notice = outcome.status === "confirmed"
       ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
       : outcome.status === "denied"
@@ -163,6 +178,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
     view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
     reset: () => restart(target => target.reset()),
@@ -178,7 +194,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       const { [key]: _, ...rest } = old;
       return item === undefined ? rest : { ...rest, [key]: item };
     }),
-    can: kind => connection.state === "online" ? capability(view, kind)
+    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(view, kind)
       : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." },
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
@@ -189,6 +205,6 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, busy, place, send, restart, dismiss]);
+  }), [view, connection, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
   return <Context value={value}>{children}</Context>;
 }

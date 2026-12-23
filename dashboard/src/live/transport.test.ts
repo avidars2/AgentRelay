@@ -37,14 +37,18 @@ class FakeSocket {
   static opened: FakeSocket[] = [];
   sent: string[] = [];
   closed = false;
+  onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
   constructor(readonly url: string, readonly protocols: string[]) { FakeSocket.opened.push(this); }
   send(data: string) { this.sent.push(data); }
   close() { this.closed = true; }
   // What the service does.
-  frame(frame: ServerFrame | object) { this.onmessage?.({ data: JSON.stringify(frame) }); }
-  drop() { this.onclose?.(); }
+  frame(frame: ServerFrame | object) {
+    this.onopen?.();
+    this.onmessage?.({ data: JSON.stringify(frame) });
+  }
+  drop(code = 1006) { this.onclose?.({ code }); }
 }
 
 // Reaches every other channel of the same name, never its sender.
@@ -98,8 +102,12 @@ function open(proof: string | null = session.proof) {
   }) as unknown as Storage);
   sources.push(source);
   const states: Connection["state"][] = [];
-  source.watchConnection(connection => states.push(connection.state));
-  return { source, store, states, kept };
+  const seen: Connection[] = [];
+  source.watchConnection(connection => {
+    states.push(connection.state);
+    seen.push(connection);
+  });
+  return { source, store, states, seen, kept };
 }
 async function online(proof?: string) {
   const opened = open(proof);
@@ -147,7 +155,7 @@ afterEach(() => {
 test("the launch link is exchanged, removed from the address and online waits for the snapshot", async () => {
   history.replaceState(null, "", "/?x=1#launch=token-123_AB");
   answers[`POST ${paths.session}`] = { status: 200, body: session };
-  const { source, states, kept } = open(null);
+  const { source, states, seen, kept } = open(null);
   // Gone before the first request leaves.
   expect(location.href).toBe(`${location.origin}/?x=1`);
   const first = source.snapshot();
@@ -160,16 +168,17 @@ test("the launch link is exchanged, removed from the address and online waits fo
   // The proof goes in the list that a browser lets a page set, never in the URL.
   expect(socket().protocols).toEqual([eventsProtocol, session.proof]);
   expect([...kept]).toEqual([[proofKey, session.proof]]);
-  expect(states).toEqual(["connecting"]);
+  // Signing in with the link, then connecting. Not online yet.
+  expect(seen).toEqual([{ state: "connecting", signingIn: true }, { state: "connecting" }]);
 
   socket().frame(snapshot(4));
-  expect(states).toEqual(["connecting", "online"]);
+  expect(states).toEqual(["connecting", "connecting", "online"]);
   expect((await first).version).toBe(4);
   expect((await source.snapshot()).version).toBe(4);
-  const seen: number[] = [];
-  source.subscribe(next => seen.push(next.version));
+  const versions: number[] = [];
+  source.subscribe(next => versions.push(next.version));
   socket().frame(delta(4, 5));
-  expect(seen).toEqual([5]);
+  expect(versions).toEqual([5]);
   expect(socket().sent).toEqual([]);
 });
 
@@ -184,7 +193,7 @@ test("without a link the existing session is reused, also after a used link", as
   answers[`POST ${paths.session}`] = { status: 401 };
   const { states } = await online();
   expect(requests.map(sent => `${sent.method} ${sent.path}`)).toEqual([`POST ${paths.session}`, `GET ${paths.session}`]);
-  expect(states).toEqual(["connecting", "online"]);
+  expect(states).toEqual(["connecting", "connecting", "online"]);
 });
 
 test("without a session it says signed out and tries again only when asked", async () => {
@@ -564,4 +573,97 @@ test("a retry of an uncertain action stays uncertain until the service answers f
   // Settled. A later refusal of the same operation is an ordinary one.
   answers[`POST ${paths.intents}`] = ended;
   expect((await source.submit(intent)).status).toBe("denied");
+});
+
+test("signed out says whether a link is needed, the link was no good, the session ended or the operator left", async () => {
+  const cause = (tab: ReturnType<typeof open>) => tab.seen.at(-1);
+  const fresh = open(null);
+  await vi.advanceTimersByTimeAsync(timing.askMs);
+  expect(cause(fresh)).toMatchObject({ state: "signed_out", cause: "link", reason: expect.stringContaining("not signed in") });
+
+  history.replaceState(null, "", "/#launch=used");
+  answers[`POST ${paths.session}`] = { status: 401 };
+  const used = open(null);
+  await vi.advanceTimersByTimeAsync(timing.askMs);
+  expect(cause(used)).toMatchObject({ state: "signed_out", cause: "link", reason: expect.stringContaining("already used") });
+
+  // The service was started again and knows no session.
+  const old = open("proof-0");
+  await vi.advanceTimersByTimeAsync(timing.askMs);
+  expect(cause(old)).toMatchObject({ state: "signed_out", cause: "expired" });
+
+  const [tab, other] = [await online(), await online()];
+  const [first, second] = FakeSocket.opened.slice(-2);
+  answers[`DELETE ${paths.session}`] = () => {
+    // The service says goodbye to every tab of the session before it answers.
+    first!.frame({ type: "bye", reason: "expired" });
+    second!.frame({ type: "bye", reason: "expired" });
+    return { status: 200, body: {} };
+  };
+  expect(await tab.source.signOut()).toBe(true);
+  await settle();
+  for (const gone of [tab, other]) {
+    expect(cause(gone)).toMatchObject({ state: "signed_out", cause: "operator", reason: expect.stringContaining("You signed out") });
+  }
+});
+
+test("a frame the service cannot send leads to a fresh view, and never reads as a service that is silent", async () => {
+  const { source, seen } = await online();
+  socket().drop(1011);
+  expect(seen.at(-1)).toMatchObject({ state: "reconnecting", reason: expect.stringContaining("too large") });
+  expect((await source.snapshot()).version).toBe(1);
+  await vi.advanceTimersByTimeAsync(timing.backoffMs);
+  socket().frame(snapshot(2));
+  expect(seen.at(-1)).toEqual({ state: "online" });
+  expect((await source.snapshot()).version).toBe(2);
+  // Not even the first view fits now.
+  for (let failed = 0; failed < timing.offlineAfter; failed++) {
+    socket().drop(1011);
+    await vi.advanceTimersByTimeAsync(timing.backoffMs * 2 ** failed);
+  }
+  socket().drop(1011);
+  expect(seen.at(-1)).toMatchObject({ state: "offline", reason: expect.stringContaining("answers but cannot send") });
+});
+
+test("reconnect tries at once and leaves a working connection alone", async () => {
+  const { source, states } = await online();
+  source.reconnect();
+  expect(FakeSocket.opened).toHaveLength(1);
+  socket().frame({ type: "bye", reason: "shutdown" });
+  expect(states.at(-1)).toBe("offline");
+  source.reconnect();
+  await settle();
+  expect(FakeSocket.opened).toHaveLength(2);
+  socket().frame(snapshot(1));
+  expect(states.slice(2)).toEqual(["offline", "connecting", "online"]);
+});
+
+test("a socket that never opens after a good sign-in is a refused tab, and a lost one is not", async () => {
+  const { seen } = await online();
+  socket().drop();
+  expect(seen.at(-1)).toMatchObject({ state: "reconnecting", reason: expect.stringContaining("was lost") });
+  expect(seen.at(-1)).not.toHaveProperty("cause");
+  await vi.advanceTimersByTimeAsync(timing.backoffMs);
+  socket().drop();
+  expect(seen.at(-1)).toMatchObject({ state: "reconnecting", cause: "tabs", reason: expect.stringContaining("Too many tabs") });
+  // The service itself is gone now. That is another reason.
+  answers[`GET ${paths.session}`] = "down";
+  await vi.advanceTimersByTimeAsync(timing.backoffMs * 2);
+  expect(seen.at(-1)).not.toHaveProperty("cause");
+});
+
+test("a sign-out elsewhere drops the old proof at once, also while a new link is exchanged", async () => {
+  const tab = await online();
+  const other = await online();
+  answers[`POST ${paths.session}`] = "silent";
+  answers[`DELETE ${paths.session}`] = { status: 200, body: {} };
+  const before = location.href;
+  history.replaceState(null, "", "/#launch=token-9");
+  dispatchEvent(new HashChangeEvent("hashchange", { oldURL: before, newURL: location.href }));
+  expect(tab.kept.get(proofKey)).toBe(session.proof);
+  await other.source.signOut();
+  await settle();
+  // Signed out covers this browser. The link is a newer sign-in and goes on.
+  expect(tab.kept.size).toBe(0);
+  expect(tab.states.at(-1)).toBe("connecting");
 });

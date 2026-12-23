@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { identityOpen } from "../../shared/attention";
 import { readHash, useDraft, useWorkspace } from "../../shared/workspace";
 
 type Seen = { agent: string | null; machine: string | null; shown: string | null };
@@ -30,8 +31,12 @@ export function useMachineFocus() {
       remember({ agent: selection.agent, machine: selection.machine, shown: wanted });
     }
   });
-  return view.machines.find(item => item.id === wanted)
-    ?? view.machines.find(item => item.trust === "changed") ?? view.machines[0];
+  // Shown for its warning, a machine stays when the warning ends. Otherwise the
+  // answer, or an open dialog, would vanish together with it.
+  const held = useRef<string | null>(null);
+  const waits = view.machines.find(item => item.id === held.current) ?? view.machines.find(identityOpen);
+  useEffect(() => { held.current = waits?.id ?? null; });
+  return view.machines.find(item => item.id === wanted) ?? waits ?? view.machines[0];
 }
 
 // An explicit choice decides directly, whatever was chosen before.

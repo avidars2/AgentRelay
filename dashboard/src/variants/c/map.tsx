@@ -43,10 +43,12 @@ const RegionView = ({ data: { region, idle } }: NodeProps<RegionNode>) => {
   const { machine } = region;
   const state = !machine || machine.connected === null ? "unknown" : machine.connected ? "ok" : "down";
   const clients = clientText(region);
+  const facts = regionFacts(region);
   const text = <><span className="c-region-top"><span className="c-region-name" title={region.name}>{region.name}</span>
       {clients && <span className="c-region-clients">{clients}</span>}</span>
-    <span className="c-region-facts">{regionFacts(region).map(fact =>
-      <span key={fact.text} data-tone={fact.tone}>{fact.text}</span>)}</span></>;
+    <span className="c-region-facts">{facts.map((fact, index) =>
+      // One line has room for two facts. The platform is the first to go.
+      <span key={fact.text} data-tone={fact.tone} className={facts.length > 2 && !index ? "sr-only" : undefined}>{fact.text}</span>)}</span></>;
   return <div className="c-region" data-state={idle ? "idle" : state}>
     {/* Without a machine there is nothing to open. */}
     {machine ? <button {...mark} className="c-region-head nopan">{text}</button>

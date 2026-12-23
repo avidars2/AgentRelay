@@ -64,7 +64,7 @@ function request(view: WorkspaceView, draft: Draft): NewTask {
 // The draft lives in the workspace, so the text survives a change of
 // section or design. onClose runs for Close and after a confirmed creation.
 export function NewTaskForm({ onClose }: { onClose?: () => void }) {
-  const { view, can, selection, select, notices, retry, busy, connection } = useWorkspace();
+  const { view, can, selection, select, outcomeOf, retry, busy, connection } = useWorkspace();
   const [draft, setDraft] = useDraft<Draft>("tasks.new", empty);
   const [review, setReview] = useState(false);
   // The view that the review shows and the request is built from.
@@ -122,15 +122,16 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
   // The answer can come from here or from a retry in the notice.
   useEffect(() => {
     if (!pending) return;
-    const answer = notices.find(item => item.id === pending.intent.operationId);
-    if (answer?.tone !== "ok" && answer?.tone !== "danger") return;
+    // Not from the notice, which may have been dismissed or replaced meanwhile.
+    const answer = outcomeOf(pending.intent.operationId);
+    if (!answer) return;
     setPending(undefined);
-    if (answer.tone === "danger") return setRefused(answer.text);
+    if (answer.status === "denied") return setRefused(answer.message);
     // Text written since then belongs to another task.
     if (latest.current !== pending.draft) return;
     setCreated(pending);
     setDraft(undefined);
-  }, [notices, pending]);
+  }, [outcomeOf, pending]);
 
   // The dialog stays outside the form, so its own submit never reaches this one.
   return <><form id={newTaskId} className="task-new" aria-label="New task" onSubmit={event => {

@@ -1,5 +1,8 @@
 import type { Agent, Message, Section, TaskView, WorkspaceView } from "../../contracts";
+import { identity, identityCase } from "../machines/status";
+import { identityOpen } from "../../shared/attention";
 import { isOpen, span, usageText, type Tone } from "../../shared/format";
+import { recipientOf } from "../../shared/recipient";
 import type { Selection } from "../../shared/workspace";
 
 // Most pressing first. An alert list is always sorted in this order.
@@ -70,7 +73,11 @@ function deliveryAlert(view: WorkspaceView, message: Message): Omit<Alert, "urge
   const lost = message.deliveries.filter(item => item.state === "failed" || item.state === "unknown");
   if (!lost.length) return null;
   const unknown = lost.some(item => item.state === "unknown");
-  const names = lost.map(item => view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent);
+  const names = lost.map(item => {
+    const who = recipientOf(view, message.to, item);
+    return message.to.kind === "role" && who !== "agent" ? `the ${who === "next" ? "next primary " : ""}${message.to.role}${
+      who === "role" ? " role" : ""}` : view.agents.find(agent => agent.id === item.agent)?.name ?? item.agent;
+  });
   return { key: `delivery:${message.id}`, kind: unknown ? "uncertain" : "failure", tone: unknown ? "unknown" : "danger",
     label: unknown ? "Delivery not known" : "Delivery failed",
     title: `Your ${message.kind === "coordination" ? "message" : message.kind} to ${names.join(", ")}`,
@@ -101,12 +108,20 @@ export function deriveAlerts(view: WorkspaceView): Alert[] {
   const unreachable = new Set<string>();
   for (const machine of view.machines) {
     const target: Alert["target"] = { section: "Machines", selection: { machine: machine.id } };
-    if (machine.trust === "changed") {
-      add({ key: `identity:${machine.id}`, kind: "identity", tone: "danger", label: "Identity changed",
-        title: machine.name, at: null, target,
-        detail: "It presents another fingerprint than the one you trusted. Compare both before you accept it." });
+    const warning = machine.identityWarning;
+    if (identityOpen(machine)) {
+      // One cause for as long as the warning is open, whatever the connection does.
+      const now = identityCase(machine);
+      const changed = machine.trust === "changed" && (now === "new" || now === "different");
+      add({ key: `identity:${machine.id}`, kind: "identity", tone: changed ? "danger" : "warn",
+        label: identity(machine)!.label, title: machine.name, at: warning?.firstAt ?? null, target,
+        detail: now === "again" ? "Its stored approval could not be confirmed. Compare its fingerprint and approve it again."
+          : changed ? "It presents another fingerprint than the one you trusted. Compare both before you accept it."
+          : now === "returned" ? "It was refused. The trusted key is back, but its approval could not be confirmed. End the warning, then approve it again."
+          : "It was refused, and the approved connection goes on. Compare both fingerprints and decide." });
     }
-    if (machine.trust !== "paired" || machine.connected) continue;
+    // An open warning does not end the approval, so its work waits here too.
+    if ((machine.trust !== "paired" && !warning) || machine.connected) continue;
     const owners = view.agents.filter(agent => agent.machine === machine.id &&
       open.some(task => task.owner === agent.id));
     const waiting = open.filter(task => owners.some(agent => agent.id === task.owner)).length;

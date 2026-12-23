@@ -67,7 +67,8 @@ function Results({ feed, filtered, important }: { feed: Feed; filtered: boolean;
       {entries.length === 0 ? "" : activity.next ? `Showing the newest ${count(entries)}. Older ones are not loaded.`
         : `Showing all ${count(entries)}.`}</p>
     {entries.length === 0
-      ? <Empty>{filtered ? "Nothing matches. Change the search or clear it."
+      ? <Empty>{activity.next !== null ? "Nothing in the newest part of the history. Older activity was not searched yet. Load it to go on."
+          : filtered ? "Nothing matches. Change the search or clear it."
           : important ? "No important decision is recorded yet." : "No activity is recorded yet."}</Empty>
       : <ol className="history-list" aria-label="Activity, newest first" aria-busy={activity.loading}>
           {entries.map(entry => <Entry key={entry.id} entry={entry} />)}</ol>}
@@ -138,7 +139,9 @@ export function ActivityFeed({ limit = 8, taskId = "", importantOnly = false }: 
             <p>Activity could not be loaded. {problem}</p><Button onClick={feed.reload}>Try again</Button></div>
       : <>
           <OldNote feed={feed} />
-          {entries.length === 0 ? <Empty>No activity is recorded yet.</Empty>
+          {entries.length === 0 ? <Empty>{feed.activity.next !== null
+              ? "Nothing in the newest part of the history. Open history to look further back."
+              : "No activity is recorded yet."}</Empty>
             : <ol className="history-lines" aria-label="Recent activity, newest first" aria-busy={loading}>
                 {entries.map(entry => <CompactEntry key={entry.id} entry={entry} />)}</ol>}
         </>}
