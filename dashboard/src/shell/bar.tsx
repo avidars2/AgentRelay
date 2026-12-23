@@ -1,13 +1,27 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { scenarios, variations, type Scenario } from "../contracts";
+import { useId, useReducer } from "react";
+import { scenarios, variations, type Connection, type Scenario } from "../contracts";
 import { useOverlay } from "../components/overlay";
+import type { PreviewSource } from "../shared/preview";
 import { findDesign, globalControls } from "../shared/registry";
 import { useWorkspace } from "../shared/workspace";
+import { Boundary } from "./boundary";
+import { reloadPage } from "./reload";
 
 const connectionText = {
   connecting: "Connecting", online: "Connected", reconnecting: "Reconnecting",
   offline: "Service offline", signed_out: "Signed out", error: "Connection problem"
+};
+// These do not end by waiting, so the operator gets a way out.
+const stuck: Connection["state"][] = ["offline", "signed_out", "error"];
+
+type Failure = NonNullable<PreviewSource["failure"]>;
+const failures: Record<Failure, { item: string; armed: string }> = {
+  lost_reply: { item: "Lose the reply to my next action",
+    armed: "Armed: the reply to your next action will be lost." },
+  version_conflict: { item: "Change the target before my next action",
+    armed: "Armed: the target will change before your next action." }
 };
 
 export function ShellBar() {
@@ -37,10 +51,18 @@ export function ShellBar() {
       <Simulate />
     </>}
     <div className="bar-end">
+      {/* The reason is text, because a tooltip needs a pointer. */}
       <span role="status" className="connection" data-state={connection.state}
         title={"reason" in connection ? connection.reason : undefined}>
-        {connectionText[connection.state]}</span>
-      {globalControls.map((Control, index) => <Control key={index} />)}
+        {connectionText[connection.state]}
+        {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
+      {stuck.includes(connection.state) &&
+        <button type="button" className="bar-button" onClick={reloadPage}>Reload</button>}
+      {/* One boundary each, so a broken control never hides Freeze all. */}
+      {globalControls.map((Control, index) => <Boundary key={index} fallback={retry =>
+        <span role="alert" className="control-failed">A control here failed to draw.
+          <button type="button" className="bar-button" onClick={retry}>Draw it again</button></span>}>
+        <Control /></Boundary>)}
     </div>
   </header>;
 }
@@ -48,25 +70,36 @@ export function ShellBar() {
 function Simulate() {
   const { preview, view, connection } = useWorkspace();
   const overlay = useOverlay();
+  const note = useId();
+  // The source holds what is armed. Choosing here changes no workspace state.
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   if (!preview) return null;
-  return <DropdownMenu.Root>
-    <DropdownMenu.Trigger className="bar-button">Simulate</DropdownMenu.Trigger>
-    <DropdownMenu.Portal container={overlay}>
-      <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
-        {view.machines.filter(machine => machine.trust === "paired").map(machine =>
-          <DropdownMenu.Item key={machine.id} className="menu-item"
-            onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
-            {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
-        <DropdownMenu.Separator className="menu-line" />
-        <DropdownMenu.Item className="menu-item" onSelect={() => preview.failNext("lost_reply")}>
-          Lose the reply to my next action</DropdownMenu.Item>
-        <DropdownMenu.Item className="menu-item" onSelect={() => preview.failNext("version_conflict")}>
-          Change the target before my next action</DropdownMenu.Item>
-        <DropdownMenu.Item className="menu-item"
-          onSelect={() => preview.setService(connection.state !== "online")}>
-          {connection.state === "online" ? "Take the workspace service offline"
-            : "Bring the workspace service back"}</DropdownMenu.Item>
-      </DropdownMenu.Content>
-    </DropdownMenu.Portal>
-  </DropdownMenu.Root>;
+  const armed = preview.failure ?? null;
+  const failure = (kind: Failure) => <DropdownMenu.Item className="menu-item" onSelect={() => {
+    preview.failNext(armed === kind ? null : kind);
+    redraw();
+  }}>{failures[kind].item}{armed === kind && <small>Armed. Choose it again to cancel.</small>}</DropdownMenu.Item>;
+  return <>
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className="bar-button" aria-describedby={armed ? note : undefined}>
+        Simulate</DropdownMenu.Trigger>
+      <DropdownMenu.Portal container={overlay}>
+        <DropdownMenu.Content className="menu" align="start" sideOffset={4}>
+          {/* The host runs the workspace, so it cannot leave it. */}
+          {view.machines.filter(machine => machine.trust === "paired" && !machine.host).map(machine =>
+            <DropdownMenu.Item key={machine.id} className="menu-item"
+              onSelect={() => preview.setMachineConnected(machine.id, !machine.connected)}>
+              {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
+          <DropdownMenu.Separator className="menu-line" />
+          {failure("lost_reply")}
+          {failure("version_conflict")}
+          <DropdownMenu.Item className="menu-item"
+            onSelect={() => preview.setService(connection.state !== "online")}>
+            {connection.state === "online" ? "Take the workspace service offline"
+              : "Bring the workspace service back"}</DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+    {armed && <span id={note} className="armed">{failures[armed].armed}</span>}
+  </>;
 }
