@@ -29,6 +29,9 @@ export interface WorkingSessions {
   // Every agent on that machine whose grant is still stored, also an ended
   // one. The action revokes them when the machine loses its trust.
   onMachine(tx: OperatorConsole, machineId: string): string[];
+  // Whether this device provider ends sessions before it changes trust. When
+  // this exists, the action layer accepts no other one.
+  guards?(devices: object): boolean;
 }
 
 export const noSessions = "Working-session controls are not connected to this workspace service yet.";

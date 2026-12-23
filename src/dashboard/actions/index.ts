@@ -74,6 +74,9 @@ function sent(deliveries: Delivery[]) {
 // input names one, and the host only calls this for that operator.
 export function createActionProvider(options: ActionOptions): ActionProvider & { audit: Ledger["page"] } {
   const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
+  if (devices && sessions?.guards && !sessions.guards(devices)) {
+    throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
+  }
   const ledger = openLedger(db);
   const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
 
