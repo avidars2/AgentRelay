@@ -5,7 +5,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { moveCursor, onActivate } from "./cursor";
 import { useInspect } from "./inspect";
 import { isUnsettled, live, waitsFor, type Live } from "./model";
-import { PanelHead } from "./overview";
+import { PanelHead } from "./panel";
 
 const groups: [keyof Live, string][] = [
   ["running", "Running now"], ["waiting", "Waiting"], ["unsent", "Not sent"]
@@ -51,7 +51,7 @@ export function LiveOperations() {
     <div className="cc-scroll">
       <div className="cc-row cc-columns cc-task" aria-hidden="true">
         <span>Task</span><span>Progress or what it waits for</span><span>Owner</span><span>In this state</span></div>
-      {!found.running.length && <p className="cc-idle">Nothing is running now.</p>}
+      {!found.running.length && <p className="cc-idle">No task is reported as running.</p>}
       {all.length > 0 && <div role="listbox" aria-label="Tasks by state"
         onKeyDown={event => moveCursor(event, id => show("task", id))}>
         {groups.map(([id, title]) => found[id].length > 0 && <ul key={id} role="group" aria-label={title}>

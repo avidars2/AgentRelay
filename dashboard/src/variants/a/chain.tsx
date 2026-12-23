@@ -6,7 +6,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { moveCursor, onActivate } from "./cursor";
 import { useInspect } from "./inspect";
 import { chain, currentWork, sessionLine, type Link } from "./model";
-import { PanelHead } from "./overview";
+import { PanelHead } from "./panel";
 
 function Quota({ agent }: { agent: Agent }) {
   const { view } = useWorkspace();

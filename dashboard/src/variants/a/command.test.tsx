@@ -2,9 +2,10 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { scenarios, sections, type Scenario } from "../../contracts";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { scenarios, sections, type Scenario, type WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
+import { deriveAlerts, type Alert } from "../../features/notifications/alerts";
 import { isOpen } from "../../shared/format";
 import { previewSource } from "../../preview/source";
 import { App } from "../../shell/app";
@@ -32,7 +33,7 @@ test.each(scenarios)("%s shows every agent, every open task once and every alert
   expect(screen.queryByText(/failed to draw/)).toBeNull();
   expect(screen.getAllByRole("treeitem")).toHaveLength(view.agents.length);
   const found = needs(view);
-  const alerts = [...found.first, ...found.unknown, ...found.held];
+  const alerts = Object.values(found).flat();
   expect(within(panel("Needs you")).getByRole("heading", { name: "Needs you" }).parentElement)
     .toHaveTextContent(`${alerts.length} items`);
   for (const alert of alerts) expect(within(panel("Needs you")).getAllByText(alert.title).length).toBeGreaterThan(0);
@@ -81,9 +82,27 @@ test("a stop that is not confirmed and an unsettled earlier attempt are not acti
   }
 });
 
+test.each(scenarios)("%s keeps the shared alert order, except for a stop that is not confirmed", scenario => {
+  const settled = (alert: Alert) => !alert.key.startsWith("stopping:");
+  const view = fixture(scenario);
+  expect(Object.values(needs(view)).flat().filter(settled)).toEqual(deriveAlerts(view).filter(settled));
+});
+
+test("the group of unknown outcomes never claims that the work has ended", async () => {
+  const { source } = await open("Conflicting instructions");
+  const group = screen.getByRole("list", { name: "Outcome unknown" }).parentElement!;
+  expect(group).toHaveTextContent("Stop not confirmed");
+  expect(group).toHaveTextContent("It may still run or have effects. Settle before any retry.");
+  expect(panel("Live operations")).toHaveTextContent("No task is reported as running.");
+  act(() => source.load("Laptop offline"));
+  for (const part of ["Needs you", "Live operations"]) {
+    expect(panel(part)).not.toHaveTextContent(/not running|nothing is running/i);
+  }
+});
+
 test("a failed task asks for a decision and is not listed as closed quietly", async () => {
   await open("Build failure");
-  expect(screen.getByRole("list", { name: "Decide first" })).toHaveTextContent("Package the canyon map");
+  expect(screen.getByRole("list", { name: "Failed or interrupted" })).toHaveTextContent("Package the canyon map");
   expect(screen.getByRole("list", { name: "Last closed" })).not.toHaveTextContent("Package the canyon map");
 });
 
@@ -105,6 +124,61 @@ test("arrow keys walk the chain of command and the inspector follows", async () 
   expect(screen.getAllByRole("treeitem").at(-1)).toHaveFocus();
   await user.keyboard("{Home}{ArrowUp}");
   expect(agent("Iris")).toHaveFocus();
+});
+
+test("arrow keys walk live work across its groups and the inspector follows", async () => {
+  const { user } = await open();
+  const rows = within(panel("Live operations")).getAllByRole("option");
+  expect(rows.filter(row => row.tabIndex === 0)).toEqual([rows[0]]);
+  rows[0]!.focus();
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(rows[2]).toHaveFocus();
+  expect(rows[2]).toBe(task("Merge the seam fix"));
+  expect(rows[2]).toHaveAttribute("aria-selected", "true");
+  expect(within(panel("Inspector")).getByRole("heading", { name: "Merge the seam fix" })).toBeInTheDocument();
+  await user.keyboard("{End}");
+  expect(rows.at(-1)).toHaveFocus();
+  await user.keyboard("{Home}");
+  expect(rows[0]).toHaveFocus();
+});
+
+test("arrow keys walk Needs you across its groups without opening anything", async () => {
+  const { user } = await open("Conflicting instructions");
+  const items = within(panel("Needs you")).getAllByRole("button");
+  items[0]!.focus();
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(items[2]).toHaveFocus();
+  expect(items[2]).toHaveTextContent("Bake the canyon lighting");
+  await user.keyboard("{End}{ArrowUp}");
+  expect(items.at(-2)).toHaveFocus();
+  expect(screen.getByRole("main", { name: "Overview" })).toBeInTheDocument();
+});
+
+test("an agent chosen after a task takes over the inspector", async () => {
+  const { user } = await open();
+  await user.click(task("Package the canyon map"));
+  await user.click(agent("Flint"));
+  expect(within(panel("Inspector")).getByRole("heading", { name: "Flint" })).toBeInTheDocument();
+  expect(agent("Flint")).toHaveAttribute("aria-selected", "true");
+  expect(task("Package the canyon map")).toHaveAttribute("aria-selected", "false");
+});
+
+test("a task chosen elsewhere after an agent was inspected is shown on return", async () => {
+  const { user } = await open();
+  await user.click(agent("Flint"));
+  await user.click(within(nav()).getByRole("button", { name: /^Tasks/ }));
+  await user.click(within(screen.getByRole("main")).getByRole("button", { name: "Package the canyon map" }));
+  await user.click(within(nav()).getByRole("button", { name: "Overview" }));
+  expect(within(panel("Inspector")).getByRole("heading", { name: "Package the canyon map" })).toBeInTheDocument();
+});
+
+test("a machine alert opens that machine, whatever was looked at before", async () => {
+  const { user } = await open("Conflicting instructions");
+  await user.click(within(panel("Needs you")).getByRole("button", { name: /Render box/ }));
+  await user.click(within(nav()).getByRole("button", { name: "Overview" }));
+  await user.click(agent("Flint"));
+  await user.click(within(panel("Needs you")).getByRole("button", { name: /Render box/ }));
+  expect(screen.getByRole("heading", { name: "Render box", level: 2 })).toBeInTheDocument();
 });
 
 test("Enter goes to the actions of the row and Escape returns to it", async () => {
@@ -133,8 +207,13 @@ test("a live row offers its actions, and closing a dialog stays in the inspector
   interrupt.focus();
   await user.keyboard("{Enter}");
   expect(screen.getByRole("dialog", { name: /Interrupt/ })).toBeVisible();
+  // Its Escape closes the dialog only. The row must not take the focus meanwhile.
+  const left = vi.fn();
+  const row = screen.getByRole("option", { name: /^Package the canyon map,/, hidden: true });
+  row.addEventListener("focus", left);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(interrupt).toHaveFocus());
+  expect(left).not.toHaveBeenCalled();
   await user.keyboard("{Escape}");
   expect(task("Package the canyon map")).toHaveFocus();
 });
@@ -196,6 +275,38 @@ test("missing reports read as not reported", async () => {
   view.tasks.find(item => item.id === "demo-1")!.progress = null;
   const flint = view.agents.find(item => item.id === "flint")!;
   expect(currentWork(view, flint)?.note).toBe("Working, progress not reported");
+});
+
+test("long names stay whole for assistive technology and in the inspector", async () => {
+  const source = previewSource("Normal day");
+  const machine = "Build laptop in the upstairs workshop by the window";
+  const title = "Package canyon_map_compressed_textures_final_v2x";
+  const rename = (view: WorkspaceView): WorkspaceView => ({ ...view,
+    machines: view.machines.map(item => item.id === "mobile" ? { ...item, name: machine } : item),
+    tasks: view.tasks.map(item => item.id === "demo-1" ? { ...item, title } : item) });
+  const { snapshot } = source;
+  source.snapshot = async () => rename(await snapshot());
+  render(<App source={source} />);
+  await screen.findByRole("tree");
+  expect(within(panel("Workspace status")).getByRole("button", { name: new RegExp(machine) }))
+    .toHaveAttribute("title", expect.stringContaining(machine));
+  expect(agent("Flint")).toHaveAccessibleName(expect.stringContaining(machine));
+  expect(agent("Flint")).toHaveAccessibleName(expect.stringContaining(title));
+  await userEvent.click(task(title));
+  expect(within(panel("Inspector")).getByRole("heading", { name: title })).toBeInTheDocument();
+  expect(within(panel("Inspector")).getByText(machine)).toBeInTheDocument();
+});
+
+// The test runner has no layout. This guards the rules that were measured in a browser.
+test("long names are shortened or wrapped by every part that shows them", () => {
+  const css = readFileSync("src/variants/a/command.css", "utf8");
+  const rule = (selector: string) => css.split("\n").filter(line => line.includes(selector)).join("\n");
+  for (const part of [".cc-machines b {", ".cc-machines .text-muted {", ".cc-clip {", ".cc-cell > * {"]) {
+    expect(rule(part), part).toMatch(/overflow: hidden.*text-overflow: ellipsis/);
+  }
+  for (const part of [".cc-need strong {", ".cc-need-detail {", ".cc-inspector :is(.agent-panel, .task-detail) {"]) {
+    expect(rule(part), part).toContain("overflow-wrap: anywhere");
+  }
 });
 
 test("the lines of the hierarchy follow its branches", () => {

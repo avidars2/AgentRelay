@@ -15,7 +15,7 @@ export function StatusStrip() {
   const found = needs(view);
   const work = live(view);
   const unknown = view.tasks.filter(isUnsettled).length;
-  const deciding = found.first.length + found.held.length;
+  const deciding = found.first.length + found.stopped.length + found.held.length;
   // Machines that do work here or that need a decision. The others are a count.
   const listed = view.machines.filter(machine => machine.trust === "paired" || machine.trust === "changed");
   const rest = view.machines.length - listed.length;
@@ -23,11 +23,12 @@ export function StatusStrip() {
     <ul className="cc-machines">
       {listed.map(machine => {
         const state = machine.trust === "changed" ? trust(machine) : connection(machine);
-        return <li key={machine.id}><button type="button" onClick={() => open(machine.id)} title={state.detail}>
+        return <li key={machine.id}><button type="button" onClick={() => open(machine.id)}
+          title={`${machine.name}. ${state.detail}`}>
           <b>{machine.name}</b><Chip tone={state.tone}>
             {`${state.label}, ${count(agentsOn(view, machine.id).length, "agent")}`}</Chip></button></li>;
       })}
-      {rest > 0 && <li><button type="button" onClick={() => go("Machines")}><b>{rest} more</b>
+      {rest > 0 && <li className="cc-rest"><button type="button" onClick={() => go("Machines")}><b>{rest} more</b>
         <span className="text-muted">Not trusted</span></button></li>}
     </ul>
     <dl className="cc-readouts">

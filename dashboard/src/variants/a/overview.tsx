@@ -1,5 +1,4 @@
 import { ArrowUpRight } from "lucide-react";
-import type { ReactNode } from "react";
 import { Button } from "../../components/ui";
 import { AgentActions, AgentDetail } from "../../features/agents";
 import { TaskDetail } from "../../features/tasks";
@@ -8,6 +7,7 @@ import { ChainOfCommand } from "./chain";
 import { inspectorId, leaveInspector, useInspect } from "./inspect";
 import { LiveOperations } from "./live";
 import { NeedsYou } from "./needs";
+import { PanelHead } from "./panel";
 
 export function Overview() {
   return <div className="cc-overview">
@@ -16,10 +16,6 @@ export function Overview() {
     <div className="cc-center"><ChainOfCommand /><LiveOperations /></div>
     <Inspector />
   </div>;
-}
-
-export function PanelHead({ title, children }: { title: string; children?: ReactNode }) {
-  return <header className="cc-head"><h2>{title}</h2>{children}</header>;
 }
 
 function Inspector() {

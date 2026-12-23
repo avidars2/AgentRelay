@@ -11,16 +11,16 @@ export const isUnsettled = (task: TaskView) => isOpen(task) && (task.phase === "
   task.phase === "cancelling" || task.hold === "partial" ||
   (task.phase === "correction" && task.activeRevision !== null));
 
-export type Needs = { first: Alert[]; unknown: Alert[]; held: Alert[] };
-// The shared alert order, cut into three groups. A stop that is not confirmed
-// is settled the same way as an unknown outcome, so it stands with those.
+export type Needs = { first: Alert[]; unknown: Alert[]; stopped: Alert[]; held: Alert[] };
+// The shared alert order, cut into four groups. Only a stop that is not
+// confirmed moves up. It is settled the same way as an unknown outcome.
 export function needs(view: WorkspaceView): Needs {
   const unsettled = new Set(view.tasks.filter(isUnsettled).map(task => task.id));
-  const groups: Needs = { first: [], unknown: [], held: [] };
+  const groups: Needs = { first: [], unknown: [], stopped: [], held: [] };
   for (const alert of deriveAlerts(view)) {
     const task = alert.target.section === "Tasks" ? alert.target.selection.task : null;
     const group = alert.kind === "uncertain" || (task && unsettled.has(task)) ? "unknown"
-      : alert.urgent ? "first" : "held";
+      : alert.kind === "conflict" ? "first" : alert.urgent ? "stopped" : "held";
     groups[group].push(alert);
   }
   return groups;
@@ -74,19 +74,16 @@ export function currentWork(view: WorkspaceView, agent: Agent): Work | null {
 export const sessionLine = (view: WorkspaceView, { session }: Agent) => !session ? "No working session"
   : session.expires <= view.now ? `Ended ${ago(view, session.expires)}` : left(view, session.expires);
 
-// One line of the hierarchy. rails says, per level, whether the line of an
-// earlier branch still runs past this row.
+// One line of the hierarchy. rails says, per level below the top, whether the
+// line of that branch still runs past this row.
 export type Link = { agent: Agent; boss: Agent | null; level: number; position: number; siblings: number; rails: boolean[] };
 export function chain(view: WorkspaceView): Link[] {
-  const walk = (branches: Branch[], boss: Agent | null, rails: boolean[]): Link[] => branches.flatMap((branch, index) => {
-    const more = index < branches.length - 1;
+  const walk = (branches: Branch[], boss: Agent | null, above: boolean[]): Link[] => branches.flatMap((branch, index) => {
+    const rails = boss ? [...above, index < branches.length - 1] : [];
     return [
       { agent: branch.agent, boss, level: rails.length + 1, position: index + 1, siblings: branches.length, rails },
-      ...walk(branch.reports, branch.agent, [...rails, more])
+      ...walk(branch.reports, branch.agent, rails)
     ];
   });
-  // The rails of a child describe its ancestors and itself below the top.
-  const fix = (links: Link[]) => links.map(link => ({ ...link,
-    rails: link.level === 1 ? [] : [...link.rails.slice(1), link.position < link.siblings] }));
-  return fix(walk(hierarchy(view), null, []));
+  return walk(hierarchy(view), null, []);
 }
