@@ -303,7 +303,7 @@ function crowd(view: WorkspaceView) {
   second!.state = "paused";
   third!.session!.expires = view.now - 50 * minute;
   view.machines.find(machine => !machine.host && machine.trust === "paired")!.connected = null;
-  view.machines[0]!.identityWarning = { attempts: 2, firstAt: view.now - 3 * hour, lastAt: view.now - 2 * hour };
+  view.machines[0]!.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 2, firstAt: view.now - 3 * hour, lastAt: view.now - 2 * hour };
   const add = (id: string, more: Partial<TaskView>) => view.tasks.push({ ...structuredClone(view.tasks[0]!), id, title: `Task ${id}`, phase: "accepted", hold: null,
     pending: null, owner: null, origin: null, activeRevision: null, requires: [], evidence: null, overdue: false, progress: null, changedAt: view.now - 40 * day, ...more });
   for (let index = 0; index < 9; index++) add(`calm-${index}`, { priority: 1, overdue: index === 0, requires: index < 3 ? ["gone", "lost"].slice(index % 2) : [], owner: index === 4 ? second!.id : null });
@@ -387,7 +387,7 @@ for (const scenario of scenarios) {
     push(view => {
       const agent = view.agents.at(-1)!, machine = view.machines.find(row => row.trust === "paired" && !row.identityWarning)!;
       agent.state = "unknown";
-      machine.identityWarning = { attempts: 1, firstAt: view.now - 2 * hour, lastAt: view.now - 2 * hour };
+      machine.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 1, firstAt: view.now - 2 * hour, lastAt: view.now - 2 * hour };
     });
     await compare("something appeared");
     // Within the same tick of the clock, and then ten minutes later.

@@ -340,7 +340,7 @@ const cases: Case[] = [
     first!.session = null;
     const states = ["paused", "unknown", "expired", "busy externally", "offline"] as const;
     others.forEach((agent, index) => { agent.state = states[index % states.length]!; });
-    view.machines[0]!.identityWarning = { attempts: 2, firstAt: view.now - hour, lastAt: view.now - hour };
+    view.machines[0]!.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 2, firstAt: view.now - hour, lastAt: view.now - hour };
     const template = view.tasks[0]!;
     const task = (id: string, more: Partial<typeof template>) => view.tasks.push({ ...structuredClone(template), id, title: `Task named ${id}`,
       phase: "accepted", hold: null, pending: null, owner: null, origin: null, activeRevision: null, requires: [], evidence: null,

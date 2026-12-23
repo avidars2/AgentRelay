@@ -220,7 +220,7 @@ test("a task with an item of its own is not repeated by the item of its agent", 
 
 test("another key for a trusted machine is an item, and does not claim its work", () => {
   const warned = (view: WorkspaceView) => {
-    view.machines.find(machine => machine.name === "Build laptop")!.identityWarning = { attempts: 2, firstAt: view.now - hour, lastAt: view.now - minute };
+    view.machines.find(machine => machine.name === "Build laptop")!.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 2, firstAt: view.now - hour, lastAt: view.now - minute };
   };
   const [plain, result] = [open("Normal day"), open("Normal day", warned)];
   expect(result.waits.find(strip => strip.label === "Another key was presented"))
@@ -272,7 +272,7 @@ test("a key warning claims nothing about the work of a machine that is not conne
   for (const connected of [true, false, null]) {
     const { waits } = open("Normal day", view => {
       Object.assign(view.machines.find(machine => machine.id === "mobile")!, { connected,
-        identityWarning: { attempts: 1, firstAt: view.now, lastAt: view.now } });
+        identityWarning: { fingerprint: "5b07-fe19-d6a2", attempts: 1, firstAt: view.now, lastAt: view.now } });
     });
     expect(waits.find(strip => strip.label === "Another key was presented")!.detail)
       .toBe("Presented 1 time and not settled yet. This warning does not block work.");
@@ -318,7 +318,7 @@ test("work that nobody confirms any more is not before the mark, because the vie
 test("an item that appears after Caught up with an older time is new here, not since the mark", () => {
   const { view, ...before } = open("Normal day");
   const mark = moved(view.now, { known: strips(before).map(stamp) });
-  view.machines.find(machine => machine.id === "mobile")!.identityWarning = { attempts: 1, firstAt: view.now - 2 * hour, lastAt: view.now - 2 * hour };
+  view.machines.find(machine => machine.id === "mobile")!.identityWarning = { fingerprint: "5b07-fe19-d6a2", attempts: 1, firstAt: view.now - 2 * hour, lastAt: view.now - 2 * hour };
   view.agents.find(agent => agent.id === "moss")!.state = "unknown";
   const read = () => strips(brief(view, deriveAlerts(view), { mark, since: [], gap: null }));
   const side = (label: string) => read().find(strip => strip.label === label)!.side;
