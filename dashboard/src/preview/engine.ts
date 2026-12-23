@@ -146,7 +146,10 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     const able = capability(state.view, body.kind);
     need(able.available, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
-    for (const id of touched(body as IntentBody)) if (!state.following.includes(id)) state.following.push(id);
+    // Closing a task can also trim it out of the view. Then nothing is left to follow.
+    for (const id of touched(body as IntentBody)) {
+      if (!state.following.includes(id) && state.view.tasks.some(task => task.id === id)) state.following.push(id);
+    }
     const { version } = state.view;
     state.receipts[operationId] = { request, summary, version };
     return { state, outcome: { status: "confirmed", duplicate: false, version, summary } };

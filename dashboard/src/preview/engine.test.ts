@@ -598,6 +598,25 @@ test("the oldest closed tasks leave the view, are counted and stay in history", 
   expect(start.view.omitted).toEqual({ tasks: 0, messages: 0 });
 });
 
+test("a task that leaves the view as it closes is not followed", () => {
+  let state = seed("Normal day");
+  // Open work requires every other closed task, so the newest closed one leaves first.
+  const spare = task(state, "seam-fix");
+  for (let count = state.view.tasks.filter(item => ["completed", "cancelled", "superseded"].includes(item.phase)).length;
+    count < limits.closedTasks; count++) {
+    state.view.tasks.push({ ...structuredClone(spare), id: `spare-${count}` });
+    state.meta[`spare-${count}`] = structuredClone(state.meta[spare.id]!);
+  }
+  task(state, "seam-merge").requires = state.view.tasks.filter(item => item.phase !== "created").map(item => item.id);
+  state = done(state, { kind: "cancel", ...on(state, "compass-icons") });
+  expect(task(state, "compass-icons")).toBeUndefined();
+  expect(state.following).toEqual([]);
+  const away = structuredClone(state);
+  setConnected(away, "mobile", false);
+  expect(agent(away, "flint").state).toBe("offline");
+  done(state, { kind: "revoke", agentId: "flint", ...rules(state) });
+});
+
 test("a message has at most 1600 characters", () => {
   const state = seed("Normal day");
   done(state, say("flint", { text: "x".repeat(1_600) }));
