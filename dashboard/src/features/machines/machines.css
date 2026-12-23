@@ -1,0 +1,46 @@
+/* Theme tokens only, so every design can restyle this section. */
+@layer components {
+  .machines { display: grid; gap: calc(var(--gap) * 1.25); max-width: 72rem; }
+  .machines h1 { font: 600 1.375rem/1.3 var(--display); }
+  .machines h2 { font: 600 1.0625rem/1.3 var(--display); }
+  .machines h3 { font-weight: 600; }
+  :is(.machines, .fingerprints) code { font-family: var(--code); }
+  .machines > section { display: grid; gap: .5rem; }
+
+  .machines-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+  .machines-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  .machines-table :is(th, td) { padding: .5rem .75rem; text-align: left; vertical-align: top; }
+  .machines-table thead th { color: var(--muted); font-weight: 600; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  .machines-table tbody tr + tr { border-top: 1px solid var(--line); }
+  .machines-table tbody th { font-weight: 400; }
+  .machine-cell { display: grid; gap: .125rem; }
+  .machines-table tr[data-current] { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 3px 0 var(--accent); }
+  .machine-pick { justify-self: start; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .host-flag { justify-self: start; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+
+  .machine-detail {
+    display: grid; gap: .875rem; padding: 1rem; border: 1px solid var(--line);
+    border-radius: var(--round); background: var(--surface);
+  }
+  .machine-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+  .fingerprints { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin-top: .5rem; }
+  .fingerprints dt { color: var(--muted); font-size: .8125rem; }
+  .fingerprints code { font-size: 1.125rem; font-weight: 600; letter-spacing: .04em; }
+
+  .session-list { display: grid; border: 1px solid var(--line); border-radius: var(--round); }
+  .session-row {
+    display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(9rem, 1fr) auto; gap: .25rem 1rem;
+    align-items: center; padding: .625rem .75rem;
+  }
+  .session-row + .session-row { border-top: 1px solid var(--line); }
+  .session-row[aria-current] { background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: inset 3px 0 var(--accent); }
+  .session-who, .session-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; }
+  .session-note { grid-column: 1 / 3; color: var(--muted); font-size: .875rem; }
+  .session-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .session-row .session-actions { grid-column: 3; grid-row: 1 / 3; justify-content: flex-end; }
+  .device-actions { display: grid; gap: .5rem; }
+  .presets { display: grid; gap: .25rem; }
+  .presets legend { font-weight: 600; margin-bottom: .25rem; }
+  .presets .check { font-weight: 400; }
+
+}

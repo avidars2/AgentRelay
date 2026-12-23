@@ -1,0 +1,18 @@
+/* Theme tokens only, so every design can restyle this section. */
+@layer components {
+  .settings { display: grid; gap: calc(var(--gap) * 1.25); max-width: 72rem; }
+  .settings h1 { font: 600 1.375rem/1.3 var(--display); }
+  .settings h2 { font: 600 1.0625rem/1.3 var(--display); }
+  .settings h3 { font-weight: 600; }
+  .settings-panel {
+    display: grid; gap: .875rem; padding: 1rem; border: 1px solid var(--line);
+    border-radius: var(--round); background: var(--surface);
+  }
+  .preset-line { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .preset-line li { padding: .125rem .625rem; border: 1px solid var(--line); border-radius: 99px; }
+  .preset-line li[data-default] { border-color: var(--accent); font-weight: 600; }
+  .guide { display: grid; gap: .5rem; }
+  .guide ol { list-style: decimal; padding-left: 1.5rem; display: grid; gap: .25rem; }
+  .guide-missing { display: block; color: var(--warn); font-weight: 600; }
+  .settings-inline { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+}

@@ -1,0 +1,66 @@
+// Four separate facts about a machine: discovered, paired, connected and
+// authorized. None of them implies another, so each has its own wording.
+import type { Agent, Machine, WorkSession, WorkspaceView } from "../../contracts";
+import { ago, isOpen, left, type Tone } from "../../shared/format";
+
+export type Status = { label: string; tone: Tone; detail: string };
+
+export const presetLabel = (ms: number) =>
+  ms < 3_600_000 ? `${ms / 60_000} minutes` : `${ms / 3_600_000} hours`;
+
+export const discovery = (machine: Machine): Status => machine.discovered
+  ? { label: "Discovered", tone: "neutral",
+      detail: "Advertises AgentRelay on the local network. Discovery alone grants no access." }
+  : { label: "Not discovered", tone: "neutral", detail: "Does not advertise on the local network now." };
+
+const trustText: Record<Machine["trust"], Status> = {
+  unpaired: { label: "Not paired", tone: "neutral", detail: "You have not approved this machine. It cannot connect." },
+  paired: { label: "Paired", tone: "ok",
+    detail: "You approved this machine to connect. Trust never grants or renews a working session." },
+  changed: { label: "Identity changed", tone: "warn",
+    detail: "It presents a different identity than the one you trusted. It needs fresh approval." },
+  revoked: { label: "Trust removed", tone: "neutral",
+    detail: "You removed trust. It must be forgotten and paired again to return." }
+};
+export const trust = (machine: Machine): Status => trustText[machine.trust];
+
+// Only a paired machine is expected to be reachable, so only it can be offline.
+export const connection = (machine: Machine): Status => machine.connected === null
+  ? { label: "Connection unknown", tone: "unknown", detail: "The service did not report whether it is connected." }
+  : machine.connected
+    ? { label: "Connected", tone: "ok", detail: "Reachable now. Being connected never renews a working session." }
+    : { label: "Not connected", tone: machine.trust === "paired" ? "danger" : "neutral",
+        detail: machine.trust === "paired" ? "Not reachable now. Session clocks keep running while it is away."
+          : "Not reachable now." };
+
+export type SessionState = "none" | "expired" | "paused" | "active";
+export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>
+  !session ? "none" : session.expires <= view.now ? "expired" : session.paused ? "paused" : "active";
+
+// The shortest preset. Less time than this is worth a look.
+const soon = 1_800_000;
+export function sessionClock(view: WorkspaceView, session: WorkSession | null): Pick<Status, "label" | "tone"> {
+  switch (sessionState(view, session)) {
+    case "none": return { label: "No working session", tone: "neutral" };
+    case "expired": return { label: `Session expired ${ago(view, session!.expires)}`, tone: "warn" };
+    case "paused": return { label: `Paused, ${left(view, session!.expires)}`, tone: "warn" };
+    default: return { label: left(view, session!.expires), tone: session!.expires - view.now < soon ? "warn" : "ok" };
+  }
+}
+
+export const agentsOn = (view: WorkspaceView, machineId: string) =>
+  view.agents.filter(agent => agent.machine === machineId);
+export const openTasksOf = (view: WorkspaceView, agent: Agent) =>
+  view.tasks.filter(task => task.owner === agent.id && isOpen(task));
+
+// Authorized means a working session exists for an agent on this machine.
+export function authorization(view: WorkspaceView, machine: Machine): Status {
+  const states = agentsOn(view, machine.id).map(agent => sessionState(view, agent.session));
+  const parts = (["active", "paused", "expired"] as const)
+    .map(state => [states.filter(item => item === state).length, state] as const)
+    .filter(([count]) => count > 0);
+  const detail = "Each agent needs its own working session. It ends on time, whatever the connection.";
+  if (!parts.length) return { label: "No working session", tone: "neutral", detail };
+  return { label: parts.map(([count, state]) => `${count} ${state}`).join(", "),
+    tone: parts.every(([, state]) => state === "active") ? "ok" : "warn", detail };
+}

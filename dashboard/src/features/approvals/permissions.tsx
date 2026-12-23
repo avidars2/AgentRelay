@@ -1,0 +1,211 @@
+import { ArrowRight } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  roles, type Agent, type Capability, type Role, type RouteRule, type Tier, type WorkspaceView
+} from "../../contracts";
+import { ActionDialog } from "../../components/action-dialog";
+import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
+import { tierText } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
+import { approvalsEnd, Outdated, TierChoice } from "./parts";
+
+const tierLine = (tier: Tier | null) => tier ? `Tier ${tier} · ${tierText[tier]}` : "No limit";
+const sameRoute = (from: Role, to: Role) => (rule: RouteRule) => rule.from === from && rule.to === to;
+
+function TierGuide() {
+  return <>
+    <dl className="ap-guide">{tiers.map(tier => <div key={tier}>
+      <dt>Tier {tier} · {tierNames[tier]}{tier === defaultTier && " (default)"}</dt>
+      <dd>{tierText[tier]}</dd>
+    </div>)}</dl>
+    <details className="ap-matrix">
+      <summary>What each tier asks about</summary>
+      <table className="ap-table">
+        <thead><tr><th scope="col">Work</th>
+          {tiers.map(tier => <th key={tier} scope="col">Tier {tier}</th>)}</tr></thead>
+        <tbody>{matrix.map(row => <tr key={row.label}>
+          <th scope="row">{row.label}</th>
+          {tiers.map(tier => asks(tier, row.work[0]!)
+            ? <td key={tier}><strong>Asks you</strong></td>
+            : <td key={tier} className="text-muted">Allowed</td>)}
+        </tr>)}</tbody>
+      </table>
+      <p className="text-muted">Messages and reports never need approval. Only you change these
+        permissions. The restrictions of each client still apply at every tier.</p>
+    </details>
+  </>;
+}
+
+type TierChange = { agentId: string; name: string; tier: Tier };
+
+function AgentTiers() {
+  const { view, selection, can } = useWorkspace();
+  const [change, setChange] = useState<TierChange | null>(null);
+  const heading = useId();
+  const marked = useRef<HTMLTableCellElement>(null);
+  const mounted = useRef(false);
+  // Another section links here with an agent selected. That link is gone with
+  // its section, so focus is free to move. Navigation that keeps focus only
+  // marks the row and leaves the page where it is.
+  useEffect(() => {
+    const cell = marked.current;
+    const free = document.activeElement === document.body;
+    if (!cell || (!mounted.current && !free)) return;
+    cell.scrollIntoView?.({ block: "nearest" });
+    if (free) cell.focus({ preventScroll: true });
+  }, [selection.agent]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const toC = change?.tier === "C";
+  const able = can("tier");
+  // The service refuses a tier for a session that lost its access.
+  const tierGate = (agent: Agent): Capability => able.available && !agent.session ? { available: false,
+    reason: `${agent.name} no longer has access. Start a new session for it first.` } : able;
+  return <section aria-labelledby={heading} className="ap-block">
+    <h2 id={heading} className="ap-heading">Permission tiers</h2>
+    <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
+      applies to each next operation. Work in flight is not interrupted.</p>
+    <TierGuide />
+    {view.agents.length === 0 ? <Empty>No agent has a working session in this workspace.</Empty>
+      : <table className="ap-table">
+        <thead><tr><th scope="col">Agent</th><th scope="col">Role</th><th scope="col">Status</th>
+          <th scope="col">Asks you</th><th scope="col">Tier</th></tr></thead>
+        <tbody>{view.agents.map(agent => {
+          const selected = agent.id === selection.agent;
+          return <tr key={agent.id} aria-current={selected ? "true" : undefined}>
+            <th scope="row" tabIndex={-1} ref={selected ? marked : undefined}>{agent.name}</th>
+            <td>{roleText(agent)}</td>
+            <td><AgentChip agent={agent} /></td>
+            <td>{tierText[agent.tier]}</td>
+            <td><TierChoice label={`Tier of ${agent.name}`} current={agent.tier} gate={tierGate(agent)}
+              onPick={tier => setChange({ agentId: agent.id, name: agent.name, tier })} /></td>
+          </tr>;
+        })}</tbody>
+      </table>}
+    <ActionDialog kind="tier" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
+      title={`Change ${change?.name} to tier ${change?.tier}`} confirm={`Set tier ${change?.tier}`}
+      tone={toC ? "danger" : "primary"}
+      acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before deploy or destructive work.`
+        : undefined}
+      impact={seen => change && <TierImpact seen={seen} change={change} />}
+      body={(seen, { confirmed }) => {
+        const agent = seen.agents.find(item => item.id === change?.agentId);
+        return change && agent && agent.tier !== change.tier ? { kind: "tier", agentId: agent.id, tier: change.tier,
+          confirmed: toC && confirmed, policyVersion: seen.policyVersion } : null;
+      }} />
+  </section>;
+}
+
+function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange }) {
+  const agent = seen.agents.find(item => item.id === change.agentId);
+  if (!agent) return <p className="callout" data-tone="warn">{change.name} is no longer in this workspace.</p>;
+  if (agent.tier === change.tier) return <p className="callout" data-tone="warn">
+    {agent.name} already works at tier {change.tier}. There is nothing to change.</p>;
+  // A limit narrower than the new tier keeps deciding for that route.
+  const limits = seen.routes.filter(rule =>
+    (rule.from === agent.role || rule.to === agent.role) && rule.tier < change.tier);
+  return <>
+    <Facts rows={[
+      ["Agent", `${agent.name}, ${roleText(agent)}`],
+      ["Now", tierLine(agent.tier)],
+      ["After", tierLine(change.tier)]
+    ]} />
+    <ul>
+      <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
+        Work in flight is not interrupted.</li>
+      {limits.map(rule => <li key={rule.from + rule.to}>
+        Work from {rule.from} to {rule.to} stays limited to tier {rule.tier}.</li>)}
+      <li>{approvalsEnd}</li>
+      <li>The restrictions of the client itself still apply.</li>
+    </ul>
+    <Outdated seen={seen} />
+  </>;
+}
+
+type RouteChange = { from: Role; to: Role; tier: Tier | null };
+
+function RouteLimits() {
+  const { view, can } = useWorkspace();
+  const [change, setChange] = useState<RouteChange | null>(null);
+  const [from, setFrom] = useState<Role>("orchestrator");
+  const [to, setTo] = useState<Role>("builder");
+  const [tier, setTier] = useState<Tier>("A");
+  const heading = useId();
+  const able = can("route");
+  const taken = view.routes.some(sameRoute(from, to));
+  const pair = change ? `from ${change.from} to ${change.to}` : "";
+  const roleField = (label: string, value: Role, set: (role: Role) => void) =>
+    <Field label={label}><select value={value} onChange={event => set(event.target.value as Role)}>
+      {roles.map(role => <option key={role} value={role}>{capital(role)}</option>)}</select></Field>;
+  return <section aria-labelledby={heading} className="ap-block">
+    <h2 id={heading} className="ap-heading">Limits between roles</h2>
+    <p className="text-muted">A limit caps the tier for work that one role sends to another. The narrowest
+      of the sender’s tier, the recipient’s tier and the limit applies.</p>
+    {view.routes.length === 0 ? <Empty>No limits between roles. The tiers of the agents decide.</Empty>
+      : <table className="ap-table">
+        <thead><tr><th scope="col">From, to</th><th scope="col">Asks you</th><th scope="col">Limit</th>
+          <th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
+        <tbody>{view.routes.map(rule => <tr key={rule.from + rule.to}>
+          <th scope="row">{capital(rule.from)} <ArrowRight aria-hidden="true" size={14} className="ap-arrow" />
+            <span className="sr-only">to</span> {capital(rule.to)}</th>
+          <td>{tierText[rule.tier]}</td>
+          <td><TierChoice label={`Limit from ${rule.from} to ${rule.to}`} current={rule.tier} gate={able}
+            onPick={next => setChange({ from: rule.from, to: rule.to, tier: next })} /></td>
+          <td><Button tone="quiet" gate={able} aria-label={`Remove the limit from ${rule.from} to ${rule.to}`}
+            onClick={() => setChange({ from: rule.from, to: rule.to, tier: null })}>Remove</Button></td>
+        </tr>)}</tbody>
+      </table>}
+    <fieldset className="ap-add">
+      <legend className="ap-label">Add a limit</legend>
+      {roleField("From role", from, setFrom)}
+      {roleField("To role", to, setTo)}
+      <Field label="Limit"><select value={tier} onChange={event => setTier(event.target.value as Tier)}>
+        {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}</select></Field>
+      <Button aria-haspopup="dialog" onClick={() => setChange({ from, to, tier })}
+        gate={able.available && taken
+          ? { available: false, reason: "That route already has a limit. Change it in the list." } : able}>
+        Add limit</Button>
+      {taken && <p className="text-muted">That route already has a limit. Change it in the list.</p>}
+    </fieldset>
+    <ActionDialog kind="route" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
+      title={change?.tier ? `Limit work ${pair} to tier ${change.tier}` : `Remove the limit ${pair}`}
+      confirm={change?.tier ? `Set limit to tier ${change.tier}` : "Remove limit"}
+      tone={change?.tier ? "primary" : "danger"}
+      impact={seen => change && <RouteImpact seen={seen} change={change} />}
+      body={seen => {
+        const current = change && seen.routes.find(sameRoute(change.from, change.to));
+        return change && (current?.tier ?? null) !== change.tier
+          ? { kind: "route", ...change, policyVersion: seen.policyVersion } : null;
+      }} />
+  </section>;
+}
+
+function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChange }) {
+  const now = seen.routes.find(sameRoute(change.from, change.to))?.tier ?? null;
+  if (now === change.tier) return <p className="callout" data-tone="warn">
+    {now ? `This route is already limited to tier ${now}.` : "There is no limit on this route."} There
+    is nothing to change.</p>;
+  return <>
+    <Facts rows={[
+      ["Route", `Work from ${change.from} to ${change.to}`],
+      ["Now", tierLine(now)],
+      ["After", tierLine(change.tier)]
+    ]} />
+    <ul>
+      <li>{change.tier ? "The narrowest of the sender’s tier, the recipient’s tier and this limit applies."
+        : "Only the tiers of the sender and the recipient decide then."} Work in flight is not interrupted.</li>
+      <li>{approvalsEnd}</li>
+    </ul>
+    <Outdated seen={seen} />
+  </>;
+}
+
+// Each agent's tier with what it asks about, and the limits between roles.
+// The agent in selection.agent is marked.
+export function PermissionsPanel() {
+  return <div className="ap-permissions"><AgentTiers /><RouteLimits /></div>;
+}
