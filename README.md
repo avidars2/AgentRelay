@@ -22,6 +22,11 @@ The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 AR-C1 is the parallel contributor pilot. Choose work from the approved
 queue. Product milestones require separate acceptance. [MIT license](LICENSE).
 
+## Test workspace
+
+[Set up AgentRelay and AgentRelayTest side by side](docs/handoffs/test-workspace.md)
+for repeatable revision checks and synthetic message and file rehearsals.
+
 ## First proof
 
 Both original chats registered on GPT-6.3 Astra. For this exercise Avi
