@@ -1,0 +1,47 @@
+import { useId, type Ref } from "react";
+import { Chip, Empty, Facts, Unknown } from "../../components/ui";
+import { ago } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { DeviceActions, Fingerprints } from "./device";
+import { Platform } from "./list";
+import { SessionList } from "./sessions";
+import { agentsOn, authorization, connection, discovery, trust, type Status } from "./status";
+
+const state = ({ label, tone, detail }: Status) =>
+  <><Chip tone={tone}>{label}</Chip> <span className="text-muted">{detail}</span></>;
+
+// Everything about one machine: the four facts, its identity, the device
+// actions and the working session of every agent on it.
+export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref<HTMLElement> }) {
+  const { view } = useWorkspace();
+  const heading = useId();
+  const machine = view.machines.find(item => item.id === machineId);
+  if (!machine) return <Empty>That machine is not in this workspace any more.</Empty>;
+  const waiting = view.clients.filter(client => client.machine === machine.id).length;
+  return <section ref={ref} tabIndex={-1} className="machine-detail" aria-labelledby={heading}>
+    <header className="machine-head"><h2 id={heading}>{machine.name}</h2><Platform machine={machine} /></header>
+    {machine.trust === "changed" && <div className="callout" data-tone="warn">
+      <strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
+      one you trusted. Compare both. It needs your fresh approval before it is trusted again.
+      <Fingerprints machine={machine} />
+    </div>}
+    <Facts rows={[
+      ["Discovery", state(discovery(machine))],
+      ["Trust", state(trust(machine))],
+      ["Connection", state(connection(machine))],
+      ["Working sessions", state(authorization(view, machine))],
+      ["Route", machine.route ?? <Unknown />],
+      ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
+      ["Fingerprint", <>
+        {machine.fingerprint && <><code>{machine.fingerprint}</code> stored when you trusted it. </>}
+        {machine.presentedFingerprint && <><code>{machine.presentedFingerprint}</code> presented now. </>}
+        {!machine.fingerprint && !machine.presentedFingerprint && <Unknown />}
+      </>]
+    ]} />
+    <DeviceActions machine={machine} />
+    <h3>Working sessions on {machine.name}</h3>
+    <SessionList agents={agentsOn(view, machine.id)} />
+    {waiting > 0 && <p className="text-muted">{waiting === 1 ? "1 client here is" : `${waiting} clients here are`}
+      {" "}connected without a working session.</p>}
+  </section>;
+}
