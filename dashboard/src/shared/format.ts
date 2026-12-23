@@ -29,13 +29,15 @@ const holdText: Record<Hold, [string, Tone]> = {
   conflict: ["Conflicting instructions", "danger"], blocked: ["Blocked", "danger"],
   partial: ["Partly done", "unknown"]
 };
-// A hold always outranks the phase, because no work can start under it.
+// A hold outranks the phase while the task is open, because no work can start
+// under it. A closed task keeps its last hold, which asks nothing any more.
 export function taskStatus(task: Pick<TaskView, "phase" | "hold">) {
-  const [label, tone] = task.hold ? holdText[task.hold] : phaseText[task.phase];
+  const [label, tone] = task.hold && isOpen(task) ? holdText[task.hold] : phaseText[task.phase];
   return { label, tone };
 }
 const agentText: Record<Agent["state"], [string, Tone]> = {
   waiting: ["Available", "neutral"], working: ["Working", "active"], offline: ["Offline", "danger"],
+  "busy externally": ["Busy elsewhere", "neutral"], unresponsive: ["Not responding", "danger"],
   "usage limited": ["Out of quota", "warn"], paused: ["Paused", "warn"],
   expired: ["Session expired", "warn"], unknown: ["Status unknown", "unknown"]
 };
@@ -43,7 +45,7 @@ export function agentStatus(agent: Pick<Agent, "state">) {
   const [label, tone] = agentText[agent.state];
   return { label, tone };
 }
-export const isOpen = (task: TaskView) =>
+export const isOpen = (task: Pick<TaskView, "phase">) =>
   !["completed", "cancelled", "failed", "superseded"].includes(task.phase);
 export const tierText: Record<Tier, string> = {
   A: "Ask before any work",
