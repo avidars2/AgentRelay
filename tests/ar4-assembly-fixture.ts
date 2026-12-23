@@ -41,7 +41,7 @@ export async function follow(open: Tab) {
   };
 }
 
-export async function assembled(t: TestContext, options: { pairing?: boolean } = {}) {
+export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string } = {}) {
   const where = place(t);
   const time = fakeTime();
   const vault = memoryCredentials();
@@ -49,7 +49,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean } =
   const terminal: string[] = [];
   const setup: AssemblyOptions = {
     stateDirectory: where.stateDirectory, assets: where.assets, name: "Studio",
-    machine: { name: "Studio desk", platform: "macOS" }, clock: time.clock, timers: time.timers,
+    machine: { name: options.name ?? "Studio desk", platform: "macOS" }, clock: time.clock, timers: time.timers,
     showLink: link => { terminal.push(link); },
     ...(options.pairing ? { pairing: { address: loopback, credentials: vault.store } } : {})
   };
