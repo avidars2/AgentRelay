@@ -46,7 +46,10 @@ export type Agent = {
   role: Role;
   primary: boolean;
   tier: Tier;
-  state: "waiting" | "working" | "offline" | "usage limited" | "paused" | "expired" | "unknown";
+  // "busy externally" and "unresponsive" are reported only when observed.
+  // Silence alone is "unknown".
+  state: "waiting" | "working" | "busy externally" | "unresponsive" | "offline" | "usage limited" |
+    "paused" | "expired" | "unknown";
   provider: string | null;
   model: string | null;
   // Reported by the client, never inferred. used and limit share a unit.
@@ -186,7 +189,8 @@ export type WorkspaceView = {
 // The service derives the actor from its session and rechecks every rule.
 // It looks up the operation receipt first, before any version check.
 // Task intents name the exact version that the operator saw. Authority intents
-// name the policy version. Turning freeze on is never refused as stale.
+// name the policy version. Turning freeze on, turning pause on and revoke are
+// protective. They only take authority away, so they are never refused as stale.
 type TaskTarget = { taskId: string; taskVersion: number };
 type PolicyTarget = { policyVersion: number };
 export type NewTask = {
@@ -227,8 +231,10 @@ export type IntentBody =
   | ({ kind: "route"; from: Role; to: Role; tier: Tier | null } & PolicyTarget)
   | ({ kind: "pause"; agentId: string; paused: boolean } & PolicyTarget)
   // Sets the end to now plus duration. Keeps the agent id and its work, also
-  // after expiry. Never happens on reconnect.
-  | ({ kind: "session"; agentId: string; durationMs: typeof sessionPresets[number] } & PolicyTarget)
+  // after expiry. Never happens on reconnect. confirmed is required to bring
+  // back a tier C session that has expired.
+  | ({ kind: "session"; agentId: string; confirmed: boolean;
+      durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
@@ -296,8 +302,9 @@ export interface WorkspaceSource {
   close(): void;
 }
 
-// Shared by server and browser so availability always carries a reason.
+// Shared by server and browser so availability always carries a reason. The
+// kind may be untrusted input, so only an own entry of the view counts.
 export function capability(view: WorkspaceView, kind: IntentKind): Capability {
-  return view.capabilities[kind] ??
-    { available: false, reason: "This workspace service does not support that action." };
+  const listed = Object.hasOwn(view.capabilities, kind) ? view.capabilities[kind] : undefined;
+  return listed ?? { available: false, reason: "This workspace service does not support that action." };
 }

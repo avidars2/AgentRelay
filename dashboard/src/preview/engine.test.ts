@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
 import { seed } from "../fixtures";
+import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
 import { intentKinds } from "./kinds";
+import { setConnected } from "./people";
 import type { State } from "./types";
 
 let operation = 0;
@@ -33,6 +35,8 @@ const newTask = { title: "Add bird sounds", instruction: "Add three quiet bird s
   repository: "example-game", milestone: null, priority: 3 as const, requires: [], resources: [] };
 const grant = (state: State): Extract<IntentBody, { kind: "grant" }> => ({ kind: "grant", clientId: state.view.clients[0]!.id,
   name: "Juniper", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000, ...rules(state) });
+const extend = (state: State, agentId: string, confirmed = false): Extract<IntentBody, { kind: "session" }> =>
+  ({ kind: "session", agentId, confirmed, durationMs: 7_200_000, ...rules(state) });
 const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
@@ -73,9 +77,9 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
   route: { from: "Normal day", allow: s => ({ kind: "route", from: "builder", to: "reviewer", tier: null, ...rules(s) }),
     deny: s => ({ kind: "route", from: "reviewer", to: "builder", tier: null, ...rules(s) }), code: "invalid" },
   pause: { from: "Normal day", allow: s => ({ kind: "pause", agentId: "moss", paused: true, ...rules(s) }),
-    deny: () => ({ kind: "pause", agentId: "moss", paused: true, policyVersion: 1 }), code: "stale" },
-  session: { from: "Overnight", allow: s => ({ kind: "session", agentId: "sable", durationMs: 7_200_000, ...rules(s) }),
-    deny: s => ({ kind: "session", agentId: "sable", durationMs: 5 as 7_200_000, ...rules(s) }), code: "invalid" },
+    deny: () => ({ kind: "pause", agentId: "moss", paused: false, policyVersion: 1 }), code: "stale" },
+  session: { from: "Overnight", allow: s => extend(s, "sable"),
+    deny: s => ({ ...extend(s, "sable"), durationMs: 5 as 7_200_000 }), code: "invalid" },
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
@@ -176,7 +180,7 @@ test("a message waits for an ended session and moves after it is extended", () =
   const result = () => state.view.messages.at(-1)!.deliveries[0]!;
   expect(result()).toMatchObject({ state: "queued", reason: expect.stringContaining("The session of Sable has ended") });
   expect(step(state)).toBeNull();
-  state = done(state, { kind: "session", agentId: "sable", durationMs: 1_800_000, ...rules(state) });
+  state = done(state, { ...extend(state, "sable"), durationMs: 1_800_000 });
   state = step(state)!.state;
   expect(result()).toMatchObject({ state: "delivered", reason: null });
 });
@@ -264,7 +268,7 @@ test("a replacement moves all listed tasks or none", () => {
 test("sessions start, pause, extend and end without losing work", () => {
   let state = seed("Overnight");
   expect(agent(state, "sable").state).toBe("expired");
-  state = done(state, { kind: "session", agentId: "sable", durationMs: 1_800_000, ...rules(state) });
+  state = done(state, { ...extend(state, "sable"), durationMs: 1_800_000 });
   expect(agent(state, "sable")).toMatchObject({ state: "waiting", session: { expires: state.view.now + 1_800_000 } });
   expect(task(state, "launch-page").owner).toBe("sable");
   let day = seed("Normal day");
@@ -275,7 +279,47 @@ test("sessions start, pause, extend and end without losing work", () => {
   expect(agent(day, "flint")).toMatchObject({ session: null, primary: false });
   expect(task(day, "demo-1")).toMatchObject({ phase: "uncertain", owner: "flint" });
   expect(day.view.clients).toHaveLength(1);
-  refused(day, { kind: "session", agentId: "flint", durationMs: 7_200_000, ...rules(day) }, "expired");
+  refused(day, extend(day, "flint"), "expired");
+});
+
+test("an expired tier C session returns only with an explicit confirmation", () => {
+  let state = seed("Overnight");
+  expect(agent(state, "wren")).toMatchObject({ state: "expired", tier: "B" });
+  // Lower tiers return as before.
+  done(state, extend(state, "wren"));
+  state = done(state, { kind: "tier", agentId: "wren", tier: "C", confirmed: true, ...rules(state) });
+  refused(state, extend(state, "wren"), "confirmation_required");
+  expect(run(state, extend(state, "wren")).outcome).toMatchObject({ message: expect.stringContaining("Wren has ended") });
+  state = done(state, extend(state, "wren", true));
+  expect(agent(state, "wren")).toMatchObject({ state: "waiting", tier: "C", session: { expires: state.view.now + 7_200_000 } });
+  // A session that still runs keeps what was confirmed for it.
+  done(state, extend(state, "wren"));
+  // The length is checked first, and revoked access never returns this way.
+  refused(state, { ...extend(state, "wren", true), durationMs: 5 as 7_200_000 }, "invalid");
+  state = done(state, { kind: "revoke", agentId: "wren", ...rules(state) });
+  refused(state, extend(state, "wren", true), "expired");
+});
+
+test("pausing and revoking are never refused as stale, but giving back is", () => {
+  const start = seed("Normal day");
+  const old = { policyVersion: 1 };
+  const paused = done(start, { kind: "pause", agentId: "moss", paused: true, ...old });
+  expect(agent(paused, "moss").session!.paused).toBe(true);
+  expect(paused.view.policyVersion).toBe(start.view.policyVersion + 1);
+  refused(paused, { kind: "pause", agentId: "moss", paused: false, ...old }, "stale");
+  refused(paused, { kind: "pause", agentId: "moss", paused: false, ...rules(start) }, "stale");
+  done(paused, { kind: "pause", agentId: "moss", paused: false, ...rules(paused) });
+  const revoked = done(paused, { kind: "revoke", agentId: "flint", ...old });
+  expect(agent(revoked, "flint").session).toBeNull();
+  // Everything that grants or widens authority still names the rules that were seen.
+  const widening: IntentBody[] = [
+    { kind: "freeze", enabled: false, ...old }, { ...grant(start), ...old }, { ...extend(start, "moss"), ...old },
+    { kind: "tier", agentId: "moss", tier: "B", confirmed: false, ...old },
+    { kind: "role", agentId: "moss", role: "builder", primary: true, ...old },
+    { kind: "route", from: "builder", to: "reviewer", tier: null, ...old },
+    { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Rest.", tasks: [], ...old }
+  ];
+  for (const body of widening) refused(start, body, "stale");
 });
 
 test("devices need a matching fingerprint and never bring a session", () => {
@@ -325,6 +369,102 @@ test("a message to a role goes only to its primary agent", () => {
   expect(sent(done(state, to("builder"))).map(item => item.agent)).toEqual(["sable"]);
 });
 
+test("a waiting role message follows the role to its new primary agent", () => {
+  const toBuilders = say("", { to: { kind: "role", role: "builder" } });
+  let state = done(seed("Normal day"), freeze(seed("Normal day"), true));
+  state = done(state, toBuilders);
+  const id = state.view.messages.at(-1)!.id;
+  const sent = (from: State) => from.view.messages.find(item => item.id === id)!.deliveries;
+  expect(sent(state)).toMatchObject([{ agent: "flint", state: "queued" }]);
+  const replaced = run(state, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "Flint rests.",
+    tasks: [], ...rules(state) });
+  expect(replaced.outcome).toMatchObject({ status: "confirmed",
+    summary: expect.stringMatching(/took over 0 tasks\. 1 waiting message for the builder role now goes to Sable\.$/) });
+  state = replaced.state;
+  expect(sent(state)).toEqual([{ agent: "sable", state: "queued", reason: expect.stringContaining("frozen") }]);
+  expect(state.history.at(-1)).toMatchObject({ actor: "service", category: "message", action: "transfer", important: true,
+    summary: "Moved a waiting message for the builder role from Flint to Sable.", deliveries: sent(state) });
+  expect(state.history.find(item => item.id === id)!.deliveries).toEqual(sent(state));
+  state = done(state, freeze(state, false));
+  for (let next = step(state); next; next = step(state)) state = next.state;
+  expect(sent(state)).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+});
+
+test("a new session that becomes primary takes over what waited for an ended one", () => {
+  let state = done(seed("Overnight"), say("", { to: { kind: "role", role: "reviewer" } }));
+  const sent = () => state.view.messages.at(-1)!.deliveries;
+  expect(sent()).toMatchObject([{ agent: "wren", state: "queued", reason: expect.stringContaining("has ended") }]);
+  const before = state.history.length;
+  state = done(state, { ...grant(state), role: "reviewer" });
+  expect(agent(state, "juniper").primary).toBe(true);
+  expect(sent()).toEqual([{ agent: "juniper", state: "queued", reason: "It is not known whether Juniper is connected." }]);
+  expect(state.history.slice(before).map(item => item.action)).toEqual(["grant", "transfer"]);
+  // A supporting session takes nothing over.
+  const day = done(seed("Normal day"), freeze(seed("Normal day"), true));
+  const told = done(day, say("", { to: { kind: "role", role: "builder" } }));
+  const joined = done(told, grant(told));
+  expect(joined.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "queued" }]);
+  expect(joined.history.at(-1)!.action).toBe("grant");
+});
+
+test("a role message waits while its role has no primary agent, then goes to the one chosen", () => {
+  let state = done(seed("Laptop offline"), say("", { to: { kind: "role", role: "builder" } }));
+  const sent = () => state.view.messages.at(-1)!.deliveries;
+  expect(sent()).toMatchObject([{ agent: "flint", state: "queued", reason: expect.stringContaining("offline") }]);
+  state = done(state, { kind: "role", agentId: "flint", role: "builder", primary: false, ...rules(state) });
+  // The laptop returns, but Flint no longer speaks for the builders.
+  setConnected(state, "mobile", true);
+  const settle = () => { for (let next = step(state); next; next = step(state)) state = next.state; };
+  settle();
+  expect(sent()).toEqual([{ agent: "flint", state: "queued", reason: "No agent is the primary builder now. It is sent after you choose one." }]);
+  // Everything else that waited for the laptop did arrive.
+  expect(state.view.messages.flatMap(item => item.deliveries).filter(item => item.state === "queued")).toHaveLength(1);
+  state = done(state, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(state) });
+  expect(sent()).toEqual([{ agent: "sable", state: "queued", reason: null }]);
+  settle();
+  expect(sent()).toEqual([{ agent: "sable", state: "acknowledged", reason: null }]);
+  // A message to one agent stays with that agent.
+  let direct = done(seed("Laptop offline"), say("flint"));
+  direct = done(direct, { kind: "replace", agentId: "flint", replacementId: "sable", evidence: "The laptop is away.",
+    tasks: [], ...rules(direct) });
+  expect(direct.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "flint", state: "queued" }]);
+});
+
+test("the oldest closed tasks leave the view, are counted and stay in history", () => {
+  const start = seed("Normal day");
+  const closed = (state: State) => state.view.tasks.filter(item => ["completed", "cancelled", "failed", "superseded"].includes(item.phase));
+  const open = start.view.tasks.length - closed(start).length;
+  expect(closed(start).map(item => item.id).sort()).toEqual(["canyon-terrain", "old-minimap", "press-kit", "seam-fix"]);
+  let state = start;
+  for (let count = 1; count <= limits.closedTasks; count++) {
+    state = done(state, { kind: "create", task: { ...newTask, title: `Extra sound ${count}` } });
+    const added = state.view.tasks.at(-1)!;
+    state = done(state, { kind: "cancel", taskId: added.id, taskVersion: added.version });
+    expect(closed(state).length).toBeLessThanOrEqual(limits.closedTasks);
+    expect(state.view.omitted.tasks).toBe(Math.max(0, count + 4 - limits.closedTasks));
+  }
+  expect(state.view.omitted).toEqual({ tasks: 4, messages: 0 });
+  expect(closed(state)).toHaveLength(limits.closedTasks);
+  expect(state.view.tasks).toHaveLength(open + limits.closedTasks);
+  const ids = state.view.tasks.map(item => item.id);
+  // Open work still requires these two, so they outlive newer closed tasks.
+  expect(ids).toEqual(expect.arrayContaining(["canyon-terrain", "seam-fix"]));
+  expect(ids).not.toContain("old-minimap");
+  expect(ids).not.toContain("press-kit");
+  const titles = state.view.tasks.map(item => item.title);
+  expect(titles).not.toContain("Extra sound 2");
+  expect(titles).toContain("Extra sound 3");
+  for (const item of state.view.tasks) for (const required of item.requires) expect(ids).toContain(required);
+  expect(state.following.every(followed => ids.includes(followed))).toBe(true);
+  expect(Object.keys(state.meta).sort()).toEqual([...ids].sort());
+  expect(state.history.some(item => item.taskId === "old-minimap" && item.action === "supersede")).toBe(true);
+  refused(state, { kind: "cancel", taskId: "old-minimap", taskVersion: 1 }, "unknown_target");
+  refused(state, say("flint", { taskId: "press-kit" }), "unknown_target");
+  // Whatever happened before, the seed is the same again.
+  expect(seed("Normal day")).toEqual(start);
+  expect(start.view.omitted).toEqual({ tasks: 0, messages: 0 });
+});
+
 test("a message has at most 1600 characters", () => {
   const state = seed("Normal day");
   done(state, say("flint", { text: "x".repeat(1_600) }));
@@ -352,4 +492,8 @@ test("malformed input is refused without an exception", () => {
     expect(run(state, body as unknown as IntentBody).outcome.status).toBe("denied");
   }
   expect(run(state, say("flint"), "").outcome).toMatchObject({ code: "invalid" });
+  // A kind named like a built-in member is unsupported, with a reason.
+  for (const kind of ["constructor", "__proto__", "toString"]) {
+    refused(state, { kind } as unknown as IntentBody, "unavailable");
+  }
 });

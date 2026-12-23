@@ -38,6 +38,9 @@
   .bar-end { display: flex; align-items: center; gap: .625rem; margin-left: auto; }
   .connection { color: #c3c7cc; }
   .connection:not([data-state=online], [data-state=connecting]) { color: #ff9b8a; font-weight: 600; }
+  .connection-reason { font-weight: 400; }
+  .armed { color: #f2c14e; font-weight: 600; }
+  .control-failed { display: inline-flex; align-items: center; gap: .375rem; color: #ff9b8a; }
   @media (max-width: 1500px) { .designs span { display: none; } .designs label:has(:checked) span { display: inline; } }
 
   .plain { display: grid; grid-template-columns: 11rem minmax(0, 1fr); min-height: 0; }
