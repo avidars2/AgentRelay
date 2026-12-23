@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
-import { workKinds, type Capability, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
-import { useDraft, useWorkspace, type Notice } from "../../shared/workspace";
+import { workKinds, type Capability, type Intent, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
+import { useDraft, useWorkspace } from "../../shared/workspace";
 import { detailId } from "./parts";
 
 export const newTaskId = "task-new";
@@ -15,8 +15,9 @@ const empty: Draft = {
 };
 // What was sent and which tasks existed before, to find the task that the service created.
 type Sent = { draft: Draft; before: string[] };
-// A request without an answer. The notice holds the operation, also after it is dismissed.
-type Lost = Sent & { notice?: Notice };
+// The one create that was sent and has no known result. It holds its own
+// operation, so it can be repeated also after its notice is gone.
+type Pending = Sent & { intent: Intent };
 const isResult = (task: TaskView, { draft, before }: Sent) => !before.includes(task.id) && task.revision === 1 &&
   task.title === draft.title.trim() && task.instruction === draft.instruction.trim() && task.work === draft.work;
 
@@ -63,24 +64,30 @@ function request(view: WorkspaceView, draft: Draft): NewTask {
 // The draft lives in the workspace, so the text survives a change of
 // section or design. onClose runs for Close and after a confirmed creation.
 export function NewTaskForm({ onClose }: { onClose?: () => void }) {
-  const { view, can, select, notices, retry, connection } = useWorkspace();
+  const { view, can, select, notices, retry, busy, connection } = useWorkspace();
   const [draft, setDraft] = useDraft<Draft>("tasks.new", empty);
   const [review, setReview] = useState(false);
-  const [before, setBefore] = useState<string[]>([]);
+  // The view that the review shows and the request is built from.
+  const [seen, setSeen] = useState(view);
+  const [refused, setRefused] = useState<string>();
   const [created, setCreated] = useState<Sent>();
-  // Kept with the drafts, so leaving the section never turns a retry into a second task.
-  const [lost, setLost] = useDraft<Lost | undefined>("tasks.new.lost", undefined);
+  // Kept with the drafts from the moment of sending, so neither closing the
+  // dialog nor leaving the section allows a second create. A reset clears it.
+  const [pending, setPending] = useDraft<Pending | undefined>("tasks.new.pending", undefined);
+  const waiting = !!pending && busy > 0;
   const latest = useRef(draft);
   latest.current = draft;
   const lists = useId();
   const set = (next: Partial<Draft>) => {
     // Work on another task has begun, so a late result must not close the form.
     setCreated(undefined);
+    setRefused(undefined);
     setDraft({ ...draft, ...next });
   };
   const allowed = can("create");
   const wrong = problem(view, draft);
-  const gate: Capability | undefined = lost ? connection.state === "online" ? undefined
+  const gate: Capability | undefined = waiting ? { available: false, reason: "Wait for the answer to this request." }
+    : pending ? connection.state === "online" ? undefined
       : { available: false, reason: "Reconnect to the workspace service first." }
     : !allowed.available ? allowed : wrong ? { available: false, reason: wrong } : undefined;
   const names = (values: (string | null)[]) => [...new Set(values.filter(value => value !== null))].sort();
@@ -98,35 +105,39 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     setTimeout(() => setTimeout(() => document.getElementById(detailId)?.focus()));
   }, [view, created]);
 
-  function finish(sent: Sent) {
-    setLost(undefined);
-    // Text written since then belongs to another task.
-    if (latest.current !== sent.draft) return;
-    setCreated(sent);
-    setDraft(undefined);
+  // The workspace mints a new operation for every submit. retry sends exactly
+  // this one, so the first send and every repeat share one identity.
+  const send = (intent: Intent) => void retry({ id: intent.operationId, tone: "unknown",
+    title: "No answer. It may have happened.", text: "", intent });
+  function create() {
+    if (pending || !allowed.available || problem(seen, draft)) return;
+    const intent: Intent = { kind: "create", task: request(seen, draft),
+      operationId: crypto.randomUUID(), expectedVersion: view.version };
+    setPending({ draft, before: seen.tasks.map(task => task.id), intent });
+    setReview(false);
+    send(intent);
   }
-  // The answer can come from a retry here or from the notice.
+  // The answer can come from here or from a retry in the notice.
   useEffect(() => {
-    if (!lost) return;
-    if (!lost.notice) {
-      const notice = notices.find(item => item.intent?.kind === "create");
-      setLost(notice && { ...lost, notice });
-      return;
-    }
-    const answer = notices.find(item => item.id === lost.notice?.id);
-    if (answer?.tone === "ok") finish(lost);
-    else if (answer?.tone === "danger") setLost(undefined);
-  }, [notices, lost]);
+    if (!pending) return;
+    const answer = notices.find(item => item.id === pending.intent.operationId);
+    if (answer?.tone !== "ok" && answer?.tone !== "danger") return;
+    setPending(undefined);
+    if (answer.tone === "danger") return setRefused(answer.text);
+    // Text written since then belongs to another task.
+    if (latest.current !== pending.draft) return;
+    setCreated(pending);
+    setDraft(undefined);
+  }, [notices, pending]);
 
   // The dialog stays outside the form, so its own submit never reaches this one.
   return <><form id={newTaskId} className="task-new" aria-label="New task" onSubmit={event => {
     event.preventDefault();
-    if (lost) {
-      if (lost.notice) void retry(lost.notice);
-      return;
-    }
+    if (waiting) return;
+    if (pending) return send(pending.intent);
     setCreated(undefined);
-    setBefore(view.tasks.map(task => task.id));
+    setRefused(undefined);
+    setSeen(view);
     setReview(true);
   }}>
     <header className="task-detail-head"><h2>New task</h2>
@@ -172,29 +183,37 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
             : draft.requires.filter(id => id !== task.id) })} />
         <span>{task.title}</span><TaskChip task={task} /></label>)}
     </fieldset>
-    {lost ? <div className="callout" data-tone="unknown" role="status">
-      <strong>No answer yet about “{lost.draft.title.trim()}”.</strong> It may already exist. Check the list first.
+    {refused !== undefined && <div className="callout" data-tone="danger" role="alert">
+      <strong>Not done.</strong> {refused}</div>}
+    {pending ? <div className="callout" data-tone="unknown" role="status">
+      <strong>{waiting ? "Waiting for the answer about" : "No answer yet about"} “{pending.draft.title.trim()}”.</strong>
+      {" "}It may already exist. Check the list first.
       {" "}Retrying repeats the same request, so it cannot create a second task. Clear the form to give up on the
       {" "}answer and describe another task.</div>
       : wrong && <p className="text-muted" role="status">{wrong}</p>}
     <div className="task-actions">
-      {/* One button for both, so closing the dialog after a lost answer returns the keyboard here. */}
-      <Button type="submit" tone="primary" gate={gate} formNoValidate={!!lost}
-        aria-haspopup={lost ? undefined : "dialog"}>{lost ? "Retry same request" : "Review and create"}</Button>
+      {/* One button for both, so closing the dialog returns the keyboard here. */}
+      <Button type="submit" tone="primary" gate={gate} formNoValidate={!!pending}
+        aria-haspopup={pending ? undefined : "dialog"}>
+        {waiting ? "Waiting for confirmation" : pending ? "Retry same request" : "Review and create"}</Button>
       <Button tone="quiet" onClick={() => {
         setCreated(undefined);
-        setLost(undefined);
+        setRefused(undefined);
+        setPending(undefined);
         setDraft(undefined);
       }}>Clear form</Button>
     </div>
   </form>
-    <ActionDialog kind="create" title="Create task" confirm="Create task" open={review} onOpenChange={setReview}
-      impact={seen => <Preview seen={seen} task={request(seen, draft)} />}
-      body={seen => problem(seen, draft) ? null : { kind: "create", task: request(seen, draft) }}
-      onDone={outcome => {
-        if (outcome.status === "confirmed") finish({ draft, before });
-        else if (outcome.status === "unknown") setLost({ draft, before });
-      }} />
+    {/* Takes the confirmed submit before the dialog sends it under an operation that this form cannot know. */}
+    <div className="contents" onSubmitCapture={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      create();
+    }}>
+      <ActionDialog kind="create" title="Create task" confirm="Create task" open={review} onOpenChange={setReview}
+        impact={() => <Preview seen={seen} task={request(seen, draft)} />}
+        body={() => problem(seen, draft) ? null : { kind: "create", task: request(seen, draft) }} />
+    </div>
   </>;
 }
 

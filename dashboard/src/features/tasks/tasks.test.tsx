@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { OverlayRoot } from "../../components/overlay";
-import type { Connection, Scenario, WorkspaceView } from "../../contracts";
+import type { Connection, Intent, Scenario, WorkspaceView } from "../../contracts";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import { sectionComponent } from "../../shared/registry";
@@ -502,8 +502,27 @@ async function loseCreate(user: ReturnType<typeof userEvent.setup>, source: Prev
   source.failNext("lost_reply");
   await user.click(newTask().getByRole("button", { name: "Review and create" }));
   await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
-  expect(within(dialog()).getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
-  await user.click(within(dialog()).getByRole("button", { name: "Close" }));
+  await settle();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(within(results()).getByText("No answer. It may have happened.")).toBeVisible();
+}
+// Holds every answer until it is released, and records what was sent.
+function slow(source: PreviewSource) {
+  const real = source.submit.bind(source);
+  const sent: Intent[] = [];
+  let release!: () => void;
+  const answer = new Promise<void>(done => { release = done; });
+  source.submit = async intent => {
+    sent.push(intent);
+    const outcome = await real(intent);
+    await answer;
+    return outcome;
+  };
+  return { sent, release: async () => { release(); await settle(); } };
+}
+async function sendCreate(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
   await settle();
 }
 const titled = async (source: PreviewSource, title: string) =>
@@ -638,4 +657,77 @@ test("the match count announces no link, and the side panel keeps the tab order"
   expect(within(filters.getByRole("status")).queryByRole("button")).toBeNull();
   expect(filters.getByRole("button", { name: "Read them in History" })).toBeVisible();
   expect(readFileSync("src/features/tasks/tasks.css", "utf8")).not.toMatch(/[\s{;]order:/);
+});
+
+test("a create answered as lost in another section is only ever repeated, also without its notice", async () => {
+  const { user, source } = await openPreview("Normal day");
+  const { sent, release } = slow(source);
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  source.failNext("lost_reply");
+  await sendCreate(user);
+  await user.click(section("History"));
+  await release();
+  await user.click(within(results()).getByRole("button", { name: /^Dismiss/ }));
+  await user.click(section("Tasks"));
+  expect(newTask().queryByRole("button", { name: "Review and create" })).toBeNull();
+  await user.click(newTask().getByRole("button", { name: "Retry same request" }));
+  await waitFor(() => expect(detail("Test the river crossing")).toHaveFocus());
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  expect(await titled(source, "Test the river crossing")).toHaveLength(1);
+});
+
+test("while a create is pending a second press does nothing, here or after a visit elsewhere", async () => {
+  const { user, source } = await openPreview("Normal day");
+  const { sent, release } = slow(source);
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await sendCreate(user);
+  const waiting = () => newTask().getByRole("button", { name: "Waiting for confirmation" });
+  expect(waiting()).toHaveAccessibleDescription("Wait for the answer to this request.");
+  await user.click(waiting());
+  await user.type(newTask().getByLabelText("Title"), "{Enter}");
+  await user.click(section("History"));
+  await user.click(section("Tasks"));
+  await user.click(waiting());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toHaveLength(1);
+  await release();
+  await waitFor(() => expect(screen.queryByRole("form", { name: "New task" })).toBeNull());
+  expect(detail("Test the river crossing")).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(await titled(source, "Test the river crossing")).toHaveLength(1);
+});
+
+test.each(["pending", "lost"])("a reset abandons a %s create and never sends it again", async state => {
+  const { user, source } = await openPreview("Normal day");
+  const { sent, release } = slow(source);
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  source.failNext("lost_reply");
+  await sendCreate(user);
+  if (state === "lost") await release();
+  await user.click(screen.getByRole("button", { name: /^Reset/ }));
+  await release();
+  expect(screen.queryByRole("form", { name: "New task" })).toBeNull();
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  expect(newTask().getByRole("button", { name: "Review and create" })).not.toHaveAttribute("aria-disabled");
+  expect(sent).toHaveLength(1);
+  expect(await titled(source, "Test the river crossing")).toHaveLength(0);
+  await sendCreate(user);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]!.operationId).not.toBe(sent[0]!.operationId);
+});
+
+test("a refused create says why in the form and can be reviewed again", async () => {
+  const { user, source } = await openPreview("Normal day");
+  await writeTask(user, "Test the river crossing", "Walk the crossing.");
+  await user.click(newTask().getByRole("button", { name: "Review and create" }));
+  const seen = await source.snapshot();
+  await act(async () => { await source.submit({ kind: "freeze", enabled: true, policyVersion: seen.policyVersion,
+    operationId: "elsewhere", expectedVersion: seen.version }); });
+  await user.click(within(dialog()).getByRole("button", { name: "Create task" }));
+  await settle();
+  expect(newTask().getByRole("alert")).toHaveTextContent("Not done. Everything is frozen.");
+  expect(newTask().getByLabelText("Title")).toHaveValue("Test the river crossing");
+  expect(newTask().getByRole("button", { name: "Review and create" })).toBeVisible();
+  expect(await titled(source, "Test the river crossing")).toHaveLength(0);
 });
