@@ -60,6 +60,7 @@ function Approve({ machine, action, offered }: { machine: Machine; action: "trus
     gate={machine.presentedFingerprint ? undefined
       : { available: false, reason: `${machine.name} does not show a fingerprint now.` }}
     title={change ? `Accept the new identity of ${machine.name}` : `Trust ${machine.name}`}
+    leave={change ? "Decide later" : undefined}
     confirm={change ? "Accept new identity" : "Trust this machine"} tone={change ? "danger" : "primary"}
     acknowledge={change
       ? `I compared the new fingerprint with the screen of ${machine.name}, and I know why it changed.`
@@ -99,7 +100,7 @@ function Approve({ machine, action, offered }: { machine: Machine; action: "trus
 // The safe answer to a warning. It approves nothing, so it needs no comparison.
 function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean }) {
   return <GatedAction kind="device" triggerTone="primary" offered={offered}
-    label="Keep current identity" title={`Keep the current identity of ${machine.name}`} confirm="Keep current identity"
+    label="Keep current identity" title={`Keep the current identity of ${machine.name}`} confirm="Keep current identity" leave="Decide later"
     gate={machine.fingerprint ? undefined
       : { available: false, reason: `No trusted fingerprint of ${machine.name} is reported, so there is none to keep.` }}
     impact={seen => {

@@ -154,6 +154,8 @@ test("another key for a connected machine warns, blocks no session, and the curr
   expect(pick("Extend the session of Flint")).not.toHaveAttribute("aria-disabled", "true");
   await user.click(pick("Keep current identity"));
   expect(screen.getByRole("dialog")).toHaveTextContent("The other key stays refused.");
+  // Leaving must not read like the decision to keep.
+  expect(dialog().getAllByRole("button").map(button => button.textContent)).toEqual(["Decide later", "Keep current identity"]);
   await user.click(dialog().getByRole("button", { name: "Keep current identity" }));
   expect(sent[0]).toMatchObject({ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47",
     warning: { fingerprint: presentedFingerprint, firstAt: identityWarning!.firstAt } });

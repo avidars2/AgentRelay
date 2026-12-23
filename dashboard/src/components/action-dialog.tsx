@@ -13,6 +13,8 @@ type Props = {
   // Text on the confirming button. Name the effect, for example "Freeze all".
   confirm: string;
   tone?: "primary" | "danger";
+  // Text on the button that leaves without acting. For when "Keep as is" could be read as the action.
+  leave?: string;
   // What will and will not change. Built from the view seen when opening.
   impact: (seen: WorkspaceView) => ReactNode;
   // Uses the versions in seen, so a later change is refused, not overwritten.
@@ -110,7 +112,7 @@ function Form(props: Props & { close: () => void }) {
       </div>}
     </div>
     <div className="dialog-actions">
-      <Button tone="quiet" onClick={props.close}>{locked ? "Close" : "Keep as is"}</Button>
+      <Button tone="quiet" onClick={props.close}>{locked ? "Close" : props.leave ?? "Keep as is"}</Button>
       {!locked && <Button type="submit" tone={props.tone ?? "primary"}
         gate={!gate.available ? gate : ready ? undefined
           : { available: false, reason: "Complete the required fields first." }}>
