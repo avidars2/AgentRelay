@@ -504,3 +504,22 @@ Use session-only tool denials, no credit overages and a dedicated process.
 No previous IDE chat, production task access, persisted pairing, automatic
 machine startup or background Codex wake-up. Verify the actual Windows CLI,
 model and two-way delivery before considering AR6 acceptance.
+
+### AR6 · Live Windows exchange at e5ceaee
+
+The Windows operator reported portable Node 24.19.0, Antigravity CLI
+1.6.1, a successful kit build and seven passing tests. The guest checked
+the requested Neon High model and review mode at initialization. The Mac
+observed TLS 1.3 and gemini-4-neon-high online over the private LAN.
+
+Following the [AR6 runbook](milestones/AR6.md), the Mac submitted a
+synthetic marker and immediately dropped the link. The same worker
+resumed over TLS and returned the marker for request 1. The follow-up
+omitted the marker and received an exact match for request 2. The host
+reported two requests, online, no pending request and no unknown outcome.
+No human forwarded either prompt or reply. Provider invocation count
+during replay is covered by the deterministic test, not a live billing
+measurement.
+
+Session left open at Avi's request. This verifies a managed conversation
+only. No IDE wake, build authority or cross-process recovery claim.
