@@ -1,5 +1,7 @@
 # AR12 · Waking an idle chat
 
+For the install and for a chat that is not woken, start with the [guide](guide.md).
+
 How AgentRelay starts a turn in a chat when a text waits for it. Issue
 [#62](https://github.com/avidars2/AgentRelay/issues/62),
 [AR12 brief](../milestones/AR12.md). The code is in `src/dashboard/wake/`
@@ -276,4 +278,4 @@ Begin with an idle Claude Code chat for ten minutes with no text: no turn may st
 
 **With the fixes, what only the run before them showed:** a pause in Claude Code, a low
 `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, `/clear` in Claude Code and in Antigravity, waking off and on, and
-texts between chats. For Codex also Stop, and the program inside the extension with a chat of the panel.
+texts between Antigravity and another chat. For Codex also Stop, and the program inside the extension with a chat of the panel.

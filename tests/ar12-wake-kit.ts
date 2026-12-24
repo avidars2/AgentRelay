@@ -1,9 +1,11 @@
 // A stand-in for the Codex program, and chats that can be woken. No real
 // client is started and no model answers.
+import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { TestContext } from "node:test";
+import { notice } from "../src/connector/chat.js";
 import { Identity } from "../src/wire.js";
 import type { Report } from "../src/dashboard/wake/index.js";
 import { assembled } from "./ar4-assembly-fixture.js";
@@ -50,8 +52,8 @@ export const wayOf = (f: Service, name: string) => reported(f, name).reach!;
 // The program of a chat that listens for it, as the connector does.
 export function watch(who: Chat, fields: object = {}) { return who.start("wait", { handover: false, ...fields }); }
 
-export async function desk(t: TestContext, body?: string, codex = fakeCodex(t, body)) {
-  const f = await assembled(t, { codex: codex.program });
+export async function desk(t: TestContext, body?: string, codex = fakeCodex(t, body), asHome = false) {
+  const f = await assembled(t, { codex: codex.program, asHome });
   const join = async (name: string, hello: object, role = "builder", extra: object = {}) => {
     const who = await chat(f, new Identity(), hello);
     return { who, id: await f.start(who, name, role, extra) };
@@ -78,4 +80,35 @@ export function launcher(t: TestContext) {
   return { codex, pids, living: () => pids().filter(alive),
     async both(wakes: number) { await until(() => pids().length === wakes * 2, "the launcher and its program"); },
     async gone() { await until(() => pids().every(pid => !alive(pid)), "the end of the launcher and its program"); } };
+}
+
+export type Result = { isError?: boolean; content: { type: string; text: string }[] };
+type Hook = ($: object, e: object, next: (e: object) => unknown) => unknown;
+export const says = (text: string, isError = false): Result => ({ isError, content: [{ type: "text", text }] });
+
+// The parts of Claude Code that the mod of the plugin uses. Time passes only with
+// tick(). Every client loads the file afresh, because the mod keeps its state in
+// it. Never the client itself, and not its check whether it accepts the file.
+let clients = 0;
+export async function modClient(listen: () => Promise<Result>, submit: () => Promise<object> = async () => ({ text: notice })) {
+  const { register } = await import(`${resolve(import.meta.dirname, "../../plugins/agentrelay/hooks/register.js")}?${++clients}`) as
+    { register(on: (event: string, hook: Hook) => void): void };
+  const hooks = new Map<string, Hook>();
+  register((event, hook) => { hooks.set(event, hook); });
+  let run = () => {};
+  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true,
+    connecting: undefined as undefined | (() => Promise<void>) };
+  const $ = {
+    clock: { every(ms: number, fn: () => void) { assert.equal(ms, 1000); run = fn; } },
+    mcp: { async connect(name: string) {
+      await seen.connecting?.();
+      return { isConnected: seen.server, server: `plugin:agentrelay:${name}` };
+    },
+      call(...args: unknown[]) { seen.listens.push(args); return listen(); } },
+    prompt: { submit(input: object) { seen.submits.push(input); return submit(); } }
+  };
+  const next = (e: object) => e;
+  await hooks.get("session.start")!($, {}, next);
+  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
+    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
 }

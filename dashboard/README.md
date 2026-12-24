@@ -64,11 +64,12 @@ how to copy it first.
 
 | Command | What it does | What it does not do |
 | --- | --- | --- |
-| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, uses no credential store, starts no model. |
+| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, uses no credential store, starts no model. It can wake a chat that joined, see [below](#existing-chats). |
 | `npm run dashboard -- --link` | Asks the running service for a new link, at most once in 30 seconds. The link appears in the terminal **of the service**. An unused older link stops working. | Does not show the link in the terminal where you ask. Does not end a session that is signed in. |
 | `npm run dashboard -- --lan <private IPv4>` | Also turns on pairing with other machines, on this address of this computer. Keeps the identity of this computer in the macOS Keychain or in Windows protected files. | Does not put the page on the network. Does not trust any machine by itself. |
 | `npm run dashboard -- --demo` | Starts the service with placeholder data in a temporary directory. | Does not open the real workspace. |
 | `npm run dashboard -- --port <number>` | Uses this port instead of a free one. | |
+| `npm run dashboard -- --codex <program>` | Names the Codex program that wakes idle Codex chats, as a name or an absolute path. Without it `codex` from the PATH is used. | Starts it only for a chat that joined, has a session and has a text that waits. |
 
 The service refuses to start when its output is not a terminal, because the link
 would end up in a file or log.
@@ -77,6 +78,27 @@ You stay signed in for eight hours, also over a reload and in new tabs of the
 same browser. Then, or after a restart of the service, get a new link and open it. A tab that
 is still open accepts it too. While the service does not answer, the page keeps
 the last view, marks it as old and sends no action.
+
+## Existing chats
+
+**On the branch `epic/ar12`, not accepted yet.** Chats that are already open in Claude
+Code, Codex or Antigravity can join. Agents has "Add an agent" with the steps for each
+client. The page then shows, for each chat,
+
+- what it says about its client and folder, before you start a session,
+- how a text reaches it, or why it is not woken now,
+- how many texts wait, and its wakes of the last days with their outcome.
+
+"Waking and chains" in Agents has the switch for all chats, the limit of a chain and
+"Let them go on". Each agent has a switch and a limit of its own. A wake is a model
+turn on the subscription of that client.
+
+The scenario "Joined chats" of the preview shows all of it with invented data. The
+live page showed a real Claude Code chat and a real Codex chat of terminal sessions, in a headless browser. Nobody has tried it with
+chats in the VS Code panel. A chat of a paired machine is marked "On another computer", needs a session
+and routes on both, and gets no task. The scenario "Paired computers" shows that. Nobody has tried that with two real computers. See the
+[guide](../docs/ar12/guide.md) for install, recovery and rollback, and the
+[evidence](../docs/ar12/evidence.md) for what is proven.
 
 ## Tests
 

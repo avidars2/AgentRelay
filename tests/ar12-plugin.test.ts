@@ -13,40 +13,11 @@ import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { chat as connector } from "./ar12-connector-kit.js";
 import { fakeChatService } from "./ar12-fake-chat-service.js";
 import { settle, tell } from "./ar12-text-kit.js";
-import { counts, wayOf } from "./ar12-wake-kit.js";
+import { counts, modClient as client, says, wayOf, type Result } from "./ar12-wake-kit.js";
 import { disposable } from "./helpers.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const plugin = join(root, "plugins/agentrelay");
-type Result = { isError?: boolean; content: { type: string; text: string }[] };
-type Hook = ($: object, e: object, next: (e: object) => unknown) => unknown;
-const says = (text: string, isError = false): Result => ({ isError, content: [{ type: "text", text }] });
-
-let clients = 0;
-
-// The parts of a client that the mod uses. Time passes only with tick(). Every
-// client loads the file afresh, because the mod keeps its state in it.
-async function client(listen: () => Promise<Result>, submit: () => Promise<object> = async () => ({ text: notice })) {
-  const { register } = await import(`${join(plugin, "hooks/register.js")}?${++clients}`) as { register(on: (event: string, hook: Hook) => void): void };
-  const hooks = new Map<string, Hook>();
-  register((event, hook) => { hooks.set(event, hook); });
-  let run = () => {};
-  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true,
-    connecting: undefined as undefined | (() => Promise<void>) };
-  const $ = {
-    clock: { every(ms: number, fn: () => void) { assert.equal(ms, 1000); run = fn; } },
-    mcp: { async connect(name: string) {
-      await seen.connecting?.();
-      return { isConnected: seen.server, server: `plugin:agentrelay:${name}` };
-    },
-      call(...args: unknown[]) { seen.listens.push(args); return listen(); } },
-    prompt: { submit(input: object) { seen.submits.push(input); return submit(); } }
-  };
-  const next = (e: object) => e;
-  await hooks.get("session.start")!($, {}, next);
-  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
-    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
-}
 
 test("the mod submits the fixed notice and nothing else, and listens again", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
