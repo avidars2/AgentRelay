@@ -780,21 +780,22 @@ test("a chat that lost the service tries again slowly, and says the same again",
   assert.equal(dials.length, before);
 
   await own.ok("join");
+  const hellos = service.calls("hello").length;
   dials.length = 0;
   await service.stop();
   await until(() => dials.length >= 5, "five attempts");
   const gaps = dials.slice(1).map((at, index) => at - dials[index]!);
   for (const [index, least] of [80, 160, 160, 160].entries()) assert.ok(gaps[index]! >= least - 5 && gaps[index]! < least + 120, `${gaps}`);
   await service.start();
-  await until(() => service.calls("hello").length === 2, "the second hello");
-  const [first, second] = service.calls("hello");
+  await until(() => service.calls("hello").length > hellos, "the hello after the return");
+  const [first, second] = [service.calls("hello")[0], service.calls("hello").at(-1)];
   assert.deepEqual({ ...second, id: 0 }, { ...first, id: 0 });
   await new Promise(done => setTimeout(done, 200));
   assert.equal(service.clients.size, 1);
 });
 
 test("a chat that the service refuses, or whose access is gone, does not come back by itself", async t => {
-  for (const how of ["key_refused", "guest", "revoked", "client gone"]) {
+  for (const how of ["guest", "revoked", "client gone"]) {
     const service = await fakeChatService(t);
     let dials = 0;
     const own = await chat(t, { ...service, endpoint: () => { dials++; return service.endpoint(); }, returnMs: [20, 40] }, antigravity);
@@ -804,7 +805,6 @@ test("a chat that the service refuses, or whose access is gone, does not come ba
     if (how === "revoked") service.revoke(fingerprint);
     else {
       await service.stop();
-      if (how === "key_refused") service.order.refuseKey = true;
       if (how === "guest") service.order.refuse.set("hello", "guest");
       if (how === "client gone") await own.close();
       await service.start();
@@ -819,6 +819,41 @@ test("a chat that the service refuses, or whose access is gone, does not come ba
     assert.match((await own.call("listen")).text, /^AgentRelay: listening ended\./);
     assert.equal(dials, after, how);
   }
+});
+
+test("a chat whose key is refused once comes back", async t => {
+  const service = await fakeChatService(t);
+  let dials = 0;
+  const own = await chat(t, { ...service, endpoint: () => { dials++; return service.endpoint(); }, returnMs: [40, 80] }, antigravity);
+  await own.ok("join");
+  const hellos = service.calls("hello").length;
+  await service.stop();
+  service.order.refuseKey = true;
+  dials = 0;
+  await service.start();
+  await until(() => dials === 1, "the refused attempt");
+  await new Promise(done => setTimeout(done, 20));
+  assert.equal(service.clients.size, 0);
+  service.order.refuseKey = false;
+  await until(() => service.clients.size === 1, "the chat that came back");
+  await until(() => service.calls("hello").length === hellos + 1, "its hello");
+});
+
+test("after three refusals in a row a chat tries only at the longest pause, and does not give up", async t => {
+  const service = await fakeChatService(t);
+  const dials: number[] = [];
+  const own = await chat(t, { ...service, endpoint: () => { dials.push(performance.now()); return service.endpoint(); }, returnMs: [20, 500] }, antigravity);
+  await own.ok("join");
+  await service.stop();
+  service.order.refuseKey = true;
+  await service.start();
+  dials.length = 0;
+  await until(() => dials.length >= 5, "five attempts");
+  const gaps = dials.slice(1).map((at, index) => at - dials[index]!);
+  // Doubling alone would give 160 for the third.
+  assert.ok(gaps[0]! < 300 && gaps[1]! < 300 && gaps[2]! >= 495 && gaps[3]! >= 495, `${gaps}`);
+  service.order.refuseKey = false;
+  await until(() => service.clients.size === 1, "the chat that came back");
 });
 
 test("a chat whose session only ended stays, because the operator can extend it", async t => {

@@ -35,7 +35,7 @@ const stops: Record<StopCode, string> = {
   untrusted: "The machine of this agent is not trusted now."
 };
 const reasons = {
-  away: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs.",
+  away: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs. If it does not, ask the chat to call status.",
   all: "You turned waking off for the whole workspace.",
   agent: "You turned waking off for this agent.",
   shared: "Another agent named the same chat, so nobody knows whose it is.",

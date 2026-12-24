@@ -52,6 +52,10 @@ const notInCodex = "AgentRelay: listen is not used in Codex. End the turn now. A
 // How long a joined chat waits before it connects again by itself, at first and
 // at most.
 const returnMs = [5_000, 5 * 60_000] as const;
+// The service may refuse a key for a passing reason, for example while it stops
+// or while the conversation is open in another window. After this many refusals
+// in a row it is asked only at the longest pause.
+const refusalsInARow = 3;
 const nothingYet = "AgentRelay: nothing waits yet. The plugin listens again by itself.";
 
 export class Chat {
@@ -154,13 +158,15 @@ export class Chat {
     if (this.returning) return;
     this.returning = true;
     const [first, longest] = this.options.returnMs ?? returnMs;
+    let refusals = 0;
     try {
-      for (let delay = first; !this.gone.signal.aborted; delay = Math.min(delay * 2, longest)) {
+      for (let delay = first; !this.gone.signal.aborted; delay = refusals >= refusalsInARow ? longest : Math.min(delay * 2, longest)) {
         await sleep(delay, undefined, { signal: this.gone.signal, ref: false });
         // A tool of the chat was faster, or has met the end itself.
         if (this.ended !== undefined) return;
         try {
           const link = await this.open(who);
+          refusals = 0;
           if (this.hello?.agent || !this.hadSession) return;
           // Its session has ended, which the operator can change, or its access
           // was revoked.
@@ -172,10 +178,12 @@ export class Chat {
           }
           return;
         } catch (error) {
-          if (error instanceof Problem && (error.code === "key_refused" || error.code === "guest")) {
-            this.ended = error.code;
+          const code = error instanceof Problem ? error.code : null;
+          if (code === "guest") {
+            this.ended = code;
             return;
           }
+          refusals = code === "key_refused" ? refusals + 1 : 0;
         }
       }
     } catch { /* The client has gone. */ } finally {

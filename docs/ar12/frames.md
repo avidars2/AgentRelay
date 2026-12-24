@@ -182,9 +182,9 @@ marks both agents. An agent whose connection ended still counts with what it
 named last, until its session ends or it says something else. A restart of the
 service forgets that, so after a start it wakes no Codex chat before every agent
 with a running session has said `hello` again or its session has ended. A Codex
-chat that two keys with a session have named since the start is not woken while
-both keys have access, nor is the second one that one key named. Revoking one key
-settles it. See [wake.md](wake.md).
+chat that two keys with a session have named first since the start is not woken while
+both keys have access. Revoking one key settles it. A later chat of one key is not
+woken for that key, and this holds back nobody else. See [wake.md](wake.md).
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier

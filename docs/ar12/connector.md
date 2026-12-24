@@ -125,7 +125,9 @@ because a `.cmd` file needs a shell and AgentRelay uses none.
 
 A `wait` lasts at most 25 seconds in Codex, because Codex gives control back to the
 model after about 31. `listen` is not used there and answers at once: the end of a tool
-call starts no turn.
+call starts no turn. A small gap stays: when the model ends its turn during a `wait`, the call
+stays open, and a text can go to it unseen until it ends. `inbox` with `repeat` shows
+that text.
 
 ## Antigravity
 
@@ -322,6 +324,10 @@ the client may have given that one up without saying so.
 When the service goes away, the connector of a chat that had joined connects again by itself, see
 [wake.md](wake.md#whose-chat-it-is). It says the same about itself as before. An
 Antigravity chat has to be asked to listen again.
+
+**At most 16 chats and agents can be connected to the service at once.** Idle chats keep their
+place, also after a restart of the service. The next join is refused with
+`service_full`. Close a chat to make a place.
 
 ## To be tried
 

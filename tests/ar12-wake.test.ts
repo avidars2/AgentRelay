@@ -101,6 +101,19 @@ test("a chat that two agents name is never woken, also after one of them has gon
   f.settled("a chat that belongs to one agent again");
 });
 
+test("an agent that named the thread of another one later does not keep its owner from waking", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const iris = await join("Iris", codexHello("th_iris"), "reviewer");
+  await iris.who.leave();
+  await (await chat(f, iris.who.identity, codexHello("th_victim"))).leave();
+  await chat(f, iris.who.identity, codexHello("th_iris"));
+  const sable = await join("Sable", codexHello("th_victim"));
+  for (const name of ["Sable", "Iris"]) assert.deepEqual(wayOf(f, name), { way: "wakes", reason: null });
+  await tell(f, sable.id, "One");
+  await codex.ran(1);
+  assert.deepEqual(codex.threads(), ["th_victim"]);
+});
+
 test("a chat that resumed under a new key is woken once the old key has no access", slow, async t => {
   const { f, codex, join } = await desk(t);
   const old = await join("Sable", codexHello("th_same"));
@@ -292,7 +305,7 @@ test("counts, outcomes and what was asked for survive a restart", slow, async t 
   await f.restart();
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
   assert.deepEqual(wayOf(f, "Sable"), { way: "on request",
-    reason: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs." });
+    reason: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs. If it does not, ask the chat to call status." });
   const back = await chat(f, who.identity, codexHello("th_sable"));
   await codex.ran(1);
   await back.reads();
@@ -432,6 +445,9 @@ test("the settings follow the rules of the page", slow, async t => {
   await act(f, { kind: "route", from: "builder", to: "reviewer", tier: "B" });
   const wake = (extra: object) => f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 10, ...extra });
   refused(await wake(stale), "stale");
+  // Off never fails because of the number that goes with it.
+  confirmed(await wake({ enabled: false, perHour: 500 }));
+  assert.deepEqual(reported(f, "Sable").wake, { enabled: false, perHour: 60 });
   confirmed(await wake({ ...stale, enabled: false }));
   refused(await wake({ perHour: 61 }), "invalid");
   refused(await wake({ perHour: 0 }), "invalid");
@@ -446,7 +462,7 @@ test("the settings follow the rules of the page", slow, async t => {
   assert.equal(f.agent("Iris"), undefined);
   const { entries } = await f.history();
   assert.deepEqual(entries.filter(item => item.action.startsWith("wake")).map(item => item.summary),
-    ["AgentRelay wakes no chat any more. Texts wait.", "Sable: AgentRelay does not wake this chat any more. Its texts wait."]);
+    ["AgentRelay wakes no chat any more. Texts wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its texts wait.")]);
 });
 
 test("an agent that comes back does not share its chat with itself", slow, async t => {

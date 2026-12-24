@@ -41,7 +41,9 @@ last route and follows the same rules, but the dashboard promises nothing for it
   woken again after it has called `inbox` itself. The dashboard gives this as the reason.
 - **One Codex program for each agent.** It runs in a process group of its own. The
   whole group ends after 15 seconds, at the next wake of that agent, when the agent may no
-  longer be woken, and when the service stops.
+  longer be woken, and when the service stops. A launcher that ends before its program leaves
+  that running, because the service then takes both for ended. The launcher of the npm package waits
+  for its program.
 - **Limit.** 30 wakes in any 60 minutes for each agent at first. The operator can
   set 1 to 60 for each agent. A wake costs the chat a turn of two or three model
   calls and covers all texts, so more than one a minute would only spend usage.
@@ -78,16 +80,16 @@ The thread of Codex is a claim of the agent. So the service
 
 - uses it only for the agent that named it, and checks its form again,
 - wakes neither of two agents that name one thread, also after one of them left,
-- wakes no thread that two keys with access have named since the service started,
+- wakes no thread that two keys with access named first since the service started,
   also when one of them has named another one since. Revoke the agent that is false or
   old, for example the one from before a resume, and the other is woken,
 - after a start, wakes no Codex chat before every agent with a running session
   has said `hello` again or its session has ended. One chat that was closed for good
   therefore holds back all Codex wakes until its session ends or you revoke it,
-- remembers every thread that each key named. The key of a chat depends on its
+- remembers the first thread that each key named. The key of a chat depends on its
   thread, also when it has a name, so a connector never names two with one key. Only
-  the first thread of a key is woken for it. Another one is in doubt until that
-  key has no access any more.
+  the first thread of a key is woken for it. A later one is not woken for that key,
+  and this does not hold back the agent whose thread it is.
 
 Claude Code and Antigravity are reached only over the agent's own connection, never
 by an id. A wrong claim there cannot reach another chat, so none of these rules
@@ -106,7 +108,8 @@ The connector of a chat that had joined connects again by itself while its clien
 5 seconds, then after twice as long each time, up to 5 minutes. No model and no
 tool call is needed. So an idle Codex chat can be out of reach for up to 5 minutes after
 the service is back, or longer when another agent has not said `hello` yet. The connector
-stops for good when the service refuses its key, when the key belongs to a managed guest, when the
+tries only every 5 minutes after the service has refused its key three times in a row, for example
+because the same conversation is open in another window. It stops for good when the key belongs to a managed guest, when the
 access of its agent was revoked, or when its client has gone. A tool that the chat calls may
 still connect after that.
 
@@ -153,6 +156,9 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   turn. It happens once for each open `listen`. It is not counted as a wake.
 - `dash_wakes`, the table of all wakes, is never shortened. An agent can add at most
   60 wakes an hour and one refusal for each text.
+- The plugin may submit a notice for a text that the chat has read meanwhile, for example
+  while the notice waited for its minute. That costs one turn that finds nothing, and
+  the wake counts as read.
 - **There is no limit for the whole workspace.** Each agent has its own. Ten agents
   with the first setting may have 300 wakes an hour together.
 

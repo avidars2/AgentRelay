@@ -69,8 +69,8 @@ export type ChatNow = {
   listening: boolean;
   // See claimsOf(). Only a Codex chat can be, as with contested.
   shared: boolean;
-  // Another key with access has named this chat since the service started, or it
-  // is the second one that its key named.
+  // Another key with access named this chat first since the service started, or
+  // its own key named another one first.
   contested: boolean;
   // Some agent with a running session has not said hello since the start.
   unsettled: boolean;
@@ -145,26 +145,27 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // still counts while the session runs. Otherwise a false claim would stand
   // alone as soon as the true chat is away.
   const away = new Map<string, string>();
-  // Agents that said hello since the start of the service, and every Codex chat
-  // that each key named, the first one first. A connector serves one chat with
-  // one key, so a key that names a second one may name a chat that is not its own.
+  // Agents that said hello since the start of the service, and the first Codex
+  // chat that each key named. A connector serves one chat with one key, so a key
+  // that names a later one may name a chat that is not its own. That one is in
+  // doubt for this key alone, or a false claim could keep its owner from waking.
   const known = new Set<string>();
-  const threads = new Map<string, Set<string>>();
+  const threads = new Map<string, string>();
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
     known.add(agent);
     const target = targetOf(claims);
-    if (target !== null) threads.set(fingerprint, (threads.get(fingerprint) ?? new Set()).add(target));
+    if (target !== null && !threads.has(fingerprint)) threads.set(fingerprint, target);
   }
-  // Chats that belong to nobody for sure. A key counts while its access exists,
-  // so the operator settles this by revoking the false or the old one.
+  // Chats that two keys named first. A key counts while its access exists, so the
+  // operator settles this by revoking the false or the old one.
   function contested(): ReadonlySet<string> {
     const seen = new Set<string>(), found = new Set<string>();
-    for (const [key, named] of threads) {
-      if (!rules.grantOfKey(key)) { threads.delete(key); continue; }
-      [...named].forEach((target, at) => { if (at > 0 || seen.has(target)) found.add(target); });
-      for (const target of named) seen.add(target);
+    for (const [key, target] of threads) {
+      if (!rules.grantOfKey(key)) threads.delete(key);
+      else if (seen.has(target)) found.add(target);
+      else seen.add(target);
     }
     return found;
   }
@@ -554,16 +555,16 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     chats(): ReadonlyMap<string, ChatNow> {
       const all = [...connections.values()].flatMap(({ fingerprint, claims, listening, calledAt }) => {
         const grant = claims && rules.grantOfKey(fingerprint);
-        return grant ? [{ grant, claims, listening, calledAt, target: targetOf(claims) }] : [];
+        return grant ? [{ fingerprint, grant, claims, listening, calledAt, target: targetOf(claims) }] : [];
       });
       // The rule of claimsOf(), with one look at the store for each connection.
       const named = [...all.flatMap(({ grant, target }) => running(grant) && target !== null ? [[grant.session, target] as const] : []), ...awayNow()];
       const unsettled = unsettledUntil() !== null;
       const doubtful = contested();
-      return new Map(all.map(({ grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
+      return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
-        contested: target !== null && doubtful.has(target)
+        contested: target !== null && (doubtful.has(target) || (threads.get(fingerprint) ?? target) !== target)
       }]));
     },
     // For the view.
