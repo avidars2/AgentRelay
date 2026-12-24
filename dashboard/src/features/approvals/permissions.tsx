@@ -224,7 +224,11 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
       <li><strong>Text:</strong> {textRule(change.from, change.to, change.tier)}{" "}
         {change.tier === null || change.tier === "A" ? "One that still waits there fails at once."
           : change.from !== change.to && "The way back needs a limit of its own."}</li>
-      {change.tier !== null && change.tier !== "A" ? null : theirs(seen, change).map(({ machine, tier }) => <li key={machine}>
+      {change.tier !== null && change.tier !== "A" ? theirs(seen, change).filter(rule => rule.tier < change.tier!).map(({ machine, tier }) => <li key={machine}>
+        <strong>{nameOf(machine)} has a stricter limit for this route, tier {tier}.</strong> For messages between its chats and the chats
+        here the stricter one counts, {tier === "A" ? "so none pass until you change it there."
+          : `so they pass with tier ${tier} until you change it there.`}</li>)
+        : theirs(seen, change).filter(rule => rule.tier !== "A").map(({ machine, tier }) => <li key={machine}>
         {nameOf(machine)} has a limit of its own for this route, tier {tier}. {change.tier === null ? "It still lets text pass between its chats and the chats here."
           : "Tier A here stops that text too, because the stricter one counts."}</li>)}
       <li>{approvalsEnd}</li>
@@ -234,7 +238,7 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
 }
 
 const theirs = (view: WorkspaceView, { from, to }: Pick<RouteRule, "from" | "to">) =>
-  view.own?.routes.filter(rule => rule.from === from && rule.to === to && rule.tier !== "A") ?? [];
+  view.own?.routes.filter(rule => rule.from === from && rule.to === to) ?? [];
 
 // What another computer of the operator lets pass. It is changed there.
 function OwnLimits() {
