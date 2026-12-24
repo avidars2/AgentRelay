@@ -96,14 +96,14 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText("On request");
-    await expect(detail).toContainText("Cannot be woken: It had 30 wakes in the last hour, which is its limit.");
+    await expect(detail).toContainText("Not woken for texts of agents: It had 30 wakes in the last hour, which is its limit.");
     await expect(detail.getByRole("list", { name: "Wakes of Iris by day" })).toContainText("14 Sept 30 wakes: 30 read, 1 refused");
     await sound(page);
     await look(page, `${design}-refused`, true);
     // One that is not read twice in a row, and one that reached a low limit.
-    for (const [name, why] of [["Sable", "This chat did not read its last two wakes."], ["Flint", "It had 2 wakes in the last hour"]] as const) {
+    for (const [name, why] of [["Sable", "Cannot be woken: This chat did not read its last two wakes."], ["Flint", "Not woken for texts of agents: It had 2 wakes in the last hour"]] as const) {
       await page.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
-      await expect(page.getByRole("region", { name: `Details of ${name}` })).toContainText(`Cannot be woken: ${why}`);
+      await expect(page.getByRole("region", { name: `Details of ${name}` })).toContainText(why);
       await expect(page.getByRole("list", { name: `Wakes of ${name} by day` })).toContainText(/2 wakes: 2 (not read within an hour|read), 1 refused/);
       await sound(page);
       await look(page, `${design}-${name.toLowerCase()}`, true);
@@ -159,12 +159,13 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
     await expect(panel).toContainText("The whole workspace had 3 of its 100 wakes in the last hour");
+    await expect(panel).toContainText("Found in the Codex extension of VS Code. Version 0.180.0.");
     await simulate(page, /^Use up the wakes of the workspace/);
     await simulate(page, /^Send a text from Sable to Iris/);
-    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\./);
+    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\. Your own text still wakes its chat/);
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
-    await expect(detail).toContainText(/No wake for it now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
+    await expect(detail).toContainText(/No wake for a text of an agent now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
     await sound(page);
     await look(page, `${design}-total`, true);
     await goTo(page, "Messages");

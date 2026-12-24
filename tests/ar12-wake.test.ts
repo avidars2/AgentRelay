@@ -12,7 +12,7 @@ import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
-import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf } from "./ar12-wake-kit.js";
+import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const act = async (f: Service, body: { kind: string; [field: string]: unknown }) => confirmed(await f.submit(body));
@@ -180,15 +180,16 @@ test("agents that name one Claude Code session are each woken over their own con
 
 test("the hourly limit refuses, and when it lifts there is one wake for all that waits", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour, wake: { enabled: true, perHour: 2 } });
   assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 2 });
   for (const count of [1, 2]) {
-    await tell(f, id, `Text ${count}`);
+    await quill.writes(id, `Text ${count}`);
     await codex.ran(count);
     await who.reads();
     f.time.advance(minute);
   }
-  for (const count of [3, 4, 5]) await tell(f, id, `Text ${count}`);
+  for (const count of [3, 4, 5]) await quill.writes(id, `Text ${count}`);
   await codex.ran(2);
   assert.deepEqual(counts(f, "Sable"), { "codex read": 2, "codex refused": 3 });
   assert.match(wayOf(f, "Sable").reason!, /2 wakes in the last hour/);
@@ -212,9 +213,10 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await settle();
   const waking = () => (f.view() as unknown as { waking: object }).waking;
   const total = (lastHour: number) => ({ perHour: 100, most: 600, lastHour, roomAt: null });
-  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0) });
+  const programs = { programs: [{ program: codex.program, from: "named", version: null }], refused: [] };
+  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0), codex: programs });
   await act(f, { kind: "wake_all", enabled: false });
-  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0) });
+  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0), codex: programs });
   await tell(f, sable.id, "One");
   await tell(f, iris.id, "One");
   await codex.ran(0);
@@ -235,7 +237,7 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await act(f, { kind: "wake", agentId: iris.id, enabled: false, perHour: 7 });
   await act(f, { kind: "wake_all", enabled: false });
   await f.restart();
-  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2) }]);
+  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2), codex: programs }]);
   open = watch(await chat(f, iris.who.identity, claudeHello("session-iris")));
   await settle();
   assert.equal(open.done, false);

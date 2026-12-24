@@ -41,7 +41,7 @@ export async function follow(open: Tab) {
   };
 }
 
-export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: string } = {}) {
+export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: AssemblyOptions["codex"] } = {}) {
   // The directory goes last. A service that still stops would write into a
   // store without its files, for example when a text becomes too old meanwhile.
   const removals: (() => unknown)[] = [];

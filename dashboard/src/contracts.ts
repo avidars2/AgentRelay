@@ -58,6 +58,9 @@ export type Reach = {
   way: typeof reachWays[number];
   // Why nothing can wake this agent now. Null while something can.
   reason: string | null;
+  // Only while a limit on wakes is reached. That holds back texts of agents, not
+  // one that the operator writes on this page: how that one reaches the agent.
+  yours?: Omit<Reach, "yours">;
 };
 export type WakeSetting = {
   enabled: boolean;
@@ -73,6 +76,20 @@ export type WakeTotal = {
   lastHour: number;
   // When a wake is allowed again. Null while there is room.
   roomAt: number | null;
+};
+// The Codex programs of this computer that can wake a Codex chat. named: the
+// operator named it when he started the dashboard, and then it is the only one.
+// The others were found, in the order in which they are used.
+export type CodexProgram = {
+  program: string;
+  from: "named" | "path" | "vscode" | "vscode-insiders";
+  // From the file beside it. Null: not known. It was not started to ask.
+  version: string | null;
+};
+export type CodexSearch = {
+  programs: CodexProgram[];
+  // Found and never started, with the reason.
+  refused: (Pick<CodexProgram, "program" | "from"> & { why: string })[];
 };
 export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
@@ -154,6 +171,9 @@ export type Agent = {
   // Null: waking does not apply to this agent, for example a managed guest.
   wake?: WakeSetting | null;
   wakes?: Wakes;
+  // Only for a Codex chat of this computer that can be woken by a program now.
+  // fits: the chat says that it has the version of this program.
+  wakeProgram?: Omit<CodexProgram, "version"> & { fits: boolean };
   // Only for Codex, the one client that is woken by the id of its chat. Another
   // agent with a running session names the same thread, or did before its
   // connection ended. The service wakes neither of them until the operator
@@ -294,7 +314,9 @@ export type WorkspaceView = {
   routes: RouteRule[];
   // Waking in the whole workspace. perHour is the start value for a new
   // session, mostPerHour the highest limit that the service accepts.
-  waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal };
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal;
+    // Paths of this computer. Absent: this service never starts Codex.
+    codex?: CodexSearch };
   // Once a service has sent waking or chains it keeps sending them: a delta can
   // change a field of the view, but not take it away.
   // How many texts agents may write to each other in a row until the operator

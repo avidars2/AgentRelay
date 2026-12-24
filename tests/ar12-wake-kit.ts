@@ -1,15 +1,17 @@
 // A stand-in for the Codex program, and chats that can be woken. No real
 // client is started and no model answers.
+import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { Identity } from "../src/wire.js";
 import type { Report } from "../src/dashboard/wake/index.js";
+import type { FindCodex } from "../src/dashboard/wake/programs.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
-import { chat, settle, type Chat, type Service } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, type Chat, type Service } from "./ar12-text-kit.js";
 
 export type Run = { args: string[]; env: Record<string, string> };
 
@@ -50,13 +52,25 @@ export const wayOf = (f: Service, name: string) => reported(f, name).reach!;
 // The program of a chat that listens for it, as the connector does.
 export function watch(who: Chat, fields: object = {}) { return who.start("wait", { handover: false, ...fields }); }
 
-export async function desk(t: TestContext, body?: string, codex = fakeCodex(t, body)) {
-  const f = await assembled(t, { codex: codex.program });
+export async function desk(t: TestContext, body?: string, codex = fakeCodex(t, body), find?: FindCodex) {
+  const f = await assembled(t, { codex: find ?? codex.program });
   const join = async (name: string, hello: object, role = "builder", extra: object = {}) => {
     const who = await chat(f, new Identity(), hello);
     return { who, id: await f.start(who, name, role, extra) };
   };
   return { f, codex, join };
+}
+
+// Quill, an agent that writes to the others and is never woken. The limits hold
+// back the texts of agents, and none that the operator writes on the page.
+export async function writer(f: Service) {
+  const who = await chat(f);
+  const id = await f.start(who, "Quill", "orchestrator", { durationMs: 8 * 3_600_000 });
+  for (const role of ["builder", "reviewer"]) await route(f, "orchestrator", role);
+  return { who, id, async writes(to: string, text: string) {
+    const answer = await who.call("send", { opId: opId(), to: { agent: to }, text });
+    assert.equal(answer.error, undefined, answer.message);
+  } };
 }
 
 export function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }

@@ -19,8 +19,8 @@ import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
-import { codexQueue } from "./wake/codex.js";
 import { createWakes, totalLimits, wakeLimits } from "./wake/index.js";
+import type { FindCodex } from "./wake/programs.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -32,8 +32,9 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // store has no default here, so only a caller that names one can reach it.
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
   // The Codex program that wakes a chat of Codex, by name or absolute path. It
-  // has no default here, so only a caller that names one can start it.
-  codex?: string;
+  // has no default here, so only a caller that names one, or says how to find
+  // one, can start it.
+  codex?: string | FindCodex;
   clock?: () => number;
   timers?: Timers;
   // Shows a new sign-in link to the operator, where the service was started.
@@ -173,7 +174,7 @@ export async function assemble(options: AssemblyOptions) {
 
     const wakes = createWakes({
       db, clock, timers, messages, transport: clients, kinds, stopOf, chats: () => calls ?? null,
-      ...options.codex === undefined ? {} : { askCodex: codexQueue(options.codex) },
+      ...options.codex === undefined ? {} : { codex: options.codex },
       // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });

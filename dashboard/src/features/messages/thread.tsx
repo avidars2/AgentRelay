@@ -4,6 +4,7 @@ import type { Address, Delivery, Message, Section } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
 import { ago, span } from "../../shared/format";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
+import { whyYoursWaits } from "../../shared/own-text";
 import { useCompose } from "./compose";
 import {
   addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, recipientLabel, roleWait, type Conversation
@@ -19,17 +20,19 @@ export function SectionLink({ to, selection, children }: {
 }
 
 // One row for each recipient. Delivery is never shown as acceptance.
-export function DeliveryList({ deliveries, to, ackRequested = false }: {
-  deliveries: Delivery[]; to?: Address; ackRequested?: boolean;
+export function DeliveryList({ deliveries, to, ackRequested = false, yours = false }: {
+  // yours: the operator wrote this text. A limit on wakes does not hold it back.
+  deliveries: Delivery[]; to?: Address; ackRequested?: boolean; yours?: boolean;
 }) {
   const { view, nameOf } = useWorkspace();
   if (!deliveries.length) return <p><Unknown>No result reported for any recipient</Unknown></p>;
   return <ul className="msg-deliveries" aria-label="Result for each recipient">
     {deliveries.map((item, index) => {
       const { label, tone, detail } = deliveryText(item, ackRequested);
-      // The workspace has had its wakes for this hour, so say why nothing wakes the chat and until when.
-      const why = item.state === "queued" && view.waking && view.waking.total.roomAt !== null
-        && view.agents.find(agent => agent.id === item.agent)?.reach?.reason;
+      // For a text of an agent: the workspace has had its wakes for this hour, and until when.
+      const reader = item.state === "queued" && view.agents.find(agent => agent.id === item.agent);
+      const why = reader && (yours ? whyYoursWaits(reader)
+        : view.waking && view.waking.total.roomAt !== null && reader.reach?.reason);
       return <li key={item.agent + index}>
         <span className="msg-recipient">{to ? recipientLabel(view, to, item, nameOf) : nameOf(item.agent)}</span>
         <Chip tone={tone}>{label}</Chip>
@@ -93,7 +96,7 @@ function MessageItem({ message, jump, reply }: {
       {message.ackRequested && <span>Acknowledgment requested</span>}
       {waits && <span>Has waited for {span(view.now - message.at)}</span>}
     </p>}
-    <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} />
+    <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} yours={human} />
     <div className="msg-actions">
       <Button tone="quiet" aria-label={`Reply to ${name}`} onClick={() => reply(message)}>Reply</Button>
       {answers.map(answer => <Button key={answer.id} tone="quiet" onClick={() => jump(answer)}>

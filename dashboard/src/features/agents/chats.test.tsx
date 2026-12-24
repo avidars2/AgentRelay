@@ -301,10 +301,13 @@ test("a chat that its own computer does not list any more can be revoked here, a
   expect(offer()).toBeNull();
 });
 
+// The panel has other lists too.
+const stoppedTexts = (panel: Pick<typeof screen, "getByText">) =>
+  within(panel.getByText("A limit stopped texts of agents.").closest<HTMLElement>(".agent-ended")!);
 test("a chain that only another computer counted says so", () => {
   show(() => {}, Agents, paired);
   const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
-  expect(panel.getByRole("listitem")).toHaveTextContent(/^A text from Heron to Iris .* limit of 10 texts in a row\. Another computer says so\./);
+  expect(stoppedTexts(panel).getByRole("listitem")).toHaveTextContent(/^A text from Heron to Iris .* limit of 10 texts in a row\. Another computer says so\./);
 });
 
 test("the overview names the computer of a chat, and lists it also while it is away", () => {
@@ -411,10 +414,10 @@ test("the total of the workspace shows what is spent, until when it is full, and
     Object.assign(view.waking!.total, { lastHour: 100, roomAt });
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why };
   });
-  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour. No chat is woken, and texts wait. There is room again at 14:32.");
+  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour. Texts of agents wait. There is room again at 14:32. Your own text still wakes its chat, and counts.");
   expect(panelText()).toHaveTextContent("Texts wait for 2 chats now.");
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
-  expect(details("Sable").getByText(`No wake for it now: ${why}`)).toBeVisible();
+  expect(details("Sable").getByText(`No wake for a text of an agent now: ${why}`)).toBeVisible();
 });
 
 test("the total is changed for the whole workspace, and the dialog says when a number stops nothing", async () => {
@@ -429,9 +432,46 @@ test("the total is changed for the whole workspace, and the dialog says when a n
   await user.clear(field);
   await user.type(field, "2");
   expect(dialog.queryByText(/stops nothing/)).toBeNull();
-  expect(dialog.getByText("That many are spent already, so no chat is woken at first.")).toBeVisible();
+  expect(dialog.getByText("That many are spent already, so texts of agents wake no chat at first.")).toBeVisible();
   await user.click(dialog.getByRole("button", { name: "Save the total" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "wake_total", perHour: 2, policyVersion: view.policyVersion });
+});
+
+test("a limit is said not to hold back the operator's own text, and another rule is named when it does", async () => {
+  const why = "It had 30 wakes in the last hour, which is its limit.", other = "This chat did not read its last two wakes.";
+  const { user, later } = show(view => {
+    view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why, yours: { way: "wakes", reason: null } };
+  });
+  await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
+  expect(details("Sable").getByText(`Not woken for texts of agents: ${why} Your own text still wakes it.`)).toBeVisible();
+  later(view => {
+    view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why, yours: { way: "on request", reason: other } };
+    view.messages.findLast(message => message.deliveries.some(item => item.agent === "sable" && item.state === "queued"))!.sender = "operator";
+  });
+  expect(details("Sable").getByText(`Not woken for texts of agents: ${why} This limit does not hold back your own text, but something else does: ${other}`)).toBeVisible();
+  expect(details("Sable").getByText(`Your text wakes nobody now: ${other}`)).toBeVisible();
+});
+
+test("the page names the Codex programs, where they are, and which one wakes a chat", async () => {
+  const { user, later, view } = show();
+  const [path, code] = view.waking!.codex!.programs;
+  const list = within(screen.getByRole("list", { name: "Codex programs that wake chats" }));
+  expect(list.getByText(path!.program)).toBeVisible();
+  expect(list.getByText("Found in the Codex extension of VS Code. Version 0.180.0.")).toBeVisible();
+  await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
+  const line = () => details("Sable").getByText(/^Codex program for its wakes:/);
+  expect(line()).toHaveTextContent(`${code!.program}. Found in the Codex extension of VS Code. It has the version that this chat says it has.`);
+  later(view => { view.agents.find(agent => agent.id === "sable")!.wakeProgram = { program: path!.program, from: "path", fits: false }; });
+  expect(line()).toHaveTextContent("Found on the PATH. No program was found with the version that this chat says, so the first one of the list is used.");
+  later(view => {
+    view.waking!.codex = { programs: [], refused: [{ program: code!.program, from: "vscode", why: "It is no program file that can be started." }] };
+    delete view.agents.find(agent => agent.id === "sable")!.wakeProgram;
+  });
+  expect(panelText()).toHaveTextContent("No Codex program that AgentRelay may start was found, so no Codex chat can be woken. Install Codex, or start the dashboard with --codex");
+  expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/not used\. It is no program file/)).toBeVisible();
+  expect(details("Sable").queryByText(/^Codex program for its wakes:/)).toBeNull();
+  later(view => { view.waking!.codex = { programs: [{ program: "codex", from: "named", version: null }], refused: [] }; });
+  expect(panelText()).toHaveTextContent("Named when the dashboard was started. Its version was not looked up.");
 });
 
 test("a total above the limits of all agents is called idle, and a limit above the total comes second", async () => {
@@ -485,7 +525,7 @@ test("a copy that the browser refused is not called copied", async () => {
 test("stopped texts say which limit it was, and one button lets them go on", async () => {
   const { user, submit, later } = show(view => { view.chains!.ended = [row("chain"), row("perAgent"), row("perAgent", "operator")]; });
   const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
-  expect(panel.getAllByRole("listitem").map(item => item.textContent)).toEqual([
+  expect(stoppedTexts(panel).getAllByRole("listitem").map(item => item.textContent)).toEqual([
     expect.stringMatching(/^A text from Sable to Iris .* limit of 10 texts in a row\./),
     expect.stringMatching(/^A text from Sable to Iris .* wrote 30 texts to agents since/),
     expect.stringMatching(/^A text from Sable to you .* wrote 30 texts to you since/)]);

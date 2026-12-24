@@ -9,8 +9,8 @@ import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, waits, write } from "./ar12-machines-kit.js";
-import { chat, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
-import { claudeHello, codexHello, counts, desk, fakeCodex, listenHello, quiet, watch, wayOf } from "./ar12-wake-kit.js";
+import { chat, settle, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
+import { claudeHello, codexHello, counts, desk, fakeCodex, listenHello, quiet, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const long = { durationMs: 8 * hour };
@@ -46,6 +46,7 @@ function listener(who: Chat) {
 
 test("the wakes of all three clients count together, and at the total no chat is woken and the reason says until when", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   assert.deepEqual(total(f), { perHour: 100, most: 600, lastHour: 0, roomAt: null });
   const sable = await join("Sable", codexHello("sable"), "builder", long);
   const iris = await join("Iris", claudeHello("session-iris"), "reviewer", long);
@@ -55,13 +56,13 @@ test("the wakes of all three clients count together, and at the total no chat is
   await settle();
   await limit(f, 3);
   const first = f.time.clock();
-  await tell(f, sable.id, "One");
+  await quill.writes(sable.id, "One");
   await codex.ran(1);
   await sable.who.reads();
   f.time.advance(minute);
-  await tell(f, iris.id, "One");
+  await quill.writes(iris.id, "One");
   await until(() => plugin.wakes === 1, "the plugin");
-  await tell(f, moss.id, "One");
+  await quill.writes(moss.id, "One");
   await until(() => listening.wakes === 1, "the open listen");
   await settle();
   // Its look at the inbox and a wait of its own spend nothing.
@@ -69,12 +70,13 @@ test("the wakes of all three clients count together, and at the total no chat is
   assert.deepEqual(total(f), { perHour: 3, most: 600, lastHour: 3, roomAt: first + hour });
   f.settled("a total that was reached");
 
-  for (const { id } of [sable, iris, moss]) await tell(f, id, "Two");
+  for (const { id } of [sable, iris, moss]) await quill.writes(id, "Two");
   await codex.ran(1);
   assert.deepEqual([plugin.wakes, listening.wakes], [1, 1]);
   const why = `The whole workspace had 3 wakes in the last hour, and its limit is 3. There is room again at ${clockOf(first + hour)}.`;
   for (const name of ["Sable", "Iris", "Moss"]) {
-    assert.deepEqual(wayOf(f, name), { way: "on request", reason: why });
+    const { way, reason } = wayOf(f, name);
+    assert.deepEqual([way, reason], ["on request", why]);
     assert.equal(f.agent(name).textsWaiting, 1);
   }
   assert.equal(stateOf(f, "Two").state, "queued");
@@ -88,6 +90,7 @@ test("the wakes of all three clients count together, and at the total no chat is
 
 test("room goes to the agent with the fewest wakes, then to the older text, one wake at a time", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   const sable = await join("Sable", codexHello("sable"), "builder", long);
   const iris = await join("Iris", claudeHello("session-iris"), "reviewer", long);
   const moss = await join("Moss", listenHello, "reviewer", long);
@@ -109,17 +112,17 @@ test("room goes to the agent with the fewest wakes, then to the older text, one 
     f.time.advance(20_000);
   };
   // Iris at 0 and 10 minutes, Moss at 20.
-  await tell(f, iris.id, "I1");
+  await quill.writes(iris.id, "I1");
   await woken(0, 1, 0);
   await pass(10);
-  await tell(f, iris.id, "I2");
+  await quill.writes(iris.id, "I2");
   await woken(0, 2, 0);
   await pass(10);
-  await tell(f, moss.id, "M1");
+  await quill.writes(moss.id, "M1");
   await woken(0, 2, 1);
   f.time.advance(minute);
   // The text of Iris is the oldest, and Sable had no wake yet.
-  for (const { id } of [iris, iris, moss, sable]) await tell(f, id, "Later");
+  for (const { id } of [iris, iris, moss, sable]) await quill.writes(id, "Later");
   await woken(0, 2, 1);
   await pass(39);
   f.settled("room for one");
@@ -133,9 +136,9 @@ test("room goes to the agent with the fewest wakes, then to the older text, one 
 
   // Equal counts: the older text goes first. More room at once is still one wake each.
   quiet(f);
-  await tell(f, moss.id, "Again");
-  await tell(f, iris.id, "Again");
-  await tell(f, iris.id, "And again");
+  await quill.writes(moss.id, "Again");
+  await quill.writes(iris.id, "Again");
+  await quill.writes(iris.id, "And again");
   await woken(1, 3, 2);
   await limit(f, 4);
   await woken(1, 3, 3);
@@ -146,10 +149,11 @@ test("room goes to the agent with the fewest wakes, then to the older text, one 
 
 test("what an agent may not do comes before the total, and its own limit stays below a high total", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   const sable = await join("Sable", codexHello("sable"), "builder", { ...long, wake: { enabled: true, perHour: 1 } });
   const iris = await join("Iris", codexHello("iris"), "reviewer", long);
   await limit(f, 1);
-  await tell(f, sable.id, "One");
+  await quill.writes(sable.id, "One");
   await codex.ran(1);
   await sable.who.reads();
   const why = (name: string) => wayOf(f, name).reason!;
@@ -169,13 +173,13 @@ test("what an agent may not do comes before the total, and its own limit stays b
   await act(f, { kind: "wake", agentId: iris.id, enabled: true, perHour: 30 });
   // Room in the workspace gives an agent no more than its own limit.
   quiet(f);
-  await tell(f, sable.id, "Two");
+  await quill.writes(sable.id, "Two");
   await limit(f, 600);
   await codex.ran(1);
   assert.match(why("Sable"), /which is its limit/);
   // Below what is spent already: no wake before enough of them are an hour old.
   await limit(f, 2);
-  await tell(f, iris.id, "One");
+  await quill.writes(iris.id, "One");
   await codex.ran(2);
   await iris.who.reads();
   const second = f.time.clock();
@@ -185,6 +189,7 @@ test("what an agent may not do comes before the total, and its own limit stays b
 
 test("a revoked agent keeps its share, and a Codex program that did not start gives it back", slow, async t => {
   const { f, join } = await desk(t, "", { ...fakeCodex(t), program: path("/", "nowhere", "codex") });
+  const quill = await writer(f);
   const iris = await join("Iris", claudeHello("session-iris"), "reviewer", long);
   const sable = await join("Sable", codexHello("sable"), "builder", long);
   await limit(f, 1);
@@ -192,18 +197,18 @@ test("a revoked agent keeps its share, and a Codex program that did not start gi
   await settle();
   // Sable takes the only place, because her text is older. Iris gets it when the
   // program does not start, and nothing else happens in between.
-  await act(f, { kind: "freeze", enabled: true });
-  await tell(f, sable.id, "One");
-  await tell(f, iris.id, "One");
+  await act(f, { kind: "wake_all", enabled: false });
+  await quill.writes(sable.id, "One");
+  await quill.writes(iris.id, "One");
   quiet(f);
-  await act(f, { kind: "freeze", enabled: false });
+  await act(f, { kind: "wake_all", enabled: true });
   assert.equal((await open.answer()).end, "waiting");
   assert.deepEqual([counts(f, "Sable"), left(f, "Iris"), total(f).lastHour], [{ "codex refused": 2 }, 1, 1]);
   await act(f, { kind: "revoke", agentId: iris.id });
   assert.equal(total(f).lastHour, 1);
   const moss = await join("Moss", claudeHello("session-moss"), "reviewer", long);
   open = watch(moss.who);
-  await tell(f, moss.id, "One");
+  await quill.writes(moss.id, "One");
   await settle();
   assert.equal(open.done, false);
   assert.match(wayOf(f, "Moss").reason!, /^The whole workspace had 1 wake/);
@@ -211,18 +216,20 @@ test("a revoked agent keeps its share, and a Codex program that did not start gi
 
 test("the total and what is spent of it survive a restart, also in a store from before", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   const { who, id } = await join("Sable", codexHello("sable"), "builder", long);
   await limit(f, 2);
   const first = f.time.clock();
   for (const count of [1, 2]) {
-    await tell(f, id, `Text ${count}`);
+    await quill.writes(id, `Text ${count}`);
     await codex.ran(count);
     await who.reads();
     quiet(f);
   }
-  await tell(f, id, "Text 3");
+  await quill.writes(id, "Text 3");
   await who.leave();
   await f.restart();
+  await chat(f, quill.who.identity);
   assert.deepEqual(total(f), { perHour: 2, most: 600, lastHour: 2, roomAt: first + hour });
   await chat(f, who.identity, codexHello("sable"));
   await codex.ran(2);

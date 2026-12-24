@@ -1,0 +1,254 @@
+// How the service finds the Codex program that wakes a chat (#62). Everything is
+// in temporary folders, with stand-ins. No real Codex is looked for or started.
+import assert from "node:assert/strict";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { test, type TestContext } from "node:test";
+import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
+import { findCodex, inOneOf, refusalOf, type Found } from "../src/dashboard/wake/programs.js";
+import { assembled, minute } from "./ar4-assembly-fixture.js";
+import { until } from "./ar4-devices-kit.js";
+import { liar } from "./ar12-machines-kit.js";
+import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
+import { codexHello, counts, desk, fakeCodex, quiet, wayOf } from "./ar12-wake-kit.js";
+
+const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
+const platform = process.platform === "linux" ? "linux" : "darwin";
+const target = platform === "linux" ? "linux-aarch64" : "macos-aarch64";
+
+// A home folder and what a test puts into it.
+function place(t: TestContext) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "ar-home-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const put = (path: string, text = "", mode = 0o755) => {
+    const file = join(home, path);
+    mkdirSync(dirname(file), { recursive: true, mode: 0o755 });
+    writeFileSync(file, text, { mode });
+    chmodSync(file, mode);
+    return file;
+  };
+  const extension = (version: string, said: string | null = version, editor = ".vscode", suffix = `-${platform}-arm64`) => {
+    const folder = `${editor}/extensions/openai.chatgpt-${version}${suffix}/bin/${target}`;
+    if (said !== null) put(`${folder}/codex-package.json`, JSON.stringify({ version: said }), 0o644);
+    return put(`${folder}/codex`);
+  };
+  // As npm installs it: a link to a launcher in a package.
+  const npm = (folder: string, version: string) => {
+    const launcher = put(`${folder}/lib/node_modules/@openai/codex/bin/codex.js`);
+    put(`${folder}/lib/node_modules/@openai/codex/package.json`, JSON.stringify({ name: "@openai/codex", version }), 0o644);
+    mkdirSync(join(home, folder, "bin"), { recursive: true });
+    symlinkSync(launcher, join(home, folder, "bin/codex"));
+    return join(home, folder, "bin/codex");
+  };
+  const look = (path: string[] = [], written: string[] = []) =>
+    findCodex({ env: { PATH: path.map(folder => /^[/.]|^$/.test(folder) ? folder : join(home, folder)).join(delimiter) },
+      home, platform, arch: "arm64", written });
+  return { home, put, extension, npm, look };
+}
+
+test("the program on the PATH comes first, then that of the newest Codex extension, each with its version", slow, t => {
+  const { look, extension, npm, put } = place(t);
+  assert.deepEqual(look(["nothing"]), { programs: [], refused: [], path: "" });
+  const inPath = npm("node", "0.179.0");
+  extension("26.9.1", "0.150.0");
+  const newest = extension("26.1218.2", "0.180.0-alpha.5.1");
+  extension("26.1218.10", "0.181.0", ".vscode", "-win32-x64");
+  extension("99.1.1", "9.9.9", ".cursor");
+  put(".vscode/extensions/somebody.chatgpt-99.0.0/bin/codex");
+  const insiders = extension("26.1300.0", null, ".vscode-insiders", "");
+  assert.deepEqual(look(["empty", "node/bin"]), { refused: [], path: dirname(inPath), programs: [
+    { program: inPath, from: "path", version: "0.179.0" },
+    { program: newest, from: "vscode", version: "0.180.0-alpha.5.1" },
+    { program: insiders, from: "vscode-insiders", version: null }
+  ] });
+});
+
+test("an extension without its program where it was is named, and an older one does not take its place", slow, t => {
+  const { look, extension, put } = place(t);
+  extension("26.1.1");
+  put(`.vscode/extensions/openai.chatgpt-26.2.0-${platform}-arm64/package.json`, "{}");
+  const { programs, refused } = look();
+  assert.deepEqual(programs, []);
+  assert.equal(refused.length, 1);
+  assert.match(refused[0]!.why, /An update may have moved it/);
+  assert.match(refused[0]!.program, /26\.2\.0/);
+});
+
+test("no program is taken that somebody else can change, that is no program, or that is where chats write", slow, t => {
+  const { look, npm, put, home, extension } = place(t);
+  const why = (path: string[], written?: string[]) => look(path, written).refused.map(item => item.why.split(" ")[0] + " " + item.why.split(" ")[1]);
+  const good = npm("node", "0.179.0");
+  assert.equal(refusalOf(good), null);
+  // Each folder on the way, the file, and the folder that a link leads to.
+  for (const [path, mode] of [["node/bin", 0o777], ["node", 0o757], ["node/lib/node_modules/@openai/codex/bin/codex.js", 0o777],
+    ["node/lib/node_modules/@openai", 0o777]] as const) {
+    const before = statSync(join(home, path)).mode & 0o7777;
+    chmodSync(join(home, path), mode);
+    assert.deepEqual([look(["node/bin"]).programs, why(["node/bin"])], [[], ["Somebody else"]], path);
+    chmodSync(join(home, path), before);
+  }
+  assert.equal(look(["node/bin"]).programs.length, 1);
+  put("plain/codex", "", 0o644);
+  mkdirSync(join(home, "folder/codex"), { recursive: true });
+  mkdirSync(join(home, "dangling"));
+  symlinkSync(join(home, "nowhere"), join(home, "dangling/codex"));
+  // One that is refused does not hide the next one on the PATH.
+  const { programs, refused } = look(["plain", "folder", "dangling", "node/bin"]);
+  assert.deepEqual([programs.map(item => item.program), refused.length], [[good], 3]);
+  for (const { why } of refused) assert.match(why, /no program file/);
+  // Relative and empty entries of the PATH, and what npm puts in front of it.
+  put("project/node_modules/.bin/codex");
+  assert.deepEqual(look([".", "", "./node", "project/node_modules/.bin"]), { programs: [], refused: [], path: "" });
+  // Where chats write, also through a link into it from somewhere else.
+  const own = put("work/tool/codex");
+  mkdirSync(join(home, "links"));
+  symlinkSync(own, join(home, "links/codex"));
+  const work = [join(home, "work")];
+  assert.deepEqual(look(["work/tool"], work), { programs: [], refused: [], path: "" });
+  assert.deepEqual([look(["links"], work).programs, why(["links"], work)], [[], ["It is"]]);
+  // The home folder as such a folder would leave nothing, so it does not count.
+  const found = extension("26.1.1");
+  assert.deepEqual(look([], [home, "/"]).programs.map(item => item.program), [found]);
+  assert.equal(inOneOf(found, [join(home, ".VSCode")], home), true);
+  assert.equal(inOneOf(found, [join(home, ".vs"), "relative", ""], home), false);
+});
+
+test("a version file that is too large, a link or no such file says nothing", slow, t => {
+  const { look, put, extension, home } = place(t);
+  extension("26.1.1", null);
+  const file = `.vscode/extensions/openai.chatgpt-26.1.1-${platform}-arm64/bin/${target}/codex-package.json`;
+  const version = () => look().programs[0]!.version;
+  for (const text of ["{", "[]", "null", '{"version":5}', '{"version":"<b>1</b>"}', JSON.stringify({ version: "1.0.0", more: "x".repeat(70_000) })]) {
+    put(file, text, 0o644);
+    assert.equal(version(), null, text.slice(0, 30));
+  }
+  rmSync(join(home, file));
+  symlinkSync(put("other.json", '{"version":"1.0.0"}', 0o644), join(home, file));
+  assert.equal(version(), null);
+});
+
+const search = (f: Service) => (f.view() as unknown as { waking: { codex?: CodexSearch } }).waking.codex;
+const used = (f: Service, name: string) => (f.agent(name) as unknown as Agent).wakeProgram;
+// Two programs, and a finder that a test can change.
+function two(t: TestContext) {
+  const [first, second] = [fakeCodex(t), fakeCodex(t)];
+  const found: Found = { refused: [], path: dirname(process.execPath), programs: [
+    { program: first.program, from: "path", version: "0.179.0" }, { program: second.program, from: "vscode", version: "0.180.0-alpha.5.1" }] };
+  return { first, second, now: { found }, all: found };
+}
+const says = (name: string, version?: string, folder?: string) => ({ ...codexHello(name), ...version && { version }, ...folder && { folder } });
+
+test("a chat is woken by the program of its own version, and otherwise by the first one, and the page says which", slow, async t => {
+  const { first, second, now } = two(t);
+  const { f, join } = await desk(t, "", first, () => now.found);
+  assert.deepEqual(search(f), { programs: now.found.programs, refused: [] });
+  const panel = await join("Panel", says("panel", "0.180.0-alpha.5.1"));
+  const terminal = await join("Terminal", says("terminal", "0.179.0"), "reviewer");
+  const other = await join("Other", says("other", "0.180.0"), "reviewer");
+  const silent = await join("Silent", says("silent"), "reviewer");
+  const [byPath, byCode] = [{ program: first.program, from: "path" }, { program: second.program, from: "vscode" }];
+  assert.deepEqual(["Panel", "Terminal", "Other", "Silent"].map(name => used(f, name)),
+    [{ ...byCode, fits: true }, { ...byPath, fits: true }, { ...byPath, fits: false }, { ...byPath, fits: false }]);
+  quiet(f);
+  await tell(f, panel.id, "One");
+  await second.ran(1);
+  await first.ran(0);
+  for (const { id } of [terminal, other, silent]) await tell(f, id, "One");
+  await first.ran(3);
+  await second.ran(1);
+  // The folders where a found program looks for others are only the safe ones.
+  assert.equal(second.runs()[0]!.env.PATH, now.found.path);
+  // The path is for the signed-in page. No chat and no entry of the history has it.
+  const heard = JSON.stringify([panel, terminal, other, silent].map(({ who }) => who.frames)) + JSON.stringify(await f.history());
+  for (const { program } of [first, second]) assert.ok(!heard.includes(dirname(program)));
+});
+
+test("a named program wakes every chat, whatever version it says", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { id } = await join("Panel", says("panel", "0.180.0-alpha.5.1"));
+  assert.deepEqual(search(f), { programs: [{ program: codex.program, from: "named", version: null }], refused: [] });
+  assert.deepEqual(used(f, "Panel"), { program: codex.program, from: "named", fits: false });
+  quiet(f);
+  await tell(f, id, "One");
+  await codex.ran(1);
+});
+
+test("a program in a folder where a chat works is not started for any chat", slow, async t => {
+  const { first, second, now, all } = two(t);
+  const { f, join } = await desk(t, "", first, () => now.found);
+  const sable = await join("Sable", says("sable", "0.179.0"));
+  assert.equal(used(f, "Sable")!.program, first.program);
+  await join("Iris", says("iris", undefined, dirname(first.program)), "reviewer");
+  assert.deepEqual(used(f, "Sable"), { program: second.program, from: "vscode", fits: false });
+  quiet(f);
+  await tell(f, sable.id, "One");
+  await second.ran(1);
+  await sable.who.reads();
+  now.found = { ...all, programs: all.programs.slice(0, 1) };
+  f.time.advance(minute);
+  await tell(f, sable.id, "Two");
+  await first.ran(0);
+  await second.ran(1);
+  assert.match(wayOf(f, "Sable").reason!, /in a folder where a chat works/);
+  assert.equal(used(f, "Sable"), undefined);
+});
+
+test("without a program the page says what to do, and one that is installed later is found by itself", slow, async t => {
+  const { first, second, now, all } = two(t);
+  const none: Found = { programs: [], path: "", refused: [{ program: "/somewhere/codex", from: "path", why: "It is not safe." }] };
+  now.found = none;
+  const { f, join } = await desk(t, "", first, () => now.found);
+  const sable = await join("Sable", says("sable", "0.180.0-alpha.5.1"));
+  quiet(f);
+  await tell(f, sable.id, "One");
+  await first.ran(0);
+  assert.match(wayOf(f, "Sable").reason!, /^No Codex program that AgentRelay may start was found/);
+  assert.deepEqual([search(f), counts(f, "Sable")], [{ programs: [], refused: none.refused }, { "codex refused": 1 }]);
+  now.found = all;
+  f.time.advance(10 * minute);
+  f.settled("a program that was found later");
+  await second.ran(1);
+  await sable.who.reads();
+  // It moves with an update between two looks. The place is checked before the start.
+  quiet(f);
+  now.found = none;
+  await tell(f, sable.id, "Two");
+  await second.ran(1);
+  assert.match(wayOf(f, "Sable").reason!, /^No Codex program/);
+  // A search that fails is the same as nothing found.
+  await f.restart();
+  f.setup.codex = () => { throw Error("no such folder"); };
+  await f.restart();
+  assert.deepEqual(search(f), { programs: [], refused: [] });
+});
+
+test("one program that does not start keeps no chat of the other one from waking", slow, async t => {
+  const { first, second, now, all } = two(t);
+  now.found = { ...all, programs: [{ ...all.programs[0]!, program: join("/", "nowhere", "codex") }, all.programs[1]!] };
+  const { f, join: joins } = await desk(t, "", first, () => now.found);
+  const terminal = await joins("Terminal", says("terminal", "0.179.0"));
+  const panel = await joins("Panel", says("panel", "0.180.0-alpha.5.1"), "reviewer");
+  quiet(f);
+  await tell(f, terminal.id, "One");
+  await until(() => /could not be started/.test(wayOf(f, "Terminal").reason ?? ""), "the program that is not there");
+  await tell(f, panel.id, "One");
+  await second.ran(1);
+});
+
+test("a paired machine is told nothing of the program", slow, async t => {
+  const { first, now } = two(t);
+  const f = await assembled(t, { pairing: true, codex: () => now.found });
+  const other = await liar(f);
+  const line = await other.open();
+  const sable = await chat(f, undefined, says("sable", "0.179.0"));
+  const id = await f.start(sable, "Sable", "builder");
+  await until(() => line.last("chat_list")?.chats.length, "the list of chats");
+  quiet(f);
+  await tell(f, id, "One");
+  await first.ran(1);
+  await settle();
+  assert.equal(used(f, "Sable")!.program, first.program);
+  assert.ok(line.frames.length);
+  assert.ok(!JSON.stringify(line.frames).includes(dirname(first.program)));
+});

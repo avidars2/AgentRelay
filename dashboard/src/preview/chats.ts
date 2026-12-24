@@ -1,6 +1,7 @@
 // Chats that joined through a connector (AR12): waking them, the limit of a
 // chain of texts, and what the Simulate menu lets happen to them.
 import type { Agent, Delivery, EndedChain, IntentBody, WakeCount, WakeRoute, WakeSetting, WorkspaceView } from "../contracts";
+import { reachOfYours } from "../shared/own-text";
 import { refreshWaiting, send, settle } from "./messages";
 import { recordAuthority } from "./people";
 import { derive, findAgent, isActive, isReachable } from "./rules";
@@ -118,7 +119,7 @@ function count(agent: Agent, day: string, route: WakeRoute, outcome: Outcome, by
 }
 
 // Counts one wake and writes it into the history, as the service does.
-export function addWake(state: State, agent: Agent, outcome: Outcome) {
+export function addWake(state: State, agent: Agent, outcome: Outcome, why = agent.reach?.reason) {
   const route = agent.claims?.wake;
   if (!agent.wakes || !route || route === "none") return;
   const { view } = state;
@@ -126,16 +127,17 @@ export function addWake(state: State, agent: Agent, outcome: Outcome) {
   if (outcome !== "refused") (state.woken[agent.id] ??= []).push(view.now);
   if (outcome === "unread" && route === "codex") state.ignored[agent.id] = (state.ignored[agent.id] ?? 0) + 1;
   record(state, { actor: "service", category: "authority", action: `wake ${outcome}`,
-    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${agent.reach?.reason}`
+    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${why}`
       : `Asked for a turn through ${ways[route]}. ${looks[outcome]}`}`,
     important: outcome === "refused" || outcome === "unread" });
 }
 
 // A new text for a connected chat that may not be woken. Counted once for it.
-export function refuseWakes(state: State, deliveries: Delivery[]) {
+export function refuseWakes(state: State, deliveries: Delivery[], sender: string) {
   for (const { agent: id, state: now } of deliveries) {
     const agent = findAgent(state.view, id);
-    if (now === "queued" && agent?.reach?.reason && isReachable(state.view, agent)) addWake(state, agent, "refused");
+    const reach = agent && (sender === "operator" ? reachOfYours(agent) : agent.reach);
+    if (now === "queued" && reach?.reason && isReachable(state.view, agent!)) addWake(state, agent!, "refused", reach.reason);
   }
 }
 

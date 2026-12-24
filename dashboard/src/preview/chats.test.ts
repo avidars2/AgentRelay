@@ -135,6 +135,37 @@ test("the total of the workspace stops every chat, and room goes to the one with
   expect([agent(state, "flint").textsWaiting, total(state).roomAt]).toEqual([0, null]);
 });
 
+test("a text of the operator wakes its chat at the limits, counts, and takes the others along", () => {
+  const mine = (id: string): IntentBody => ({ kind: "message", to: { kind: "agent", id }, text: "Look now", taskId: null, replyTo: null, ackRequested: false });
+  const total = (now: State) => now.view.waking!.total;
+  let state = settled(seed("Joined chats"));
+  // Flint had its two wakes of this hour, and the whole workspace all of its own.
+  spendTotal(state);
+  expect(agent(state, "flint").reach!.yours).toEqual({ way: "wakes while it listens", reason: null });
+  expect(agent(state, "flint").textsWaiting).toBe(1);
+  state = settled(done(state, mine("flint")));
+  expect(agent(state, "flint")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 3 } });
+  expect(total(state).lastHour).toBe(101);
+  // Sable left two notices unread. That rule holds for the operator too.
+  const { yours } = agent(state, "sable").reach!;
+  expect(yours).toEqual({ way: "on request", reason: wakeReasons.ignored });
+  state = settled(done(state, mine("sable")));
+  expect([last(state).deliveries[0]!.state, total(state).lastHour]).toEqual(["queued", 101]);
+  // Nor does his text get through a switch.
+  state = settled(done(done(state, { kind: "wake_all", enabled: false, ...rules(state) }), mine("iris")));
+  expect([last(state).deliveries[0]!.state, agent(state, "iris").reach]).toEqual(["queued", { way: "on request", reason: wakeReasons.all }]);
+});
+
+test("a Codex chat is shown with the program of its version", () => {
+  const state = seed("Joined chats");
+  const [path, code] = state.view.waking!.codex!.programs;
+  expect(agent(state, "sable").wakeProgram).toEqual({ program: code!.program, from: "vscode", fits: true });
+  expect(agent(state, "iris").wakeProgram).toBeUndefined();
+  agent(state, "sable").claims!.version = "0.1.0";
+  derive(state);
+  expect(agent(state, "sable").wakeProgram).toEqual({ program: path!.program, from: "path", fits: false });
+});
+
 test("the sentence about the total is the one of the service", () => {
   const sentence = (name: string) => readFileSync(resolve(name), "utf8").match(/`The whole workspace had[\s\S]*?room again at/)![0]
     .replace(/total\.|\s+/g, "");

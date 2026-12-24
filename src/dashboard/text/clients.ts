@@ -78,6 +78,10 @@ export type ChatNow = {
   // long that still holds back every Codex chat, or null.
   unsettled: number | null;
   calledAt: number | null;
+  // What the client says about itself. It only chooses between programs that the
+  // service found, and keeps it from starting one in a folder where a chat works.
+  version: string | null;
+  folder: string | null;
 };
 // Longer than the pause that a program makes before it renews its wait.
 const listenBreakMs = 10_000;
@@ -584,6 +588,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const doubtful = contested();
       return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
+        version: claims.version ?? null, folder: claims.folder ?? null,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
         contested: target !== null && (doubtful.has(target) || (threads.get(fingerprint) ?? target) !== target)
       }]));
