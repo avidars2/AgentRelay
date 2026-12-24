@@ -2,11 +2,11 @@ import { useState, type ReactNode } from "react";
 import type { Agent, EndedChain, WakeSetting } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
-import { elsewhere } from "../../shared/elsewhere";
+import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
-import { capital, count, findAgent } from "./model";
+import { capital, count, findAgent, firstBlock } from "./model";
 import { Gone, Outdated } from "./parts";
 import {
   codexNote, refusals, saysItIs, sharedNote, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber
@@ -34,13 +34,13 @@ export function ReachFacts({ agent }: { agent: Agent }) {
 }
 
 export function WakeFacts({ agent }: { agent: Agent }) {
-  const { can } = useWorkspace();
+  const { can, view } = useWorkspace();
   const { start } = useAgentActions();
   const { wake, wakes } = agent;
   const lines = wakeLines(wakes?.days ?? []);
   return <span className="agent-stack">
     {wake && <><span>{wake.enabled ? `On, up to ${count(wake.perHour, "wake")} an hour` : "Off for this agent"}</span>
-      <Button tone="quiet" gate={can("wake")} aria-haspopup="dialog"
+      <Button tone="quiet" gate={firstBlock(can("wake"), unsure(view, agent) ? { available: false, reason: notKnown } : { available: true })} aria-haspopup="dialog"
         onClick={() => start({ kind: "wake", agentId: agent.id })}>Change waking</Button></>}
     {wakes ? <>
       <span>{count(wakes.lastHour, "wake")} in the last hour</span>
@@ -244,7 +244,7 @@ export const AgentWaking = standalone(function AgentWaking() {
 // For an overview: each chat that joined, how text reaches it and what waits.
 export function AgentChats() {
   const { view, go } = useWorkspace();
-  const chats = view.agents.filter(agent => agent.claims || agent.wake || elsewhere(view, agent));
+  const chats = view.agents.filter(agent => agent.claims || agent.wake || agent.session && elsewhere(view, agent));
   if (!chats.length) return null;
   return <section className="agent-chats" aria-label="Chats that joined">
     <h2>Chats that joined</h2>
@@ -256,7 +256,8 @@ export function AgentChats() {
           onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} />}</span>
         {total > 0 && <span>{count(total, "text")} {total === 1 ? "waits" : "wait"}
           {texts[0] && `, the oldest from ${ago(view, texts[0].at)}`}</span>}
-        {place !== null && <span className="text-muted">{total > 0 && `${hereOnly(place)} `}Only that computer can wake it.</span>}
+        {place !== null && <span className="text-muted">{total > 0 && `${hereOnly(place)} `}{agent.unlisted ? `${unlistedText(place)} Open it to revoke its session here.`
+          : "Only that computer can wake it."}</span>}
         {!!agent.textsLapsed && <span className="agent-why">{lapsedText(agent.textsLapsed)}</span>}
         {agent.wakeShared ? <span className="agent-why">Another agent names the same Codex chat, so neither is woken</span>
           : agent.reach?.reason && <span className="text-muted">{agent.reach.reason}</span>}

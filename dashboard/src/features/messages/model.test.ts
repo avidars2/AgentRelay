@@ -93,6 +93,16 @@ test("a role without a working primary makes a message wait, and says for whom",
     .toMatch(/session of Flint has ended.*until you extend it or another session becomes primary builder.*after two hours/);
 });
 
+test("a chat of another computer does not end the wait for a primary builder or orchestrator", () => {
+  const paired = fixture("Paired computers");
+  const vacate = (role: string) => ({ ...paired, agents: paired.agents.map(agent => agent.role === role ? { ...agent, primary: false } : agent) });
+  // Moss is a builder and Heron a reviewer, both on other computers.
+  expect(roleWait(vacate("builder"), "builder"))
+    .toMatch(/primary builder now\..*A chat on another computer does not count: this computer needs a primary builder of its own\. If it still waits/);
+  expect(roleWait(vacate("orchestrator"), "orchestrator")).not.toMatch(/another computer/);
+  expect(roleWait(vacate("reviewer"), "reviewer")).not.toMatch(/another computer/);
+});
+
 test("a former holder is not named as the recipient of what waits for its role", () => {
   const name = (id: string) => view.agents.find(agent => agent.id === id)?.name ?? id;
   const role = { kind: "role", role: "builder" } as const;

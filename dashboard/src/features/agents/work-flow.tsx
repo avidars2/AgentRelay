@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Agent, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field } from "../../components/ui";
-import { elsewhere, noTasks } from "../../shared/elsewhere";
+import { leftOut } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
@@ -65,7 +65,6 @@ export function HandoffFlow({ action, ...flow }: FlowOf<"handoff">) {
   const [taskId, setTaskId] = useState(action.taskId ?? "");
   const [targetId, setTargetId] = useState(action.targetId ?? "");
   // The title it was opened for, also after the task has left the view.
-  const some = (seen: WorkspaceView) => seen.agents.some(agent => agent.role === "builder" && elsewhere(seen, agent)) ? ` ${noTasks}` : "";
   const [fixed] = useState(() => view.tasks.find(task => task.id === action.taskId)?.title);
   const pick = (seen: WorkspaceView) => {
     const task = seen.tasks.find(item => item.id === taskId && isOpen(item) && item.owner !== null);
@@ -99,14 +98,14 @@ export function HandoffFlow({ action, ...flow }: FlowOf<"handoff">) {
                 </select></Field>
             : <p className="callout" data-tone="warn">No open task of another agent can go to {given.name}.</p>
           : targets.length > 0
-            ? <Field label="New owner" hint={`Only a builder with an active working session can take it over.${some(seen)}`}>
+            ? <Field label="New owner" hint={`Only a builder with an active working session can take it over.${leftOut(seen)}`}>
                 <select value={target?.id ?? ""} onChange={event => setTargetId(event.target.value)}>
                   <option value="">Choose a builder</option>
                   {targets.map(item => <option key={item.id} value={item.id}>
                     {item.name}, {position(item.role, item.primary)}</option>)}
                 </select></Field>
             : <p className="callout" data-tone="warn">No other builder with an active working session can
-                take this task.{some(seen)}</p>}
+                take this task.{leftOut(seen)}</p>}
         {task && target && <HandoffPreview seen={seen} task={task} target={target} />}
         <Outdated seen={seen} policy={false} tasks={task ? [task.id] : []} />
       </>;

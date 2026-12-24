@@ -154,7 +154,8 @@ const awayClient = (view: WorkspaceView) => screen.getByRole("button", { name: `
 
 test("a chat of another computer is named with it, and what it says is the word of that computer", async () => {
   const { user, view, later } = show(() => {}, Agents, paired);
-  expect(placed("Design PC")).toHaveLength(1);
+  // The waiting client, and the agent that it was before.
+  expect(placed("Design PC")).toHaveLength(2);
   const clients = screen.getByRole("region", { name: "Clients without a working session" });
   expect(clients).toHaveTextContent("Design PC says it is Codex 0.180.0");
   expect(clients).toHaveTextContent("Design PC says it works in a folder named website");
@@ -200,6 +201,18 @@ test("nobody is primary, and a chat of another computer still starts as a suppor
     .toHaveTextContent("No orchestrator is primary, and this does not change that. A chat on another computer can only be a supporting orchestrator here.");
   await user.selectOptions(dialog.getByLabelText("Role"), "builder");
   expect(dialog.getByText(/^This client starts as supporting builder/)).toBeVisible();
+  expect(dialog.getByText(/A chat on another computer can only be a supporting builder here\. Tasks do not go there\./)).toBeVisible();
+  // Reviewer is the one place it can lead, and the dialog says what that means.
+  await user.selectOptions(dialog.getByLabelText("Role"), "reviewer");
+  expect(dialog.queryByText(/write to the role reviewer go to this chat/)).toBeNull();
+  cleanup();
+  const free = show(next => { for (const agent of next.agents) if (agent.role === "reviewer" || agent.role === "builder") agent.primary = false; }, Agents, paired);
+  await free.user.click(awayClient(free.view));
+  const lead = within(screen.getByRole("dialog"));
+  expect(lead.getByText("This client starts as supporting builder.")).toBeVisible();
+  await free.user.selectOptions(lead.getByLabelText("Role"), "reviewer");
+  expect(lead.getByText("This client starts as primary reviewer.")).toBeVisible();
+  expect(lead.getByText(/^Texts that agents write to the role reviewer go to this chat on Design PC\. Yours do not/)).toBeVisible();
 });
 
 test("the place of the primary orchestrator and tasks are not offered to a chat of another computer", async () => {
@@ -210,9 +223,13 @@ test("the place of the primary orchestrator and tasks are not offered to a chat 
   await user.click(details("Heron").getByRole("button", { name: "Change role or position" }));
   const dialog = within(screen.getByRole("dialog"));
   await user.selectOptions(dialog.getByLabelText(/^Position/), "primary");
+  expect(dialog.getByText(/^Texts that agents write to the role reviewer go to this chat on Build laptop/)).toBeVisible();
+  const options = () => [...dialog.getByLabelText<HTMLSelectElement>(/^Position/).options].map(item => item.text);
+  await user.selectOptions(dialog.getByLabelText("Role"), "builder");
+  expect(options()).toEqual(["Supporting"]);
+  expect(dialog.getByText("A chat on another computer can only be a supporting builder here. Tasks do not go there.")).toBeVisible();
   await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
-  const options = [...dialog.getByLabelText<HTMLSelectElement>(/^Position/).options].map(item => item.text);
-  expect(options).toEqual(["Supporting"]);
+  expect(options()).toEqual(["Supporting"]);
   expect(dialog.getByText("A chat on another computer can only be a supporting orchestrator here.")).toBeVisible();
   await user.click(dialog.getByRole("button", { name: "Make Heron supporting orchestrator" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "role", role: "orchestrator", primary: false });
@@ -232,7 +249,7 @@ test("the place of the primary orchestrator and tasks are not offered to a chat 
 test("a refusal of the service about such a chat shows its sentence", async () => {
   // The view says nothing that tells the page which kind it is.
   const { user, submit } = show(view => Object.assign(view.agents.find(agent => agent.id === "heron")!,
-    { claims: null, messaging: { available: false, reason: "Its session has ended." } }), Agents, paired);
+    { kind: undefined, claims: null, messaging: { available: false, reason: "Its session has ended." } }), Agents, paired);
   const sentence = "A chat on another computer can only be a supporting orchestrator here.";
   submit.mockResolvedValue({ status: "denied", code: "forbidden", message: sentence });
   await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
@@ -242,6 +259,46 @@ test("a refusal of the service about such a chat shows its sentence", async () =
   await user.selectOptions(dialog.getByLabelText(/^Position/), "primary");
   await user.click(dialog.getByRole("button", { name: "Make Heron primary orchestrator" }));
   expect(await dialog.findByRole("alert")).toHaveTextContent(sentence);
+});
+
+test("nothing that such a chat must not get is offered while nobody knows whether it is one", async () => {
+  // After a crash of the service, before the Build laptop is linked again.
+  const { user } = show(view => {
+    Object.assign(view.agents.find(agent => agent.id === "heron")!, { kind: undefined, claims: null, state: "offline",
+      messaging: { available: true }, wake: { enabled: true, perHour: 30 } });
+    view.machines.find(item => item.id === "mobile")!.connected = false;
+  }, Agents, paired);
+  const sentence = "It is not known now whether this chat joined on another computer. Look again once its computer is connected.";
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  expect(details("Heron").getByRole("button", { name: "Hand a task to Heron" })).toHaveAccessibleDescription(sentence);
+  expect(details("Heron").getByRole("button", { name: "Change waking" })).toHaveAccessibleDescription(sentence);
+  await user.click(details("Heron").getByRole("button", { name: "Change role or position" }));
+  const dialog = within(screen.getByRole("dialog"));
+  for (const role of ["builder", "orchestrator"]) {
+    await user.selectOptions(dialog.getByLabelText("Role"), role);
+    expect([...dialog.getByLabelText<HTMLSelectElement>(/^Position/).options].map(item => item.text)).toEqual(["Supporting"]);
+    expect(dialog.getByText(sentence)).toBeVisible();
+  }
+});
+
+test("a chat that its own computer does not list any more can be revoked here, after a confirmation", async () => {
+  const { user, submit } = show(() => {}, Agents, paired);
+  const offer = () => details("Moss").queryByRole("button", { name: "Revoke the session of Moss" });
+  await user.click(screen.getAllByRole("button", { name: /^Moss/ })[0]!);
+  expect(details("Moss").getByText(/^Design PC does not list this chat any more, because its session there is over/)).toBeVisible();
+  await user.click(offer()!);
+  expect(submit).not.toHaveBeenCalled();
+  const dialog = within(screen.getByRole("dialog", { name: "Revoke the session of Moss" }));
+  expect(dialog.getByText(/^Design PC does not list this chat any more/)).toBeVisible();
+  expect(dialog.getByText("Trust in Design PC does not change.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Revoke session" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "revoke", agentId: "moss" });
+  cleanup();
+  // Nothing is known while the link is down, so nothing is offered.
+  const away = show(() => {}, Agents, paired);
+  await away.user.click(screen.getAllByRole("button", { name: /^Moss/ })[0]!);
+  away.later(next => { delete next.agents.find(agent => agent.id === "moss")!.unlisted; });
+  expect(offer()).toBeNull();
 });
 
 test("a chain that only another computer counted says so", () => {

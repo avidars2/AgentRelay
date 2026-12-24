@@ -228,7 +228,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const seen = watch(page);
     await open(page, design, "Overview", "Paired computers");
     const chats = page.getByRole("region", { name: "Chats that joined" });
-    await expect(chats.getByRole("listitem").filter({ hasText: "On another computer" })).toContainText("Build laptop");
+    await expect(chats.getByRole("listitem").filter({ hasText: "Heron" }).filter({ hasText: "On another computer" })).toContainText("Build laptop");
     await expect(chats).toContainText("Another computer says so.");
     await sound(page);
     await look(page, `${design}-paired-overview`);
@@ -264,7 +264,30 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(role.getByLabel(/^Position/).getByRole("option")).toHaveText(["Supporting"]);
     await sound(page);
     await look(page, `${design}-paired-role`);
+    await role.getByLabel("Role").selectOption("builder");
+    await expect(role.getByLabel(/^Position/).getByRole("option")).toHaveText(["Supporting"]);
+    await role.getByLabel("Role").selectOption("reviewer");
+    await role.getByLabel(/^Position/).selectOption("primary");
+    await expect(role).toContainText("Texts that agents write to the role reviewer go to this chat on Design PC.");
+    await sound(page);
+    await look(page, `${design}-paired-reviewer`);
     await role.getByRole("button", { name: "Keep as is" }).click();
+
+    // Its own computer does not list the old chat any more.
+    await page.getByRole("button", { name: /^Moss/ }).first().click();
+    const moss = page.getByRole("region", { name: "Details of Moss" });
+    await expect(moss).toContainText("Design PC does not list this chat any more");
+    await sound(page);
+    await look(page, `${design}-paired-unlisted`, true);
+    await moss.getByRole("button", { name: "Revoke the session of Moss" }).click();
+    const revoke = page.getByRole("dialog", { name: "Revoke the session of Moss" });
+    await expect(revoke).toContainText("It does not come back under this name.");
+    await sound(page);
+    await look(page, `${design}-paired-revoke`);
+    await revoke.getByRole("button", { name: "Revoke session" }).click();
+    await expect(revoke).toHaveCount(0);
+    await expect(moss).toContainText("No working session");
+    await expect(moss.getByRole("button", { name: "Revoke the session of Moss" })).toHaveCount(0);
 
     // The service forgets what a computer said once it is away.
     await simulate(page, /^Disconnect Build laptop/);

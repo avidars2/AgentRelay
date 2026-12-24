@@ -40,7 +40,7 @@ export type Story = {
   // They joined on the computer that runs the workspace.
   chats?: Record<string, Claims & { perHour?: number; thread?: string }>;
   // Chats that joined on another paired computer and have a session here too.
-  away?: Record<string, Claims & { machine: string }>;
+  away?: Record<string, Claims & { machine: string; unlisted?: true }>;
   // Added to the routes that every scenario has.
   routes?: RouteRule[];
   unavailable?: Partial<Record<IntentKind, Capability>>;
@@ -388,7 +388,8 @@ export const stories: Record<Scenario, Story> = {
     ]
   },
   // The normal day, with chats on three paired computers. Heron joined on the
-  // Build laptop and has a session here. One on the Design PC waits for its own.
+  // Build laptop and has a session here. Moss joined on the Design PC, where its
+  // session is over. The chat got a new one there, so it waits as a new client.
   "Paired computers": {
     ...normalDay, client: "client-linden", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
@@ -402,12 +403,16 @@ export const stories: Record<Scenario, Story> = {
       rowan: { client: "claude-code", version: "2.1.357", folder: "/work/website", wake: "claude-code" },
       flint: { client: "antigravity", version: "1.6.4", folder: "/work/example-game", wake: "listen" },
       sable: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "codex", thread: "game" },
-      moss: { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" },
       wren: { client: "claude-code", version: "2.1.357", folder: "/work/map-tools", wake: "claude-code" }
     },
-    away: { heron: { machine: "mobile", client: "claude-code", version: "2.1.357", folder: "map-tools", wake: "none" } },
+    away: { heron: { machine: "mobile", client: "claude-code", version: "2.1.357", folder: "map-tools", wake: "none" },
+      moss: { machine: "remote", client: "codex", version: "0.180.0", folder: "website", wake: "none", unlisted: true } },
+    agents: { moss: { provider: null, model: null, usage: null } },
     events: [
-      ...normalDay.events,
+      // No task goes to Moss, so Flint hands the loading stall to Sable here.
+      ...normalDay.events.filter(event => event[3] !== "load-stall" || event[0] > 62),
+      [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "sable" }],
+      ...work("load-stall", "sable", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
       [31, "iris", "say", "message", "heron", "Can you read the exporter notes on your computer?", { got: { heron: "delivered" } }],
       [28, "heron", "say", "message", "iris", "I read them. The zoom levels are wrong in two places.",
         { answers: "iris", got: { iris: "delivered" } }],

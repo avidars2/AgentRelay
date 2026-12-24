@@ -55,6 +55,8 @@ export type State = {
   // What another computer says about each of its chats that has a session here.
   // The view shows it only while that computer is connected.
   away: Record<string, Claims>;
+  // Those that their computer does not list any more.
+  unlisted: string[];
   // When each wake of an agent left, and how many in a row a Codex chat left unread.
   woken: Record<string, number[]>;
   ignored: Record<string, number>;

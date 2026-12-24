@@ -2,11 +2,11 @@ import { useState } from "react";
 import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
-import { elsewhere, noTasks, onlySupporting } from "../../shared/elsewhere";
+import { elsewhere, noTasks, primaryBar, reviewerTexts } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import {
-  capital, count, findAgent, mayLead, moveCaution, offeredWork, passable, position, promotion, replacements, roleImpact
+  capital, count, findAgent, moveCaution, offeredWork, position, promotion, replacements, roleImpact, transferable
 } from "./model";
 import { Gone, MessageLine, Outdated, TierLine, WorkList } from "./parts";
 
@@ -17,11 +17,12 @@ export function RoleFlow({ action, ...flow }: FlowOf<"role">) {
   const [role, setRole] = useState(action.role);
   const [chosen, setPrimary] = useState(action.primary);
   // Fixed when it opens, so the button keeps saying what it sends.
-  const [leads] = useState(() => {
+  const [barred] = useState(() => {
     const agent = findAgent(view, action.agentId);
-    return !agent || mayLead(view, agent, "orchestrator");
+    return new Map(roles.map(item => [item, agent && primaryBar(view, agent, item)]));
   });
-  const primary = chosen && (leads || role !== "orchestrator");
+  const bar = barred.get(role);
+  const primary = chosen && !bar;
   const name = nameOf(action.agentId);
   return <ActionDialog kind="role" title={`Change the role of ${name}`}
     confirm={`Make ${name} ${position(role, primary)}`} {...flow}
@@ -34,10 +35,10 @@ export function RoleFlow({ action, ...flow }: FlowOf<"role">) {
             <select value={role} onChange={event => setRole(event.target.value as Role)}>
               {roles.map(item => <option key={item} value={item}>{capital(item)}</option>)}
             </select></Field>
-          <Field label="Position" hint={leads || role !== "orchestrator" ? undefined : onlySupporting}>
+          <Field label="Position" hint={bar ?? undefined}>
             <select value={primary ? "primary" : "supporting"}
               onChange={event => setPrimary(event.target.value === "primary")}>
-              {(leads || role !== "orchestrator") && <option value="primary">Primary</option>}
+              {!bar && <option value="primary">Primary</option>}
               <option value="supporting">Supporting</option>
             </select></Field>
         </div>
@@ -76,8 +77,8 @@ function RolePreview({ seen, agent, role, primary }: {
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}
       {primary && <TierLine agent={impact.lowered ? { ...agent, tier: "B" } : agent} />}
       {primary && <MessageLine seen={seen} role={role} next={agent.id} name={agent.name} />}
-      {place !== null && <li>It joined on {place}. {noTasks}{primary && role === "builder" &&
-        " Offered work waits while it is the primary builder."}</li>}
+      {place !== null && <li>It joined on {place}. {noTasks}</li>}
+      {place !== null && primary && <li>{reviewerTexts(place)}</li>}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -85,9 +86,8 @@ function RolePreview({ seen, agent, role, primary }: {
       tasks={impact.directed} />
     {demoted && <WorkList title={`${demoted.name} keeps ${count(impact.demotedKeeps.length, "open task")}`}
       tasks={impact.demotedKeeps} />}
-    <WorkList tasks={impact.offered} title={primary && role === "builder" && place === null
-      ? `Offered work that ${agent.name} accepts from now on` : place !== null && primary ? "Offered work that waits"
-        : "Offered work that waits for a primary builder"} />
+    <WorkList tasks={impact.offered} title={primary && role === "builder"
+      ? `Offered work that ${agent.name} accepts from now on` : "Offered work that waits for a primary builder"} />
   </section>;
 }
 
@@ -101,7 +101,7 @@ export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
   const [chosen, setChosen] = useState<Record<string, number>>({});
   const name = nameOf(action.agentId);
   const listed = (seen: WorkspaceView, agent: Agent, next: Agent) =>
-    passable(seen, agent, next).filter(task => chosen[task.id] === task.version);
+    transferable(seen, agent, next.role).filter(task => chosen[task.id] === task.version);
   const toggle = (task: TaskView) => setChosen(({ [task.id]: ticked, ...rest }) =>
     ticked === task.version ? rest : { ...rest, [task.id]: task.version });
   return <ActionDialog kind="replace" title={`Replace ${name}`}
@@ -116,8 +116,8 @@ export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
       // An agent that changed its role can be replaced in either one.
       const roles = [...new Set(options.map(item => item.role))].join(" or ");
       // Why a chat that has the role is not in this list.
-      const left = agent.role === "orchestrator" && seen.agents.some(item => item.id !== agent.id && item.role === "orchestrator" &&
-        elsewhere(seen, item) !== null) ? ` ${onlySupporting}` : "";
+      const left = [...new Set(seen.agents.flatMap(item => item.id !== agent.id && item.role === agent.role && item.session &&
+        primaryBar(seen, item, item.role) || []))].map(reason => ` ${reason}`).join("");
       return <>
         {options.length > 0
           ? <Field label="Replacement"
@@ -154,7 +154,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
   lapsed: string[]; toggle: (task: TaskView) => void;
 }) {
   const { role } = next;
-  const work = passable(seen, agent, next);
+  const work = transferable(seen, agent, role);
   const place = elsewhere(seen, next);
   const directs = role === "orchestrator";
   const { becomesPrimary, stays } = promotion(seen, role, agent);
@@ -175,6 +175,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
     <ul>
       <TierLine agent={next} />
       {becomesPrimary && <MessageLine seen={seen} role={role} next={next.id} name={next.name} maybe={maybe} />}
+      {becomesPrimary && place !== null && <li>{reviewerTexts(place)}</li>}
     </ul>
     {work.length > 0
       ? <fieldset className="agent-tasks">
@@ -191,8 +192,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
             </label>;
           })}
         </fieldset>
-      : <p>{place !== null ? `${next.name} joined on ${place}. ${noTasks} ${agent.name} keeps its open work.`
-          : role === "reviewer" ? "A reviewer takes over no tasks."
+      : <p>{role === "reviewer" ? "A reviewer takes over no tasks."
           : `${agent.name} has no open work to pass on.`}</p>}
     {work.length > 0 && <p>
       {moving.length
@@ -206,6 +206,6 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
     {!work.length && maybe && <p>If {agent.name} was not primary {role}, the service refuses this because nothing
       would change.</p>}
     {becomesPrimary && role === "builder" && <WorkList tasks={offeredWork(seen)}
-      title={place !== null ? "Offered work that waits" : `Offered work that ${next.name} accepts ${maybe ? "if it becomes primary" : "from now on"}`} />}
+      title={`Offered work that ${next.name} accepts ${maybe ? "if it becomes primary" : "from now on"}`} />}
   </section>;
 }

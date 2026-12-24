@@ -122,7 +122,8 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
 
   // Ports: a straight line keeps the middle. Others leave and arrive on the
   // side they come from: at even steps out, at odd steps in, so the two never
-  // share an x. Next to a straight line the first step in stays free.
+  // share an x. Next to a straight line the first two steps in stay
+  // free, so a short pill fits on it.
   const middle = (cell: Cell) => x[cell.column]! + agentSize.width / 2;
   const side = (at: Cell, other: Cell, route: Route) =>
     Math.sign((route.gutter === null ? middle(other) : gutterLane(route)) - middle(at)) || 1;
@@ -130,7 +131,7 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
   for (const cell of cells.values()) {
     for (const end of ["exit", "enter"] as const) {
       const here = routes.filter(route => (end === "exit" ? route.from : route.to) === cell);
-      const first = end === "exit" ? 2 : here.some(route => route.straight) ? 3 : 1;
+      const first = end === "exit" ? 2 : here.some(route => route.straight) ? 5 : 1;
       for (const direction of [-1, 1]) {
         here.filter(route => !route.straight && side(cell, end === "exit" ? route.to : route.from, route) === direction)
           .forEach((route, index) => steps.set(`${end} ${route.link.id}`, direction * (first + index * 2)));

@@ -42,7 +42,7 @@ export function seed(scenario: Scenario): State {
       id: "studio-demo", name: "Example Game Studio", version: 1, policyVersion: 7, mode: "preview", now: seedTime,
       frozen: false, machines: structuredClone([...machines, story.extraMachine]),
       clients: [{ id: story.client, machine: story.clientOn ?? "remote", fingerprint: "c62e-0f94-ab71", connectedAt: seedTime - 11 * 60_000,
-        ...story.claims && { claims: { ...story.claims } } }],
+        ...story.claims && { claims: { ...story.claims }, kind: story.clientOn === "studio" ? "client" : "remote" } }],
       agents: structuredClone(agents), tasks: [], approvals: [], messages: [], omitted: { tasks: 0, messages: 0 },
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
         ...story.routes ?? []],
@@ -50,16 +50,19 @@ export function seed(scenario: Scenario): State {
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, woken: {}, ignored: {},
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], woken: {}, ignored: {},
     depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
   };
+  // Every other agent is a guest. Only Heron has not said how it takes text.
+  for (const agent of state.view.agents) if (agent.messaging.available) agent.kind = "guest";
   // Chats join before anything happens, so their wakes are counted like later ones.
   for (const [id, { thread, perHour = 30, ...claims }] of Object.entries(story.chats ?? {})) {
-    Object.assign(findAgent(state.view, id)!, { machine: "studio", claims, wake: { enabled: true, perHour }, wakes: { lastHour: 0, days: [] } });
+    Object.assign(findAgent(state.view, id)!, { kind: "client", machine: "studio", claims, wake: { enabled: true, perHour }, wakes: { lastHour: 0, days: [] } });
     if (thread) state.threads[id] = thread;
   }
-  for (const [id, { machine, ...claims }] of Object.entries(story.away ?? {})) {
-    findAgent(state.view, id)!.machine = machine;
+  for (const [id, { machine, unlisted, ...claims }] of Object.entries(story.away ?? {})) {
+    Object.assign(findAgent(state.view, id)!, { kind: "remote", machine });
+    if (unlisted) state.unlisted.push(id);
     state.away[id] = claims;
   }
   const events = [...sharedEvents, ...story.events]

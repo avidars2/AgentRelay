@@ -3,7 +3,7 @@ import { useEffect, useState, type DragEvent, type HTMLAttributes } from "react"
 import type { Agent } from "../../contracts";
 import { Menu } from "../../components/menu";
 import { AgentChip, Chip } from "../../components/ui";
-import { elsewhere } from "../../shared/elsewhere";
+import { elsewhere, taskBar } from "../../shared/elsewhere";
 import { usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
@@ -53,7 +53,7 @@ export function AgentCard({ agent, detail = false, note }: {
   const shown = useShownAgent();
   const dragged = findAgent(view, dragging);
   const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role &&
-    (elsewhere(view, dragged) === null || replacements(view, agent).includes(dragged)),
+    (taskBar(view, dragged) === null || replacements(view, agent).includes(dragged)),
     () => start({ kind: "replace", agentId: agent.id, replacementId: dragged!.id }));
   const movable = sessionGate(view, agent).available;
   const unconfirmed = useUnconfirmed().has(agent.id);
@@ -84,6 +84,7 @@ export function AgentCard({ agent, detail = false, note }: {
     {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
       {waiting > 0 && `${count(waiting, "text")} waiting`}</p>}
     {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} />
+      {agent.unlisted && <Chip tone="warn">Not listed there any more</Chip>}
       {waiting > 0 && <span>{count(waiting, "text")} waiting. {hereOnly(place)}</span>}</div>}
     {detail && <p className="agent-meta">
       {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}

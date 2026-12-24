@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { capability, defaultSession, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
-import { elsewhere, noTasks, onlySupporting } from "../../shared/elsewhere";
+import { elsewhere, noTasks, onlySupporting, reviewerTexts, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
@@ -31,7 +31,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     return client ? elsewhere(from, client) : null;
   };
   const wakes = (from: WorkspaceView) => !!from.waking && capability(from, "wake").available &&
-    !!waiting(from)?.claims && placeOf(from) === null;
+    !!waiting(from)?.claims && placeOf(from) === null && !unsure(from, waiting(from)!);
   const cameLater = (seen: WorkspaceView) => wakes(view) && !wakes(seen);
   const [draft, setDraft] = useState<WakeDraft>({ enabled: true, perHour: String(view.waking?.perHour ?? "") });
   // The exact choice that the operator confirmed for tier C. Any other
@@ -85,7 +85,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               ? `No ${role} is primary with an active working session, so it becomes primary at once.` +
                 (demoted ? ` ${demoted.name} stops being primary and becomes supporting.` : "")
               : stays ? `${stays.name} stays primary ${role}.` : `No ${role} is primary, and this does not change that.`}
-            {place !== null && role === "orchestrator" && ` ${onlySupporting}`}</p>
+            {place !== null && onlySupporting[role] && ` ${onlySupporting[role]}`}</p>
           <ul>
             <li>Tier {tier}: {tierText[tier].toLowerCase()}.</li>
             <li>The session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
@@ -96,14 +96,14 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               <li><strong>Text needs a yes on both computers.</strong> Approvals here needs a limit from the role of
                 the writer to the role of the reader with tier B or C. The operator of {place} must also start a session
                 there for your own chat, and set the limits there.</li>
-              <li>{noTasks}{becomesPrimary && role === "builder" && " Offered work waits while it is the primary builder."}</li>
-              <li>You cannot write to it yourself. Its own operator does.</li>
+              <li>{noTasks}</li>
+              <li>{becomesPrimary ? reviewerTexts(place) : "You cannot write to it yourself."} Its own operator does.</li>
               <li>Only {place} can wake it, so there is nothing to choose here.</li>
             </>}
             {client.claims && place === null && <li>It may write to another agent only where Approvals has a limit from its role to the
               other role with tier B or C. Without one no text goes, and an answer needs one of its own.</li>}
           </ul>
-          <Expiring seen={seen} primary={place !== null && role === "orchestrator" ? null : stays} instead={shown === "This client" ? "this client" : shown} />
+          <Expiring seen={seen} primary={place !== null && onlySupporting[role] ? null : stays} instead={shown === "This client" ? "this client" : shown} />
         </section>
         {tier === "C" && <label className="check">
           <input type="checkbox" checked={agreedTo === choice(seen)}

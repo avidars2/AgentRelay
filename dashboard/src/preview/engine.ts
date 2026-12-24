@@ -1,3 +1,4 @@
+import { noTasks } from "../shared/elsewhere";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
@@ -137,7 +138,9 @@ function perform(state: State, body: IntentBody): string {
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
     case "device": return people.device(state, body);
-    default: return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
+    default:
+      need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);
+      return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",
       ...("target" in body ? { target: body.target } : {}), ...("outcome" in body ? { outcome: body.outcome } : {})
     });

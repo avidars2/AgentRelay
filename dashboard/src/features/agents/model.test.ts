@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Agent, Intent, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, mayLead, moveCaution, passable, promotion, replacements, roleImpact,
+  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, mayLead, moveCaution, promotion, replacements, roleImpact,
   sessionGate, spread, startPosition, takeoverGate, touched, transferable, type Branch
 } from "./model";
 import { handoffTargets as taskTargets } from "../tasks/model";
@@ -176,7 +176,7 @@ test("only a running session that is about to end counts as ending soon", () => 
   expect(endsSoon(view, { ...iris, session: null })).toBe(false);
 });
 
-test("a chat on another computer takes no task, and replaces only where it can lead", () => {
+test("a chat on another computer takes no task, and leads only as reviewer", () => {
   const view = fixture("Paired computers");
   const heron = agent(view, "heron"), flint = agent(view, "flint"), iris = agent(view, "iris"), wren = agent(view, "wren");
   const ids = (items: Agent[]) => items.map(item => item.id);
@@ -187,11 +187,29 @@ test("a chat on another computer takes no task, and replaces only where it can l
     expect(ids(taskTargets(view, task))).not.toContain("heron");
   }
   expect(takeoverGate(view, heron)).toMatchObject({ available: false, reason: expect.stringMatching(/^Tasks do not go/) });
-  // It can take the place of the primary builder, but none of its work.
-  expect(ids(replacements(view, flint))).toContain("heron");
-  expect(passable(view, flint, heron)).toEqual([]);
-  expect(ids(replacements(view, agent(view, "sable")))).not.toContain("heron");
+  expect(ids(replacements(view, flint))).toEqual(["sable"]);
   heron.role = "orchestrator";
   expect(ids(replacements(view, iris))).toEqual(["rowan"]);
-  expect([mayLead(view, heron, "orchestrator"), mayLead(view, heron, "reviewer"), mayLead(view, iris, "orchestrator")]).toEqual([false, true, true]);
+  expect((["orchestrator", "builder", "reviewer"] as const).map(role => mayLead(view, heron, role))).toEqual([false, false, true]);
+  expect(mayLead(view, iris, "orchestrator")).toBe(true);
+  // Also when nobody holds the role.
+  flint.primary = false;
+  expect(startPosition(view, "builder", true)).toEqual({ becomesPrimary: false, demoted: null, stays: null });
+});
+
+test("while nothing says whether an agent is a chat of another computer, it is offered no task and no such place", () => {
+  const view = fixture("Paired computers");
+  const heron = agent(view, "heron"), flint = agent(view, "flint");
+  // After a crash of the service, before the Build laptop is linked again.
+  delete heron.kind;
+  Object.assign(heron, { role: "builder", claims: null, state: "offline", messaging: { available: true } });
+  view.machines.find(item => item.id === "mobile")!.connected = false;
+  const ids = (items: Agent[]) => items.map(item => item.id);
+  for (const task of view.tasks) {
+    expect(ids(handoffTargets(view, task))).not.toContain("heron");
+    expect(ids(taskTargets(view, task))).not.toContain("heron");
+  }
+  expect(takeoverGate(view, heron)).toMatchObject({ available: false, reason: expect.stringMatching(/^It is not known now/) });
+  expect(ids(replacements(view, flint))).not.toContain("heron");
+  expect((["orchestrator", "builder", "reviewer"] as const).map(role => mayLead(view, heron, role))).toEqual([false, false, true]);
 });

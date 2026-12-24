@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import { scenarios, type IntentBody } from "../contracts";
 import { fixture, seed } from "../fixtures";
-import { ownOperator } from "../shared/elsewhere";
+import { noTasks, onlySupporting, ownOperator } from "../shared/elsewhere";
 import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, step } from "./engine";
 import { setConnected } from "./people";
@@ -230,9 +230,13 @@ test("a chat of another computer is shown as the service shows it", () => {
   const start = seed("Paired computers");
   const own = { available: false, reason: ownOperator };
   const all = (state: State) => state.view.agents.map(item => [item.id, item.machine]).filter(([, machine]) => machine !== "studio");
-  expect(all(start)).toEqual([["heron", "mobile"]]);
+  expect(all(start)).toEqual([["moss", "remote"], ["heron", "mobile"]]);
   expect(agent(start, "heron")).toMatchObject({ reach: null, wake: null, textsWaiting: 0, messaging: own, claims: { wake: "none", folder: "map-tools" } });
   expect(agent(start, "heron")).not.toHaveProperty("wakes");
+  expect(agent(start, "heron").kind).toBe("remote");
+  expect(agent(start, "heron")).not.toHaveProperty("unlisted");
+  expect(agent(start, "moss")).toMatchObject({ kind: "remote", unlisted: true, state: "offline", claims: null, messaging: own });
+  expect(start.view.clients).toMatchObject([{ kind: "remote", machine: "remote" }]);
   expect(ended(start)).toMatchObject([{ sender: "heron", reported: true }]);
 
   const grant = { kind: "grant", clientId: start.view.clients[0]!.id, name: "Linden", role: "orchestrator", tier: "B",
@@ -242,13 +246,38 @@ test("a chat of another computer is shown as the service shows it", () => {
   const empty = done(start, { kind: "revoke", agentId: "iris", ...rules(start) });
   const state = done(empty, { ...grant, ...rules(empty) });
   expect(agent(state, "linden")).toMatchObject({ primary: false, machine: "remote", reach: null, wake: null, messaging: own });
-  const sentence = "A chat on another computer can only be a supporting orchestrator here.";
+  const sentence = onlySupporting.orchestrator;
   expect(refused(state, { kind: "role", agentId: "linden", role: "orchestrator", primary: true, ...rules(state) }))
     .toMatchObject({ status: "denied", code: "forbidden", message: sentence });
   expect(refused(state, { kind: "replace", agentId: "iris", replacementId: "linden", evidence: "Try", tasks: [], ...rules(state) }))
     .toMatchObject({ status: "denied", code: "forbidden", message: sentence });
   expect(refused(state, { kind: "wake", agentId: "linden", enabled: true, perHour: 5, ...rules(state) }))
     .toMatchObject({ status: "denied", message: expect.stringMatching(/Nothing here can wake it\.$/) });
+
+  // Builder too, and no task by any way.
+  const flint = done(start, { kind: "revoke", agentId: "flint", ...rules(start) });
+  const builder = done(flint, { ...grant, role: "builder", ...rules(flint) });
+  expect(agent(builder, "linden").primary).toBe(false);
+  expect(refused(builder, { kind: "role", agentId: "linden", role: "builder", primary: true, ...rules(builder) }))
+    .toMatchObject({ status: "denied", code: "forbidden", message: onlySupporting.builder });
+  const day = done(start, { ...grant, role: "builder", ...rules(start) });
+  const task = day.view.tasks.find(item => item.id === "load-stall")!;
+  expect(task.owner).toBe("sable");
+  const moves = { target: "linden", evidence: "Try", taskId: task.id, taskVersion: task.version };
+  expect(refused(day, { kind: "handoff", ...moves })).toMatchObject({ code: "forbidden", message: noTasks });
+  const tasks = [{ taskId: task.id, taskVersion: task.version }];
+  expect(refused(day, { kind: "replace", agentId: "flint", replacementId: "linden", evidence: "Try", tasks: [], ...rules(day) }))
+    .toMatchObject({ code: "forbidden", message: onlySupporting.builder });
+  const second = done(day, { kind: "role", agentId: "sable", role: "builder", primary: true, ...rules(day) });
+  expect(refused(second, { kind: "replace", agentId: "flint", replacementId: "linden", evidence: "Try", tasks, ...rules(second) }))
+    .toMatchObject({ code: "forbidden", message: noTasks });
+  // It can be primary reviewer.
+  expect(agent(done(start, { kind: "role", agentId: "heron", role: "reviewer", primary: true, ...rules(start) }), "heron").primary).toBe(true);
+  // One that is not listed is no waiting client after its access ended.
+  const cleared = done(start, { kind: "revoke", agentId: "moss", ...rules(start) });
+  expect(agent(cleared, "moss")).toMatchObject({ kind: "remote", session: null });
+  expect(agent(cleared, "moss")).not.toHaveProperty("unlisted");
+  expect(cleared.view.clients).toHaveLength(1);
 
   // Its words are forgotten while its computer is away. The reason stays.
   setConnected(state, "mobile", false);

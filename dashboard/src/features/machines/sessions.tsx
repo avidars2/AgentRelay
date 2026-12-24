@@ -3,7 +3,7 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
-import { elsewhere, noTasks } from "../../shared/elsewhere";
+import { elsewhere, noTasks, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
@@ -98,8 +98,8 @@ function ExtendSession({ agent }: { agent: Agent }) {
   </GatedAction>;
 }
 
-function RevokeSession({ agent }: { agent: Agent }) {
-  return <GatedAction kind="revoke" label="Revoke" triggerLabel={`Revoke the session of ${agent.name}`}
+export function RevokeSession({ agent, label = "Revoke", offered = true }: { agent: Agent; label?: string; offered?: boolean }) {
+  return <GatedAction kind="revoke" label={label} offered={offered} triggerLabel={`Revoke the session of ${agent.name}`}
     triggerTone="danger" tone="danger"
     gate={agent.session ? undefined : { available: false, reason: `${agent.name} has no working session.` }}
     title={`Revoke the session of ${agent.name}`} confirm="Revoke session"
@@ -107,13 +107,16 @@ function RevokeSession({ agent }: { agent: Agent }) {
       const now = seen.agents.find(item => item.id === agent.id);
       if (!now?.session) return <p>{agent.name} has no working session any more. There is nothing to revoke.</p>;
       const machine = seen.machines.find(item => item.id === now.machine);
+      const place = elsewhere(seen, now);
       return <ul>
+        {now.unlisted && place !== null && <li>{unlistedText(place)}</li>}
         <li>{now.name} loses access now. It can take no work and can no longer report.</li>
         <EndedWork seen={seen} agents={[now]} />
-        {machine && <li>Trust in {machine.name} does not change.{machine.connected
+        {machine && <li>Trust in {machine.name} does not change.{machine.connected && !now.unlisted
           && " It stays connected, and its client is listed again without a session."}</li>}
-        {elsewhere(seen, now) !== null && <li>Texts that wait for it or from it fail. Its session on its own computer does not change.</li>}
-        <li>Extending cannot bring it back. A new session must be started in Agents.</li>
+        {place !== null && <li>Texts that wait for it or from it fail.{!now.unlisted && " Its session on its own computer does not change."}</li>}
+        <li>{now.unlisted ? "This cannot be undone. A new session of the chat is a new client, and you start one for it in Agents."
+          : "Extending cannot bring it back. A new session must be started in Agents."}</li>
       </ul>;
     }}
     body={seen => seen.agents.find(item => item.id === agent.id)?.session
@@ -124,6 +127,7 @@ function SessionRow({ agent }: { agent: Agent }) {
   const { view, selection } = useWorkspace();
   const state = sessionState(view, agent.session);
   const open = openTasksOf(view, agent);
+  const place = elsewhere(view, agent);
   return <li className="session-row" data-agent={agent.id} tabIndex={-1}
     aria-current={selection.agent === agent.id ? "true" : undefined}>
     <div className="session-who">
@@ -135,7 +139,8 @@ function SessionRow({ agent }: { agent: Agent }) {
       <SessionClock agent={agent} />
       {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
-    <p className="session-note">{elsewhere(view, agent) !== null && `This chat joined on another computer. ${noTasks} `}{sessionNote(view, agent)} {open.length
+    <p className="session-note">{place !== null && `This chat joined on another computer. ${agent.unlisted
+      ? `${unlistedText(place)} You can revoke its session here.` : noTasks} `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
     <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
   </li>;

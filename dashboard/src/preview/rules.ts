@@ -70,7 +70,7 @@ export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
   effectiveTier(view, origin, { role: "builder", tier: "C" });
 
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
-  view.machines.some(machine => machine.id === agent.machine && machine.connected);
+  !agent.unlisted && view.machines.some(machine => machine.id === agent.machine && machine.connected);
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
@@ -272,9 +272,12 @@ export function derive(state: State) {
   for (const agent of view.agents) {
     agent.reportsTo = boss(view, agent);
     const machine = view.machines.find(item => item.id === agent.machine);
+    // Nothing is known of it while its computer is away.
+    if (state.unlisted.includes(agent.id) && machine?.connected) agent.unlisted = true;
+    else delete agent.unlisted;
     agent.state = !agent.session ? "expired"
       : !machine || machine.connected === null ? "unknown"
-      : !machine.connected ? "offline"
+      : !machine.connected || agent.unlisted ? "offline"
       : !isActive(view, agent) ? "expired"
       : agent.session.paused ? "paused"
       : isOutOfUsage(agent) ? "usage limited"
