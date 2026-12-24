@@ -418,7 +418,7 @@ paused, because it only reports what has happened.
 | Field | Type |
 | --- | --- |
 | `message` | `m-` and a number. One sequence for the whole workspace, so the numbers show roughly how much others write |
-| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
+| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. When he wrote on [another computer of his](#two-computers-of-one-operator), `name` says so: `the operator, from <machine>`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
 | `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
 | `repeat` | `true` when it was handed over to this agent before |
 | `kind` | `"instruction"`, `"message"`, `"coordination"` or `"correction"`. Operator texts are instructions |
@@ -732,7 +732,7 @@ The stricter machine wins. A limit that the other machine applies shows as
 | --- | --- |
 | Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
 | 30 texts of one agent to agents | Both |
-| 30 texts of one agent to the operator | The home of the agent. A text to an operator never crosses |
+| 30 texts of one agent to the operator | The home of the agent. Only an answer to [an operator with two computers](#two-computers-of-one-operator) crosses |
 | 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
 | 50 waiting texts of agents for one reader | Both |
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
@@ -785,4 +785,101 @@ It chooses no words that a person or a chat reads as those of the service.
   has no primary one, also when a chat of another machine has the role. An agent
   can still write to that chat by its id.
 - An operator writes only to chats of his own machine. His text to another one is
-  `unsupported`.
+  `unsupported`. Only [two computers of one operator](#two-computers-of-one-operator)
+  differ in this.
+
+## Two computers of one operator
+
+Everything above is written for a paired machine of somebody else. An operator with
+two computers can mark each one as his own, on the page of the other. The code is
+`src/dashboard/text/own.ts`, the schema `src/dashboard/text/own-frames.ts`.
+
+**A mark is needed on both.** It is set under Machines, with the approved
+fingerprint, and holds for that key alone. Each time it is a new random name. One
+side alone changes nothing: no session, no route, no text. Both hold only when each
+computer has said the mark of the other one over the link. After each new link they
+say it again, and nothing below is taken or sent before that.
+
+When the mark is removed on either side, it ends on both. The sessions of the chats
+of the other computer end here, and texts that wait between the two fail. The other
+side does the same as soon as it hears of it. While the link is down it keeps its
+sessions, but nothing crosses. To remove trust, to accept another key and to forget
+the machine remove the mark too. Pairing again does not bring it back.
+
+| While both marks hold | Rule |
+| --- | --- |
+| Sessions | A chat with a session at home gets one on the other computer by itself, under the same name and role. It is always supporting |
+| Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When home takes C away and gives it back, he confirms again |
+| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there does not come back by itself |
+| A session that he started there by hand | Stays as it is while it lasts |
+| Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
+| His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
+| Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine |
+| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing |
+| Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
+
+These stay on each computer as before: its freeze, its pauses, its limits of texts
+and wakes, its approvals and settings, and its trust in other machines. Only home
+wakes a chat. No task, no copy and no primary place as orchestrator or builder
+crosses. A third machine hears nothing of a mark, and of no session, route or chat of
+the other computer.
+
+A chat can be **kept at home** in the form that starts its session. No other machine
+is then told of it, also not one that is only paired, and it cannot write to a chat
+there. This cannot be changed for a session that runs.
+
+### Its frames
+
+| Frame | What it says |
+| --- | --- |
+| `own_state` | `v` 1, `rev`, `seen`, `ask`, `mark`, `yours`, `grants`, `routes` |
+| `own_text` | `v` 1, `id`, `from`, `to`, `text`, `ageMs`, `ack`, `replyTo` |
+
+- `mark` is the sender's mark for the receiver, `yours` the receiver's mark as it
+  arrived over this link. Either can be `null`.
+- `grants` is `null` until both marks arrived. After that it is the whole list of at
+  most 16 chats with a session, the oldest first: `chat`, `name`, `role`, `tier`,
+  `left`, `paused`. An empty list means that no chat has one. `left` is how long the
+  session goes on, in milliseconds, because two clocks differ. A difference of up to
+  30 seconds changes nothing.
+- `routes` are the sender's routes between roles.
+- An `own_state` is the whole state and is repeated like `chat_state`: after 1, 2, 4,
+  8, 16 and then every 30 seconds, until `seen` names its `rev`. To a machine that
+  never sends one it goes seven times.
+- In `own_text` a text of the operator has `from` `null`. The answer of a chat has
+  `to` `null` and must name his text in `replyTo`. What becomes of either one is in
+  `chat_state`, like for `chat_text`.
+- A field that a version does not know is ignored, so a later one can add some. Tasks
+  and an orchestrator for both computers would come that way.
+
+An older AgentRelay ignores both frames and never says the mark. Then the rules for
+any paired machine hold, and the page says that it has not answered.
+
+| Frame | Leaves | Read in a minute, from one machine |
+| --- | --- | --- |
+| `own_state` | 20 at once, then one every 2 seconds | 60 |
+| `own_text` | At once, within the places | 120 |
+
+In one minute a state can start or raise at most 20 sessions or roles here. The rest
+follows in the next minute. An end always counts at once.
+
+### What an own computer that lies can do
+
+The marks say that one person controls both computers. When somebody else takes one
+over, he can do this on the other, on top of [the list above](#what-a-machine-that-lies-can-do):
+
+- **Add agents**, up to 16, supporting and with tier B at most, with a name and role
+  of his choice. They write to agents here where a route of either computer lets
+  them, so he can open a route between his chats and the chats here himself.
+- **Write as the operator** to each chat that this computer names to it. The chat
+  sees from which computer the text came. It may still act on it.
+- **Use up turns** of the subscriptions here, up to the limits here. He can start
+  stopped chains again as often as the operator allows here. With no limit, chains do
+  not stop him, and the limits of wakes, a pause or Freeze must.
+- Read the answers of chats here to such texts.
+
+He cannot change a setting, a route or a tier here, answer an approval, pair a
+machine, set a mark, give or take a task, get a copy, wake a chat outside the limits, or
+write in the name of a chat of this computer. His texts do not count as those of the
+operator here: they take no place of his and lift no freeze or pause. To cut such a
+computer off, remove the mark or the trust, under Machines.
