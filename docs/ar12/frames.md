@@ -237,7 +237,8 @@ Answer:
 | `repeat` | `true` when this `opId` was recorded before. Then nothing new was written |
 | `deliveries` | One entry for each recipient and for the copy: `{"agent","state","reason"}` |
 
-`state` is one of the [states](#states). A `send` that is recorded is no proof
+While nobody holds the role, `agent` is `next primary reviewer`, with the role
+that was named. `state` is one of the [states](#states). A `send` that is recorded is no proof
 that anybody read it.
 
 ## `inbox`: what waits now
@@ -267,6 +268,8 @@ Answer:
 | Field | Type |
 | --- | --- |
 | `ms` | Optional, 1 to 45,000, default 45,000 |
+| `handover` | Optional, default `true`. With `false` the wait only says that a text waits. See [below](#a-wait-that-hands-nothing-over) |
+| `again` | Optional, default `false`. Only with `"handover":false` |
 
 If a text waits already, the answer comes at once. Otherwise the service holds
 the call and spends nothing until it ends. It ends exactly once:
@@ -280,6 +283,8 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"expired"` | The working session ended |
 | `"stopped"` | The connector sent `stop` |
 
+| `"waiting"` | Only with `"handover":false`. A text waits |
+
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
 `unacknowledged`, as for `inbox`.
 
@@ -287,14 +292,40 @@ When the connection closes, the wait is over and nothing is handed over for
 it. A revoked session closes the connection. While something already stops the
 agent, `wait` is refused at once with that code.
 
-One connection has at most one open `wait`. A second one is refused with
-`busy`. Other calls work meanwhile. An `inbox` during a wait does not end it.
+One connection has at most one open `wait` that hands texts over, and one that
+does not. Another one of the same kind is refused with `busy`. Other calls work
+meanwhile. An `inbox` during a wait does not end it.
+
+### A wait that hands nothing over
+
+For a program that watches for the chat and then wakes it: the listen tool for
+Antigravity, or the watcher of the Claude Code plugin. No model reads its
+answer, so nothing may count as delivered.
+
+`"handover":false` changes no text and no state. It ends like any wait, but
+with `"waiting"` where the other would end with `"texts"`. The answer has `end`
+and `waiting`, the number of texts that wait, and nothing else: no text, no
+sender, no id of a text. The chat then reads with `inbox`. Only texts for the
+agent of this connection count.
+
+It tells about each waiting text once in a connection, so a watcher can renew
+it at once without being told of the same unread text over and over. The next
+answer with `"waiting"` means that another text came. With `"again":true` it
+also ends at once for texts that it told about before. Use that when the chat
+itself starts to listen, and not when a watcher renews its wait.
+
+If a wait that hands over is open too, a new text goes to that one, and this one
+stays open.
 
 ## `stop`: the caller of a wait has gone
 
-No other fields. Send it when the chat cancels the tool call that holds the
-wait. The open `wait` gets its answer with `"end":"stopped"` first, then this
-call gets `{"stopped":true}`, or `false` when none was open. Without it a text
+| Field | Type |
+| --- | --- |
+| `wait` | Optional. The `id` of the `wait` to end. Without it every open wait of this connection ends |
+
+Send it when the chat cancels the tool call that holds the wait. The open
+`wait` gets its answer with `"end":"stopped"` first, then this call gets
+`"stopped":true`, or `false` when none was open. Without it a text
 could be handed to a call that nobody reads any more.
 
 ## `reply`: answer a text
@@ -414,7 +445,7 @@ restart.
 | `paused` | same | This agent is paused |
 | `usage` | same | This agent reported that its usage is used up |
 | `untrusted` | same | The machine of this agent is not trusted |
-| `busy` | `wait` | A wait is already open |
+| `busy` | `wait` | A wait of this kind is already open |
 | `unknown_agent` | `send`, `reply` | No such agent in this workspace, or its access was revoked |
 | `unknown_task` | `send` | No such task, or this agent may not read it |
 | `unknown_message` | `reply`, `acknowledge` | No such text was handed over to this agent |
@@ -472,6 +503,13 @@ and Sable reads the answer:
 ```
 > {"op":"text","call":"inbox","id":3}
 < {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B"},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
+```
+
+A watcher for Iris learns only that something waits, and the text stays queued:
+
+```
+> {"op":"text","call":"wait","id":8,"handover":false}
+< {"op":"text","id":8,"end":"waiting","waiting":1}
 ```
 
 Sable's window reloads before the chat saw that answer. The same key joins
