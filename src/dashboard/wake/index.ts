@@ -27,18 +27,21 @@ const tryAgainMs = 10 * 60_000;
 // A Codex chat whose connector called this recently is in a turn. A notice would
 // queue behind that turn, although the chat reads its texts within it.
 const quietMs = 20_000;
+// Codex wakes in a row that a chat may leave unread.
+const mostIgnored = 2;
 const stops: Record<StopCode, string> = {
   expired: "The working session of this agent has ended.", frozen: "Everything is frozen, or the machine of this agent.",
   paused: "This agent is paused.", usage: "This agent has used up its usage.",
   untrusted: "The machine of this agent is not trusted now."
 };
 const reasons = {
-  away: "This chat is not connected. After a restart of the service it connects again when it next calls a tool of AgentRelay.",
+  away: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs.",
   all: "You turned waking off for the whole workspace.",
   agent: "You turned waking off for this agent.",
   shared: "Another agent named the same chat, so nobody knows whose it is.",
-  contested: "It is not clear whose chat this is. Two agents have named it, or this agent named another chat before, " +
-    "since the service started. Restart the service once only one of them is left.",
+  contested: "It is not clear whose chat this is. Another agent has named it too, or this agent named another chat before. " +
+    "Revoke the access of the agent that is false or old.",
+  ignored: "This chat did not read its last two wakes. It gets no further notice before it looks at its inbox itself.",
   unsettled: "After its start, the service wakes no Codex chat before every agent with a running session has connected again.",
   program: "The Codex program could not be started on this computer.",
   none: "Its connector named no way to wake it.",
@@ -87,8 +90,9 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     return store.lastHour(agent, clock()) >= perHour
       ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.` : null;
   }
-  const codexBarred = ({ contested }: Chat) => contested ? reasons.contested
-    : !askCodex || clock() < brokenUntil ? reasons.program : null;
+  // Notices that nobody reads would collect in Codex and run one after another.
+  const codexBarred = (agent: string, { contested }: Chat) => contested ? reasons.contested
+    : store.ignored(agent) >= mostIgnored ? reasons.ignored : !askCodex || clock() < brokenUntil ? reasons.program : null;
 
   // Counted once for each text, whatever the reason becomes later.
   function refuse(agent: string, route: WakeRoute, texts: string[], reason: string) {
@@ -143,7 +147,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") continue;
       const texts = messages.waitingFor(agent);
       if (!store.fresh(agent, texts, ["refused"]).length) continue;
-      const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(chat) : null);
+      const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat) : null);
       if (reason) refuse(agent, chat.route, texts, reason);
       // A second notice would only queue behind the first one.
       else if (chat.thread !== null && !chat.unsettled && !store.isOpen(agent, clock())) {
@@ -232,7 +236,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         if (reason) return never(reason);
         switch (chat.route) {
           case "codex": {
-            const why = codexBarred(chat) ?? (chat.unsettled ? reasons.unsettled : null);
+            const why = codexBarred(agent, chat) ?? (chat.unsettled ? reasons.unsettled : null);
             return why ? never(why) : { way: "wakes", reason: null };
           }
           case "claude-code": return chat.listening ? { way: "wakes", reason: null } : never(reasons.plugin);

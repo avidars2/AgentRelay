@@ -8,8 +8,10 @@ import { notice } from "../src/connector/chat.js";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
-import { memoryCredentials } from "./ar4-devices-kit.js";
+import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { chat } from "./ar12-connector-kit.js";
+import { quiet, counts, desk as codexDesk, fakeCodex, wayOf } from "./ar12-wake-kit.js";
+import { settle, tell } from "./ar12-text-kit.js";
 
 const older = "The service has no frames for chats yet. Issue #60 adds them.";
 type Texts = { texts: { message: string; text: string; from: { name: string }; replyTo: string | null }[] };
@@ -64,30 +66,32 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   assert.equal(await sable.refused("inbox"), "frozen");
 });
 
+const as = (conversation: string) => ({ meta: { "antigravity.google/conversation_id": conversation } });
+
 test("pause, tier, revoke, a used key, the operator's text and tasks work through the connector", async t => {
   const desk = await assembled(t);
   const { store } = memoryCredentials();
   const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store };
-  let own = await chat(t, options, { meta: { threadId: "th_1" } });
+  let own = await chat(t, options, as("th_1"));
   const first = await own.call("join", { name: "sable" });
   if (first.value.error === "no_chats") return t.skip(older);
   const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
-  const lead = await chat(t, options, { meta: { threadId: "th_2" } });
+  const lead = await chat(t, options, as("th_2"));
   await desk.start({ fingerprint: String((await lead.ok("join")).fingerprint) }, "Fable", "orchestrator");
-  const twin = await chat(t, options, { meta: { threadId: "th_1" } });
+  const twin = await chat(t, options, as("th_1"));
   assert.equal(await twin.refused("join", { name: "sable" }), "key_refused");
   await twin.close();
   // Another conversation with the same name is a stranger, also while the
   // first one is closed and a text waits for it.
   confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "For Sable only", taskId: null, replyTo: null, ackRequested: false }));
   await own.close();
-  const thief = await chat(t, options, { meta: { threadId: "th_9" } });
+  const thief = await chat(t, options, as("th_9"));
   const taken = await thief.ok("join", { name: "sable" });
   assert.equal(taken.agent, null);
   assert.notEqual(taken.fingerprint, first.value.fingerprint);
   assert.equal(await thief.refused("inbox"), "no_session");
   await thief.close();
-  own = await chat(t, options, { meta: { threadId: "th_1" } });
+  own = await chat(t, options, as("th_1"));
   assert.equal((await own.ok("join", { name: "sable" })).fingerprint, first.value.fingerprint);
   assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), ["For Sable only"]);
 
@@ -201,3 +205,41 @@ test("old texts again are no look at what waits, so a chat that listens is told 
   await own.close();
   await next.catch(() => {});
 });
+
+test("after a restart of the service a joined chat comes back alone and is woken, with no tool call in between",
+  { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" }, async t => {
+    const codex = fakeCodex(t);
+    const { f } = await codexDesk(t, "", codex);
+    const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store, returnMs: [20, 100] as const };
+    const own = await chat(t, options, { client: "codex-mcp-client", meta: { threadId: "th_sable" } });
+    const { fingerprint } = await own.ok("join") as { fingerprint: string };
+    const id = await f.start({ fingerprint }, "Sable", "builder");
+    for (const count of [1, 2]) {
+      await f.restart();
+      // Down long enough for more than one attempt.
+      await until(() => f.app.sessions.isConnected(fingerprint) && wayOf(f, "Sable").way === "wakes", "the chat that came back");
+      await tell(f, id, `Text ${count}`);
+      await codex.ran(count);
+      assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), [`Text ${count}`]);
+      quiet(f);
+    }
+    assert.deepEqual(codex.threads(), ["th_sable", "th_sable"]);
+    assert.deepEqual(counts(f, "Sable"), { "codex read": 2 });
+
+    // Without access it does not come back.
+    confirmed(await f.submit({ kind: "revoke", agentId: id }));
+    await settle(400);
+    assert.equal(f.app.sessions.isConnected(fingerprint), false);
+    assert.deepEqual(f.view().clients, []);
+    // The chat itself may still ask, and the operator may start again.
+    assert.equal((await own.ok("status")).agent, null);
+    await f.start({ fingerprint }, "Sable again", "builder");
+    await f.restart();
+    await until(() => f.app.sessions.isConnected(fingerprint), "the chat with its new session");
+
+    // Nor does it when its client has gone.
+    await own.close();
+    await f.restart();
+    await settle(400);
+    assert.equal(f.app.sessions.isConnected(fingerprint), false);
+  });

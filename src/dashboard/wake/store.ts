@@ -44,7 +44,8 @@ export function openWakeStore(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS dash_wake_texts (
       agent TEXT NOT NULL, message TEXT NOT NULL, state TEXT NOT NULL, wake INTEGER NOT NULL, at INTEGER NOT NULL,
       PRIMARY KEY (agent, message)
-    ) WITHOUT ROWID;`);
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_looks (agent TEXT PRIMARY KEY, wake INTEGER NOT NULL) WITHOUT ROWID;`);
   const settingOf = db.prepare("SELECT enabled, per_hour FROM dash_wake_agents WHERE agent=?");
   const setAgent = db.prepare("INSERT INTO dash_wake_agents VALUES (?,?,?) " +
     "ON CONFLICT(agent) DO UPDATE SET enabled=excluded.enabled, per_hour=excluded.per_hour");
@@ -62,6 +63,11 @@ export function openWakeStore(db: DatabaseSync) {
   const lapse = db.prepare("UPDATE dash_wakes SET outcome='unread' WHERE outcome='asked' AND at<=?");
   const read = db.prepare("UPDATE dash_wakes SET outcome='read' WHERE agent=? AND outcome='asked'");
   const looked = db.prepare("UPDATE dash_wake_texts SET state='looked' WHERE agent=? AND state='asked'");
+  // The last wake before the chat last looked. Written only when one was open or unread.
+  const look = db.prepare("INSERT INTO dash_wake_looks SELECT ?1, max(seq) FROM dash_wakes WHERE agent=?1 HAVING max(seq) IS NOT NULL " +
+    "ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake");
+  const sinceLook = "outcome='unread' AND route='codex' AND seq>coalesce((SELECT wake FROM dash_wake_looks AS l WHERE l.agent=dash_wakes.agent), 0)";
+  const ignored = db.prepare(`SELECT COUNT(*) AS count FROM dash_wakes WHERE agent=? AND ${sinceLook}`);
   const refuseWake = db.prepare("UPDATE dash_wakes SET outcome='refused', reason=? WHERE seq=? AND outcome='asked'");
   const refuseTexts = db.prepare("UPDATE dash_wake_texts SET state='refused' WHERE wake=?");
   const days = db.prepare(`SELECT day, route, outcome, COUNT(*) AS count FROM dash_wakes WHERE agent=?1 AND day IN (
@@ -78,14 +84,17 @@ export function openWakeStore(db: DatabaseSync) {
   const counted = new Map<string, WakeCount[]>();
   // When each wake of an agent left, for those within an hour of now.
   const left = new Map<string, number[]>();
+  const unread = new Map<string, number>();
 
   // Agents that a wake was asked for and that have not looked since.
-  const waited = new Set(db.prepare("SELECT agent FROM dash_wake_texts WHERE state='asked' UNION SELECT agent FROM dash_wakes WHERE outcome='asked'")
+  const waited = new Set(db.prepare("SELECT agent FROM dash_wake_texts WHERE state='asked' UNION SELECT agent FROM dash_wakes WHERE outcome='asked' " +
+    `UNION SELECT agent FROM dash_wakes WHERE ${sinceLook}`)
     .all().map(row => String(row.agent)));
 
   function unit<T>(work: () => T): T {
     counted.clear();
     left.clear();
+    unread.clear();
     db.exec("BEGIN IMMEDIATE");
     try {
       const result = work();
@@ -95,6 +104,13 @@ export function openWakeStore(db: DatabaseSync) {
       if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  // Codex wakes that this chat left unread since it last looked.
+  function ignoredBy(agent: string) {
+    let count = unread.get(agent);
+    if (count === undefined) unread.set(agent, count = Number(ignored.get(agent)!.count));
+    return count;
   }
 
   return {
@@ -135,18 +151,21 @@ export function openWakeStore(db: DatabaseSync) {
     },
     // A wake that never left after all.
     refuse(seq: number, reason: string) { unit(() => { if (refuseWake.run(reason, seq).changes) refuseTexts.run(seq); }); },
-    // The chat called its inbox. False when no wake waited for that.
+    // The chat called its inbox. False when that changes nothing about its wakes.
     read(agent: string) {
       if (!waited.has(agent)) return false;
+      const skipped = ignoredBy(agent) > 0;
       const news = unit(() => {
         looked.run(agent);
+        look.run(agent);
         return read.run(agent).changes > 0;
       });
       waited.delete(agent);
-      return news;
+      return news || skipped;
     },
+    ignored: ignoredBy,
     // Wakes that nobody answered within an hour.
-    lapse(now: number) { if (lapse.run(now - hour).changes) counted.clear(); },
+    lapse(now: number) { if (lapse.run(now - hour).changes) { counted.clear(); unread.clear(); } },
 
     // Wakes that left in the last hour. A refused one spent nothing.
     lastHour(agent: string, now: number) {

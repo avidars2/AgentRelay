@@ -89,16 +89,79 @@ test("a chat that two agents name is never woken, also after one of them has gon
   await iris.who.leave();
   await tell(f, sable.id, "Again for Sable");
   await codex.ran(0);
-  await act(f, { kind: "revoke", agentId: iris.id });
+  // Its access is what counts, not the connection and not what it says later.
+  const other = await chat(f, iris.who.identity, codexHello("th_iris"));
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /Two agents have named it/);
+  for (const name of ["Sable", "Iris"]) assert.match(wayOf(f, name).reason!, /Another agent has named it too, or this agent named another chat before/);
   f.settled("a contested chat");
-  // The next service knows only what is said to it.
-  await sable.who.leave();
-  await f.restart();
-  await chat(f, sable.who.identity, codexHello("th_same"));
+  await act(f, { kind: "revoke", agentId: iris.id });
+  await until(() => other.closed(), "the end of the revoked connection");
   await codex.ran(1);
-  assert.deepEqual(codex.threads(), ["th_same"]);
+  assert.deepEqual([codex.threads(), wayOf(f, "Sable")], [["th_same"], { way: "wakes", reason: null }]);
+  f.settled("a chat that belongs to one agent again");
+});
+
+test("a chat that resumed under a new key is woken once the old key has no access", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const old = await join("Sable", codexHello("th_same"));
+  await old.who.leave();
+  const now = await join("Sable again", codexHello("th_same"));
+  await tell(f, now.id, "One");
+  await codex.ran(0);
+  await act(f, { kind: "revoke", agentId: old.id });
+  await codex.ran(1);
+});
+
+test("a Codex chat that leaves two wakes in a row unread gets no more before it looks", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("th_sable"), "builder", { durationMs: 8 * hour });
+  for (const count of [1, 2]) {
+    await tell(f, id, `Text ${count}`);
+    await codex.ran(count);
+    f.time.advance(hour);
+  }
+  f.settled("two wakes that nobody read");
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  await tell(f, id, "Text 3");
+  f.time.advance(hour);
+  await tell(f, id, "Text 4");
+  await codex.ran(2);
+  assert.deepEqual(counts(f, "Sable"), { "codex refused": 2, "codex unread": 2 });
+  // A restart does not forget it, and other calls are no look.
+  await who.leave();
+  await f.restart();
+  const back = await chat(f, who.identity, codexHello("th_sable"));
+  await back.call("agents");
+  await back.call("inbox", { repeat: true });
+  quiet(f);
+  await tell(f, id, "Text 5");
+  await codex.ran(2);
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  await back.reads();
+  f.settled("a look");
+  assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
+  quiet(f);
+  await tell(f, id, "Text 6");
+  await codex.ran(3);
+  // One that is read in between starts the count again.
+  f.time.advance(hour);
+  assert.equal(wayOf(f, "Sable").way, "wakes");
+});
+
+test("agents that name one Claude Code session are each woken over their own connection", slow, async t => {
+  const { f, join } = await desk(t);
+  const sable = await join("Sable", claudeHello("session-same"));
+  const iris = await join("Iris", claudeHello("SESSION-same"), "reviewer");
+  const [first, second] = [watch(sable.who), watch(iris.who)];
+  await settle();
+  for (const { id } of [sable, iris]) assert.ok(f.app.claimsOf(id));
+  for (const name of ["Sable", "Iris"]) assert.deepEqual([f.agent(name).wakeShared, wayOf(f, name)], [undefined, { way: "wakes", reason: null }]);
+  await tell(f, sable.id, "For Sable");
+  assert.equal((await first.answer()).end, "waiting");
+  await settle();
+  assert.equal(second.done, false);
+  await tell(f, iris.id, "For Iris");
+  assert.equal((await second.answer()).end, "waiting");
 });
 
 test("the hourly limit refuses, and when it lifts there is one wake for all that waits", slow, async t => {
@@ -169,6 +232,8 @@ for (const [route, hello] of [["codex", codexHello("th_x")], ["claude-code", cla
     const { who, id } = await join("Sable", hello);
     const woken = async (count: number) => {
       if (route === "codex") return codex.ran(count);
+      await until(() => told >= count, `${count} wakes`);
+      // Exactly this many, also a moment later.
       await settle();
       assert.equal(told, count);
     };
@@ -227,7 +292,7 @@ test("counts, outcomes and what was asked for survive a restart", slow, async t 
   await f.restart();
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
   assert.deepEqual(wayOf(f, "Sable"), { way: "on request",
-    reason: "This chat is not connected. After a restart of the service it connects again when it next calls a tool of AgentRelay." });
+    reason: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs." });
   const back = await chat(f, who.identity, codexHello("th_sable"));
   await codex.ran(1);
   await back.reads();

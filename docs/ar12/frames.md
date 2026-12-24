@@ -160,7 +160,7 @@ the store, also while it is away.
 | --- | --- |
 | `{"route":"none"}` | Nothing can wake it. The same as leaving `wake` out |
 | `{"route":"listen"}` | It is reached only while it holds a `wait` open (Antigravity) |
-| `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat |
+| `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat. It is never used to wake: that goes over the connection of the agent |
 | `{"route":"codex","thread":"…"}` | The thread id of a Codex chat |
 
 `session` and `thread` are 1 to 128 characters of `A-Z a-z 0-9 . _ : -` and
@@ -174,15 +174,17 @@ It does not show the id of the chat. They give no authority and identify nobody.
 The service keeps them in memory while the connection lasts, and never writes
 them to its store. A connector sends no other part of its environment.
 
-When two connected agents with running sessions name the same `session` or
-`thread`, the service wakes neither of them, because nobody knows whose chat it
-is. Upper and lower case count as the same. Both calls succeed, and the dashboard
+When two connected agents with running sessions name the same `thread`, the
+service wakes neither of them, because nobody knows whose chat it
+is. This is only so for Codex. A chat with another route is woken over its own connection,
+so what it names cannot move a wake. Upper and lower case count as the same. Both calls succeed, and the dashboard
 marks both agents. An agent whose connection ended still counts with what it
 named last, until its session ends or it says something else. A restart of the
 service forgets that, so after a start it wakes no Codex chat before every agent
 with a running session has said `hello` again or its session has ended. A Codex
-chat that two keys with a session have named since the start is not woken any more
-until the next start, nor is the second one that one key named. See [wake.md](wake.md).
+chat that two keys with a session have named since the start is not woken while
+both keys have access, nor is the second one that one key named. Revoking one key
+settles it. See [wake.md](wake.md).
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier

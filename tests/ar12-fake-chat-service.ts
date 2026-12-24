@@ -44,13 +44,17 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   const sockets = new Set<Socket>();
   const texts = new Map<string, Text[]>();
   const agents = new Map<string, object>();
+  // Agents whose session has ended and can be extended.
+  const expired = new Set<string>();
   const receipts = new Map<string, { request: string; message: string }>();
   // Every frame that came after the proof, and what a test orders.
   const seen: Frame[] = [];
   const commands: Record<string, unknown>[] = [];
   const order = { refuse: new Map<string, string>(), waitMs: 45_000, silent: new Set<string>(), full: false, dropHello: false,
     // A service that is stuck, slow or not what it says.
-    mute: false, slowMs: 0, fingerprint: "", extra: {} as object, early: false, hang: "" };
+    mute: false, slowMs: 0, fingerprint: "", extra: {} as object, early: false, hang: "",
+    // Ends each connection after the proof, as for a key that is connected.
+    refuseKey: false };
   let counter = 0;
   const box = (fingerprint: string) => texts.get(fingerprint) ?? texts.set(fingerprint, []).get(fingerprint)!;
   const count = (fingerprint: string, state: string) => box(fingerprint).filter(text => text.state === state).length;
@@ -84,7 +88,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       for (const wait of ended) wait.end("stopped");
       return say({ stopped: ended.length > 0 });
     }
-    if (!agents.has(fingerprint)) return refuse("no_session");
+    if (!agents.has(fingerprint)) return refuse(expired.has(fingerprint) ? "expired" : "no_session");
     switch (frame.call) {
       case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }] });
       case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
@@ -139,6 +143,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     receive(socket, input => {
       if (!client) {
         const fingerprint = authenticate(input, nonce, "AR3");
+        if (order.refuseKey) throw Error("Refused");
         if ([...clients].some(other => other.fingerprint === fingerprint)) throw Error("Connected already");
         clients.add(client = { fingerprint, socket, waits: [], told: new Set() });
         return send(socket, { workspace: "ar3", fingerprint: order.fingerprint || fingerprint });
@@ -187,6 +192,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       agents.delete(fingerprint);
       for (const client of clients) if (client.fingerprint === fingerprint) client.socket.destroy();
     },
+    expire(fingerprint: string) { agents.delete(fingerprint); expired.add(fingerprint); },
     text(fingerprint: string, words: string) {
       const message = `m-${++counter}`;
       box(fingerprint).push({ message, text: words, state: "queued", repeat: false });

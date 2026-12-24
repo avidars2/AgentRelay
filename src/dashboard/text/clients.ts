@@ -67,9 +67,10 @@ export type ChatNow = {
   // Of a Codex chat. Only for a wake of this agent.
   thread: string | null;
   listening: boolean;
-  // See claimsOf().
+  // See claimsOf(). Only a Codex chat can be, as with contested.
   shared: boolean;
-  // Two keys with a session have named this chat since the service started.
+  // Another key with access has named this chat since the service started, or it
+  // is the second one that its key named.
   contested: boolean;
   // Some agent with a running session has not said hello since the start.
   unsettled: boolean;
@@ -132,10 +133,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (isNew) changed();
   }
 
-  // The chat that a claim names for waking, or null. A client may not tell upper
-  // case from lower case in these ids, so neither does this.
-  const targetOf = (claims: Claims | null) => claims?.wake.route === "claude-code" ? `claude-code ${claims.wake.session.toLowerCase()}`
-    : claims?.wake.route === "codex" ? `codex ${claims.wake.thread.toLowerCase()}` : null;
+  // The Codex thread that a claim names for waking, or null. The other routes are
+  // woken over the connection of the agent itself, so what they name moves no
+  // wake. A client may not tell upper case from lower case, so neither does this.
+  const targetOf = (claims: Claims | null) => claims?.wake.route === "codex" ? claims.wake.thread.toLowerCase() : null;
 
   // For the operator, by key. No id of a chat, because the page needs none.
   const shown = (): ReadonlyMap<string, ShownClaims> => new Map([...connections].flatMap(([{ fingerprint }, { claims }]) => claims
@@ -144,25 +145,28 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // still counts while the session runs. Otherwise a false claim would stand
   // alone as soon as the true chat is away.
   const away = new Map<string, string>();
-  // Agents that said hello since the start of the service, and the first key
-  // that named each chat. A chat that a second key named too belongs to nobody.
+  // Agents that said hello since the start of the service, and every Codex chat
+  // that each key named, the first one first. A connector serves one chat with
+  // one key, so a key that names a second one may name a chat that is not its own.
   const known = new Set<string>();
-  const owners = new Map<string, string>();
-  const contested = new Set<string>();
-  // The first Codex chat of each key. A connector serves one chat with one key,
-  // so a key that names a second one may name a chat that is not its own.
-  const threads = new Map<string, string>();
+  const threads = new Map<string, Set<string>>();
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
     known.add(agent);
     const target = targetOf(claims);
-    if (target === null) return;
-    if (!owners.has(target)) owners.set(target, fingerprint);
-    else if (owners.get(target) !== fingerprint) contested.add(target);
-    if (claims.wake.route !== "codex") return;
-    if (!threads.has(fingerprint)) threads.set(fingerprint, target);
-    else if (threads.get(fingerprint) !== target) contested.add(target);
+    if (target !== null) threads.set(fingerprint, (threads.get(fingerprint) ?? new Set()).add(target));
+  }
+  // Chats that belong to nobody for sure. A key counts while its access exists,
+  // so the operator settles this by revoking the false or the old one.
+  function contested(): ReadonlySet<string> {
+    const seen = new Set<string>(), found = new Set<string>();
+    for (const [key, named] of threads) {
+      if (!rules.grantOfKey(key)) { threads.delete(key); continue; }
+      [...named].forEach((target, at) => { if (at > 0 || seen.has(target)) found.add(target); });
+      for (const target of named) seen.add(target);
+    }
+    return found;
   }
   // The first end of a session whose agent has not said hello since the start of
   // the service, or null. Such an agent could name a chat that another one names.
@@ -467,7 +471,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // SEAM for #62. What a connected agent with a running session says about
   // itself, or null. Claims of that agent. Use them for this agent only. Null
-  // also while another agent with a running session names the same chat, or did
+  // also while another agent with a running session names the same Codex chat, or did
   // when its connection ended: a wake for one could then start a turn of the
   // other. A restart of the service forgets who is away. See unsettledUntil().
   function claimsOf(agent: string): Claims | null {
@@ -555,10 +559,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       // The rule of claimsOf(), with one look at the store for each connection.
       const named = [...all.flatMap(({ grant, target }) => running(grant) && target !== null ? [[grant.session, target] as const] : []), ...awayNow()];
       const unsettled = unsettledUntil() !== null;
+      const doubtful = contested();
       return new Map(all.map(({ grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
-        contested: target !== null && contested.has(target)
+        contested: target !== null && doubtful.has(target)
       }]));
     },
     // For the view.

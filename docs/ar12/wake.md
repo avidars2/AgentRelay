@@ -36,6 +36,9 @@ last route and follows the same rules, but the dashboard promises nothing for it
 - **No wake for a Codex chat in a turn.** While its connector has made a call in
   the last 20 seconds, the notice would queue behind that turn, and the chat reads
   its texts within it anyway. The service looks again after that.
+- **No third notice for a Codex chat that left two in a row unread.** Notices would
+  collect in Codex and run one after another at the user's next turn. The chat is
+  woken again after it has called `inbox` itself. The dashboard gives this as the reason.
 - **One Codex program for each agent.** It runs in a process group of its own. The
   whole group ends after 15 seconds, at the next wake of that agent, when the agent may no
   longer be woken, and when the service stops.
@@ -74,19 +77,22 @@ nothing waits.
 The thread of Codex is a claim of the agent. So the service
 
 - uses it only for the agent that named it, and checks its form again,
-- wakes neither of two agents that name one chat, also after one of them left,
-- after two keys with a session have named one Codex chat, never wakes that chat
-  again before the service restarts,
+- wakes neither of two agents that name one thread, also after one of them left,
+- wakes no thread that two keys with access have named since the service started,
+  also when one of them has named another one since. Revoke the agent that is false or
+  old, for example the one from before a resume, and the other is woken,
 - after a start, wakes no Codex chat before every agent with a running session
   has said `hello` again or its session has ended. One chat that was closed for good
   therefore holds back all Codex wakes until its session ends or you revoke it,
-- remembers the first Codex thread of each key. The key of a chat depends on its
-  thread, also when it has a name, so a connector never names two with one key. A
-  second thread of the same key is not woken before the service restarts.
+- remembers every thread that each key named. The key of a chat depends on its
+  thread, also when it has a name, so a connector never names two with one key. Only
+  the first thread of a key is woken for it. Another one is in doubt until that
+  key has no access any more.
 
 Claude Code and Antigravity are reached only over the agent's own connection, never
-by an id. A wrong claim there cannot reach another chat, so the last two rules do
-not apply to them.
+by an id. A wrong claim there cannot reach another chat, so none of these rules
+applies to them. Two agents that name one Claude Code session are both woken, each over its own
+connection.
 
 **What remains.** An agent can name any Codex thread that no other agent has named, at any
 time and without a restart, also a private chat that never joined. It then stands
@@ -95,9 +101,25 @@ id, which AgentRelay shows to no agent. A program that can read such ids can
 probably run `codex queue` itself. The other chat would get the fixed notice and
 nothing else, and the wakes are shown under the agent that named it.
 
-**After a restart of the service** an idle Codex chat is out of reach. Its connector
-connects again only when the chat next calls a tool of AgentRelay, so somebody has to write
-in it first. The dashboard shows "This chat is not connected" until then.
+**After a restart of the service** no chat is connected, and the dashboard says so.
+The connector of a chat that had joined connects again by itself while its client runs. It tries after
+5 seconds, then after twice as long each time, up to 5 minutes. No model and no
+tool call is needed. So an idle Codex chat can be out of reach for up to 5 minutes after
+the service is back, or longer when another agent has not said `hello` yet. The connector
+stops for good when the service refuses its key, when the key belongs to a managed guest, when the
+access of its agent was revoked, or when its client has gone. A tool that the chat calls may
+still connect after that.
+
+**One window of Claude Code is one agent.** After `/clear` or an in-app `/resume` the
+conversation on the screen is still that agent, with its session and tier, and it is
+the one that is woken. Whether that stays is for the owner to decide.
+
+**After `/clear` in Antigravity** the connector still belongs to the earlier conversation, which
+may go on listening without being seen. When the new conversation calls `join`, that is refused, and the connector
+ends the `listen` of the earlier one and takes no new one for it. This costs one
+last turn there. No other tool does this, because a helper of the same conversation may call tools with
+an id of its own. Only a restart of the client lets the new conversation join. Until it calls
+`join`, the earlier one goes on being woken.
 
 ## The plugin
 
@@ -131,6 +153,8 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   turn. It happens once for each open `listen`. It is not counted as a wake.
 - `dash_wakes`, the table of all wakes, is never shortened. An agent can add at most
   60 wakes an hour and one refusal for each text.
+- **There is no limit for the whole workspace.** Each agent has its own. Ten agents
+  with the first setting may have 300 wakes an hour together.
 
 ## To be tried
 
@@ -144,7 +168,8 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
 5. With `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` set to one minute: does the call fail, and
    does the connector get a cancel? The chat must be woken after that too.
 6. Stop, then a text: nothing starts until the user writes. Then one notice.
-7. A window reload, `/clear` and a resume: the chat listens again after `join`.
+7. A window reload and a resume: the chat listens again after `join`. After `/clear` the
+   conversation on the screen is woken, as the same agent.
 8. A text during a long turn starts one more turn, not several.
 9. The question before `inbox`, when it is not allowed.
 10. Two chats in one window: only the addressed one wakes.
@@ -156,8 +181,12 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
 3. An idle chat wakes, also after hours, after a reload and after Stop.
 4. A text during a turn starts one turn after it.
 5. Two chats: only the addressed thread wakes.
-6. Windows: `--codex` with the `.exe`, without a shell.
+6. The service restarts while the chat is idle. It connects again by itself and is woken.
+7. A `wait` ends after 25 seconds, before Codex lets go of it. `listen` answers at once.
+8. Windows: `--codex` with the `.exe`, without a shell.
 
 **Antigravity**: a chat with `listen` in the background wakes, listens again and
 is shown as "wakes while it listens". After a restart of the chat it is shown as
-"at the next turn".
+"at the next turn". After `/clear`, `join` in the new conversation is refused with the
+advice to restart, and the earlier one stops listening. Note whether its subagents call tools
+with another conversation id.
