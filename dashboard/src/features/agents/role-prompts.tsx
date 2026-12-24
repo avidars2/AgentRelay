@@ -310,11 +310,11 @@ export function RolePrompts() {
       <ul className="agent-plain">
         <li>It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its
           model.</li>
-        <li>It gives no permission. For a request of the orchestrator the lowest of three holds: its tier, the tier of the
+        <li>It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the
           chat that reads it, and the role communication limit between them. The service names it with the message. It is an
           instruction to the chat, and AgentRelay cannot enforce it.</li>
         <li>It does not decide on every message. For one from a chat on another computer, or from a chat whose working session
-          is over, the service tells the chat to show it to you and wait, whatever its role prompt says.</li>
+          ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.</li>
         <li>A message stays what another chat wrote. The client of each chat still asks about edits and commands as you set
           it there.</li>
       </ul>
