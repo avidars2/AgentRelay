@@ -34,6 +34,11 @@ export function openWarnings(db: DatabaseSync) {
       add.run(at, event === "opened" || event === "repeated" ? "service" : "operator", machine, event, approved, other, attempts, summary);
     },
 
+    // What another computer of the operator changed here. See text/own.ts.
+    note(at: number, machine: string, summary: string) {
+      add.run(at, "service", machine, "own", "", "", 0, summary);
+    },
+
     // Newest first. The cursor is the number of the last row shown.
     history({ search, taskId, cursor, limit = 20 }: HistoryQuery): HistoryPage {
       if (taskId) return { entries: [], next: null };
@@ -41,15 +46,16 @@ export function openWarnings(db: DatabaseSync) {
       const before = cursor === undefined ? Number.MAX_SAFE_INTEGER : Number(cursor);
       // The task journal adds this function to the shared handle.
       const rows = search
-        ? db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? AND dash_matches(?, summary, 'identity_warning', actor, machine) " +
+        ? db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? AND dash_matches(?, summary, CASE event WHEN 'own' THEN 'own_computer' ELSE 'identity_warning' END, actor, machine) " +
           "ORDER BY seq DESC LIMIT ?").all(before, search.toUpperCase().normalize("NFC"), size + 1)
         : db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? ORDER BY seq DESC LIMIT ?").all(before, size + 1);
       const page = rows.slice(0, size);
       return {
         entries: page.map((row): HistoryEntry => ({
-          id: `identity-${row.seq}`, at: Number(row.at), actor: String(row.actor), category: "device", action: "identity_warning",
+          id: `identity-${row.seq}`, at: Number(row.at), actor: String(row.actor), category: "device",
+          action: row.event === "own" ? "own_computer" : "identity_warning",
           summary: String(row.summary), taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
-          important: true
+          important: row.event !== "own"
         })),
         next: rows.length > size ? String(page.at(-1)!.seq) : null
       };

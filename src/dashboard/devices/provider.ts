@@ -54,6 +54,12 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // Whether the approved key of this machine still counts and the credential
   // store confirmed it. A claim by another key does not change that.
   proven(machineId: string): boolean;
+  // The mark that the operator gave this machine as his own computer, while its
+  // approved key counts, or null. unmark ends it, inside a transaction of the caller.
+  mark(machineId: string): string | null;
+  unmark(machineId: string): void;
+  // Records what another computer of the operator changed here, for the history.
+  note(machineId: string, summary: string): void;
   list(): DeviceMachine[];
   // What happened to identity warnings, newest first.
   history(query: HistoryQuery): HistoryPage;
@@ -125,7 +131,7 @@ const intent = z.object({
   kind: z.literal("device"),
   operationId: z.string().min(1).max(100),
   machineId: z.string().min(1).max(64),
-  action: z.enum(["trust", "accept_change", "revoke", "forget"]),
+  action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]),
   fingerprint: z.string().max(64).nullable(),
   warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional()
 });
@@ -444,6 +450,19 @@ class Devices implements DeviceService {
     return !!row && this.approved(row);
   }
 
+  mark(machineId: string) {
+    const row = this.rows.get(machineId);
+    return row?.fingerprint && this.approved(row) ? this.records.mark(row.id, row.fingerprint) : null;
+  }
+
+  unmark(machineId: string) {
+    this.records.clearMark(machineId);
+  }
+
+  note(machineId: string, summary: string) {
+    this.warnings.note(this.clock(), machineId, summary);
+  }
+
   refusals() {
     return { ...this.counts };
   }
@@ -672,6 +691,8 @@ class Devices implements DeviceService {
       // Removing trust never waits in line. The rest runs one at a time, and
       // a retry with the same operation waits for the first.
       if (action === "revoke") return await this.revoke(request);
+      // Taking the mark away does not either, and it stops one that still waits.
+      if (action === "disown") return this.disown(request, approve);
       const result = this.queue.then(() => this.perform(request, running, approve));
       this.queue = result.catch(() => {});
       return await result;
@@ -722,6 +743,35 @@ class Devices implements DeviceService {
     return { status: "confirmed", duplicate: false, version, summary };
   }
 
+  // The operator says that he alone controls this machine. It counts for the key
+  // that he compared, and only while its trust does. What it allows is decided in
+  // text/own.ts, and only once the other machine has the mark as well.
+  private own(request: Request, row: Row): Outcome {
+    if (!this.approved(row)) return denied("unavailable", `${row.name} is not trusted now. Pair it first.`);
+    if (row.claim) return denied("conflict", `Another key claims to be ${row.name}. Decide about that first.`);
+    if (!request.fingerprint) {
+      return denied("confirmation_required", `Compare the fingerprint of ${row.name} on both screens first.`);
+    }
+    if (request.fingerprint !== shortFingerprint(row.fingerprint!)) {
+      return denied("conflict", `The fingerprint does not match the approved one of ${row.name}. Nothing changed.`);
+    }
+    if (this.mark(row.id)) return denied("unavailable", `${row.name} is already marked as your own computer.`);
+    return this.confirm(request, `Marked ${row.name} as your own computer. It counts once ${row.name} has the same mark for this one.`,
+      () => this.records.setMark(row.id, row.fingerprint!), () => this.log({ event: "marked", machine: row.id }));
+  }
+
+  private disown(request: Request, approve?: Commit): Outcome {
+    const { outcome: earlier, row } = this.target(request);
+    if (earlier) return earlier;
+    const waiting = [...this.running.values()].filter(item => item.machine === row.id && item.action === "own");
+    for (const item of waiting) item.withdrawn = true;
+    if (!waiting.length && (!row.fingerprint || !this.records.mark(row.id, row.fingerprint))) {
+      return denied("unavailable", `${row.name} is not marked as your own computer.`);
+    }
+    return this.confirm(request, `${row.name} is not marked as your own computer any more. The rules for any paired machine hold again.`,
+      () => this.records.clearMark(row.id), () => this.log({ event: "unmarked", machine: row.id }), approve);
+  }
+
   // Everything that ends trust happens before the first await.
   private async revoke(request: Request): Promise<Outcome> {
     const { outcome: earlier, row } = this.target(request);
@@ -749,6 +799,7 @@ class Devices implements DeviceService {
     const outcome = this.confirm(request, `Removed trust in ${row.name} and disconnected it.`,
       () => {
         this.store({ ...row, ...next });
+        this.records.clearMark(row.id);
         this.warn("removed", row);
       },
       () => {
@@ -818,6 +869,9 @@ class Devices implements DeviceService {
     if (request.action === "forget") return this.forget(request, row);
     const { action, fingerprint, warning } = request;
     const withdrawn = () => denied("conflict", `Trust in ${row.name} was removed in the meantime. Nothing was approved.`);
+    if (action === "own") {
+      return running.withdrawn ? denied("conflict", `The mark of ${row.name} was removed in the meantime. Nothing changed.`) : this.own(request, row);
+    }
     if (running.withdrawn) return withdrawn();
     const waiting = () => action === "trust" ? row.trust === "unpaired"
       : row.trust === "changed" || (row.trust === "paired" && row.claim !== null);
@@ -912,6 +966,8 @@ class Devices implements DeviceService {
     const outcome = this.confirm(request, `${done}. Its agents still need a working session.`,
     () => {
       this.store({ ...row, ...next });
+      // The mark was given to an approval that ends here.
+      this.records.clearMark(row.id);
       this.warn("accepted", row);
     },
     () => {
@@ -942,7 +998,10 @@ class Devices implements DeviceService {
     return this.confirm(request, row.trust === "revoked"
       ? `Forgot ${row.name}. The block on its key ends. The same key can ask again under any name and could then be approved again.`
       : `Forgot ${row.name}. It must be paired again to return.`,
-      () => this.records.remove(row.id),
+      () => {
+        this.records.remove(row.id);
+        this.records.clearMark(row.id);
+      },
       () => {
         this.rows.delete(row.id);
         this.log({ event: "forgotten", machine: row.id });

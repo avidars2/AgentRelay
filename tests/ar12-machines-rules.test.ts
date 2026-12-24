@@ -437,6 +437,7 @@ test("a chat is listed only while its machine is trusted with the key that the l
   const never = () => { throw Error("not asked"); };
   const chats = createMachineChats({
     db, rules: { grantOfKey: () => null } as never, kinds: { of: () => null } as never, stopOf: never, standingOf: never, primary: never,
+    own: { up() {}, down() {}, sync() {}, restore() {}, close() {}, agreed: () => false } as never,
     devices: { proven: () => trust.proven, list: () => [{ id: machine, fingerprint: trust.fingerprint }],
       send: (_: string, frame: ChatFrame) => { sent.push(frame); return true; } } as never,
     frozen: () => false, ownClaims: () => new Map(), isConnected: () => false, together: work => work(), changed() {},

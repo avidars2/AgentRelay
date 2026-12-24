@@ -4,7 +4,8 @@
 // - Claude Code and Antigravity: the chat's side holds a wait open that hands
 //   nothing over, and the service ends it. It cannot reach a chat without one.
 // Rules for both: one wake for each text, a limit for each hour, one for each
-// agent and one for all of them together, which a text of the operator passes, the
+// agent and one for all of them together, which a text of the operator passes, and one
+// from another computer of his only so often in an hour (own.ts), the
 // switches of the operator, and none while something stops the agent. A wake that is
 // refused leaves its text waiting. When it is allowed again, one wake covers all of them.
 import type { DatabaseSync } from "node:sqlite";
@@ -13,6 +14,7 @@ import type { MessageService, Timers } from "../messages/index.js";
 import type { Stop, StopCode } from "../text/client-frames.js";
 import type { ClientTransport } from "../text/client-transport.js";
 import type { createClientCalls } from "../text/clients.js";
+import type { OwnComputers } from "../text/own.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
 import { plain, startOf, type FindCodex, type Found, type Place } from "./programs.js";
@@ -70,11 +72,13 @@ function unsettled(until: number, now: number) {
     `but it waits ten minutes at most. ${left} ${left === 1 ? "minute is" : "minutes are"} left.`;
 }
 
-export function createWakes({ db, clock, timers, messages, transport, kinds, stopOf, chats, codex, nameOf, changed }: {
+export function createWakes({ db, clock, timers, messages, own, transport, kinds, stopOf, chats, codex, nameOf, changed }: {
   db: DatabaseSync;
   clock: () => number;
   timers: Timers;
-  messages: Pick<MessageService, "waiting" | "waitingFor" | "waitingFromOperator" | "onChange">;
+  messages: Pick<MessageService, "waiting" | "waitingFor" | "waitingFromOperator" | "waitingFromOwn" | "onChange">;
+  // How often his messages from another computer may still pass a limit.
+  own: Pick<OwnComputers, "mayWake" | "hasWoken" | "lift" | "notWoken" | "roomAt">;
   transport: Pick<ClientTransport, "onWaiting">;
   kinds: Pick<Kinds, "of">;
   stopOf(agent: string): Stop | null;
@@ -128,12 +132,35 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   // back. One that was asked for lifts nothing, so no later text of an agent and no
   // new listen of the chat can use it.
   const ownTexts = (agent: string) => store.fresh(agent, messages.waitingFromOperator(agent), ["refused"]).length > 0;
-  // Why no new one may start for the texts that wait, or null.
-  function barred(agent: string, chat: Chat): string | null {
+  // What passes a limit now: a text of the operator, or null. pays: the message from
+  // another computer of his that lifts it, which uses up one of its lifts. Whoever goes on calls
+  // use() with it.
+  type Pass = { pays: string | null };
+  function passOf(agent: string, fresh: boolean): Pass | null {
+    if (fresh ? ownTexts(agent) : messages.waitingFromOperator(agent).length) return { pays: null };
+    const from = messages.waitingFromOwn(agent);
+    const pays = from.length ? own.mayWake(fresh ? store.fresh(agent, from, ["refused"]) : from) : null;
+    return pays === null ? null : { pays };
+  }
+  // The answer of lift() cannot be no: passOf() has asked, and nothing else runs in between.
+  const use = (pass: Pass | null) => { if (pass && pass.pays !== null) own.lift(pass.pays, "wake"); };
+  // The reason of a limit, for all texts that wait. One of his from another computer that
+  // can still lift it waits only because there is no lift left.
+  function limitReason(agent: string, limit: string, fresh = false) {
+    const from = messages.waitingFromOwn(agent);
+    const at = (fresh ? store.fresh(agent, from, ["refused"]) : from).some(message => !own.hasWoken(message)) ? own.roomAt() : null;
+    return at === null ? limit : `${limit} Your messages from your other computers have lifted limits here as often as you allow in one hour. ` +
+      `The next one can at ${clockOf(at)}.`;
+  }
+  // The pass for a wait that may take texts now, by agent, until it takes the first one.
+  const passes = new Map<string, Pass>();
+  // Why no new one may start for the texts that wait, or what lifts the limit for it.
+  function barred(agent: string, chat: Chat): { reason: string } | { reason: null; pass: Pass | null } {
     const reason = stopped(agent, chat);
-    if (reason) return reason;
+    if (reason) return { reason };
     const limit = overLimit(agent);
-    return limit && !ownTexts(agent) ? limit : null;
+    const pass = limit === null ? null : passOf(agent, true);
+    return limit && !pass ? { reason: limitReason(agent, limit, true) } : { reason: null, pass };
   }
   // Notices that nobody reads would collect in Codex and run one after another.
   function codexBarred(agent: string, chat: Chat, places: readonly Place[]) {
@@ -208,7 +235,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     changed();
   }
 
-  function ask(agent: string, route: WakeRoute, texts: string[]) {
+  function ask(agent: string, route: WakeRoute, texts: string[], pass: Pass | null) {
+    use(pass);
     // Stored first. After a crash in between the wake is missing, never doubled.
     const seq = store.add({ agent, route, outcome: "asked", reason: null, at: clock() }, texts);
     plan();
@@ -216,8 +244,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     return seq;
   }
 
-  function wakeCodex(agent: string, thread: string, texts: string[], { program, path }: { program: CodexProgram; path: string }) {
-    const seq = ask(agent, "codex", texts);
+  function wakeCodex(agent: string, thread: string, texts: string[], { program, path }: { program: CodexProgram; path: string }, pass: Pass | null) {
+    const seq = ask(agent, "codex", texts, pass);
     // At most one program for each agent.
     running.get(agent)?.();
     running.delete(agent);
@@ -226,6 +254,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       broken.set(program.program, clock() + tryAgainMs);
       running.delete(agent);
       store.refuse(seq, reasons.program);
+      if (pass && pass.pays !== null) own.notWoken(pass.pays);
       plan();
       changed();
       // It spent nothing, so another agent may have its place in the total.
@@ -273,7 +302,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") return;
     const texts = messages.waitingFor(agent);
     if (!store.fresh(agent, texts, ["refused"]).length) return;
-    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat, placesNow()) : null);
+    const bar = barred(agent, chat);
+    const reason = bar.reason ?? (chat.route === "codex" ? codexBarred(agent, chat, placesNow()) : null);
     if (reason) refuse(agent, chat.route, texts, reason);
     // A second notice would only queue behind the first one.
     else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
@@ -284,7 +314,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         find();
         const choice = programFor(chat, placesNow());
         if (typeof choice === "string") refuse(agent, chat.route, texts, choice);
-        else wakeCodex(agent, chat.thread, texts, choice);
+        else wakeCodex(agent, chat.thread, texts, choice, bar.reason === null ? bar.pass : null);
       }
     }
     // Nobody tells when a program is installed.
@@ -342,10 +372,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       // Several may hear of a text at once, for example after a freeze. The order
       // of review() decides who gets the room that is left. It asks this wait again.
       if (!again && !inOrder) { soon(); return false; }
-      const reason = barred(agent, chat);
-      if (reason) refuse(agent, route, texts, reason);
-      else ask(agent, route, texts);
-      return !reason;
+      const bar = barred(agent, chat);
+      if (bar.reason !== null) refuse(agent, route, texts, bar.reason);
+      else ask(agent, route, texts, bar.pass);
+      return bar.reason === null;
     },
     // Whether an open wait of this agent may be handed what waits now. The two
     // limits bound every way that starts or prolongs a turn without the user, so
@@ -356,16 +386,25 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       if (!first && !inOrder) { soon(); return false; }
       const texts = messages.waitingFor(agent);
       if (!texts.length) return false;
+      passes.delete(agent);
       const limit = overLimit(agent);
-      if (!limit || messages.waitingFromOperator(agent).length) return true;
-      refuse(agent, "wait", texts, limit);
-      return false;
+      if (!limit) return true;
+      const pass = passOf(agent, false);
+      if (pass) passes.set(agent, pass);
+      else refuse(agent, "wait", texts, limitReason(agent, limit));
+      return pass !== null;
     },
     // A text that comes while the wait is open. When not, review() decides.
-    hasRoom: (agent: string) => !closed && !db.isTransaction && overLimit(agent) === null,
+    hasRoom(agent: string) {
+      const room = !closed && !db.isTransaction && overLimit(agent) === null;
+      if (room) passes.delete(agent);
+      return room;
+    },
     // The wait hands texts over. Stored before the answer leaves. The change of its
     // texts, which follows, is announced by the messages.
     count(agent: string) {
+      use(passes.get(agent) ?? null);
+      passes.delete(agent);
       store.handed(agent, clock(), "wait");
       plan();
     },
@@ -379,15 +418,18 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       const paid = texts.length ? store.paid(agent, clock()) : { wake: null, rest: new Set<string>() };
       const alone = new Set(!texts.length || paid.wake !== null ? []
         : store.fresh(agent, texts, ["refused"]).filter(text => !paid.rest.has(text)));
-      const limit = alone.size && !messages.waitingFromOperator(agent).length ? overLimit(agent) : null;
+      const reached = alone.size ? overLimit(agent) : null;
+      const pass = reached === null ? null : passOf(agent, false);
+      const limit = pass ? null : reached;
       const until = limit ? store.extraAt(agent) : 0;
       const rest = until > clock() ? new Set(texts.slice(texts.findLastIndex(text => !alone.has(text)) + 1)) : new Set<string>();
-      if (rest.size) refuse(agent, "inbox", [...rest], limit!);
+      if (rest.size) refuse(agent, "inbox", [...rest], limitReason(agent, limit!));
       return {
         takes: text => !rest.has(text),
         count(taken) {
           if (paid.wake !== null && taken.length) return store.pay(agent, paid.wake, texts.filter(text => !taken.includes(text)), clock());
           if (!taken.some(text => alone.has(text))) return;
+          use(pass);
           store.handed(agent, clock(), "inbox", limit !== null && until <= clock());
           plan();
         },
@@ -396,7 +438,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     },
     keepFolder: store.keepFolder,
     // Whether a limit holds back what waits for this agent.
-    limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
+    limited: (agent: string) => overLimit(agent) !== null && passOf(agent, false) === null,
     // The chat called its inbox itself. The only proof that a wake worked.
     read(agent: string) {
       if (!store.read(agent)) return;

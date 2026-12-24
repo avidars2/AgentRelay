@@ -33,6 +33,7 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "pause", agentId: spareId, paused: false });
   await agree({ kind: "chain", limit: 12 });
   await agree({ kind: "chain_resume" });
+  await agree({ kind: "own_restarts", perHour: null });
   await agree({ kind: "unattended", hours: 2 });
   await agree({ kind: "unattended", hours: null });
   await agree({ kind: "write_limit", limit: 40 });

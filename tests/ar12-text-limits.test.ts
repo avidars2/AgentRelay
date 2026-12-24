@@ -472,7 +472,7 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => 1, stopOf: () => null,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
+    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => true, read() { looks++; }, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   let open = true, looks = 0;
@@ -513,7 +513,7 @@ test("an open wait ends with its session by its own timer, with that reason", ()
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => now, stopOf,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
+    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => false, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   const ends: unknown[] = [];

@@ -61,7 +61,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("retire", { outcome: z.enum(["failed", "superseded"]), evidence: note, ...task }),
   intent("grant", { clientId: token, name: z.string().trim().min(1).max(40), role, tier,
     confirmed: z.boolean(), durationMs: duration, ...policy,
-    wake: z.strictObject({ enabled: z.boolean(), perHour }).optional() }),
+    wake: z.strictObject({ enabled: z.boolean(), perHour }).optional(), keepHere: z.boolean().optional() }),
   intent("role", { agentId: key, role, primary: z.boolean(), ...policy }),
   intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
     tasks: z.array(z.strictObject(task)).max(50)
@@ -78,6 +78,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("inbox_hold", { minutes: z.int().min(1).max(1_000), ...policy }),
   intent("chain", { limit: amount, ...policy }),
   intent("chain_resume", policy),
+  intent("own_restarts", { perHour: z.int().min(1).max(1_000).nullable(), ...policy }),
   intent("unattended", { hours: amount.nullable(), ...policy }),
   intent("write_limit", { limit: amount, ...policy }),
   intent("text_wait", { hours: amount, failing: z.int().min(0).max(1_000_000), ...policy }),
@@ -87,7 +88,7 @@ const schema = z.discriminatedUnion("kind", [
     every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
-    action: z.enum(["trust", "accept_change", "revoke", "forget"]) })
+    action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]) })
 ]);
 
 // False here stops the build when the schema and the shared contract differ.

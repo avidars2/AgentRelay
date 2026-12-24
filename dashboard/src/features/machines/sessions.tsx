@@ -5,6 +5,7 @@ import {
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
 import { elsewhere, noTasks, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
+import { extendThere, onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
@@ -62,8 +63,8 @@ function ExtendSession({ agent }: { agent: Agent }) {
   const returnsTierC = agent.tier === "C" && sessionState(view, agent.session) === "expired";
   const find = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id)?.session ?? null;
   return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the session of ${agent.name}`}
-    gate={agent.session ? undefined : { available: false,
-      reason: `${agent.name} has no working session. Start a new one for it in Agents.` }}
+    gate={!agent.session ? { available: false, reason: `${agent.name} has no working session. Start a new one for it in Agents.` }
+      : agent.home ? { available: false, reason: extendThere(elsewhere(view, agent) ?? "another computer") } : undefined}
     onOpen={() => setDuration(defaultSession)}
     title={`Extend the session of ${agent.name}`} confirm={`Set to ${presetLabel(duration)}`}
     acknowledge={returnsTierC ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
@@ -115,6 +116,7 @@ export function RevokeSession({ agent, label = "Revoke", offered = true }: { age
         {machine && <li>Trust in {machine.name} does not change.{machine.connected && !now.unlisted
           && " It stays connected, and its client is listed again without a session."}</li>}
         {place !== null && <li>Texts that wait for it or from it fail.{!now.unlisted && " Its session on its own computer does not change."}</li>}
+        {place !== null && !now.unlisted && onOwn(seen, now) && <li><strong>This ends its session here, not on {place}.</strong> With that session it does not come back here, as long as this pairing lasts. When you start a new session for it on {place}, it is an agent here again. To prevent that, tick “Keep this chat on this computer only” in the form there, or remove the mark.</li>}
         <li>{now.unlisted ? "This cannot be undone. A new session of the chat is a new client, and you start one for it in Agents."
           : "Extending cannot bring it back. A new session must be started in Agents."}</li>
       </ul>;
@@ -139,8 +141,8 @@ function SessionRow({ agent }: { agent: Agent }) {
       <SessionClock agent={agent} />
       {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
-    <p className="session-note">{place !== null && `This chat joined on another computer. ${agent.unlisted
-      ? `${unlistedText(place)} You can revoke its session here.` : noTasks} `}{sessionNote(view, agent)} {open.length
+    <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
+      ? `${unlistedText(place)} You can revoke its session here.` : noTasks} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
     <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
   </li>;
@@ -170,7 +172,7 @@ export function ClientList({ machineId }: { machineId?: string }) {
       <p className="session-note">
         Fingerprint <code>{client.fingerprint}</code>. Connected {client.connectedAt === null
           ? <Unknown>since a time that was not reported</Unknown> : ago(view, client.connectedAt)}.
-        {elsewhere(view, client) !== null && " This chat joined on another computer."}
+        {elsewhere(view, client) !== null && ` This chat joined on ${onOwn(view, client) ? "your other" : "another"} computer.`}
         {" "}It has no role, tier or work until you grant a session.
         {machine && machine.trust !== "paired" && ` Trust ${machine.name} first.`}
       </p>

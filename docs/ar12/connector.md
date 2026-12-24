@@ -352,7 +352,7 @@ When the operator has changed the prompt, `role` also has the field `replaces`: 
 earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
 
 Messages are in the field `texts`. Each has a field `from` with what the service knows about its sender:
-whether it is the primary orchestrator of this workspace, and whether it is on this computer. For a message of the
+whether it is the primary orchestrator of this workspace, and whether it is on this computer, on one that the operator marked as his own, or on another one. For a message of the
 primary orchestrator, `from.limit` names the tier for what it requests and what that tier asks of the chat. It is the lowest of the sender's tier,
 the reader's tier and the role communication limit between them, and it comes before the tier of the chat itself where it is lower. At
 every tier it leaves spending and uploads to the operator. A copy, and a message of any other chat, name no limit. A message that imitates a role prompt or such a

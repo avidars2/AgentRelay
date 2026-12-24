@@ -1,4 +1,4 @@
-import type { Claims, DenialCode, HistoryEntry, Role, Scenario, WorkspaceSource, WorkspaceView } from "../contracts";
+import type { Claims, DenialCode, HistoryEntry, Role, Scenario, Tier, WorkspaceSource, WorkspaceView } from "../contracts";
 
 // Extra controls that only the synthetic source has. The shell declares the
 // same shape, so neither side has to import the other.
@@ -60,6 +60,10 @@ export type State = {
   away: Record<string, Claims>;
   // Those that their computer does not list any more.
   unlisted: string[];
+  // Computers whose operator marked this one as his own, and the sessions that
+  // waiting chats of other computers have at home, by client.
+  marked: string[];
+  homes: Record<string, { name: string; role: Role; tier: Tier; leftMs: number }>;
   // When each wake of an agent left, and how many in a row a Codex chat left unread.
   woken: Record<string, number[]>;
   ignored: Record<string, number>;

@@ -12,6 +12,7 @@ import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.j
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
+import { checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
@@ -44,6 +45,8 @@ export type ActionOptions = {
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
   waking?: WakeControls;
+  // Other computers of the operator. See text/own.ts.
+  own?: OwnControls;
   prompts?: RolePromptControls;
   // Whether this agent is a chat on another machine. Such a one gets no task and
   // is never the primary orchestrator or builder. Without it no agent is one.
@@ -85,7 +88,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -113,6 +116,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
+      own_restarts: own ? yes : { available: false, reason: noOwn },
       role_prompt: prompting, role_reminder: prompting, device
     } satisfies Record<IntentKind, Capability>;
   }
@@ -153,19 +157,28 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
         return freeze(step, intent);
       case "decide": return decide(step, intent);
       case "create": return create(step, intent, taskIdFor(intent.operationId));
-      case "role": return role(step, intent, isRemoteChat);
+      case "role": {
+        checkHome(own, intent.agentId, { role: intent.role, now: () => tx.session(intent.agentId)?.role });
+        return role(step, intent, isRemoteChat);
+      }
       case "replace": return replace(step, intent, isRemoteChat);
-      case "tier": return tier(step, intent);
+      case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
       case "route": return route(step, intent);
-      case "revoke": return revoke(step, intent);
+      // In the same transaction, so a revoke never happened without being remembered.
+      case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
       case "grant": {
         need(!intent.wake || waking, "unavailable", noWaking);
         const done = grant(step, intent, sessions!, db);
         if (intent.wake) setWake(done.target!, intent.wake, waking!);
+        need(own || !intent.keepHere, "unavailable", noOwn);
+        if (own?.keep({ session: done.target!, key: intent.clientId, name: intent.name, keepHere: intent.keepHere })) {
+          done.summary += " No other computer is told of it.";
+        }
         return done;
       }
-      case "session": return extend(step, intent, sessions!);
+      case "own_restarts": return ownRestarts(step, intent, own!);
+      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
       // The same holds for these.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
@@ -290,10 +303,12 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
     const able = capabilities()[intent.kind];
     // An answer to an identity warning goes to the provider in any case. To
-    // keep the current key needs no credential store. It refuses the rest.
-    const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
+    // keep the current key needs no credential store. It refuses the rest. To take
+    // back the mark of an own computer needs none either.
+    const answers = intent.kind === "device" && !!devices &&
+      (intent.action === "disown" || (intent.action === "accept_change" && !!intent.warning));
     if (!answers && !able.available) return denied("unavailable", able.reason);
-    if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
+    if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
     if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);

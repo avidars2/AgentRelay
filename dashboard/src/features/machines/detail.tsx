@@ -1,10 +1,12 @@
-import { useId, type Ref } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import { Chip, Empty, Facts, Unknown } from "../../components/ui";
 import { identityOpen } from "../../shared/attention";
 import { ago } from "../../shared/format";
+import { ownStatus } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { DeviceActions, Fingerprints, Shown } from "./device";
 import { Platform } from "./list";
+import { OwnComputer } from "./own";
 import { SessionList } from "./sessions";
 import { agentsOn, authorization, connection, discovery, identityCase, trust, trustStop, type Status } from "./status";
 
@@ -18,6 +20,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
   const heading = useId();
   const machine = view.machines.find(item => item.id === machineId);
   if (!machine) return <Empty>That machine is not in this workspace any more.</Empty>;
+  const own = ownStatus(machine);
   const waiting = view.clients.filter(client => client.machine === machine.id).length;
   return <section ref={ref} tabIndex={-1} className="machine-detail" aria-labelledby={heading}>
     <header className="machine-head"><h2 id={heading}>{machine.name}</h2><Platform machine={machine} /></header>
@@ -47,6 +50,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       ["Discovery", state(discovery(machine))],
       ["Trust", state(trust(machine))],
       ["Connection", state(connection(machine))],
+      ...own ? [["Your own computer", state(own)] as [string, ReactNode]] : [],
       ["Working sessions", state(authorization(view, machine))],
       ["Route", machine.route ?? <Unknown />],
       ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
@@ -60,6 +64,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       </>]
     ]} />
     <DeviceActions machine={machine} />
+    <OwnComputer machine={machine} />
     <h3>Working sessions on {machine.name}</h3>
     <SessionList agents={agentsOn(view, machine.id)} />
     {waiting > 0 && <p className="text-muted">{waiting === 1 ? "1 client here is" : `${waiting} clients here are`}

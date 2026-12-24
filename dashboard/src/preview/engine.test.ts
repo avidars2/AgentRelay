@@ -103,6 +103,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),
     deny: () => ({ kind: "chain_resume", policyVersion: 1 }), code: "stale" },
+  own_restarts: { from: "Your own computers", allow: s => ({ kind: "own_restarts", perHour: null, ...rules(s) }),
+    deny: s => ({ kind: "own_restarts", perHour: 121, ...rules(s) }), code: "invalid" },
   unattended: { from: "Joined chats", allow: s => ({ kind: "unattended", hours: 24, ...rules(s) }),
     deny: s => ({ kind: "unattended", hours: 25, ...rules(s) }), code: "invalid" },
   write_limit: { from: "Joined chats", allow: s => ({ kind: "write_limit", limit: 2_000, ...rules(s) }),

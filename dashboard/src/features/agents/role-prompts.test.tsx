@@ -64,7 +64,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
   }
   const said = screen.getByRole("region", { name: "Role prompts" });
   expect(said).toHaveTextContent("It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier. The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
-  expect(said).toHaveTextContent("For one from a chat on another computer, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
+  expect(said).toHaveTextContent("For one from a chat on another computer that is not marked as your own, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
   expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages only the primary orchestrator directs work. A supporting one does not.");
   expect(said).toHaveTextContent("A message stays what another chat wrote.");

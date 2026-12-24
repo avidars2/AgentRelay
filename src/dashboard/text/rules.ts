@@ -14,7 +14,13 @@ export type Standing = { from: Pick<Grant, "role" | "tier"> | null; to: Role | n
 
 export const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
-export function createTextRules(db: DatabaseSync) {
+// The limit that another computer of the operator has for a text between a chat of
+// it and one of this machine, or null. See own.ts.
+export type Elsewhere = (sender: string, reader: string, from: Role, to: Role) => Tier | null;
+// One of both is enough. When both computers have one, the stricter counts.
+const together = (here: Tier | null, there: Tier | null) => here && there ? (here < there ? here : there) : here ?? there;
+
+export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => null) {
   const byKey = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE fingerprint=?");
   const bySession = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE session=?");
   const senderOf = db.prepare(`SELECT session, role, tier, expires, (SELECT p.session FROM task_primaries AS p JOIN task_grants AS g
@@ -57,9 +63,9 @@ export function createTextRules(db: DatabaseSync) {
 
     // Null when a route lets this agent write to that role. Without a route
     // nobody may. Tier A asks the operator about everything, and nobody can
-    // approve a text.
-    denial: (from: Pick<Grant, "role" | "tier">, to: Role): Denial | null =>
-      judge(from, to, (routeOf.get(from.role, to)?.tier ?? null) as Tier | null),
+    // approve a text. reader: the agent that holds the role now.
+    denial: (from: Pick<Grant, "session" | "role" | "tier">, to: Role, reader: string): Denial | null =>
+      judge(from, to, together((routeOf.get(from.role, to)?.tier ?? null) as Tier | null, elsewhere(from.session, reader, from.role, to))),
     // The lowest tier of the two and of the route between them, as for a task. The
     // operator can remove a route after a text went over it. Then it is the lowest one.
     limit: (from: Pick<Grant, "role" | "tier">, to: Pick<Grant, "role" | "tier">): Tier =>
@@ -67,8 +73,10 @@ export function createTextRules(db: DatabaseSync) {
     // The same rule for a stored text. role: the role that it is for, if any.
     standing(sender: string, agent: string, role: Role | null): Standing {
       const row = standing.get(sender, agent, role)!;
-      return { from: row.role === null ? null : { role: row.role as Role, tier: row.tier as Tier }, to: row.toRole as Role | null,
-        route: row.route as Tier | null, pausedSender: row.paused === 1 };
+      const from = row.role === null ? null : { role: row.role as Role, tier: row.tier as Tier };
+      const to = row.toRole as Role | null;
+      return { from, to, route: together(row.route as Tier | null, from && to && elsewhere(sender, agent, from.role, to)),
+        pausedSender: row.paused === 1 };
     },
     judge
   };

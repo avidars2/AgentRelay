@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from "react";
-import type { Agent, EndedChain, WakeSetting, WakeTotal, WorkspaceView } from "../../contracts";
+import type { Agent, EndedChain, Message, WakeSetting, WakeTotal, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
 import { ago, clockFrom, clockOn, waitLimit } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { whyYoursWaits, yoursAtLimit } from "../../shared/own-text";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
 import { CodexPrograms, WakeProgram } from "./codex-program";
+import { OwnRestarts } from "./own";
 import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
@@ -21,17 +23,18 @@ export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
   : <Unknown>Way not reported</Unknown>;
 
 // Where a chat joined that another computer speaks for.
-export const Elsewhere = ({ place }: { place: string }) =>
-  <span className="agent-row"><Chip>On another computer</Chip><span>{place}</span></span>;
+export const Elsewhere = ({ place, mine }: { place: string; mine: boolean }) =>
+  <span className="agent-row"><Chip>{mine ? "On your other computer" : "On another computer"}</Chip><span>{place}</span></span>;
 export const hereOnly = (place: string) => `Only texts of this computer. What else waits on ${place} is not known here.`;
 
 // How a waiting text reaches this agent now, and why nothing can wake it.
 export function ReachFacts({ agent }: { agent: Agent }) {
+  const { view } = useWorkspace();
   const { reach, claims } = agent;
   return <span className="agent-stack">
     <WayChip agent={agent} />
     {reach && <span className="text-muted">{wayText[reach.way]}</span>}
-    {reach?.reason && !agent.wakeShared && <span className="agent-why">{reach.yours ? "Not woken for texts of agents" : "Cannot be woken"}: {reach.reason} {yoursAtLimit(agent)}</span>}
+    {reach?.reason && !agent.wakeShared && <span className="agent-why">{reach.yours ? "Not woken for texts of agents" : "Cannot be woken"}: {reach.reason} {yoursAtLimit(view, agent)}</span>}
     {reach && claims?.wake === "codex" && !agent.wakeShared && <span className="text-muted">{codexNote}</span>}
     <WakeProgram agent={agent} />
     {agent.wakeShared && <span className="agent-why">{sharedNote}</span>}
@@ -67,6 +70,8 @@ const lapsedText = (total: number) => `${count(total, "text")} of other agents f
 export function WaitingTexts({ agent }: { agent: Agent }) {
   const { view, go, nameOf } = useWorkspace();
   const texts = waitingTexts(view, agent.id);
+  const writer = ({ sender, writtenOn }: Message) => sender !== "operator" ? nameOf(sender)
+    : writtenOn === undefined ? "you" : `you, on ${nameOf(writtenOn)}`;
   const total = waitingCount(view, agent);
   const lapsed = agent.textsLapsed ? <span className="agent-why">{lapsedText(agent.textsLapsed)}</span> : null;
   const place = elsewhere(view, agent);
@@ -75,18 +80,23 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
       waits on {place}, the time that is set there counts.</span></>;
   if (!total) return <span className="agent-stack"><span>None</span>{only}{lapsed}</span>;
   const more = total - Math.min(texts.length, textsShown);
-  const yours = texts.filter(message => message.sender === "operator").length, ofAgents = total - yours;
+  const mine = texts.filter(message => message.sender === "operator");
+  // Those that this view leaves out as well.
+  const unseen = Math.max(0, (agent.textsFromOwn ?? 0) - mine.filter(message => message.writtenOn !== undefined).length);
+  const ofAgents = total - mine.length - unseen;
+  const whys = [...mine.map(message => message.writtenOn), ...unseen ? ["another"] : []].flatMap(writtenOn => whyYoursWaits(view, agent, writtenOn) ?? []);
   return <span className="agent-stack"><ul className="agent-texts" aria-label={`Texts that wait for ${agent.name}`}>
     {texts.slice(0, textsShown).map(message => <li key={message.id}>
-      <span>From {message.sender === "operator" ? "you" : nameOf(message.sender)}, {ago(view, message.at)}</span>
+      <span>From {writer(message)}, {ago(view, message.at)}</span>
       <span className="agent-line-text">{visible(message.text)}</span>
-      <Button tone="quiet" aria-label={`Open the text from ${message.sender === "operator" ? "you" : nameOf(message.sender)} in Messages`}
+      <Button tone="quiet" aria-label={`Open the text from ${writer(message)} in Messages`}
         onClick={() => go("Messages", { message: message.id })}>Open in Messages</Button>
     </li>)}
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
   </ul>{ofAgents && view.waking && view.waking.total.roomAt !== null && agent.reach?.reason && <span className="agent-why">No wake for {
     ofAgents === 1 ? "a text of an agent" : "texts of agents"} now: {agent.reach.reason}</span>}
-    {yours > 0 && whyYoursWaits(agent) && <span className="agent-why">{whyYoursWaits(agent)}</span>}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
+    {[...new Set(whys)].map(why =>
+      <span key={why} className="agent-why">{why}</span>)}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
 }
 
 export type WakeDraft = { enabled: boolean; perHour: string };
@@ -386,6 +396,7 @@ export const AgentWaking = standalone(function AgentWaking() {
       ...waking ? [["Waking", <WakeAll />], ["Wakes of all agents", <WakeTotalRow />], ["Looks at the inbox at a limit", <InboxHold />]] as [string, ReactNode][] : [],
       ...waking?.codex ? [["Program that wakes Codex", <CodexPrograms search={waking.codex} />] as [string, ReactNode]] : [],
       ...chains ? [["Chain of texts", <ChainLimit />] as [string, ReactNode]] : [],
+      ...chains && view.own ? [["Your other computers", <OwnRestarts />] as [string, ReactNode]] : [],
       ...chains?.unattended ? [["Work without you", <Unattended />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Texts of one agent", <AgentTexts />] as [string, ReactNode]] : [],
       ...view.textWait ? [["Waiting texts", <TextWait />] as [string, ReactNode]] : []
@@ -405,14 +416,14 @@ export function AgentChats() {
       const texts = waitingTexts(view, agent.id), total = waitingCount(view, agent), place = elsewhere(view, agent);
       return <li key={agent.id}>
         <span className="agent-row"><button type="button" className="agent-link"
-          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} />}</span>
+          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} mine={onOwn(view, agent)} />}</span>
         {total > 0 && <span>{count(total, "text")} {total === 1 ? "waits" : "wait"}
           {texts[0] && `, the oldest from ${ago(view, texts[0].at)}`}</span>}
         {place !== null && <span className="text-muted">{total > 0 && `${hereOnly(place)} `}{agent.unlisted ? `${unlistedText(place)} Open it to revoke its session here.`
           : "Only that computer can wake it."}</span>}
         {!!agent.textsLapsed && <span className="agent-why">{lapsedText(agent.textsLapsed)}</span>}
         {agent.wakeShared ? <span className="agent-why">Another agent names the same Codex chat, so neither is woken</span>
-          : agent.reach?.reason && <span className="text-muted">{agent.reach.reason} {yoursAtLimit(agent)}</span>}
+          : agent.reach?.reason && <span className="text-muted">{agent.reach.reason} {yoursAtLimit(view, agent)}</span>}
       </li>;
     })}</ul>
   </section>;

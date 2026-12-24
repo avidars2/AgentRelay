@@ -84,12 +84,16 @@ export async function liar(f: Service, id = "e".repeat(32)) {
     // does not always hear of it. Then it must not keep the test process alive.
     line.socket.unref();
     const frames: ChatFrame[] = [];
+    // The frames for a computer of the same operator. See ar12-own-rules.test.ts.
+    const own: { op: string }[] = [];
     void (async () => {
       for (let next; (next = await line.hear()) !== null;) {
         const { body } = next as unknown as { body?: { op: string } };
         if (body?.op.startsWith("chat_")) frames.push(body as ChatFrame);
+        if (body?.op.startsWith("own_")) own.push(body);
       }
-    })();
+      // A connection that the service reset ends the reading like any other end.
+    })().catch(() => {});
     await until(() => f.machine(id)!.connected, "the link");
     let sequence = 0;
     const tell = (body: unknown) => line.say({ op: "data", sequence: ++sequence, body });
@@ -104,7 +108,7 @@ export async function liar(f: Service, id = "e".repeat(32)) {
       tell(frame);
       return frame.id;
     };
-    return { ...line, frames, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
+    return { ...line, frames, own, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
   }
   return { id, open, heard: other.heard };
 }

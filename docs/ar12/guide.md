@@ -280,13 +280,14 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - The primary orchestrator reads what other chats write and decides: it answers, looks something up, asks another chat, or
   declines. The others do not direct it.
 - A builder or a reviewer is asked to work on what the primary orchestrator asks. It answers a question from another chat, unless the
-  service says to treat the message as data. The service says that of a chat on another computer, of a chat whose access you
-  revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
-  is not the primary orchestrator, and the service says so again with each message of such a chat on this computer, unless
+  service says to treat the message as data. The service says that of a chat on another computer that is not marked as your own, of a chat
+  whose access you revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
+  is not the primary orchestrator, and the service says so again with each message of such a chat on this computer or on one marked as your own, unless
   your role prompt says otherwise.
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is the orchestrator. Only the primary orchestrator counts, and
-  it must have joined on this computer and have a running working session. A supporting orchestrator can ask questions and
+  it must have a running working session here. It joined on this computer. A chat on a computer that is
+  [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, but cannot be the primary orchestrator here yet. A supporting orchestrator can ask questions and
   does not direct, also one that you replaced with another chat. A name or a claim in the message changes nothing.
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role or its
   tier, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
@@ -315,8 +316,9 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   what it means.
 - **Codex can also refuse `reply` by itself.** When it is set to review tool calls without a person, nobody is asked, nothing is sent, and
   AgentRelay cannot see it. The chat tells you.
-- It does not make a chat on another computer the orchestrator here. A chat is told to show you a message from there
-  and wait for you, whatever its role prompt says. The same goes for a message of a chat whose access you revoked or whose
+- It does not make a chat on another computer the orchestrator here. When that computer is not marked as your own, a chat
+  is told to show you a message from there and wait for you, whatever its role prompt says. When it is, the chat treats the
+  message like one of a chat on this computer, and your own message from there as yours. The same goes for a message of a chat whose access you revoked or whose
   working session has ended.
 - **It does not make a message safe.** An orchestrator that a web page or a file has misled can ask a builder for the wrong
   thing, and the builder is told to do what the primary orchestrator asks. So keep the tier of a builder as low as the work
@@ -360,7 +362,9 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
   In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
   again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
   task there. If it happened, hand the task back to a chat of this computer.
-- **Texts of the operator.** Each operator writes only to the chats of his own computer.
+- **Texts of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
+  of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
+  [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. It can be the
   primary reviewer, and then gets the texts for that role. Each computer has its own orchestrator for the copies.
 - **Waking.** The computer of a chat wakes it, with its own switch and limit.
@@ -468,11 +472,12 @@ it again afterwards with the same agents, texts and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Twenty-five tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
-  `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake` and three
-  that begin with `dash_link_`. They hold settings, counts, times and ids of
-  agents, machines and messages, and no message and no key. Two hold more: `dash_role_prompts` the role prompts that you edited, and
-  `dash_wake_folders` the paths of the folders where chats said they work. Leave them. When you come back, the counts
+- **Thirty-one tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+  `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and five that begin with `dash_own_`. They hold settings, counts, times and ids of
+  agents, machines and messages, and no message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
+  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose session you
+  started with a choice about keeping them on this computer. Leave them. When you come back, the counts
   and switches are as they were.
 - **What the older version does not know:** the limits of chains and of wakes, the switches of
   waking, how long you let a message wait, and what a chat said about itself. It has no messages between agents, so

@@ -8,6 +8,7 @@ import { ownOperator } from "../shared/elsewhere";
 import { clockFrom } from "../shared/format";
 import { held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
+import { agreed, reportOwn } from "./own";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -167,13 +168,17 @@ const waitingSince = (view: WorkspaceView) => view.messages
 
 export function reportReach(state: State) {
   const { view } = state;
+  reportOwn(state);
   if (view.textWait) view.textWait.waitingSince = waitingSince(view);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.
   for (const [id, claims] of Object.entries(state.away)) {
     const agent = findAgent(view, id)!;
+    // Marked on both sides, the operator writes to it from here as well.
+    const mine = agreed(state, agent.machine);
     Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
-      messaging: { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
+      messaging: isActive(view, agent) && mine ? { available: true }
+        : { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
   }
   if (view.waking) view.waking.total = totalOf(state);
   for (const agent of view.agents) {

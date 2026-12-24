@@ -82,7 +82,8 @@ test("the canyon package tells the story of each scenario", () => {
     "Conflicting instructions": { hold: "conflict", alternative: expect.stringContaining("full quality") },
     "Completed": { phase: "completed", progress: 100 },
     "Joined chats": { phase: "running", progress: 62 },
-    "Paired computers": { phase: "running", progress: 62 }
+    "Paired computers": { phase: "running", progress: 62 },
+    "Your own computers": { phase: "running", progress: 62 }
   };
   for (const scenario of scenarios) {
     expect(fixture(scenario).tasks.find(task => task.id === "demo-1"))

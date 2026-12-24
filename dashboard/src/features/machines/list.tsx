@@ -1,6 +1,7 @@
 import type { Machine } from "../../contracts";
 import { Chip, Empty, Unknown } from "../../components/ui";
 import { ago } from "../../shared/format";
+import { ownStatus } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { useMachineChoice } from "./focus";
 import { authorization, connection, discovery, identity, trust, type Status } from "./status";
@@ -32,11 +33,12 @@ export function MachineList({ current }: { current?: string }) {
       <th scope="col">Connection</th><th scope="col">Working sessions</th><th scope="col">Route</th>
       <th scope="col">Last contact</th>
     </tr></thead>
-    <tbody>{view.machines.map(machine => ({ machine, extra: identity(machine) })).map(({ machine, extra }) => <tr key={machine.id} data-current={machine.id === marked || undefined}>
+    <tbody>{view.machines.map(machine => ({ machine, extra: identity(machine), own: ownStatus(machine) })).map(({ machine, extra, own }) => <tr key={machine.id} data-current={machine.id === marked || undefined}>
       <th scope="row"><div className="machine-cell">
         <button type="button" className="machine-pick" aria-current={machine.id === marked ? "true" : undefined}
           onClick={() => show(machine.id)}>{machine.name}</button>
         <Platform machine={machine} />
+        {own && <span><Chip tone={own.tone}>{own.label}</Chip></span>}
       </div></th>
       <td>{state(discovery(machine))}</td>
       <td>{state(trust(machine))}
