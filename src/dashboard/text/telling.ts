@@ -13,7 +13,7 @@ import type { Grant } from "./rules.js";
 export type Told = { key: string | null; since: number };
 export const nothingTold = (): Told => ({ key: null, since: 0 });
 
-function tierMeans(tier: Tier) {
+export function tierMeans(tier: Tier) {
   const asks = workKinds.filter(kind => needsApproval(tier, kind));
   return asks.length === workKinds.length ? "Ask the operator before any work."
     : `Ask the operator before work of these kinds: ${asks.join(", ")}.`;

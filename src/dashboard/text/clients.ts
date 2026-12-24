@@ -138,7 +138,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   timers: Timers;
 }) {
   const nameOf = (agent: string) => factsOf(agent).name;
-  const senders = createSenders({ kinds, clock });
+  const senders = createSenders({ kinds, rules, clock });
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
@@ -262,13 +262,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     changed();
   }
 
-  function handed(id: string, copy: boolean, repeat: boolean): HandedText {
+  function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
     const grant = sender === "operator" ? null : rules.grantOf(sender);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
     return { message: id, from: { agent: sender, name,
-      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant, paused) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
@@ -381,7 +381,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const { texts, add } = page();
     const asked = transport.ask(agent, { add(text: Outbound) {
       const id = text.delivery.split(":")[0]!;
-      return admits(id) && add(handed(id, text.copy, false));
+      return admits(id) && add(handed(agent, id, text.copy, false));
     } });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
@@ -398,7 +398,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     goesOn(agent);
     if (repeat) {
       const { texts, add } = page();
-      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(item.id, item.copy, true))) break;
+      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(agent, item.id, item.copy, true))) break;
       const { waiting, unacknowledged } = answered(agent, []);
       // Whoever starts to read again has lost an answer, and maybe more. Texts that
       // were handed over before do not count for the reminder.

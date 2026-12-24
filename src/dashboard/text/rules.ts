@@ -51,6 +51,10 @@ export function createTextRules(db: DatabaseSync) {
     // approve a text.
     denial: (from: Pick<Grant, "role" | "tier">, to: Role): Denial | null =>
       judge(from, to, (routeOf.get(from.role, to)?.tier ?? null) as Tier | null),
+    // The lowest tier of the two and of the route between them, as for a task. The
+    // operator can remove a route after a text went over it. Then it is the lowest one.
+    limit: (from: Pick<Grant, "role" | "tier">, to: Pick<Grant, "role" | "tier">): Tier =>
+      [from.tier, to.tier, (routeOf.get(from.role, to.role)?.tier ?? "A") as Tier].sort()[0]!,
     // The same rule for a stored text. role: the role that it is for, if any.
     standing(sender: string, agent: string, role: Role | null): Standing {
       const row = standing.get(sender, agent, role)!;
