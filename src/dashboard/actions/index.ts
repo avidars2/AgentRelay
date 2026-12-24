@@ -155,7 +155,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "replace": return replace(step, intent, isRemoteChat);
       case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
       case "route": return route(step, intent);
-      case "revoke": return revoke(step, intent);
+      // In the same transaction, so a revoke never happened without being remembered.
+      case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
       case "grant": {
         need(!intent.wake || waking, "unavailable", noWaking);

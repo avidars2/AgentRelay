@@ -50,15 +50,16 @@ type Link = {
 type Peer = { machine: string; mine: string; theirs: string; routes: string };
 type Row = { key: string; machine: string; chat: string; session: string | null; tier: Tier; choice: Tier | null; home: Tier;
   paused: number; refused: number };
-// The last choice for a chat of this computer, by its key. joined: the name it joined with.
-type Kept = { key: string; session: string; name: string; joined: string | null };
+// The last choice for a chat of this computer, by its key. joined: the name it joined
+// with. kept: 0 when he said otherwise for this key, although its name was kept.
+type Kept = { key: string; session: string; name: string; joined: string | null; kept: number };
 
 const token = () => randomUUID().replaceAll("-", "");
 const plain = (name: string) => name.trim().toLowerCase();
 const lower = (a: Tier, b: Tier): Tier => a < b ? a : b;
 const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
-export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
+export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
   devices: Pick<DeviceService, "list" | "mark" | "unmark" | "note" | "send">;
   tasks: Pick<TaskService, "batch">;
@@ -66,6 +67,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
   // The sessions of the chats of a machine here, whoever started them.
   sessionsOf(machine: string): string[];
+  // The chat of another machine that has this session, whoever started it.
+  chatOf(session: string): { machine: string; chat: string } | null;
   // Whether this session is of a chat that joined on this computer.
   isOwnChat(session: string): boolean;
   // The name that the chat with this key says it joined with. A claim.
@@ -87,7 +90,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   db.exec(`CREATE TABLE IF NOT EXISTS dash_own_peers (machine TEXT PRIMARY KEY, mine TEXT NOT NULL, theirs TEXT NOT NULL, routes TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS dash_own_kept_chats (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_restarts (at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
   db.prepare("INSERT OR IGNORE INTO dash_own_settings VALUES (1, ?)").run(restartLimits.first);
@@ -99,9 +102,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const saveRow = db.prepare("INSERT OR REPLACE INTO dash_own_chats VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const dropRow = db.prepare("DELETE FROM dash_own_chats WHERE key = ?");
   const forgetChats = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 0");
-  const allKept = db.prepare("SELECT * FROM dash_own_kept_chats");
-  const addKept = db.prepare("INSERT OR REPLACE INTO dash_own_kept_chats VALUES (?, ?, ?, ?)");
-  const dropKept = db.prepare("DELETE FROM dash_own_kept_chats WHERE key = ?");
+  const allKept = db.prepare("SELECT * FROM dash_own_kept_keys");
+  const addKept = db.prepare("INSERT OR REPLACE INTO dash_own_kept_keys VALUES (?, ?, ?, ?, ?)");
+  const dropKept = db.prepare("DELETE FROM dash_own_kept_keys WHERE key = ?");
+  const forgetRefused = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 1");
+  const keyOf = db.prepare("SELECT fingerprint, tier FROM task_grants WHERE session = ?");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
   const forgetRestarts = db.prepare("DELETE FROM dash_own_restarts WHERE at <= ?");
@@ -121,14 +126,22 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const rows = allRows.all() as Row[];
     const kept = allKept.all() as Kept[];
     return read = { peers: new Map((allPeers.all() as Peer[]).map(peer => [peer.machine, { ...peer, rules: JSON.parse(peer.routes) as OwnState["routes"] }])),
-      rows, bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.map(row => row.session)), restarts: setting.get()!.restarts as number | null };
+      rows, bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
   }
   const rowOf = (session: string) => facts().bySession.get(session);
   const isKept = (session: string) => facts().keptSessions.has(session);
-  // The choices that count for a chat without a session: its own last one, and those
-  // of chats with the name that it joined with, because a new conversation has a new key.
-  const keptLike = (key: string, joined: string | undefined) => facts().kept.filter(row => row.key === key ||
-    (joined !== undefined && [row.name, row.joined].includes(plain(joined))));
+  // Whether a chat without a session was kept: by the last choice for its own key, or by
+  // that for a chat with the name it joined with, because a new conversation has a new key.
+  function wasKept(key: string, joined: string | undefined) {
+    const { kept } = facts();
+    const own = kept.find(row => row.key === key);
+    return own ? own.kept === 1 : joined !== undefined && kept.some(row => row.kept && [row.name, row.joined].includes(plain(joined)));
+  }
+  // Inside a transaction that may still be undone, so nothing is kept until it is over.
+  function unsettled() {
+    read = null;
+    queueMicrotask(() => { read = null; });
+  }
   function stored<T>(work: (tx: OperatorConsole) => T): T {
     try { return tasks.batch(work); } finally { read = null; }
   }
@@ -236,17 +249,20 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     read = null;
     saveRow.run(row.key, row.machine, row.chat, row.session, row.tier, row.choice, row.home, row.paused, row.refused);
   };
-  // The operator revoked these here. They do not come back with the next state.
-  function noticeRefused(machine: string) {
-    for (const row of facts().rows) {
-      if (row.machine === machine && row.session !== null && !rules.grantOf(row.session)) save({ ...row, session: null, refused: 1 });
+  // A revoke holds for the pairing that it was made under. Without trust the operator
+  // has to pair again, which only he can do, and that is a new start for its chats.
+  function forgetUnpaired() {
+    const machines = new Set(facts().rows.filter(row => row.refused).map(row => row.machine));
+    if (!machines.size) return;
+    const trust = new Map(devices.list().map(item => [item.id, item.trust]));
+    for (const machine of machines) {
+      if (!["paired", "changed"].includes(trust.get(machine) ?? "")) stored(() => forgetRefused.run(machine));
     }
   }
 
   // Ends what the mark gave to that computer, and the mark itself.
   function end(machine: string) {
     stored(tx => {
-      noticeRefused(machine);
       const ids = sessionsOf(machine);
       for (const session of ids) tx.run({ op: "revoke", session });
       forgetChats.run(machine);
@@ -279,7 +295,6 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     };
     const started: [session: string, chat: string][] = [];
     stored(tx => {
-      noticeRefused(machine);
       setRoutes.run(JSON.stringify(state.routes.map(({ from, to, tier }) => ({ from, to, tier }))), machine);
       const known = new Map(facts().rows.filter(row => row.machine === machine).map(row => [row.key, row]));
       const note = (name: string | null, what: string) => devices.note(machine, `${name ?? "A chat"}, from ${from}: ${what}`);
@@ -289,7 +304,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         // name it. Otherwise home could leave it out once to have it back.
         if (wanted.has(key) || row.refused) continue;
         // Its session at home is over for good, or it is kept there from now on.
-        if (row.session !== null) {
+        if (row.session !== null && rules.grantOf(row.session)) {
           tx.run({ op: "revoke", session: row.session });
           note(null, "its session ended here, because it ended there.");
         }
@@ -301,7 +316,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         const name = refusedName ? null : grant.name;
         const row = known.get(key);
         if (row?.refused) continue;
-        if (!row?.session) {
+        // None yet, or one that ended with something else than a revoke of the operator.
+        if (!row?.session || !rules.grantOf(row.session)) {
           const byHand = rules.grantOfKey(key);
           // The operator here started one himself. It is his while it lasts.
           if (left < 1_000 || (byHand && byHand.expires > tx.now) || !may()) continue;
@@ -367,8 +383,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // Calls of changed() come back here through the services that follow it.
   function sync() {
     if (closed || busy) return;
-    // Also while the link is down, because the mark may go before it is back.
-    for (const machine of facts().peers.keys()) if (agreed(machine)) noticeRefused(machine);
+    forgetUnpaired();
     for (const [machine, link] of links) flush(machine, link, false);
   }
 
@@ -426,23 +441,29 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // For the operator's actions, inside their transaction.
     setRestarts(perHour: number | null) {
       setSetting.run(perHour);
-      // This transaction may still be undone, so nothing is kept until it is over.
-      read = null;
-      queueMicrotask(() => { read = null; });
+      unsettled();
     },
     // A new session of a chat that joined here. Without a choice the last one goes on.
     // Returns whether the chat is kept on this computer.
     keep({ session, key, name, keepHere }: { session: string; key: string; name: string; keepHere?: boolean }) {
       const joined = joinedAs(key);
-      const before = keptLike(key, joined);
-      const keep = keepHere ?? before.length > 0;
-      // One with a session goes on being kept, whatever is chosen for its namesake.
-      if (!keep) for (const row of before) if (row.key === key || !rules.grantOf(row.session)) dropKept.run(row.key);
-      if (keep) addKept.run(key, session, plain(name), joined === undefined ? null : plain(joined));
-      // As above.
-      read = null;
-      queueMicrotask(() => { read = null; });
+      const before = wasKept(key, joined);
+      const keep = keepHere ?? before;
+      // Only for this key. Anybody can say the name of a chat that is kept.
+      dropKept.run(key);
+      if (keep || before) addKept.run(key, session, plain(name), joined === undefined ? null : plain(joined), Number(keep));
+      unsettled();
       return keep;
+    },
+    // The operator revokes this session. When it is of a chat on another computer, that
+    // chat gets none again from its home, whoever started this one and whether or not
+    // the marks count now. Other ends of a session are no such decision.
+    refuse(session: string) {
+      const of = chatOf(session), grant = keyOf.get(session);
+      if (!of || !grant) return;
+      const tier = grant.tier as Tier;
+      save({ key: String(grant.fingerprint), machine: of.machine, chat: of.chat, session: null, tier, choice: null, home: tier, paused: 0, refused: 1 });
+      unsettled();
     },
     // Home decides about this session: its role and end, and the most of its tier.
     homeOf(session: string): { name: string; machine: string; tier: Tier } | null {
@@ -460,7 +481,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       return { ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const } };
     },
     client: (key: string, joined: string | undefined): Pick<Client, "keptBefore"> =>
-      keptLike(key, joined).length ? { keptBefore: true } : {},
+      wasKept(key, joined) ? { keptBefore: true } : {},
     view: (): NonNullable<WorkspaceView["own"]> => ({ restarts: facts().restarts, mostRestarts: restartLimits.most,
       routes: [...facts().peers.keys()].flatMap(machine => (agreed(machine)?.rules ?? []).map(route => ({ machine, ...route }))) }),
 

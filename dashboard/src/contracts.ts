@@ -289,6 +289,7 @@ export type Message = {
 // Accents, capitals, digits and letters that look like Latin ones do not hide it.
 const looksLike: Record<string, string> = { "0": "o", "3": "e", "4": "a", "7": "t", "@": "a",
   "\u043e": "o", "\u0440": "p", "\u0435": "e", "\u0430": "a", "\u0442": "t", "\u0433": "r",
+  "\u00f8": "o", "\u1d0f": "o", "\u1d18": "p", "\u1d07": "e", "\u0280": "r", "\u1d00": "a", "\u1d1b": "t",
   "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b1": "a", "\u03c4": "t" };
 export const readsAsOperator = (name: string) => [...name.normalize("NFKD").toLowerCase()]
   .map(letter => looksLike[letter] ?? letter).join("").replace(/[^a-z]/g, "").includes("operator");

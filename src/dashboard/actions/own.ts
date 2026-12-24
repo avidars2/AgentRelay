@@ -5,7 +5,7 @@ import type { Committed } from "./ledger.js";
 import { checkPolicy, need } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
 
-export type OwnControls = Pick<OwnComputers, "keep" | "homeOf" | "setRestarts">;
+export type OwnControls = Pick<OwnComputers, "keep" | "refuse" | "homeOf" | "setRestarts">;
 export const noOwn = "Other computers of yours are not connected to this workspace service.";
 
 // How often texts of the operator from there may let chains here start again. The

@@ -674,6 +674,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     transport, arrival, sync, adopt,
     // The machine of a chat that joined on another one, or null.
     machineOf: (agent: string) => remotes.get(agent)?.machine ?? null,
+    chatOf: (agent: string) => remotes.get(agent) ?? null,
     // The sessions of the chats of that machine here that still have access.
     sessionsOf: (machine: string) => chatsOf(machine).filter(session => rules.grantOf(session)),
     // Whether the machine of this chat is linked and does not name it any more. A

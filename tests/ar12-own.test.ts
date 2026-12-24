@@ -161,6 +161,91 @@ test("a chat that this operator revoked does not come back, also after a restart
   assert.equal(host.agent("Iris").home, undefined);
 });
 
+test("a session that he started himself and revoked does not come back with the next state of its home", slow, async t => {
+  const pair = await across(t);
+  const { host, away, iris, irisThere } = pair;
+  await markBoth(pair);
+  confirmed(await host.submit({ kind: "revoke", agentId: irisThere }));
+  for (const paused of [true, false]) {
+    confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused }));
+    await settle(100);
+    assert.equal(host.agent("Iris"), undefined);
+  }
+  // A new session at home is a new decision there.
+  confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
+  await away.start(await chat(away, iris.identity), "Iris", "reviewer");
+  assert.deepEqual((await appears(host, "Iris")).home, { tier: "B", paused: false });
+});
+
+test("one that he revoked before the marks were set stays out as well", slow, async t => {
+  const pair = await across(t);
+  confirmed(await pair.host.submit({ kind: "revoke", agentId: pair.irisThere }));
+  await markBoth(pair);
+  await settle(100);
+  assert.equal(pair.host.agent("Iris"), undefined);
+});
+
+test("a revoke while the credential store is locked is remembered, also when the mark goes then", slow, async t => {
+  const pair = await own(t);
+  const { host, away, awayId, hostId, irisThere } = pair;
+  host.vault.state.broken = true;
+  await host.restart();
+  assert.equal(host.agent("Iris").id, irisThere);
+  assert.equal(ownOf(host, awayId).counts, false);
+  confirmed(await host.submit({ kind: "revoke", agentId: irisThere }));
+  confirmed(await unmark(host, awayId));
+  host.vault.state.broken = false;
+  await host.restart();
+  confirmed(await mark(host, awayId));
+  await meanwhile([host, away], () => !ownOf(away, hostId).here, "the end of the old mark");
+  confirmed(await mark(away, hostId));
+  await meanwhile([host, away], () => ownOf(host, awayId).counts && ownOf(away, hostId).counts, "both marks");
+  await appears(away, "Sable");
+  await settle(100);
+  assert.equal(host.agent("Iris"), undefined);
+});
+
+test("to forget a computer and to pair it again is a new start for its chats", slow, async t => {
+  const pair = await own(t);
+  const { host, away, awayId, hostId } = pair;
+  const wren = await joins(away, "Wren", "reviewer");
+  confirmed(await host.submit({ kind: "revoke", agentId: (await appears(host, "Wren")).id }));
+  assert.ok(wren.id);
+  for (const [f, id] of [[host, awayId], [away, hostId]] as const) {
+    confirmed(await f.submit({ kind: "device", machineId: id, action: "revoke", fingerprint: null }));
+    confirmed(await f.submit({ kind: "device", machineId: id, action: "forget", fingerprint: null }));
+  }
+  assert.equal(away.app.devices.dial("127.0.0.1", host.app.devices.port()!), true);
+  await meanwhile([host, away], () => host.machine(awayId)?.presentedFingerprint && away.machine(hostId)?.presentedFingerprint, "both presentations");
+  for (const [f, id] of [[host, awayId], [away, hostId]] as const) {
+    confirmed(await f.submit({ kind: "device", machineId: id, action: "trust", fingerprint: f.machine(id)!.presentedFingerprint }));
+  }
+  await meanwhile([host, away], () => host.machine(awayId)!.connected && away.machine(hostId)!.connected, "the link");
+  confirmed(await mark(host, awayId));
+  confirmed(await mark(away, hostId));
+  await meanwhile([host, away], () => ["Iris", "Wren"].every(name => host.agent(name)?.home) && away.agent("Sable")?.home, "the chats on both");
+});
+
+test("one that he starts over an ended one stays his, and what else home says still counts", slow, async t => {
+  const pair = await twoMachines(t);
+  const { host, away } = pair;
+  const iris = await joins(away, "Iris", "reviewer");
+  await until(() => listed(host, "Iris"), "the chat");
+  const key = listed(host, "Iris")!.id;
+  await markBoth(pair);
+  await appears(host, "Iris");
+  host.time.advance(2 * hour + minute);
+  const id = await host.start({ fingerprint: key }, "Iris by hand", "reviewer");
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
+  await joins(away, "Wren", "reviewer");
+  await appears(host, "Wren");
+  assert.deepEqual([host.agent("Iris by hand").id, host.agent("Iris by hand").home, host.agent("Iris")], [id, undefined, undefined]);
+  // Its end is no revoke, so the session of home counts again.
+  host.time.advance(2 * hour + minute);
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
+  assert.deepEqual((await appears(host, "Iris")).home, { tier: "B", paused: false });
+});
+
 test("a session that this operator started himself stays his", slow, async t => {
   const pair = await across(t);
   const { host, away, iris, irisThere } = pair;
@@ -245,10 +330,52 @@ test("a kept chat stays kept with its next session, whatever way it starts, unti
   assert.equal(waiting(back.fingerprint)!.keptBefore, undefined);
 });
 
+test("a chat with a borrowed name changes nothing for the one that is kept", slow, async t => {
+  const { host, away } = await own(t);
+  const claims = { client: "codex", name: "wren" };
+  const wren = await chat(host, undefined, claims);
+  const id = await host.start(wren, "Wren", "builder", { keepHere: true });
+  const before = (key: string) => host.view().clients.find(item => item.fingerprint === key)?.keptBefore;
+  // While the kept one has its session, and after that.
+  const first = await chat(host, undefined, claims);
+  assert.equal(before(first.fingerprint), true);
+  await host.start(first, "Thief", "builder", { keepHere: false });
+  await appears(away, "Thief");
+  assert.deepEqual([host.agent("Wren").keptHere, away.agent("Wren")], [true, undefined]);
+  confirmed(await host.submit({ kind: "revoke", agentId: id }));
+  const second = await chat(host, undefined, claims);
+  const secondId = await host.start(second, "Second", "builder", { keepHere: false });
+  await appears(away, "Second");
+  const back = await chat(host, wren.identity, claims);
+  await until(() => before(wren.fingerprint), "the choice for its own key");
+  await host.start(back, "Wren", "builder");
+  await settle(100);
+  assert.deepEqual([host.agent("Wren").keptHere, away.agent("Wren")], [true, undefined]);
+  // The choice for its own key also wins over that for the name.
+  confirmed(await host.submit({ kind: "revoke", agentId: secondId }));
+  await chat(host, second.identity, claims);
+  await until(() => host.view().clients.some(item => item.fingerprint === second.fingerprint), "the second one");
+  assert.equal(before(second.fingerprint), undefined);
+});
+
+test("a session from before the rule for names keeps its name, and its next one needs another", slow, async t => {
+  const { host, away, sable } = await own(t);
+  const name = "Night operator";
+  host.app.sessions.mirrored.setName(sable.id, name);
+  confirmed(await host.submit({ kind: "session", agentId: sable.id, durationMs: 8 * hour, confirmed: false }));
+  assert.equal(host.agent(name).id, sable.id);
+  await until(() => away.view().agents.every(agent => agent.name !== "Sable"), "the change there");
+  assert.equal(away.view().agents.some(agent => /operator/i.test(agent.name)), false);
+  confirmed(await host.submit({ kind: "revoke", agentId: sable.id }));
+  await chat(host, sable.identity);
+  // The form and the one-click return send the same action.
+  refused(await host.submit({ kind: "grant", clientId: sable.fingerprint, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }), "invalid");
+});
+
 test("no agent gets a name that reads as the operator", slow, async t => {
   const { host } = await own(t);
   const moss = await chat(host);
-  for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator"]) {
+  for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator", "\u00f8perat\u00f8r", "\u1d0f\u1d18\u1d07\u0280\u1d00\u1d1b\u1d0f\u0280"]) {
     refused(await host.submit({ kind: "grant", clientId: moss.fingerprint, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }), "invalid");
   }
   await host.start(moss, "Opera fan", "builder");
