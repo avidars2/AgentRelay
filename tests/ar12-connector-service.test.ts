@@ -1,0 +1,118 @@
+// Both sides of docs/ar12/frames.md together: connectors against the assembled
+// service, with its real store and private socket in a temporary directory.
+// Skipped while the service has no frames for chats (issue #60). Nothing has to
+// be changed here when it gets them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { notice } from "../src/connector/chat.js";
+import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
+import { confirmed } from "./ar4-actions-fixture.js";
+import { assembled } from "./ar4-assembly-fixture.js";
+import { memoryCredentials } from "./ar4-devices-kit.js";
+import { chat } from "./ar12-connector-kit.js";
+
+const older = "The service has no frames for chats yet. Issue #60 adds them.";
+type Texts = { texts: { message: string; text: string; from: { name: string }; replyTo: string | null }[] };
+
+test("two chats join, write, listen, answer and come back after a restart", async t => {
+  const desk = await assembled(t);
+  const { store } = memoryCredentials();
+  const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store };
+  const start = (conversation: string) => chat(t, options, { meta: { "antigravity.google/conversation_id": conversation } });
+  let sable = await start("one");
+  const first = await sable.call("join", { name: "sable" });
+  if (first.value.error === "no_chats") return t.skip(older);
+  assert.equal(first.isError, false, first.text);
+  const iris = await start("two");
+  const second = await iris.ok("join", { name: "iris" });
+  assert.equal(first.value.agent, null);
+  assert.equal(await sable.refused("inbox"), "no_session");
+
+  await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
+  await desk.start({ fingerprint: String(second.fingerprint) }, "Iris", "reviewer");
+  const status = await sable.ok("status");
+  assert.equal((status.agent as { name: string }).name, "Sable");
+  assert.equal(await sable.refused("send", { toRole: "reviewer", text: "Please check the hall lights." }), "no_route");
+  for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) {
+    confirmed(await desk.submit({ kind: "route", from, to, tier: "B" }));
+  }
+
+  const listening = iris.call("listen");
+  const sent = await sable.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", ack: true });
+  assert.equal((await listening).text, notice);
+  const got = await iris.ok("inbox") as Texts;
+  assert.deepEqual(got.texts.map(item => [item.message, item.text, item.from.name]), [[sent.message, "Please check the hall lights.", "Sable"]]);
+  await iris.ok("reply", { message: got.texts[0]!.message, text: "Two are out." });
+  const again = await sable.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", ack: true, opId: sent.opId });
+  assert.equal(again.repeat, true);
+  assert.equal((again.deliveries as { state: string }[])[0]!.state, "acknowledged");
+
+  // The window reloads before the chat has read the answer.
+  await sable.close();
+  sable = await start("one");
+  const back = await sable.ok("join", { name: "sable" });
+  assert.deepEqual([back.fingerprint, (back.agent as { name: string }).name], [first.value.fingerprint, "Sable"]);
+  const answer = await sable.ok("inbox") as Texts;
+  assert.deepEqual(answer.texts.map(item => [item.text, item.replyTo]), [["Two are out.", sent.message]]);
+  assert.equal((await sable.ok("acknowledge", { message: answer.texts[0]!.message })).state, "acknowledged");
+
+  const frozen = iris.call("listen");
+  // Answered only after the service has the wait that came before it.
+  await iris.ok("status");
+  confirmed(await desk.submit({ kind: "freeze", enabled: true }));
+  assert.match((await frozen).text, /listening ended\. The operator froze/);
+  assert.equal(await sable.refused("inbox"), "frozen");
+});
+
+test("pause, tier, revoke, a used key, the operator's text and tasks work through the connector", async t => {
+  const desk = await assembled(t);
+  const { store } = memoryCredentials();
+  const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store };
+  const own = await chat(t, options, { meta: { threadId: "th_1" } });
+  const first = await own.call("join", { name: "sable" });
+  if (first.value.error === "no_chats") return t.skip(older);
+  const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
+  const lead = await chat(t, options, { meta: { threadId: "th_2" } });
+  await desk.start({ fingerprint: String((await lead.ok("join")).fingerprint) }, "Fable", "orchestrator");
+  const thief = await chat(t, options);
+  assert.equal(await thief.refused("join", { name: "sable" }), "key_refused");
+
+  confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "Look at the roof.", taskId: null, replyTo: null, ackRequested: true }));
+  const { texts } = await own.ok("wait", { ms: 1_000 }) as Texts;
+  assert.equal(texts[0]!.text, "Look at the roof.");
+  await own.ok("reply", { message: texts[0]!.message, text: "It is dry." });
+  assert.ok(desk.view().messages.some(item => item.text === "It is dry."));
+  assert.equal(await own.refused("send", { toAgent: "operator", text: "Hello" }), "unknown_agent");
+  assert.equal(await own.refused("send", { toRole: "builder", text: "Hello" }), "self");
+  confirmed(await desk.submit({ kind: "route", from: "builder", to: "orchestrator", tier: "A" }));
+  assert.equal(await own.refused("send", { toRole: "orchestrator", text: "Hello" }), "route_tier");
+
+  // A task from one chat to the other.
+  const made = await lead.ok("task_create", { id: "roof", work: "research", instruction: "Look at the roof" });
+  await lead.ok("task_update", { action: "deliver", id: "roof", version: made.version });
+  const { job } = await own.ok("task_read", { id: "roof" }) as { job: { version: number } };
+  const taken = await own.ok("task_update", { action: "accept", id: "roof", version: job.version });
+  const started = await own.ok("task_update", { action: "start", id: "roof", version: taken.version });
+  assert.equal(started.execute, true);
+  const again = await own.ok("task_update", { action: "start", id: "roof", version: taken.version, opId: started.opId });
+  assert.deepEqual([again.duplicate, again.execute], [true, false]);
+  await own.ok("report_usage", { used: 1, limit: 10, unit: "%", resetsAt: null });
+
+  const listens = async () => {
+    const open = own.call("listen");
+    await own.ok("status");
+    return open;
+  };
+  const paused = listens();
+  await own.ok("status");
+  confirmed(await desk.submit({ kind: "pause", agentId: id, paused: true }));
+  assert.match((await paused).text, /The operator paused this agent/);
+  assert.equal(await own.refused("inbox"), "paused");
+  confirmed(await desk.submit({ kind: "pause", agentId: id, paused: false }));
+  const revoked = listens();
+  await own.ok("status");
+  confirmed(await desk.submit({ kind: "revoke", agentId: id }));
+  assert.match((await revoked).text, /the operator revoked this agent/);
+  assert.equal(await own.refused("inbox"), "no_session");
+  assert.equal((await own.ok("status")).fingerprint, first.value.fingerprint);
+});

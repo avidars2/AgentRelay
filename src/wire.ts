@@ -1,4 +1,4 @@
-import { createHash, createPublicKey, generateKeyPairSync, randomBytes, sign, verify } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify } from "node:crypto";
 import type { Duplex } from "node:stream";
 import { z } from "zod";
 
@@ -6,12 +6,25 @@ export function challenge() { return randomBytes(32).toString("hex"); }
 const nonce = z.string().regex(/^[0-9a-f]{64}$/);
 const proof = z.strictObject({ key: z.string().length(60), signature: z.string().length(88) });
 
+// What comes before the 32 secret bytes of an Ed25519 key in PKCS #8.
+const keyPrefix = Buffer.from("302e020100300506032b657004220420", "hex");
+
+// 32 bytes in the only shape that the credential store takes.
+export function newKeySecret() { return randomBytes(32).toString("hex"); }
+
+// The same secret is the same key. Without one the key ends with the process.
 export class Identity {
-  private pair = generateKeyPairSync("ed25519");
+  private readonly privateKey;
+  private readonly publicKey;
+  constructor(secret = newKeySecret()) {
+    if (!/^[a-f0-9]{64}$/.test(secret)) throw Error("Invalid key secret");
+    this.privateKey = createPrivateKey({ key: Buffer.concat([keyPrefix, Buffer.from(secret, "hex")]), format: "der", type: "pkcs8" });
+    this.publicKey = createPublicKey(this.privateKey);
+  }
   prove(value: unknown, domain: "AR1" | "AR3" = "AR1") {
-    const key = this.pair.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const key = this.publicKey.export({ type: "spki", format: "der" }).toString("base64");
     const data = Buffer.from("AgentRelay/" + domain + "/" + nonce.parse(value));
-    return { key, signature: sign(null, data, this.pair.privateKey).toString("base64") };
+    return { key, signature: sign(null, data, this.privateKey).toString("base64") };
   }
 }
 
