@@ -116,6 +116,7 @@ test("texts that wait are listed with sender and age, and those that the view le
   const list = within(details("Sable").getByRole("list", { name: "Texts that wait for Sable" }));
   expect(list.getByText("From Iris, 12 min ago")).toBeVisible();
   expect(list.getByText("2 more texts wait")).toBeVisible();
+  expect(details("Sable").getByText("2 texts of other agents failed, because it did not read them within two hours")).toBeVisible();
 });
 
 test("the steps say what AgentRelay does not do, for every client", async () => {
@@ -123,14 +124,17 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   await user.click(screen.getByRole("button", { name: "Add an agent" }));
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
-  expect(dialog.getByText(/Nobody has tried these steps with a real client yet/)).toBeVisible();
-  for (const [name, limit] of [["Claude Code", /not built yet.*plugin/], ["Codex", /not built yet.*as if you had typed it/],
+  expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/)).toBeVisible();
+  for (const [name, limit] of [["Claude Code", /not built yet.*plugin/], ["Codex", /not built yet.*Do not let a Codex chat call listen.*as if you had typed it/],
     ["Antigravity", /never starts a shared Antigravity server/]] as const) {
     await user.click(dialog.getByRole("radio", { name }));
-    expect(dialog.getByRole("list", { name: `Good to know about ${name}` })).toHaveTextContent(limit);
-    expect(dialog.getByRole("list", { name: `Steps for ${name}` })).toHaveTextContent(/“Add limit” once for each direction/);
-    expect(dialog.getByRole("list", { name: `Steps for ${name}` })).toHaveTextContent(/Never allow join, send, reply, task_create or task_update for good/);
+    expect(dialog.getByRole("list", { name: `Limits of ${name}` })).toHaveTextContent(limit);
+    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/“Add limit” once for each direction/);
+    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, send, reply, task_create or task_update for good/);
   }
+  expect(dialog.getAllByRole("heading", { level: 3 }).map(item => item.textContent))
+    .toEqual(["Once on this computer", "For each chat", "Good to know"]);
+  expect(within(dialog.getByRole("list", { name: "For each chat, Antigravity" })).getByRole("button", { name: "Copy: Join line" })).toBeVisible();
   await user.click(dialog.getByRole("button", { name: "Copy: For one folder" }));
   const copied = JSON.parse(await navigator.clipboard.readText());
   expect(copied.mcpServers.agentrelay).toMatchObject({ timeoutSeconds: -1, tools: { listen: { background: "always" } } });
@@ -229,6 +233,9 @@ test("the controls for waking say why they are unavailable", async () => {
   }
   const dialog = await openText(user, "Add an agent");
   expect(dialog.getByText("Waking is not available here now. Not here.")).toBeVisible();
+  await user.click(dialog.getByRole("radio", { name: "Antigravity" }));
+  expect(dialog.queryByText(/Waking is not available/)).toBeNull();
+  expect(dialog.getByText(/^This chat can start turns by itself while it listens.*freeze the workspace or pause the agent\.$/)).toBeVisible();
 });
 
 test("a copy that the browser refused is not called copied", async () => {
@@ -241,7 +248,7 @@ test("a copy that the browser refused is not called copied", async () => {
 });
 
 test("stopped texts say which limit it was, and one button lets them go on", async () => {
-  const { user, submit } = show(view => { view.chains!.ended = [row("chain"), row("perAgent"), row("perAgent", "operator")]; });
+  const { user, submit, later } = show(view => { view.chains!.ended = [row("chain"), row("perAgent"), row("perAgent", "operator")]; });
   const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
   expect(panel.getAllByRole("listitem").map(item => item.textContent)).toEqual([
     expect.stringMatching(/^A text from Sable to Iris .* limit of 10 texts in a row\./),
@@ -249,13 +256,19 @@ test("stopped texts say which limit it was, and one button lets them go on", asy
     expect.stringMatching(/^A text from Sable to you .* wrote 30 texts to you since/)]);
   expect(panel.getByText("30 texts to agents, and as many to you, until you take part again")).toBeVisible();
   const dialog = await openText(user, "Let them go on");
+  expect(dialog.queryByText(/older state/)).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Let them go on" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "chain_resume", policyVersion: 9 });
+  const again = await openText(user, "Let them go on");
+  later(view => { view.policyVersion++; });
+  expect(again.getByText(/older state/)).toBeVisible();
 });
 
 test("full copies are no ended chain, and have no button", () => {
   show(view => { view.chains!.copiesFull = [row("chain", "rowan")]; });
-  expect(screen.getByText("The unread copies of Iris are full.").parentElement).toHaveTextContent("“Let them go on” does not change this.");
+  expect(screen.getByText("Too many unread copies wait for Iris.").parentElement)
+    .toHaveTextContent("These agents can write only to Iris until Iris reads some, or until the copies are two hours old.");
+  expect(screen.getByText("Too many unread copies wait for Iris.").parentElement).toHaveTextContent("“Let them go on” does not change this.");
   expect(screen.queryByRole("button", { name: "Let them go on" })).toBeNull();
 });
 

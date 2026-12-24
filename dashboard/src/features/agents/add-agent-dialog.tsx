@@ -5,7 +5,7 @@ import { returnFocus } from "../../components/focus";
 import { useOverlay } from "../../components/overlay";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
-import { setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
+import { listensAlready, parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
 
 function CopyBlock({ snippet: { label, text, into } }: { snippet: Snippet }) {
   // Said only after the browser confirms. A refusal leaves the text to select.
@@ -53,22 +53,27 @@ export function AddAgent() {
               itself.</strong></p>
             {view.mode === "preview" && <p className="callout">This is a preview with synthetic data. A chat that follows
               these steps joins your real workspace, not this one.</p>}
-            <p className="callout" data-tone="warn"><strong>Nobody has tried these steps with a real client yet.</strong> They
-              follow the documentation of each client. Something may have to be done differently.</p>
-            {!waking.available && <p className="callout">Waking is not available here now. {waking.reason}</p>}
+            <p className="callout" data-tone="warn"><strong>Nobody has tried these steps in the VS Code panel
+              yet, or the setup for all folders.</strong> The steps for one folder were tried once in terminal sessions of the three
+              clients and worked.</p>
             <fieldset className="agent-clients">
               <legend>Client of the chat</legend>
               {setupClients.map(item => <label key={item}>
                 <input type="radio" name="agent-client" className="sr-only" checked={client === item}
                   onChange={() => setClient(item)} />{setups[item].name}</label>)}
             </fieldset>
-            <ul className="agent-limits" aria-label={`Good to know about ${setup.name}`}>
+            {!waking.available && <p className="callout">{client === "antigravity" ? listensAlready
+              : `Waking is not available here now. ${waking.reason}`}</p>}
+            <ul className="agent-limits" aria-label={`Limits of ${setup.name}`}>
               {setup.limits.map(text => <li key={text}>{text}</li>)}</ul>
-            {/* A new list for each client, so no “Copied” stays from another one. */}
-            <ol key={client} className="agent-steps" aria-label={`Steps for ${setup.name}`}>
-              {setup.steps.map(step => <li key={step.text}><p>{step.text}</p>
-                {step.snippets?.map(snippet => <CopyBlock key={snippet.label} snippet={snippet} />)}</li>)}
-            </ol>
+            {/* New lists for each client, so no “Copied” stays from another one. */}
+            {parts.map(([part, title]) => <section key={client + part} className="agent-part">
+              <h3>{title}</h3>
+              <ol className="agent-steps" aria-label={`${title}, ${setup.name}`}>
+                {setup[part].map(step => <li key={step.text}><p>{step.text}</p>
+                  {step.snippets?.map(snippet => <CopyBlock key={snippet.label} snippet={snippet} />)}</li>)}
+              </ol>
+            </section>)}
           </div>
           <div className="dialog-actions"><Button onClick={() => setOpen(false)}>Close</Button></div>
         </Dialog.Content>

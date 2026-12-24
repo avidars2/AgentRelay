@@ -151,7 +151,7 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   return <>
     {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
       <p><strong>A limit stopped texts of agents.</strong> They go on when you write to an agent, when you resume an
-        agent or the workspace, or with this button. Nothing else that you do here starts them again.</p>
+        agent or the workspace, or with this button.</p>
       <StoppedList rows={ended} why={row => whyEnded(row, chains)} open={open} />
       <ActionDialog kind="chain_resume" title="Let agents go on writing" confirm="Let them go on" trigger="Let them go on"
         impact={seen => <>
@@ -162,8 +162,8 @@ export function EndedChains({ open = true }: { open?: boolean }) {
         body={seen => ({ kind: "chain_resume", policyVersion: seen.policyVersion })} />
     </div>}
     {copiesFull.length > 0 && <div className="callout agent-ended" data-tone="warn">
-      <p><strong>The unread copies of {lead} are full.</strong> These agents cannot write to others until {lead} reads the
-        copies. Ask that chat to look at its inbox. “Let them go on” does not change this.</p>
+      <p><strong>Too many unread copies wait for {lead}.</strong> These agents can write only to {lead} until {lead} reads
+        some, or until the copies are two hours old. Ask that chat to look at its inbox. “Let them go on” does not change this.</p>
       <StoppedList rows={copiesFull} why={() => refusals.copy_full(lead)} open={open} />
     </div>}
   </>;

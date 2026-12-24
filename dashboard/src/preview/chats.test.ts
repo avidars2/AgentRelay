@@ -37,12 +37,13 @@ test("other scenarios report nothing about chats, like a service that does not k
 test("a text wakes one chat and is counted, and waits for the other until it looks", () => {
   let state = seed("Joined chats");
   const read = () => agent(state, "iris").wakes!.days.find(item => item.outcome === "read")!.count;
-  const before = read();
+  const before = read(), hour = agent(state, "iris").wakes!.lastHour;
   textBetween(state, "sable", "iris");
   expect(last(state)).toMatchObject({ sender: "sable", deliveries: [{ agent: "iris", state: "queued" }] });
   state = settled(state);
   expect(last(state).deliveries[0]!.state).toBe("delivered");
   expect(read()).toBe(before + 1);
+  expect(agent(state, "iris").wakes!.lastHour).toBe(hour + 1);
 
   textBetween(state, "iris", "sable");
   state = settled(state);

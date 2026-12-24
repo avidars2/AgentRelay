@@ -59,7 +59,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(dialog).toContainText("AgentRelay starts no chat by itself.");
     for (const [client, part] of [["Claude Code", "claude mcp add"], ["Codex", "codex mcp add"], ["Antigravity", "background"]] as const) {
       await dialog.getByText(client, { exact: true }).click();
-      await expect(dialog.getByRole("list", { name: `Steps for ${client}` })).toContainText(part);
+      await expect(dialog.getByRole("list", { name: `Once on this computer, ${client}` })).toContainText(part);
       await sound(page);
       await look(page, `${design}-add-${client.toLowerCase().replace(" ", "-")}`, true);
     }
@@ -159,10 +159,10 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await goTo(page, "Agents");
     await panel.getByRole("button", { name: "Let them go on" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Let them go on" }).click();
-    await expect(panel).toContainText("The unread copies of Iris are full.");
+    await expect(panel).toContainText("Too many unread copies wait for Iris.");
     await expect(panel.getByRole("button", { name: "Let them go on" })).toHaveCount(0);
     await simulate(page, /^Ask Iris to look/);
-    await expect(panel).not.toContainText("copies of Iris are full");
+    await expect(panel).not.toContainText("unread copies wait for Iris");
     await page.getByRole("button", { name: /^Sable/ }).first().click();
     await expect(page.getByRole("region", { name: "Details of Sable" })).toContainText("2 texts of other agents failed");
     await page.getByRole("button", { name: /^Moss/ }).first().click();
