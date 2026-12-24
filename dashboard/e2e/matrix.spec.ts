@@ -6,6 +6,8 @@ import { record, shot } from "./support/evidence";
 // A selection, so that the files stay small. README.md of the evidence names it.
 const large: Scenario[] = ["Normal day", "Laptop offline"];
 const pictured: Section[] = ["Agents", "Tasks", "Approvals"];
+// Design B also has to be pictured with blocked work. Here every task that needs attention is blocked, and all are in sight.
+const blocked: Scenario = "Quota exhausted";
 
 // One cell is one design in one scenario at one size, with all eight sections.
 for (const size of sizes) for (const design of variations) for (const scenario of scenarios) {
@@ -14,10 +16,18 @@ for (const size of sizes) for (const design of variations) for (const scenario o
     await page.setViewportSize(size);
     await open(page, design, "Overview", scenario);
     // The pictures come first, because going through the lists with the keyboard selects things.
-    if (size.width === 1280 || large.includes(scenario)) await shot(page, `overview-${design}-${slug(scenario)}-${sizeName(size)}`);
+    const showsBlocked = design === "B" && scenario === blocked;
+    if (size.width === 1280 || large.includes(scenario) || showsBlocked) await shot(page, `overview-${design}-${slug(scenario)}-${sizeName(size)}`);
     if (size.width === 1280 && scenario === "Normal day") for (const section of pictured) {
       await goTo(page, section);
       await shot(page, `${slug(section)}-${design}-${slug(scenario)}-${sizeName(size)}`);
+    }
+    if (showsBlocked) {
+      await goTo(page, "Tasks");
+      const attention = page.getByRole("main").getByRole("listitem").filter({ hasText: "Blocked" });
+      await expect(attention).toHaveCount(2);
+      for (const task of await attention.all()) await expect(task).toBeInViewport({ ratio: 1 });
+      await shot(page, `tasks-${design}-${slug(scenario)}-${sizeName(size)}`);
     }
     await goTo(page, "Overview");
     let stops = 0, texts = 0, lowest = Infinity;
