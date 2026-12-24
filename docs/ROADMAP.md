@@ -116,8 +116,8 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
-- [ ] **AR11 · Remote operator access** Proposed, awaiting owner decisions
-  on scope and order. See the [draft brief](milestones/AR11.md). Reach the
+- [ ] **AR11 · Remote operator access** Planned to follow AR4, before AR7.
+  See the [brief](milestones/AR11.md). Reach the
   dashboard through a relay that cannot read or act, keep an enrolled
   browser signed in and renew lower-tier sessions.
 
