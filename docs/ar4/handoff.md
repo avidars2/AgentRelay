@@ -417,6 +417,8 @@ The owner decided that these are not part of this pull request:
 ## Checks that only the owner can do
 
 All **not run here**. They touch real credentials, a second computer or a model.
+The owner ran the two Mac checks on 2026-12-24 and accepted AR4 for macOS. The
+[build log](../BUILD-LOG.md) has the results. Everything else below is still open.
 
 - [ ] **Credential store, Mac and Windows.** Choose a label of 4 to 20
       lower-case letters and digits. The probe writes only entries with this label and removes them.
