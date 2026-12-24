@@ -130,3 +130,57 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
   assert.equal(await own.refused("inbox"), "no_session");
   assert.equal((await own.ok("status")).fingerprint, first.value.fingerprint);
 });
+
+test("the limits of the service reach the chat, and an operator text lifts them", async t => {
+  const desk = await assembled(t);
+  const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store: memoryCredentials().store };
+  const own = await chat(t, options, { meta: { threadId: "th_1" } });
+  const first = await own.call("join");
+  if (first.value.error === "no_chats") return t.skip(older);
+  const iris = await chat(t, options, { meta: { threadId: "th_2" } });
+  const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
+  await desk.start({ fingerprint: String((await iris.ok("join")).fingerprint) }, "Iris", "reviewer");
+  for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) {
+    confirmed(await desk.submit({ kind: "route", from, to, tier: "B" }));
+  }
+  const write = () => own.call("send", { toRole: "reviewer", text: "Hello" });
+  const sent: unknown[] = [];
+  for (let round = 0; round < 3; round++) {
+    for (let count = 0; count < 10; count++) sent.push((await write()).value.message);
+    if (round === 0) {
+      const full = await write();
+      assert.equal(full.value.error, "reader_full");
+      assert.match(String(full.value.next), /do not try again/);
+    }
+    assert.equal((await iris.ok("inbox") as Texts).texts.length, 10);
+  }
+  const stopped = await write();
+  assert.equal(stopped.value.error, "write_limit");
+  assert.match(String(stopped.value.next), /Only the operator/);
+
+  // All thirty once more, page by page.
+  const got: string[] = [];
+  for (let page = 0; page < 4; page++) {
+    const { texts } = await iris.ok("inbox", { repeat: true, ...(got.length ? { after: got.at(-1) } : {}) }) as Texts;
+    got.push(...texts.map(item => item.message));
+  }
+  assert.deepEqual(got, sent);
+
+  const speak = async () => confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "Go on.", taskId: null, replyTo: null, ackRequested: false }));
+  await speak();
+  await own.ok("inbox");
+  // Now both answer each other until the chain ends.
+  let message = String((await write()).value.message);
+  let last = await iris.call("inbox");
+  for (let turn = 0; !last.isError && turn < 20; turn++) {
+    const who = turn % 2 ? own : iris;
+    last = await who.call("reply", { message, text: "And you?" });
+    if (!last.isError) {
+      message = String(last.value.message);
+      await (turn % 2 ? iris : own).ok("inbox");
+    }
+  }
+  assert.equal(last.value.error, "chain_ended");
+  await speak();
+  assert.equal((await write()).isError, false);
+});

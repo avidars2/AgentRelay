@@ -15,17 +15,18 @@ import { disposable } from "./helpers.js";
 const id = { op: z.literal("text"), id: z.int().min(1).max(2_147_483_647) };
 const label = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
 const opId = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
-const body = { text: z.string().min(1).max(1600).refine(text => text.trim() !== ""), ack: z.boolean().optional() };
+const body = { text: z.string().min(1).max(1600).refine(text => text.trim() !== "" && !/\p{Cs}/u.test(text)), ack: z.boolean().optional() };
 const call = <Shape extends z.ZodRawShape>(name: string, shape: Shape) => z.strictObject({ ...id, call: z.literal(name), ...shape });
 const frames = z.union([
   call("hello", { client: z.enum(["claude-code", "codex", "antigravity", "other"]),
-    version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(), folder: z.string().min(1).max(1024).regex(/^[^\p{Cc}]+$/u).optional(),
+    version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(), folder: z.string().min(1).max(1024).regex(/^[^\p{Cc}\p{Cs}]+$/u).optional(),
     wake: z.discriminatedUnion("route", [z.strictObject({ route: z.literal("none") }), z.strictObject({ route: z.literal("listen") }),
       z.strictObject({ route: z.literal("claude-code"), session: label }), z.strictObject({ route: z.literal("codex"), thread: label })]).optional() }),
   call("agents", {}),
   call("send", { opId, to: z.union([z.strictObject({ agent: z.string() }), z.strictObject({ role: z.enum(["orchestrator", "builder", "reviewer"]) })]),
     ...body, task: z.string().optional() }),
-  call("inbox", { repeat: z.boolean().optional() }),
+  call("inbox", { repeat: z.boolean().optional(), after: z.string().regex(/^m-[0-9]+$/).optional() })
+    .refine(frame => frame.after === undefined || frame.repeat === true),
   call("wait", { ms: z.int().min(1).max(45_000).optional(), handover: z.boolean().optional(), again: z.boolean().optional() })
     .refine(frame => frame.again === undefined || frame.handover === false),
   call("stop", { wait: id.id.optional() }),
@@ -33,7 +34,7 @@ const frames = z.union([
   call("acknowledge", { message: z.string() })
 ]);
 type Frame = { op: "text"; id: number; call: string; [field: string]: unknown };
-type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged"; repeat: boolean };
+type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged" | "unknown"; repeat: boolean };
 type Hold = { id: number; quiet: boolean; end(how: string): void };
 type Client = { fingerprint: string; socket: Socket; hello?: Frame; waits: Hold[]; told: Set<string> };
 
@@ -53,11 +54,13 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   let counter = 0;
   const box = (fingerprint: string) => texts.get(fingerprint) ?? texts.set(fingerprint, []).get(fingerprint)!;
   const count = (fingerprint: string, state: string) => box(fingerprint).filter(text => text.state === state).length;
-  const counts = (fingerprint: string) => ({ waiting: count(fingerprint, "queued"), unacknowledged: count(fingerprint, "delivered") });
+  const counts = (fingerprint: string) => ({ waiting: count(fingerprint, "queued"), // The rules of now hold back one in the state unknown. It counts all the same.
+    unacknowledged: count(fingerprint, "delivered") + count(fingerprint, "unknown") });
   const shown = ({ message, text, repeat }: Text) => ({ message, from: { agent: "a-lead", name: "The user", role: "orchestrator", tier: "B" },
     copy: false, repeat, kind: "coordination", text, at: 1_798_099_200_000, task: null, replyTo: null, ack: false });
-  function take(fingerprint: string, repeat: boolean) {
-    const found = box(fingerprint).filter(text => text.state === (repeat ? "delivered" : "queued")).slice(0, 10);
+  function take(fingerprint: string, repeat: boolean, after = "m-0") {
+    const found = box(fingerprint).filter(text => text.state === (repeat ? "delivered" : "queued") &&
+      Number(text.message.slice(2)) > Number(after.slice(2))).slice(0, 10);
     for (const text of found) { text.state = "delivered"; text.repeat = repeat; }
     return found.map(shown);
   }
@@ -84,7 +87,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     if (!agents.has(fingerprint)) return refuse("no_session");
     switch (frame.call) {
       case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }] });
-      case "inbox": return say({ texts: take(fingerprint, frame.repeat === true), ...counts(fingerprint) });
+      case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
       case "acknowledge": {
         const text = box(fingerprint).find(item => item.message === frame.message && item.state !== "queued");
         if (!text) return refuse("unknown_message");
@@ -196,6 +199,8 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       return message;
     },
     end(how: string) { for (const client of clients) for (const wait of [...client.waits]) wait.end(how); },
+    // The connection ended while this text was handed over, and its sender is paused.
+    lose(fingerprint: string, message: string) { box(fingerprint).find(text => text.message === message)!.state = "unknown"; },
     states: (fingerprint: string) => box(fingerprint).map(text => text.state)
   };
 }

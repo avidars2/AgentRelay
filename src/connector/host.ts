@@ -35,7 +35,7 @@ function describe({ meta, client }: Caller, env: Environment, workingFolder: str
   const { session, folder: project } = fromEnvironment(env);
   const version = client && /^[\x20-\x7e]{1,64}$/.test(client.version) ? { version: client.version } : {};
   const place = (folder: string) =>
-    folder !== "/" && /^[^\p{Cc}]{1,1024}$/u.test(folder) && folder.length <= 1024 ? { folder } : {};
+    folder !== "/" && /^[^\p{Cc}\p{Cs}]{1,1024}$/u.test(folder) && folder.length <= 1024 ? { folder } : {};
   if (thread) {
     return { conversation: "codex " + thread, about: { client: "codex", ...version, ...place(workingFolder),
       wake: claim.test(thread) ? { route: "codex", thread } : { route: "none" } } };

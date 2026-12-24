@@ -162,6 +162,8 @@ test("what the connector says about itself comes from named fields only", () => 
   for (const session of ["--resume", "x".repeat(129), "a b"]) {
     assert.deepEqual(about(undefined, env({ CLAUDE_CODE_SESSION_ID: session })).wake, { route: "none" });
   }
+  assert.deepEqual(about({}, env({}), { name: "x", version: "naïve" }, "/work/\ud83d"), { client: "other", wake: { route: "none" } });
+  assert.equal(about({}, env({}), null, "/work/\u{1f600}").folder, "/work/\u{1f600}");
   assert.deepEqual(about({}, env({}), { name: "x", version: "naïve" }, "/"), { client: "other", wake: { route: "none" } });
   assert.deepEqual(about({}, env({}), null, "/a\nb"), { client: "other", wake: { route: "none" } });
   assert.deepEqual([...new Set(read)].sort(), ["CLAUDE_CODE_SESSION_ID", "CLAUDE_PROJECT_DIR"]);
@@ -195,12 +197,35 @@ test("a text is sent, read, answered and acknowledged", async t => {
   assert.equal((await own.ok("inbox")).hint, undefined);
 });
 
+test("lost texts are read again page by page, and the chat is told when to stop", async t => {
+  const { service, own, fingerprint } = await joined(t);
+  const all = Array.from({ length: 23 }, (_, index) => service.text(fingerprint, `Text ${index}`));
+  for (let page = 0; page < 3; page++) await own.ok("inbox");
+  const got: string[] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 4; page++) {
+    const answer = await own.ok("inbox", { repeat: true, ...(after ? { after } : {}) }) as { texts: { message: string }[]; hint?: string };
+    got.push(...answer.texts.map(text => text.message));
+    after = answer.texts.at(-1)?.message ?? after;
+    if (page < 3) assert.match(answer.hint!, new RegExp(`after ${after}, until texts is empty`));
+    else assert.deepEqual([answer.texts, answer.hint], [[], undefined]);
+  }
+  assert.deepEqual(got, all);
+  for (const message of all.slice(1)) await own.ok("acknowledge", { message });
+  assert.equal((await own.ok("inbox", { repeat: true })).hint, undefined);
+  // Held back by the rules: nothing comes, and asking again does not help.
+  service.lose(fingerprint, all[0]!);
+  assert.match(String((await own.ok("inbox", { repeat: true })).hint), /Asking again does not help/);
+});
+
 test("wrong arguments are named, not repeated, and nothing is sent", async t => {
   const { service, own } = await joined(t);
   const before = service.seen.length + service.commands.length;
   const wrong: [string, object][] = [
     ["send", { text: "secret-words" }], ["send", { toRole: "reviewer", toAgent: "a", text: "secret-words" }],
     ["send", { toRole: "reviewer", text: "x".repeat(1601) }], ["send", { toRole: "reviewer", text: "  " }],
+    ["send", { toRole: "reviewer", text: "secret-words \ud83d" }], ["reply", { message: "m-1", text: "\ude00 secret-words" }],
+    ["inbox", { after: "m-1" }], ["inbox", { repeat: true, after: "secret-words" }],
     ["send", { toRole: "reviewer", text: "Hello", from: "secret-words" }], ["reply", { message: "secret-words", text: "Hello" }],
     ["wait", { ms: 45_001 }], ["listen", { agent: "secret-words" }], ["inbox", { repeat: "secret-words" }],
     ["task_update", { action: "report", id: "t1", version: 1 }], ["task_update", { action: "start", id: "t1", version: 1, note: "secret-words" }],
@@ -222,7 +247,7 @@ test("every refusal of the contract reaches the chat with its reason", async t =
     ...["no_session", "expired"].map((code): [string, string[]] => [code, [...text, "acknowledge"]]),
     ...["frozen", "paused", "usage", "untrusted"].map((code): [string, string[]] => [code, text]),
     ["busy", ["wait"]], ["unknown_task", ["send"]], ["unknown_message", ["reply", "acknowledge"]],
-    ...["unknown_agent", "self", "no_route", "route_tier", "chain_ended", "credential", "op_conflict"].map((code): [string, string[]] => [code, ["send", "reply"]])
+    ...["unknown_agent", "self", "no_route", "route_tier", "chain_ended", "write_limit", "reader_full", "copy_full", "credential", "op_conflict"].map((code): [string, string[]] => [code, ["send", "reply"]])
   ];
   for (const [code, calls] of codes) {
     for (const name of calls) {
@@ -230,6 +255,10 @@ test("every refusal of the contract reaches the chat with its reason", async t =
       const reply = await own.call(name, valid[name]);
       assert.deepEqual([reply.isError, reply.value.error], [true, code], name);
       assert.match(String(reply.value.reason), new RegExp(`Refused by the fake service: ${code}`));
+      const next = { chain_ended: /Only the operator can lift this.*do not send or reply/, write_limit: /Only the operator can lift this.*do not send or reply/,
+        reader_full: /reader has read.*do not try again/, copy_full: /orchestrator has read.*do not try again/, rate: /for a minute/ }[code];
+      if (next && name !== "acknowledge") assert.match(String(reply.value.next), next);
+      else assert.equal(reply.value.next, undefined);
       // Only then may the text be there already.
       if (name === "send" || name === "reply") assert.equal(reply.value.outcome, code === "failed" ? "unknown" : undefined);
       service.order.refuse.clear();

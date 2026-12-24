@@ -140,8 +140,20 @@ itself. Its tools work from then on.
 **Routes.** An agent may write to another only where the operator has added a
 route from its role to the other role, with tier B or C. The way back needs a
 route of its own, also for a reply. An agent reaches the operator only by
-`reply`. A text that nobody reads fails after two hours. When something is
+`reply`. A text that nobody reads fails after two hours, and at once when its
+route closes, a tier becomes `A` or its sender is revoked. When something is
 refused, the tool gives the reason of the service.
+
+**Limits.** These refusals store nothing. The tool also tells the chat to tell
+you and not to try again by itself.
+
+| Refusal | What happened | What lifts it |
+| --- | --- | --- |
+| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard |
+| `write_limit` | This agent wrote 30 texts to agents | The same |
+| `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are two hours old |
+| `copy_full` | The orchestrator has 50 unread copies | The orchestrator reads its inbox, or the copies are two hours old |
+| `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
 Each client asks before a tool runs, unless you allow it. A chat that is woken
 and may not call `inbox` stops at that question. You can allow `inbox`, and
@@ -210,7 +222,10 @@ key is not kept and it is not woken. A program that was only started from a
 terminal of Claude Code has the variable too, and is never taken for the chat.
 
 The connector tells the service the client, its version, the folder, and the
-thread or session id. These are claims. It reads two variables of its
+thread or session id. These are claims. The dashboard shows them as such,
+without the id. When two connected agents name the same chat, for example one
+chat with two connectors, neither is woken. So set the connector up once for
+each client, not for the user and for the folder as well. It reads two variables of its
 environment by name, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR`, and
 never logs or sends the rest.
 
@@ -224,7 +239,7 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | `join` | Proves the key and shows the fingerprint |
 | `status` | The fingerprint, the working session and the agents this chat may write to |
 | `send`, `reply` | Write to a role or an agent, or answer a text |
-| `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged |
+| `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
 | `wait` | Holds the turn open for up to 45 seconds |
 | `listen` | For clients with background tools. Returns a fixed notice, never a text |
 | `acknowledge` | Says that a text was read |
