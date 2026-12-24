@@ -1,0 +1,105 @@
+// Chats on two paired machines: two assembled services on loopback with
+// simulated connectors and simulated credential stores. No client, no model.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { TestContext } from "node:test";
+import type { ChatFrame, FrameOf } from "../src/dashboard/text/chat-frames.js";
+import { confirmed } from "./ar4-actions-fixture.js";
+import { twoMachines } from "./ar4-assembly-text-kit.js";
+import { scripted, until } from "./ar4-devices-kit.js";
+import { chat, opId, route, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
+
+export const both = [["builder", "reviewer"], ["reviewer", "builder"]] as const;
+export async function openRoutes(f: Service, tier = "B") {
+  for (const [from, to] of both) await route(f, from, to, tier);
+}
+export const freeze = async (f: Service, enabled: boolean) => confirmed(await f.submit({ kind: "freeze", enabled }));
+
+// A chat that joins its own machine, with a session there.
+export async function joins(f: Service, name: string, role: string, extra: object = {}) {
+  const client = await chat(f, undefined, { client: "codex", version: "1.2", folder: `/work/${name}`, wake: { route: "codex", thread: `th_${name}` } });
+  return Object.assign(client, { id: await f.start(client, name, role, extra), name });
+}
+export const listed = (f: Service, name: string) => f.view().clients.find(item => item.machine !== null && item.claims?.folder === `/work/${name}` &&
+  !f.view().machines.find(machine => machine.id === item.machine)?.host);
+// The session that the other operator gives that chat on his machine.
+export async function admits(f: Service, name: string, role: string, shown = name) {
+  await until(() => listed(f, name), `${name} to be listed`);
+  return f.start({ fingerprint: listed(f, name)!.id }, shown, role);
+}
+
+// Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each operator has
+// given both a session, and both have routes in both directions.
+export async function across(t: TestContext) {
+  const pair = await twoMachines(t);
+  const { host, away } = pair;
+  const sable = await joins(host, "Sable", "builder");
+  const iris = await joins(away, "Iris", "reviewer");
+  const irisThere = await admits(host, "Iris", "reviewer");
+  const sableThere = await admits(away, "Sable", "builder");
+  await openRoutes(host);
+  await openRoutes(away);
+  return { ...pair, sable, iris, irisThere, sableThere };
+}
+
+export const write = (from: Pick<Chat, "call">, agent: string, text: string, extra: object = {}) =>
+  from.call("send", { opId: opId(), to: { agent }, text, ...extra });
+export const becomes = (f: Service, text: string, state: string, reason?: RegExp) =>
+  until(() => { const found = f.view().messages.some(item => item.text === text) && stateOf(f, text);
+    return found && found.state === state && (!reason || reason.test(found.reason ?? "")); }, `${text} to be ${state} ${reason ?? ""}`);
+export const waits = (f: Service, text: string) => becomes(f, text, "queued", /waits on the machine|waits until/);
+
+// Lets both clocks run until something holds, as after a lost link.
+export async function meanwhile(services: Service[], check: () => unknown, what: string) {
+  for (let turns = 0; !check(); turns++) {
+    assert.ok(turns < 200, `Timed out waiting for ${what}`);
+    await new Promise(done => setTimeout(done, 15));
+    for (const f of services) f.time.advance(1_000);
+  }
+}
+
+// Every open link of one service, cut from outside. It comes back by itself.
+export async function cut(host: Service, away: Service, awayId: string) {
+  const { links } = host.app.devices as unknown as { links: { links: Map<string, { socket: { destroy(): void } }> } };
+  for (const { socket } of [...links.links.values()]) socket.destroy();
+  await until(() => !host.machine(awayId)!.connected && away.view().machines.every(item => item.host || !item.connected), "the lost link");
+}
+
+export const token = () => randomUUID().replaceAll("-", "");
+
+// A paired machine whose frames the test writes itself.
+export async function liar(f: Service, id = "e".repeat(32)) {
+  const other = await scripted(f.app.devices.port()!, { machine: id });
+  await (await other.open()).closed;
+  await until(() => f.machine(id), "the machine");
+  confirmed(await f.submit({ kind: "device", machineId: id, action: "trust", fingerprint: other.fingerprint }));
+  // from: another scripted peer that has this machine's id, with its own key.
+  async function open(from = other) {
+    const line = await from.open();
+    assert.equal((await line.hear())?.op, "ready");
+    line.say({ op: "ready" });
+    const frames: ChatFrame[] = [];
+    void (async () => {
+      for (let next; (next = await line.hear()) !== null;) {
+        const { body } = next as unknown as { body?: { op: string } };
+        if (body?.op.startsWith("chat_")) frames.push(body as ChatFrame);
+      }
+    })();
+    await until(() => f.machine(id)!.connected, "the link");
+    let sequence = 0;
+    const tell = (body: unknown) => line.say({ op: "data", sequence: ++sequence, body });
+    const last = <K extends ChatFrame["op"]>(op: K) => frames.filter(frame => frame.op === op).at(-1) as FrameOf<K> | undefined;
+    const list = (chats: string[], extra: object = {}) => tell({ op: "chat_list", rev: token(), chats: chats.map(name =>
+      ({ chat: name, connected: true, claims: { client: "codex", version: null, folder: `/work/${name.slice(0, 4)}` }, ...extra })) });
+    // Its state, with a confirmation of everything that arrived so far.
+    const state = (extra: object = {}) => tell({ op: "chat_state", rev: token(), seen: last("chat_state")?.rev ?? null,
+      listed: last("chat_list")?.rev ?? null, ask: true, frozen: false, out: [], in: [], ...extra });
+    const text = (from: string, to: string, body: string, extra: object = {}) => {
+      const frame = { op: "chat_text", id: token(), from, to, text: body, ageMs: 0, depth: 1, ack: false, replyTo: null, ...extra };
+      tell(frame);
+      return frame.id;
+    };
+    return { ...line, frames, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
+  }
+  return { id, open };
+}

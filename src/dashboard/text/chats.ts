@@ -1,0 +1,606 @@
+// Text between chats of two paired machines (#64). Each operator gives a chat of
+// the other machine a working session here, as for a guest. So each machine knows
+// both chats and asks its own rules, and a text needs the consent of both. The
+// text waits in the service of its reader's machine, which alone hands it over,
+// and only while the link works: until then the sender's machine can stop it.
+// What the other machine says is a claim. It can speak for its own chats only.
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contracts.js";
+import type { DeviceService } from "../devices/index.js";
+import { maxHoldMs, MessageRefused, TextRefused, type MessageService, type Timers } from "../messages/index.js";
+import { hasCredential } from "../messages/redact.js";
+import { createTables, lapsed } from "../messages/store.js";
+import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
+import {
+  chatFrame, chatKey, chatName, folderLength, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, type CarriedCode, type ChatFrame,
+  type FrameOf
+} from "./chat-frames.js";
+import type { Stop } from "./client-frames.js";
+import { limiter } from "./frames.js";
+import type { Kinds } from "./router.js";
+import type { TextRules } from "./rules.js";
+
+const framesPerMinute = 240;
+// Waits before a list is sent again that nobody confirmed. A machine that never
+// answers has an older AgentRelay, so then it ends. Otherwise the last one repeats.
+const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+// How often a text may turn out not to have arrived before it fails.
+const mostReturns = 5;
+// How long the names of carried texts are kept, for late outcomes and replies.
+const keepMs = 24 * 60 * 60_000;
+// How long after it was written a text may still get an outcome from there.
+const openMs = maxHoldMs + 60 * 60_000;
+
+const reasons = {
+  operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a route allows it.",
+  relay: "Only a chat that joined on this machine can write to a chat on another one.",
+  copy: "A copy never leaves this machine. The orchestrator is a chat on another one.",
+  away: "The machine of this chat is not connected now. The text is sent when it is, at most two hours after it was written.",
+  silent: "The machine of this chat has not said that it takes text for chats. It may be starting, or have an older AgentRelay.",
+  crowded: "Too many texts are open on that machine. This one is sent when some have been read.",
+  waiting: "It waits on the machine of this chat until the chat looks for its texts.",
+  lost: "The link to the machine of this chat was lost. It is not known whether the chat got the text. That machine is asked again when it is back.",
+  cutOff: "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.",
+  never: "Not sent. The machine of this chat did not take the text.",
+  linkHeld: "The machine of its sender is not connected now. It is handed over when it is.",
+  frozenThere: "The machine of its sender is frozen. It is handed over after its operator resumes.",
+  heldThere: "The machine of its sender holds this text back now.",
+  recalled: "Not handed over. The machine of its sender took this text back."
+};
+// What this machine says for each code of the other one.
+const refused: Record<CarriedCode, string> = {
+  no_session: "the operator there has not started a working session for the sender.",
+  expired: "the working session of the sender has ended there.",
+  paused: "the sender is paused there.",
+  usage: "the usage of the sender is used up there.",
+  untrusted: "this machine is not trusted there now.",
+  unknown_agent: "this chat has no working session there any more.",
+  no_route: "no route there lets the sender write to this chat.",
+  route_tier: "tier A does not let the sender write to this chat there.",
+  chain_ended: "agents have written too many texts in a row without the operator there, who has to take part.",
+  write_limit: "the sender has written too many texts without the operator there, who has to take part.",
+  reader_full: "too many texts already wait for this chat there.",
+  copy_full: "the orchestrator there has too many unread copies.",
+  credential: "the text looks like it holds a password or token.",
+  invalid: "that machine does not accept this text.",
+  recalled: "it was taken back.",
+  old: "it waited longer than two hours. Send it again if it still applies.",
+  closed: "the access rules there no longer let the sender write to this chat, or its session is over."
+};
+const explain = (code: CarriedCode) => `Not handed over on the machine of this chat: ${refused[code]}`;
+
+type Entry = { key: string; connected: boolean; claims: Omit<ShownClaims, "wake"> | null; disconnect?: () => void };
+type Want = "go" | "hold" | "recall";
+type Peer = {
+  // The approved key at the time when the link came up.
+  fingerprint: string;
+  // Its chats, by the name that it gives them.
+  chats: Map<string, Entry>;
+  // Whether its state arrived over this link, so its freeze and holds are known.
+  current: boolean;
+  // Whether it sent any of these frames over this link.
+  spoke: boolean;
+  seen: string | null; listed: string | null;
+  // Its texts, as it named them last.
+  out: Map<string, Want>;
+  // Texts of it that were refused here. Nothing of them is stored.
+  refused: Map<string, CarriedCode>;
+  // What it holds back: pairs of sender and reader, and senders for the copies.
+  held: Set<string>;
+  list: Sent; state: Sent;
+  // The texts of the state that was sent last.
+  named: Set<string>;
+  returns: Map<string, number>;
+  // A text left, so the state gets a new name also when nothing in it changed.
+  due: boolean; planned: boolean;
+};
+// The last content of one frame that this machine sent. The timer runs until it is confirmed.
+type Sent = { content: string; rev: string; tries: number; timer?: unknown };
+type OpenText = { id: string; message: number; agent: string; state: string; reason: string | null; sender: string; at: number; role: Role | null };
+
+const token = () => randomUUID().replaceAll("-", "");
+const nothing = (): Sent => ({ content: "", rev: token(), tries: 0 });
+
+export function createMachineChats({ db, devices, rules, kinds, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, changed,
+  clock, timers }: {
+  db: DatabaseSync;
+  devices: DeviceService;
+  rules: TextRules;
+  kinds: Kinds;
+  // Why an agent gets no text and can send none now, by the rules here.
+  stopOf(agent: string): Stop | null;
+  // What sessions, routes, tiers and pauses here say about a stored text.
+  standingOf(route: Route): Barrier | null;
+  primary(role: Role): string | null;
+  frozen(): boolean;
+  // What connected chats of this machine say about themselves, by key.
+  ownClaims(): ReadonlyMap<string, ShownClaims>;
+  isConnected(key: string): boolean;
+  // Lists a chat of another machine for the operator. See sessions.connect.
+  connect(link: { fingerprint: string; machine: string; end(): void }): () => void;
+  // Something that the rules or the view depend on has changed.
+  changed(): void;
+  clock: () => number;
+  timers: Timers;
+}) {
+  createTables(db);
+  // id is the one name of a text on the link. It never says how many there are.
+  db.exec(`CREATE TABLE IF NOT EXISTS dash_link_chats (session TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_link_out (id TEXT PRIMARY KEY, machine TEXT NOT NULL, peer TEXT NOT NULL, message INTEGER NOT NULL,
+      agent TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE (message, agent)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_link_in (machine TEXT NOT NULL, id TEXT NOT NULL, message INTEGER NOT NULL, reader TEXT NOT NULL,
+      at INTEGER NOT NULL, PRIMARY KEY (machine, id)) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS dash_link_in_message ON dash_link_in (message);`);
+  const remotes = new Map(db.prepare("SELECT session, machine, chat FROM dash_link_chats").all()
+    .map(row => [String(row.session), { machine: String(row.machine), chat: String(row.chat) }]));
+  const addRemote = db.prepare("INSERT OR IGNORE INTO dash_link_chats VALUES (?, ?, ?)");
+  const grants = db.prepare("SELECT session, fingerprint, expires FROM task_grants ORDER BY session");
+  const idOf = db.prepare("SELECT id FROM dash_link_out WHERE message = ? AND agent = ? AND machine = ? AND peer = ?");
+  const addOut = db.prepare("INSERT OR REPLACE INTO dash_link_out VALUES (?, ?, ?, ?, ?, ?)");
+  const forgetOut = db.prepare("DELETE FROM dash_link_out WHERE id = ?");
+  const addIn = db.prepare("INSERT OR IGNORE INTO dash_link_in VALUES (?, ?, ?, ?, ?)");
+  const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?`));
+  // Texts of this machine whose outcome can still change. Open ones come first.
+  const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
+      CASE WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END AS role
+    FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message AND d.agent = l.agent AND d.request = 'chat:' || l.id
+      JOIN dash_messages m ON m.seq = l.message
+    WHERE l.machine = ? AND l.peer = ? AND d.state IN ('sent', 'unknown', 'delivered') AND m.at >= ?
+    ORDER BY d.state = 'delivered', l.message LIMIT ${maxListed}`);
+  const countOpen = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message
+    AND d.agent = l.agent AND d.request = 'chat:' || l.id WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND l.at >= ?`);
+  const known = db.prepare("SELECT 1 FROM dash_link_in WHERE machine = ? AND id = ?");
+  // Texts of that machine here: all that it named, or those that wait.
+  const arrived = `SELECT l.id, l.message, l.reader, d.state, d.reason, m.sender FROM dash_link_in l
+    JOIN dash_deliveries d ON d.message = l.message AND d.agent = l.reader JOIN dash_messages m ON m.seq = l.message WHERE l.machine = ?`;
+  type Arrived = { id: string; message: number; reader: string; state: string; reason: string | null; sender: string };
+  const named = db.prepare(`${arrived} AND l.id IN (SELECT value FROM json_each(?))`);
+  const waitingHere = db.prepare(`${arrived} AND d.state = 'queued'`);
+  const inOf = db.prepare("SELECT id FROM dash_link_in WHERE machine = ? AND message = ?");
+  const outOf = db.prepare(`SELECT l.message, l.agent, m.sender FROM dash_link_out l JOIN dash_messages m ON m.seq = l.message
+    WHERE l.id = ? AND l.machine = ? AND l.peer = ?`);
+
+  const peers = new Map<string, Peer>();
+  const limits = new Map<string, () => boolean>();
+  const listeners = new Set<(event: TransportEvent) => void>();
+  // Agents whose waiting text could not leave, with the reason then.
+  const blocked = new Map<string, string>();
+  let messages: MessageService | undefined;
+  let stopListening = () => {};
+  let syncing = false;
+  let closed = false;
+
+  // Nobody waits for these. What could not be stored is asked for again.
+  function emit(event: TransportEvent) {
+    for (const listener of [...listeners]) {
+      try { listener(event); } catch { /* The next state of the other machine says it again. */ }
+    }
+  }
+  const outcome = (id: string, rest: { state: "delivered" } | { state: "acknowledged" | "returned" } | { state: "waiting" | "failed" | "unknown"; reason: string }) =>
+    emit({ type: "outcome", request: `chat:${id}`, ...rest, ...rest.state === "delivered" && { reply: null } } as TransportEvent);
+
+  // ---- Lists that are sent until they are confirmed
+
+  function say(machine: string, peer: Peer, kind: "list" | "state", ask: boolean) {
+    const { rev, content } = peer[kind];
+    const body = JSON.parse(content) as object;
+    devices.send(machine, kind === "list" ? { op: "chat_list", rev, ...body }
+      : { op: "chat_state", rev, seen: peer.seen, listed: peer.listed, ask, ...body });
+  }
+  function repeat(machine: string, peer: Peer, kind: "list" | "state") {
+    const sent = peer[kind];
+    say(machine, peer, kind, true);
+    if (!peer.spoke && sent.tries >= again.length) return;
+    sent.timer = timers.set(() => {
+      sent.timer = undefined;
+      if (peers.get(machine) === peer && !closed) repeat(machine, peer, kind);
+    }, again[Math.min(sent.tries++, again.length - 1)]!);
+  }
+  // Sends what is new until it is confirmed. False when nothing is.
+  function put(machine: string, peer: Peer, kind: "list" | "state", content: object, force = false) {
+    const text = JSON.stringify(content);
+    const sent = peer[kind];
+    if (text === sent.content && !force) return false;
+    if (sent.timer !== undefined) timers.clear(sent.timer);
+    Object.assign(sent, { content: text, rev: token(), tries: 0 });
+    repeat(machine, peer, kind);
+    return true;
+  }
+  function confirm(sent: Sent, rev: string | null) {
+    if (rev !== sent.rev) return;
+    if (sent.timer !== undefined) timers.clear(sent.timer);
+    sent.timer = undefined;
+  }
+
+  // ---- The chats of this machine, for the other one
+
+  const isOwn = (session: string) => kinds.of(session) === "client";
+  function ownChats(machine: string) {
+    const claims = ownClaims();
+    const now = clock();
+    return grants.all().filter(row => isOwn(String(row.session))).map(row => {
+      const connected = Number(row.expires) > now && isConnected(String(row.fingerprint));
+      const said = connected ? claims.get(String(row.fingerprint)) : undefined;
+      // The end of a path says most. A cut must not leave half a character.
+      const folder = said?.folder && said.folder.slice(-folderLength).replace(/^[\uDC00-\uDFFF]/, "");
+      return { chat: chatName(String(row.session), machine), connected,
+        claims: said ? { client: said.client, version: said.version, folder: folder || null } : null };
+    }).sort((a, b) => Number(b.connected) - Number(a.connected)).slice(0, maxChats);
+  }
+  function ownSession(machine: string, chat: string) {
+    const row = grants.all().find(({ session }) => isOwn(String(session)) && chatName(String(session), machine) === chat);
+    return row ? rules.grantOf(String(row.session)) : null;
+  }
+
+  // ---- Texts of this machine
+
+  const mine = (machine: string, peer: Peer) =>
+    openTexts.all(machine, peer.fingerprint, clock() - openMs) as OpenText[];
+
+  // What the rules here say now about a text that waits on the other machine.
+  function verdict({ sender, agent, role, at }: OpenText): { want: Want; reason?: string; moved?: boolean } {
+    // The role has another holder, or none. The text goes on waiting for that one.
+    if (role !== null && primary(role) !== agent) return { want: "recall", moved: true };
+    if (clock() - at > maxHoldMs) return { want: "recall", reason: lapsed };
+    const barrier = standingOf({ sender, agent, copy: false, role });
+    if (barrier?.state === "failed") return { want: "recall", reason: barrier.reason };
+    return { want: barrier || stopOf(agent) ? "hold" : "go" };
+  }
+
+  function whyNot(agent: string): string | null {
+    const stop = stopOf(agent);
+    if (stop) return stop.reason;
+    const { machine } = remotes.get(agent)!;
+    const peer = peers.get(machine);
+    if (!peer?.current) return peer ? reasons.silent : reasons.away;
+    return Number(countOpen.get(machine, clock() - openMs)!.total) >= maxOpen ? reasons.crowded : null;
+  }
+
+  // Why this text can never go to a chat of another machine, whatever the routes say.
+  function never(sender: string, copy: boolean) {
+    return sender === "operator" ? reasons.operator : copy ? reasons.copy : isOwn(sender) ? null : reasons.relay;
+  }
+
+  const transport: TextTransport = {
+    refusal(agent): RouteRefusal | null {
+      const stop = stopOf(agent);
+      return stop?.code === "expired" ? { state: "unsupported", reason: stop.reason } : null;
+    },
+    // Whether it would be a copy is not known here. barrier() decides that.
+    senderRefusal(sender) {
+      const reason = never(sender, false);
+      return reason === null ? null : { state: "unsupported", reason };
+    },
+    barrier(route) {
+      const reason = never(route.sender, route.copy);
+      return reason === null ? standingOf(route) : { state: "failed", reason };
+    },
+    submit({ delivery, agent, sender, copy, text, expires }: Outbound): Submission {
+      const refusal = never(sender, copy);
+      if (refusal !== null) return { state: "unsupported", reason: refusal };
+      const why = whyNot(agent);
+      const wait = (reason: string): Submission => {
+        blocked.set(agent, reason);
+        return { state: "deferred", reason };
+      };
+      if (why !== null) return wait(why);
+      const { machine, chat } = remotes.get(agent)!;
+      const peer = peers.get(machine)!;
+      const name = delivery.split(":")[0]!;
+      const message = Number(name.slice(2));
+      const { ackRequested, replyTo } = messages!.read(name)!;
+      // The same text keeps its name, so the other machine knows it again.
+      const id = String(idOf.get(message, agent, machine, peer.fingerprint)?.id ?? token());
+      for (const old of prune) old.run(clock() - keepMs);
+      addOut.run(id, machine, peer.fingerprint, message, agent, clock());
+      const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
+      const frame: ChatFrame = { op: "chat_text", id, from: chatName(sender, machine), to: chat, text,
+        ageMs: Math.max(0, Math.round(maxHoldMs - (expires - clock()))), depth: Math.max(1, messages!.depthOf(name)),
+        ack: ackRequested, replyTo: answered ? String(answered.id) : null };
+      if (!devices.send(machine, frame)) return wait(reasons.away);
+      peer.due = true;
+      plan(machine, peer);
+      return { state: "submitted", request: `chat:${id}` };
+    },
+    // Each text asks for the stored freeze.
+    freeze() {},
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    }
+  };
+
+  // What the other machine says about texts of this one. It counts only for texts
+  // that went to it, and a receipt is never taken back.
+  function settle(machine: string, peer: Peer, frame: FrameOf<"chat_state">) {
+    const open = new Map(mine(machine, peer).map(text => [text.id, text]));
+    const free = new Set<string>();
+    const back = (text: OpenText, forget: boolean) => {
+      outcome(text.id, { state: "returned" });
+      // It was refused under this name there, so it needs another one.
+      if (forget) forgetOut.run(text.id);
+      free.add(text.agent);
+    };
+    for (const { id, state, code } of frame.in) {
+      const text = open.get(id);
+      if (!text) continue;
+      open.delete(id);
+      peer.returns.delete(id);
+      if (state === "waiting") outcome(id, { state, reason: reasons.waiting });
+      else if (state === "delivered" || state === "acknowledged") outcome(id, { state });
+      else if (state === "unknown") outcome(id, { state, reason: reasons.cutOff });
+      else {
+        const { reason, moved } = code === "recalled" ? verdict(text) : {} as ReturnType<typeof verdict>;
+        if (moved) back(text, true);
+        else outcome(id, { state: "failed", reason: reason ?? explain(code ?? "invalid") });
+      }
+    }
+    // It confirmed the list that names these, and does not have them.
+    if (frame.seen === peer.state.rev) for (const text of open.values()) {
+      if (!peer.named.has(text.id) || text.state === "delivered") continue;
+      const { want, reason, moved } = verdict(text);
+      const times = (peer.returns.get(text.id) ?? 0) + 1;
+      peer.returns.set(text.id, times);
+      if (want === "recall" && !moved) outcome(text.id, { state: "failed", reason: reason! });
+      else if (times > mostReturns) outcome(text.id, { state: "failed", reason: reasons.never });
+      else back(text, false);
+    }
+    for (const agent of free) emit({ type: "route", agent });
+  }
+
+  // ---- Texts of the other machine
+
+  // Why this machine takes no text of an agent now. null: ask again later.
+  function admission(machine: string, peer: Peer, frame: FrameOf<"chat_text">): CarriedCode | null | { sender: string; reader: string } {
+    const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, frame.from));
+    if (!sender || kinds.of(sender.session) !== "remote") return "no_session";
+    const stop = stopOf(sender.session);
+    // Both know of a freeze. The text goes on waiting where it was written.
+    if (stop) return stop.code === "frozen" ? null : stop.code;
+    const reader = ownSession(machine, frame.to);
+    if (!reader) return "unknown_agent";
+    const denied = rules.denial(sender, reader.role);
+    if (denied) return denied.code;
+    return hasCredential(frame.text) ? "credential" : { sender: sender.session, reader: reader.session };
+  }
+
+  function take(machine: string, peer: Peer, frame: FrameOf<"chat_text">) {
+    const { id, text, ageMs, depth, ack } = frame;
+    if (peer.refused.has(id) || known.get(machine, id)) return;
+    let code: CarriedCode;
+    try {
+      const admitted = admission(machine, peer, frame);
+      if (admitted === null) return;
+      if (typeof admitted === "string") code = admitted;
+      else {
+        const { sender, reader } = admitted;
+        const first = frame.replyTo === null ? undefined : outOf.get(frame.replyTo, machine, peer.fingerprint);
+        const replyTo = first && first.agent === sender && first.sender === reader ? `m-${first.message}` : null;
+        // Nobody can leave a chain by going through the other machine: a text is
+        // deeper than any that a chat there was sent from here, whatever it says.
+        const there = [...remotes].filter(([, chat]) => chat.machine === machine).map(([session]) => session);
+        const heard = Math.max(depth - 1, messages!.heardBy(there));
+        const { id: message } = messages!.write({ operationId: `link:${id}`, sender, kind: "coordination", to: { kind: "agent", id: reader },
+          text, taskId: null, replyTo, ackRequested: ack }, () => [reader], { ageMs: Math.min(ageMs, maxHoldMs), heard });
+        for (const old of prune) old.run(clock() - keepMs);
+        addIn.run(machine, id, Number(message.slice(2)), reader, clock());
+        return;
+      }
+    } catch (error) {
+      // A store that failed took nothing, or knows the text by its name next time.
+      if (!(error instanceof MessageRefused)) return;
+      code = error instanceof TextRefused ? error.refusal : "invalid";
+    }
+    if (peer.refused.size >= maxListed) peer.refused.delete(peer.refused.keys().next().value!);
+    peer.refused.set(id, code);
+  }
+
+  // Takes back what the other machine does not name any more, and what it asks for.
+  function follow(machine: string, peer: Peer) {
+    peer.held.clear();
+    for (const { id, message, reader, sender } of waitingHere.all(machine) as Arrived[]) {
+      const want = peer.out.get(id) ?? "recall";
+      if (want === "recall") messages!.recall(`m-${message}`, reader, reasons.recalled);
+      else if (want === "hold") peer.held.add(sender).add(`${sender} ${reader}`);
+    }
+    for (const id of peer.refused.keys()) if (!peer.out.has(id)) peer.refused.delete(id);
+  }
+
+  // What keeps a text of a chat on another machine from its reader here, besides
+  // the rules here. Null for a text that was written on this machine.
+  function arrival({ sender, agent, copy }: Route): Barrier | null {
+    const from = remotes.get(sender);
+    if (!from) return null;
+    const peer = peers.get(from.machine);
+    const reason = !peer?.current ? reasons.linkHeld : isFrozen(from.machine) ? reasons.frozenThere
+      : peer.held.has(copy ? sender : `${sender} ${agent}`) ? reasons.heldThere : null;
+    return reason === null ? null : { state: "held", reason };
+  }
+
+  function stateOf(machine: string, peer: Peer) {
+    const texts = mine(machine, peer);
+    const found = new Map((peer.out.size ? named.all(machine, JSON.stringify([...peer.out.keys()])) as Arrived[] : []).map(row => [row.id, row]));
+    const say = (id: string): FrameOf<"chat_state">["in"] => {
+      const code = peer.refused.get(id);
+      if (code) return [{ id, state: "failed", code }];
+      const row = found.get(id);
+      if (!row) return [];
+      switch (row.state) {
+        case "queued": case "sent": return [{ id, state: "waiting", code: null }];
+        case "delivered": case "acknowledged": case "unknown": return [{ id, state: row.state, code: null }];
+        case "accepted": return [{ id, state: "acknowledged", code: null }];
+        default: return [{ id, state: "failed", code: row.reason === reasons.recalled ? "recalled" : row.reason === lapsed ? "old" : "closed" }];
+      }
+    };
+    return { frozen: frozen(), out: texts.map(text => ({ id: text.id, want: text.state === "delivered" ? "go" as const : verdict(text).want })),
+      in: [...peer.out.keys()].flatMap(say) };
+  }
+
+  // One state for all that happens now, sent after it is stored.
+  function plan(machine: string, peer: Peer) {
+    if (peer.planned || closed) return;
+    peer.planned = true;
+    queueMicrotask(() => {
+      peer.planned = false;
+      if (closed || peers.get(machine) !== peer) return;
+      try { flush(machine, peer, false); } catch { /* The next change or question sends it. */ }
+    });
+  }
+  function flush(machine: string, peer: Peer, answer: boolean) {
+    const chats = ownChats(machine);
+    const state = stateOf(machine, peer);
+    // Nothing is said to a machine while there is nothing to say.
+    if (!chats.length && !state.out.length && !peer.spoke && !peer.list.content) return;
+    if (chats.length || peer.list.content) put(machine, peer, "list", { chats });
+    peer.named = new Set(state.out.map(({ id }) => id));
+    const force = peer.due;
+    peer.due = false;
+    // An answer asks for none, or each frame would bring another one for ever.
+    if (!put(machine, peer, "state", state, force) && answer) say(machine, peer, "state", false);
+  }
+
+  // ---- The chats of the other machine
+
+  function relist(machine: string, peer: Peer) {
+    if (!devices.proven(machine) || devices.list().find(item => item.id === machine)?.fingerprint !== peer.fingerprint) return;
+    for (const [chat, entry] of peer.chats) {
+      const grant = rules.grantOfKey(entry.key);
+      if (grant && kinds.of(grant.session) === null) {
+        addRemote.run(grant.session, machine, chat);
+        remotes.set(grant.session, { machine, chat });
+        kinds.settle(grant.session, "remote");
+      }
+      if (!entry.connected) {
+        entry.disconnect?.();
+        entry.disconnect = undefined;
+      } else if (!entry.disconnect) {
+        // end is called when its session or the trust in its machine was revoked.
+        entry.disconnect = connect({ fingerprint: entry.key, machine, end: () => { entry.disconnect = undefined; } });
+      }
+    }
+  }
+
+  function roster(machine: string, peer: Peer, { rev, chats }: FrameOf<"chat_list">) {
+    peer.listed = rev;
+    for (const [chat, entry] of [...peer.chats]) {
+      if (chats.some(item => item.chat === chat)) continue;
+      peer.chats.delete(chat);
+      entry.disconnect?.();
+    }
+    for (const { chat, connected, claims } of chats) {
+      const entry = peer.chats.get(chat);
+      if (entry) Object.assign(entry, { connected, claims });
+      else if ([...peers.values()].reduce((sum, item) => sum + item.chats.size, 0) < maxChatsHere) {
+        peer.chats.set(chat, { key: chatKey(machine, peer.fingerprint, chat), connected, claims });
+      }
+    }
+  }
+
+  let isFrozen = (_machine: string) => false;
+
+  // Call after each commit that may have changed a session, a route, a tier, a
+  // pause, the freeze or trust, and when a chat here came or went.
+  function sync() {
+    if (closed || syncing || !messages) return;
+    syncing = true;
+    try {
+      for (const [machine, peer] of [...peers]) {
+        relist(machine, peer);
+        plan(machine, peer);
+      }
+      for (const [agent, reason] of [...blocked]) {
+        if (whyNot(agent) === reason) continue;
+        blocked.delete(agent);
+        emit({ type: "route", agent });
+      }
+    } catch { /* The next change looks again, and each text asks the rules itself. */ } finally {
+      syncing = false;
+    }
+  }
+
+  return {
+    transport, arrival, sync,
+    // The message service and the freeze of other machines exist later.
+    begin(service: MessageService, freezeOf: (machine: string) => boolean) {
+      messages = service;
+      isFrozen = freezeOf;
+      stopListening = service.onChange(() => { for (const [machine, peer] of peers) if (peer.spoke) plan(machine, peer); });
+      // Texts that waited when the last service ended.
+      for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");
+    },
+
+    // The link to a trusted machine works.
+    up(machine: string) {
+      const { fingerprint } = devices.list().find(item => item.id === machine)!;
+      const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), current: false, spoke: false, seen: null, listed: null, out: new Map(),
+        refused: new Map(), held: new Set(), list: nothing(), state: nothing(), named: new Set(), returns: new Map(), due: false, planned: false };
+      peers.set(machine, peer);
+      plan(machine, peer);
+    },
+
+    // The link is gone, or the trust. What the chats there got is not known now.
+    down(machine: string) {
+      const peer = peers.get(machine);
+      if (!peer) return;
+      peers.delete(machine);
+      for (const { timer } of [peer.list, peer.state]) if (timer !== undefined) timers.clear(timer);
+      for (const entry of peer.chats.values()) entry.disconnect?.();
+      for (const { id, state } of mine(machine, peer)) if (state === "sent") outcome(id, { state: "unknown", reason: reasons.lost });
+    },
+
+    // One frame of a trusted machine. False when it is none of these. freeze()
+    // takes what it says about its own freeze.
+    receive(machine: string, body: unknown, freeze: (enabled: boolean) => void) {
+      if (!isChatFrame(body)) return false;
+      const peer = peers.get(machine);
+      let admit = limits.get(machine);
+      if (!admit) limits.set(machine, admit = limiter(framesPerMinute, clock));
+      const parsed = admit() ? chatFrame.safeParse(body) : null;
+      // Before the link is known here nothing is taken. It is sent again.
+      if (!parsed?.success || !peer || !messages || closed) return true;
+      const frame = parsed.data;
+      peer.spoke = true;
+      if (frame.op === "chat_text") {
+        take(machine, peer, frame);
+        return true;
+      }
+      if (frame.op === "chat_list") {
+        roster(machine, peer, frame);
+        relist(machine, peer);
+        changed();
+        flush(machine, peer, true);
+        return true;
+      }
+      freeze(frame.frozen);
+      const news = !peer.current || frame.rev !== peer.seen;
+      peer.seen = frame.rev;
+      confirm(peer.list, frame.listed);
+      if (news) {
+        peer.current = true;
+        peer.out = new Map(frame.out.map(({ id, want }) => [id, want]));
+        follow(machine, peer);
+      }
+      settle(machine, peer, frame);
+      confirm(peer.state, frame.seen);
+      if (news) changed();
+      // A place there may be free again.
+      else sync();
+      if (frame.ask) flush(machine, peer, true);
+      else plan(machine, peer);
+      return true;
+    },
+
+    // What the chats of other machines say about themselves, by the key here.
+    claims: (): [string, ShownClaims][] => [...peers.values()].flatMap(({ chats }) => [...chats.values()]
+      .flatMap(({ key, claims }): [string, ShownClaims][] => claims ? [[key, { ...claims, wake: "none" }]] : [])),
+
+    close() {
+      closed = true;
+      stopListening();
+      for (const { list, state } of peers.values()) for (const { timer } of [list, state]) if (timer !== undefined) timers.clear(timer);
+      peers.clear();
+    }
+  };
+}
+export type MachineChats = ReturnType<typeof createMachineChats>;

@@ -64,6 +64,8 @@ export function openChains(db: DatabaseSync) {
     COALESCE((SELECT texts FROM dash_chain_written WHERE agent = ?1), 0) AS texts,
     (SELECT value FROM dash_text_limits WHERE name = 'chain') AS chain,
     (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
+  const heardBy = db.prepare("SELECT COALESCE(max(depth), 0) AS depth FROM dash_chain_agents WHERE agent IN (SELECT value FROM json_each(?))");
+  const depthOf = db.prepare("SELECT depth FROM dash_chain_texts WHERE message = ?");
   const addText = db.prepare("INSERT INTO dash_chain_texts VALUES (?, ?)");
   const count = db.prepare("INSERT INTO dash_chain_written VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
   const answersOf = db.prepare(`SELECT COALESCE((SELECT texts FROM dash_chain_answers WHERE agent = ?), 0) AS texts,
@@ -97,9 +99,10 @@ export function openChains(db: DatabaseSync) {
     },
     // The depth of the next text of this agent. A refusal, with a record for the
     // operator, when that is too deep or it has written too many. news: the
-    // record is new.
-    next({ sender, to, replyTo }: Posted, at: number): { depth: number } | { refused: TextRefused; news: boolean } {
-      const { depth, texts, chain, perAgent } = reached.get(sender) as Record<"depth" | "texts" | "chain" | "perAgent", number>;
+    // record is new. heard: a depth that it reached elsewhere, at least.
+    next({ sender, to, replyTo }: Posted, at: number, heard = 0): { depth: number } | { refused: TextRefused; news: boolean } {
+      const { depth: here, texts, chain, perAgent } = reached.get(sender) as Record<"depth" | "texts" | "chain" | "perAgent", number>;
+      const depth = Math.max(here, heard);
       const name = depth >= chain ? "chain" : texts >= perAgent ? "perAgent" : null;
       if (!name) return { depth: depth + 1 };
       return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name).changes > 0,
@@ -107,6 +110,10 @@ export function openChains(db: DatabaseSync) {
           ? new TextRefused("chain_ended", `Agents have written ${chain} texts in a row without the operator. ${untilThen}`)
           : new TextRefused("write_limit", `This agent has written ${perAgent} texts to agents without the operator. ${untilThen}`) };
     },
+    // The deepest text that any of these agents was handed.
+    heardBy: (agents: string[]) => Number(heardBy.get(JSON.stringify(agents))!.depth),
+    // The depth of a stored text. 0 when the operator took part since.
+    depthOf: (message: number) => Number(depthOf.get(message)?.depth ?? 0),
     // The same for a text whose only reader is the operator. Null: it may go.
     nextAnswer({ sender, to, replyTo }: Posted, at: number): { refused: TextRefused; news: boolean } | null {
       const { texts, perAgent } = answersOf.get(sender) as Record<"texts" | "perAgent", number>;

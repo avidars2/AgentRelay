@@ -9,9 +9,10 @@ import { createActionProvider } from "./actions/index.js";
 import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
-import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
+import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
+import { createMachineChats } from "./text/chats.js";
 import type { Stop } from "./text/client-frames.js";
 import { createClientTransport } from "./text/client-transport.js";
 import { createClientCalls } from "./text/clients.js";
@@ -131,7 +132,9 @@ export async function assemble(options: AssemblyOptions) {
     }
     const kinds = createKinds(db);
     const rules = createTextRules(db);
-    const clients = createClientTransport({ stopOf, barrierOf({ sender, agent, copy, role }) {
+    const primary = (role: Role) => { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; };
+    // What the sessions, routes, tiers and pauses of this machine say about a stored text.
+    function standingOf({ sender, agent, copy, role }: Route): Barrier | null {
       // A text for a role goes on waiting for the next session that holds it.
       const { from, to, route, pausedSender } = rules.standing(sender, agent, role);
       if (!to) return { state: "failed", reason: readerGone };
@@ -142,15 +145,23 @@ export async function assemble(options: AssemblyOptions) {
         if (rules.judge(from, to, route)) return { state: "failed", reason: routeClosed };
       }
       return pausedSender ? { state: "held", reason: senderPaused } : null;
-    } });
+    }
+    // Chats of paired machines. They have a session here as well, so every rule
+    // above holds for them, and those of their own machine hold too.
+    const chats = createMachineChats({
+      db, devices, rules, kinds, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
+      ownClaims: () => calls?.shown() ?? new Map(), isConnected: sessions.isConnected, connect: sessions.connect,
+      changed() { followSessions(); state.invalidate(); }
+    });
+    const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
       endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
       holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
     const messages = createMessageProvider({
-      db, transport: routeText({ kindOf: kinds.of, guests: text.transport, clients: clients.transport }), clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
-      primary(role: Role) { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; }
+      db, transport: routeText({ kindOf: kinds.of, guests: text.transport, clients: clients.transport,
+        remote: chats.transport }), clock, timers, primary, frozen: tasks.batch(tx => tx.policy().frozen)
     });
     started.push(() => messages.close(), () => text.close());
 
@@ -184,7 +195,7 @@ export async function assemble(options: AssemblyOptions) {
       clients: { list: sessions.connected, onChange: sessions.onChange },
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
-      claims: () => calls?.shown() ?? new Map(), sharedClaims: () => calls?.shared() ?? new Set(),
+      claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
     });
     started.push(() => state.close());
@@ -211,16 +222,17 @@ export async function assemble(options: AssemblyOptions) {
           throw error;
         }
       },
-      changed: () => state.invalidate(),
+      changed() { chats.sync(); state.invalidate(); },
       nameOf: agent => sessions.facts([agent]).get(agent)!.name,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
     // Guests are programs of their own. Nothing here starts one.
     channel = createTextChannel({
-      devices, calls, clock, timers, connect: sessions.connect, attach: attachText,
-      frozen: isFrozen, freezeChanged: text.sweep,
+      devices, calls, chats, clock, timers, connect: sessions.connect, attach: attachText,
+      frozen: isFrozen, freezeChanged: followSessions,
       agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
     });
+    chats.begin(messages, channel.isFrozen);
     started.push(channel.close);
     // What the last service could not finish: texts that the rules forbid now,
     // and the reasons of those that wait.
