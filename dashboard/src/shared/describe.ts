@@ -1,0 +1,31 @@
+import type { Intent, WorkspaceView } from "../contracts";
+
+const short = (text: string) => text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text;
+
+// The action and its target in a few words, to tell one request from another.
+export function describeIntent(view: WorkspaceView, intent: Intent): string {
+  const agent = (id: string) => view.agents.find(item => item.id === id)?.name ?? id;
+  const task = (id: string) => `“${short(view.tasks.find(item => item.id === id)?.title ?? id)}”`;
+  switch (intent.kind) {
+    case "freeze": return intent.enabled ? "Freeze all" : "Resume all";
+    case "decide": return `${intent.approved ? "Approve" : "Reject"} ${task(intent.taskId)}`;
+    case "message": return `Message “${short(intent.text)}” to ${intent.to.kind === "agent" ? agent(intent.to.id)
+      : intent.to.kind === "role" ? `the ${intent.to.role} role` : intent.to.ids.map(agent).join(", ")}`;
+    case "create": return `Create task “${short(intent.task.title)}”`;
+    case "grant": return `Start a working session for ${intent.name}`;
+    case "role": return `Change the role of ${agent(intent.agentId)} to ${intent.primary ? "primary " : ""}${intent.role}`;
+    case "replace": return `Replace ${agent(intent.agentId)} with ${agent(intent.replacementId)}`;
+    case "tier": return `Set tier ${intent.tier} for ${agent(intent.agentId)}`;
+    case "route": return `Set the limit from ${intent.from} to ${intent.to}`;
+    case "pause": return `${intent.paused ? "Pause" : "Resume"} ${agent(intent.agentId)}`;
+    case "session": return `Extend the session of ${agent(intent.agentId)}`;
+    case "revoke": return `Revoke the session of ${agent(intent.agentId)}`;
+    case "device": return `${{ trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
+      forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
+    case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;
+    case "deliver": case "correct": case "cancel": case "interrupt": case "verify": case "resolve":
+    case "reconcile": case "retire":
+      return `${{ deliver: "Send", correct: "Correct", cancel: "Cancel", interrupt: "Interrupt", verify: "Confirm the result of",
+        resolve: "Resolve the hold of", reconcile: "Settle the outcome of", retire: "Close" }[intent.kind]} ${task(intent.taskId)}`;
+  }
+}

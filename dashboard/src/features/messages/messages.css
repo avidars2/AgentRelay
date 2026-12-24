@@ -54,7 +54,8 @@
   @media (max-width: 40rem) { .msg-deliveries li { grid-template-columns: minmax(0, 1fr) auto; } .msg-detail { grid-column: 1 / -1; } }
   .dialog-body .msg-reach { padding-left: 0; }
   .msg-reach li, .msg-reach-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; }
-  .msg-lost li { display: grid; justify-items: start; gap: .25rem; margin-top: .375rem; }
+  .msg-lost li { position: relative; display: grid; align-content: start; justify-items: start; gap: .25rem; margin-top: .375rem; overflow: auto; }
+  .msg-lost-do { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
   .msg-warn { min-width: 0; color: var(--warn); font-weight: 600; overflow-wrap: anywhere; }
   .msg-omitted, .msg-private { color: var(--muted); font-size: .875rem; }
   .msg-from { font-size: .875rem; }

@@ -620,6 +620,66 @@ test("a refused retry is announced as an alert", async () => {
   expect(field()).toHaveValue("Check the output folder.");
 });
 
+const rows = () => within(within(composer()).getByText(/^No answer\. It may|^Nothing here waits/).closest<HTMLElement>(".callout")!)
+  .getAllByRole("listitem");
+async function loseTwo() {
+  const page = await open("Normal day");
+  await choose(page.user, /^Sable(?!,)/);
+  for (const text of ["First text.", "Second text."]) {
+    page.sent.mockResolvedValueOnce({ status: "unknown", message: "The request never left." });
+    await page.user.clear(field());
+    const dialog = await send(page.user, text, /^Send to Sable/);
+    await page.user.click(await within(dialog).findByRole("button", { name: "Close" }));
+  }
+  return page;
+}
+const retryIn = (row: HTMLElement) => within(row).getByRole("button", { name: "Retry same request" });
+
+test.each([
+  [{ status: "confirmed", duplicate: false, version: 9, summary: "Sent." } as const, "Recorded now. Sent.", "status"],
+  [{ status: "denied", code: "frozen", message: "Everything is frozen." } as const, "Not sent. Everything is frozen.", "alert"]
+])("an answered retry stays in its row until the operator acts outside the list: $status", async (answer, text, role) => {
+  const { user, sent } = await loseTwo();
+  expect(rows().map(row => row.querySelector("span")!.textContent)).toEqual(["“First text.” to Sable", "“Second text.” to Sable"]);
+  const [first, second] = rows();
+  sent.mockResolvedValueOnce(answer);
+  await user.click(retryIn(first!));
+  expect(await within(first!).findByRole(role)).toHaveTextContent(text);
+  expect(rows()).toEqual([first, second]);
+  // The same point again is the row, which does nothing.
+  await user.click(first!);
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(rows()).toEqual([first, second]);
+  await user.click(screen.getByRole("heading", { name: "Messages" }));
+  expect(rows()).toEqual([second]);
+});
+
+test("the keyboard stays on the row of its retry, so a second Enter sends nothing", async () => {
+  const { user, sent } = await loseTwo();
+  const [first, second] = rows();
+  sent.mockResolvedValueOnce({ status: "confirmed", duplicate: false, version: 9, summary: "Sent." });
+  retryIn(first!).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(first).toHaveFocus());
+  await user.keyboard("{Enter}");
+  expect(sent).toHaveBeenCalledTimes(3);
+  await user.tab();
+  expect(retryIn(second!)).toHaveFocus();
+  expect(rows()).toEqual([first, second]);
+});
+
+test("a retry without an answer says so in its row, and the list keeps its place when the page above it changes", async () => {
+  const { user, sent } = await loseTwo();
+  const page = document.getElementById("content")!, box = rows()[0]!.closest<HTMLElement>(".callout")!;
+  let above = 300;
+  box.getBoundingClientRect = () => new DOMRect(0, above - page.scrollTop, 600, 200);
+  sent.mockImplementationOnce(async () => { above = 420; return { status: "unknown", message: "Lost." }; });
+  await user.click(retryIn(rows()[1]!));
+  expect(await within(rows()[1]!).findByText(/^Tried again at \d\d:\d\d\.$/)).toBeVisible();
+  expect(page.scrollTop).toBe(120);
+  expect(page.style.getPropertyValue("overflow-anchor")).toBe("none");
+});
+
 test("arrow keys through the address kinds keep the chosen agent", async () => {
   const { user } = await open("Normal day");
   await user.selectOptions(agentField(), "sable");
