@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import type { WakeTotal } from "../dashboard/src/contracts.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
+import { until } from "./ar4-devices-kit.js";
 import { chat, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { claudeHello, codexHello, counts, desk, quiet, reported, wayOf, writer } from "./ar12-wake-kit.js";
 
@@ -124,6 +125,8 @@ test("two chats that stay in one turn and answer each other stop at the total", 
   const both = [loop(sable, iris.id), loop(iris, sable.id)];
   await settle();
   await sable.who.call("send", { opId: "first", to: { agent: iris.id }, text: "Begin" });
+  await until(() => sent >= 5 && total(f).lastHour >= 5, "five exchanges");
+  // And no sixth, also a moment later.
   await settle(300);
   assert.deepEqual([sent, total(f).lastHour], [5, 5]);
   over = true;

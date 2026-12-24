@@ -20,7 +20,11 @@ afterEach(() => {
   cleanup();
   for (const source of sources.splice(0)) source.close();
 });
-const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
+// Focus moves a tick or two after a change. On a busy machine 20 ms can be over before
+// those ticks ran, so some follow.
+const settle = () => act(async () => {
+  for (const ms of [20, 0, 0, 0, 0]) await new Promise(done => setTimeout(done, ms));
+});
 
 // The whole preview: shell, registry and the synthetic service.
 async function openPreview(scenario: Scenario) {
