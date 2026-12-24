@@ -486,8 +486,8 @@ test("a chat can answer his text also days later, and an answer without its text
   for (const f of [host, away]) f.time.advance(25 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   // Each text that crosses clears what is old, on both computers.
-  await write(sable, irisThere, "Of a chat");
-  await waits(away, "Of a chat");
+  assert.equal((await write(sable, irisThere, "Of a chat")).error, undefined);
+  await meanwhile([host, away], () => away.view().messages.some(item => item.text === "Of a chat"), "the text of a chat");
   await iris.call("reply", { opId: opId(), message: first!.message, text: "Days later" });
   await until(() => host.view().messages.some(item => item.text === "Days later"), "the answer");
   assert.equal(host.view().messages.find(item => item.text === "Days later")!.replyTo, host.view().messages.find(item => item.text === "First")!.id);
