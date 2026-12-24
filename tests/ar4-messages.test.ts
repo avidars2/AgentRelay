@@ -4,9 +4,12 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import {
-  answerTimeoutMs, createMessageProvider, maxHoldMs, MessageRefused, type Posted
+  answerTimeoutMs, createMessageProvider, MessageRefused, type Posted, textLimits
 } from "../src/dashboard/messages/index.js";
 import { fakeTime, fakeTransport, intent, setup } from "./ar4-messages-doubles.js";
+
+// The start value of how long a text may wait.
+const maxHoldMs = textLimits.wait.first * 3_600_000;
 
 const sent = "Sent. No answer has arrived yet.";
 const frozen = "Everything is frozen. It is sent after you resume.";

@@ -3,13 +3,15 @@ import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere } from "../shared/secret";
 import { refuseWakes, wakeChat } from "./chats";
-import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive, primaryOf, reportReach } from "./rules";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, primaryOf, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
-// The rules of src/dashboard/messages: how old a waiting text may be when it leaves.
+// The rules of src/dashboard/messages: how old a waiting text may be when it
+// leaves. The start value, which holds where the scenario has no setting.
 export const maxHoldMs = 2 * 60 * 60_000;
-const tooOld = "Not sent. It waited longer than two hours. Send it again if it still applies.";
+const holdMs = ({ textWait }: WorkspaceView) => textWait ? textWait.hours * hourMs : maxHoldMs;
+const tooOld = "Not sent. It waited longer than a text may wait. Send it again if it still applies.";
 // Stands for the recipient while nobody holds a role. It is no agent id, so
 // nothing can be delivered to it, and every list of recipients can show it.
 const nextPrimary = (role: Role) => `next primary ${role}`;
@@ -107,7 +109,7 @@ function isAwayFromHere(view: WorkspaceView, id: string) {
 export function expireWaiting(state: State) {
   let expired = false;
   for (const message of state.view.messages) {
-    const old = state.view.now - message.at > maxHoldMs;
+    const old = state.view.now - message.at > holdMs(state.view);
     const fails = (item: Delivery) => item.state === "queued" &&
       (old || (message.secretConfirmed && isAwayFromHere(state.view, item.agent)));
     if (!message.deliveries.some(fails)) continue;

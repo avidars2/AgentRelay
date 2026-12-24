@@ -16,5 +16,5 @@ export const held = {
   busy: "The session is answering an earlier text. This one waits its turn.",
   // A new text is refused. One that waited already goes on waiting.
   ended: "The working session of this agent has ended. Extend it or start a new one, then connect its text session again.",
-  lost: "This agent has no usable text session now. This text waits for a new one, at most two hours from when it was written."
+  lost: "This agent has no usable text session now. This text waits for a new one, until it is older than a text may be."
 } as const;

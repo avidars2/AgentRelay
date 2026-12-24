@@ -28,6 +28,10 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
+    case "unattended": return intent.hours === null ? "Stop chains at their limit again"
+      : `Let agents work without you for ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
+    case "write_limit": return `Set the number of texts of one agent to ${intent.limit}`;
+    case "text_wait": return `Let a text wait up to ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
     case "device": return `${{ trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;

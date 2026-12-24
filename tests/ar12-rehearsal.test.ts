@@ -77,6 +77,10 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     await mod.tick();
     await page.shows(view => ["Sable", "Iris"].every(name => view.agents.find(item => item.name === name)?.reach?.way === "wakes"), "two ways to wake");
 
+    // Lower limits than at the start, so that both are reached here.
+    confirmed(await f.submit({ kind: "chain", limit: 10 }));
+    confirmed(await f.submit({ kind: "write_limit", limit: 30 }));
+
     // Without a route nothing goes. With one in each direction it does.
     const first = { toRole: "reviewer", text: "Please check the hall lights." };
     assert.equal(await sable.refused("send", first), "no_route");

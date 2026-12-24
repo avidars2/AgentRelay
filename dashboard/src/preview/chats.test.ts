@@ -50,14 +50,15 @@ test("the scenario shows what the service sends for each kind of chat", () => {
   expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 1 });
   expect(state.view.clients[0]!.claims).toMatchObject({ client: "antigravity", folder: "/work/map-tools", wake: "listen" });
   // Each counted wake stands in the history too, in the words of the service.
-  expect(wakesIn(state)).toHaveLength(9);
+  expect(wakesIn(state)).toHaveLength(10);
+  expect(state.view.textWait).toEqual({ hours: 2, mostHours: 48, waitingSince: [75, 12, 6].map(ago => state.view.now - ago * 60_000) });
   expect(wakesIn(state).at(-1)).toMatchObject({ actor: "service", action: "wake refused", important: true,
     summary: "Flint: No wake through its open listen call. It had 2 wakes in the last hour, which is its limit." });
 });
 
 test("other scenarios report nothing about chats, like a service that does not know them", () => {
   const { view } = seed("Normal day");
-  expect(view.waking ?? view.chains).toBeUndefined();
+  expect(view.waking ?? view.chains ?? view.textWait).toBeUndefined();
   expect(view.agents.some(item => "reach" in item || "claims" in item || "wakes" in item)).toBe(false);
   expect(view.capabilities.wake).toMatchObject({ available: false });
 });
@@ -239,6 +240,42 @@ test("a chain ends at its limit, and nothing of the refused text is stored", () 
   expect(ended(state)).toEqual([row]);
   expect(state.view.messages).toHaveLength(sent);
   expect(state.history.some(item => item.action === "chain_end")).toBe(false);
+});
+
+test("in the time without the operator no chain ends, and afterwards each one counts from 0", () => {
+  let state = seed("Joined chats");
+  state = done(state, { kind: "chain", limit: 2, ...rules(state) });
+  state = done(state, { kind: "unattended", hours: 1, ...rules(state) });
+  expect(state.view.chains!.unattended!.until).toBe(state.view.now + 60 * 60_000);
+  const volley = (most: number) => { for (let at = 0; at < most && !ended(state).length; at++) {
+    const [from, to] = at % 2 ? ["iris", "sable"] : ["sable", "iris"];
+    textBetween(state, from!, to!);
+    readWaiting(state, to!);
+    if (ended(state).length) return at;
+  } return most; };
+  expect(volley(9)).toBe(9);
+  state.view.now += 60 * 60_000;
+  expect(volley(9)).toBe(2);
+  expect(state.view.chains!.unattended!.until).toBeNull();
+  state = done(state, { kind: "unattended", hours: 5, ...rules(state) });
+  expect(ended(state)).toEqual([]);
+  state = done(state, { kind: "freeze", enabled: true, ...rules(state) });
+  expect(state.view.chains!.unattended!.until).toBeNull();
+  expect(apply(state, { operationId: "frozen", expectedVersion: 1, kind: "unattended", hours: 5, ...rules(state) }).outcome).toMatchObject({ code: "frozen" });
+});
+
+test("the number of one agent still counts in the time without the operator, and goes on after it", () => {
+  let state = seed("Joined chats");
+  state = done(state, { kind: "write_limit", limit: 3, ...rules(state) });
+  state = done(state, { kind: "unattended", hours: 1, ...rules(state) });
+  const say = () => { textBetween(state, "sable", "iris"); readWaiting(state, "iris"); return ended(state).length; };
+  expect([say(), say()]).toEqual([0, 0]);
+  const more = structuredClone(state);
+  expect([say(), say()]).toEqual([0, 1]);
+  expect(ended(state)).toMatchObject([{ sender: "sable", limit: "perAgent" }]);
+  // Two were written in that time, so one is left after it.
+  state = done(more, { kind: "unattended", hours: null, ...rules(more) });
+  expect([say(), say()]).toEqual([0, 1]);
 });
 
 test("an unread text counts for the chain too", () => {
@@ -427,6 +464,22 @@ test("a new session keeps the claims of its client and starts with the chosen wa
   expect(agent(on, "juniper").reach).toEqual({ way: "wakes while it listens", reason: null });
   const gone = done(on, { kind: "revoke", agentId: "juniper", ...rules(on) });
   expect(gone.view.clients.at(-1)!.claims).toMatchObject({ client: "antigravity" });
+});
+
+test("a longer time keeps the texts, and a shorter one fails only what was named", () => {
+  const start = seed("Joined chats");
+  const wait = (state: State, hours: number, failing = 0) => ({ kind: "text_wait", hours, failing, ...rules(state) }) as const;
+  const longer = done(start, wait(start, 5));
+  longer.view.now += 3 * 60 * 60_000;
+  expect(agent(settled(longer), "moss").textsWaiting).toBe(1);
+  const late = apply(longer, { operationId: "late", expectedVersion: 1, ...wait(longer, 4) });
+  expect(late.outcome).toMatchObject({ status: "denied", code: "stale", message: expect.stringContaining("would fail 1 waiting text now") });
+  const shorter = done(longer, wait(longer, 4, 1));
+  expect([agent(shorter, "moss").textsWaiting, agent(shorter, "sable").textsWaiting]).toEqual([0, 1]);
+  expect(shorter.history.at(-1)).toMatchObject({ action: "text_wait", summary: "A text that waits fails after 4 hours. 1 waiting text failed because of this." });
+  // Fewer fail than were named, for example because one was read meanwhile.
+  expect(agent(done(longer, wait(longer, 4, 3)), "moss").textsWaiting).toBe(0);
+  for (const hours of [0, 49, 1.5]) expect(apply(start, { operationId: `h${hours}`, expectedVersion: 1, ...wait(start, hours) }).outcome).toMatchObject({ code: "invalid" });
 });
 
 test("a text that waited longer than two hours fails and is not counted as waiting", () => {

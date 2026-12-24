@@ -189,7 +189,7 @@ itself. Its tools work from then on.
 **Routes.** An agent may write to another only where the operator has added a
 route from its role to the other role, with tier B or C. The way back needs a
 route of its own, also for a reply. An agent reaches the operator only by
-`reply`. A text that nobody reads fails after two hours, and at once when its
+`reply`. A text that nobody reads fails after a time that the operator sets, two hours at the start, and at once when its
 route closes, a tier becomes `A` or its sender is revoked. When something is
 refused, the tool gives the reason of the service.
 
@@ -198,10 +198,10 @@ you and not to try again by itself.
 
 | Refusal | What happened | What lifts it |
 | --- | --- | --- |
-| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard |
-| `write_limit` | This agent wrote 30 texts to agents | The same |
-| `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are two hours old |
-| `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are two hours old |
+| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard. No chain ends while he lets them [work without him](frames.md#work-without-the-operator) |
+| `write_limit` | This agent wrote as many texts to agents as the operator allows, 200 at the start | The same |
+| `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are too old to wait |
+| `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are too old to wait |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
 Each client asks before a tool runs, unless you allow it. All three asked before

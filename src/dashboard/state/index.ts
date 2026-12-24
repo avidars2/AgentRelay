@@ -32,11 +32,12 @@ export type StateOptions = {
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
   messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
-    // How many texts wait, for each agent that any waits for.
-    waiting?(): ReadonlyMap<string, number>;
+    // How many texts wait, for each agent that any waits for, and since when.
+    waitingTexts?(): { counts: ReadonlyMap<string, number>; since: number[] };
     // How many texts of agents each agent did not take in time.
     lapsed?(): ReadonlyMap<string, number>;
-    chains?(): NonNullable<WorkspaceView["chains"]> };
+    chains?(): NonNullable<WorkspaceView["chains"]>;
+    textWait?(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours"> };
   // What connected clients say about themselves, by key, and the agents that
   // name the same chat for waking as another one.
   claims?(): ReadonlyMap<string, Claims>;
@@ -104,15 +105,19 @@ export function createStateProvider(options: StateOptions): StateProvider {
     });
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
+    const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
-      { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+      { waiting: texts?.counts, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
     const chains = messages.chains?.();
+    const textWait = messages.textWait?.();
+    const until = chains?.unattended?.until ?? null;
+    if (until !== null) deadline = Math.min(deadline ?? until, until);
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
       mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
@@ -120,7 +125,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
-      routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() },
+      routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

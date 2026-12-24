@@ -8,7 +8,7 @@ import type {
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
 import type { MessageService } from "../messages/index.js";
-import { chain, chainResume } from "./chains.js";
+import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
@@ -29,7 +29,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn">>;
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "tooOldAfter" | "followTextWait" | "letWork">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -94,6 +94,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const yes: Capability = { available: true };
     const noMessages: Capability = { available: false, reason: "Messaging is not connected to this workspace service." };
     const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
+    const windows = messages?.letWork ? yes : noMessages;
+    const textWaits = messages?.setTextLimit && messages.tooOldAfter && messages.followTextWait ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
@@ -106,7 +108,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
-      message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
+      message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
       device
     } satisfies Record<IntentKind, Capability>;
@@ -142,7 +144,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   function perform(tx: OperatorConsole, intent: Local): Done {
     const step = { tx, name: commandIds(intent.operationId) };
     switch (intent.kind) {
-      case "freeze": return freeze(step, intent);
+      case "freeze":
+        // Together with the freeze, so that no crash leaves the window open.
+        if (intent.enabled) messages?.letWork?.(null);
+        return freeze(step, intent);
       case "decide": return decide(step, intent);
       case "create": return create(step, intent, taskIdFor(intent.operationId));
       case "role": return role(step, intent, isRemoteChat);
@@ -162,6 +167,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       // The same holds for these.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
       case "chain_resume": return chainResume(step, intent);
+      case "unattended": return unattended(step, intent, messages!.letWork!);
+      case "write_limit": return writeLimit(step, intent, messages!.setTextLimit!);
+      case "text_wait": return textWait(step, intent, messages as Required<Messaging>);
       case "wake": return wake(step, intent, waking!);
       case "wake_all": return wakeAll(step, intent, waking!);
       case "wake_total": return wakeTotal(step, intent, waking!);
@@ -189,6 +197,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // The operator takes part again: agents may write to each other from the start.
     if (intent.kind === "chain_resume" ? !tell(() => messages!.letGoOn!())
       : intent.kind === "pause" && !intent.paused && !tell(() => messages?.letGoOn?.())) {
+      summary += " The message service did not follow. Check Messages.";
+    }
+    if (intent.kind === "text_wait" && !tell(() => messages!.followTextWait!())) {
       summary += " The message service did not follow. Check Messages.";
     }
     const { primary } = done;

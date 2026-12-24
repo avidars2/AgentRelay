@@ -2,13 +2,13 @@
 // which waiting texts a wake was already asked for. Also the folders where chats said
 // that they work. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
+import { longestHoldMs } from "../messages/index.js";
 import { plain } from "./programs.js";
 import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
 
 type WakeOutcome = WakeCount["outcome"];
 export type CountedRoute = WakeCount["route"];
 const hour = 3_600_000;
-const day = 24 * hour;
 // first: the start value of AR12. most: the owner's choice, for example for an
 // orchestrator that hears from many builders. A wake costs the chat at least one
 // turn of two or three model calls, and one wake covers every text that waits.
@@ -19,7 +19,7 @@ export const totalLimits = { first: 100, most: 600 } as const;
 // Minutes between two looks at the inbox that hand over texts of agents at a limit.
 // first: the owner's choice. least: twelve more an hour for one agent. With one
 // minute a single loop could take 60 of the 100 wakes of the workspace. most: a
-// text waits for two hours, so a look still finds it.
+// text waits for two hours at first and for one at least, so a look still finds it.
 export const holdLimits = { first: 10, least: 5, most: 60 } as const;
 const daysShown = 7;
 // A chat works in one folder, or in a few over time.
@@ -94,7 +94,7 @@ export function openWakeStore(db: DatabaseSync) {
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
-  // A text waits for two hours at most.
+  // No text waits longer than this.
   const forget = db.prepare("DELETE FROM dash_wake_texts WHERE at<?");
   const statesOf = db.prepare("SELECT message, state FROM dash_wake_texts WHERE agent=? AND message IN (SELECT value FROM json_each(?))");
   const recent = db.prepare("SELECT at FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome<>'refused'");
@@ -236,7 +236,7 @@ export function openWakeStore(db: DatabaseSync) {
     add(wake: { agent: string; route: CountedRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
       return unit(() => {
         const { agent, route, outcome, reason, at } = wake;
-        forget.run(at - day);
+        forget.run(at - longestHoldMs);
         const seq = Number(addWake.run(agent, at, dayOf(at), route, outcome, reason).lastInsertRowid);
         if (outcome === "asked") waited.add(agent);
         cover.run(agent, outcome, seq, at, JSON.stringify(texts));
@@ -254,7 +254,7 @@ export function openWakeStore(db: DatabaseSync) {
     pay(agent: string, wake: number, rest: string[], at: number) {
       // Used up first, so a crash in between gives nothing for free.
       setUsed.run(agent, wake);
-      forgetRest.run(at - day);
+      forgetRest.run(at - longestHoldMs);
       if (rest.length) addRest.run(agent, at, JSON.stringify(rest));
     },
     // One wait or inbox call that hands texts over. It spends one wake, uses up those
