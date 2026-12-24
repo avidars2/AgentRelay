@@ -222,17 +222,17 @@ test("a flood of texts, names and lists stores no more than one agent may, and d
   assert.equal(f.view().messages.length, 10);
   // The texts use up nothing of what its state needs. More states than those of
   // one minute are not even read.
-  let heard = line.frames.length;
+  const heard = line.frames.length;
   line.state();
   await until(() => line.frames.length > heard, "an answer to its state");
   for (let times = 0; times < 300; times++) line.state();
-  await settle(100);
-  f.time.advance(1_000);
-  await settle();
-  heard = line.frames.length;
-  line.state();
-  await settle();
-  assert.equal(line.frames.length, heard);
+  const unread = token();
+  line.state({ rev: unread });
+  // Its lists have a limit of their own. This one comes last, and is answered.
+  const rev = token();
+  line.tell({ op: "chat_list", rev, chats: [{ chat: mallory, connected: true, claims: null }] });
+  await until(() => { f.time.advance(50); return line.last("chat_state")!.listed === rev; }, "the answer to its list");
+  assert.notEqual(line.last("chat_state")!.seen, unread);
   f.time.advance(minute);
   line.list(Array.from({ length: 17 }, (_, at) => String(at + 10).repeat(16)));
   line.state({ out: Array.from({ length: 101 }, () => ({ id: token(), want: "go" })) });

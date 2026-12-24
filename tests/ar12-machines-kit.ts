@@ -79,6 +79,9 @@ export async function liar(f: Service, id = "e".repeat(32)) {
     const line = await from.open();
     assert.equal((await line.hear())?.op, "ready");
     line.say({ op: "ready" });
+    // A service that stops with frames unread resets the connection, and this end
+    // does not always hear of it. Then it must not keep the test process alive.
+    line.socket.unref();
     const frames: ChatFrame[] = [];
     void (async () => {
       for (let next; (next = await line.hear()) !== null;) {
@@ -121,9 +124,10 @@ export async function lied(t: TestContext, grants = true) {
   // What this service says about one text of the other machine.
   const said = async (id: string) => {
     line.state({ out: [{ id, want: "go" }] });
-    const at = line.frames.length;
-    await until(() => line.frames.slice(at).some(frame => frame.op === "chat_state" && frame.in.length), "what became of it");
-    return line.last("chat_state")!.in[0]!;
+    // One that is still on its way may name an earlier text.
+    const found = () => line.last("chat_state")?.in.find(item => item.id === id);
+    await until(found, "what became of it");
+    return found()!;
   };
   return { f, other, line, iris, irisName, mallory, malloryId, said };
 }
