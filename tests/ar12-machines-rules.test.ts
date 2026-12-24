@@ -72,7 +72,7 @@ test("claims that change all the time do not delay a pause or a closed route, an
   const sent = counted(host);
   await Promise.all([restless(sable), restless(wren)]);
   await pause(host, sable.id);
-  await becomes(away, "Held?", "queued", /holds this text back/);
+  await becomes(away, "Held?", "queued", /holds this message back/);
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
   await becomes(away, "Held?", "failed", /took this text back/);
   assert.deepEqual(await iris.reads(), []);
@@ -105,7 +105,7 @@ test("busy and honest chats do not keep a pause from the other machine", slow, a
   }
   await pause(host, sable.id);
   for (const f of [host, away]) f.time.advance(paces.state.everyMs);
-  await becomes(away, "Pause me", "queued", /holds this text back/);
+  await becomes(away, "Pause me", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
   for (const { chat_state: states } of sent) assert.ok(states! < framesPerMinute.chat_state, `${states} states`);
   await pause(host, sable.id, false);
@@ -122,7 +122,7 @@ test("a pause during a freeze still holds after the resume, however busy the cha
   const open = iris.start("wait");
   await settle();
   await freeze(host, false);
-  await becomes(away, "Held?", "queued", /holds this text back/);
+  await becomes(away, "Held?", "queued", /holds this message back/);
   assert.equal(open.done, false);
   assert.deepEqual(await iris.reads(), []);
 });
@@ -178,7 +178,7 @@ test("a text waits while the session of its reader is over on the sender's machi
   await waits(host, "Late one");
   for (const f of [host, away]) f.time.advance(25 * minute);
   // Nobody has looked at that machine since.
-  await becomes(away, "Late one", "queued", /holds this text back/);
+  await becomes(away, "Late one", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
   assert.equal(host.agent("Iris").state, "expired");
   await extend(host, irisThere);
@@ -249,7 +249,7 @@ test("the end of a freeze comes after what the same state holds or takes back", 
     const open = iris.start("wait");
     await settle();
     line.state({ frozen: false, out: [{ id, want }] });
-    await becomes(f, want, state, /holds this text back|took this text back/);
+    await becomes(f, want, state, /holds this message back|took this text back/);
     await settle();
     assert.equal(open.done, false);
   }
@@ -420,7 +420,7 @@ test("the copy of a text is held as long as its sender is", slow, async t => {
   await waits(away, "With a copy");
   await waits(host, "With a copy");
   await pause(host, sable.id);
-  await becomes(away, "With a copy", "queued", /holds this text back/);
+  await becomes(away, "With a copy", "queued", /holds this message back/);
   assert.deepEqual([await moss.reads(), await iris.reads()], [[], []]);
   await pause(host, sable.id, false);
   await waits(away, "With a copy");

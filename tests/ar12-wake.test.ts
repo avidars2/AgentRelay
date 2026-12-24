@@ -339,7 +339,7 @@ test("after a start no Codex chat is woken before every agent with a running ses
   const back = await chat(f, sable.who.identity, codexHello("sable"));
   await tell(f, sable.id, "One");
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session .* ten minutes at most\. 10 minutes are left\.$/);
+  assert.match(wayOf(f, "Sable").reason!, /every agent with a running working session .* ten minutes at most\. 10 minutes are left\.$/);
   assert.deepEqual(counts(f, "Sable"), {});
   // One that listens is told over its own connection.
   const moss = await chat(f, quiet.who.identity, claudeHello("session-moss"));

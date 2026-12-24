@@ -29,7 +29,7 @@ export function cursorSeq(cursor: string | undefined) {
 export function visible(row: DeliveryRow): Delivery {
   const state = row.state === "sent" ? "queued" : row.state === "withdrawn" ? "failed" : row.state;
   const notes = [row.copy ? "Copy for the orchestrator." : null,
-    row.moved_from === null || isNextPrimary(row.moved_from) ? null : `Moved from ${row.moved_from} when the role changed its primary session.`,
+    row.moved_from === null || isNextPrimary(row.moved_from) ? null : `Moved from ${row.moved_from} when the role changed its primary chat.`,
     row.reason].filter(note => note !== null);
   return { agent: row.agent, state, reason: notes.length ? notes.join(" ") : null };
 }

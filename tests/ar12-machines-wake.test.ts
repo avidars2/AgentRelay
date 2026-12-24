@@ -60,7 +60,7 @@ test("a text that its machine holds or takes back wakes nobody", slow, async t =
   await waits(away, "Held");
   await waits(host, "Held");
   confirmed(await host.submit({ kind: "pause", agentId: sable.id, paused: true }));
-  await becomes(away, "Held", "queued", /holds this text back/);
+  await becomes(away, "Held", "queued", /holds this message back/);
   quiet(away);
   await there.ran(0);
   const open = watch(iris);

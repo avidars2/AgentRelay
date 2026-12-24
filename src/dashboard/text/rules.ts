@@ -44,10 +44,10 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
 
   function judge(from: Pick<Grant, "role" | "tier">, to: Role, route: Tier | null): Denial | null {
     const pair = `${article(from.role)} write to ${article(to)}`;
-    if (!route) return { code: "no_route", reason: `No route lets ${pair}. The operator can add one under Approvals.` };
+    if (!route) return { code: "no_route", reason: `No role communication limit lets ${pair}. The operator can add one under Approvals.` };
     if ([from.tier, route].every(tier => tier === "B" || tier === "C")) return null;
     return { code: "route_tier", reason: `Tier A does not let ${pair}. The operator can raise the tier of the ${
-      from.tier === "A" ? "agent" : "route"} under Approvals.` };
+      from.tier === "A" ? "agent" : "role communication limit"} under Approvals.` };
   }
 
   return {

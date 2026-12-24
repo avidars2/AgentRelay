@@ -157,20 +157,20 @@ const sentPrefix = "send:";
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",
-  late: "No answer arrived in time. It is not known whether the text arrived. It was not sent again.",
-  restarted: "The service restarted before an answer arrived. It is not known whether the text arrived. " +
+  late: "No answer arrived in time. It is not known whether the message arrived. It was not sent again.",
+  restarted: "The service restarted before an answer arrived. It is not known whether the message arrived. " +
     "It was not sent again.",
-  broken: "The text transport stopped while it took this text. It is not known whether the text left. " +
+  broken: "The text transport stopped while it took this message. It is not known whether the message left. " +
     "It was not sent again.",
   lost: "This agent has no usable text session now. This text waits for a new one, " +
     "until it is older than a text may be.",
   old: lapsed,
-  moving: "This role has another primary now. The text goes to that session.",
-  withdrawn: "Not sent. The operator withdrew this text.",
+  moving: "This role has another primary now. The message goes to that chat.",
+  withdrawn: "Not sent. The operator withdrew this message.",
   // Otherwise two agents would keep giving each other turns nobody asked for.
   recorded: "Recorded only. An answer to an answer is not sent on.",
-  crowded: "Too many texts already wait for this agent. Send again when some have left.",
-  crowdedCopy: "The orchestrator has too many unread copies of texts of this agent, or of all agents. " +
+  crowded: "Too many messages already wait for this agent. Send again when some have left.",
+  crowdedCopy: "The orchestrator has too many unread copies of messages of this agent, or of all agents. " +
     "Nothing was sent. Send again when it has read some."
 };
 // A confirmation only moves forward. Other states never confirm anything.
@@ -313,7 +313,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
             if (row.role === role && isKept(row)) store.move(row, "failed", secretMoved, null, at);
           }
           moved.set(to, (moved.get(to) ?? 0) + store.handOver(holder, role, to, at));
-          store.dropDouble(holder, role, "Not sent. The role moved to a session that already has this text.", at);
+          store.dropDouble(holder, role, "Not sent. The role moved to a chat that already has this message.", at);
         }
       });
       dirty = true;
@@ -509,7 +509,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (targets.some(target => target.copy)) chains.copyStored(message.sender);
     }
     if (message.kind === "correction" && store.supersede(seq, message.taskId!, message.sender, leads)) {
-      store.withdraw(seq, `Not sent. Correction ${idOf(seq)} replaced this text.`, at);
+      store.withdraw(seq, `Not sent. Correction ${idOf(seq)} replaced this message.`, at);
     }
     dirty = true;
     return seq;
@@ -618,7 +618,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (!row) throw new MessageRefused("unknown_target", "That message was not addressed to this agent.");
       const from = progress[row.state];
       if (from === undefined) {
-        throw new MessageRefused("conflict", "That text did not reach this agent, so nothing can be confirmed.");
+        throw new MessageRefused("conflict", "That message did not reach this agent, so nothing can be confirmed.");
       }
       if (progress[state]! > from) {
         // The handover that was cut off may have ended before this was stored.
@@ -675,7 +675,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return unit(() => {
       parse(z.enum(roles), role, "The role");
       if (parse(name.nullable(), from, "The old primary") === parse(name, to, "The new primary") || to === "operator") {
-        throw new MessageRefused("invalid", "Choose another session as the new primary.");
+        throw new MessageRefused("invalid", "Choose another chat as the new primary.");
       }
       outsideTransaction();
       const moved = followRoles([role]);
@@ -871,7 +871,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         if (store.takeBack(seq, reasons.withdrawn, clock())) dirty = true;
         const rows = store.deliveriesIn([seq]);
         if (!rows.some(row => row.state === "withdrawn")) {
-          throw new MessageRefused("conflict", "That text no longer waits, so it cannot be withdrawn.");
+          throw new MessageRefused("conflict", "That message no longer waits, so it cannot be withdrawn.");
         }
         return rows.map(row => visible(current(row)));
       });

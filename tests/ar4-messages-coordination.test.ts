@@ -16,12 +16,12 @@ import { disposable } from "./helpers.js";
 const maxHoldMs = textLimits.wait.first * 3_600_000;
 
 const sent = "Sent. No answer has arrived yet.";
-const none = "No managed text session is connected for this agent. AgentRelay sends text only through one.";
-const stopped = "The text session of this agent stopped after an unknown outcome and takes no more text. " +
-  "Start a new session, then send again.";
+const none = "No managed text session is connected for this agent. AgentRelay sends messages only through one.";
+const stopped = "The text session of this agent stopped after an unknown outcome and takes no more messages. " +
+  "Start a new text session, then send again.";
 const ended = "This agent has no usable text session now. This text waits for a new one, " +
   "until it is older than a text may be.";
-const spent = "This text session has used all 20 turns. Start a new session, then send again.";
+const spent = "This text session has used all 20 turns. Start a new text session, then send again.";
 
 function setup(t: TestContext, orchestrator: string | null = null) {
   const db = new DatabaseSync(join(disposable(t), "store.db"));
@@ -97,8 +97,8 @@ test("a lost reply is unknown and resolves by the same request after reconnectin
   await f.provider.send(intent("sable", "First."), ["sable"]);
   sable.drop();
   assert.deepEqual(f.deliveries(), [{ agent: "sable", state: "unknown", reason: "The connection ended before " +
-    "the answer arrived. The same request is repeated if the machine reconnects before the text " +
-    "is too old. It is not sent as a new text." }]);
+    "the answer arrived. The same request is repeated if the machine reconnects before the message " +
+    "is too old. It is not sent as a new message." }]);
   assert.deepEqual(await f.provider.send(intent("sable", "Second."), ["sable"]), [{ agent: "sable",
     state: "queued", reason: "The machine of this agent is not connected. It is sent after it reconnects." }]);
 
@@ -132,7 +132,7 @@ test("a failed model turn is unknown, stops the session and nothing is tried ano
   await setImmediate();
   assert.deepEqual(f.deliveries(), [
     { agent: "sable", state: "unknown", reason: "The model session failed during this turn. It is not known " +
-      "whether it read the text. It was not sent again." },
+      "whether it read the message. It was not sent again." },
     { agent: "sable", state: "queued", reason: ended }]);
   assert.deepEqual(f.provider.capability("sable"), { available: false, reason: stopped });
   assert.deepEqual(await f.provider.send(intent("sable", "Third."), ["sable"]),
@@ -207,7 +207,7 @@ test("a target without a managed session and text of another author are unsuppor
   await setImmediate();
 
   // The session has no field for an author, so it carries only operator text.
-  const author = "The text session cannot show who wrote a text. It carries only the operator's own text.";
+  const author = "The text session cannot show who wrote a message. It carries only the operator's own messages.";
   assert.deepEqual(f.provider.post({ operationId: "agent-text", sender: "rowan", kind: "coordination",
     to: { kind: "agent", id: "sable" }, text: "From an agent.", taskId: null, replyTo: null, ackRequested: false },
   ["sable"]), [{ agent: "sable", state: "unsupported", reason: author },
@@ -239,10 +239,10 @@ test("a changed owner fails closed and a closed session leaves its text unknown"
   flint.link.close();
   assert.deepEqual(f.deliveries(), [
     { agent: "sable", state: "unknown", reason: "The text session stopped before the answer arrived. " +
-      "It is not known whether the text was read. It was not sent again." },
+      "It is not known whether the message was read. It was not sent again." },
     { agent: "sable", state: "queued", reason: ended },
     { agent: "flint", state: "unknown", reason: "The text session closed before the answer arrived. " +
-      "It is not known whether the text was read. It was not sent again." },
+      "It is not known whether the message was read. It was not sent again." },
     { agent: "flint", state: "queued", reason: ended }]);
   assert.deepEqual([sable.packets.length, flint.packets.length], [1, 1]);
   assert.equal(f.provider.capability("flint").available, false);
@@ -371,8 +371,8 @@ test("a worker that survives a service restart is refused openly and a new sessi
   service = start();
   service.attach(survivor);
   await setImmediate();
-  const known = "This text session already took texts before the service restarted or its link was replaced. " +
-    "A new text could be mistaken for an earlier one. Start a new session, then send again.";
+  const known = "This text session already took messages before the service restarted or its link was replaced. " +
+    "A new message could be mistaken for an earlier one. Start a new text session, then send again.";
   assert.deepEqual(service.provider.capability("moss"), { available: false, reason: known });
   assert.deepEqual(await service.provider.send(intent("moss", "Status?"), ["moss"]),
     [{ agent: "moss", state: "unsupported", reason: known }]);
@@ -427,10 +427,10 @@ test("a replaced link does nothing: no repeat to its guest and no outcome", asyn
 
 test("a text under way is not repeated once it is older than two hours, on reconnect or on resume", async t => {
   const f = setup(t);
-  const gone = "The machine could take this text again only when it was too old, so it was " +
-    "not repeated. It is not known whether the text was read.";
-  const over = "The text session of this agent ended because its last text became too old to repeat. " +
-    "Start a new session, then send again.";
+  const gone = "The machine could take this message again only when it was too old, so it was " +
+    "not repeated. It is not known whether the message was read.";
+  const over = "The text session of this agent ended because its last message became too old to repeat. " +
+    "Start a new text session, then send again.";
   for (const [agent, frozen] of [["sable", false], ["flint", true]] as const) {
     // The packet is lost on the way, so the model never read it.
     const packets: object[] = [];
@@ -467,7 +467,7 @@ test("text of an agent written while frozen is unsupported at once, not waiting"
   f.guest("sable", async () => "Read.");
   f.guest("iris", async () => "Read.");
   f.provider.freeze(true);
-  const author = "The text session cannot show who wrote a text. It carries only the operator's own text.";
+  const author = "The text session cannot show who wrote a message. It carries only the operator's own messages.";
   const post = (operationId: string, to: Posted["to"]) => f.provider.post({ operationId, sender: "rowan",
     kind: "coordination", to, text: "From an agent.", taskId: null, replyTo: null, ackRequested: false }, ["sable"]);
   const expected = [{ agent: "sable", state: "unsupported", reason: author },

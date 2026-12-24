@@ -72,7 +72,7 @@ test("both machines need a route, and the refusal of the other one comes back in
   const { host, away, sable, iris, irisThere, sableThere } = await across(t);
   confirmed(await away.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
   await write(sable, irisThere, "No route there");
-  await becomes(host, "No route there", "failed", /no route there lets the sender/);
+  await becomes(host, "No route there", "failed", /no role communication limit there lets the sender/);
   assert.equal(away.view().messages.length, 0);
   await route(away, "builder", "reviewer", "A");
   await write(sable, irisThere, "Tier A there");
@@ -117,7 +117,7 @@ test("a text that waits there fails at once when a rule here changes, and one th
 
   await sendAndWait("Reader revoked at home");
   confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
-  await becomes(host, "Reader revoked at home", "failed", /its session is over/);
+  await becomes(host, "Reader revoked at home", "failed", /its working session is over/);
   // Her key gets a new session there. On this machine that is somebody new.
   const back = await chat(away, iris.identity, { client: "codex", folder: "/work/Iris" });
   await away.start(back, "Iris", "reviewer");
@@ -142,11 +142,11 @@ test("a pause of the sender or the reader on either machine holds a text that wa
   const pause = async (f: typeof host, agentId: string, paused: boolean) => confirmed(await f.submit({ kind: "pause", agentId, paused }));
   for (const [f, id] of [[host, sable.id], [host, irisThere], [away, sableThere]] as const) {
     await pause(f, id, true);
-    await becomes(away, "Held", "queued", f === host ? /holds this text back/ : /sender is paused/);
+    await becomes(away, "Held", "queued", f === host ? /holds this message back/ : /sender is paused/);
     const answer = await iris.call("inbox");
     assert.deepEqual([answer.texts, answer.waiting], [[], 0]);
     await pause(f, id, false);
-    await until(() => !/holds this text|is paused/.test(stateOf(away, "Held").reason ?? ""), "the end of the pause");
+    await until(() => !/holds this message|is paused/.test(stateOf(away, "Held").reason ?? ""), "the end of the pause");
   }
   assert.deepEqual(await iris.reads(), ["Held"]);
   await becomes(host, "Held", "delivered");

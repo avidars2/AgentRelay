@@ -50,7 +50,7 @@ const readings: Record<string, Reading> = {
   op_conflict: ["op_conflict", "This action was already used for something else. Start it again."],
   unknown_task: ["unknown_target", "That task is not in this workspace."],
   unknown_grant: ["unknown_target", "That agent has no working session in this workspace."],
-  unpaired: ["expired", "An agent that this needs has no active working session. Extend its session or start a new one first."],
+  unpaired: ["expired", "An agent that this needs has no active working session. Extend it or start a new one first."],
   already_paired: ["conflict", "That client already has a working session."],
   no_primary: ["unavailable", "No primary orchestrator is active, so nobody can direct a new task."],
   not_orchestrator: ["unavailable",

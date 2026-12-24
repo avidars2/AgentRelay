@@ -98,7 +98,7 @@ test("the operator withdraws a text only while it waits", async t => {
   const f = setup(t);
   f.plan("rowan", offline);
   await f.provider.send(intent({ kind: "group", ids: ["flint", "rowan"] }, "Both."), ["flint", "rowan"]);
-  const withdrawn = "Not sent. The operator withdrew this text.";
+  const withdrawn = "Not sent. The operator withdrew this message.";
   const result = f.provider.withdraw("m-1");
   assert.deepEqual(result.map(item => [item.agent, item.state]), [["flint", "queued"], ["rowan", "failed"]]);
   assert.equal(result[1]!.reason, withdrawn);
@@ -266,7 +266,7 @@ test("a role that moved gives its waiting text to the new primary once, with or 
     await f.provider.send(intent(builder, "Two."), ["flint"]);
     f.primaries.builder = "moss";
     assert.equal(f.provider.list(1)[0]!.deliveries[0]!.reason,
-      "This role has another primary now. The text goes to that session.");
+      "This role has another primary now. The message goes to that chat.");
     f.plan("flint", null);
     if (hook) f.provider.primaryChanged("builder", "flint", "moss");
     // The old holder is ready first. That alone moves the text.
@@ -362,7 +362,7 @@ test("the primary comes from the grants of the task service: revoked or expired 
   double.emit({ type: "route", agent: moss });
   assert.deepEqual(left(double), []);
   assert.equal(provider.list(1)[0]!.deliveries[0]!.reason,
-    `Moved from ${flint} when the role changed its primary session. ${vacant("builder")}`);
+    `Moved from ${flint} when the role changed its primary chat. ${vacant("builder")}`);
 
   const wren = pair("c", 600_000);
   double.emit({ type: "route", agent: wren });

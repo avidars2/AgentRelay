@@ -78,7 +78,7 @@ for (const which of ["agent", "workspace"] as const) test(`at the limit of the $
   await quill.writes(id, "Third");
   const again = await look();
   assert.deepEqual([again.texts, again.waiting], [[], 1]);
-  assert.match(again.reason!, new RegExp(`^More texts wait, but the wakes of this hour are used up\\. Do not call inbox again before ${clockOf(from + 10 * minute)}\\.`));
+  assert.match(again.reason!, new RegExp(`^More messages wait, but the wakes of this hour are used up\\. Do not call inbox again before ${clockOf(from + 10 * minute)}\\.`));
   // Nothing about other agents, whose limit it is, or how many wakes there were.
   assert.doesNotMatch(again.reason!.replace(/\d\d:\d\d/, ""), /\d|workspace|agent/);
   assert.equal(stateOf(f, "Third").state, "queued");
@@ -91,7 +91,7 @@ for (const which of ["agent", "workspace"] as const) test(`at the limit of the $
   await chat(f, quill.who.identity);
   const back = await chat(f, who.identity);
   f.time.advance(from + 10 * minute - f.time.clock() - 1);
-  assert.match((await back.call("inbox")).reason!, /^More texts wait/);
+  assert.match((await back.call("inbox")).reason!, /^More messages wait/);
   f.time.advance(1);
   assert.deepEqual(await back.reads(), ["Third"]);
   assert.deepEqual(spent(f, "Sable"), [3, 3]);
@@ -137,7 +137,7 @@ test("at a limit the first look after a wake gets all that waits by then, and th
   await quill.writes(id, "C");
   const { texts, waiting, reason } = await look();
   assert.deepEqual([texts, waiting], [[], 1]);
-  assert.match(reason!, /^More texts wait/);
+  assert.match(reason!, /^More messages wait/);
   // It looked, so that wake worked.
   assert.equal(counts(f, "Sable")["codex read"], 2);
   assert.equal(counts(f, "Sable")["codex asked"], undefined);
@@ -156,7 +156,7 @@ test("a text of the operator is handed to a look at any limit, takes the others 
   await quill.writes(id, "Second");
   assert.deepEqual((await look()).texts, ["Second"]);
   await quill.writes(id, "Third");
-  assert.match((await look()).reason!, /^More texts wait/);
+  assert.match((await look()).reason!, /^More messages wait/);
   await tell(f, id, "Mine again");
   assert.deepEqual(await look(), { texts: ["Third", "Mine again"], ...none });
   assert.deepEqual(spent(f, "Sable"), [4, 4]);

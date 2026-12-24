@@ -309,7 +309,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       (intent.action === "disown" || (intent.action === "accept_change" && !!intent.warning));
     if (!answers && !able.available) return denied("unavailable", able.reason);
     if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
-      return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
+      return denied("unavailable", `Working sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
     if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
 

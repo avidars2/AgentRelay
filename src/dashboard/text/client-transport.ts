@@ -12,7 +12,7 @@ export type Pending = { request: string };
 
 const reasons = {
   looks: "It waits until this agent looks for its texts.",
-  lost: "The connection ended while the text was handed over. It is not known whether the agent got it. " +
+  lost: "The connection ended while the message was handed over. It is not known whether the agent got it. " +
     "It gets it again only when it asks."
 };
 
