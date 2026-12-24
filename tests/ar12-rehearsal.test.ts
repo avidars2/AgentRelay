@@ -17,6 +17,7 @@ import { notice } from "../src/connector/chat.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { admits, becomes, freeze, listed, openRoutes, waits } from "./ar12-machines-kit.js";
 import { route, settle, stateOf, tell } from "./ar12-text-kit.js";
 import { counts, desk, fakeCodex, modClient, quiet, reported, says, wayOf } from "./ar12-wake-kit.js";
@@ -57,7 +58,7 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     const page = await f.tab();
 
     // Both join. The page lists them with their client, folder and fingerprint.
-    const sable = await start(t, f.root, "site", "codex-mcp-client", {}, { threadId: "th_sable" });
+    const sable = await start(t, f.root, "site", "codex-mcp-client", {}, { threadId: threadId("sable") });
     const iris = await start(t, f.root, "game", "claude-code", { CLAUDE_CODE_SESSION_ID: "session-iris" });
     const joined = [await sable.ok("join"), await iris.ok("join")];
     assert.deepEqual(joined.map(item => item.agent), [null, null]);
@@ -110,7 +111,7 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     await page.shows(view => ["Two are out.", first.text].every(text => view.messages.some(item => item.text === text)), "both texts");
     assert.deepEqual([stateOf(f, first.text).state, stateOf(f, "Two are out.").state], ["acknowledged", "delivered"]);
     assert.deepEqual([counts(f, "Iris"), counts(f, "Sable")], [{ "claude-code read": 1 }, { "codex read": 1 }]);
-    assert.deepEqual(codex.runs()[0]!.args, ["queue", "--thread", "th_sable", "--message", notice]);
+    assert.deepEqual(codex.runs()[0]!.args, ["queue", "--thread", threadId("sable"), "--message", notice]);
 
     // They go on by themselves, a wake for each text, until the chain ends.
     let last = answered!.message;
@@ -184,7 +185,7 @@ test("two chats join, write to each other while idle, are woken, reach the limit
 
     // Whatever was submitted or started, it was only ever the fixed notice.
     assert.ok(mod.seen.submits.every(input => JSON.stringify(input) === JSON.stringify({ text: notice })));
-    assert.ok(codex.runs().every(run => run.args.join(" ") === `queue --thread th_sable --message ${notice}`));
+    assert.ok(codex.runs().every(run => run.args.join(" ") === `queue --thread ${threadId("sable")} --message ${notice}`));
   });
 
 test("chats on two paired services join, write to each other while idle, are woken at home, and are held and frozen from the other side",
@@ -193,8 +194,8 @@ test("chats on two paired services join, write to each other while idle, are wok
     const { host, away } = await twoMachines(t, { host: programs.host.program, away: programs.away.program }, true);
 
     // Each joins at home. The other machine hears of it once it has a session there.
-    const sable = await start(t, host.root, "site", "codex-mcp-client", {}, { threadId: "th_sable" });
-    const iris = await start(t, away.root, "game", "codex-mcp-client", {}, { threadId: "th_iris" });
+    const sable = await start(t, host.root, "site", "codex-mcp-client", {}, { threadId: threadId("sable") });
+    const iris = await start(t, away.root, "game", "codex-mcp-client", {}, { threadId: threadId("iris") });
     const [sableKey, irisKey] = [await sable.ok("join"), await iris.ok("join")].map(item => ({ fingerprint: String(item.fingerprint) }));
     await settle(100);
     assert.deepEqual([listed(host, "game"), listed(away, "site")], [undefined, undefined]);
@@ -255,5 +256,5 @@ test("chats on two paired services join, write to each other while idle, are wok
     await programs.host.ran(back);
     assert.equal(await sable.refused("inbox"), "frozen");
     for (const program of Object.values(programs)) assert.ok(program.runs().every(run => run.args.at(-1) === notice));
-    assert.deepEqual([programs.host.runs()[0]!.args[2], programs.away.runs()[0]!.args[2]], ["th_sable", "th_iris"]);
+    assert.deepEqual([programs.host.runs()[0]!.args[2], programs.away.runs()[0]!.args[2]], ["sable", "iris"].map(threadId));
   });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import type { ChatFrame, FrameOf } from "../src/dashboard/text/chat-frames.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
@@ -18,7 +19,7 @@ export const freeze = async (f: Service, enabled: boolean) => confirmed(await f.
 
 // A chat that joins its own machine, with a session there.
 export async function joins(f: Service, name: string, role: string, extra: object = {}) {
-  const client = await chat(f, undefined, { client: "codex", version: "1.2", folder: `/work/${name}`, wake: { route: "codex", thread: `th_${name}` } });
+  const client = await chat(f, undefined, { client: "codex", version: "1.2", folder: `/work/${name}`, wake: { route: "codex", thread: threadId(name) } });
   return Object.assign(client, { id: await f.start(client, name, role, extra), name });
 }
 export const listed = (f: Service, name: string) => f.view().clients.find(item => item.machine !== null && item.claims?.folder === name &&

@@ -29,6 +29,7 @@ const tryAgainMs = 10 * 60_000;
 const quietMs = 20_000;
 // Codex wakes in a row that a chat may leave unread.
 const mostIgnored = 2;
+const minuteMs = 60_000;
 const stops: Record<StopCode, string> = {
   expired: "The working session of this agent has ended.", frozen: "Everything is frozen, or the machine of this agent.",
   paused: "This agent is paused.", usage: "This agent has used up its usage.",
@@ -42,12 +43,17 @@ const reasons = {
   contested: "It is not clear whose chat this is. Another agent has named it too, or this agent named another chat before. " +
     "Revoke the access of the agent that is false or old.",
   ignored: "This chat did not read its last two wakes. It gets no further notice before it looks at its inbox itself.",
-  unsettled: "After its start, the service wakes no Codex chat before every agent with a running session has connected again.",
   program: "The Codex program could not be started on this computer.",
   none: "Its connector named no way to wake it.",
   plugin: "The AgentRelay plugin does not listen in this chat now.",
   listen: "This chat does not listen now."
 };
+const minutesTo = (at: number, now: number) => Math.ceil((at - now) / minuteMs);
+function unsettled(until: number, now: number) {
+  const left = minutesTo(until, now);
+  return "After its start, the service wakes no Codex chat before every agent with a running session has connected again, " +
+    `but it waits ten minutes at most. ${left} ${left === 1 ? "minute is" : "minutes are"} left.`;
+}
 
 export function createWakes({ db, clock, timers, messages, transport, kinds, stopOf, chats, askCodex, changed }: {
   db: DatabaseSync;
@@ -150,7 +156,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat) : null);
       if (reason) refuse(agent, chat.route, texts, reason);
       // A second notice would only queue behind the first one.
-      else if (chat.thread !== null && !chat.unsettled && !store.isOpen(agent, clock())) {
+      else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
         const free = chat.calledAt === null ? 0 : chat.calledAt + quietMs;
         if (free > clock()) quietAt = Math.min(quietAt ?? free, free);
         else wakeCodex(agent, chat.thread, texts);
@@ -171,7 +177,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     timer = undefined;
     if (closed) return;
     const now = clock();
-    const due = [store.nextEnd(now), chats()?.unsettledUntil() ?? null, brokenUntil > now ? brokenUntil : null, quietAt]
+    const hold = chats()?.unsettledUntil() ?? null;
+    // The reason names the minutes that are left, so each one changes the view.
+    const minute = hold === null ? null : hold - (minutesTo(hold, now) - 1) * minuteMs;
+    const due = [store.nextEnd(now), minute, brokenUntil > now ? brokenUntil : null, quietAt]
       .filter(at => at !== null);
     if (due.length) timer = timers.set(tick, Math.max(1, Math.min(...due) - now));
   }
@@ -237,7 +246,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         if (reason) return never(reason);
         switch (chat.route) {
           case "codex": {
-            const why = codexBarred(agent, chat) ?? (chat.unsettled ? reasons.unsettled : null);
+            const why = codexBarred(agent, chat) ?? (chat.unsettled === null ? null : unsettled(chat.unsettled, clock()));
             return why ? never(why) : { way: "wakes", reason: null };
           }
           case "claude-code": return chat.listening ? { way: "wakes", reason: null } : never(reasons.plugin);

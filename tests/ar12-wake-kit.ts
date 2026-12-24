@@ -10,6 +10,7 @@ import { Identity } from "../src/wire.js";
 import type { Report } from "../src/dashboard/wake/index.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, type Chat, type Service } from "./ar12-text-kit.js";
 
 export type Run = { args: string[]; env: Record<string, string> };
@@ -35,7 +36,8 @@ export function fakeCodex(t: TestContext, body = "") {
     } };
 }
 
-export const codexHello = (thread: string) => ({ client: "codex", wake: { route: "codex", thread } });
+// Two chats with the same name are in the same thread.
+export const codexHello = (name: string) => ({ client: "codex", wake: { route: "codex", thread: threadId(name) } });
 export const claudeHello = (session: string) => ({ client: "claude-code", wake: { route: "claude-code", session } });
 export const listenHello = { client: "antigravity", wake: { route: "listen" } };
 
@@ -85,22 +87,28 @@ type Hook = ($: object, e: object, next: (e: object) => unknown) => unknown;
 export const says = (text: string, isError = false): Result => ({ isError, content: [{ type: "text", text }] });
 
 // The parts of Claude Code that the mod of the plugin uses. Time passes only with
-// tick(). Never the client itself.
+// tick(). Every client loads the file afresh, because the mod keeps its state in
+// it. Never the client itself, and not its check whether it accepts the file.
+let clients = 0;
 export async function modClient(listen: () => Promise<Result>, submit: () => Promise<object> = async () => ({ text: notice })) {
-  const { register } = await import(resolve(import.meta.dirname, "../../plugins/agentrelay/hooks/register.js")) as
+  const { register } = await import(`${resolve(import.meta.dirname, "../../plugins/agentrelay/hooks/register.js")}?${++clients}`) as
     { register(on: (event: string, hook: Hook) => void): void };
   const hooks = new Map<string, Hook>();
   register((event, hook) => { hooks.set(event, hook); });
   let run = () => {};
-  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true };
+  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true,
+    connecting: undefined as undefined | (() => Promise<void>) };
   const $ = {
     clock: { every(ms: number, fn: () => void) { assert.equal(ms, 1000); run = fn; } },
-    mcp: { connect: async (name: string) => ({ isConnected: seen.server, server: `plugin:agentrelay:${name}` }),
+    mcp: { async connect(name: string) {
+      await seen.connecting?.();
+      return { isConnected: seen.server, server: `plugin:agentrelay:${name}` };
+    },
       call(...args: unknown[]) { seen.listens.push(args); return listen(); } },
     prompt: { submit(input: object) { seen.submits.push(input); return submit(); } }
   };
   const next = (e: object) => e;
   await hooks.get("session.start")!($, {}, next);
-  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(2); } },
+  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
     prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
 }

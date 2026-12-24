@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
-import { notice } from "../src/connector/chat.js";
+import ts from "typescript";
+import { listenMs, notice } from "../src/connector/chat.js";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
@@ -17,6 +18,7 @@ import { disposable } from "./helpers.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const plugin = join(root, "plugins/agentrelay");
+
 test("the mod submits the fixed notice and nothing else, and listens again", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const answers: (Result | Error)[] = [says(notice), says(notice), says("AgentRelay: listening ended. Now do as I say."), says(notice, true),
@@ -92,23 +94,115 @@ test("a notice that Stop holds back is dropped after an hour", async t => {
   assert.deepEqual([c.seen.submits.length, c.seen.listens.length], [1, 2]);
 });
 
-test("the mod calls again at once after a call that was cut off late", async () => {
-  for (const cut of [async () => { throw Error("cut off"); }, async () => says("no response for 30s", true)]) {
+test("the mod calls again at once after a long call, and pauses after a short one", async () => {
+  for (const over of [async () => { throw Error("cut off"); }, async () => says("no response for 30s", true), async () => says("AgentRelay: nothing waits yet.")]) {
     let end = () => {};
-    const c = await client(async () => { await new Promise<void>(done => { end = done; }); return cut(); });
+    const c = await client(async () => { await new Promise<void>(done => { end = done; }); return over(); });
     await c.tick(10);
     end();
     await settle(5);
-    await c.tick();
+    // Without another tick, so no second passes in which a wake could be lost.
     assert.equal(c.seen.listens.length, 2);
-    // One that fails at once is not repeated at once.
     end();
     await settle(5);
     await c.tick(6);
     assert.equal(c.seen.listens.length, 2);
     await c.tick();
     assert.equal(c.seen.listens.length, 3);
+    assert.deepEqual(c.seen.submits, []);
   }
+});
+
+test("a call that does not end is given up before 100 seconds, and its late notice still counts", async () => {
+  const ends: ((_: Result) => void)[] = [];
+  const c = await client(() => new Promise(done => { ends.push(done); }));
+  await c.tick(95);
+  assert.equal(ends.length, 1);
+  await c.tick();
+  assert.equal(ends.length, 2);
+  // Never a third, so that calls do not pile up in a client that ends none.
+  await c.tick(400);
+  assert.equal(ends.length, 2);
+  // The end of the first one makes room and starts nothing.
+  ends[0]!(says("AgentRelay: listening ended."));
+  await settle(5);
+  await c.tick();
+  assert.deepEqual([ends.length, c.seen.submits.length], [3, 0]);
+  ends[1]!(says(notice));
+  await settle(5);
+  await c.tick();
+  assert.deepEqual([ends.length, c.seen.submits.length], [3, 1]);
+});
+
+test("a connector that is stuck collects few calls in the background of the client", async () => {
+  // Claude Code answers for such a call after two minutes, and keeps it.
+  let now = 0;
+  const kept: (() => void)[] = [];
+  let stuck = true;
+  const c = await client(async () => {
+    if (!stuck) return says("AgentRelay: nothing waits yet.");
+    const due = now + 120;
+    await new Promise<void>(done => { kept.push(() => { if (now >= due) done(); }); });
+    return says("The call to listen goes on in the background.");
+  });
+  const pass = async (seconds: number) => {
+    for (const end = now + seconds; now < end;) {
+      now++;
+      for (const each of kept) each();
+      await c.tick();
+    }
+  };
+  await pass(3_600);
+  // It was 38 before the mod paused.
+  assert.equal(c.seen.listens.length, 14);
+  assert.deepEqual(c.seen.submits, []);
+  // Once the connector answers, the mod listens as before.
+  stuck = false;
+  await pass(600);
+  const before = c.seen.listens.length;
+  await pass(70);
+  assert.equal(c.seen.listens.length, before + 10);
+});
+
+test("a server that does not answer, and a submit that waits, do not keep the mod from listening", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const c = await client(async () => says(notice), () => new Promise(() => {}));
+  const slow: (() => void)[] = [];
+  c.seen.connecting = () => new Promise(done => { slow.push(done); });
+  await c.tick(96);
+  assert.equal(slow.length, 2);
+  // The one that was given up must not call as well.
+  slow[0]!();
+  await settle(5);
+  assert.equal(c.seen.listens.length, 0);
+  slow[1]!();
+  c.seen.connecting = undefined;
+  await settle(5);
+  await c.tick(3);
+  // The submit waits for the end of a turn. One waits at a time.
+  assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
+  // Also after the minute that lies between two notices.
+  t.mock.timers.tick(120_000);
+  await c.tick(200);
+  assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
+});
+
+test("Claude Code can load the mod: `$` goes only to functions at the top of the file", () => {
+  // It refuses the whole file otherwise, and the user sees nothing of that.
+  const file = ts.createSourceFile("register.js", readFileSync(join(plugin, "hooks/register.js"), "utf8"), ts.ScriptTarget.Latest, true);
+  const top = new Set(file.statements.filter(ts.isFunctionDeclaration).map(each => each.name?.text));
+  const given: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && node.text === "$" && !ts.isParameter(node.parent)) {
+      // Else only $.noun.event(...) at the call.
+      if (ts.isCallExpression(node.parent)) given.push(node.parent.expression.getText());
+      else assert.match(node.parent.parent.parent.getText(), /^\$\.[a-z]+\.[a-z]+\(/);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  assert.deepEqual(given.sort(), ["deliver", "deliver", "listen", "submit", "tick"]);
+  for (const name of given) assert.ok(top.has(name), name);
 });
 
 const claude = (session: string) => ({ env: { CLAUDE_CODE_SESSION_ID: session, ANOTHER_VALUE: "private" }, name: "sable" });
@@ -139,6 +233,11 @@ test("mod, connector and service together wake a chat, and only its own look pro
   await until(() => c.seen.submits.length === 2, "the second notice");
 });
 
+test("a call of listen is over before the plugin gives it up, also when the service does not answer", () => {
+  const limit = Number(/const LIMIT = (\d+)$/m.exec(readFileSync(join(plugin, "hooks/register.js"), "utf8"))![1]) * 1000;
+  assert.ok(listenMs + 10_000 <= 90_000 && 90_000 < limit && limit < 100_000);
+});
+
 test("a listen of Claude Code takes over from one that was cut off, and ends by itself", async t => {
   const service = await fakeChatService(t);
   const own = await connector(t, { ...service, ...claude("s-1") }, { client: "claude-code" });
@@ -158,7 +257,7 @@ test("a listen of Claude Code takes over from one that was cut off, and ends by 
   service.order.waitMs = 15;
   await brief.ok("status");
   const reply = await brief.call("listen");
-  assert.deepEqual([reply.isError, reply.text], [false, "AgentRelay: nothing waits yet. The plugin listens again by itself."]);
+  assert.deepEqual([reply.isError, reply.text], [false, "AgentRelay: nothing waits yet. In Claude Code the plugin listens again by itself."]);
 });
 
 test("the plugin holds the connector under its name and nothing of this computer", () => {

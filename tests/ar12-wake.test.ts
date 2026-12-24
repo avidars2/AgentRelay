@@ -9,6 +9,7 @@ import { codexQueue } from "../src/dashboard/wake/codex.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
 import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf } from "./ar12-wake-kit.js";
@@ -20,16 +21,16 @@ test("a waiting text wakes the Codex thread of its agent with the fixed notice a
   process.env.AR12_PLANTED = "must stay here";
   t.after(() => { delete process.env.AR12_PLANTED; });
   const { f, codex, join } = await desk(t);
-  const sable = await join("Sable", codexHello("th_sable"));
-  await join("Iris", codexHello("th_iris"), "reviewer");
+  const sable = await join("Sable", codexHello("sable"));
+  await join("Iris", codexHello("iris"), "reviewer");
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
   await tell(f, sable.id, "Secret plan --remote --resume");
   await codex.ran(1);
   const [run] = codex.runs();
-  assert.deepEqual(run!.args, ["queue", "--thread", "th_sable", "--message", notice]);
+  assert.deepEqual(run!.args, ["queue", "--thread", threadId("sable"), "--message", notice]);
   assert.equal(notice, "AgentRelay: a message waits. Call the inbox tool of agentrelay.");
   const said = JSON.stringify(run);
-  for (const word of ["Secret", "th_iris", sable.id, "Sable", "must stay here", "AR12_PLANTED"]) assert.ok(!said.includes(word), word);
+  for (const word of ["Secret", threadId("iris"), sable.id, "Sable", "must stay here", "AR12_PLANTED"]) assert.ok(!said.includes(word), word);
   // The program ended well, and that proves nothing.
   assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
   f.settled("a wake");
@@ -47,7 +48,7 @@ test("a waiting text wakes the Codex thread of its agent with the fixed notice a
 
 test("one wake for each text, and no second notice behind one that nobody has read", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"), "builder", { durationMs: 8 * hour });
+  const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour });
   await tell(f, id, "One");
   await tell(f, id, "Two");
   await tell(f, id, "Three");
@@ -77,8 +78,8 @@ test("one wake for each text, and no second notice behind one that nobody has re
 
 test("a chat that two agents name is never woken, also after one of them has gone", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const sable = await join("Sable", codexHello("th_same"));
-  const iris = await join("Iris", codexHello("TH_same"), "reviewer");
+  const sable = await join("Sable", codexHello("same"));
+  const iris = await join("Iris", { client: "codex", wake: { route: "codex", thread: threadId("same").toUpperCase() } }, "reviewer");
   await tell(f, sable.id, "For Sable");
   await tell(f, iris.id, "For Iris");
   await codex.ran(0);
@@ -90,35 +91,35 @@ test("a chat that two agents name is never woken, also after one of them has gon
   await tell(f, sable.id, "Again for Sable");
   await codex.ran(0);
   // Its access is what counts, not the connection and not what it says later.
-  const other = await chat(f, iris.who.identity, codexHello("th_iris"));
+  const other = await chat(f, iris.who.identity, codexHello("iris"));
   await codex.ran(0);
   for (const name of ["Sable", "Iris"]) assert.match(wayOf(f, name).reason!, /Another agent has named it too, or this agent named another chat before/);
   f.settled("a contested chat");
   await act(f, { kind: "revoke", agentId: iris.id });
   await until(() => other.closed(), "the end of the revoked connection");
   await codex.ran(1);
-  assert.deepEqual([codex.threads(), wayOf(f, "Sable")], [["th_same"], { way: "wakes", reason: null }]);
+  assert.deepEqual([codex.threads(), wayOf(f, "Sable")], [[threadId("same")], { way: "wakes", reason: null }]);
   f.settled("a chat that belongs to one agent again");
 });
 
 test("an agent that named the thread of another one later does not keep its owner from waking", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const iris = await join("Iris", codexHello("th_iris"), "reviewer");
+  const iris = await join("Iris", codexHello("iris"), "reviewer");
   await iris.who.leave();
-  await (await chat(f, iris.who.identity, codexHello("th_victim"))).leave();
-  await chat(f, iris.who.identity, codexHello("th_iris"));
-  const sable = await join("Sable", codexHello("th_victim"));
+  await (await chat(f, iris.who.identity, codexHello("victim"))).leave();
+  await chat(f, iris.who.identity, codexHello("iris"));
+  const sable = await join("Sable", codexHello("victim"));
   for (const name of ["Sable", "Iris"]) assert.deepEqual(wayOf(f, name), { way: "wakes", reason: null });
   await tell(f, sable.id, "One");
   await codex.ran(1);
-  assert.deepEqual(codex.threads(), ["th_victim"]);
+  assert.deepEqual(codex.threads(), [threadId("victim")]);
 });
 
 test("a chat that resumed under a new key is woken once the old key has no access", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const old = await join("Sable", codexHello("th_same"));
+  const old = await join("Sable", codexHello("same"));
   await old.who.leave();
-  const now = await join("Sable again", codexHello("th_same"));
+  const now = await join("Sable again", codexHello("same"));
   await tell(f, now.id, "One");
   await codex.ran(0);
   await act(f, { kind: "revoke", agentId: old.id });
@@ -127,7 +128,7 @@ test("a chat that resumed under a new key is woken once the old key has no acces
 
 test("a Codex chat that leaves two wakes in a row unread gets no more before it looks", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"), "builder", { durationMs: 8 * hour });
+  const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour });
   for (const count of [1, 2]) {
     await tell(f, id, `Text ${count}`);
     await codex.ran(count);
@@ -143,7 +144,7 @@ test("a Codex chat that leaves two wakes in a row unread gets no more before it 
   // A restart does not forget it, and other calls are no look.
   await who.leave();
   await f.restart();
-  const back = await chat(f, who.identity, codexHello("th_sable"));
+  const back = await chat(f, who.identity, codexHello("sable"));
   await back.call("agents");
   await back.call("inbox", { repeat: true });
   quiet(f);
@@ -179,7 +180,7 @@ test("agents that name one Claude Code session are each woken over their own con
 
 test("the hourly limit refuses, and when it lifts there is one wake for all that waits", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"), "builder", { durationMs: 8 * hour, wake: { enabled: true, perHour: 2 } });
+  const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour, wake: { enabled: true, perHour: 2 } });
   assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 2 });
   for (const count of [1, 2]) {
     await tell(f, id, `Text ${count}`);
@@ -205,7 +206,7 @@ test("the hourly limit refuses, and when it lifts there is one wake for all that
 
 test("each switch stops the wakes of Codex and of a chat that listens", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const sable = await join("Sable", codexHello("th_sable"));
+  const sable = await join("Sable", codexHello("sable"));
   const iris = await join("Iris", claudeHello("session-iris"), "reviewer");
   let open = watch(iris.who);
   await settle();
@@ -239,7 +240,7 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   assert.equal(open.done, false);
 });
 
-for (const [route, hello] of [["codex", codexHello("th_x")], ["claude-code", claudeHello("session-x")], ["listen", listenHello]] as const) {
+for (const [route, hello] of [["codex", codexHello("x")], ["claude-code", claudeHello("session-x")], ["listen", listenHello]] as const) {
   test(`no wake through ${route} while frozen, paused, expired or revoked`, slow, async t => {
     const { f, codex, join } = await desk(t);
     const { who, id } = await join("Sable", hello);
@@ -298,7 +299,7 @@ for (const [route, hello] of [["codex", codexHello("th_x")], ["claude-code", cla
 
 test("counts, outcomes and what was asked for survive a restart", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const { who, id } = await join("Sable", codexHello("sable"));
   await tell(f, id, "One");
   await codex.ran(1);
   await who.leave();
@@ -306,7 +307,7 @@ test("counts, outcomes and what was asked for survive a restart", slow, async t 
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
   assert.deepEqual(wayOf(f, "Sable"), { way: "on request",
     reason: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs. If it does not, ask the chat to call status." });
-  const back = await chat(f, who.identity, codexHello("th_sable"));
+  const back = await chat(f, who.identity, codexHello("sable"));
   await codex.ran(1);
   await back.reads();
   assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
@@ -324,36 +325,66 @@ test("counts, outcomes and what was asked for survive a restart", slow, async t 
 
 test("after a start no Codex chat is woken before every agent with a running session was heard", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const sable = await join("Sable", codexHello("th_sable"));
-  const iris = await join("Iris", codexHello("th_iris"), "reviewer", { durationMs: 30 * minute });
+  const sable = await join("Sable", codexHello("sable"));
+  const iris = await join("Iris", codexHello("iris"), "reviewer", { durationMs: 30 * minute });
   const quiet = await join("Moss", claudeHello("session-moss"), "reviewer");
+  f.time.advance(26 * minute);
   for (const { who } of [sable, iris, quiet]) await who.leave();
   await f.restart();
   // Iris could name the same thread, and nobody has heard from her yet.
-  const back = await chat(f, sable.who.identity, codexHello("th_sable"));
+  const back = await chat(f, sable.who.identity, codexHello("sable"));
   await tell(f, sable.id, "One");
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session/);
+  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session .* ten minutes at most\. 10 minutes are left\.$/);
   assert.deepEqual(counts(f, "Sable"), {});
   // One that listens is told over its own connection.
   const moss = await chat(f, quiet.who.identity, claudeHello("session-moss"));
   await tell(f, quiet.id, "One");
   assert.equal((await watch(moss).answer()).end, "waiting");
   await codex.ran(0);
-  // Its session ends, and nobody else is missing.
-  f.time.advance(30 * minute);
+  // Only that of Iris is missing now, and hers ends in four minutes.
+  assert.match(wayOf(f, "Sable").reason!, / 4 minutes are left/);
+  f.time.advance(4 * minute);
   f.settled("the end of the wait for the others");
   await codex.ran(1);
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
   // Heard once is enough, also after it has left again.
   await back.leave();
   await f.restart();
-  const last = await chat(f, sable.who.identity, codexHello("th_sable"));
+  const last = await chat(f, sable.who.identity, codexHello("sable"));
   const again = await chat(f, quiet.who.identity, claudeHello("session-moss"));
   await again.leave();
   await last.leave();
-  await chat(f, sable.who.identity, codexHello("th_sable"));
+  await chat(f, sable.who.identity, codexHello("sable"));
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
+});
+
+test("a chat that was closed for good holds back Codex for ten minutes after a start, and not longer", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const sable = await join("Sable", codexHello("sable"));
+  const iris = await join("Iris", codexHello("iris"), "reviewer", { durationMs: 8 * hour });
+  for (const { who } of [sable, iris]) await who.leave();
+  await f.restart();
+  await chat(f, sable.who.identity, codexHello("sable"));
+  await tell(f, sable.id, "One");
+  for (const left of ["10 minutes are", "9 minutes are"]) {
+    assert.ok(wayOf(f, "Sable").reason!.endsWith(` ${left} left.`), left);
+    f.time.advance(minute);
+    f.settled("a minute less");
+  }
+  f.time.advance(7 * minute + 1);
+  assert.match(wayOf(f, "Sable").reason!, / 1 minute is left\.$/);
+  await codex.ran(0);
+  f.time.advance(minute);
+  f.settled("the end of the wait for the others");
+  assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
+  await codex.ran(1);
+  // A thread that two keys name stays in doubt after that.
+  await chat(f, iris.who.identity, codexHello("sable"));
+  assert.match(wayOf(f, "Sable").reason!, /Another agent named the same chat/);
+  await tell(f, sable.id, "Two");
+  f.time.advance(hour + minute);
+  await codex.ran(1);
 });
 
 test("a chat that listens is told once for each text, over a new connection too", slow, async t => {
@@ -403,7 +434,7 @@ test("a Codex program that cannot start is a refused wake, and is tried again la
   const { f, codex, join } = await desk(t);
   f.setup.codex = path(f.stateDirectory, "no-such-program");
   await f.restart();
-  const { id } = await join("Sable", codexHello("th_sable"));
+  const { id } = await join("Sable", codexHello("sable"));
   await tell(f, id, "One");
   await settle(200);
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex refused": 1 }, 0]);
@@ -419,7 +450,7 @@ test("a Codex program that cannot start is a refused wake, and is tried again la
 
 test("a program that fails or hangs proves nothing and is not run again for the same text", slow, async t => {
   const { f, codex, join } = await desk(t, "if (process.argv[3]) setInterval(() => {}, 1000);");
-  const { id } = await join("Sable", codexHello("th_sable"));
+  const { id } = await join("Sable", codexHello("sable"));
   await tell(f, id, "One");
   await codex.ran(1);
   await act(f, { kind: "pause", agentId: id, paused: true });
@@ -428,19 +459,34 @@ test("a program that fails or hangs proves nothing and is not run again for the 
   assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
   const failing = fakeCodex(t, "process.exit(3);");
   const problems: string[] = [];
-  codexQueue(failing.program)("th_1", () => problems.push("not started"));
+  codexQueue(failing.program)(threadId("1"), () => problems.push("not started"));
   await failing.ran(1);
   assert.deepEqual(problems, []);
   // An id that could be read as an option never becomes an argument.
-  for (const id of ["--remote", "-x", "", "a b", "a\nb", "x".repeat(129)]) {
+  for (const id of ["--remote", "-x", "", "a b", "a\nb", "x".repeat(129), "roof-plan", threadId("1").replaceAll("-", ""), `${threadId("1")}\n`]) {
     assert.throws(() => codexQueue(failing.program)(id, () => {}), /Not a thread id/);
   }
   await failing.ran(1);
 });
 
+test("a chat cannot name a Codex thread by its name", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await who.leave();
+  const back = await chat(f, who.identity, null);
+  for (const thread of ["roof-plan", "Roof plan", `${threadId("sable")}.`]) {
+    assert.equal((await back.call("hello", { client: "codex", wake: { route: "codex", thread } })).error, "invalid");
+  }
+  await tell(f, id, "One");
+  await codex.ran(0);
+  assert.equal((await back.call("hello", codexHello("sable"))).error, undefined);
+  await codex.ran(1);
+  assert.deepEqual(codex.threads(), [threadId("sable")]);
+});
+
 test("the settings follow the rules of the page", slow, async t => {
   const { f, join } = await desk(t);
-  const { id } = await join("Sable", codexHello("th_sable"));
+  const { id } = await join("Sable", codexHello("sable"));
   const stale = { policyVersion: 1 };
   await act(f, { kind: "route", from: "builder", to: "reviewer", tier: "B" });
   const wake = (extra: object) => f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 10, ...extra });
@@ -467,11 +513,11 @@ test("the settings follow the rules of the page", slow, async t => {
 
 test("an agent that comes back does not share its chat with itself", slow, async t => {
   const { f, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const { who, id } = await join("Sable", codexHello("sable"));
   await who.leave();
   // It says hello while its session has ended, and the operator extends it.
   f.time.advance(2 * hour + 1);
-  const back = await chat(f, who.identity, codexHello("th_sable"));
+  const back = await chat(f, who.identity, codexHello("sable"));
   await act(f, { kind: "session", agentId: id, confirmed: false, durationMs: 2 * hour });
   assert.equal(f.agent("Sable").wakeShared, undefined);
   assert.ok(f.app.claimsOf(id));
@@ -481,11 +527,11 @@ test("an agent that comes back does not share its chat with itself", slow, async
 
 test("a claim is remembered when its connection ends after its session", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const sable = await join("Sable", codexHello("th_same"));
+  const sable = await join("Sable", codexHello("same"));
   f.time.advance(2 * hour + 1);
   await sable.who.leave();
   await act(f, { kind: "session", agentId: sable.id, confirmed: false, durationMs: 2 * hour });
-  const thief = await join("Iris", codexHello("th_same"), "reviewer");
+  const thief = await join("Iris", codexHello("same"), "reviewer");
   assert.equal(f.app.claimsOf(thief.id), null);
   await tell(f, thief.id, "One");
   await codex.ran(0);
@@ -493,7 +539,7 @@ test("a claim is remembered when its connection ends after its session", slow, a
 
 test("the record that copies had no place goes with the access of the sender", slow, async t => {
   const { f, join } = await desk(t);
-  const { id } = await join("Sable", codexHello("th_sable"));
+  const { id } = await join("Sable", codexHello("sable"));
   const rows = () => {
     const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
     try { return db.prepare("SELECT sender FROM dash_copies_full").all().map(row => row.sender); } finally { db.close(); }
@@ -510,7 +556,7 @@ test("the record that copies had no place goes with the access of the sender", s
 test("the launcher of Codex and its program both end at a freeze, a pause, a second wake and the end of the service", slow, async t => {
   const hanging = launcher(t);
   const { f, join } = await desk(t, "", hanging.codex);
-  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const { who, id } = await join("Sable", codexHello("sable"));
   for (const [wake, end] of [
     [1, () => act(f, { kind: "freeze", enabled: true })],
     [2, () => act(f, { kind: "pause", agentId: id, paused: true })]
@@ -539,7 +585,7 @@ test("the launcher of Codex and its program both end at a freeze, a pause, a sec
 test("a Codex program that hangs ends at its own time limit, with its child", slow, async t => {
   const hanging = launcher(t);
   const ask = codexQueue(hanging.codex.program, process.env, 2_000);
-  const end = ask("th_1", () => assert.fail("it did start"));
+  const end = ask(threadId("1"), () => assert.fail("it did start"));
   await hanging.both(1);
   assert.equal(hanging.living().length, 2);
   await hanging.gone();
@@ -548,7 +594,7 @@ test("a Codex program that hangs ends at its own time limit, with its child", sl
 
 test("a Codex chat is woken through Codex also while it listens or waits without a handover", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const { who, id } = await join("Sable", codexHello("sable"));
   const open = watch(who, { again: true });
   await settle();
   quiet(f);
@@ -559,7 +605,7 @@ test("a Codex chat is woken through Codex also while it listens or waits without
 
 test("a Codex chat in a turn collects no notices", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const { who, id } = await join("Sable", codexHello("sable"));
   await tell(f, id, "First");
   await codex.ran(1);
   for (let count = 0; count < 35; count++) {
@@ -578,17 +624,17 @@ test("a Codex chat in a turn collects no notices", slow, async t => {
 
 test("a key that names a second Codex chat does not have that one woken", slow, async t => {
   const { f, codex, join } = await desk(t);
-  const { who, id } = await join("Sable", codexHello("th_own"));
+  const { who, id } = await join("Sable", codexHello("own"));
   await who.leave();
-  const back = await chat(f, who.identity, codexHello("th_private"));
+  const back = await chat(f, who.identity, codexHello("private"));
   await tell(f, id, "One");
   await codex.ran(0);
   assert.match(wayOf(f, "Sable").reason!, /named another chat before/);
   assert.deepEqual(counts(f, "Sable"), { "codex refused": 1 });
   await back.leave();
-  await chat(f, who.identity, codexHello("th_own"));
+  await chat(f, who.identity, codexHello("own"));
   await codex.ran(1);
-  assert.deepEqual(codex.threads(), ["th_own"]);
+  assert.deepEqual(codex.threads(), [threadId("own")]);
 });
 
 test("a chat that listens hears of one text twice at most", slow, async t => {

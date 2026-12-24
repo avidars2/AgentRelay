@@ -1,7 +1,7 @@
 // Opt-in measurements of joined chats for docs/ar12/evidence.md, beside those of
 // ar4-integration-measure.ts and counted in the same way. Build first, then:
 //
-//   node dist/tests/ar12-measure.js [idle seconds, default 60]
+//   node dist/tests/ar12-measure.js [idle seconds, default 60] [seconds of listening, default the same]
 //
 // Outside the *.test.js glob, because the numbers belong to one machine. The
 // service and two built connectors run as programs of their own, in real time.
@@ -19,12 +19,14 @@ import { Identity } from "../src/wire.js";
 import { place, type Tab } from "./ar4-host-support.js";
 import { openService, operator } from "./ar4-integration-kit.js";
 import type { Counters } from "./ar4-integration-service.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, opId, type Chat, type Service } from "./ar12-text-kit.js";
 import { claudeHello, codexHello, fakeCodex } from "./ar12-wake-kit.js";
 import { temporaryHome } from "./temp-home.js";
 
 const seconds = Number(process.argv[2] ?? 60);
-if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3_600) throw Error("Idle seconds must be 1 to 3600");
+const listened = Number(process.argv[3] ?? seconds);
+for (const value of [seconds, listened]) if (!Number.isInteger(value) || value < 1 || value > 3_600) throw Error("Seconds must be 1 to 3600");
 const ends: (() => unknown)[] = [];
 const cleanup = { after(run: () => unknown) { ends.push(run); } } as unknown as TestContext;
 const home = realpathSync(temporaryHome());
@@ -150,28 +152,37 @@ try {
   }, look);
   assert.equal(codex.runs().length, 5);
 
-  // The built connectors: one that only joined, one that listens.
-  const quiet = await connector("codex-mcp-client", {}, { threadId: "th_quiet" });
+  // The built connectors: one that only joined, two that listen later.
+  const quiet = await connector("codex-mcp-client", {}, { threadId: threadId("quiet") });
   const listening = await connector("claude-code", { CLAUDE_CODE_SESSION_ID: "session-listens" });
-  for (const [who, name] of [[quiet, "Quiet"], [listening, "Listening"]] as const) {
+  const hanging = await connector("antigravity-client", {}, { "antigravity.google/conversation_id": "conversation-hangs" });
+  for (const [who, name] of [[quiet, "Quiet"], [listening, "Listening"], [hanging, "Hanging"]] as const) {
     await grant(String(JSON.parse(await who.call("join")).fingerprint), name, "reviewer");
   }
   // Moss does not listen any more. The page says so after ten seconds.
   await wait(12_000);
-  await measure(`idle ${seconds} s, 10 joined chats, two of them with the built connector`, 1, () => wait(seconds * 1_000));
-  void listening.call("listen").catch(() => {});
-  await wait(1_000);
-  const start = [quiet.used(), listening.used()];
-  await measure(`idle ${seconds} s, one of them listens`, 1, () => wait(seconds * 1_000));
-  const end = [quiet.used(), listening.used()];
+  await measure(`idle ${seconds} s, 11 joined chats, three of them with the built connector`, 1, () => wait(seconds * 1_000));
+  // The plugin calls listen again each time that it ends. Antigravity holds one call.
+  const uses: string[] = [];
+  async function listens(what: string, who: typeof listening, again: boolean) {
+    let over = false, calls = 0;
+    void (async () => { do { calls++; await who.call("listen"); } while (again && !over); })().catch(() => {});
+    await wait(1_000);
+    const [start, first] = [who.used(), calls];
+    await measure(`${listened} s, ${what}`, 1, () => wait(listened * 1_000));
+    uses.push(`${what}: ${calls - first} new calls of listen, ${round(who.used().cpuS - start.cpuS)} s CPU of its connector, ${who.used().rssMiB} MiB resident.`);
+    over = true;
+  }
+  await listens("one Claude Code chat with the plugin listens", listening, true);
+  // Its last call ends, and the page says so after ten seconds.
+  await wait(95_000);
+  await listens("one Antigravity chat listens", hanging, false);
 
   console.log(`Node ${process.version}, ${process.platform} ${process.arch}. Means where runs is above 1, and the median for the time.`);
   const names = Object.keys(rows[0]!) as (keyof Row)[];
   console.log(`| ${names.join(" | ")} |\n|${names.map(() => " --- |").join("")}`);
   for (const row of rows) console.log(`| ${names.map(name => row[name]).join(" | ")} |`);
-  for (const [index, name] of ["joined only", "listening"].entries()) {
-    console.log(`Connector, ${name}: ${end[index]!.rssMiB} MiB resident, ${round(end[index]!.cpuS - start[index]!.cpuS)} s CPU in ${seconds} s.`);
-  }
+  for (const line of [...uses, `only joined: ${quiet.used().cpuS} s CPU since its start, ${quiet.used().rssMiB} MiB resident.`]) console.log(line);
   const { heap, rss, peakRss } = await service.counters();
   console.log(`Service: heap ${round(heap / 1_048_576)} MiB, resident ${round(rss / 1_048_576)} MiB, peak ${round(peakRss / 1_048_576)} MiB.`);
 } finally {

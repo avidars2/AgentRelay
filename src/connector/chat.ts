@@ -13,19 +13,19 @@ export const notice = "AgentRelay: a message waits. Call the inbox tool of agent
 const again = "Do not call listen again until the user asks.";
 // Fixed words for each way that listening can end. The service gives a reason
 // too, but a tool that wakes a chat says nothing that it did not write itself.
+// Whatever passes, such as a freeze, a pause or a stopped service, ends nothing:
+// the end of this call can start a turn, and nobody would listen after it.
 const ends: Record<string, string> = {
-  frozen: "The operator froze the workspace or this machine.",
-  held: "The operator paused this agent, its usage is used up, or its machine is not trusted.",
-  paused: "The operator paused this agent.",
-  usage: "This agent reported that its usage is used up.",
-  untrusted: "The machine of this agent is not trusted.",
   expired: "The working session of this agent has ended.",
   no_session: "The operator has not started a working session for this agent.",
+  revoked: "The operator revoked this agent.",
+  guest: "The service knows the key of this chat as that of a managed guest.",
   stopped: "The wait was stopped.",
   service_off: "The AgentRelay service is not running.",
-  moved: "This window now shows another conversation. Only a restart of the client lets this one listen again.",
-  [lost]: "The connection to the AgentRelay service ended. The service stopped, or the operator revoked this agent."
+  moved: "This window now shows another conversation. Only a restart of the client lets this one listen again."
 };
+// The answers of the service after which listening goes on.
+const passes = new Set(["time", "frozen", "held", "paused", "usage", "untrusted", "stopped", "rate", "busy", "failed", lost]);
 const listeningEnded = (code: string) => `AgentRelay: listening ended. ${ends[code] ?? "The service refused to go on."} ${again}`;
 
 export type ChatOptions = {
@@ -36,19 +36,22 @@ export type ChatOptions = {
   // For tests.
   answerMs?: number;
   listenMs?: number;
+  brakeMs?: number;
   returnMs?: readonly [first: number, longest: number];
 };
 type Listening = { signal: AbortSignal; end(): void; done: Promise<unknown> };
 // A program that renews its wait pauses this long when the service does not
 // hold it, see docs/ar12/frames.md.
 const brakeMs = 5_000;
-// Claude Code gives up a tool call after 30 minutes without an answer, and may
-// not say so. Its plugin calls again, so a call there ends well before that.
-const claudeListenMs = 20 * 60_000;
+// Claude Code moves a tool call to the background after two minutes, and the end
+// of such a call starts a model turn. So a call there ends well before that, and
+// the plugin calls again. A service that does not answer adds ten seconds at
+// most. Only Antigravity is known to hold a call for longer.
+export const listenMs = 80_000;
 // Codex takes control back after about 31 seconds and leaves the call open. A
 // text that came after that would go to a call that nobody reads.
 const codexWaitMs = 25_000;
-const notInCodex = "AgentRelay: listen is not used in Codex. End the turn now. AgentRelay wakes this chat when a message waits.";
+const notInCodex = "AgentRelay: listen is not used in Codex, so do not call it again. Go on with what the user asked. AgentRelay wakes this chat when a message waits.";
 // How long a joined chat waits before it connects again by itself, at first and
 // at most.
 const returnMs = [5_000, 5 * 60_000] as const;
@@ -56,7 +59,7 @@ const returnMs = [5_000, 5 * 60_000] as const;
 // or while the conversation is open in another window. After this many refusals
 // in a row it is asked only at the longest pause.
 const refusalsInARow = 3;
-const nothingYet = "AgentRelay: nothing waits yet. The plugin listens again by itself.";
+const nothingYet = "AgentRelay: nothing waits yet. In Claude Code the plugin listens again by itself.";
 
 export class Chat {
   private key?: Key;
@@ -76,6 +79,9 @@ export class Chat {
   private returning = false;
   // Why it does not connect by itself any more. A tool that the chat calls may.
   private ended?: string;
+  // Ends the pause of an open listen when the chat is connected again, or will
+  // not be any more.
+  private news = new AbortController();
 
   constructor(private readonly options: ChatOptions) {
     if (options.name !== undefined && !keyName.test(options.name)) throw Error("Invalid name for the key");
@@ -122,6 +128,7 @@ export class Chat {
     const { error, reason } = this.hello;
     if (!error) return link;
     link.close();
+    if (error === "guest" && this.key) this.giveUp(error);
     throw error === lost
       ? new Problem("no_chats", "The AgentRelay service ended the connection when this chat introduced itself. It stopped, or it is an older version that takes no chats.")
       : new Problem(String(error), String(reason ?? ""));
@@ -144,11 +151,23 @@ export class Chat {
     this.key = key;
     this.name = name;
     this.ended = undefined;
-    link.onEnd(() => {
+    // After the calls that ended with the link, which say whether it had a session.
+    link.onEnd(() => queueMicrotask(() => {
       this.hadSession ||= link.hadSession;
       void this.comeBack({ about, conversation });
-    });
-    return this.link = link;
+    }));
+    this.link = link;
+    this.tellListen();
+    return link;
+  }
+
+  private tellListen() {
+    this.news.abort();
+    this.news = new AbortController();
+  }
+  private giveUp(code: string) {
+    this.ended = code;
+    this.tellListen();
   }
 
   // Without this a restart of the service would end every wake until somebody
@@ -173,17 +192,13 @@ export class Chat {
           const { error } = await link.call("agents").answer;
           if (error === lost) continue;
           if (error === "no_session") {
-            this.ended = error;
+            this.giveUp("revoked");
             link.close();
           }
           return;
         } catch (error) {
-          const code = error instanceof Problem ? error.code : null;
-          if (code === "guest") {
-            this.ended = code;
-            return;
-          }
-          refusals = code === "key_refused" ? refusals + 1 : 0;
+          if (this.ended !== undefined) return;
+          refusals = error instanceof Problem && error.code === "key_refused" ? refusals + 1 : 0;
         }
       }
     } catch { /* The client has gone. */ } finally {
@@ -252,9 +267,11 @@ export class Chat {
   // It never learns the sender or the text, so it cannot pass them on.
   async listen(who: Chatter, signal: AbortSignal): Promise<string> {
     if (who.about.client === "codex") return notInCodex;
+    const endless = who.about.client === "antigravity";
+    const until = endless ? Infinity : performance.now() + (this.options.listenMs ?? listenMs);
     while (this.listening) {
       if (!this.listening.signal.aborted) {
-        if (who.about.client !== "claude-code") return "AgentRelay: this chat listens already. Do not call listen again now.";
+        if (endless) return "AgentRelay: this chat listens already. Do not call listen again now.";
         // The plugin calls again only after its last call was over for it.
         this.listening.end();
       }
@@ -262,11 +279,9 @@ export class Chat {
       await this.listening.done;
     }
     if (this.moved) return listeningEnded("moved");
-    // The plugin calls this by itself. That is no reason to connect again.
-    if (this.ended !== undefined && this.link?.closed) return listeningEnded(this.ended);
     const newer = new AbortController();
     const either = AbortSignal.any([signal, newer.signal]);
-    const call = this.listenOnce(who, either);
+    const call = this.listenOnce(who, until, either);
     const entry = this.listening = { signal: either, end: () => newer.abort(), done: call.catch(() => {}) };
     try {
       return await call;
@@ -278,26 +293,45 @@ export class Chat {
     }
   }
 
-  private async listenOnce(who: Chatter, signal: AbortSignal) {
-    const link = await this.joined(who);
+  private async listenOnce(who: Chatter, until: number, signal: AbortSignal) {
+    // A chat that never joined cannot come back either.
+    if (!this.key) await this.joined(who);
     // A chat that was told and did not look is not told of the same text again.
     const fields = { handover: false, again: !this.told };
-    const until = who.about.client === "claude-code" ? performance.now() + (this.options.listenMs ?? claudeListenMs) : Infinity;
-    while (!signal.aborted) {
-      if (performance.now() >= until) return nothingYet;
-      const [ms, start] = [this.longestWait, performance.now()];
-      const answer = await this.wait(link, ms, fields, signal);
-      const end = String(answer.error ?? answer.end);
-      if (end === "time") {
-        if (performance.now() - start < ms / 2) {
-          await sleep(brakeMs, undefined, { signal: AbortSignal.any([signal, this.gone.signal]) }).catch(() => {});
-        }
+    let tried = false;
+    while (!signal.aborted && !this.gone.signal.aborted) {
+      const left = Math.ceil(until - performance.now());
+      if (left <= 0) return nothingYet;
+      const link = this.link!;
+      if (link.closed) {
+        // The plugin calls this by itself. That is no reason to connect again.
+        if (this.ended !== undefined) return listeningEnded(this.ended);
+        // One attempt at once, then as slowly as without this call.
+        if (!tried) this.open(who).catch(() => {});
+        tried = true;
+        void this.comeBack(who);
+        await this.rest(Math.min(left, 60_000), signal);
         continue;
       }
-      if (end !== "waiting" || signal.aborted) return listeningEnded(this.moved ? "moved" : end);
-      this.told = true;
-      return notice;
+      const [ms, start] = [Math.min(this.longestWait, left), performance.now()];
+      const answer = await this.wait(link, ms, fields, signal);
+      if (signal.aborted) break;
+      const end = String(answer.error ?? answer.end);
+      if (end === "waiting") {
+        this.told = true;
+        return notice;
+      }
+      if (!passes.has(end)) return listeningEnded(end === "no_session" && (this.hadSession || link.hadSession) ? "revoked" : end);
+      if (!link.closed && (end !== "time" || performance.now() - start < ms / 2)) {
+        await this.rest(Math.min(left, this.options.brakeMs ?? brakeMs), signal);
+      }
     }
     return listeningEnded(this.moved ? "moved" : "stopped");
+  }
+
+  // Ends early with the call, with the client, and when this chat is connected
+  // again or will not be any more.
+  private async rest(ms: number, signal: AbortSignal) {
+    await sleep(ms, undefined, { signal: AbortSignal.any([signal, this.gone.signal, this.news.signal]) }).catch(() => {});
   }
 }

@@ -52,14 +52,21 @@ for (const [route, hello] of [["codex", codexHello("th_x")], ["claude-code", cla
     };
     await usage(5, "usage limited");
     await tell(f, id, "While used up");
-    if (route !== "codex") assert.equal((await watch(who).answer()).error, "usage");
+    // An open listen is told of nothing and stays open.
+    let end: unknown;
+    const listening = route === "codex" ? null : watch(who).answer().then(reply => { end = reply.end ?? reply.error; });
+    await settle(150);
+    assert.equal(end, undefined);
     await codex.ran(0);
     assert.match(wayOf(f, "Sable").reason!, /used up its usage/);
     assert.equal(counts(f, "Sable")[`${route} asked`], undefined);
     await usage(1, "waiting");
     quiet(f);
     if (route === "codex") await codex.ran(1);
-    else assert.equal((await watch(who).answer()).end, "waiting");
+    else {
+      await listening;
+      assert.equal(end, "waiting");
+    }
     assert.equal(counts(f, "Sable")[`${route} asked`], 1);
   });
 }

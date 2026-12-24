@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { createMachineChats } from "../src/dashboard/text/chats.js";
 import { chatFrame, chatName, framesPerMinute, paces, type ChatFrame } from "../src/dashboard/text/chat-frames.js";
 import { receive, send } from "../src/wire.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -35,7 +36,7 @@ function counted(f: Service) {
 // Changes what a chat says about itself as often as its key may in a minute.
 async function restless(client: Chat & { name: string }, times = 118) {
   for (let at = 0; at < times; at++) {
-    await client.call("hello", { client: "codex", folder: `/work/${at}`, wake: { route: "codex", thread: `th_${client.name}` } });
+    await client.call("hello", { client: "codex", folder: `/work/${at}`, wake: { route: "codex", thread: threadId(client.name) } });
   }
 }
 async function onItsWay(t: Parameters<typeof across>[0], text: string) {
@@ -454,7 +455,7 @@ test("a chat is listed only while its machine is trusted with the key that the l
 test("only the last name of a folder crosses the link", slow, async t => {
   const { f, line, iris } = await lied(t);
   const heard = async (folder: string) => {
-    await iris.call("hello", { client: "codex", folder, wake: { route: "codex", thread: "th_Iris" } });
+    await iris.call("hello", { client: "codex", folder, wake: { route: "codex", thread: threadId("Iris") } });
     f.time.advance(paces.list.everyMs);
     await settle();
     return line.last("chat_list")!.chats[0]!.claims!.folder;
