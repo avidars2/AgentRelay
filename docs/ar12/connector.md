@@ -13,7 +13,8 @@ A result in a terminal says nothing about the panel. The versions were Claude Co
 2.1.345 and 2.1.358, Codex 0.180.0-alpha.5.1 (the program inside the VS Code
 extension, run in a terminal) and Antigravity 1.6.4 (`agy --no-server`). It
 was the connector before issue #62. What was seen of the wake later the same day is in
-[wake.md](wake.md#what-was-seen).
+[wake.md](wake.md#what-was-seen): there the connector was the one of now, the plugin loaded and
+Antigravity's `listen` lasted through a pause, a freeze and a restart of the service.
 
 | Tried | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
@@ -27,7 +28,7 @@ was the connector before issue #62. What was seen of the wake later the same day
 | No connector is left after the client ends | Worked | Worked | Worked |
 | The undo steps | Worked | Worked | Worked |
 
-The steps for one user, a join with a name, the task tools and the plugin were not
+The steps for one user, a join with a name and the task tools were not
 tried. [What is left to try](#to-be-tried) is at the end.
 
 ## Before
@@ -350,13 +351,11 @@ place, also after a restart of the service. The next join is refused with
 5. `join` with the same name after quit and resume shows the same fingerprint.
 6. A second chat with the same name has another fingerprint and no session.
 7. The steps for one user, and their undo.
-8. The service restarts. A chat that had joined is connected again within a few
-   minutes, without a tool call.
-9. Codex: a `wait` ends after 25 seconds and before Codex lets go of it. `listen` answers
-   at once. A folder without trust does not start the connector.
+8. The service is away for longer than about a minute. After a shorter time the chats connected again
+   by themselves, in a terminal.
+9. Codex: a `wait` ends after 25 seconds and before Codex lets go of it. A folder without trust does not start the connector.
 10. Antigravity: `listen` for an hour. After `/clear`, `join` is refused with the advice to
-    restart, and the earlier conversation stops listening. `listen` lasts through a freeze, a pause and a
-    restart of the service.
+    restart, and the earlier conversation stops listening.
 11. Codex and Antigravity write to each other.
 12. The task tools and `report_usage`.
 

@@ -130,10 +130,9 @@ calls of 80 seconds.
 
 **What was seen.** In the VS Code panel, the test kit of issue #58 woke each of the
 three twice, after less than a minute and after more than ten minutes of idling.
-In terminal sessions the built wake worked in Codex and Antigravity. In Claude Code
-it worked only with a patched plugin, which also spent turns with no text waiting.
-That is corrected and not yet tried with a real client. The built wake was not
-tried in the panel. Hours of idling, Stop and a reload are not tested there either.
+In terminal sessions the built wake worked in all three clients, and none started
+a turn without a text. An idle Claude Code chat spent none in almost 13 minutes. The
+built wake was not tried in the panel. Hours of idling, Stop and a reload are not tested there either.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
 
 **AgentRelay never starts a shared Antigravity server** (`agy server run`,

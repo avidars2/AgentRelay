@@ -6,11 +6,10 @@ How AgentRelay starts a turn in a chat when a text waits for it. Issue
 and `plugins/agentrelay/`.
 
 **Tried with real clients on 2026-12-24 in terminal sessions, not in the VS Code
-panel.** Codex 0.180.0-alpha.5.1 and Antigravity 1.6.4 woke. In Claude Code 2.1.358 the
-plugin did not load, and a patched copy of it woke the chat but also spent turns with no
-text waiting. [What was seen](#what-was-seen) has the details. Both faults are
-fixed since, and **the fix is tested with simulated clients only**. What a real client
-still has to show is [at the end](#to-be-tried).
+panel.** Claude Code 2.1.358 with the plugin as it is installed, Codex 0.180.0-alpha.5.1 and
+Antigravity 1.6.4 were woken, and **no client started a turn without a text**.
+[What was seen](#what-was-seen) has the details, also of an earlier run that found faults.
+What is still untried, first of all the panel, is [at the end](#to-be-tried).
 
 ## What a wake is
 
@@ -205,10 +204,27 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
 
 ## What was seen
 
-On 2026-12-24 with the code before the last fixes, in terminal sessions on macOS. The seconds
-are from the text to the `inbox` call.
+On 2026-12-24 in terminal sessions on macOS, with the built plugin and service. **This says nothing
+about the VS Code panel of any client.** The seconds are from the text to the `inbox` call.
 
-| | Claude Code 2.1.358, patched plugin | Codex 0.180.0-alpha.5.1 | Antigravity 1.6.4 |
+| | Claude Code 2.1.358 | Codex 0.180.0-alpha.5.1 | Antigravity 1.6.4 |
+| --- | --- | --- | --- |
+| The plugin or the server loads | The plugin as `install.mjs` writes it. The dashboard says "wakes" | Yes | Yes |
+| Idle with no text | **No turn in almost 13 minutes** with default settings. Each `listen` ended after 80 s, the next one began within 10 ms, and the screen showed nothing | No turn | No turn. One `listen` stayed open for more than 15 minutes |
+| A text after about 12 idle minutes | 0.9 | Not tried in this run | 4.2 |
+| Other texts | 0.8 | 5 after the notice | 2.9 to 3.3 |
+| Freeze, with a text meanwhile | No turn, then one wake | Not tried in this run | No turn, `listen` stayed open, then one wake |
+| Pause | Not tried in this run | Not tried in this run | No turn, `listen` stayed open |
+| Restart of the service, away for about a minute | No turn. Connected again by itself, then woken by the next text in 0.7 s | Held back for ten minutes while another agent was away. The dashboard counted down, then the notice went out | No turn, `listen` stayed open, then woken by the next text in 2.9 s |
+| Esc in a woken turn | The text stayed queued and the next one started no turn. After the user's next line one notice came, and both texts were read | Not tried in this run | Not tried in this run |
+| `listen` called by the model | Not tried | Answered in 2 ms, and the chat went on with its request | As above |
+
+### The run before the fixes
+
+Earlier the same day, with a plugin that Claude Code refused. The tester patched a copy of it. What
+follows was **not repeated** with the fixes, except where the table above says so.
+
+| | Claude Code, patched plugin | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Idle for about a minute or less | 0.9 | 10.4 | 5.1 |
 | Idle for about ten minutes | 0.8, with a limit of 60 s for a call | 4.4 | 3.5 |
@@ -221,8 +237,10 @@ are from the text to the `inbox` call.
 - **Claude Code did not load the plugin as it was**, because the mod gave its API object to
   functions inside another one. The tester moved them to the top of the file in a copy.
 - The turns with no text came from `listen` calls that Claude Code had moved to the background
-  after 120 s. With `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=60000` there were none.
-- After Esc in Claude Code the client refused the notice. One came after the user's next line.
+  after 120 s. With `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=60000` there were none, and the chat was woken.
+- After `/clear` Claude Code was woken as the same agent. Antigravity went on waking the earlier
+  conversation until the new one called `join`, which was refused.
+- Three texts during a turn of Codex gave one notice after it.
 - Only the addressed one of two Claude Code chats woke.
 
 ## How long a client holds a tool call
@@ -231,44 +249,31 @@ are from the text to the `inbox` call.
 | --- | --- | --- |
 | Claude Code | To the background after 120 s, and its end starts a turn. By its documentation it fails after 30 minutes without an answer | `listen` ends after 80 s, `wait` after 45 |
 | Codex | The model gets control back after about 31 s and the call stays open. Its end starts no turn | `wait` ends after 25 s. `listen` answers at once |
-| Antigravity | With `timeoutSeconds` -1 and `background`, `listen` was open for almost 14 minutes. A longer limit is not known | `listen` has no end of its own, `wait` ends after 45 s |
+| Antigravity | With `timeoutSeconds` -1 and `background`, `listen` was open for more than 15 minutes. A longer limit is not known | `listen` has no end of its own, `wait` ends after 45 s |
 | Any other | Nothing | As in Claude Code |
 
 Every other call ends after at most 55 seconds, whatever the service does.
 
 ## To be tried
 
-**Claude Code**, in a terminal and in the VS Code panel. Start with the first two, in this order:
+**In the VS Code panel of each client: everything.** The built plugin and service were not tried there.
+Begin with an idle Claude Code chat for ten minutes with no text: no turn may start.
 
-1. The plugin of this checkout loads without a patch. The dashboard says "wakes" a few seconds after
-   the session starts, and `join` answers `"client":"claude-code"`.
-2. **The joined chat stays idle for ten minutes with default settings and no text. No turn starts**, and
-   the debug log has no call of `listen` that lasts longer than 90 seconds.
-3. Then a text wakes it. Also one that is sent in the moment between two calls, and one after an hour and
-   after a night.
-4. Freeze, pause and a restart of the service: no turn, and one wake after each when a text waits.
-5. With `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` set to one minute the chat is still woken.
-6. Stop, then a text: nothing starts until the user writes. Then one notice.
-7. A window reload and a resume: the chat listens again after `join`. After `/clear` the
-   conversation on the screen is woken, as the same agent.
-8. A text during a turn of several minutes starts one more turn, not several.
-9. The question before `inbox`, when it is not allowed.
-10. The computer sleeps for more than two minutes during an open `listen`. If the two minutes of the client count
-    the sleep, its call may go to the background on waking, before the connector ends it. That would be one
-    turn for each sleep.
+**In any place, also in a terminal:**
 
-**Codex**, in the VS Code panel, and in a terminal what was not tried there:
+1. Idle for an hour and for a night, and a service that is away for longer than about a minute.
+2. The computer sleeps for more than two minutes during an open `listen`. If the two minutes of Claude Code
+   count the sleep, its call may go to the background on waking, before the connector ends it. That would be one
+   turn for each sleep.
+3. A window reload and a resume. After it Claude Code listens again once the chat has called `join`, and Antigravity is
+   shown as "at the next turn".
+4. The question before `inbox`, when it is not allowed.
+5. A text exactly between two `listen` calls of Claude Code.
+6. A text during a turn of several minutes in Claude Code, and two texts during one. Note whether
+   `$.prompt.submit` resolves when its turn starts or when it ends.
+7. A connector process of Claude Code that is stopped. Its calls go to the background, and the mod pauses.
+8. Windows: `--codex` with the `.exe`, without a shell.
 
-1. `codex` from the PATH and the program inside the extension both reach a chat of the panel.
-2. An idle chat wakes after hours, after a reload and after Stop.
-3. After a restart of the service with one agent away, a chat is woken after ten minutes at most.
-4. `listen` answers at once, and the chat goes on with the rest of the request.
-5. Two chats: only the addressed thread wakes.
-6. Windows: `--codex` with the `.exe`, without a shell.
-
-**Antigravity**, in a terminal and in the panel:
-
-1. **Freeze, pause and a restart of the service: `listen` stays open and no turn starts.** A text that waits
-   after it wakes the chat once.
-2. `listen` for hours.
-3. After a restart of the chat it is shown as "at the next turn".
+**With the fixes, what only the run before them showed:** a pause in Claude Code, a low
+`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, `/clear` in Claude Code and in Antigravity, waking off and on, and
+texts between chats. For Codex also Stop, and the program inside the extension with a chat of the panel.

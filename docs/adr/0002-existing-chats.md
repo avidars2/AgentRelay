@@ -226,13 +226,16 @@ the panel. The longest idle time was about 11 minutes.
 What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
 own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
 
-- **Codex and Antigravity woke**, also after ten minutes of idling. In Antigravity a freeze,
-  a pause and a stop of the service each ended the listening and cost a turn.
-- **Claude Code did not load the plugin.** A patched copy of it woke the chat in about a second,
-  and also spent a turn about every two minutes with no text waiting, because the client moves
-  a tool call to the background after 120 seconds.
-- These faults are corrected and tested with simulated clients. **No real client has
-  tried the correction yet.**
+- **A first run found faults.** Claude Code did not load the plugin, and a patched copy of it spent a
+  turn about every two minutes with no text waiting, because the client moves a tool call to the
+  background after 120 seconds. In Antigravity a freeze, a pause and a stop of the service each
+  ended the listening and cost a turn.
+- **A second run with the corrected code found none.** Claude Code loaded the plugin as it is
+  installed. An idle chat spent no turn in almost 13 minutes, and texts woke it in 0.7 to 0.9
+  seconds. Antigravity went on listening through a pause, a freeze and a restart of the service.
+  After a restart with another agent away, Codex was held back for ten minutes and then woken.
+- **Still untried**: the built wake in the panel, an hour or a night of idling, sleep of the computer, a
+  window reload, and Windows.
 
 What follows for the build:
 
