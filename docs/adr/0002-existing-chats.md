@@ -275,7 +275,8 @@ What follows for the build:
 - In the panel of any client: the built wake, also after hours of idling, after Stop, after a
   window reload, and a chat that was open before the install. With the test kit each client
   woke there after about 3.5 to 4 idle hours.
-- Anywhere: idle for hours, a resumed chat, sleep of the computer, and Windows.
+- Anywhere with the built wake: idle for hours. Anywhere at all: a resumed chat, sleep of
+  the computer, and Windows.
 - How often a model ignores the notice or forgets to listen again.
 - Whether a Codex chat stays loaded when the panel shows another chat. Codex
   unloads a thread that has had no client and was idle for 60 seconds, and then
