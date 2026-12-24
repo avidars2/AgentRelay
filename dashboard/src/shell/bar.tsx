@@ -142,7 +142,7 @@ function Simulate() {
           {preview.presentOtherKey && machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
             onSelect={() => preview.presentOtherKey?.(machine.id)}>Show another key for {machine.name}</DropdownMenu.Item>)}
           {chats.length > 0 && <DropdownMenu.Separator className="menu-line" />}
-          {chats.flatMap(from => chats.filter(to => to !== from).map(to => <DropdownMenu.Item key={from.id + to.id}
+          {chats.filter(from => !from.wakeShared).flatMap(from => chats.filter(to => to !== from && !to.wakeShared).map(to => <DropdownMenu.Item key={from.id + to.id}
             className="menu-item" onSelect={() => preview.textBetween?.(from.id, to.id)}>
             Send a text from {from.name} to {to.name}</DropdownMenu.Item>))}
           {chats.filter(chat => chat.reach?.reason === null).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
@@ -150,6 +150,11 @@ function Simulate() {
             <small>A text for it goes on waiting.</small></DropdownMenu.Item>)}
           {chats.filter(chat => chat.textsWaiting).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.readWaiting?.(chat.id)}>Ask {chat.name} to look</DropdownMenu.Item>)}
+          {chats.filter(chat => !chat.wakeShared).map(chat => chat.role === "orchestrator" && chat.primary
+            ? <DropdownMenu.Item key={chat.id} className="menu-item" onSelect={() => preview.fillCopies?.(chat.id)}>
+              Fill the unread copies of {chat.name}</DropdownMenu.Item>
+            : <DropdownMenu.Item key={chat.id} className="menu-item" onSelect={() => preview.writeToOperator?.(chat.id)}>
+              Let {chat.name} write to you too often</DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

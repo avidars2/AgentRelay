@@ -48,7 +48,8 @@ export function seed(scenario: Scenario): State {
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, refusedWakes: [], depths: {}, handed: {}, moving: [], following: []
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, refusedWakes: [], depths: {}, handed: {},
+    written: {}, answered: {}, copies: {}, moving: [], following: []
   };
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))

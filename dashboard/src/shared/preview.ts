@@ -13,6 +13,8 @@ export interface PreviewSource extends WorkspaceSource {
   textBetween?(from: string, to: string): void;
   refuseWake?(agentId: string): void;
   readWaiting?(agentId: string): void;
+  writeToOperator?(agentId: string): void;
+  fillCopies?(agentId: string): void;
   // Affects only the next submitted action.
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
   // The failure that still waits for an action. Absent when a source cannot say.

@@ -103,6 +103,7 @@ function reachOf({ view, refusedWakes }: State, agent: Agent): Agent["reach"] {
     : !view.waking?.enabled ? "You turned waking off for the whole workspace."
     : !wake?.enabled ? "You turned waking off for this agent."
     : !isReachable(view, agent) ? "It is not connected."
+    : agent.wakeShared ? "Another agent names the same chat."
     : refusedWakes.includes(agent.id) ? "Its client did not allow the last wake."
     : (wakes?.lastHour ?? 0) >= wake.perHour ? `It reached its limit of ${wake.perHour} wakes an hour.` : null;
   return { way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason };
@@ -113,7 +114,8 @@ export function reportReach(state: State) {
   for (const agent of view.agents) {
     if (!agent.claims) continue;
     agent.reach = reachOf(state, agent)!;
-    agent.textsWaiting = view.messages.filter(message =>
+    // A copy counts as a text that waits. This preview keeps only its number.
+    agent.textsWaiting = (state.copies[agent.id] ?? 0) + view.messages.filter(message =>
       message.deliveries.some(item => item.agent === agent.id && item.state === "queued")).length;
   }
 }

@@ -10,7 +10,7 @@ import type { Result } from "../src/protocol.js";
 import type { Duplex } from "node:stream";
 import assert from "node:assert/strict";
 
-export function disposable(t: TestContext) {
+export function disposable(t: Pick<TestContext, "after">) {
   const dir = temporaryHome();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;

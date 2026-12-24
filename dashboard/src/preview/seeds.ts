@@ -38,8 +38,9 @@ export type Story = {
   unavailable?: Partial<Record<IntentKind, Capability>>;
 };
 
+const sameChat: Claims = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex" };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
@@ -349,11 +350,13 @@ export const stories: Record<Scenario, Story> = {
         { ack: true, got: { flint: "accepted", sable: "acknowledged", moss: "acknowledged" } }]
     ]
   },
-  // The normal day, with two chats that joined: Iris is woken, Sable is not.
+  // The normal day, with four chats that joined. Iris is woken, Sable is not.
+  // Rowan and Moss name the same chat, so neither of them is.
   "Joined chats": {
     ...normalDay, client: "client-juniper",
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
-    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 }, chains: { limit: 10, mostLimit: 1_000, ended: [] } },
+    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+      chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
     agents: {
       iris: { claims: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
@@ -363,7 +366,9 @@ export const stories: Record<Scenario, Story> = {
           { day: "2026-09-13", route: "claude-code", outcome: "read", count: 9 },
           { day: "2026-09-13", route: "claude-code", outcome: "unread", count: 1 }] } },
       sable: { claims: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "none" },
-        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } }
+        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] }, textsLapsed: 2 },
+      rowan: { claims: sameChat, wakeShared: true, wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } },
+      moss: { provider: "Codex", model: "gpt-6.3", claims: sameChat, wakeShared: true, wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } }
     },
     events: [
       ...normalDay.events,

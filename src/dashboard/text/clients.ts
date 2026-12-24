@@ -1,8 +1,8 @@
 // The text calls of a connector on the private socket. docs/ar12/frames.md is
 // the contract. The sender is always the agent whose key was proven on the
 // connection. Text is data: it is stored and handed over, and never run.
-import type { Address, Role, Tier } from "../../../dashboard/src/contracts.js";
-import { ChainEnded, MessageRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
+import type { Address, Claims as ShownClaims, Role, Tier } from "../../../dashboard/src/contracts.js";
+import { MessageRefused, TextRefused, type MessageService, type Outbound, type Timers } from "../messages/index.js";
 import { nextPrimary } from "../messages/input.js";
 import { hasCredential } from "../messages/redact.js";
 import {
@@ -16,7 +16,7 @@ import type { Grant, TextRules } from "./rules.js";
 
 export type Caller = { fingerprint: string; send(frame: Answer): boolean; end(): void };
 
-// Frames of one connection in a minute.
+// Frames of one key in a minute, over all its connections.
 const callsPerMinute = 120;
 const reasons = {
   invalid: "The service does not accept this call as written.",
@@ -48,7 +48,7 @@ const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "froze
 
 type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void };
 type Connection = {
-  admit(): boolean; claims: Claims | null;
+  claims: Claims | null;
   // Its agent, as last seen. Only for text that waits. Each call asks again.
   agent: string | null;
   waits: Wait[];
@@ -56,7 +56,7 @@ type Connection = {
   told: Set<string>;
 };
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, joined, nameOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, nameOf, lastOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -67,8 +67,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   isGuest(caller: Caller): boolean;
   // Whether the agent of this key may read this task.
   mayRead(key: string, task: string): boolean;
-  // An agent takes text from now on.
-  joined(): void;
+  // An agent takes text from now on, or shown() or shared() have changed.
+  changed(): void;
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -76,28 +76,76 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   timers: Timers;
 }) {
   const connections = new Map<Caller, Connection>();
+  // By key, so that a new connection does not start a new minute.
+  const rates = new Map<string, { since: number; admit(): boolean }>();
 
-  // The running session of a proven key. Read from the store for each call.
-  function sessionOf(key: string): Grant {
-    const grant = rules.grantOfKey(key) ?? refuse("no_session");
-    return grant.expires > clock() ? grant : refuse("expired");
+  function admitFrame(key: string) {
+    let rate = rates.get(key);
+    if (!rate || clock() - rate.since >= 60_000) {
+      for (const [old, { since }] of rates) if (clock() - since >= 60_000) rates.delete(old);
+      rate = { since: clock(), admit: limiter(callsPerMinute, clock) };
+      rates.set(key, rate);
+    }
+    return rate.admit();
   }
+
+  const running = (grant: Grant | null) => grant && grant.expires > clock() ? grant : null;
   function goesOn(agent: string) {
     const stop = stopOf(agent);
     if (stop) refuse(stop.code);
   }
 
   // Follows the session of a connection, and lets its text wait from then on.
-  function follow(caller: Caller, connection: Connection) {
-    const grant = rules.grantOfKey(caller.fingerprint);
-    const agent = grant && grant.expires > clock() ? grant.session : null;
+  function follow(connection: Connection, grant: Grant | null) {
+    const agent = running(grant)?.session ?? null;
     if (agent === connection.agent) return;
     connection.agent = agent;
     connection.told.clear();
     if (agent === null) return;
     const isNew = kinds.of(agent) === null;
     if (kinds.settle(agent, "client")) transport.open(agent);
-    if (isNew) joined();
+    if (isNew) changed();
+  }
+
+  // The chat that a claim names for waking, or null. A client may not tell upper
+  // case from lower case in these ids, so neither does this.
+  const targetOf = (claims: Claims | null) => claims?.wake.route === "claude-code" ? `claude-code ${claims.wake.session.toLowerCase()}`
+    : claims?.wake.route === "codex" ? `codex ${claims.wake.thread.toLowerCase()}` : null;
+
+  // For the operator, by key. No id of a chat, because the page needs none.
+  const shown = (): ReadonlyMap<string, ShownClaims> => new Map([...connections].flatMap(([{ fingerprint }, { claims }]) => claims
+    ? [[fingerprint, { client: claims.client, version: claims.version ?? null, folder: claims.folder ?? null, wake: claims.wake.route }] as const] : []));
+  // The chat that an agent named before its connection ended, in memory only. It
+  // still counts while the session runs. Otherwise a false claim would stand
+  // alone as soon as the true chat is away.
+  const away = new Map<string, string>();
+  function awayNow() {
+    const now: [agent: string, target: string][] = [];
+    for (const [agent, target] of away) {
+      const grant = rules.grantOf(agent);
+      if (!grant) away.delete(agent);
+      else if (running(grant)) now.push([agent, target]);
+    }
+    return now;
+  }
+
+  // Agents that name the same chat as another agent. Nobody knows to which of
+  // them it belongs.
+  function shared(): ReadonlySet<string> {
+    const owners = new Map<string, string[]>();
+    for (const [agent, target] of awayNow()) owners.set(target, [...owners.get(target) ?? [], agent]);
+    for (const { claims, agent } of connections.values()) {
+      const target = targetOf(claims);
+      if (target !== null && agent !== null) owners.set(target, [...owners.get(target) ?? [], agent]);
+    }
+    return new Set([...owners.values()].filter(agents => agents.length > 1).flat());
+  }
+  let announced = "[[],[]]";
+  function announce() {
+    const now = JSON.stringify([[...shown()], [...shared()]]);
+    if (now === announced) return;
+    announced = now;
+    changed();
   }
 
   function handed(id: string, copy: boolean, repeat: boolean): HandedText {
@@ -130,7 +178,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const fixed = connection.claims && target(connection.claims);
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
     connection.claims = claims;
-    follow(caller, connection);
+    follow(connection, rules.grantOfKey(caller.fingerprint));
+    // What it says now replaces what it said before.
+    if (connection.agent !== null) away.delete(connection.agent);
+    announce();
     const { agent } = connection;
     const grant = agent === null ? null : rules.grantOf(agent);
     return { fingerprint: caller.fingerprint, limits: callLimits, agent: grant && { id: grant.session, name: nameOf(grant.session),
@@ -216,12 +267,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       } };
   }
 
-  function inbox(caller: Caller, self: Grant, { id, repeat }: CallOf<"inbox">) {
+  function inbox(caller: Caller, self: Grant, { id, repeat, after }: CallOf<"inbox">) {
     const agent = self.session;
     goesOn(agent);
     if (repeat) {
       const { texts, add } = page();
-      for (const item of messages.unconfirmed(agent, callLimits.texts)) if (!add(handed(item.id, item.copy, true))) break;
+      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(item.id, item.copy, true))) break;
       const { waiting, unacknowledged } = answered(agent, []);
       if (answer(caller, id, { texts, waiting, unacknowledged })) {
         storeAfter(true, () => { for (const { message } of texts) messages.received(message, agent); });
@@ -275,13 +326,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // Ends a wait without handover when a text waits that it has not told of.
   function look(connection: Connection, entry: Wait) {
-    const waiting = messages.waitingFor(entry.agent).filter(({ sender, copy }) => {
-      const from = sender === "operator" || copy ? null : rules.grantOf(sender);
-      const role = rules.grantOf(entry.agent)?.role;
-      return sender === "operator" || copy || (from && role && !rules.denial(from, role));
-    });
-    if (!waiting.some(({ id }) => !connection.told.has(id))) return false;
-    connection.told = new Set(waiting.map(({ id }) => id));
+    const waiting = messages.waitingFor(entry.agent);
+    if (waiting.every(id => connection.told.has(id))) return false;
+    connection.told = new Set(waiting);
     entry.finish("waiting");
     return true;
   }
@@ -313,17 +360,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // The answer, or nothing when the call answers itself.
   function run(caller: Caller, connection: Connection, call: Call): Result | void {
-    if (isGuest(caller)) refuse("guest");
-    if (call.call === "hello") {
-      const grant = rules.grantOfKey(caller.fingerprint);
-      if (grant && kinds.of(grant.session) === "guest") refuse("guest");
-      return hello(caller, connection, call);
-    }
+    const grant = rules.grantOfKey(caller.fingerprint);
+    if (isGuest(caller) || (grant && kinds.of(grant.session) === "guest")) refuse("guest");
+    if (call.call === "hello") return hello(caller, connection, call);
     if (!connection.claims) refuse("hello_first");
     if (call.call === "stop") return stop(connection, call);
-    const self = sessionOf(caller.fingerprint);
-    follow(caller, connection);
-    if (kinds.of(self.session) !== "client") refuse("guest");
+    const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
+    follow(connection, grant);
     switch (call.call) {
       case "agents": return agents(self);
       case "send": return sendText(caller, self, call);
@@ -336,7 +379,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function explain(error: unknown): Extract<Result, { error: unknown }> {
     if (error instanceof Refused) return { error: error.code, reason: error.message };
-    if (error instanceof ChainEnded) return { error: "chain_ended", reason: error.message };
+    if (error instanceof TextRefused) return { error: error.refusal, reason: error.message };
     if (error instanceof MessageRefused) {
       return error.code === "op_conflict" ? { error: "op_conflict", reason: reasons.op_conflict } : { error: "invalid", reason: error.message };
     }
@@ -358,12 +401,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { admit: limiter(callsPerMinute, clock), claims: null, agent: null, waits: [], told: new Set() };
+        connection = { claims: null, agent: null, waits: [], told: new Set() };
         connections.set(caller, connection);
       }
       let result: Result | void;
       try {
-        if (!connection.admit()) refuse("rate");
+        if (!admitFrame(caller.fingerprint)) refuse("rate");
         const call = callFrame.safeParse(input);
         result = run(caller, connection, call.success ? call.data : refuse("invalid"));
       } catch (error) {
@@ -379,7 +422,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     left(caller: Caller) {
       const connection = connections.get(caller);
       connections.delete(caller);
+      const target = targetOf(connection?.claims ?? null);
+      if (connection?.agent && target !== null) away.set(connection.agent, target);
       for (const entry of [...connection?.waits ?? []]) finishSafely(entry, "stopped");
+      announce();
     },
 
     // Call after each commit that may have changed a session, a hold or the
@@ -391,19 +437,34 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
           const held = stopOf(entry.agent);
           if (held) finishSafely(entry, endOf(held.code));
         }
-        try { follow(caller, connection); } catch { /* The next call follows it again. */ }
+        try { follow(connection, rules.grantOfKey(caller.fingerprint)); } catch { /* The next call follows it again. */ }
       }
+      announce();
+      // Texts that the rules of now forbid fail before anybody is told of them.
+      try { messages.review(); } catch { /* Each handover asks the rules again. */ }
       transport.sweep();
     },
 
-    // SEAM for #62. What a connected agent says about itself, or null. Claims
-    // of that agent. Use them for this agent only.
+    // SEAM for #62. What a connected agent with a running session says about
+    // itself, or null. Claims of that agent. Use them for this agent only. Null
+    // also while another agent with a running session names the same chat, or did
+    // when its connection ended: a wake for one could then start a turn of the
+    // other. A restart of the service forgets who is away.
     claimsOf(agent: string): Claims | null {
+      let own: Claims | null = null;
+      const others = new Set(awayNow().filter(([session]) => session !== agent).map(([, target]) => target));
       for (const [caller, { claims }] of connections) {
-        if (claims && rules.grantOfKey(caller.fingerprint)?.session === agent) return claims;
+        const session = claims && running(rules.grantOfKey(caller.fingerprint))?.session;
+        if (!session) continue;
+        const target = targetOf(claims);
+        if (session === agent) own = claims;
+        else if (target !== null) others.add(target);
       }
-      return null;
+      const target = targetOf(own);
+      return target !== null && others.has(target) ? null : own;
     },
+    // For the view.
+    shown, shared,
 
     close() {
       stopListening();

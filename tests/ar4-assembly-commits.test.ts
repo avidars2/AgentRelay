@@ -30,6 +30,8 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "role", agentId: spareId, role: "builder", primary: false });
   await agree({ kind: "pause", agentId: spareId, paused: true });
   await agree({ kind: "pause", agentId: spareId, paused: false });
+  await agree({ kind: "chain", limit: 12 });
+  await agree({ kind: "chain_resume" });
   await agree({ kind: "session", agentId: spareId, confirmed: false, durationMs: 30 * minute });
   await agree({ kind: "message", to: { kind: "role", role: "reviewer" }, text: "Later", taskId: null, replyTo: null, ackRequested: false });
 
@@ -91,7 +93,7 @@ test("every action and every agent command reaches the view without being asked"
   // Issue #62 connects these. As soon as one is available, it has to commit here too.
   const off = Object.entries(f.app.actions.capabilities()).filter(([, item]) => !item?.available).map(([kind]) => kind);
   assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)),
-    ["wake", "wake_all", "chain"].filter(kind => off.includes(kind)));
+    ["wake", "wake_all"].filter(kind => off.includes(kind)));
 });
 
 test("access and machine actions are told in the history with the agent's name", async t => {

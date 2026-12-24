@@ -24,6 +24,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
       : `Turn waking off for ${agent(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} in the whole workspace`;
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
+    case "chain_resume": return "Let agents go on writing to each other";
     case "device": return `${{ trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;

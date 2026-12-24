@@ -41,6 +41,8 @@ const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the 
 const over = "The working session of this agent has ended. Extend it or start a new one.";
 const everythingFrozen = "Everything is frozen. It is sent after you resume.";
 const senderGone = "Not sent. The access of its sender was revoked.";
+const readerGone = "Not sent. The working session of its reader is over for good. Send it to the new one if it still applies.";
+const senderPaused = "Its sender is paused. It is sent after you resume that agent.";
 const routeClosed = "Not sent. The access rules no longer let its sender write to this agent.";
 const held = {
   paused: "This agent is paused. It is sent after you resume the agent.",
@@ -80,6 +82,7 @@ export async function assemble(options: AssemblyOptions) {
     let self: string | null = null;
     let proven = (_machine: string) => false;
     let channel: ReturnType<typeof createTextChannel> | undefined;
+    let calls: ReturnType<typeof createClientCalls> | undefined;
     const service = await serveTasks(stateDirectory, {
       clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
       // A guest that comes before everything is ready tries again.
@@ -128,10 +131,17 @@ export async function assemble(options: AssemblyOptions) {
     }
     const kinds = createKinds(db);
     const rules = createTextRules(db);
-    const clients = createClientTransport({ stopOf, denialOf(sender, agent) {
-      const from = rules.grantOf(sender);
-      const to = rules.grantOf(agent);
-      return !from ? senderGone : !to || rules.denial(from, to.role) ? routeClosed : null;
+    const clients = createClientTransport({ stopOf, barrierOf({ sender, agent, copy, role }) {
+      // A text for a role goes on waiting for the next session that holds it.
+      const { from, to, route, pausedSender } = rules.standing(sender, agent, role);
+      if (!to) return { state: "failed", reason: readerGone };
+      if (sender === "operator") return null;
+      // The copy goes to the orchestrator whatever the routes say.
+      if (!copy) {
+        if (!from) return { state: "failed", reason: senderGone };
+        if (rules.judge(from, to, route)) return { state: "failed", reason: routeClosed };
+      }
+      return pausedSender ? { state: "held", reason: senderPaused } : null;
     } });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
@@ -148,7 +158,7 @@ export async function assemble(options: AssemblyOptions) {
       db, tasks, sessions, devices: guarded, messages,
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
-      invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); messages.operatorActed(); }
+      invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
     });
     function followSessions() {
       text.sweep();
@@ -173,6 +183,8 @@ export async function assemble(options: AssemblyOptions) {
       workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
       clients: { list: sessions.connected, onChange: sessions.onChange },
       sessionFacts, capabilities: actions.capabilities,
+      // Nobody is connected before there are calls.
+      claims: () => calls?.shown() ?? new Map(), sharedClaims: () => calls?.shared() ?? new Set(),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
     });
     started.push(() => state.close());
@@ -190,7 +202,7 @@ export async function assemble(options: AssemblyOptions) {
     }
     const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
       "fingerprint IN (SELECT value FROM json_each(?))");
-    const calls = createClientCalls({
+    calls = createClientCalls({
       messages, transport: clients, rules, kinds, stopOf, clock, timers,
       isGuest: client => channel!.isGuest(client),
       mayRead(key, id) {
@@ -199,7 +211,7 @@ export async function assemble(options: AssemblyOptions) {
           throw error;
         }
       },
-      joined: () => state.invalidate(),
+      changed: () => state.invalidate(),
       nameOf: agent => sessions.facts([agent]).get(agent)!.name,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
@@ -210,6 +222,10 @@ export async function assemble(options: AssemblyOptions) {
       agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
     });
     started.push(channel.close);
+    // What the last service could not finish: texts that the rules forbid now,
+    // and the reasons of those that wait.
+    messages.review();
+    for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({

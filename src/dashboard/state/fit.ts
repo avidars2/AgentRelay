@@ -8,7 +8,7 @@
 // 3. If even that is not enough, there is no view. An error says so.
 // An open task and its approval never leave without that error.
 import { isTerminal } from "../../task-lifecycle.js";
-import type { WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Agent, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 
 // Room for the frame around a view, and for the id lists of a delta that
@@ -59,11 +59,13 @@ function withoutOldRows(view: WorkspaceView, budget: number): WorkspaceView {
 function shorten(view: WorkspaceView, most: number): WorkspaceView {
   const cut = (text: string) => shortText(text, most);
   const maybe = (text: string | null) => text === null ? null : cut(text);
+  const said = ({ claims }: Pick<Agent, "claims">) => claims && { claims: { ...claims, folder: maybe(claims.folder) } };
   return {
     ...view,
     machines: view.machines.map(row => ({ ...row, name: cut(row.name), route: maybe(row.route) })),
+    clients: view.clients.map(row => ({ ...row, ...said(row) })),
     agents: view.agents.map(row => ({
-      ...row, name: cut(row.name), provider: maybe(row.provider), model: maybe(row.model),
+      ...row, ...said(row), name: cut(row.name), provider: maybe(row.provider), model: maybe(row.model),
       messaging: row.messaging.available ? row.messaging
         : { available: false, reason: cut(row.messaging.reason) }
     })),

@@ -80,7 +80,7 @@ export type Wakes = {
   days: WakeCount[];
 };
 // A chain of texts between agents that reached the limit. It leaves the list
-// when an action of the operator starts all chains again.
+// when the operator starts all chains again.
 export type EndedChain = {
   at: number;
   // The agent whose text was refused, and whom it was for.
@@ -88,6 +88,9 @@ export type EndedChain = {
   to: Address;
   // The text that it answered, if it answered one.
   replyTo: string | null;
+  // Which limit of chains it reached. Absent: that of a chain. With perAgent
+  // and the operator as reader it is the count of its texts to the operator.
+  limit?: "chain" | "perAgent";
 };
 
 export type Agent = {
@@ -113,6 +116,9 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
+  // How many texts of other agents this session did not take within two hours.
+  // They failed. Counted since the session began.
+  textsLapsed?: number;
   // Null: nothing is known now, because it is no chat that joined, or its
   // connection ended and the service forgot what it said.
   claims?: Claims | null;
@@ -121,6 +127,9 @@ export type Agent = {
   // Null: waking does not apply to this agent, for example a managed guest.
   wake?: WakeSetting | null;
   wakes?: Wakes;
+  // Another agent with a running session names the same chat for waking, or did
+  // before its connection ended. The service wakes neither of them. Absent: nobody does, or it is not reported.
+  wakeShared?: true;
 };
 
 // A connected client that has no working session yet. It has no role, tier
@@ -255,9 +264,15 @@ export type WorkspaceView = {
   // Waking in the whole workspace. perHour is the start value for a new
   // session, mostPerHour the highest limit that the service accepts.
   waking?: { enabled: boolean; perHour: number; mostPerHour: number };
-  // How many texts agents may write to each other in a row without an action
-  // of the operator, the highest limit accepted, and what ended there.
-  chains?: { limit: number; mostLimit: number; ended: EndedChain[] };
+  // Once a service has sent waking or chains it keeps sending them: a delta can
+  // change a field of the view, but not take it away.
+  // How many texts agents may write to each other in a row until the operator
+  // takes part again, the highest limit accepted, and what ended there. perAgent:
+  // how many texts one agent may write to agents without it, read or not, and as
+  // many to the operator. copiesFull: agents that cannot write now, because the
+  // orchestrator has too many unread copies. That ends when it reads them.
+  chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
+    copiesFull?: Omit<EndedChain, "limit">[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -315,10 +330,13 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
-  // Waking of one agent, of the whole workspace, and the limit of a chain.
+  // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
+  // The limit of a chain, and the step that lets ended chains go on. An operator
+  // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
+  | ({ kind: "chain_resume" } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

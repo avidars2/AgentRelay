@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { IntentBody } from "../contracts";
 import { seed } from "../fixtures";
-import { readWaiting, refuseWake, textBetween } from "./chats";
+import { fillCopies, readWaiting, refuseWake, textBetween, writeToOperator } from "./chats";
 import { apply, step } from "./engine";
 import type { State } from "./types";
 
@@ -82,24 +82,120 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
   expect(few.view.policyVersion).toBe(start.view.policyVersion);
 });
 
-test("a chain ends at its limit, and any action of the operator starts it again", () => {
+function round(state: State, from: string, to: string) {
+  textBetween(state, from, to);
+  readWaiting(state, to);
+}
+const ended = (state: State) => state.view.chains!.ended;
+// Three texts at a limit of two, so the last one is refused.
+function stopped() {
   let state = seed("Joined chats");
   state = done(state, { kind: "chain", limit: 2, ...rules(state) });
-  const round = (from: string, to: string) => {
-    textBetween(state, from, to);
-    readWaiting(state, to);
-  };
-  round("sable", "iris");
-  round("iris", "sable");
+  round(state, "sable", "iris");
+  round(state, "iris", "sable");
+  round(state, "sable", "iris");
+  return state;
+}
+
+test("a look that the operator asked for is no wake", () => {
+  const state = seed("Joined chats");
+  const wakes = structuredClone(agent(state, "iris").wakes);
+  textBetween(state, "sable", "iris");
+  readWaiting(state, "iris");
+  expect(last(state).deliveries[0]!.state).toBe("delivered");
+  expect(agent(state, "iris").wakes).toEqual(wakes);
+});
+
+test("a chain ends at its limit, and nothing of the refused text is stored", () => {
+  const state = stopped();
   const sent = state.view.messages.length;
-  round("sable", "iris");
+  const row = { at: state.view.now, sender: "sable", to: { kind: "agent", id: "iris" }, replyTo: last(state).id, limit: "chain" };
+  expect(ended(state)).toEqual([row]);
+  // The first refusal is kept. The service writes nothing in the history for it.
+  state.view.now += 1_000;
+  textBetween(state, "sable", "iris");
+  expect(ended(state)).toEqual([row]);
   expect(state.view.messages).toHaveLength(sent);
-  expect(state.view.chains!.ended).toEqual([{ at: state.view.now, sender: "sable", to: { kind: "agent", id: "iris" },
-    replyTo: state.view.messages.at(-1)!.id }]);
-  state = done(state, { kind: "wake", agentId: "iris", enabled: true, perHour: 9, ...rules(state) });
-  expect(state.view.chains!.ended).toEqual([]);
-  round("sable", "iris");
-  expect(state.view.messages).toHaveLength(sent + 1);
+  expect(state.history.some(item => item.action === "chain_end")).toBe(false);
+});
+
+test("an unread text counts for the chain too", () => {
+  let state = seed("Joined chats");
+  state = done(state, { kind: "chain", limit: 1, ...rules(state) });
+  textBetween(state, "sable", "iris");
+  textBetween(state, "iris", "sable");
+  expect(ended(state)).toMatchObject([{ sender: "iris", limit: "chain" }]);
+});
+
+test("only a text to an agent, a resume and the button start the chains again", () => {
+  const to = (body: Partial<Extract<IntentBody, { kind: "message" }>>): IntentBody => ({ kind: "message", to: { kind: "agent", id: "flint" },
+    text: "Go on", taskId: null, replyTo: null, ackRequested: false, ...body });
+  const keep: ((state: State) => IntentBody)[] = [
+    state => ({ kind: "tier", agentId: "flint", tier: "A", confirmed: false, ...rules(state) }),
+    state => ({ kind: "wake", agentId: "iris", enabled: true, perHour: 9, ...rules(state) }),
+    state => ({ kind: "wake_all", enabled: false, ...rules(state) }),
+    state => ({ kind: "chain", limit: 1, ...rules(state) }),
+    state => ({ kind: "pause", agentId: "flint", paused: true, ...rules(state) }),
+    state => ({ kind: "session", agentId: "sable", confirmed: false, durationMs: 7_200_000, ...rules(state) })
+  ];
+  for (const body of keep) {
+    const before = stopped();
+    expect(ended(done(before, body(before))), body(before).kind).toHaveLength(1);
+  }
+  const paused = stopped();
+  const frozen = done(paused, { kind: "freeze", enabled: true, ...rules(paused) });
+  expect(ended(frozen)).toHaveLength(1);
+  for (const [before, body] of [
+    [stopped(), to({})], [stopped(), to({ to: { kind: "role", role: "builder" } })],
+    [frozen, { kind: "freeze", enabled: false, ...rules(frozen) }],
+    [paused, { kind: "pause", agentId: "flint", paused: false, ...rules(paused) }],
+    [stopped(), { kind: "chain_resume", ...rules(paused) }],
+    [stopped(), { kind: "chain", limit: 3, ...rules(paused) }]
+  ] as [State, IntentBody][]) expect(ended(done(before, body)), body.kind).toEqual([]);
+  const free = done(stopped(), { kind: "chain_resume", ...rules(paused) });
+  const sent = free.view.messages.length;
+  round(free, "sable", "iris");
+  expect(free.view.messages).toHaveLength(sent + 1);
+});
+
+test("one agent may write only so many texts, to agents and to the operator apart", () => {
+  const state = seed("Joined chats");
+  state.view.chains!.perAgent = 2;
+  for (let count = 0; count < 3; count++) textBetween(state, "sable", "iris");
+  writeToOperator(state, "sable");
+  expect(ended(state)).toMatchObject([{ to: { id: "iris" }, limit: "perAgent" }, { to: { id: "operator" }, limit: "perAgent" }]);
+});
+
+test("full copies end when the orchestrator reads, and not by the button", () => {
+  let state = seed("Joined chats");
+  fillCopies(state, "iris");
+  expect(state.view.chains!.copiesFull).toMatchObject([{ sender: "rowan", to: { kind: "agent" } }]);
+  expect(agent(state, "iris").textsWaiting).toBe(10);
+  state = done(state, { kind: "chain_resume", ...rules(state) });
+  expect(state.view.chains!.copiesFull).toHaveLength(1);
+  readWaiting(state, "iris");
+  expect(state.view.chains!.copiesFull).toEqual([]);
+  expect(agent(state, "iris").textsWaiting).toBe(0);
+});
+
+test("closing a route or tier A fails the text that waits, and the writer goes on only with both", () => {
+  for (const body of [{ kind: "route", from: "orchestrator", to: "builder", tier: null },
+    { kind: "tier", agentId: "iris", tier: "A", confirmed: false }] as const) {
+    const before = seed("Joined chats");
+    const state = done(before, { ...body, ...rules(before) });
+    const waited = state.view.messages.find(item => item.text === "Good. Which files did you change?")!;
+    expect(waited.deliveries[0]).toMatchObject({ agent: "sable", state: "failed", reason: expect.stringContaining("access rules") });
+    expect(agent(state, "sable").textsWaiting).toBe(0);
+    const { version } = state.view;
+    textBetween(state, "iris", "sable");
+    expect(state.view.version).toBe(version);
+  }
+});
+
+test("two agents that name one chat are both not woken", () => {
+  const state = seed("Joined chats");
+  for (const id of ["rowan", "moss"]) expect(agent(state, id)).toMatchObject({ wakeShared: true,
+    reach: { way: "on request", reason: "Another agent names the same chat." } });
 });
 
 test("without a route no text is sent", () => {

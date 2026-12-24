@@ -1,6 +1,6 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
 import { seed } from "../fixtures";
-import { readWaiting, refuseWake, textBetween } from "./chats";
+import { fillCopies, readWaiting, refuseWake, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { presentOtherKey, setConnected } from "./people";
@@ -71,6 +71,8 @@ export function previewSource(first: Scenario): PreviewSource {
     textBetween: (from, to) => happen(next => textBetween(next, from, to)),
     refuseWake: agentId => happen(next => refuseWake(next, agentId)),
     readWaiting: agentId => happen(next => readWaiting(next, agentId)),
+    writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
+    fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {

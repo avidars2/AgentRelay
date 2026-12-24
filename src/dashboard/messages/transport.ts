@@ -1,3 +1,5 @@
+import type { Role } from "../../../dashboard/src/contracts.js";
+
 // One text for one recipient. delivery never changes, so a transport can
 // recognise a repeat. sender and copy are attribution, never part of the text.
 // After expires a transport neither hands the text over nor repeats it.
@@ -25,6 +27,12 @@ export type TransportEvent =
 // What submit() would answer now, whatever the text says.
 export type RouteRefusal = { state: "failed" | "unsupported"; reason: string };
 
+// One text and its reader. role: the role whose primary it is for, or null.
+export type Route = { sender: string; agent: string; copy: boolean; role: Role | null };
+// failed: no such text can ever be handed to that reader now. held: it waits,
+// whatever the reader does, and does not hold back the texts behind it.
+export type Barrier = { state: "failed" | "held"; reason: string };
+
 // Carries text and nothing else. A transport never runs, parses or expands it.
 export interface TextTransport {
   // Null while a text can leave now or later. "unsupported" means that no session
@@ -33,6 +41,9 @@ export interface TextTransport {
   refusal(agent: string): RouteRefusal | null;
   // Why no text of this sender can ever be carried to this agent, or null.
   senderRefusal(sender: string, agent: string): RouteRefusal | null;
+  // What stands between a stored text and its reader at this moment, or null.
+  // Asked before each submit(). Such a text counts nowhere as waiting.
+  barrier?(route: Route): Barrier | null;
   submit(text: Outbound): Submission;
   // While frozen nothing new leaves and nothing is sent again. Outcomes of
   // texts that already left are still reported.

@@ -193,6 +193,8 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
     ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
 }
 
+// No scenario has text between agents yet, so only the limit can change. Like
+// the service, this leaves the policy version as it is.
 export function extend(state: State, { agentId, durationMs, confirmed }: Body<"session">) {
   checkDuration(durationMs);
   const target = session(state, agentId);

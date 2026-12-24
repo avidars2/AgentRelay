@@ -60,7 +60,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
-function settle(state: State, message: Message, deliveries: Delivery[]) {
+export function settle(state: State, message: Message, deliveries: Delivery[]) {
   message.deliveries = deliveries;
   const entry = state.history.find(item => item.id === message.id);
   if (entry) entry.deliveries = structuredClone(deliveries);

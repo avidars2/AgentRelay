@@ -30,7 +30,7 @@ test("the launch link works once and only its proof opens the workspace", async 
   // Everything is connected except pairing, which was not asked for, and
   // waking, which issue #62 adds.
   const off = Object.entries(view.capabilities).filter(([, item]) => !item.available).map(([kind]) => kind);
-  assert.deepEqual(off, ["wake", "wake_all", "chain", "device"]);
+  assert.deepEqual(off, ["wake", "wake_all", "device"]);
   assert.equal(f.app.devices.port(), null);
   assert.equal(f.vault.seen.size, 0);
 });

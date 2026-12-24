@@ -7,6 +7,8 @@ import type {
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
+import type { MessageService } from "../messages/index.js";
+import { chain, chainResume } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
@@ -26,7 +28,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-};
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -87,6 +89,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
 
   function capabilities() {
     const yes: Capability = { available: true };
+    const noMessages: Capability = { available: false, reason: "Messaging is not connected to this workspace service." };
+    const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
@@ -98,9 +102,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
-      wake: noWaking, wake_all: noWaking, chain: noWaking,
-      message: messages ? yes
-        : { available: false, reason: "Messaging is not connected to this workspace service." },
+      wake: noWaking, wake_all: noWaking,
+      message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
       device
     } satisfies Record<IntentKind, Capability>;
   }
@@ -148,7 +151,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "session": return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
       // Refused before: this service does not wake chats yet.
-      case "wake": case "wake_all": case "chain": throw Error("Not available");
+      case "wake": case "wake_all": throw Error("Not available");
+      // The same holds for these two.
+      case "chain": return chain(step, intent, messages!.setTextLimit!);
+      case "chain_resume": return chainResume(step, intent);
       default: return advance(step, intent);
     }
   }
@@ -166,6 +172,11 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
     let { summary } = done;
     if (intent.kind === "freeze" && messages && !tell(() => messages.freeze(intent.enabled))) {
+      summary += " The message service did not follow. Check Messages.";
+    }
+    // The operator takes part again: agents may write to each other from the start.
+    if (intent.kind === "chain_resume" ? !tell(() => messages!.letGoOn!())
+      : intent.kind === "pause" && !intent.paused && !tell(() => messages?.letGoOn?.())) {
       summary += " The message service did not follow. Check Messages.";
     }
     const { primary } = done;
@@ -255,7 +266,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
     if (!answers && !able.available) return denied("unavailable", able.reason);
     // A choice that would be dropped must not look as if it was stored.
-    if (intent.kind === "grant" && intent.wake && !noWaking.available) return denied("unavailable", noWaking.reason);
+    const wake = capabilities().wake;
+    if (intent.kind === "grant" && intent.wake && !wake.available) return denied("unavailable", wake.reason);
     if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }

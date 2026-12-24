@@ -99,12 +99,19 @@ function perform(state: State, body: IntentBody): string {
   // A decision checks its task first, so a closed task is called closed.
   if ("policyVersion" in body && body.kind !== "decide" && !protective(body)) checkPolicy(state, body.policyVersion);
   switch (body.kind) {
-    case "freeze": return people.freeze(state, body);
+    case "freeze": {
+      const summary = people.freeze(state, body);
+      if (!body.enabled) chats.letGoOn(state);
+      return summary;
+    }
     case "decide": return decide(state, body);
     case "message": {
       const { kind: _, ...message } = body;
       const summary = send(state, "operator", { ...message, kind: "instruction" });
-      state.moving.push(view.messages.at(-1)!.id);
+      const sent = view.messages.at(-1)!;
+      state.moving.push(sent.id);
+      // A role that nobody holds is no agent yet.
+      if (sent.deliveries.some(item => findAgent(view, item.agent))) chats.letGoOn(state);
       return summary;
     }
     case "create": return createTask(state, "operator", body.task);
@@ -113,14 +120,22 @@ function perform(state: State, body: IntentBody): string {
     case "grant": return people.grant(state, body);
     case "role": return people.changeRole(state, body);
     case "replace": return people.replace(state, body);
-    case "tier": return people.changeTier(state, body);
-    case "route": return people.changeRoute(state, body);
-    case "pause": return people.pause(state, body);
+    case "tier": case "route": {
+      const summary = body.kind === "tier" ? people.changeTier(state, body) : people.changeRoute(state, body);
+      chats.failClosed(state);
+      return summary;
+    }
+    case "pause": {
+      const summary = people.pause(state, body);
+      if (!body.paused) chats.letGoOn(state);
+      return summary;
+    }
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
     case "wake": return chats.setWake(state, body);
     case "wake_all": return chats.setWakeAll(state, body);
     case "chain": return chats.setChain(state, body);
+    case "chain_resume": return chats.chainResume(state);
     case "device": return people.device(state, body);
     default: return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",
@@ -159,7 +174,6 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     // Keeping an identity needs no pairing. people.device refuses the rest.
     const answers = body.kind === "device" && body.action === "accept_change" && !!body.warning;
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
-    chats.restartChains(state);
     const summary = perform(state, validate(body as IntentBody));
     // Closing a task can also trim it out of the view. Then nothing is left to follow.
     for (const id of touched(body as IntentBody)) {

@@ -1,63 +1,149 @@
-// How long texts between agents have gone on without the operator. A text is
-// one deeper than the deepest one that its sender was handed, so two agents that
-// answer each other reach the limit, whether they reply or write anew. Stored,
-// so a restart does not start the count again.
+// How far agents may write to each other without the operator. Two limits, both
+// stored with what they count, so a restart does not start the count again:
+// - The depth of a chain. A text is one deeper than the deepest one that its
+//   sender was handed or that waits for it, so two agents that answer each other
+//   reach the limit, whether they read, reply or write anew.
+// - How many texts one agent has written to agents, read or not. Its texts to the
+//   operator have a count of their own with the same limit, so that an agent
+//   that may not write to agents any more can still answer the operator.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { MessageRefused } from "./input.js";
+import type { Address, EndedChain, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { bounds, MessageRefused, type Posted } from "./input.js";
 
-// The start value of AR12. What counts is the stored one.
-export const firstChainLimit = 10;
-const setting = z.int().min(1).max(1_000);
+// The start values of AR12 and the highest ones accepted. What counts are the
+// stored ones.
+// chain: depth. perAgent: texts of one agent to agents since the operator took
+// part, and as many to the operator. unread: texts of one agent that may wait
+// for one reader at a time, and copies of its texts for the orchestrator.
+export const textLimits = {
+  chain: { first: 10, most: 50 }, perAgent: { first: 30, most: 200 }, unread: { first: 10, most: bounds.waiting }
+} as const;
+export type LimitName = keyof typeof textLimits;
+// Rows of the record for the operator. More than a page needs.
+const mostEnded = 50;
 
-export class ChainEnded extends MessageRefused {
-  constructor(limit: number) {
-    super("capacity", `Agents have written ${limit} texts in a row without the operator. ` +
-      "No more are taken until the operator acts in the dashboard.");
+// A text of an agent that was not taken. Nothing of it was stored.
+export class TextRefused extends MessageRefused {
+  constructor(readonly refusal: "chain_ended" | "write_limit" | "reader_full" | "copy_full", message: string) {
+    super("capacity", message);
   }
 }
+const untilThen = "The operator has to write to an agent, resume one, or let the agents go on.";
 
 export function openChains(db: DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS dash_text_settings (
-      singleton INTEGER PRIMARY KEY CHECK(singleton=1), chain INTEGER NOT NULL
-    );
-    INSERT OR IGNORE INTO dash_text_settings VALUES (1, ${firstChainLimit});
+  db.exec(`CREATE TABLE IF NOT EXISTS dash_text_limits (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_chain_texts (message INTEGER PRIMARY KEY, depth INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS dash_chain_agents (agent TEXT PRIMARY KEY, depth INTEGER NOT NULL) WITHOUT ROWID;`);
-  const limitOf = db.prepare("SELECT chain FROM dash_text_settings");
-  const setLimit = db.prepare("UPDATE dash_text_settings SET chain = ?");
-  const depthOf = db.prepare("SELECT depth FROM dash_chain_agents WHERE agent = ?");
+    CREATE TABLE IF NOT EXISTS dash_chain_agents (agent TEXT PRIMARY KEY, depth INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_chain_written (agent TEXT PRIMARY KEY, texts INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_chain_answers (agent TEXT PRIMARY KEY, texts INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_copies_full (
+      sender TEXT PRIMARY KEY, at INTEGER NOT NULL, address TEXT NOT NULL, reply_to TEXT
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_chain_ended (
+      at INTEGER NOT NULL, sender TEXT NOT NULL, address TEXT NOT NULL, reply_to TEXT, name TEXT NOT NULL,
+      PRIMARY KEY (sender, address, name)
+    ) WITHOUT ROWID;`);
+  const addLimit = db.prepare("INSERT OR IGNORE INTO dash_text_limits VALUES (?, ?)");
+  for (const [name, { first }] of Object.entries(textLimits)) addLimit.run(name, first);
+  const limitOf = db.prepare("SELECT value FROM dash_text_limits WHERE name = ?");
+  const limitsShown = db.prepare(`SELECT chain.value AS "limit", each.value AS perAgent FROM dash_text_limits chain, dash_text_limits each
+    WHERE chain.name = 'chain' AND each.name = 'perAgent'`);
+  const setLimit = db.prepare("UPDATE dash_text_limits SET value = ? WHERE name = ?");
+  const limit = (name: LimitName) => Number(limitOf.get(name)!.value);
+  // A text counts for its reader once it waits, not only once it was handed
+  // over: a chat can learn that it waits without reading it. One whose handover
+  // was cut off counts too. The first terms let SQLite use the partial indexes.
+  const reached = db.prepare(`SELECT max(
+      COALESCE((SELECT depth FROM dash_chain_agents WHERE agent = ?1), 0),
+      COALESCE((SELECT max(depth) FROM dash_chain_texts WHERE message IN (
+        SELECT message FROM dash_deliveries WHERE agent = ?1 AND state IN ('queued', 'sent')
+        UNION ALL
+        SELECT message FROM dash_deliveries WHERE agent = ?1 AND state IN ('delivered', 'unknown') AND state = 'unknown'
+      )), 0)) AS depth,
+    COALESCE((SELECT texts FROM dash_chain_written WHERE agent = ?1), 0) AS texts,
+    (SELECT value FROM dash_text_limits WHERE name = 'chain') AS chain,
+    (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
   const addText = db.prepare("INSERT INTO dash_chain_texts VALUES (?, ?)");
+  const count = db.prepare("INSERT INTO dash_chain_written VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
+  const answersOf = db.prepare(`SELECT COALESCE((SELECT texts FROM dash_chain_answers WHERE agent = ?), 0) AS texts,
+    (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
+  const countAnswer = db.prepare("INSERT INTO dash_chain_answers VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
+  const addFull = db.prepare("INSERT OR IGNORE INTO dash_copies_full VALUES (?, ?, ?, ?)");
+  const forgetFull = db.prepare("DELETE FROM dash_copies_full WHERE sender = ?");
+  const full = db.prepare("SELECT * FROM dash_copies_full ORDER BY at, sender");
   const hear = db.prepare("INSERT INTO dash_chain_agents SELECT ?, depth FROM dash_chain_texts WHERE message = ? " +
     "ON CONFLICT(agent) DO UPDATE SET depth = max(depth, excluded.depth)");
-  const forget = [db.prepare("DELETE FROM dash_chain_agents"), db.prepare("DELETE FROM dash_chain_texts")];
-  // Nothing to end, so an action of the operator costs nothing.
-  let empty = !db.prepare("SELECT 1 FROM dash_chain_texts LIMIT 1").get();
-  const limit = () => Number(limitOf.get()!.chain);
+  const addEnded = db.prepare(`INSERT OR IGNORE INTO dash_chain_ended SELECT ?, ?, ?, ?, ?
+    WHERE (SELECT COUNT(*) FROM dash_chain_ended) < ${mostEnded}`);
+  const ended = db.prepare("SELECT * FROM dash_chain_ended ORDER BY at, sender, address, name");
+  const forgetEnded = db.prepare("DELETE FROM dash_chain_ended WHERE name = ?");
+  // What a crash in between leaves is gone after the next reset. The counts go
+  // last, because they say below that there is something to reset.
+  const forget = ["ended", "agents", "texts", "written", "answers"].map(table => db.prepare(`DELETE FROM dash_chain_${table}`));
+  // Nothing was written since, so an action of the operator costs nothing.
+  let empty = !db.prepare("SELECT 1 FROM dash_chain_written UNION ALL SELECT 1 FROM dash_chain_answers LIMIT 1").get();
+  const stoppedRow = (row: Record<string, unknown>): EndedChain => ({ at: Number(row.at), sender: String(row.sender),
+    to: JSON.parse(String(row.address)) as Address, replyTo: row.reply_to === null ? null : String(row.reply_to) });
 
   return {
     limit,
-    // Only the operator may decide this. No agent channel reaches it.
-    setLimit(value: number) { setLimit.run(setting.parse(value)); },
-    // The depth of the next text of this agent. Throws when that is too deep.
-    next(sender: string) {
-      const depth = Number(depthOf.get(sender)?.depth ?? 0) + 1;
-      const most = limit();
-      if (depth > most) throw new ChainEnded(most);
-      return depth;
+    // Only the operator may decide this. No agent channel reaches it. Whoever a
+    // lower limit had stopped may go on, so that is no news any more.
+    setLimit(name: LimitName, value: number) {
+      const before = limit(name);
+      setLimit.run(z.int().min(1).max(textLimits[name].most).parse(value), name);
+      if (value > before) forgetEnded.run(name);
     },
-    add(message: number, depth: number) {
+    // The depth of the next text of this agent. A refusal, with a record for the
+    // operator, when that is too deep or it has written too many. news: the
+    // record is new.
+    next({ sender, to, replyTo }: Posted, at: number): { depth: number } | { refused: TextRefused; news: boolean } {
+      const { depth, texts, chain, perAgent } = reached.get(sender) as Record<"depth" | "texts" | "chain" | "perAgent", number>;
+      const name = depth >= chain ? "chain" : texts >= perAgent ? "perAgent" : null;
+      if (!name) return { depth: depth + 1 };
+      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name).changes > 0,
+        refused: name === "chain"
+          ? new TextRefused("chain_ended", `Agents have written ${chain} texts in a row without the operator. ${untilThen}`)
+          : new TextRefused("write_limit", `This agent has written ${perAgent} texts to agents without the operator. ${untilThen}`) };
+    },
+    // The same for a text whose only reader is the operator. Null: it may go.
+    nextAnswer({ sender, to, replyTo }: Posted, at: number): { refused: TextRefused; news: boolean } | null {
+      const { texts, perAgent } = answersOf.get(sender) as Record<"texts" | "perAgent", number>;
+      if (texts < perAgent) return null;
+      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, "perAgent").changes > 0,
+        refused: new TextRefused("write_limit", `This agent has written ${perAgent} texts to the operator without an answer. ${untilThen}`) };
+    },
+    // Inside the transaction that stores that text.
+    addAnswer(sender: string) {
+      countAnswer.run(sender);
+      empty = false;
+    },
+    // A text was refused because the orchestrator has no place for its copy. True
+    // when that is news. It is over once a copy of this sender was stored.
+    copyRefused: ({ sender, to, replyTo }: Posted, at: number) => addFull.run(sender, at, JSON.stringify(to), replyTo).changes > 0,
+    copyStored(sender: string) { forgetFull.run(sender); },
+    copiesFull: () => full.all().map(stoppedRow),
+    // Inside the transaction that stores the text.
+    add(message: number, sender: string, depth: number) {
       addText.run(message, depth);
+      count.run(sender);
       empty = false;
     },
     // This agent was handed this text.
     heard(agent: string, message: number) { hear.run(agent, message); },
-    // The operator acted. A text that still waits counts as a new start. The
-    // texts go last: a crash in between leaves them for the next action.
+    // For the view: the limits, and whom one has stopped since the last reset.
+    report: (): Omit<NonNullable<WorkspaceView["chains"]>, "copiesFull"> => ({
+      ...limitsShown.get() as { limit: number; perAgent: number }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
+      ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]> }))
+    }),
+    // Every chain and count starts again. A text that still waits counts as a new
+    // start. False when there was nothing to reset. Outside a transaction.
     reset() {
-      if (empty) return;
+      if (empty) return false;
       for (const table of forget) table.run();
       empty = true;
+      return true;
     }
   };
 }

@@ -2,7 +2,7 @@
 // text leaves the store only while its agent holds an inbox or wait call open,
 // as a part of the answer to that call.
 import { randomUUID } from "node:crypto";
-import type { Outbound, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
+import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
 import type { Stop } from "./client-frames.js";
 
 // An open call. add() takes a text into its answer, or says that it is full.
@@ -16,11 +16,11 @@ const reasons = {
     "It gets it again only when it asks."
 };
 
-export function createClientTransport({ stopOf, denialOf }: {
+export function createClientTransport({ stopOf, barrierOf }: {
   // Why this agent gets no text now, from the stored state, or null.
   stopOf(agent: string): Stop | null;
-  // Why the text of this sender may not reach this agent any more, or null.
-  denialOf(sender: string, agent: string): string | null;
+  // What the stored sessions, routes and pauses say about a text, or null.
+  barrierOf(route: Route): Barrier | null;
 }) {
   const listeners = new Set<(event: TransportEvent) => void>();
   const watchers = new Set<(agent: string) => void>();
@@ -54,18 +54,16 @@ export function createClientTransport({ stopOf, denialOf }: {
       const stop = stopOf(agent);
       return stop?.code === "expired" ? { state: "unsupported", reason: stop.reason } : null;
     },
-    // Routes decide, for each text. See submit().
+    // Routes decide, for each text. See barrier().
     senderRefusal: () => null,
+    barrier: barrierOf,
     submit(text): Submission {
-      const { agent, sender, copy } = text;
+      const { agent } = text;
       const stop = stopOf(agent);
       if (stop) {
         stopped.set(agent, stop.reason);
         return { state: stop.code === "expired" ? "unsupported" : "deferred", reason: stop.reason };
       }
-      // The copy goes to the orchestrator whatever the routes say.
-      const denied = sender === "operator" || copy ? null : denialOf(sender, agent);
-      if (denied !== null) return { state: "failed", reason: denied };
       const asker = askers.get(agent);
       if (!asker?.add(text)) {
         tell(agent);
@@ -122,8 +120,9 @@ export function createClientTransport({ stopOf, denialOf }: {
         try { emit({ type: "route", agent }); } catch { /* The next call offers it again. */ }
       }
     },
-    // SEAM for #62. A text waits for this agent and no open call of it takes it. Named again for the same text after a resume or a later text,
-    // and never while the agent is frozen, paused or without a running session.
+    // SEAM for #62. A text waits for this agent and no open call of it takes
+    // it. Named again for the same text after a resume or a later text, and
+    // never while the agent is frozen, paused or without a running session.
     // It says nothing about the text, and nothing leaves the service here.
     onWaiting(watcher: (agent: string) => void) {
       watchers.add(watcher);
