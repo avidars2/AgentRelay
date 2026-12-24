@@ -1,4 +1,4 @@
-import type { FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
+import type { FullConfig, FullResult, Reporter, TestCase, TestResult } from "@playwright/test/reporter";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { scenarios } from "../../src/contracts";
@@ -14,7 +14,10 @@ export default class EvidenceReporter implements Reporter {
   private failed: string[] = [];
   private browser = "";
 
-  onBegin() {
+  private workers = 0;
+
+  onBegin(config: FullConfig) {
+    this.workers = config.workers;
     mkdirSync(evidenceFolder, { recursive: true });
     // Pictures of checks that no longer exist must not stay.
     for (const name of readdirSync(evidenceFolder)) if (name.endsWith(".png")) rmSync(evidenceFolder + name);
@@ -31,6 +34,16 @@ export default class EvidenceReporter implements Reporter {
       this.workflows.set(`${test.parent.title}|${test.title.split(":")[0]}`, result.status);
     }
   }
+  // One name for all agents, machines and tasks, and only the last step of the way.
+  private unused(rows: Row[]) {
+    const list: Record<string, Set<string>> = {};
+    for (const way of rows.flatMap(row => row.never as string[])) {
+      const [section, steps] = way.split(/: (.*)/s) as [string, string];
+      (list[section] ??= new Set()).add(steps.split(" > ").at(-1)!.replace(/\b(Iris|Rowan|Flint|Sable|Moss|Wren|Heron)\b/g, "(agent)")
+        .replace(/Build laptop|Design PC|Render box|Test bench|Loaner laptop|Studio Mac/g, "(machine)"));
+    }
+    return list;
+  }
   onEnd(result: FullResult) {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: evidenceFolder, encoding: "utf8" }).trim();
     const table = (names: string[], rows: (string | number)[][]) =>
@@ -46,7 +59,7 @@ export default class EvidenceReporter implements Reporter {
 
 Written by the evidence run. Do not edit. [README.md](README.md) explains it.
 
-- Run: ${result.status}. Tests: ${counts}.
+- Run: ${result.status}. Tests: ${counts}. It took ${Math.round(result.duration / 6000) / 10} minutes with ${this.workers} workers.
 - Not passed, and therefore without a row below: ${this.failed.join("; ") || "nothing"}.
 - Made at commit: ${git("rev-parse", "--short", "HEAD")}${git("status", "--porcelain", "--", ":/dashboard") ? ", with changes in dashboard/ that are not committed" : ""}.
 - Last commit that changed \`dashboard/src\`: ${git("log", "-1", "--format=%h %s", "--", ":/dashboard/src")}${
@@ -69,8 +82,13 @@ ${table(["Design", "Scenario", "Size", "Texts measured", "Lowest contrast", "Tab
 
 ## Controls
 
-${table(["Design", "Scenario", "Used, each with an effect", "Unavailable, each with a reason", "Already chosen", "Under a confirmation until it leaves (R3)"], sorted("controls").map(row =>
-  [row.design, row.scenario, row.tried, row.off, row.chosen, row.confirmed] as (string | number)[]))}
+${table(["Design", "Scenario", "Used, each with an effect", "Unavailable, each with a reason", "Already chosen", "Never available within three steps", "Under a confirmation until it leaves (R3)"], sorted("controls").map(row =>
+  [row.design, row.scenario, row.tried, row.off, row.chosen, (row.never as string[]).length, row.confirmed] as (string | number)[]))}
+
+These never became available within three steps in at least one row, so there the check read their reason but did not use them.
+Most confirm a dialog that needs more than one field.
+
+${table(["Section", "Controls"], Object.entries(this.unused(sorted("controls"))).map(([section, names]) => [section, [...names].sort().join(", ")]))}
 
 ## Focus
 

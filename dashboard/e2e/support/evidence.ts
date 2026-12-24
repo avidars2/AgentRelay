@@ -9,6 +9,11 @@ export async function shot(page: Page, name: string, clip?: PageScreenshotOption
   if (!collecting) return;
   // The pointer would leave a control in its hover colours.
   await page.mouse.move(0, 0);
+  // A part of the page has its own size in its name.
+  if (clip) {
+    clip = { x: Math.floor(clip.x), y: Math.floor(clip.y), width: Math.ceil(clip.width), height: Math.ceil(clip.height) };
+    name += `-${clip.width}x${clip.height}`;
+  }
   await page.screenshot({ path: `${evidenceFolder}${name}.png`, animations: "disabled", caret: "hide", clip });
 }
 

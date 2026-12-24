@@ -11,7 +11,7 @@ const blocked: Scenario = "Quota exhausted";
 
 // One cell is one design in one scenario at one size, with all eight sections.
 for (const size of sizes) for (const design of variations) for (const scenario of scenarios) {
-  test(`${design} · ${scenario} · ${sizeName(size)}`, async ({ page, browser }) => {
+  test(`${design} · ${scenario} · ${sizeName(size)}`, { tag: scenario === "Normal day" && size.width === 1280 ? "@smoke" : [] }, async ({ page, browser }) => {
     const seen = watch(page);
     await page.setViewportSize(size);
     await open(page, design, "Overview", scenario);

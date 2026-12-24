@@ -13,7 +13,7 @@ async function simulate(page: Page, item: string) {
 // The view of the workspace without what the last action left on the page.
 const waiting = async (page: Page) => (await main(page, "Approvals").getByRole("heading", { level: 3 }).allTextContents()).join("|");
 
-for (const size of sizes) for (const design of variations) test.describe(`${design} at ${sizeName(size)}`, () => {
+for (const size of sizes) for (const design of variations) test.describe(`${design} at ${sizeName(size)}`, { tag: size.width === 1280 ? "@smoke" : [] }, () => {
   test.use({ viewport: size });
   let seen: ReturnType<typeof watch>;
   test.beforeEach(({ page }) => { seen = watch(page); });
@@ -64,6 +64,15 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     // The simulated recipient answers a moment later, as its own result.
     await expect(sent.getByRole("list", { name: "Result for each recipient" })).toContainText(/Delivered|Acknowledged|Accepted/);
     await picture(page, "normal");
+    // Finding R3. A confirmation keeps its place when one below it has left, so it can lie over the form.
+    const under = await main(page, "Messages").evaluate(own => {
+      const boxes = [...document.querySelectorAll(".notice")].map(item => item.getBoundingClientRect());
+      return [...own.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea")].filter(item => {
+        const at = item.getBoundingClientRect();
+        return boxes.some(box => at.right > box.left && at.left < box.right && at.bottom > box.top && at.top < box.bottom);
+      }).map(item => item.getAttribute("aria-label") ?? item.closest("label")?.querySelector("span")?.textContent ?? item.textContent ?? item.tagName);
+    });
+    record("finding", { id: "R3", design, size: sizeName(size), what: "fields and buttons of Messages in part under the confirmation of the last message", value: under.join(", ") || "none" });
   });
 
   test("failure: a failed task says why, and a lost answer is unknown until the same request is repeated", async ({ page }) => {
