@@ -304,6 +304,7 @@ script that writes its own frames. What it can still do is in
 - own rules: "an answer counts only for a text that he wrote to that chat, and nobody there can write to him first"
 - own rules: "a message of his from there leaves an open approval as it is"
 - own: "freeze and pause on either computer hold his text, and one that looks like a password never leaves"
+- own: "a text with a password that he confirmed by role never crosses, also when the role goes there while it waits"
 
 **Its messages pass a limit too often.** The restarts of chains and the wakes past a limit share one number.
 - own: "his text lets stopped chains on the other computer go on, only so often in an hour"
@@ -312,11 +313,15 @@ script that writes its own frames. What it can still do is in
 - own wake: "one message of his pays for one call only, also when others stand before it"
 - own wake: "a new workspace takes fifteen in an hour, also over a restart of the service, and no limit takes any number"
 - own wake: "a message that woke past a limit does not do it again as long as it can wait, which is up to 48 hours"
+- own wake: "after the number was lowered only the newest of the counted messages may still wake"
+- own wake: "a message that woke its chat below the limit and was not read wakes nobody past it"
+- own rules: "his messages use nothing up and set nothing back while no chain is stopped"
 - own wake: "while agents work without the operator, his messages from there get no more wakes than the number"
 
 **The two computers let a text wait for different times.**
 - own: "his text waits as long as the computer of its reader allows, up to 48 hours"
-- own: "his text that is too old for the computer of its reader fails there at once, and restarts nothing"
+- own: "his text that is too old for the computer of its reader is refused there, stores nothing and restarts nothing"
+- own rules: "one that is as old as this computer allows, or claims to be older, is refused before anything is stored"
 
 **Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
 when. The computer where he wrote says only that the message waits there.

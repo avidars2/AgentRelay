@@ -149,11 +149,11 @@ message is only its word: whoever takes it over can write in his name. So the ow
 - **At a limit** his message from there wakes its chat like one from this page, 15 times an hour in a new workspace. He can set 1 to 120,
   or no limit, under "Waking and chains". **The restarts of chains count in the same number.**
 - **One message counts once,** also when it lets chains go on and wakes past a limit. It wakes past a limit once. When it lifts a second thing
-  later, its time in the count moves to then, and after an hour it counts anew. So in any 60 minutes there are never more uses than the number.
-- **Below the limits it uses nothing up.** Then it wakes like a message of an agent. It gets no place before others when there is little room.
+  later, its time in the count moves to then, and after an hour it counts anew. When he lowers the number, only as many of the newest as it allows can still do that. So in any 60 minutes there are never more uses than the number.
+- **Below the limits, and while no chain is stopped, it uses nothing up.** Then it wakes like a message of an agent. It gets no place before others when there is little room.
 - **Every way counts:** a notice, an open `listen`, a `wait` that hands it over and an `inbox` that no notice paid for. The uses are
   spent only when the wake leaves. A freeze, a pause, waking turned off or a chat in a turn spends none. A Codex program that could
-  not be started spends one, and the same message may use that again. A `wait` hands over ten messages at most, the oldest first. When his is not among
+  not be started spends one, and the same message may use that again. A `wait` and an `inbox` hand over ten messages at most, the oldest first. When his is not among
   them it has still used its one time up, and it goes on waiting like any other.
 - **When the number is used up** it waits at a limit like the message of an agent. The next look at the inbox after the ten minutes
   gets it, and so does a wake for something else. The page of this computer says why and at what time the next one can. When that time comes
@@ -162,7 +162,7 @@ message is only its word: whoever takes it over can write in his name. So the ow
 - **What he writes on this page** wakes as before, whatever is used up.
 - **While agents [work without the operator](frames.md#work-without-the-operator)** the same number holds. That window lifts the limit of
   a chain and gives no message a further wake.
-- The count is stored, so a restart of the service gives nothing back. What a message has lifted is kept for 49 hours after its last use. That is an hour more than
+- The count is stored, so a restart of the service gives nothing back. A use is stored before its wake. After a crash in between that use is lost and never doubled. What a message has lifted is kept for 49 hours after its last use. That is an hour more than
   any message can wait, so it is never forgotten too early, also when the operator sets a longer waiting time meanwhile.
 - **No limit** means that a computer in wrong hands can wake chats here without end. Then a pause, waking turned
   off, removing the mark or Freeze stop it. The page says so before he saves it.
