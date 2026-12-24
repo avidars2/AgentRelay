@@ -744,7 +744,7 @@ Iris had a wait open, on her own connection:
 
 ```
 > {"op":"text","call":"wait","id":4,"ms":45000}
-< {"op":"text","id":4,"end":"texts","texts":[{"message":"m-12","from":{"agent":"9c2d…","name":"Sable","role":"builder","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a builder here and not the orchestrator."},"copy":false,"repeat":false,"kind":"coordination","text":"Please check the hall lights.","at":1798099200000,"task":null,"replyTo":null,"ack":true}],"waiting":0,"unacknowledged":1}
+< {"op":"text","id":4,"end":"texts","texts":[{"message":"m-12","from":{"agent":"9c2d…","name":"Sable","role":"builder","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a builder here and not the orchestrator.","limit":null},"copy":false,"repeat":false,"kind":"coordination","text":"Please check the hall lights.","at":1798099200000,"task":null,"replyTo":null,"ack":true}],"waiting":0,"unacknowledged":1}
 > {"op":"text","call":"acknowledge","id":5,"message":"m-12"}
 < {"op":"text","id":5,"message":"m-12","state":"acknowledged"}
 > {"op":"text","call":"reply","id":6,"opId":"b1","message":"m-12","text":"Two are out."}
@@ -761,7 +761,7 @@ and Sable reads the answer:
 
 ```
 > {"op":"text","call":"inbox","id":3}
-< {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a reviewer here and not the orchestrator."},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
+< {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a reviewer here and not the orchestrator.","limit":null},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
 ```
 
 A watcher for Iris learns only that something waits, and the text stays queued:

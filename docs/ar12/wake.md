@@ -7,11 +7,11 @@ How AgentRelay starts a turn in a chat when a text waits for it. Issue
 [AR12 brief](../milestones/AR12.md). The code is in `src/dashboard/wake/`
 and `plugins/agentrelay/`.
 
-**Tried with real clients on 2026-12-24 in terminal sessions, not in the VS Code
-panel.** Claude Code 2.1.358 with the plugin as it is installed, Codex 0.180.0-alpha.5.1 and
+**Tried with real clients on 2026-12-24 in terminal sessions.** Claude Code 2.1.358 with the plugin as it is installed, Codex 0.180.0-alpha.5.1 and
 Antigravity 1.6.4 were woken, and **no client started a turn without a text**.
 [What was seen](#what-was-seen) has the details, also of an earlier run that found faults.
-What is still untried, first of all the panel, is [at the end](#to-be-tried).
+In the VS Code panel the owner saw a Claude Code chat and a Codex chat woken
+[once](evidence.md#the-owners-first-try-in-the-vs-code-panel). What is still untried is [at the end](#to-be-tried).
 
 ## What a wake is
 
@@ -185,8 +185,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   hand-overs, six an hour with ten minutes. **They take room from others:** they count in the total of the workspace, so when that is reached the texts of agents
   wake no other chat either. **Why not less than 5:** each extra one is a wake of the workspace too. With five
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
-  from being woken. **Why not more than 60:** a text fails after two hours, or after the time that the
-  operator sets, one hour at least. A look must come around before that.
+  from being woken. **Why not more than 60:** a message that waits fails after the time that the
+  operator sets, two hours at the start and one hour at least. A look must come around before that.
   A change holds at once, also for a chat that is held back now. The last such look is stored, so a restart or a new connection gives none for free.
 - **A text of the operator** is handed over by the next look, at any limit, and takes the others along. It is counted, unless a notice has paid for that look. It does not use up
   the look of the ten minutes.
@@ -357,7 +357,7 @@ still connect after that.
 
 **One window of Claude Code is one agent.** After `/clear` or an in-app `/resume` the
 conversation on the screen is still that agent, with its session and tier, and it is
-the one that is woken. Whether that stays is for the owner to decide.
+the one that is woken. The owner decided on 2026-12-24 to keep that, and the page says so under "Add an agent".
 
 **After `/clear` in Antigravity** the connector still belongs to the earlier conversation, which
 may go on listening without being seen. When the new conversation calls `join`, that is refused, and the connector
@@ -406,8 +406,9 @@ with `claude --debug`, or with `--debug-file <path>`, and look for a line such a
 > which is not a function declared at the top of this file
 
 `claude plugin validate <checkout>/plugins/agentrelay` finds the same without a session and
-without a model. In 2.1.358 it accepted the plugin of issue #62 and refused the one before. **The plugin has since got a hook
-for a [shortened conversation](connector.md#the-role-prompt), and nobody has run this check on it yet.**
+without a model. In 2.1.358 it accepted the plugin of issue #62 and refused the one before. The plugin has since got a hook
+for a [shortened conversation](connector.md#the-role-prompt). The check accepted its first version too, at `560933d`. **The hook was
+changed after that, and the check was not run again.**
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
 own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.
@@ -487,8 +488,8 @@ Every other call ends after at most 55 seconds, whatever the service does.
 
 ## To be tried
 
-**In the VS Code panel of each client: everything.** The built plugin and service were not tried there.
-Begin with an idle Claude Code chat for ten minutes with no text: no turn may start.
+**In the VS Code panel of each client: everything but one wake of Claude Code and of Codex.** The owner saw those with an earlier
+state, and Antigravity was not tried there with the built parts. Begin with an idle Claude Code chat for ten minutes with no text: no turn may start.
 
 **In any place, also in a terminal:**
 

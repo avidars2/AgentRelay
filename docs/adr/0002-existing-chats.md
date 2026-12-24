@@ -6,14 +6,15 @@ to a managed guest. This record holds the decisions for
 [AR12](../milestones/AR12.md), the reasons, and what was turned down.
 The brief has the parts, the threats and the checklist.
 
-**Status.** Avi answered decisions 1 to 15 on 24 December 2026. His review
-of this written record is **pending**. The text route, the connector, the wake and the
-dashboard are built on the branch `epic/ar12`, not in main and not accepted yet. The
+**Status.** Avi answered decisions 1 to 15 on 24 December 2026. He went through the written record of 1 to 14 the
+same day and confirmed 1 to 13. He gave decision 3 new numbers. Decision 14 stands, and he wants to look at it
+again later. Items 12.3 to 12.7 and 12.9 are built on the branch `epic/ar12`, not in main and not accepted yet.
+The
 [wake test](#wake-test-result) with a test kit covers all three clients in
 terminal sessions and similar hosts, and in the real VS Code panel four wakes of each
 client, the last after about 3.5 idle hours in Claude Code and almost four in the others. That is
 the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake](#the-built-wake) was tried in
-terminal sessions only.
+terminal sessions, and by the owner once in the panel.
 
 ## In short
 
@@ -65,6 +66,10 @@ the ceiling and the service enforces it. No agent raises its own limit.
   chats could answer each other for hours.
 - **Turned down.** Limits kept by the chats themselves. A model that
   ignores its limit is the case they are for.
+- **Changed by the owner, 24 December 2026.** A chain starts at 50 messages and one agent at 200 until he takes part. He can set
+  up to 500 and 2,000, and let agents work without the limit of a chain for 1 to 24 hours. An agent keeps 30 wakes an hour at the
+  start and can get up to 120. All agents together have a total of their own, 100 an hour at the start. His own messages wake a chat
+  at both limits. How long a message waits is a setting, two hours at the start and 1 to 48 hours.
 
 ### 4. Clients of the first version
 
@@ -255,7 +260,9 @@ the panel. The longest idle time was about 11 minutes.
 ### The built wake
 
 What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
-own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
+own. [wake.md](../ar12/wake.md#what-was-seen) has the results. The owner then
+[tried it once](../ar12/evidence.md#the-owners-first-try-in-the-vs-code-panel) in the panel, between Claude Code and Codex, and each was
+woken by the other.
 
 - **A first run found faults.** Claude Code did not load the plugin, and a patched copy of it spent a
   turn about every two minutes with no text waiting, because the client moves a tool call to the
@@ -265,7 +272,7 @@ own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
   installed. An idle chat spent no turn in almost 13 minutes, and texts woke it in 0.7 to 0.9
   seconds. Antigravity went on listening through a pause, a freeze and a restart of the service.
   After a restart with another agent away, Codex was held back for ten minutes and then woken.
-- **Still untried**: the built wake in the panel, an hour or a night of idling, sleep of the computer, a
+- **Still untried**: the built wake in the panel of Antigravity, an hour or a night of idling, sleep of the computer, a
   window reload, and Windows.
 
 What follows for the build:
@@ -303,8 +310,8 @@ What follows for the build:
 
 **Not established.**
 
-- In the panel of any client: the built wake, also after hours of idling, after Stop, after a
-  window reload, and a chat that was open before the install. With the test kit each client
+- In the panel: the built wake in Antigravity, and in any client after hours of idling, after Stop, after a
+  window reload, and in a chat that was open before the install. With the test kit each client
   woke there after about 3.5 to 4 idle hours.
 - Anywhere with the built wake: idle for hours. Anywhere at all: a resumed chat, sleep of
   the computer, and Windows.
