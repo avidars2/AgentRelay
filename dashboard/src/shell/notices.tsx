@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { returnFocus } from "../components/focus";
 import { Button } from "../components/ui";
+import { describeIntent } from "../shared/describe";
 import { useWorkspace, type Notice } from "../shared/workspace";
 
 // id: null once its notice is gone. Nothing comes into an empty slot again.
@@ -26,7 +27,7 @@ const below = (box: HTMLElement) => cards(box).filter(item => item.offsetTop >= 
 // Signed out, only an action without a known outcome may stay readable. Its
 // retry is here. The others can name parts of the workspace.
 export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }) {
-  const { notices, dismiss, retry, connection } = useWorkspace();
+  const { view, notices, dismiss, retry, connection } = useWorkspace();
   useEffect(() => {
     const quiet = notices.filter(item => item.tone === "ok");
     if (!quiet.length) return;
@@ -109,9 +110,8 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
     const same = stay.find(item => item.closest("[data-slot]") === all[at] && all[at]?.dataset.slot === was.slot);
     const cut = own ? [...above(own), ...below(own)] : [];
     const to = same ?? stay.find(item => !cut.includes(item)) ?? stay[0];
-    // An answer comes by itself, so the stack scrolls only when no other notice
-    // is in sight, and only for the keyboard.
-    if (to) to.focus({ preventScroll: to === same || !cut.includes(to) || !keys.current });
+    // An answer comes by itself, so it never scrolls the stack.
+    if (to) to.focus({ preventScroll: true });
     else returnFocus(causes.current.get(was.slot ?? "") ?? null, !keys.current);
   };
   // Another section, design or text can change the room, so every drawing counts.
@@ -158,10 +158,13 @@ export function Notices({ unresolvedOnly = false }: { unresolvedOnly?: boolean }
       document.removeEventListener("keydown", acted, true);
     };
   }, []);
-  const card = (notice: Notice) => <article className="notice" data-tone={notice.tone} tabIndex={-1} aria-label={notice.title}>
+  const card = (notice: Notice) => <article className="notice" data-tone={notice.tone} tabIndex={-1}
+      // Signed out, it must not name parts of the workspace.
+      aria-label={notice.intent && !unresolvedOnly ? `${notice.title} ${describeIntent(view, notice.intent)}` : notice.title}>
       <div><strong>{notice.title}</strong><p>{notice.text}</p>
-        {notice.intent && <p>Check the current state first. Retrying repeats the same request,
-          so it cannot run twice.</p>}</div>
+        {/* Shorter once it was tried, because the slot keeps its height. */}
+        {notice.intent && <p>{notice.again ? "Retrying cannot run it twice."
+          : "Check the current state first. Retrying repeats the same request, so it cannot run twice."}</p>}</div>
       <div className="notice-actions">
         {notice.intent && <Button onClick={() => void retry(notice)}
           gate={connection.state === "online" ? undefined

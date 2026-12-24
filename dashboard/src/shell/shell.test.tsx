@@ -475,7 +475,7 @@ describe("room for notices", () => {
       vi.useFakeTimers();
       await retry(lost[at]!);
       const { [lost[at]!]: own, ...others } = before;
-      const text = answer.status === "unknown" ? `Tried again at ${clock(0)}. Still no answer.` : "answered";
+      const text = answer.status === "unknown" ? `Tried again at ${clock(0)}. answered` : "answered";
       expect(places()).toEqual({ ...others, [text]: own });
       if (answer.status !== "confirmed") return;
       // Its time is over, without the operator.
@@ -535,14 +535,30 @@ describe("room for notices", () => {
       "2 more above,1 more below", "3 more above,No more below"]);
   });
 
-  test("a retry without an answer says each time that it was tried", async () => {
+  test("a retry without a settled answer says each time that it was tried, and keeps the words of the service", async () => {
     const { world, lose } = start();
     await lose("first");
-    for (const text of ["Tried again at", "Tried again 2 times, last at", "Tried again 3 times, last at"]) {
-      world.answers.push({ status: "unknown", message: "first" });
+    const texts = [
+      "It was done, but the workspace service could not record it.",
+      "The device service could not finish. Look at the machine before trying again.",
+      "This retry was not carried out, because the page is not signed in or not connected.", ""
+    ];
+    for (const [index, message] of texts.entries()) {
+      world.answers.push({ status: "unknown", message });
       await user.click(screen.getByRole("button", { name: "Retry same request" }));
-      expect(screen.getByText(`${text} ${clock(0)}. Still no answer.`).closest("[aria-live=polite]")).not.toBeNull();
+      const again = `Tried again${index ? ` ${index + 1} times, last` : ""} at ${clock(0)}.`;
+      expect(screen.getByText(`${again} ${message || "Still no answer."}`).closest("[aria-live=polite]")).not.toBeNull();
     }
+    world.answers.push({ status: "denied", code: "stale", message: "The rules changed." });
+    await user.click(screen.getByRole("button", { name: "Retry same request" }));
+    expect(screen.getByText("The rules changed.")).toBeVisible();
+    expect(screen.queryByText(/Tried again|Still no answer/)).toBeNull();
+  });
+
+  test("a lost answer is named by its action", async () => {
+    const { lose } = start();
+    await lose("first");
+    expect(screen.getByRole("article", { name: "No answer. It may have happened. Freeze all" })).toBeVisible();
   });
 
   const button = (text: string, name: RegExp) => within(screen.getByText(text).closest("article")!).getByRole("button", { name });
@@ -585,26 +601,17 @@ describe("room for notices", () => {
     expect(page()).toHaveFocus();
   });
 
-  test("only the keyboard may scroll to where the focus goes", async () => {
+  test("the stack never scrolls to where the focus goes", async () => {
     const { lose } = start();
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
-    for (const text of lost) await lose(text);
-    await user.click(button("third", /^Dismiss/));
-    expect(card("second")).toHaveFocus();
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
-    // Of five, the lower two are in sight. The next one is, so nothing scrolls.
-    for (const text of ["fourth", "fifth", "sixth"]) await lose(text);
-    button("second", /^Dismiss/).focus();
-    await user.keyboard("{Enter}");
-    expect(card("first")).toHaveFocus();
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
-    // Now no other one is in sight.
-    await user.keyboard("{Shift}");
-    button("fourth", /^Dismiss/).focus();
-    stack().scrollTop = 250;
+    for (const text of [...lost, "fourth"]) await lose(text);
+    // No other one is wholly in sight.
+    button("third", /^Dismiss/).focus();
+    stack().scrollTop = 100;
     fireEvent.scroll(stack());
     await user.keyboard("{Enter}");
-    expect(focus).toHaveBeenLastCalledWith({ preventScroll: false });
+    expect(document.activeElement).toHaveClass("notice");
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
   });
 
   test("a confirmation that leaves does not take the focus from elsewhere", async () => {

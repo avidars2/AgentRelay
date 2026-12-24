@@ -21,8 +21,9 @@ export type Notice = {
   id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
   // Present when no answer arrived. Retry reuses the same operation.
   intent?: Intent;
-  // How often it was tried again without an answer.
+  // How often it was tried again without a settled answer, and the same in words.
   tries?: number;
+  again?: string;
 };
 
 export type Settled = Exclude<Outcome, { status: "unknown" }>;
@@ -191,9 +192,11 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     setNotices(all => {
       const before = all.find(item => item.id === notice.id);
       const tries = (before?.tries ?? 0) + 1;
-      // The same words again would tell nobody that anything happened.
-      const now = before?.intent && notice.intent ? { ...notice, tries,
-        text: `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}. Still no answer.` } : notice;
+      // The same words again would tell nobody that anything happened. What the
+      // service says stays: it can know that the action was done, or what to check.
+      const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}.`;
+      const now = before?.intent && notice.intent
+        ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
       return [...before ? [] : [now], ...all.flatMap(item =>
         item === before ? [now] : item.tone === "ok" ? [] : [item])
       ].filter((item, index) => index < 5 || item.intent || item === now);
