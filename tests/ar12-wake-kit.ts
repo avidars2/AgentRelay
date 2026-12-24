@@ -8,6 +8,7 @@ import { Identity } from "../src/wire.js";
 import type { Report } from "../src/dashboard/wake/index.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, type Chat, type Service } from "./ar12-text-kit.js";
 
 export type Run = { args: string[]; env: Record<string, string> };
@@ -33,7 +34,8 @@ export function fakeCodex(t: TestContext, body = "") {
     } };
 }
 
-export const codexHello = (thread: string) => ({ client: "codex", wake: { route: "codex", thread } });
+// Two chats with the same name are in the same thread.
+export const codexHello = (name: string) => ({ client: "codex", wake: { route: "codex", thread: threadId(name) } });
 export const claudeHello = (session: string) => ({ client: "claude-code", wake: { route: "claude-code", session } });
 export const listenHello = { client: "antigravity", wake: { route: "listen" } };
 

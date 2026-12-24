@@ -165,7 +165,8 @@ the store, also while it is away.
 | `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat. It is never used to wake: that goes over the connection of the agent |
 | `{"route":"codex","thread":"…"}` | The thread id of a Codex chat |
 
-`session` and `thread` are 1 to 128 characters of `A-Z a-z 0-9 . _ : -` and
+`thread` is five groups of 8, 4, 4, 4 and 12 hex digits with a `-` between them. A name of a
+thread is refused as `invalid`. `session` is 1 to 128 characters of `A-Z a-z 0-9 . _ : -` and
 begin with a letter or a digit, so that none can be read as an option of a
 command.
 
@@ -183,7 +184,8 @@ so what it names cannot move a wake. Upper and lower case count as the same. Bot
 marks both agents. An agent whose connection ended still counts with what it
 named last, until its session ends or it says something else. A restart of the
 service forgets that, so after a start it wakes no Codex chat before every agent
-with a running session has said `hello` again or its session has ended. A Codex
+with a running session has said `hello` again or its session has ended, and holds back
+for ten minutes at most. A Codex
 chat that two keys with a session have named first since the start is not woken while
 both keys have access. Revoking one key settles it. A later chat of one key is not
 woken for that key, and this holds back nobody else. See [wake.md](wake.md).
@@ -321,11 +323,13 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"waiting"` | Only with `"handover":false`. A text waits |
 
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
-`unacknowledged`, as for `inbox`.
+`unacknowledged`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
+the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
 
 When the connection closes, the wait is over and nothing is handed over for
 it. A revoked session closes the connection. While something already stops the
-agent, `wait` is refused at once with that code.
+agent, `wait` is refused at once with that code. A wait
+[that hands nothing over](#a-wait-that-hands-nothing-over) goes on instead.
 
 One connection has at most one open `wait` that hands texts over, and one that
 does not. Another one of the same kind is refused with `busy`. Other calls work
@@ -346,6 +350,11 @@ with `"waiting"` where the other would end with `"texts"`. The answer has `end`
 and `waiting`, the number of texts that wait, and nothing else: no text, no
 sender, no id of a text. The chat then reads with `inbox`. Only texts for the
 agent of this connection count.
+
+It also stays open where the other ends with `"frozen"` or `"held"`, and can begin
+meanwhile. It is told of nothing then. When a text waits after the freeze or the pause, it ends
+with `"waiting"`. The end of the session ends it with `"expired"`. The end of a tool call can start
+a model turn, so a program should not end its call for something that passes.
 
 Each such answer counts as a wake. While the operator has turned waking off, or
 the agent has reached its limit for the hour, a text does not end the wait. It
@@ -568,7 +577,7 @@ Sable joins:
 < "5d0c…64 characters"
 > {"key":"MCowBQYDK2VwAyEA…","signature":"k2Jx…"}
 < {"workspace":"ar3","fingerprint":"0f3c5a7e9b1d2f4a6c8e0b2d4f6a8c0e"}
-> {"op":"text","call":"hello","id":1,"client":"codex","version":"0.180.0","folder":"/work/site","wake":{"route":"codex","thread":"th_7Qa"}}
+> {"op":"text","call":"hello","id":1,"client":"codex","version":"0.180.0","folder":"/work/site","wake":{"route":"codex","thread":"01a2b3c4-d5e6-7890-abcd-ef0123456789"}}
 < {"op":"text","id":1,"fingerprint":"0f3c5a7e9b1d2f4a6c8e0b2d4f6a8c0e","agent":null,"limits":{"text":1600,"waitMs":45000,"texts":10}}
 ```
 
