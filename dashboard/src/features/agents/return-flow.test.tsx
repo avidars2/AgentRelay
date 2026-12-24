@@ -117,6 +117,19 @@ test("a chat that was kept on this computer stays kept when another conversation
   expect(other.sent[0]).not.toHaveProperty("keepHere");
 });
 
+test("an old name that reads as the operator is not used again", async () => {
+  const { user, client, list } = await page({ change: view => {
+    edit("sable", { name: "Operator" })(view);
+    for (const item of view.clients) if (item.claims?.name === "sable") item.claims.name = "operator";
+  } });
+  await user.click(list.getByRole("button", { name: `Give it the session of Operator, client ${client.fingerprint}` }));
+  const dialog = within(screen.getByRole("dialog"));
+  const start = () => dialog.getByRole("button", { name: "Start working session" });
+  expect(dialog.getByText(/An agent could read this one as the operator/)).toBeVisible();
+  await user.click(dialog.getByRole("checkbox", { name: `The chat shows the fingerprint ${client.fingerprint}.` }));
+  expect(start()).toHaveAttribute("aria-disabled", "true");
+});
+
 test("without the tick the old agent stays, and the page says that there are two then", async () => {
   const { user, dialog, sent, compare, revoke, go, closed } = await open();
   await user.click(revoke());

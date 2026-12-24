@@ -184,6 +184,8 @@ function Forget({ machine }: { machine: Machine }) {
       const agents = agentsOn(seen, machine.id);
       return <ul>
         <li>{machine.name} is removed from this workspace. It must be paired again to return.</li>
+        {machine.own && <li>Pairing again is a new start. If you then mark it as your own computer, its chats come here as agents, also
+          those that you revoked here before.</li>}
         {machine.trust === "revoked" && <li>The block on its key ends. The same key can ask again under any name
           and could then be approved again.</li>}
         {agents.length > 0 && <li>{names(agents)} {agents.length === 1 ? "stays" : "stay"} listed without a

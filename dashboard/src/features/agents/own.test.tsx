@@ -261,8 +261,12 @@ test("a kept chat that is revoked is asked about with the tick again", async () 
 
 test("the revoke of a chat of an own computer says that a new session there brings it back", async () => {
   const user = userEvent.setup();
-  const view = fixture(own);
-  await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
-  await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");
+  // Also for a session that he started here himself.
+  for (const byHand of [false, true]) {
+    const view = viewWith(next => { if (byHand) delete agentOf(next, "heron").home; });
+    await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
+    await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");
+    cleanup();
+  }
 });
