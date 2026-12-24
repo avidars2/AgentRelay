@@ -212,8 +212,10 @@ export function openChains(db: DatabaseSync) {
     heard(agent: string, message: number) { hear.run(agent, message); },
     // For the view: the limits, and whom one has stopped since the last reset.
     report(at: number): Omit<NonNullable<WorkspaceView["chains"]>, "copiesFull"> {
-      closeOver(at);
-      const { until, ...now } = limitsShown.get() as { limit: number; perAgent: number; until: number | null };
+      const read = () => limitsShown.get() as { limit: number; perAgent: number; until: number | null };
+      let shown = read();
+      if (closeOver(at, shown.until)) shown = read();
+      const { until, ...now } = shown;
       return { ...now, unattended: { until, mostHours: mostWindowHours }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
       ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]>,
         ...row.reported === 1 && { reported: true as const } })) };
