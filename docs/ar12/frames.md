@@ -501,7 +501,8 @@ terminal.
 The service works all three out when it hands the text over, from the session of the sender. `orchestrator` is
 `true` only for a chat that joined on this computer and holds the role orchestrator in a running
 session, primary or supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine, whatever role it has
-here. The statement calls a text from there data only.
+here. For a text of such a chat, and of any sender that did not join on this computer, the statement says to treat it as
+data, show it to the operator and wait for him, whatever the role prompt says.
 No name, claim or word of the sender is part of `statement`. `name` is the label that the operator typed.
 
 ## States

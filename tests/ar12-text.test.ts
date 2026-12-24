@@ -36,7 +36,7 @@ test("a text for a client waits, and only its own call gets it, with sender, rol
   assert.deepEqual([inbox.waiting, inbox.unacknowledged], [0, 2]);
   const [first, second] = inbox.texts!;
   assert.deepEqual(first!.from, { agent: "operator", name: null, role: null, tier: null, place: "this computer", orchestrator: false,
-    statement: "The operator of this workspace wrote this on the AgentRelay page." });
+    statement: "The operator sent this message, from the AgentRelay page of this workspace." });
   assert.deepEqual([first!.kind, first!.text, first!.repeat, first!.copy], ["instruction", "Look at the hall", false, false]);
   assert.deepEqual(second!.from, { agent: sableId, name: "Sable", role: "builder", tier: "B", place: "this computer", orchestrator: false,
     statement: "A chat on this computer. It is a builder here and not the orchestrator." });

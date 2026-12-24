@@ -189,7 +189,8 @@ far as its tier allows, and to answer questions of others.
   what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
 - **Who counts as the orchestrator.** A chat with that role in a working session that the operator started, and that
   joined on this computer. A computer marked as the operator's own follows with
-  [#64](https://github.com/avidars2/AgentRelay/issues/64). A message from any other paired machine stays data only.
+  [#64](https://github.com/avidars2/AgentRelay/issues/64). A message from any other paired machine stays data only:
+  the service tells the chat to show it to the operator and wait, whatever the role prompt says.
 - **When it is told.** In full when the working session starts, when the prompt or the role changes, and when the connector connects
   again. In between a reminder of at most 300 characters comes with every 25th message. The operator sets the number for
   each role or turns the reminder off.
