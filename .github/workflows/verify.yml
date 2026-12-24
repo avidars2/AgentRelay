@@ -22,7 +22,9 @@ jobs:
             check: Linux portability
     if: github.event.repository.private == false
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    # The Intel Mac runner needs more than 10 minutes for the dashboard unit
+    # tests. Only a pull request from a fork runs them there, see below.
+    timeout-minutes: ${{ (matrix.runner == 'macos-26-intel' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 25 || 10 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,10 +73,18 @@ jobs:
 
       - name: Dashboard build and unit tests
         working-directory: dashboard
+        env:
+          # For a branch of this repository the Linux job runs these tests, and
+          # the project runs them on its own Mac. A fork gets them on both runners.
+          OWN_MAC: ${{ runner.os == 'macOS' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
-          npm test
+          if [ "$OWN_MAC" = 'true' ]; then
+            echo 'Dashboard unit tests not run on macOS. The Linux job runs them.' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            npm test
+          fi
       - name: Dashboard browser tests
         if: runner.os == 'Linux'
         working-directory: dashboard

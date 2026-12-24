@@ -1,0 +1,239 @@
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode
+} from "react";
+import {
+  capability, scenarios, sections, variations,
+  type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
+  type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
+} from "../contracts";
+import { clock } from "./format";
+import { isPreview, type PreviewSource } from "./preview";
+
+export type Selection = {
+  agent: string | null; task: string | null; approval: string | null;
+  machine: string | null; message: string | null;
+};
+export type TaskFilters = {
+  search: string; agent: string; repository: string; machine: string;
+  milestone: string; priority: string; layout: "board" | "table";
+};
+export type Notice = {
+  id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
+  // Present when no answer arrived. Retry reuses the same operation.
+  intent?: Intent;
+  // How often it was tried again without a settled answer, and the same in words.
+  tries?: number;
+  again?: string;
+};
+
+export type Settled = Exclude<Outcome, { status: "unknown" }>;
+const settledKept = 50;
+
+export type Workspace = {
+  view: WorkspaceView;
+  connection: Connection;
+  // When the last view arrived, by its own clock. view.now goes on between
+  // views, also while disconnected or after a sleep, so it never says how old
+  // the data is. Null before the first moment online.
+  currentAt: number | null;
+  // Up to when this view tells what happened: now while online, else currentAt.
+  asOf: number;
+  source: WorkspaceSource;
+  // Null in live mode.
+  preview: PreviewSource | null;
+  loadScenario(scenario: Scenario): void;
+  reset(): void;
+  scenario: Scenario | null;
+  variation: Variation;
+  setVariation(next: Variation): void;
+  section: Section;
+  // Changes section and optionally selects something there.
+  go(section: Section, selection?: Partial<Selection>): void;
+  selection: Selection;
+  select(selection: Partial<Selection>): void;
+  filters: TaskFilters;
+  setFilters(next: Partial<TaskFilters>): void;
+  clearFilters(): void;
+  drafts: Record<string, unknown>;
+  setDraft(key: string, value: unknown): void;
+  // always: the service takes this one also while its kind is unavailable. Only
+  // a missing connection stops it then.
+  can(kind: IntentKind, always?: boolean): Capability;
+  // Adds the operation identity. Never throws. Problems also become notices.
+  submit(body: IntentBody): Promise<Outcome>;
+  retry(notice: Notice): Promise<Outcome>;
+  busy: number;
+  notices: Notice[];
+  dismiss(id: string): void;
+  // The settled answer to an operation, also after its notice is gone. Undefined
+  // while it is waiting or unknown. The newest ones are kept.
+  outcomeOf(operationId: string): Settled | undefined;
+  nameOf(id: string | null): string;
+};
+
+const Context = createContext<Workspace | null>(null);
+const nothing: Selection = { agent: null, task: null, approval: null, machine: null, message: null };
+const noFilters: TaskFilters = {
+  search: "", agent: "", repository: "", machine: "", milestone: "", priority: "", layout: "board"
+};
+
+export function useWorkspace() {
+  const value = useContext(Context);
+  if (!value) throw Error("Workspace required");
+  return value;
+}
+
+// Text survives switching design, section or selection. Reset clears it.
+export function useDraft<T>(key: string, initial: T) {
+  const { drafts, setDraft } = useWorkspace();
+  const value = (key in drafts ? drafts[key] : initial) as T;
+  return [value, (next: T | undefined) => setDraft(key, next)] as const;
+}
+
+const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
+export function readHash(hash: string) {
+  const [variation, section, scenario] = hash.replace(/^#\/?/, "").split("/");
+  return {
+    variation: variations.find(item => item === variation?.toUpperCase()) ?? "A",
+    section: sections.find(item => slug(item) === section) ?? "Overview",
+    scenario: scenarios.find(item => slug(item) === scenario) ?? null
+  };
+}
+export function writeHash(variation: Variation, section: Section, scenario: Scenario | null) {
+  return "#/" + [variation, slug(section), ...scenario ? [slug(scenario)] : []].join("/");
+}
+
+export function WorkspaceProvider({ source, view, connection, children }: {
+  source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
+}) {
+  const preview = isPreview(source) ? source : null;
+  const [place, setPlace] = useState(() => readHash(location.hash));
+  const [selection, setSelection] = useState(nothing);
+  const [filters, updateFilters] = useState(noFilters);
+  const [drafts, updateDrafts] = useState<Record<string, unknown>>({});
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [settled, setSettled] = useState<[string, Settled][]>([]);
+  const [busy, setBusy] = useState(0);
+  const scenario = preview?.scenario ?? null;
+  // Late answers from before a reset belong to a workspace that is gone.
+  const generation = useRef(0);
+  const latest = useRef(view);
+  latest.current = view;
+  // A tick of the clock changes only `now`. A view that arrived has another
+  // version, or at least other rows. See live/clock.ts.
+  const arrival = useRef({ view, at: view.now });
+  if (arrival.current.view.version !== view.version || arrival.current.view.tasks !== view.tasks) arrival.current = { view, at: view.now };
+  const online = connection.state === "online";
+  const seen = useRef<number>(null);
+  if (online) seen.current = arrival.current.at;
+  const currentAt = seen.current;
+  const asOf = online ? view.now : currentAt ?? view.now;
+
+  useEffect(() => {
+    const next = writeHash(place.variation, place.section, scenario);
+    if (location.hash !== next) history.replaceState(null, "", next);
+  }, [place, scenario]);
+  // A link that disappears with its section must not drop the keyboard user.
+  const entered = useRef(place.section);
+  useEffect(() => {
+    if (entered.current === place.section) return;
+    entered.current = place.section;
+    if (document.activeElement === document.body) document.getElementById("content")?.focus();
+  }, [place.section]);
+  // A new seed is a different workspace. Keep only where the operator is.
+  const restart = useCallback((run: (source: PreviewSource) => void) => {
+    if (!preview) return;
+    generation.current++;
+    setSelection(nothing);
+    updateDrafts({});
+    updateFilters(noFilters);
+    setNotices([]);
+    setSettled([]);
+    run(preview);
+  }, [preview]);
+
+  useEffect(() => {
+    const follow = () => {
+      const next = readHash(location.hash);
+      setPlace(next);
+      if (next.scenario && next.scenario !== preview?.scenario) {
+        const wanted = next.scenario;
+        restart(source => source.load(wanted));
+      }
+    };
+    addEventListener("hashchange", follow);
+    return () => removeEventListener("hashchange", follow);
+  }, [preview, restart]);
+
+  const send = useCallback(async (intent: Intent): Promise<Outcome> => {
+    const started = generation.current;
+    setBusy(count => count + 1);
+    let outcome: Outcome;
+    try {
+      outcome = await source.submit(intent);
+    } catch {
+      outcome = { status: "unknown", message: "The service did not answer." };
+    }
+    setBusy(count => count - 1);
+    if (started !== generation.current) return outcome;
+    if (outcome.status !== "unknown") {
+      const answer = outcome;
+      setSettled(all => [[intent.operationId, answer] as [string, Settled],
+        ...all.filter(([id]) => id !== intent.operationId)].slice(0, settledKept));
+    }
+    const notice: Notice = outcome.status === "confirmed"
+      ? { id: intent.operationId, tone: "ok", title: "Confirmed", text: outcome.summary }
+      : outcome.status === "denied"
+        ? { id: intent.operationId, tone: "danger", title: "Not done", text: outcome.message }
+        : { id: intent.operationId, tone: "unknown", title: "No answer. It may have happened.",
+            text: outcome.message, intent };
+    // Never drop an unresolved one. It holds the only safe way to retry.
+    // The answer to a retry has the same operation and takes the place of its notice.
+    setNotices(all => {
+      const before = all.find(item => item.id === notice.id);
+      const tries = (before?.tries ?? 0) + 1;
+      // The same words again would tell nobody that anything happened. What the
+      // service says stays: it can know that the action was done, or what to check.
+      const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}.`;
+      const now = before?.intent && notice.intent
+        ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
+      return [...before ? [] : [now], ...all.flatMap(item =>
+        item === before ? [now] : item.tone === "ok" ? [] : [item])
+      ].filter((item, index) => index < 5 || item.intent || item === now);
+    });
+    return outcome;
+  }, [source]);
+
+  const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
+  const value = useMemo<Workspace>(() => ({
+    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    outcomeOf: id => settled.find(([known]) => known === id)?.[1],
+    variation: place.variation, section: place.section,
+    loadScenario: next => restart(target => target.load(next)),
+    reset: () => restart(target => target.reset()),
+    setVariation: variation => setPlace(old => ({ ...old, variation })),
+    go: (section, next) => {
+      setPlace(old => ({ ...old, section }));
+      if (next) setSelection(old => ({ ...old, ...next }));
+    },
+    select: next => setSelection(old => ({ ...old, ...next })),
+    setFilters: next => updateFilters(old => ({ ...old, ...next })),
+    clearFilters: () => updateFilters(old => ({ ...noFilters, layout: old.layout })),
+    setDraft: (key, item) => updateDrafts(old => {
+      const { [key]: _, ...rest } = old;
+      return item === undefined ? rest : { ...rest, [key]: item };
+    }),
+    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(view, kind)
+      : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." },
+    submit: body => send({
+      ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
+    }),
+    retry: notice => notice.intent ? send(notice.intent)
+      : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
+    nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
+      : id === "service" ? "Service"
+      : view.agents.find(item => item.id === id)?.name
+        ?? view.machines.find(item => item.id === id)?.name ?? id
+  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+  return <Context value={value}>{children}</Context>;
+}

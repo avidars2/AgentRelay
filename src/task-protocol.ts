@@ -8,6 +8,8 @@ const tier = z.enum(["A", "B", "C"]);
 const role = z.enum(["orchestrator", "builder", "reviewer"]);
 const fingerprint = z.string().regex(/^[a-f0-9]{32}$/);
 const change = { opId: key, id: key, version: z.int().positive() };
+// Display labels for the operator dashboard. No rule reads them.
+const label = z.string().trim().min(1).max(80).nullable().optional();
 const evidence = { ...change, evidence: note };
 
 export const taskCommand = z.discriminatedUnion("op", [
@@ -18,7 +20,9 @@ export const taskCommand = z.discriminatedUnion("op", [
     op: z.literal("create"), opId: key, id: key, work: z.enum(workKinds),
     instruction: note, resources: z.array(key).max(8).default([]),
     requires: z.array(key).max(8).default([]),
-    timeoutMs: z.int().min(1000).max(7_200_000).default(7_200_000)
+    timeoutMs: z.int().min(1000).max(7_200_000).default(7_200_000),
+    title: z.string().trim().min(1).max(120).optional(), repository: label, milestone: label,
+    priority: z.literal([1, 2, 3]).nullable().optional()
   }),
   z.strictObject({ op: z.enum(["deliver", "accept", "start", "acknowledge",
     "cancel", "interrupt"]), ...change }),
@@ -31,8 +35,9 @@ export const operatorCommand = z.union([
   taskCommand,
   z.strictObject({ op: z.literal("freeze"), enabled: z.boolean() }),
   z.strictObject({ op: z.literal("grant"), fingerprint, role,
-    tier: tier.default("B"), ttlMs: z.int().min(1000).max(7_200_000).default(7_200_000) }),
+    tier: tier.default("B"), ttlMs: z.int().min(1000).max(86_400_000).default(7_200_000) }),
   z.strictObject({ op: z.literal("primary"), session: key }),
+  z.strictObject({ op: z.literal("role"), session: key, role, primary: z.boolean() }),
   z.strictObject({ op: z.literal("revoke"), session: key }),
   z.strictObject({ op: z.literal("tier"), session: key, tier }),
   z.strictObject({ op: z.literal("route"), from: role, to: role, tier: tier.nullable() }),

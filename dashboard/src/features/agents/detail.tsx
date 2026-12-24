@@ -1,0 +1,158 @@
+import type { ReactNode } from "react";
+import type { Agent, TaskView } from "../../contracts";
+import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
+import { ago, agentStatus, clock, left, resetText, tierText, usageText } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
+import { useUnconfirmed } from "./card";
+import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
+
+const finishedShown = 3;
+const stateNotes: Record<Agent["state"], string> = {
+  waiting: "It can take new work.",
+  working: "It has running work.",
+  "busy externally": "It reports work outside this workspace.",
+  unresponsive: "It was observed not answering. Running work may have an unknown outcome.",
+  offline: "Its machine is not connected. Running work may have an unknown outcome.",
+  "usage limited": "Its reported usage reached the limit, so it takes no new work.",
+  paused: "You paused it. It takes no new work but can still report.",
+  expired: "It has no active working session. Its tasks stay assigned.",
+  unknown: "It is not known whether its machine is connected."
+};
+const checks: Record<TaskView["check"], string> = {
+  self: "The owner checks its own result",
+  review: "The directing agent or you check the result",
+  build: "The directing agent checks the build",
+  independent: "An independent reviewer checks the result",
+  human: "Only you can check the result"
+};
+
+function Usage({ agent }: { agent: Agent }) {
+  const { view } = useWorkspace();
+  const { usage } = agent;
+  if (!usage) return <Unknown>Usage not reported</Unknown>;
+  return <span className="agent-stack">
+    <span>{usageText(agent)}</span>
+    {usage.limit !== null && usage.limit > 0 && <Progress label={`Reported usage of ${agent.name}`}
+      value={Math.min(100, Math.round(usage.used / usage.limit * 100))} />}
+    {usage.resetsAt === null ? <Unknown>Reset time not reported</Unknown>
+      : <span className="text-muted">{resetText(view, usage.resetsAt)}</span>}
+  </span>;
+}
+
+// Owned work can be handed over. Directed work names its owner instead.
+type Kind = "owned" | "directed" | "finished";
+
+function Work({ task, kind }: { task: TaskView; kind: Kind }) {
+  const { go, can, nameOf } = useWorkspace();
+  const { start } = useAgentActions();
+  return <li className="agent-task">
+    <div className="agent-row">
+      <strong>{task.title}</strong><TaskChip task={task} />
+      {task.overdue && <Chip tone="warn">Overdue</Chip>}
+      {kind === "directed" && <span className="text-muted">
+        {task.owner ? `Owned by ${nameOf(task.owner)}` : "No owner yet"}</span>}
+    </div>
+    {task.phase === "running" && <Progress value={task.progress} label={`Progress of ${task.title}`} />}
+    <p className="agent-evidence">{checks[task.check]}.{" "}
+      {task.report ? <>Reported result: “{task.report}”</> : "No result reported yet."}
+      {task.evidence && <> Last decision or hold: “{task.evidence}”</>}</p>
+    <div className="agent-row">
+      <Button tone="quiet" aria-label={`Verification evidence for ${task.title}`}
+        onClick={() => go("Tasks", { task: task.id })}>Verification evidence</Button>
+      {kind === "owned" && <Button tone="quiet" gate={can("handoff")} aria-haspopup="dialog"
+        aria-label={`Hand over ${task.title}`}
+        onClick={() => start({ kind: "handoff", taskId: task.id, targetId: null })}>Hand over</Button>}
+    </div>
+  </li>;
+}
+
+function WorkGroup({ title, tasks, kind, none }: {
+  title: string; tasks: TaskView[]; kind: Kind; none?: string;
+}) {
+  if (!tasks.length && !none) return null;
+  return <div className="agent-group">
+    <h3>{title}</h3>
+    {tasks.length ? <ul className="agent-list">{tasks.map(task =>
+      <Work key={task.id} task={task} kind={kind} />)}</ul> : <Empty>{none}</Empty>}
+  </div>;
+}
+
+function Detail({ agent }: { agent: Agent }) {
+  const { view, go, select, nameOf } = useWorkspace();
+  const actions = useAgentMenu(agent);
+  const unconfirmed = useUnconfirmed().has(agent.id);
+  const machine = view.machines.find(item => item.id === agent.machine);
+  const boss = findAgent(view, agent.reportsTo);
+  const reports = view.agents.filter(other => other.reportsTo === agent.id);
+  const finished = finishedWork(view, agent.id);
+  const link = (id: string) => <button key={id} type="button" className="agent-link"
+    onClick={() => select({ agent: id })}>{nameOf(id)}</button>;
+  const rows: [string, ReactNode][] = [
+    ["Machine", !machine ? <Unknown>Machine not reported</Unknown> : <span className="agent-stack">
+      <span>{machine.name}, {machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
+      {machine.connected === null ? <Unknown>Connection not known</Unknown>
+        : <span>{machine.connected ? "Connected" : "Not connected"}</span>}
+      {machine.lastContact === null ? <Unknown>Last contact not reported</Unknown>
+        : <span>Last contact {ago(view, machine.lastContact)}</span>}
+      <Button tone="quiet" onClick={() => go("Machines", { machine: machine.id, agent: agent.id })}>
+        Open in Machines</Button>
+    </span>],
+    ["Role", <span className="agent-stack">
+      <span>{roleName(agent)}</span>
+      {boss ? <span>Reports to {link(boss.id)}</span>
+        : agent.role === "orchestrator" && agent.primary ? <span>Top of the hierarchy</span>
+        : <Unknown>Reporting line not reported</Unknown>}
+      {reports.length > 0 && <span className="agent-row">Directs {reports.map(other => link(other.id))}</span>}
+    </span>],
+    ["Provider", agent.provider ?? <Unknown />],
+    ["Model", agent.model ?? <Unknown />],
+    ["Availability", <span className="agent-stack">
+      <span>{agentStatus(agent).label}</span><span className="text-muted">{stateNotes[agent.state]}</span></span>],
+    ["Reported usage", <Usage agent={agent} />],
+    ["Permission tier", <span className="agent-stack">
+      <span><TierBadge tier={agent.tier} /> {tierText[agent.tier]}</span>
+      <Button tone="quiet" onClick={() => go("Approvals", { agent: agent.id })}>Change tier in Approvals</Button>
+    </span>],
+    ["Working session", <span className="agent-stack">
+      {agent.session
+        ? <span>{left(view, agent.session.expires)}, {agent.session.expires > view.now ? "ends" : "ended"} at{" "}
+            {clock(agent.session.expires)}{agent.session.paused && ", paused"}</span>
+        : <span>No working session</span>}
+      <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
+        Extend or revoke in Machines</Button>
+    </span>],
+    ["Messages", !agent.messaging.available ? agent.messaging.reason
+      : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"]
+  ];
+  return <section className="agent-panel agent-detail" aria-label={`Details of ${agent.name}`}>
+    <div className="agent-row">
+      <h2>{agent.name}</h2>
+      <AgentChip agent={agent} />
+      {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
+    </div>
+    <div className="agent-row">
+      {/* Keyed by place, so a button that changes its label keeps the focus. */}
+      {actions.map((item, index) => item !== "separator" && <Button key={index} gate={item.gate}
+        aria-haspopup="dialog" onClick={item.onSelect}>{item.label}</Button>)}
+    </div>
+    <Facts rows={rows} />
+    <WorkGroup title="Current work" tasks={ownedWork(view, agent.id)} kind="owned"
+      none={`No open task is assigned to ${agent.name}.`} />
+    <WorkGroup title="Work it directs" tasks={directedWork(view, agent.id)} kind="directed" />
+    <WorkGroup title="Finished work" tasks={finished.slice(0, finishedShown)} kind="finished" />
+    {(finished.length > finishedShown || view.omitted.tasks > 0) && <p className="agent-hint">
+      {finished.length > finishedShown && `${count(finished.length - finishedShown, "more finished task")} in Tasks. `}
+      {view.omitted.tasks > 0 && `${count(view.omitted.tasks, "older task")} left out of this view. Read them in History.`}
+    </p>}
+  </section>;
+}
+
+// Everything reported about the selected agent, and the actions on it.
+export const AgentDetail = standalone(function AgentDetail() {
+  const { view } = useWorkspace();
+  const agent = findAgent(view, useShownAgent());
+  return agent ? <Detail agent={agent} />
+    : <section className="agent-panel" aria-label="Agent details">
+        <Empty>Select an agent to see its machine, working session, work and evidence.</Empty></section>;
+});

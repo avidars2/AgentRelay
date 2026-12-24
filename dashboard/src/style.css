@@ -1,6 +1,4 @@
 @import "tailwindcss";
-body { font: 1rem/1.6 system-ui, sans-serif; color: #243028; background: #f2f5f3; }
-main { max-width: 42rem; margin: 10vh auto; padding: 2rem; }
-h1 { font-size: 2rem; font-weight: 600; margin-bottom: 1rem; }
-select { background: white; border: 1px solid; padding: .4rem; }
-ul { margin-top: 1rem; }
+@import "./styles/tokens.css";
+@import "./styles/components.css";
+@import "./styles/shell.css";

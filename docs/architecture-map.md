@@ -11,49 +11,85 @@ flowchart LR
     subgraph agents["Agent sessions"]
       mcp["MCP adapter<br/>in a chat's host"]
       taskclient["Task client<br/>tasks.js client"]
-      guest["Managed text guest<br/>coordinate.js guest<br/>and a provider CLI"]
+      guest["Managed text guest<br/>coordinate.js join or guest<br/>and a provider CLI"]
     end
     subgraph operatorside["Operator"]
-      terminal["Terminal<br/>one per program:<br/>pairing, grants, tiers, freeze"]
+      browser["Browser on this computer<br/>dashboard page, designs A to D"]
+      terminal["Terminal<br/>starts each program,<br/>shows the sign-in link"]
     end
-    subgraph services["Local programs, each its own process"]
+    subgraph dashsvc["Dashboard service (AR4), one process"]
+      host["Host<br/>page, sign-in, HTTP and WebSocket<br/>on 127.0.0.1 only"]
+      state["View<br/>snapshot, deltas, history"]
+      actions["Actions<br/>checked intents, receipts"]
+      subgraph core["Working parts, one shared store"]
+        tasks["Task service (AR3)<br/>ownership, tiers, approvals, freeze"]
+        sessions["Working sessions<br/>length, pause, usage"]
+        devices["Machines<br/>pairing, trust, revoke"]
+        text["Text to agents<br/>messages and deliveries"]
+      end
+    end
+    subgraph services["Separate programs, not in the dashboard"]
       exchange["Exchange service (AR1)<br/>requests, receipts, replies"]
-      tasks["Task service (AR3)<br/>ownership, tiers, approvals, freeze"]
       link["LAN link (AR5, AR6)<br/>pairing, text to a guest"]
     end
     stores[("SQLite files<br/>private to the user")]
+    creds[("Credential store<br/>Keychain or DPAPI")]
   end
-  peer["Another computer<br/>LAN link or guest"]
-  mcp -- "Unix socket, key proven" --> exchange
-  taskclient -- "Unix socket, key proven" --> tasks
+  peer["Another computer<br/>the same parts"]
+  browser -- "HTTP and WebSocket, loopback" --> host
+  terminal -- "npm run dashboard" --> host
+  terminal -. "stdin, only without the dashboard" .-> tasks
   terminal -- "stdin" --> exchange
-  terminal -- "stdin" --> tasks
   terminal -- "stdin" --> link
+  host --> state
+  host --> actions
+  state -- "reads" --> core
+  actions -- "changes" --> core
+  tasks -- "may it take work" --> sessions
+  sessions -- "is its machine trusted" --> devices
+  text -- "text for other machines" --> devices
+  mcp -- "Unix socket, key proven" --> exchange
+  taskclient -- "private IPC, key proven" --> tasks
+  guest -- "private IPC, same socket" --> text
+  guest -. "AR6 guest mode, TLS 1.3" .-> peer
+  core -- "tasks.sqlite" --> stores
   exchange -- "relay.sqlite" --> stores
-  tasks -- "tasks.sqlite" --> stores
+  devices -- "only with --lan" --> creds
+  devices <-- "mutual TLS 1.3, pinned key, only with --lan" --> peer
   link <-- "TLS 1.3, pinned certificate" --> peer
-  guest -- "TLS 1.3, pinned certificate" --> peer
 ```
 
 ## Parts
 
 | Part | Name in the diagram | Code | What it does |
 | --- | --- | --- | --- |
-| MCP adapter | `mcp` | `src/mcp.ts`, `src/adapter.ts`, `src/client.ts` | Gives one chat the exchange tools. Holds a key in memory |
-| Task client | `taskclient` | `src/tasks.ts` (`client`), `src/wire.ts` | Sends task commands. Holds a key in memory |
-| Managed text guest | `guest` | `src/coordinate.ts` (`guest`), `src/coordination.ts`, `src/neon.ts` | Starts one provider CLI without tools and answers text from a paired host |
-| Terminal | `terminal` | the stdin loops of `src/service.ts`, `src/tasks.ts`, `src/coordinate.ts`, `src/lan.ts` | The operator types into each program. There is no shared console |
-| Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | `npm start`. Carries one fixed request with receipt, claim and reply |
-| Task service | `tasks` | `src/tasks.ts` (`operator`), `src/task-socket.ts`, `src/task-service.ts` | Task ownership, tiers, routes, approvals, reservations and freeze |
-| LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts`, `src/lan-discovery.ts` | A connection probe (AR5) and text to a guest (AR6) |
-| SQLite files | `stores` | `src/store.ts`, `src/task-socket.ts`, `src/paths.ts` | `ar1/relay.sqlite` and `ar3/tasks.sqlite`, one service each |
-| Another computer | `peer` | the same programs | The other end of one pairing |
+| MCP adapter | `mcp` | `src/mcp.ts`, `src/adapter.ts`, `src/client.ts` | Gives one chat the exchange tools. Talks only to the exchange service |
+| Task client | `taskclient` | `src/tasks.ts` (`client`), `src/dashboard/sessions/ipc.ts` | Sends task commands and usage reports. Holds a key in memory |
+| Managed text guest | `guest` | `src/coordinate.ts`, `src/dashboard/text/guest.ts`, `src/neon.ts` | `join` connects to the local service. The AR6 mode `guest` dials another computer |
+| Browser | `browser` | `dashboard/src/live/`, `dashboard/src/shell/`, `dashboard/src/variants/` | The operator's page in four designs |
+| Terminal | `terminal` | `src/dashboard.ts` and the stdin loops of the other programs | Starts each program and shows the sign-in link |
+| Host | `host` | `src/dashboard/host/` | Serves the page, signs the browser in, accepts actions, sends the view |
+| View | `state` | `src/dashboard/state/` | Builds one view of the workspace, then sends what changed. Reads history |
+| Actions | `actions` | `src/dashboard/actions/` | Checks each operator action, runs it once and stores a receipt |
+| Task service | `tasks` | `src/task-socket.ts`, `src/task-service.ts`, `src/dashboard/sessions/tasks.ts` | The AR3 rules inside the dashboard process, and the private socket for agents |
+| Working sessions | `sessions` | `src/dashboard/sessions/index.ts` | How long an agent may work, pause, reported usage, who is connected |
+| Machines | `devices` | `src/dashboard/devices/`, `src/lan-discovery.ts` | Pairs, trusts and revokes other computers and keeps the links to them |
+| Text to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers text to guests here and on paired machines |
+| Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
+| LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
+| SQLite files | `stores` | `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard |
+| Credential store | `creds` | `src/dashboard/devices/credentials.ts` | This computer's identity secret and one secret per paired machine |
+| Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 
-- The LAN programs share no code path with the exchange or task service. No task
-  or exchange request leaves the computer.
-- Left out to keep the map small: the diagnostics CLI (a second client of the
-  exchange service), the provider CLI as its own process, mDNS address hints
-  and the dashboard preview, which connects to no service.
+- Between the dashboards of two machines only guest registration, text and
+  freeze notices travel. A task client on another computer cannot reach this
+  task service.
+- `tasks.js operator` still runs the task service in its own process when the
+  dashboard is not running. The two exclude each other.
+- The credential store and the machine link exist only with `--lan`.
+- Left out to keep the map small: the diagnostics CLI, the provider CLI as its
+  own process, `--link`, `--demo`, the preview with synthetic data, the lock
+  file for one host per workspace and mDNS address hints.
 
 ## How to show a change
 

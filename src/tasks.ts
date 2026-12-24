@@ -1,8 +1,8 @@
 import { createInterface } from "node:readline";
 import { connect } from "node:net";
 import { Identity, receive, send } from "./wire.js";
-import { checkDirectory } from "./paths.js";
-import { serveTasks, taskDirectory, taskSocket } from "./task-socket.js";
+import { taskEndpoint } from "./dashboard/sessions/ipc.js";
+import { serveTasks, taskDirectory } from "./task-socket.js";
 
 process.umask(0o077);
 const mode = process.argv[2];
@@ -26,8 +26,10 @@ if (mode === "operator") {
     process.stdin.destroy();
   }
 } else if (mode === "client") {
-  checkDirectory(taskDirectory);
-  const socket = connect(taskSocket);
+  const endpoint = taskEndpoint(taskDirectory);
+  endpoint.directory(false);
+  endpoint.channel("client");
+  const socket = connect(endpoint.address);
   const identity = new Identity();
   let challenged = false;
   let input: ReturnType<typeof createInterface> | undefined;

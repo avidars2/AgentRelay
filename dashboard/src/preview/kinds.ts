@@ -1,0 +1,9 @@
+import type { IntentKind } from "../contracts";
+
+// A record, so a new kind in the contract fails the type check here.
+const all: Record<IntentKind, true> = {
+  freeze: true, decide: true, message: true, create: true, deliver: true, correct: true, cancel: true, interrupt: true,
+  verify: true, resolve: true, reconcile: true, handoff: true, retire: true, grant: true, role: true, replace: true,
+  tier: true, route: true, pause: true, session: true, revoke: true, device: true
+};
+export const intentKinds = Object.keys(all) as IntentKind[];

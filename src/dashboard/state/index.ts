@@ -1,0 +1,191 @@
+// #35. One cached workspace view for every tab. A hit runs no SQL. Every
+// rebuild that shows a change raises the version and sends one delta.
+import type { TaskService } from "../../task-service.js";
+import type { Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type {
+  ActionProvider, DeviceProvider, MessageProvider, StateProvider
+} from "../../../dashboard/src/live/contracts/service.js";
+import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { fit, viewBytes } from "./fit.js";
+import { createHistory, type EntrySource } from "./history.js";
+import { approval, people, taskView, type Connected, type SessionFacts } from "./view.js";
+
+export type { EntrySource } from "./history.js";
+export { approvalId, type Connected, type SessionFacts } from "./view.js";
+
+export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+// The service can stop while a deadline is still ahead.
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: handle => clearTimeout(handle as NodeJS.Timeout)
+};
+// Longer waits overflow a timer. It then fires early and is set again.
+const longestWait = 2_147_483_647;
+// A rebuild that failed is tried again, each time after twice the wait.
+const firstRetry = 1_000, longestRetry = 60_000;
+
+export type StateOptions = {
+  workspace: { id: string; name: string };
+  tasks: Pick<TaskService, "overview" | "timeline">;
+  devices: Pick<DeviceProvider, "list" | "onChange">;
+  // count is every message kept. Without it only rows cut here are counted.
+  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number };
+  clients: { list(): Connected[]; onChange(listener: () => void): () => void };
+  capabilities: ActionProvider["capabilities"];
+  // What the owner of working sessions knows about them. Asked once for each rebuild, with
+  // every listed session. Without it names are labels and nobody is paused.
+  // Pass it before the pause action is available, or the view would be wrong.
+  sessionFacts?: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>;
+  // More history besides tasks and messages, by a short name, at most three.
+  history?: Record<string, EntrySource>;
+  // The same clock as the task service, so both agree on what has expired.
+  clock: () => number;
+  timers?: Timers;
+};
+
+type Listener = Parameters<StateProvider["onDelta"]>[0];
+
+// Every tab reads the same rows, so nobody may change them.
+function freeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const item of Object.values(value)) freeze(item);
+  }
+  return value;
+}
+
+// Exactly the fields of the contract. A device provider may know more.
+const machine = ({ identityWarning: warning, ...row }: Machine): Machine => ({
+  id: row.id, name: row.name, platform: row.platform, host: row.host, discovered: row.discovered, trust: row.trust,
+  connected: row.connected, route: row.route, lastContact: row.lastContact, fingerprint: row.fingerprint,
+  presentedFingerprint: row.presentedFingerprint,
+  identityWarning: warning && { fingerprint: warning.fingerprint, attempts: warning.attempts, firstAt: warning.firstAt, lastAt: warning.lastAt }
+});
+
+export function createStateProvider(options: StateOptions): StateProvider {
+  const { workspace, tasks, devices, messages, clients, capabilities, clock } = options;
+  const timers = options.timers ?? systemTimers;
+  const sessionFacts = options.sessionFacts ?? (() => new Map());
+  const listeners = new Set<Listener>();
+  let cached: WorkspaceView | null = null;
+  // Set by a commit that nobody was listening to. The next reader rebuilds.
+  let stale = false;
+  // The next time that expiry or a timeout changes the view without a commit.
+  let deadline: number | null = null;
+  // Rebuilds that failed since the last one that worked.
+  let failures = 0;
+  let timer: unknown;
+  let closed = false;
+
+  function build(now: number, version: number): WorkspaceView {
+    const connected = clients.list();
+    const facts = tasks.overview(now, {
+      open: limits.openTasks, closed: limits.closedTasks,
+      connected: connected.map(link => link.fingerprint)
+    });
+    deadline = facts.deadline;
+    const rows = facts.tasks.map(taskView);
+    const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
+      agentId => structuredClone(messages.capability(agentId)), sessionFacts);
+    const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
+    const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
+    const listed = messages.list(limits.messages);
+    const shown = listed.slice(-limits.messages);
+    return fit({
+      id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
+      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
+      clients: waiting, agents, tasks: rows,
+      approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
+      messages: structuredClone(shown),
+      omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
+      routes: facts.routes, capabilities: structuredClone(capabilities())
+    }, viewBytes);
+  }
+
+  const isFresh = (now: number) => !!cached && !stale && (deadline === null || now < deadline);
+
+  // Nobody waits for a timer or a provider signal. A rebuild that fails
+  // there stays marked stale. The timer or the next reader tries again.
+  const unattended = (run: () => void) => () => {
+    try {
+      run();
+    } catch { /* refresh() left the view stale. */ }
+  };
+
+  function arm(now: number) {
+    if (timer !== undefined) timers.clear(timer);
+    timer = undefined;
+    const wait = failures ? Math.min(longestRetry, firstRetry * 2 ** (failures - 1))
+      : deadline === null ? null : Math.max(0, deadline - now);
+    if (!listeners.size || wait === null) return;
+    timer = timers.set(unattended(() => {
+      timer = undefined;
+      refresh(clock());
+    }), Math.min(wait, longestWait));
+  }
+
+  function refresh(now: number) {
+    const before = cached;
+    // A rebuild that fails must not leave the old view looking current.
+    stale = true;
+    let after: WorkspaceView;
+    try {
+      after = build(now, (before?.version ?? 0) + 1);
+    } catch (error) {
+      failures++;
+      arm(now);
+      throw error;
+    }
+    failures = 0;
+    stale = false;
+    const delta = before && diff(before, after);
+    const visible = !delta || Object.keys(delta.set).some(key => key !== "version") ||
+      [delta.upsert, delta.remove, delta.order].some(part => Object.keys(part).length);
+    if (visible) cached = freeze(after);
+    arm(now);
+    if (!delta || !visible) return;
+    freeze(delta);
+    for (const listener of [...listeners]) {
+      // One failing tab must not hide a commit from the others or the caller.
+      try {
+        listener(delta, after);
+      } catch { /* The listener owns its errors. */ }
+    }
+  }
+
+  function invalidate() {
+    if (closed) return;
+    if (listeners.size) refresh(clock());
+    else stale = true;
+  }
+  const sources = [devices, messages, clients].map(source => source.onChange(unattended(invalidate)));
+
+  return {
+    snapshot() {
+      const now = clock();
+      if (!isFresh(now)) refresh(now);
+      return { ...cached!, now };
+    },
+    history: createHistory(tasks, messages, options.history),
+    invalidate,
+    onDelta(listener) {
+      if (closed) return () => {};
+      const now = clock();
+      // Deltas continue from the last snapshot, also when a deadline passed
+      // since. So the listener joins before the view catches up.
+      listeners.add(listener);
+      if (cached && !isFresh(now)) unattended(() => refresh(now))();
+      else arm(now);
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) arm(clock());
+      };
+    },
+    close() {
+      closed = true;
+      listeners.clear();
+      arm(clock());
+      for (const stop of sources) stop();
+    }
+  };
+}

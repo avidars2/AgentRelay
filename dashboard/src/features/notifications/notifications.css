@@ -1,0 +1,38 @@
+/* Theme tokens only, so the list and the settings fit all four designs. */
+@layer components {
+  .alerts-panel { width: min(26rem, calc(100vw - 1.5rem)); max-width: none; max-height: min(40rem, var(--radix-popover-content-available-height, 80dvh)); overflow: auto; padding: .75rem; }
+  .alerts-title { font: 600 1.0625rem/1.3 var(--display); margin-bottom: .5rem; }
+  .alerts { display: grid; gap: .5rem; min-width: 0; }
+  .alerts .empty { padding: .5rem 0; }
+  .alerts-note { padding: .375rem .625rem; border: 1px dashed var(--line); border-radius: var(--round); }
+  .alerts-heading { margin-top: .25rem; color: var(--muted); font-size: .8125rem; font-weight: 600; }
+  .alert-list { display: grid; gap: .375rem; }
+  .alert-item {
+    display: grid; gap: .125rem; width: 100%; padding: .5rem .625rem; border: 1px solid var(--line);
+    border-left: 3px solid var(--tone, var(--muted)); border-radius: var(--round); background: var(--surface);
+    color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+  }
+  .alert-item:hover, .alerts-done:hover { border-color: currentColor; }
+  .alert-item[data-tone=danger] { --tone: var(--danger); }
+  .alert-item[data-tone=warn] { --tone: var(--warn); }
+  .alert-item[data-tone=unknown] { --tone: var(--unknown); }
+  .alert-item[data-tone=active] { --tone: var(--active); }
+  .alert-top { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; font-size: .8125rem; }
+  .alert-detail { color: var(--muted); font-size: .875rem; }
+  .alerts-finished { display: grid; }
+  .alerts-done {
+    display: flex; justify-content: space-between; gap: .75rem; width: 100%; padding: .125rem .625rem;
+    border: 1px solid transparent; border-radius: var(--round); color: var(--muted); text-align: left;
+    font-size: .875rem; cursor: pointer; overflow-wrap: anywhere;
+  }
+  .alerts-done > :last-child { white-space: nowrap; }
+  .alerts-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem; margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+
+  .prefs { display: grid; gap: .875rem; max-width: 40rem; }
+  .prefs-title { font: 600 1.1875rem/1.3 var(--display); }
+  .prefs-group { display: grid; gap: .5rem; padding: .75rem .875rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+  .prefs-group :is(h3, legend) { font-weight: 600; }
+  .prefs-group legend { padding: 0 .25rem; }
+  .prefs-times { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .prefs-times .field { width: 9rem; }
+}

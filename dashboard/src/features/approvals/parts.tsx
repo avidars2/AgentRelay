@@ -1,0 +1,41 @@
+import type { Capability, TaskView, Tier, WorkspaceView } from "../../contracts";
+import { Button, TaskChip } from "../../components/ui";
+import { tierText } from "../../shared/format";
+import { useWorkspace } from "../../shared/workspace";
+import { tiers } from "./model";
+
+// Every change of tiers, limits or freeze ends approvals given under the old rules.
+export const approvalsEnd = "Approvals you gave for work that has not started end. Those requests come back to you.";
+
+// For inside a dialog, which keeps the view it was opened with.
+export function Outdated({ seen, taskId }: { seen: WorkspaceView; taskId?: string }) {
+  const { view } = useWorkspace();
+  const version = (from: WorkspaceView) => from.tasks.find(task => task.id === taskId)?.version;
+  if (view.policyVersion === seen.policyVersion && version(view) === version(seen)) return null;
+  return <p className="callout" data-tone="warn">This changed after you opened it. The service refuses an
+    action that is built on the old state. Open it again to see the current one.</p>;
+}
+
+// One button per tier. The pressed one is the current tier.
+export function TierChoice({ label, current, gate, onPick }: {
+  label: string; current: Tier | null; gate: Capability; onPick: (tier: Tier) => void;
+}) {
+  return <span role="group" aria-label={label} className="ap-tiers">
+    {tiers.map(tier => <Button key={tier} gate={gate} aria-pressed={tier === current} aria-label={`Tier ${tier}`}
+      title={tierText[tier]} onClick={() => { if (tier !== current) onPick(tier); }}>{tier}</Button>)}
+  </span>;
+}
+
+export function WorkList({ title, tasks, empty }: { title: string; tasks: TaskView[]; empty: string }) {
+  const { go, nameOf } = useWorkspace();
+  return <div className="ap-work">
+    <h3 className="ap-label">{title} ({tasks.length})</h3>
+    {tasks.length === 0 ? <p className="text-muted">{empty}</p> : <ul>
+      {tasks.map(task => <li key={task.id}>
+        <button type="button" className="ap-link" onClick={() => go("Tasks", { task: task.id })}>{task.title}</button>
+        <TaskChip task={task} />
+        <span className="text-muted">{task.owner ? nameOf(task.owner) : "No owner yet"}</span>
+      </li>)}
+    </ul>}
+  </div>;
+}

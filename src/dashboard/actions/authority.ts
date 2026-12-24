@@ -1,0 +1,118 @@
+import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { OperatorConsole } from "../../task-service.js";
+import type { Committed } from "./ledger.js";
+import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
+import { seenTask, type Body, type Done, type Step } from "./tasks.js";
+
+export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
+
+// Sessions whose working time has not ended. Revoked and expired ones are absent.
+export function activeSessions(tx: OperatorConsole) {
+  return command(tx, { op: "status" }).sessions as ActiveSession[];
+}
+
+const policyOf = (result: Record<string, unknown>) => ({ policyVersion: result.version });
+
+export function freeze({ tx }: Step, intent: Body<"freeze">): Committed {
+  // Stopping must always work, also from a view that is out of date.
+  if (!intent.enabled) checkPolicy(tx, intent.policyVersion);
+  const result = command(tx, { op: "freeze", enabled: intent.enabled });
+  return { target: null, result: { ...policyOf(result), frozen: result.frozen },
+    summary: intent.enabled ? "Froze all new work. Running tasks can still report."
+      : "Resumed work. Earlier approvals must be given again." };
+}
+
+export function tier({ tx }: Step, intent: Body<"tier">): Committed {
+  checkPolicy(tx, intent.policyVersion);
+  if (intent.tier === "C" && !intent.confirmed) {
+    // Confirming could not help an agent that has no session.
+    need(tx.session(intent.agentId), "unknown_target", "That agent has no working session in this workspace.");
+    refuse("confirmation_required", "Confirm that this agent may work with few questions.");
+  }
+  const result = command(tx, { op: "tier", session: intent.agentId, tier: intent.tier });
+  return { target: intent.agentId, result: policyOf(result),
+    summary: `The agent now works at tier ${intent.tier}. Earlier approvals must be given again.` };
+}
+
+export function route({ tx }: Step, intent: Body<"route">): Committed {
+  checkPolicy(tx, intent.policyVersion);
+  const { from, to } = intent;
+  const result = command(tx, { op: "route", from, to, tier: intent.tier });
+  return { target: `${from}>${to}`, result: policyOf(result),
+    summary: intent.tier ? `Work from ${from} to ${to} is limited to tier ${intent.tier}.`
+      : `There is no limit on work from ${from} to ${to} now.` };
+}
+
+export function role({ tx }: Step, intent: Body<"role">): Done {
+  checkPolicy(tx, intent.policyVersion);
+  const from = intent.primary ? tx.holder(intent.role) : null;
+  const result = command(tx, {
+    op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
+  }, code => code === "unpaired" ? ["expired",
+    "That agent has no active working session. Extend its session or start a new one first."] : undefined);
+  return {
+    target: intent.agentId,
+    ...(intent.primary && from !== intent.agentId ? { primary: { role: intent.role, from, to: intent.agentId } } : {}),
+    result: { ...policyOf(result), role: result.role, primary: result.primary, tier: result.tier },
+    summary: `The agent is now ${intent.primary ? "primary" : "supporting"} ${intent.role}. It keeps its accepted tasks.` +
+      (result.lowered ? " Its tier went from C to B. Confirm C again if you want it." : "")
+  };
+}
+
+export function revoke({ tx }: Step, intent: Body<"revoke">): Committed {
+  // Taking access away must always work, also from a view that is out of date.
+  const result = command(tx, { op: "revoke", session: intent.agentId });
+  const lost = Number(result.interrupted);
+  return { target: intent.agentId, result: { ...policyOf(result), interrupted: lost },
+    summary: "Revoked access. Its tasks stay assigned until you move them." + (lost
+      ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now. Settle it before the work is repeated.`
+      : "") };
+}
+
+// All or nothing. The first refusal rolls every earlier step back.
+export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
+  const { agentId, replacementId, evidence, tasks } = intent;
+  checkPolicy(tx, intent.policyVersion);
+  need(agentId !== replacementId, "invalid", "Choose a different agent as the replacement.");
+  const sessions = activeSessions(tx);
+  const next = sessions.find(item => item.session === replacementId);
+  need(next, "expired", "The replacement has no active working session. Start or extend one first.");
+  const prior = sessions.find(item => item.session === agentId);
+  // An active session that changed role still holds tasks from its old one.
+  // Each listed task is checked below, so only an empty list needs the match.
+  need(!prior || prior.role === next.role || tasks.length, "forbidden",
+    `The replacement is not ${prior?.role === "orchestrator" ? "an" : "a"} ${prior?.role}.`);
+  // An ended or revoked session still holds its role until somebody takes it.
+  const takesRole = tx.holder(next.role) === agentId;
+  need(takesRole || tasks.length, "invalid",
+    "There is nothing to move. That agent is not primary and no task is listed.");
+  need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
+  const directs = next.role === "orchestrator";
+
+  tasks.forEach(({ taskId, taskVersion }, index) => {
+    try {
+      const { job } = seenTask(tx, taskId, taskVersion);
+      need((directs ? job.origin : job.owner) === agentId, "forbidden", "It does not belong to that agent.");
+      command(tx, {
+        op: directs ? "transferOrigin" : "handoff", opId: name(index + 1),
+        id: taskId, version: taskVersion, target: replacementId, evidence
+      }, code => code !== "forbidden" ? undefined
+        : directs ? ["forbidden", "The replacement owns it, so it cannot direct it."]
+        : job.activeRevision !== null ? ["conflict", "It may still have effects. Settle its outcome first."]
+        : ["forbidden", "The replacement directs it, so it cannot own it."]);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      throw new Refusal(error.code, `Task ${taskId} cannot move. ${error.message} Nothing was changed.`);
+    }
+  });
+  // The replacement keeps its own tier. It never inherits a higher one.
+  const moved = takesRole ? command(tx, { op: "primary", session: replacementId }) : tx.policy();
+  const count = `${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}`;
+  return {
+    target: agentId,
+    ...(takesRole ? { primary: { role: next.role, from: agentId, to: replacementId } } : {}),
+    result: { ...policyOf(moved), moved: tasks.length, primary: takesRole, tier: next.tier },
+    summary: `The replacement took over ${count}${takesRole ? ` and is now primary ${next.role}` : ""}. ` +
+      `It keeps tier ${next.tier}.${directs || !tasks.length ? "" : " It must take each task on before work continues."}`
+  };
+}

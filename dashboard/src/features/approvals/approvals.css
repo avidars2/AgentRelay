@@ -1,0 +1,70 @@
+/* Only theme tokens, so every design can place these blocks. */
+@layer components {
+  .ap-page { display: grid; gap: 1.5rem; max-width: 78rem; container-type: inline-size; }
+  .ap-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .75rem; }
+  .ap-title { font: 600 1.375rem/1.3 var(--display); }
+  .ap-heading { display: flex; align-items: center; gap: .4rem; font: 600 1.0625rem/1.3 var(--display); }
+  .ap-label { font-size: .8125rem; font-weight: 600; color: var(--muted); }
+  .ap-block, .ap-permissions, .ap-side, .ap-detail { display: grid; gap: .75rem; align-content: start; min-width: 0; }
+  .ap-permissions { gap: 1.5rem; }
+  .ap-panel { display: grid; gap: .75rem; padding: 1rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); }
+
+  .ap-inbox { display: grid; gap: var(--gap); align-items: start; }
+  @container (min-width: 46rem) { .ap-inbox { grid-template-columns: minmax(16rem, 2fr) 3fr; } }
+  .ap-queue { display: grid; gap: .375rem; }
+  .ap-row {
+    display: grid; gap: .125rem; width: 100%; padding: .5rem .75rem; text-align: left; cursor: pointer;
+    border: 1px solid var(--line); border-radius: var(--round); background: var(--surface); color: var(--text);
+  }
+  .ap-row:hover { border-color: var(--muted); }
+  .ap-row[aria-current=true] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .ap-row-top { display: flex; justify-content: space-between; gap: .5rem; font-size: .8125rem; }
+  .ap-row > .text-muted { font-size: .8125rem; }
+  .ap-request-head { display: grid; gap: .25rem; }
+  .ap-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .ap-result { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
+
+  .ap-work { display: grid; gap: .25rem; align-content: start; min-width: 0; }
+  .ap-work li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .625rem; padding: .125rem 0; }
+  .ap-link { text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; color: var(--text); }
+  .ap-frozen { display: grid; gap: .625rem; }
+  .ap-split { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+
+  .ap-guide { display: grid; gap: .25rem; }
+  .ap-guide > div { display: grid; grid-template-columns: minmax(9rem, 13rem) 1fr; gap: .75rem; }
+  .ap-guide dt { font-weight: 600; }
+  .ap-matrix summary { cursor: pointer; font-weight: 600; width: fit-content; }
+  .ap-matrix[open] { display: grid; gap: .5rem; }
+  .ap-table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+  .ap-table :is(th, td) { padding: .375rem .625rem .375rem 0; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
+  .ap-table thead th { font-size: .8125rem; font-weight: 600; color: var(--muted); }
+  .ap-table tbody th { font-weight: 600; white-space: nowrap; }
+  .ap-table tr[aria-current=true] { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+  .ap-table tr[aria-current=true] > th { padding-left: .625rem; }
+  .ap-arrow { display: inline; vertical-align: -2px; color: var(--muted); }
+  .ap-tiers { display: inline-flex; gap: .25rem; }
+  .ap-tiers .btn { min-width: 2.25rem; padding-inline: .5rem; }
+  .ap-tiers .btn[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); cursor: default; }
+  .ap-add { display: flex; flex-wrap: wrap; align-items: end; gap: .625rem; }
+  .ap-add legend { margin-bottom: .25rem; }
+  .ap-add .field { min-width: 9rem; }
+
+  /* In the shell bar, at the size of its other controls. */
+  .ap-freeze { display: inline-flex; align-items: center; gap: .5rem; }
+  .shell-bar .ap-freeze .btn { min-height: 1.625rem; padding: .1rem .625rem; }
+  .ap-flag {
+    display: inline-flex; align-items: center; gap: .35rem; min-height: 1.625rem; padding: .1rem .625rem;
+    border-radius: 99px; background: var(--warn); color: var(--surface); font-weight: 600; cursor: pointer;
+  }
+  .ap-flag:hover { text-decoration: underline; }
+  /* The frozen state must fit the one row of a full bar. */
+  @media (max-width: 2100px) {
+    .shell-bar .ap-freeze { gap: .25rem; }
+    .shell-bar .ap-freeze .ap-wide { display: none; }
+  }
+  /* The bar sets its own accent, which is not made for button text. */
+  .shell-bar .ap-freeze .btn-primary { background: var(--surface); border-color: var(--surface); color: var(--text); }
+  /* The theme's text is made for its own surfaces. On the bar an unavailable
+     control takes the bar's text colour, whatever the theme. */
+  .shell-bar .ap-freeze .btn[aria-disabled=true] { background: transparent; border-color: currentColor; color: inherit; }
+}

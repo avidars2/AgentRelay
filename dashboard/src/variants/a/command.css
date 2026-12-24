@@ -1,0 +1,156 @@
+/* Design A. Colour carries meaning only: selection and focus are near white,
+   and every hue belongs to one state. */
+.theme-command {
+  --bg: #0b0f13; --surface: #11171c; --raised: #1a2229; --line: #27323b;
+  --text: #e3e9ee; --muted: #94a3b0; --accent: #d3dfe9; --on-accent: #0f151a;
+  --active: #6fb9f2; --ok: #7fca9f; --warn: #e5b558; --danger: #ff8d7d; --unknown: #c4a5f7;
+  --body: "Segoe UI Variable Text", "Segoe UI", -apple-system, system-ui, sans-serif;
+  --display: "Avenir Next Condensed", "Bahnschrift SemiCondensed", "Bahnschrift", "Arial Narrow", var(--body);
+  --code: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+  --round: 3px; --gap: .625rem; --size: .8125rem;
+  color-scheme: dark; font-variant-numeric: tabular-nums;
+}
+@layer components {
+  .cc {
+    display: grid; grid-template: auto minmax(0, 1fr) / 5.25rem minmax(0, 1fr); gap: 1px;
+    min-height: 0; background: var(--line);
+  }
+  .cc > * { background: var(--bg); }
+  /* Positioned, so hidden texts inside a scrolling part never stretch the page. */
+  .cc > .section, .cc-scroll, .cc .tasks-main { position: relative; }
+  .cc > .section { padding: .875rem; }
+  .cc > .section:has(> .cc-overview) { padding: 0; overflow: hidden; }
+
+  .cc-rail { grid-row: 1 / 3; display: flex; flex-direction: column; overflow: auto; }
+  .cc-nav {
+    position: relative; display: grid; justify-items: center; gap: .125rem; padding: .5rem .25rem; color: var(--muted);
+    font-size: .75rem; line-height: 1.3; cursor: pointer;
+  }
+  .cc-nav:hover { color: var(--text); background: var(--surface); }
+  .cc-nav[aria-current=page] { color: var(--text); background: var(--raised); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+  .cc-nav:focus-visible { outline-offset: -2px; }
+  .cc-nav .count { position: absolute; top: .25rem; left: calc(50% + .375rem); min-width: 1.0625rem; padding: 0 .25rem; font-size: .75rem; line-height: 1.0625rem; }
+
+  .cc-strip { display: flex; align-items: stretch; justify-content: space-between; min-width: 0; }
+  .cc-machines, .cc-readouts { display: flex; }
+  .cc-machines { min-width: 0; overflow-x: auto; }
+  .cc-readouts { flex: none; }
+  .cc-machines li { min-width: 5.5rem; border-right: 1px solid var(--line); }
+  .cc-machines .cc-rest { flex: none; }
+  /* A shortened name opens up under the keyboard, and the others give way. */
+  .cc-machines li:not(.cc-rest):focus-within { flex: none; max-width: 70%; }
+  .cc-machines button { display: grid; width: 100%; height: 100%; align-content: center; padding: .25rem .75rem; text-align: left; line-height: 1.35; cursor: pointer; }
+  .cc-machines button:hover { background: var(--raised); }
+  .cc-machines button:focus-visible { outline-offset: -2px; }
+  .cc-machines button > * { min-width: 0; }
+  .cc-machines b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .cc-machines :is(.chip, .text-muted) { font-size: .75rem; font-weight: 500; white-space: nowrap; }
+  .cc-machines .text-muted { overflow: hidden; text-overflow: ellipsis; }
+  .cc-readout { display: grid; align-content: center; min-width: 4.5rem; padding: .25rem .75rem; border-left: 1px solid var(--line); line-height: 1.3; }
+  .cc-readout dt { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+  .cc-readout dd { color: var(--tone, var(--text)); font: 600 1.0625rem/1.2 var(--display); white-space: nowrap; }
+  :is(.cc-readout, .cc-note, .cc-need)[data-tone=active] { --tone: var(--active); }
+  :is(.cc-readout, .cc-note, .cc-need)[data-tone=warn] { --tone: var(--warn); }
+  :is(.cc-readout, .cc-note, .cc-need)[data-tone=danger] { --tone: var(--danger); }
+  :is(.cc-readout, .cc-note, .cc-need)[data-tone=unknown] { --tone: var(--unknown); }
+
+  /* Panels share one hairline instead of each having a frame. */
+  .cc-overview {
+    display: grid; grid-template-columns: 16.75rem minmax(0, 1fr) 18.25rem; gap: 1px; height: 100%; background: var(--line);
+  }
+  @media (min-width: 1500px) { .cc-overview { grid-template-columns: 18.5rem minmax(0, 1fr) 22rem; } }
+  .cc-center { display: grid; grid-template-rows: fit-content(62%) minmax(8rem, 1fr); gap: 1px; min-height: 0; min-width: 0; container-type: inline-size; }
+  .cc-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); }
+  /* The lower edge glows while there is more below. The first layer moves with
+     the content and covers the glow at the end. */
+  .cc-scroll {
+    flex: 1; min-height: 0; overflow: auto;
+    background: linear-gradient(var(--surface), var(--surface)) bottom / 100% 1.25rem no-repeat local,
+      linear-gradient(to top, color-mix(in srgb, var(--accent) 26%, transparent), transparent) bottom / 100% 1rem no-repeat;
+  }
+  /* The column names stay on top, so a row must stop below them. */
+  .cc-center .cc-scroll { scroll-padding-top: 1.5rem; }
+  .cc-head { display: flex; align-items: center; gap: .625rem; min-height: 2.125rem; padding: 0 .75rem; }
+  .cc-head h2 { margin-right: auto; font: 600 1rem/1.2 var(--display); }
+  .cc-head .btn { min-height: 1.5rem; margin-right: -.5rem; padding: 0 .5rem; font-size: .75rem; }
+  .cc-keys, .cc-tally { color: var(--muted); font-size: .75rem; }
+  .cc-panel .empty, .cc-idle { padding: .5rem .75rem; color: var(--muted); }
+  .cc-time { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+  .cc-time[data-overdue] { color: var(--warn); }
+  .cc-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .cc-group-head { display: grid; grid-template-columns: 1fr auto; padding: .375rem .75rem .25rem; }
+  .cc-group-head h3 { font-size: .8125rem; font-weight: 600; }
+  .cc-group-head p { grid-column: 1 / -1; color: var(--muted); font-size: .75rem; }
+  .cc-group + .cc-group { border-top: 1px solid var(--line); }
+  .cc-need {
+    display: grid; gap: .0625rem; width: 100%; padding: .375rem .75rem .4375rem; border-left: 3px solid var(--tone, var(--muted));
+    text-align: left; line-height: 1.35; cursor: pointer;
+  }
+  li + li > .cc-need { border-top: 1px solid var(--line); }
+  .cc-need:hover { background: var(--raised); }
+  .cc-need:focus-visible { outline-offset: -2px; }
+  .cc-need-top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+  .cc-need .chip { font-size: .75rem; }
+  .cc-need strong { font-weight: 600; overflow-wrap: anywhere; }
+  .cc-need-detail { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; color: var(--muted); font-size: .75rem; }
+  .cc-closed { display: flex; justify-content: space-between; gap: .75rem; width: 100%; padding: .1875rem .75rem; color: var(--muted); text-align: left; cursor: pointer; }
+  .cc-closed:hover { background: var(--raised); color: var(--text); }
+  .cc-closed:focus-visible { outline-offset: -2px; }
+  .cc-closed .chip { font-size: .75rem; font-weight: 500; }
+  /* An unknown outcome has a broken edge and its own ground. It is not work in progress. */
+  .cc-group[data-group=unknown] { background: color-mix(in srgb, var(--unknown) 8%, var(--surface)); }
+  .cc-group[data-group=unknown] h3 { color: var(--unknown); }
+  .cc-group[data-group=unknown] .cc-need { border-left-style: dashed; }
+
+  .cc-row { display: grid; align-items: center; column-gap: .625rem; padding: 0 .75rem; cursor: pointer; }
+  .cc-agent { grid-template-columns: minmax(9.75rem, 1fr) 7.75rem minmax(7.25rem, .8fr) minmax(0, 1.8fr); min-height: 2.375rem; }
+  .cc-task { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) 4rem 8.25rem; min-height: 1.4375rem; }
+  .cc-task > :last-child { text-align: right; }
+  .cc-agent > .cc-wide { display: none; }
+  @container (min-width: 50rem) {
+    .cc-agent { grid-template-columns: minmax(10.5rem, 1fr) 7.75rem minmax(8.5rem, .8fr) minmax(0, 2.1fr) 8.5rem; }
+    .cc-agent > .cc-wide { display: grid; }
+  }
+  .cc-row:not(.cc-columns) { border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+  .cc-row:not(.cc-columns):hover { background: var(--raised); }
+  .cc-row[aria-selected=true] { background: var(--raised); box-shadow: inset 3px 0 0 var(--accent); }
+  .cc-row:focus-visible { outline-offset: -2px; }
+  .cc-columns { position: sticky; top: 0; z-index: 1; min-height: 1.375rem; background: var(--surface); color: var(--muted); font-size: .75rem; cursor: default; }
+  .cc-divider { padding: .125rem .75rem 0; border-top: 1px solid var(--line); color: var(--muted); font-size: .75rem; font-weight: 600; }
+
+  .cc-who { display: flex; align-self: stretch; align-items: center; min-width: 0; }
+  .cc-cell { display: grid; min-width: 0; line-height: 1.3; }
+  .cc-cell > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cc-cell b { font-weight: 600; }
+  .cc-cell small { color: var(--muted); font-size: .75rem; }
+  .cc-cell small[data-primary] { color: var(--text); }
+  .cc-work { display: flex; align-items: baseline; gap: .375rem; }
+  /* A block, so a long state ends in an ellipsis instead of half a letter. */
+  .cc :is(.cc-work, .cc-task, .cc-machines) .chip:not(:has(.progress)) { display: block; min-width: 0; overflow: hidden; font-size: .75rem; font-weight: 500; text-overflow: ellipsis; }
+  .cc :is(.cc-work, .cc-task, .cc-machines) .chip:not(:has(.progress))::before { display: inline-block; margin-right: .4em; vertical-align: .08em; }
+  .cc-work small { flex: none; }
+  .cc-task .chip { font-size: .75rem; font-weight: 500; }
+  .cc-task [data-none] { color: var(--muted); }
+  .cc-row .progress { font-size: .75rem; }
+  .cc-row .progress progress { width: 5.5rem; height: .25rem; }
+  .cc-rail-line { position: relative; flex: none; align-self: stretch; width: 1.125rem; }
+  .cc-rail-line[data-runs]::before { content: ""; position: absolute; inset: 0 auto 0 .3125rem; border-left: 1px solid var(--muted); }
+  .cc-rail-line[data-elbow]::after { content: ""; position: absolute; top: 0; left: .3125rem; width: .5rem; height: 50%; border: solid var(--muted); border-width: 0 0 1px 1px; }
+
+  .cc-note { padding: .25rem .75rem; border-top: 1px solid var(--line); border-left: 3px solid var(--tone); color: var(--tone); font-size: .75rem; }
+  .cc-note[data-tone=unknown] { border-left-style: dashed; }
+
+  /* The shared details at console density. */
+  .cc-inspector { outline: none; }
+  .cc-inspector:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+  .cc-inspector :is(.agent-panel, .task-detail) { gap: .625rem; padding: .25rem .75rem .75rem; border: 0; background: none; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .cc-inspector .btn:not(.btn-quiet, .cc-head *) { min-height: 1.625rem; padding: .0625rem .5rem; font-size: .75rem; }
+  .cc-inspector .facts > div { grid-template-columns: 5.75rem minmax(0, 1fr); gap: .5rem; }
+  .cc-inspector :is(.agent-detail h2, .task-detail-head h2) { font-size: 1.125rem; }
+  .cc-inspector .agent-row { gap: .375rem; }
+  .cc-inspector :is(.btn, .agent-link) { max-width: 100%; text-align: left; }
+  /* All six columns of the board fit beside the rail. */
+  .cc .task-column { flex-basis: 11rem; }
+  .cc .task-flags li { border-radius: var(--round); }
+}

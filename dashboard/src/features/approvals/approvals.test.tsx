@@ -1,0 +1,524 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect, useState, type ReactNode } from "react";
+import { afterEach, expect, test } from "vitest";
+import {
+  sections, type Connection, type Intent, type IntentBody, type Scenario, type WorkspaceView
+} from "../../contracts";
+import { OverlayRoot } from "../../components/overlay";
+import { previewSource } from "../../preview/source";
+import type { PreviewSource } from "../../shared/preview";
+import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
+import { App } from "../../shell/app";
+import { Notices } from "../../shell/notices";
+import { SectionView } from "../../shell/section";
+import { ApprovalQueue, FreezeControl, globals, sections as provided } from "./index";
+
+const opened: PreviewSource[] = [];
+afterEach(() => {
+  cleanup();
+  for (const source of opened.splice(0)) source.close();
+});
+
+let api!: ReturnType<typeof useWorkspace>;
+function Grab() { api = useWorkspace(); return null; }
+
+// The real preview engine behind the real section, with the global control
+// in a bar like the shell's. Sections of other features may have headers of
+// their own, so the bar is found by its class, never by the banner role.
+function World({ source, children }: { source: PreviewSource; children?: ReactNode }) {
+  const [view, setView] = useState<WorkspaceView>();
+  const [connection, setConnection] = useState<Connection>({ state: "connecting" });
+  useEffect(() => {
+    const offView = source.subscribe(setView);
+    const offConnection = source.watchConnection(setConnection);
+    void source.snapshot().then(first => setView(old => old ?? first));
+    return () => { offView(); offConnection(); };
+  }, [source]);
+  if (!view) return null;
+  return <WorkspaceProvider source={source} view={view} connection={connection}>
+    <OverlayRoot><Grab /><div className="shell-bar"><FreezeControl /></div>
+      {children ?? <SectionView />}<Notices /></OverlayRoot>
+  </WorkspaceProvider>;
+}
+
+function source(scenario: Scenario) {
+  const made = previewSource(scenario);
+  opened.push(made);
+  const sent: Intent[] = [];
+  const submit = made.submit;
+  made.submit = intent => { sent.push(intent); return submit(intent); };
+  return { source: made, sent, direct: submit };
+}
+async function open(scenario: Scenario, { children, at = "approvals" }: { children?: ReactNode; at?: string } = {}) {
+  location.hash = `#/A/${at}`;
+  const world = source(scenario);
+  render(<World source={world.source}>{children}</World>);
+  await waitFor(() => bar());
+  return { ...world, user: userEvent.setup(),
+    // Something that happens without this operator, such as a second window.
+    elsewhere: (body: (view: WorkspaceView) => IntentBody) => act(async () => {
+      const view = await world.source.snapshot();
+      const outcome = await world.direct({ operationId: `elsewhere-${view.version}`, expectedVersion: view.version, ...body(view) });
+      expect(outcome.status).toBe("confirmed");
+    }) };
+}
+
+const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
+const bar = () => {
+  const found = document.querySelector<HTMLElement>(".shell-bar");
+  if (!found) throw Error("The bar is not on the page");
+  return within(found);
+};
+const main = () => within(screen.getByRole("main"));
+const dialog = () => within(screen.getByRole("dialog"));
+const queue = () => within(screen.getByRole("list", { name: /wait for your decision/ })).getAllByRole("button");
+// In the open dialog if there is one, else on the page.
+const fact = (name: string) => within(screen.queryByRole("dialog") ?? document.body)
+  .getByText(name, { selector: "dt" }).nextElementSibling;
+const pressed = (group: string) => within(screen.getByRole("group", { name: group }))
+  .getByRole("button", { pressed: true });
+const listed = (title: RegExp) => screen.getByRole("heading", { name: title }).parentElement!;
+async function pick(user: ReturnType<typeof userEvent.setup>, action: RegExp) {
+  await user.click(queue().find(row => action.test(row.textContent))!);
+}
+async function decide(user: ReturnType<typeof userEvent.setup>, button: string, note: string) {
+  await user.click(main().getByRole("button", { name: button }));
+  await user.type(dialog().getByRole("textbox"), note);
+  await user.click(dialog().getByRole("button", { name: button }));
+}
+
+test("the feature provides the Approvals section and one global control", () => {
+  expect(Object.keys(provided!)).toEqual(["Approvals"]);
+  expect(globals).toEqual([FreezeControl]);
+});
+
+test("the inbox shows requester, target, action, scope, revision, tier and impact before any decision", async () => {
+  const { user, sent } = await open("Approvals pending");
+  expect(queue()).toHaveLength(5);
+  expect(queue()[0]).toHaveTextContent("Assign “Collect the press kit images”");
+  expect(queue()[0]).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("article", { name: "Assign “Collect the press kit images”" })).toBeVisible();
+
+  await pick(user, /Start build work/);
+  expect(screen.getByRole("article", { name: "Start build work for “Package the canyon map”" })).toBeVisible();
+  expect(fact("Requested by")).toHaveTextContent("Flint, primary builder");
+  expect(fact("Target")).toHaveTextContent("example-game");
+  expect(fact("Scope")).toHaveTextContent("build, canyon-map, package-cache");
+  expect(fact("Revision")).toHaveTextContent("1");
+  expect(fact("Tier")).toHaveTextContent("Tier A · Ask before any work");
+  expect(fact("Impact")).toHaveTextContent("Uses the reserved build files until the build ends.");
+  expect(fact("Instruction")).toHaveTextContent("Package the canyon map from the merged revision");
+
+  await pick(user, /Confirm the deploy result/);
+  expect(fact("Reported result")).toHaveTextContent("The page is live. Please open it and check the images.");
+  expect(main().getByRole("button", { name: "Confirm result" })).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+test("an approval names the versions the operator saw, needs a note and shows the service's confirmation", async () => {
+  const { user, sent } = await open("Approvals pending");
+  await pick(user, /Start build work/);
+  await user.click(main().getByRole("button", { name: "Approve" }));
+  expect(screen.getByRole("dialog", { name: "Approve this request" })).toBeVisible();
+  expect(fact("Action")).toHaveTextContent("Start build work for “Package the canyon map”");
+  expect(fact("Requested by")).toHaveTextContent("Flint, primary builder");
+  expect(fact("Impact")).toHaveTextContent("Uses the reserved build files");
+  const confirm = dialog().getByRole("button", { name: "Approve" });
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(sent).toEqual([]);
+
+  await user.type(dialog().getByLabelText(/What you checked/), "The merged revision is tagged.");
+  await user.click(confirm);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ kind: "decide", approvalId: "gate-demo-1-3", approved: true,
+    note: "The merged revision is tagged.", taskId: "demo-1", taskVersion: 3, policyVersion: 11 });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(main().getByText("Confirmed by the service.").parentElement)
+    .toHaveTextContent("Approved the build work for “Package the canyon map”.");
+  expect(queue()).toHaveLength(4);
+  // Nothing moves to another request by itself.
+  expect(main().getByText(/no longer waiting/)).toBeVisible();
+  expect(main().queryByRole("article")).toBeNull();
+  await user.click(main().getByRole("button", { name: "Show the next of 4 requests" }));
+  expect(screen.getByRole("article", { name: "Assign “Collect the press kit images”" })).toBeVisible();
+});
+
+test("the request shown by default is pinned: decided elsewhere, the detail says so and shows no other request", async () => {
+  const { elsewhere } = await open("Approvals pending");
+  await waitFor(() => expect(api.selection.approval).toBe("gate-press-kit-1"));
+  expect(screen.getByRole("article", { name: "Assign “Collect the press kit images”" })).toBeVisible();
+  await elsewhere(view => {
+    const request = view.approvals.find(item => item.taskId === "press-kit")!;
+    return { kind: "decide", approvalId: request.id, approved: true, note: "Fine.", taskId: request.taskId,
+      taskVersion: request.taskVersion, policyVersion: view.policyVersion };
+  });
+  expect(queue()).toHaveLength(4);
+  expect(main().getByText(/no longer waiting/)).toBeVisible();
+  expect(main().queryByRole("article")).toBeNull();
+  expect(main().queryByRole("button", { name: /Approve|Confirm result|Reject/ })).toBeNull();
+});
+
+test("a rejection needs a reason and puts the task on hold", async () => {
+  const { user, sent } = await open("Approvals pending");
+  await pick(user, /Start merge work/);
+  await user.click(main().getByRole("button", { name: "Reject" }));
+  expect(dialog().getByText(/puts the task on hold/)).toBeVisible();
+  await user.type(dialog().getByLabelText(/Reason for the rejection/), "The fix is not reviewed yet.");
+  await user.click(dialog().getByRole("button", { name: "Reject" }));
+  expect(sent[0]).toMatchObject({ kind: "decide", approved: false, taskId: "seam-merge", taskVersion: 3 });
+  expect(main().getByText("Confirmed by the service.").parentElement)
+    .toHaveTextContent("Rejected “Merge the seam fix”. It is on hold until you resolve it.");
+  expect(listed(/Also waiting for you in Tasks/)).toHaveTextContent("Merge the seam fixBlocked");
+});
+
+test("a stale decision is refused, shown as refused, and decided again on the current version", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  await pick(user, /Start build work/);
+  source.failNext("version_conflict");
+  await decide(user, "Approve", "Checked.");
+  expect(dialog().getByRole("alert")).toHaveTextContent(/Not done.*changed after you opened it/);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  expect(main().queryByText("Confirmed by the service.")).toBeNull();
+  expect(main().getByText("Refused by the service. Nothing was decided.").parentElement)
+    .toHaveTextContent("changed after you opened it");
+  expect(queue()).toHaveLength(5);
+  // The same request, now at the version that somebody else made.
+  expect(main().getByText(/This request changed while it was open here/)).toBeVisible();
+  expect(screen.getByRole("article", { name: "Start build work for “Package the canyon map”" })).toBeVisible();
+
+  await decide(user, "Approve", "Checked again.");
+  expect(sent.map(intent => "taskVersion" in intent && intent.taskVersion)).toEqual([3, 4]);
+  expect(sent[1]).toMatchObject({ approvalId: "gate-demo-1-4", note: "Checked again." });
+  expect(main().getByText("Confirmed by the service.")).toBeVisible();
+  expect(queue()).toHaveLength(4);
+});
+
+test("after a refusal the dialog shows the latest state before it sends again", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  await pick(user, /Start research work/);
+  source.failNext("version_conflict");
+  await decide(user, "Approve", "Only reads files.");
+  await user.click(dialog().getByRole("button", { name: /latest state/ }));
+  expect(fact("Action")).toHaveTextContent("Start research work");
+  await user.click(dialog().getByRole("button", { name: "Approve" }));
+  expect(sent[1]).toMatchObject({ approvalId: "gate-load-stall-6", taskVersion: 6 });
+  expect(sent[1]!.operationId).not.toBe(sent[0]!.operationId);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a lost answer is never shown as a decision and is settled by retrying the same request", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  await pick(user, /Start build work/);
+  source.failNext("lost_reply");
+  await decide(user, "Approve", "Checked.");
+  expect(dialog().getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
+  expect(dialog().queryByRole("button", { name: "Approve" })).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Close" }));
+  expect(main().queryByText("Confirmed by the service.")).toBeNull();
+  expect(main().getByText("No answer yet.").parentElement)
+    .toHaveTextContent("Your approval for “Package the canyon map” may have happened.");
+  expect(main().getByText(/no longer waiting/)).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Retry same request" }));
+  expect(sent[1]).toEqual(sent[0]);
+  expect(main().queryByText("No answer yet.")).toBeNull();
+  expect(screen.getByText("Confirmed")).toBeVisible();
+});
+
+test("Freeze all is in the bar of every section and design, and freezing is one confirmed action", async () => {
+  const user = userEvent.setup();
+  location.hash = "#/A/overview/normal-day";
+  const { source: preview, sent } = source("Normal day");
+  render(<App source={preview} />);
+  const nav = within(await screen.findByRole("navigation", { name: "Sections" }));
+  for (const section of sections) {
+    await user.click(nav.getByRole("button", { name: new RegExp(`^${section}`) }));
+    expect(bar().getByRole("button", { name: "Freeze all" })).toBeVisible();
+  }
+  await user.click(screen.getByRole("radio", { name: /^C/ }));
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
+  expect(dialog().getByText("New dispatch stops.")).toBeVisible();
+  expect(dialog().getByText("Reporting still works.")).toBeVisible();
+  expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
+    .toHaveTextContent("The freeze leaves 3 tasks in flight as they are");
+  expect(sent).toEqual([]);
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ kind: "freeze", enabled: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  for (const section of sections) {
+    await user.click(nav.getByRole("button", { name: new RegExp(`^${section}`) }));
+    expect(bar().getByRole("button", { name: /^Frozen. 3 tasks in flight, 7 held back/ })).toBeVisible();
+    expect(bar().getByRole("button", { name: "Resume work" })).toBeVisible();
+    expect(bar().queryByRole("button", { name: "Freeze all" })).toBeNull();
+  }
+  await user.click(bar().getByRole("button", { name: /^Frozen/ }));
+  expect(screen.getByRole("main", { name: "Approvals" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Frozen work" })).toBeVisible();
+});
+
+test("while frozen, work in flight and held work are listed apart, results can be confirmed and new work cannot start", async () => {
+  const { user, sent } = await open("Approvals pending");
+  expect(screen.queryByRole("region", { name: "Frozen work" })).toBeNull();
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  expect(main().getByText(/Dispatch is frozen/)).toBeVisible();
+  expect(listed(/In flight, not interrupted \(1\)/)).toHaveTextContent("Publish the launch pageNeeds checkingFlint");
+  const held = listed(/Held back until you resume \(7\)/);
+  expect(held).toHaveTextContent("Package the canyon mapAcceptedFlint");
+  expect(held).toHaveTextContent("Collect the press kit imagesNot sentNo owner yet");
+  expect(held).not.toHaveTextContent("Publish the launch page");
+
+  // New dispatch: unavailable with the reason, and nothing is sent.
+  await pick(user, /Start build work/);
+  const approve = main().getByRole("button", { name: "Approve" });
+  expect(approve).toHaveAttribute("aria-disabled", "true");
+  expect(approve).toHaveAccessibleDescription("Everything is frozen. Resume before you approve new work.");
+  await user.click(approve);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(main().getByRole("button", { name: "Reject" })).not.toHaveAttribute("aria-disabled");
+
+  // Reporting: the result of work in flight can still be confirmed.
+  await pick(user, /Confirm the deploy result/);
+  await decide(user, "Confirm result", "Opened the page on a phone.");
+  expect(sent.at(-1)).toMatchObject({ kind: "decide", approved: true, taskId: "site-publish" });
+  expect(main().getByText("Confirmed by the service.").parentElement)
+    .toHaveTextContent("You checked “Publish the launch page”. It is done.");
+  expect(listed(/In flight, not interrupted \(0\)/)).toHaveTextContent("Nothing is in flight.");
+
+  // Resuming is explicit and confirmed.
+  await user.click(main().getByRole("button", { name: "Resume work" }));
+  expect(dialog().getByText("Dispatch starts again.").parentElement)
+    .toHaveTextContent("The freeze no longer holds back 7 tasks");
+  expect(sent.filter(intent => intent.kind === "freeze")).toHaveLength(1);
+  await user.click(dialog().getByRole("button", { name: "Resume work" }));
+  expect(sent.at(-1)).toMatchObject({ kind: "freeze", enabled: false });
+  expect(screen.queryByRole("region", { name: "Frozen work" })).toBeNull();
+  expect(bar().getByRole("button", { name: "Freeze all" })).toBeVisible();
+  expect(main().getByText(/Dispatch is running/)).toBeVisible();
+});
+
+test("frozen without a connection: the state stays visible and Resume work says why it is unavailable", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  act(() => source.setService(false));
+  expect(bar().getByRole("button", { name: /^Frozen. 1 task in flight, 7 held back/ })).toBeVisible();
+  for (const resume of [bar().getByRole("button", { name: "Resume work" }), main().getByRole("button", { name: "Resume work" })]) {
+    expect(resume).toHaveAttribute("aria-disabled", "true");
+    expect(resume).toHaveAccessibleDescription(/Not connected to the workspace service/);
+    await user.click(resume);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  expect(sent).toHaveLength(1);
+  act(() => source.setService(true));
+  expect(bar().getByRole("button", { name: "Resume work" })).not.toHaveAttribute("aria-disabled");
+});
+
+test("freeze and resume work by keyboard alone, and focus returns to the control", async () => {
+  const { user, sent } = await open("Normal day");
+  bar().getByRole("button", { name: "Freeze all" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await settle();
+  expect(sent).toEqual([]);
+  expect(bar().getByRole("button", { name: "Freeze all" })).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  dialog().getByRole("button", { name: "Freeze all" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(sent[0]).toMatchObject({ kind: "freeze", enabled: true });
+  expect(bar().getByRole("button", { name: "Resume work" })).toHaveFocus();
+
+  await user.keyboard("{Enter}");
+  dialog().getByRole("button", { name: "Resume work" }).focus();
+  await user.keyboard("{Enter}");
+  await settle();
+  expect(sent[1]).toMatchObject({ kind: "freeze", enabled: false });
+  expect(bar().getByRole("button", { name: "Freeze all" })).toHaveFocus();
+});
+
+test("turning freeze on is never refused as stale, but a stale resume is", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  source.failNext("version_conflict");
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(bar().getByRole("button", { name: /^Frozen/ })).toBeVisible();
+
+  source.failNext("version_conflict");
+  await user.click(bar().getByRole("button", { name: "Resume work" }));
+  await user.click(dialog().getByRole("button", { name: "Resume work" }));
+  expect(dialog().getByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
+  expect(dialog().getByText(/This changed after you opened it/)).toBeVisible();
+  await user.click(dialog().getByRole("button", { name: /latest state/ }));
+  await user.click(dialog().getByRole("button", { name: "Resume work" }));
+  expect(sent.map(intent => intent.kind === "freeze" && intent.enabled)).toEqual([true, false, false]);
+  expect(bar().getByRole("button", { name: "Freeze all" })).toBeVisible();
+});
+
+test("conflicting instructions: an empty inbox says so and a freeze keeps the held conflicts apart", async () => {
+  const { user } = await open("Conflicting instructions");
+  expect(main().getAllByText("Nothing waits for your decision.").length).toBeGreaterThan(0);
+  expect(main().queryByRole("button", { name: "Approve" })).toBeNull();
+  const elsewhere = listed(/Also waiting for you in Tasks \(3\)/);
+  expect(elsewhere).toHaveTextContent("Package the canyon mapConflicting instructions");
+  expect(elsewhere).toHaveTextContent("Bake the canyon lightingPartly done");
+  expect(within(screen.getByRole("row", { name: /^Rowan/ })).getByText("Paused")).toBeVisible();
+
+  await user.click(bar().getByRole("button", { name: "Freeze all" }));
+  expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
+    .toHaveTextContent("The freeze leaves 2 tasks in flight as they are: Bake the canyon lighting, Find the cause of the loading stall.");
+  await user.click(dialog().getByRole("button", { name: "Freeze all" }));
+  const flying = listed(/In flight, not interrupted \(2\)/);
+  expect(flying).toHaveTextContent("Bake the canyon lightingPartly doneSable");
+  expect(flying).toHaveTextContent("Find the cause of the loading stallStoppingFlint");
+  expect(listed(/Held back until you resume/)).toHaveTextContent("Package the canyon mapConflicting instructionsFlint");
+});
+
+test("tiers show what they ask, B is the default, and raising to C needs a second acknowledgment", async () => {
+  const { user, sent } = await open("Approvals pending");
+  expect(main().getByText("Tier B · Delegated (default)")).toBeVisible();
+  expect(pressed("Tier of Iris")).toHaveAccessibleName("Tier B");
+  expect(pressed("Tier of Flint")).toHaveAccessibleName("Tier A");
+  expect(within(screen.getByRole("row", { name: /^Flint/ })).getByText("Ask before any work")).toBeVisible();
+  const tier = (name: string) => within(screen.getByRole("group", { name: "Tier of Flint" })).getByRole("button", { name });
+
+  await user.click(tier("Tier A"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(tier("Tier B"));
+  expect(screen.getByRole("dialog", { name: "Change Flint to tier B" })).toBeVisible();
+  expect(fact("Now")).toHaveTextContent("Tier A · Ask before any work");
+  expect(fact("After")).toHaveTextContent("Tier B · Ask before push, merge, upload, spend, deploy or destructive work");
+  expect(dialog().getByText(/Flint asks you less often/)).toBeVisible();
+  expect(dialog().getByText("Work from builder to reviewer stays limited to tier A.")).toBeVisible();
+  expect(dialog().queryByRole("checkbox")).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Set tier B" }));
+  expect(sent[0]).toMatchObject({ kind: "tier", agentId: "flint", tier: "B", confirmed: false, policyVersion: 11 });
+  expect(pressed("Tier of Flint")).toHaveAccessibleName("Tier B");
+
+  await user.click(tier("Tier C"));
+  const confirm = dialog().getByRole("button", { name: "Set tier C" });
+  expect(confirm).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm);
+  expect(sent).toHaveLength(1);
+  await user.click(dialog().getByRole("checkbox", { name: /Flint may work at tier C/ }));
+  await user.click(confirm);
+  expect(sent[1]).toMatchObject({ kind: "tier", agentId: "flint", tier: "C", confirmed: true, policyVersion: 12 });
+  expect(pressed("Tier of Flint")).toHaveAccessibleName("Tier C");
+
+  // Narrowing again asks nothing extra.
+  await user.click(tier("Tier A"));
+  expect(dialog().getByText(/Flint asks you more often/)).toBeVisible();
+  expect(dialog().queryByRole("checkbox")).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Set tier A" }));
+  expect(sent[2]).toMatchObject({ tier: "A", confirmed: false });
+});
+
+test("a stale tier change is refused and nothing changes", async () => {
+  const { user, source } = await open("Normal day");
+  source.failNext("version_conflict");
+  await user.click(within(screen.getByRole("group", { name: "Tier of Moss" })).getByRole("button", { name: "Tier B" }));
+  await user.click(dialog().getByRole("button", { name: "Set tier B" }));
+  expect(dialog().getByRole("alert")).toHaveTextContent(/Not done.*access rules changed/);
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  expect(pressed("Tier of Moss")).toHaveAccessibleName("Tier A");
+});
+
+test("an agent that lost its access says why its tier cannot change", async () => {
+  const { user, sent, elsewhere } = await open("Normal day");
+  await elsewhere(view => ({ kind: "revoke", agentId: "moss", policyVersion: view.policyVersion }));
+  const tier = within(screen.getByRole("group", { name: "Tier of Moss" })).getByRole("button", { name: "Tier B" });
+  expect(tier).toHaveAttribute("aria-disabled", "true");
+  expect(tier).toHaveAccessibleDescription("Moss no longer has access. Start a new session for it first.");
+  await user.click(tier);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent).toEqual([]);
+  expect(within(screen.getByRole("group", { name: "Tier of Flint" })).getByRole("button", { name: "Tier A" }))
+    .not.toHaveAttribute("aria-disabled");
+});
+
+test("limits between roles can be changed, removed and added", async () => {
+  const { user, sent } = await open("Normal day");
+  expect(pressed("Limit from orchestrator to builder")).toHaveAccessibleName("Tier B");
+  expect(pressed("Limit from builder to reviewer")).toHaveAccessibleName("Tier A");
+
+  await user.click(within(screen.getByRole("group", { name: "Limit from orchestrator to builder" }))
+    .getByRole("button", { name: "Tier A" }));
+  expect(screen.getByRole("dialog", { name: "Limit work from orchestrator to builder to tier A" })).toBeVisible();
+  expect(fact("Now")).toHaveTextContent("Tier B");
+  await user.click(dialog().getByRole("button", { name: "Set limit to tier A" }));
+  expect(sent[0]).toMatchObject({ kind: "route", from: "orchestrator", to: "builder", tier: "A", policyVersion: 9 });
+  expect(pressed("Limit from orchestrator to builder")).toHaveAccessibleName("Tier A");
+
+  await user.click(main().getByRole("button", { name: "Remove the limit from builder to reviewer" }));
+  expect(fact("After")).toHaveTextContent("No limit");
+  await user.click(dialog().getByRole("button", { name: "Remove limit" }));
+  expect(sent[1]).toMatchObject({ kind: "route", from: "builder", to: "reviewer", tier: null });
+  expect(screen.queryByRole("group", { name: "Limit from builder to reviewer" })).toBeNull();
+
+  // A route that has a limit is changed in the list, not added twice.
+  const add = main().getByRole("button", { name: "Add limit" });
+  expect(add).toHaveAccessibleDescription("That route already has a limit. Change it in the list.");
+  await user.click(add);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.selectOptions(main().getByLabelText("From role"), "reviewer");
+  await user.selectOptions(main().getByLabelText("Limit"), "B");
+  await user.click(add);
+  await user.click(dialog().getByRole("button", { name: "Set limit to tier B" }));
+  expect(sent[2]).toMatchObject({ kind: "route", from: "reviewer", to: "builder", tier: "B" });
+  expect(pressed("Limit from reviewer to builder")).toHaveAccessibleName("Tier B");
+});
+
+test("a link with an agent focuses that agent's permissions, and later selections only mark the row", async () => {
+  function Jump() {
+    const { section, go } = useWorkspace();
+    return section === "Approvals" ? <SectionView />
+      : <button onClick={() => go("Approvals", { agent: "moss" })}>Permissions of Moss</button>;
+  }
+  const { user } = await open("Normal day", { at: "agents", children: <Jump /> });
+  await user.click(screen.getByRole("button", { name: "Permissions of Moss" }));
+  const moss = screen.getByRole("row", { name: /^Moss/ });
+  expect(moss).toHaveAttribute("aria-current", "true");
+  expect(within(moss).getByRole("rowheader", { name: "Moss" })).toHaveFocus();
+
+  act(() => api.select({ agent: "wren" }));
+  expect(screen.getByRole("row", { name: /^Wren/ })).toHaveAttribute("aria-current", "true");
+  expect(moss).not.toHaveAttribute("aria-current");
+  expect(within(moss).getByRole("rowheader", { name: "Moss" })).toHaveFocus();
+});
+
+test("the queue can stand outside the section and lead to the request", async () => {
+  const { user } = await open("Approvals pending", { at: "overview", children: <ApprovalQueue link /> });
+  expect(api.section).toBe("Overview");
+  await user.click(screen.getByRole("button", { name: /Start merge work/ }));
+  expect(api.section).toBe("Approvals");
+  expect(api.selection.approval).toBe("gate-seam-merge-3");
+});
+
+test("without a connection every control explains itself and nothing is sent", async () => {
+  const { user, sent, source } = await open("Approvals pending");
+  act(() => source.setService(false));
+  const controls = [
+    bar().getByRole("button", { name: "Freeze all" }),
+    main().getByRole("button", { name: "Approve" }),
+    main().getByRole("button", { name: "Reject" }),
+    within(screen.getByRole("group", { name: "Tier of Flint" })).getByRole("button", { name: "Tier C" }),
+    main().getByRole("button", { name: "Remove the limit from builder to reviewer" }),
+    main().getByRole("button", { name: "Add limit" })
+  ];
+  for (const control of controls) {
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(control).toHaveAccessibleDescription(/Not connected to the workspace service/);
+    await user.click(control);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  }
+  expect(sent).toEqual([]);
+});
