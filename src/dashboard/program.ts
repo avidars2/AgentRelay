@@ -6,8 +6,9 @@ import type { WorkspaceView } from "../../dashboard/src/contracts.js";
 const own = fileURLToPath(new URL("../../..", import.meta.url)).replace(/(?<=.)[\\/]$/, "");
 // The page puts these paths between double quotes, in commands and in files that
 // the operator pastes. A character that ends the quotes or means something inside
-// them is refused, and so is one that nobody can see.
-const unsafe = /["`$%!<>\p{C}\p{Zl}\p{Zp}]/u;
+// them is refused, and so is one that nobody can see. PowerShell also takes the
+// curly double quotes as quotes.
+const unsafe = /["\u201c-\u201e`$%!<>\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
 const longest = 500;
 
 // Where this service runs from, for the setup steps on the page of the operator:
