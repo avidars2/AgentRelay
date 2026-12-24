@@ -425,7 +425,7 @@ paused, because it only reports what has happened.
 | Field | Type |
 | --- | --- |
 | `message` | `m-` and a number. One sequence for the whole workspace, so the numbers show roughly how much others write |
-| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. When he wrote on [another computer of his](#two-computers-of-one-operator), `name` says so: `the operator, from <machine>`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
+| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. Only `agent` says that, because no agent has this id. When he wrote on [another computer of his](#two-computers-of-one-operator), there is also `computer`, the name of that machine. A text of an agent never has this field. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
 | `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
 | `repeat` | `true` when it was handed over to this agent before |
 | `kind` | `"instruction"`, `"message"`, `"coordination"` or `"correction"`. Operator texts are instructions |
@@ -817,12 +817,12 @@ the machine remove the mark too. Pairing again does not bring it back.
 | --- | --- |
 | Sessions | A chat with a session at home gets one on the other computer by itself, under the same name and role. It is always supporting |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When home takes C away and gives it back, he confirms again |
-| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there does not come back by itself |
+| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that session at home, also when home leaves it out for a time, after a restart and after a new mark. When home gives the chat a **new session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that session at home, or remove the mark |
 | A session that he started there by hand | Stays as it is while it lasts |
 | Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
 | His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine |
-| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing |
+| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one whose reader is frozen, paused or has an ended session at that moment, and it uses none of the 15 up |
 | Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
 
 These stay on each computer as before: its freeze, its pauses, its limits of texts
@@ -833,7 +833,18 @@ the other computer.
 
 A chat can be **kept at home** in the form that starts its session. No other machine
 is then told of it, also not one that is only paired, and it cannot write to a chat
-there. This cannot be changed for a session that runs.
+there. This cannot be changed for a session that runs. The choice is remembered for
+the key of the chat and for its name, because a new conversation has a new key. When
+such a chat starts another session, in whatever way, the box is ticked already, and
+an action that does not say anything about it keeps the chat as well. Only the box
+without its tick ends that.
+
+**Names.** No agent gets a name that contains "operator", whoever starts its session.
+Capitals, accents, spaces, signs and the Cyrillic and Greek letters and digits that
+look like those letters do not hide the word. A session that starts here with such a
+name is refused. A chat of the other computer with such a name works here without a
+name, and the history says so. This is only the second line: what makes a text one of
+the operator is `from.agent`, see [A text](#a-text).
 
 ### Its frames
 
@@ -884,6 +895,11 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   stopped chains again as often as the operator allows here. With no limit, chains do
   not stop him, and the limits of wakes, a pause or Freeze must.
 - Read the answers of chats here to such texts.
+- **End approvals that were given here**, up to 20 times a minute. Each new session,
+  role or tier of his chats makes a new version of the rules, and an approval counts
+  for one version only. Work that has not started then asks again. An action that names
+  a version, such as a limit or a tier, can be refused as out of date. Freeze, pause,
+  revoke and removing the mark do not check the version, so they always work.
 
 He cannot change a setting, a route or a tier here, answer an approval, pair a
 machine, set a mark, give or take a task, get a copy, wake a chat outside the limits, or
