@@ -126,11 +126,13 @@ test("clients without a session are listed until one starts, and the name is onl
   assert.deepEqual(sessions.connected(), [row]);
   refused(await f.submit(f.intent("0".repeat(32), "builder")), "unknown_target");
 
-  const id = await f.start(client, "builder", { name: "operator" });
+  // Since #64 no agent is named like the operator. Any other name may be there twice.
+  refused(await f.submit(f.intent(client.fingerprint, "builder", { name: "operator" })), "invalid");
+  const id = await f.start(client, "builder", { name: "service" });
   const other = await f.peer();
-  const second = await f.start(other, "builder", { name: "operator" });
+  const second = await f.start(other, "builder", { name: "service" });
   assert.notEqual(id, second);
-  assert.deepEqual([f.facts(id).name, f.facts(second).name], ["operator", "operator"]);
+  assert.deepEqual([f.facts(id).name, f.facts(second).name], ["service", "service"]);
   assert.deepEqual([sessions.waiting(), sessions.connected().length], [[], 2]);
   refused(await f.submit(f.intent(client.fingerprint, "builder")), "conflict");
   // An ended agent stays an agent. It does not wait as a new client.
