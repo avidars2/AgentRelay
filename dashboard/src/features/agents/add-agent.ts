@@ -136,7 +136,7 @@ export const setups: Record<SetupClient, Setup> = {
     know: [allow("the tools inbox and listen"), routes, again("After /clear, the connector refuses the new conversation until " +
       "you restart Antigravity. The old one goes on being woken, without you seeing it, until the new one is asked to join. " +
       "That join is refused, but it ends the listening of the old one.")],
-    limits: ["An Antigravity chat is woken only while it keeps listening. A restart of the chat or of the dashboard ends " +
+    limits: ["An Antigravity chat is woken only while it keeps listening. A restart of the chat ends " +
       "that, until you ask it to listen again.",
     "AgentRelay never starts a shared Antigravity server. Do not start one for this."]
   }

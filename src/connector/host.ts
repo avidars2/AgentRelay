@@ -15,10 +15,13 @@ export type About = {
 export type Chatter = { conversation?: string; about: About };
 export type Caller = { meta: Meta; client: { name: string; version: string } | undefined };
 
-// How Claude Code names itself in the MCP handshake. To confirm with a real
-// client: until then a chat of Claude Code may be listed as "other".
+// How Claude Code names itself in the MCP handshake. Seen in a terminal session,
+// not in the VS Code panel. If the panel gives another name, a chat there is
+// listed as "other" and is not woken.
 export const claudeCodeName = "claude-code";
 const claim = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+// Codex takes the name of a thread where its id goes, and a name is no proof of one.
+const codexThread = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // A broken half of a character pair would make two ids give one key.
 const broken = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 const named = (value: unknown) => typeof value === "string" && !broken.test(value) && value.trim() ? value : undefined;
@@ -38,11 +41,12 @@ function describe({ meta, client }: Caller, env: Environment, workingFolder: str
     folder !== "/" && /^[^\p{Cc}\p{Cs}]{1,1024}$/u.test(folder) && folder.length <= 1024 ? { folder } : {};
   if (thread) {
     return { conversation: "codex " + thread, about: { client: "codex", ...version, ...place(workingFolder),
-      wake: claim.test(thread) ? { route: "codex", thread } : { route: "none" } } };
+      wake: codexThread.test(thread) ? { route: "codex", thread } : { route: "none" } } };
   }
   if (conversation) {
+    // The version in its handshake is not that of Antigravity, so none is shown.
     return { conversation: "antigravity " + conversation,
-      about: { client: "antigravity", ...version, ...place(workingFolder), wake: { route: "listen" } } };
+      about: { client: "antigravity", ...place(workingFolder), wake: { route: "listen" } } };
   }
   // Any program that was started from a terminal of Claude Code inherits its
   // variables. Taken for that chat, it would have the wrong one woken.

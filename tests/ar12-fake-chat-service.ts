@@ -21,7 +21,7 @@ const frames = z.union([
   call("hello", { client: z.enum(["claude-code", "codex", "antigravity", "other"]),
     version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(), folder: z.string().min(1).max(1024).regex(/^[^\p{Cc}\p{Cs}]+$/u).optional(),
     wake: z.discriminatedUnion("route", [z.strictObject({ route: z.literal("none") }), z.strictObject({ route: z.literal("listen") }),
-      z.strictObject({ route: z.literal("claude-code"), session: label }), z.strictObject({ route: z.literal("codex"), thread: label })]).optional() }),
+      z.strictObject({ route: z.literal("claude-code"), session: label }), z.strictObject({ route: z.literal("codex"), thread: z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i) })]).optional() }),
   call("agents", {}),
   call("send", { opId, to: z.union([z.strictObject({ agent: z.string() }), z.strictObject({ role: z.enum(["orchestrator", "builder", "reviewer"]) })]),
     ...body, task: z.string().optional() }),

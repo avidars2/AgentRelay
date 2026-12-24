@@ -77,8 +77,8 @@ work that depends on unconfirmed authority.
 
 ## Chats that join through the connector
 
-Planned in [AR12](milestones/AR12.md), not built yet. The
-[decision record](adr/0002-existing-chats.md) has the reasons.
+Built for [AR12](milestones/AR12.md) on the branch `epic/ar12`, not in main and not
+accepted yet. The [decision record](adr/0002-existing-chats.md) has the reasons.
 
 An agent can take text in two ways. A **managed guest**, built in AR4, is a
 model session that a person starts for AgentRelay with `coordinate.js join`.
@@ -124,9 +124,16 @@ listen tool stays open, and the chat must call it again after each wake. The
 service's `wait` frame ends after at most 45 seconds, and the connector renews
 it without a model turn. It asks with `"handover":false`, so the answer says
 only that a text waits, and nothing counts as delivered until the chat calls
-`inbox`. All three routes worked in terminal sessions and similar hosts. In the
-VS Code panel each of the three was woken once, after less than a minute of
-idling. Longer idle times, Stop and a reload are not tested there yet.
+`inbox`. An open listen tool lasts through a freeze, a pause and a stop of the
+service, because its end can start a turn. In Claude Code the plugin holds it, in
+calls of 80 seconds.
+
+**What was seen.** In the VS Code panel, the test kit of issue #58 woke each of the
+three twice, after less than a minute and after more than ten minutes of idling.
+In terminal sessions the built wake worked in all three clients, and none started
+a turn without a text. An idle Claude Code chat spent none in almost 13 minutes. The
+built wake was not tried in the panel. Hours of idling, Stop and a reload are not tested there either.
+[wake.md](ar12/wake.md#what-was-seen) has the details.
 
 **AgentRelay never starts a shared Antigravity server** (`agy server run`,
 `agy server start`, `agy agentview`). Such a server resumes saved

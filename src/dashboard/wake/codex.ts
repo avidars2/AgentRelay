@@ -3,8 +3,8 @@
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { notice } from "../../connector/chat.js";
+import { codexThread } from "../text/client-frames.js";
 
-const thread = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const timeLimitMs = 15_000;
 // What the program needs to find itself, its home and its sign-in. The rest of
 // the environment, which can hold tokens, stays here.
@@ -18,7 +18,7 @@ export type AskCodex = (id: string, notStarted: () => void) => () => void;
 export function codexQueue(program: string, env: NodeJS.ProcessEnv = process.env, limitMs = timeLimitMs): AskCodex {
   return (id, notStarted) => {
     // Checked when the chat named it, and again where it becomes an argument.
-    if (!thread.test(id)) throw Error("Not a thread id");
+    if (!codexThread.test(id)) throw Error("Not a thread id");
     // An installed "codex" can be a launcher with the real program as its child,
     // so it gets a process group of its own that ends as a whole.
     const group = process.platform !== "win32";
