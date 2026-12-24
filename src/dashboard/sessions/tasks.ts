@@ -5,8 +5,6 @@ import type { createWorkingSessions } from "./index.js";
 
 const opOf = (input: unknown) => input && typeof input === "object" && "op" in input ? input.op : undefined;
 const reads: unknown[] = ["status", "list", "read"];
-// Operator input has no confirmation step, so tier C keeps its first limit here.
-const tierCLimit = 7_200_000;
 
 // The task service of a workspace with working sessions. It replaces both
 // entry points, so no channel can reach the tasks around these rules.
@@ -42,16 +40,11 @@ export class SessionTasks extends TaskService {
     const op = opOf(input);
     let result: Record<string, unknown>;
     if (op === "grant") {
-      const request = input as { fingerprint?: unknown; tier?: unknown; ttlMs?: unknown };
-      if (request.tier === "C" && Number(request.ttlMs ?? 0) > tierCLimit) throw new Denied("tier_c_limit");
+      const request = input as { fingerprint?: unknown };
       const { fingerprint } = request;
       if (typeof fingerprint !== "string" || !this.sessions.isConnected(fingerprint)) throw new Denied("not_connected");
       result = this.batch(tx => this.sessions.grant(tx, { ...request, fingerprint }));
     } else {
-      const { tier, session } = (input ?? {}) as { tier?: unknown; session?: unknown };
-      // Raising a longer session to C would go around the limit.
-      if (op === "tier" && tier === "C" && typeof session === "string" &&
-        this.batch(tx => (tx.session(session)?.expires ?? 0) - tx.now) > tierCLimit) throw new Denied("tier_c_limit");
       result = super.operator(input);
     }
     if (!reads.includes(op)) {

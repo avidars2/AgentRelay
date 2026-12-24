@@ -599,3 +599,24 @@ Not run: Windows, Linux, `--lan`, a second machine, a real credential
 store, a real model turn, and browsers other than headless Chromium.
 #34 and #38 stay open for that reason. The hosted checks have not run on
 this code. Avi verifies the live equipment and decides on acceptance.
+
+## 2026-12-23 · Working sessions of up to 7 days
+
+Avi decided: "The cap for session length should be increased to 7 days, for all tiers."
+
+The dashboard offers 7 days as a fifth length. The task service accepts up to
+604,800,000 ms when a session is granted or extended. The default stays two hours.
+The two-hour limit for tier C in the terminal operator is gone, also for raising
+a running session to C. So the terminal now grants tier C for up to 7 days with no
+confirmation step, as decided. The dashboard still asks for a confirmation of tier C.
+A session still ends at its time unless the operator extends it.
+
+Tier C may now run for 7 days without asking for push and merge. Deploy and
+destructive work still always ask. Upload and spend are refused at every tier today,
+because no profile for them exists. If one is added, tier C would not ask for them
+under the present rules.
+
+Long times left keep their hours, such as "6 d 23 h left", and an end on another
+day has its date. The dialog that raises an agent to C says when its session ends.
+Tests cover the limit at each entry point and tier, the single timer, restarts
+and a clock that is set back. No session ran for a real week.

@@ -596,6 +596,22 @@ test("sessions start, pause, extend and end without losing work", () => {
   refused(day, { kind: "role", agentId: "flint", role: "builder", primary: true, ...rules(day) }, "expired");
 });
 
+test("a session of 7 days is allowed at every tier, one moment more is not, and C needs its confirmation", () => {
+  const week = 604_800_000;
+  for (const tier of ["A", "B", "C"] as const) {
+    const start = seed("Laptop offline");
+    const body = { ...grant(start), tier, confirmed: tier === "C", durationMs: week } as const;
+    refused(start, { ...body, durationMs: week + 1 as typeof week }, "invalid");
+    if (tier === "C") refused(start, { ...body, confirmed: false }, "confirmation_required");
+    const state = done(start, body);
+    expect(agent(state, "juniper")).toMatchObject({ tier, session: { expires: state.view.now + week } });
+    expect(state.history.at(-1)!.summary).toMatch(/for 7 days\.$/);
+    refused(state, { ...extend(state, "juniper"), durationMs: week + 1 as typeof week }, "invalid");
+    const longer = done(state, { ...extend(state, "juniper"), durationMs: week });
+    expect(longer.history.at(-1)!.summary).toBe("The session of Juniper now ends in 7 days.");
+  }
+});
+
 test("an expired tier C session returns only with an explicit confirmation", () => {
   let state = seed("Overnight");
   expect(agent(state, "wren")).toMatchObject({ state: "expired", tier: "B" });

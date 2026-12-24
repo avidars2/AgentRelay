@@ -9,7 +9,8 @@ import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 
-const hours = (ms: number) => ms < 3_600_000 ? `${ms / 60_000} minutes` : `${ms / 3_600_000} hours`;
+const length = (ms: number) => ms < 3_600_000 ? `${ms / 60_000} minutes`
+  : ms < 172_800_000 ? `${ms / 3_600_000} hours` : `${ms / 86_400_000} days`;
 
 export function authority(state: State, action: string, summary: string, evidence: string | null = null, actor = "operator") {
   state.view.policyVersion++;
@@ -102,7 +103,7 @@ export function grant(state: State, body: Body<"grant">) {
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
   return withMessages(state, agent, authority(state, "grant",
-    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${hours(body.durationMs)}.`));
+    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.`));
 }
 
 export function changeRole(state: State, body: Body<"role">) {
@@ -193,7 +194,7 @@ export function extend(state: State, { agentId, durationMs, confirmed }: Body<"s
   need(target.agent.tier !== "C" || isActive(state.view, target.agent) || confirmed, "confirmation_required",
     `The session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
   target.session.expires = state.view.now + durationMs;
-  return authority(state, "session", `The session of ${target.agent.name} now ends in ${hours(durationMs)}.`);
+  return authority(state, "session", `The session of ${target.agent.name} now ends in ${length(durationMs)}.`);
 }
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {

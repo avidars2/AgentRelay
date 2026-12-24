@@ -170,7 +170,7 @@ file permissions and the credential store.
 | Your sign-in to the dashboard | 8 hours, or until the service restarts | Print a new link and open it |
 | Text session of a guest (`coordinate.js join`) | two hours, also when its working session is longer | Start the guest again |
 | Trust between two machines | until you remove it or a key changes | Reconnects by itself, also after a restart |
-| Working session of an agent | 30 minutes, 2, 8 or 24 hours, as you choose. The cap becomes 7 days in a follow-up pull request | Extend it, or start a new one |
+| Working session of an agent | 30 minutes, 2, 8 or 24 hours, or 7 days, as you choose | Extend it, or start a new one |
 | A client process | until it ends, the service stops or its session is revoked | A new process has a new key and needs a new working session |
 
 Trusting a machine never gives an agent a working session. The reconnection of
@@ -261,17 +261,15 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 9. Tier C always needs a separate confirmation, also to extend an ended session.
    A role change lowers tier C to B. A and B stay.
 10. **Length of a session, tier C included: answered by the owner on 23 December
-    2026.** The cap becomes 7 days for every tier. This is built on
-    `issue/session-cap-7d` at `f825627`, reviewed at `2e77837`, and comes as a
-    separate pull request on top of #55. Only documents changed after that review. Until that is merged, the dashboard allows up to 24 hours for every
-    tier, and the terminal of the AR3 service up to two for tier C.
+    2026.** The cap is 7 days for every tier, in the dashboard and in the terminal
+    of the AR3 service. The limit of two hours for tier C in that terminal is gone.
+    The change was reviewed at `2e77837`. Only documents changed after that review.
 11. At most 200 open tasks, for you and the agents together.
 12. Revoking an agent makes the outcome of its running work unknown. An agent
     whose session has expired cannot report either.
 13. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-14. Sessions last 30 minutes, 2 hours (default), 8 hours or 24 hours. The
-    follow-up in decision 10 changes the longest one.
+14. Sessions last 30 minutes, 2 hours (default), 8 hours, 24 hours or 7 days.
 15. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
@@ -406,9 +404,6 @@ a temporary home directory.
 
 The owner decided that these are not part of this pull request:
 
-- A cap of 7 days for the length of a session, for all tiers. Decided on
-  23 December 2026. It is built on `issue/session-cap-7d` at `f825627` and comes as
-  a separate pull request on top of #55.
 - Access to the dashboard from elsewhere, remote or hosted. A blind relay, a
   direct route from the browser and a tunnel were compared. The owner favours the
   blind relay.
@@ -485,9 +480,8 @@ dashboard shares its code. From the merge on, also when nobody starts the dashbo
 
 - it adds tables with the prefix `dash_` to its store at the first start,
 - it refuses new tasks above 200 open ones,
-- a session may last up to 24 hours. Tier C started in this terminal may last up
-  to two. The dashboard does not have that limit. A follow-up pull request raises
-  the cap to 7 days for every tier,
+- a session may last up to 7 days at every tier. The limit of two hours for tier C
+  in this terminal is gone,
 - the terminal also accepts `create` and `role`,
 - an agent may report its usage. One with used-up usage, or paused in the
   dashboard, takes no new work here either. An orchestrator in that state cannot

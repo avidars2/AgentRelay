@@ -408,7 +408,7 @@ test("the task service itself enforces the session rules for every channel", asy
   assert.throws(() => tasks.request(lead.fingerprint, create), /paused/);
   const client = await f.peer();
   const grant = { op: "grant", fingerprint: client.fingerprint, role: "builder" };
-  assert.throws(() => tasks.operator({ ...grant, tier: "C", ttlMs: 7_200_001 }), /tier_c_limit/);
+  assert.throws(() => tasks.operator({ ...grant, tier: "C", ttlMs: 604_800_001 }), /^Error: invalid$/);
   assert.throws(() => tasks.operator({ ...grant, fingerprint: "0".repeat(32) }), /not_connected/);
   assert.deepEqual([f.rows("task_history"), f.rows("task_grants").length], [[], 2]);
 });
