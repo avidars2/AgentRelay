@@ -183,8 +183,18 @@ test("two paired services with joined chats say nothing and ask their stores not
   seen();
   links = 0;
   const frames = () => [...[sable, iris].map(who => who.frames.length), ...tabs.map(tab => tab.open.frames.length)];
-  const before = frames();
-  await idle(60);
+  let before = frames();
+  await idle(50);
+  assert.deepEqual([seen(), links, frames()], [0, 0, before]);
+  // The look at the inbox was counted like a wake. An hour later it leaves the count: one
+  // update for the page of that machine, and nothing between the two.
+  await idle(10);
+  const cost = seen();
+  assert.ok(cost > 0 && cost <= 60, `${cost} statements`);
+  assert.deepEqual([links, frames()], [0, before.map((count, index) => index === 3 ? count + 1 : count)]);
+  // From then on nothing at all, until the sessions end.
+  before = frames();
+  await idle(40);
   assert.deepEqual([seen(), links, frames()], [0, 0, before]);
 });
 

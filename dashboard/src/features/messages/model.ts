@@ -3,6 +3,7 @@ import { usedUp, type Tone } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
 import { held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
+import { reachOfYours } from "../../shared/own-text";
 
 // One conversation per address. A group is the same in any order.
 export const addressKey = (to: Address) =>
@@ -89,11 +90,13 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   if (machine && !machine.host && machine.trust !== "paired") return waits("machine not trusted", held.untrusted);
   if (machine?.connected === false) return waits("not connected", held.offline);
   // Where the chat takes a text by itself and at once, nothing has to be said.
-  if (agent.reach?.way === "on request") {
-    return { never: false, short: "on request, a message waits", text: (agent.reach.reason ? `${agent.reach.reason} ` : "") +
+  // This is about a text of the operator, which no limit on wakes holds back.
+  const reach = reachOfYours(agent);
+  if (reach?.way === "on request") {
+    return { never: false, short: "on request, a message waits", text: (reach.reason ? `${reach.reason} ` : "") +
       `A message waits until the chat looks at its inbox. You can ask it to.${holdLimit}` };
   }
-  if (agent.reach?.way === "at the next turn") {
+  if (reach?.way === "at the next turn") {
     return { never: false, short: "a message waits for its next turn",
       text: `A message waits until its next turn starts. You do not have to ask it.${holdLimit}` };
   }

@@ -41,7 +41,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     "unknown_target", "The message that you answer is not in this view any more.");
   const deliveries = recipients(state, message.to).filter(id => id !== sender).map((id): Delivery => {
     const agent = findAgent(view, id);
-    const barrier = barrierTo(view, message.to, agent);
+    const barrier = barrierTo(view, message.to, agent, sender);
     const fixed = given[id];
     if (agent && fixed && fixed !== barrier?.state) return { agent: agent.id, state: fixed, reason:
       fixed === "failed" ? `${agent.name} refused the connection.`
@@ -60,7 +60,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
   record(state, { id, actor: sender, category: "message", action: message.kind, summary: message.text,
     taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0,
     ...message.secretConfirmed && { evidence: secretEvidence } });
-  refuseWakes(state, deliveries);
+  refuseWakes(state, deliveries, sender);
   return refused === deliveries.length ? `Recorded, but it cannot reach ${names}.`
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
@@ -74,20 +74,20 @@ export function settle(state: State, message: Message, deliveries: Delivery[]) {
 // A role message belongs to the working primary session of its role. Without
 // one it waits, whether nobody holds the role, the holder lost its access or its
 // session ended. Whoever is primary next gets it, never a former holder.
-function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
-  if (to.kind !== "role") return deliveryBarrier(view, agent!);
+function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined, sender: string): Pick<Delivery, "state" | "reason"> | null {
+  if (to.kind !== "role") return deliveryBarrier(view, agent!, sender);
   if (!agent?.primary || agent.role !== to.role) {
     return { state: "queued", reason: `No agent is the primary ${to.role} now. It is sent after you choose one.` };
   }
   const { name } = agent;
-  return isActive(view, agent) ? deliveryBarrier(view, agent) : { state: "queued", reason:
+  return isActive(view, agent) ? deliveryBarrier(view, agent, sender) : { state: "queued", reason:
     `The session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
 }
 
 // The same for a text that waits already. An agent that cannot receive text now
 // does not end its wait, because a new session or another primary still can.
-function barrier(view: WorkspaceView, { to }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
-  const stop = barrierTo(view, to, agent);
+function barrier(view: WorkspaceView, { to, sender }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
+  const stop = barrierTo(view, to, agent, sender);
   return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role"
     ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
 }
@@ -157,14 +157,17 @@ export function followRole(state: State, next: Agent) {
 export function moveMessage(state: State): boolean {
   const { view } = state;
   if (expireWaiting(state)) return true;
+  // One wake covers every text that waits for a chat, and the chat reads them all. As in the
+  // service the one with the fewest wakes goes first, then the one whose text is older.
+  const [woken] = view.messages.flatMap(message => message.deliveries.flatMap(item => {
+    const agent = item.state === "queued" ? findAgent(view, item.agent) : undefined;
+    return agent?.claims && !barrier(view, message, agent) ? agent : [];
+  })).sort((a, b) => (a.wakes?.lastHour ?? 0) - (b.wakes?.lastHour ?? 0));
+  if (woken) {
+    wakeChat(state, woken);
+    return true;
+  }
   for (const message of view.messages) {
-    // One wake covers every text that waits for a chat, and the chat reads them all.
-    const woken = message.deliveries.map(item => item.state === "queued" ? findAgent(view, item.agent) : undefined)
-      .find(agent => agent?.claims && !barrier(view, message, agent));
-    if (woken) {
-      wakeChat(state, woken);
-      return true;
-    }
     const moved = message.deliveries.map((item): Delivery => {
       const agent = findAgent(view, item.agent);
       if (item.state === "queued") {

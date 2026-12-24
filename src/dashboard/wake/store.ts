@@ -1,24 +1,38 @@
 // What is stored about waking: the switches, each wake with its outcome, and
-// which waiting texts a wake was already asked for. Never a text or a chat id.
+// which waiting texts a wake was already asked for. Also the folders where chats said
+// that they work. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting } from "../../../dashboard/src/contracts.js";
+import { plain } from "./programs.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
 
 type WakeOutcome = WakeCount["outcome"];
+export type CountedRoute = WakeCount["route"];
 const hour = 3_600_000;
 const day = 24 * hour;
-// first: the start value of AR12. most: one a minute. A wake costs the chat at
-// least one turn of two or three model calls, and one wake covers every text
-// that waits, so more would only spend usage.
-export const wakeLimits = { first: 30, most: 60 } as const;
+// first: the start value of AR12. most: the owner's choice, for example for an
+// orchestrator that hears from many builders. A wake costs the chat at least one
+// turn of two or three model calls, and one wake covers every text that waits.
+export const wakeLimits = { first: 30, most: 120 } as const;
+// The same for the whole workspace. first: the owner's choice. most: twenty
+// agents at their start value, or five at their highest limit.
+export const totalLimits = { first: 100, most: 600 } as const;
+// Minutes between two looks at the inbox that hand over texts of agents at a limit.
+// first: the owner's choice. least: twelve more an hour for one agent. With one
+// minute a single loop could take 60 of the 100 wakes of the workspace. most: a
+// text waits for two hours, so a look still finds it.
+export const holdLimits = { first: 10, least: 5, most: 60 } as const;
 const daysShown = 7;
+// A chat works in one folder, or in a few over time.
+const foldersKept = 32;
 
 // asked: a wake was asked for this text. looked: the chat has called its inbox
 // since. twice: a second wake covered it, and it never gets a third. refused: a
 // wake was counted as refused, and it may still get one.
 type TextState = "asked" | "looked" | "twice" | "refused";
 
-const ways: Record<WakeRoute, string> = {
-  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
+const ways: Record<CountedRoute, string> = {
+  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call",
+  wait: "its open wait call", inbox: "its own look at the inbox"
 };
 const outcomes: Record<WakeOutcome, string> = {
   asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
@@ -35,6 +49,12 @@ export function openWakeStore(db: DatabaseSync) {
       agent TEXT PRIMARY KEY, enabled INTEGER NOT NULL, per_hour INTEGER NOT NULL
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wake_all (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS dash_wake_total (singleton INTEGER PRIMARY KEY CHECK(singleton=1), per_hour INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS dash_wake_hold (singleton INTEGER PRIMARY KEY CHECK(singleton=1), minutes INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS dash_wake_extra (agent TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_used (agent TEXT PRIMARY KEY, wake INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_rest (agent TEXT NOT NULL, message TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (agent, message)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_folders (agent TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (agent, folder)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wakes (
       seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, route TEXT NOT NULL,
       outcome TEXT NOT NULL, reason TEXT
@@ -51,6 +71,26 @@ export function openWakeStore(db: DatabaseSync) {
     "ON CONFLICT(agent) DO UPDATE SET enabled=excluded.enabled, per_hour=excluded.per_hour");
   const allOf = db.prepare("SELECT enabled FROM dash_wake_all");
   const setAll = db.prepare("INSERT INTO dash_wake_all VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled");
+  const totalOf = db.prepare("SELECT per_hour FROM dash_wake_total");
+  const setTotal = db.prepare("INSERT INTO dash_wake_total VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET per_hour=excluded.per_hour");
+  const holdOf = db.prepare("SELECT minutes FROM dash_wake_hold");
+  const setHold = db.prepare("INSERT INTO dash_wake_hold VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET minutes=excluded.minutes");
+  // When a look last handed this agent texts although a limit was reached.
+  const extraOf = db.prepare("SELECT at FROM dash_wake_extra WHERE agent=?");
+  const setExtra = db.prepare("INSERT INTO dash_wake_extra VALUES (?,?) ON CONFLICT(agent) DO UPDATE SET at=excluded.at");
+  // The last wake that paid for a look. A call that was counted itself has its own row, and
+  // none before that pays any more either.
+  const setUsed = db.prepare("INSERT INTO dash_wake_used VALUES (?,?) ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake");
+  const unused = db.prepare("SELECT max(seq) AS seq FROM dash_wakes WHERE agent=?1 AND at>?2 AND outcome<>'refused' " +
+    "AND seq>coalesce((SELECT wake FROM dash_wake_used WHERE agent=?1), 0) " +
+    "AND seq>coalesce((SELECT max(seq) FROM dash_wakes WHERE agent=?1 AND at>?2 AND outcome='read' AND route IN ('inbox', 'wait')), 0)");
+  // Texts that waited at a look that a wake paid for, and had no place in its answer.
+  const addRest = db.prepare("INSERT OR IGNORE INTO dash_wake_rest SELECT ?1, value, ?2 FROM json_each(?3) WHERE true");
+  const restOf = db.prepare("SELECT message FROM dash_wake_rest WHERE agent=?");
+  const forgetRest = db.prepare("DELETE FROM dash_wake_rest WHERE at<?");
+  const allFolders = db.prepare("SELECT agent, folder FROM dash_wake_folders");
+  const addFolder = db.prepare("INSERT OR IGNORE INTO dash_wake_folders VALUES (?,?)");
+  const dropFolder = db.prepare("DELETE FROM dash_wake_folders WHERE agent=? AND folder=?");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
@@ -58,7 +98,7 @@ export function openWakeStore(db: DatabaseSync) {
   const forget = db.prepare("DELETE FROM dash_wake_texts WHERE at<?");
   const statesOf = db.prepare("SELECT message, state FROM dash_wake_texts WHERE agent=? AND message IN (SELECT value FROM json_each(?))");
   const recent = db.prepare("SELECT at FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome<>'refused'");
-  const oldest = db.prepare("SELECT min(at) AS at FROM dash_wakes WHERE at>? AND outcome<>'refused'");
+  const everyone = db.prepare("SELECT at FROM dash_wakes WHERE at>? AND outcome<>'refused' ORDER BY at");
   const open = db.prepare("SELECT 1 FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome='asked' LIMIT 1");
   const lapse = db.prepare("UPDATE dash_wakes SET outcome='unread' WHERE outcome='asked' AND at<=?");
   const read = db.prepare("UPDATE dash_wakes SET outcome='read' WHERE agent=? AND outcome='asked'");
@@ -81,9 +121,14 @@ export function openWakeStore(db: DatabaseSync) {
   // Every rebuild of the view asks for these, and only this service writes them.
   const settings = new Map<string, WakeSetting>();
   let allowed: boolean | null = null;
+  let most: number | null = null;
+  let hold: number | null = null;
+  let folders: { agent: string; folder: string }[] | null = null;
   const counted = new Map<string, WakeCount[]>();
   // When each wake of an agent left, for those within an hour of now.
   const left = new Map<string, number[]>();
+  // The same for all agents together, oldest first.
+  let leftAll: number[] | null = null;
   const unread = new Map<string, number>();
 
   // Agents that a wake was asked for and that have not looked since.
@@ -94,6 +139,7 @@ export function openWakeStore(db: DatabaseSync) {
   function unit<T>(work: () => T): T {
     counted.clear();
     left.clear();
+    leftAll = null;
     unread.clear();
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -104,6 +150,32 @@ export function openWakeStore(db: DatabaseSync) {
       if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  // Also those of agents whose access has ended. They were spent all the same.
+  function lastHourOfAll(now: number) {
+    leftAll ??= everyone.all(now - hour).map(row => Number(row.at));
+    return leftAll.filter(at => at > now - hour);
+  }
+  function totalSetting() {
+    if (!db.isTransaction && most !== null) return most;
+    const value = Number(totalOf.get()?.per_hour ?? totalLimits.first);
+    if (!db.isTransaction) most = value;
+    return value;
+  }
+
+  function holdSetting() {
+    if (!db.isTransaction && hold !== null) return hold;
+    const value = Number(holdOf.get()?.minutes ?? holdLimits.first);
+    if (!db.isTransaction) hold = value;
+    return value;
+  }
+
+  function foldersNow() {
+    if (!db.isTransaction && folders) return folders;
+    const rows = allFolders.all().map(row => ({ agent: String(row.agent), folder: String(row.folder) }));
+    if (!db.isTransaction) folders = rows;
+    return rows;
   }
 
   // Codex wakes that this chat left unread since it last looked.
@@ -124,9 +196,31 @@ export function openWakeStore(db: DatabaseSync) {
       }
       return { ...setting };
     },
-    // Both run inside the transaction of an operator action.
+    // These run inside the transaction of an operator action.
     set(agent: string, { enabled, perHour }: WakeSetting) { settings.delete(agent); setAgent.run(agent, Number(enabled), perHour); },
     setAll(enabled: boolean) { allowed = null; setAll.run(Number(enabled)); },
+    setTotal(perHour: number) { most = null; setTotal.run(perHour); },
+    setHold(minutes: number) { hold = null; setHold.run(minutes); },
+    hold: holdSetting,
+    // Where chats said that they work, also those whose access was revoked. What they
+    // left there is still there. Only the operator takes one out.
+    folders: foldersNow,
+    keepFolder(agent: string, folder: string) {
+      const own = foldersNow().filter(item => item.agent === agent);
+      // The first ones stay, so nobody can push one out by saying many.
+      if (own.length >= foldersKept || own.some(item => plain(item.folder) === plain(folder))) return;
+      folders = null;
+      addFolder.run(agent, folder);
+    },
+    dropFolder(folder: string) {
+      for (const item of foldersNow()) if (plain(item.folder) === plain(folder)) dropFolder.run(item.agent, item.folder);
+      folders = null;
+    },
+    // When a look may hand over texts at a limit again. In the past: now.
+    extraAt(agent: string) {
+      const row = extraOf.get(agent);
+      return row ? Number(row.at) + holdSetting() * 60_000 : 0;
+    },
     all() {
       if (db.isTransaction) return allOf.get()?.enabled !== 0;
       return allowed ??= allOf.get()?.enabled !== 0;
@@ -139,7 +233,7 @@ export function openWakeStore(db: DatabaseSync) {
       return texts.filter(text => { const state = known.get(text); return !state || states.includes(state); });
     },
     // One wake for all of these texts. Returns its number.
-    add(wake: { agent: string; route: WakeRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
+    add(wake: { agent: string; route: CountedRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
       return unit(() => {
         const { agent, route, outcome, reason, at } = wake;
         forget.run(at - day);
@@ -148,6 +242,31 @@ export function openWakeStore(db: DatabaseSync) {
         cover.run(agent, outcome, seq, at, JSON.stringify(texts));
         return seq;
       });
+    },
+    // What pays for a look of this agent. wake: the last counted notice or open listen of
+    // the last hour, if no call has handed texts over since. rest: texts that waited at a look
+    // that a wake paid for. They are paid too.
+    paid(agent: string, now: number) {
+      const { seq } = unused.get(agent, now - hour)!;
+      return { wake: seq === null ? null : Number(seq), rest: new Set(restOf.all(agent).map(row => String(row.message))) };
+    },
+    // rest: those that this look did not get.
+    pay(agent: string, wake: number, rest: string[], at: number) {
+      // Used up first, so a crash in between gives nothing for free.
+      setUsed.run(agent, wake);
+      forgetRest.run(at - day);
+      if (rest.length) addRest.run(agent, at, JSON.stringify(rest));
+    },
+    // One wait or inbox call that hands texts over. It spends one wake, uses up those
+    // before it, and proves nothing about whether they were read. A text on its way asks for it, so what is known already is
+    // corrected here and not read again. extra: only because the last one at a limit
+    // is long enough ago. That is stored first, so a crash allows no second one.
+    handed(agent: string, at: number, route: "wait" | "inbox", extra = false) {
+      if (extra) setExtra.run(agent, at);
+      addWake.run(agent, at, dayOf(at), route, "read", null);
+      left.get(agent)?.push(at);
+      leftAll?.push(at);
+      counted.delete(agent);
     },
     // A wake that never left after all.
     refuse(seq: number, reason: string) { unit(() => { if (refuseWake.run(reason, seq).changes) refuseTexts.run(seq); }); },
@@ -176,8 +295,16 @@ export function openWakeStore(db: DatabaseSync) {
     isOpen: (agent: string, now: number) => open.get(agent, now - hour) !== undefined,
     // When the next wake leaves the last hour, over all agents.
     nextEnd(now: number) {
-      const at = oldest.get(now - hour)!.at;
-      return at === null ? null : Number(at) + hour;
+      const [at] = lastHourOfAll(now);
+      return at === undefined ? null : at + hour;
+    },
+    // The limit of the workspace and what is spent of it. Counted like the limit
+    // of an agent, from the same rows.
+    total(now: number): WakeTotal {
+      const times = lastHourOfAll(now);
+      const perHour = totalSetting();
+      const over = times.length - perHour;
+      return { perHour, most: totalLimits.most, lastHour: times.length, roomAt: over < 0 ? null : times[over]! + hour };
     },
     days(agent: string) {
       let rows = counted.get(agent);
@@ -194,10 +321,12 @@ export function openWakeStore(db: DatabaseSync) {
       const shown = rows.slice(0, size);
       return {
         entries: shown.map((row): HistoryEntry => {
-          const [route, outcome] = [row.route as WakeRoute, row.outcome as WakeOutcome];
+          const [route, outcome] = [row.route as CountedRoute, row.outcome as WakeOutcome];
           return {
             id: `wake-${row.seq}`, at: Number(row.at), actor: "service", category: "authority", action: `wake ${outcome}`,
             summary: `${row.name ?? "An agent"}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${row.reason}`
+              : route === "wait" ? "Handed the texts that waited to its open wait call. This counts as a wake."
+              : route === "inbox" ? "Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake."
               : `Asked for a turn through ${ways[route]}. ${outcomes[outcome]}`}`,
             taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
             important: outcome === "refused" || outcome === "unread"
