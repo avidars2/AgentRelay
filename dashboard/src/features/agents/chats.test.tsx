@@ -126,7 +126,7 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
   expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/).parentElement)
-    .toHaveTextContent(/Waking was tried with simulated clients only\..*with a test kit, not with this plugin and this service\./);
+    .toHaveTextContent(/tried once in terminal sessions of the three clients and worked\. Chats of all three were also woken there, Claude Code and Codex by each other too, but in the VS Code panel waking was tried only with a test kit, not with this plugin and this service\./);
   expect(dialog.getByRole("list", { name: "Or do it by hand, once on this computer, Claude Code" })).toHaveTextContent(/Use this or the plugin, not both/);
   await user.click(dialog.getByRole("button", { name: "Copy: Plugin for one folder" }));
   expect(await navigator.clipboard.readText()).toBe('node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');

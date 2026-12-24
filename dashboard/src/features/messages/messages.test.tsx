@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Message, Scenario, WorkspaceSource, WorkspaceView } from "../../contracts";
@@ -9,6 +9,7 @@ import { useWorkspace, WorkspaceProvider, writeHash, type Workspace } from "../.
 import { held } from "../../shared/held";
 import { App } from "../../shell/app";
 import { sections } from "./index";
+import { secretChoice } from "./secret-warning";
 
 let source: PreviewSource | undefined;
 afterEach(() => {
@@ -779,7 +780,8 @@ test("a text that looks like a secret is sent only after its own tick, and the t
   const warning = dialog.getByRole("group", { name: "This text looks like it holds a secret" });
   expect(warning).toHaveTextContent("This text looks like it holds a GitHub token.");
   for (const part of [/A text of an agent that looks like this is refused/, /stored on this computer as you wrote it.*on this page and in the history.*you cannot delete it/,
-    /handed to Iris\. A chat gives what it reads to the provider of its model/, /The history says that you confirmed it/]) expect(warning).toHaveTextContent(part);
+    /handed to Iris\. A chat gives what it reads to the provider of its model/,
+    /The chat keeps it in its own conversation, and can pass it on\. If it is a real key, replace it afterwards\./, /The history says that you confirmed it/]) expect(warning).toHaveTextContent(part);
   expect(warning).not.toHaveTextContent(token);
   const confirm = () => dialog.getByRole("button", { name: "Send to Iris" });
   const tick = () => dialog.getByRole("checkbox", { name: "Send exactly this text to Iris, with the part that looks like a secret." });
@@ -855,4 +857,54 @@ test("a retry of a confirmed text repeats the same request, with its confirmatio
   await waitFor(() => expect(field()).toHaveValue(""));
   expect(sent.mock.calls[1]![0]).toEqual(sent.mock.calls[0]![0]);
   expect(within(thread()).getAllByText(`Use ${token} once.`)).toHaveLength(1);
+});
+
+test("the tick ends when the text, the address or the agent that it reaches changes while the dialog is open", async () => {
+  const { user, sent, preview } = await open(joined);
+  const write = (value: string) => fireEvent.change(document.getElementById("message-text")!, { target: { value } });
+  const tick = () => within(screen.getByRole("dialog")).getByRole("checkbox", { name: /^Send exactly this text/ });
+  const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: /^Send to/ });
+  const untickedNow = () => {
+    expect(tick()).not.toBeChecked();
+    expect(confirm()).toHaveAttribute("aria-disabled", "true");
+  };
+  await user.click(within(composer()).getByRole("radio", { name: "One agent" }));
+  const agent = within(composer()).getByRole("combobox", { name: "Agent" });
+  await user.selectOptions(agent, "iris");
+  await user.type(field(), `Use ${token} once.`);
+  await user.click(sendButton());
+  await user.click(tick());
+  expect(tick()).toBeChecked();
+  write(`Use ${token} twice.`);
+  untickedNow();
+  await user.click(tick());
+  fireEvent.change(agent, { target: { value: "sable" } });
+  untickedNow();
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Keep as is" }));
+
+  // The address stays the same, and another agent becomes the primary of the role.
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  await user.selectOptions(within(composer()).getByRole("combobox", { name: /^Role/ }), "orchestrator");
+  await user.click(sendButton());
+  await user.click(tick());
+  expect(tick()).toBeChecked();
+  const { version, policyVersion } = await preview.snapshot();
+  await act(async () => { expect(await preview.submit({ kind: "role", agentId: "sable", role: "orchestrator", primary: true,
+    policyVersion, operationId: "elsewhere", expectedVersion: version })).toMatchObject({ status: "confirmed" }); });
+  untickedNow();
+  expect(sent.mock.calls.filter(([intent]) => intent.kind === "message")).toEqual([]);
+});
+
+test("a confirmation names the text, the address and the agents that it reaches, each on its own", () => {
+  const view = fixture("Normal day");
+  const role = { kind: "role", role: "builder" } as const;
+  const choice = secretChoice(view, role, "One.");
+  expect(secretChoice(view, role, "One.")).toBe(choice);
+  expect(secretChoice(view, role, "Two.")).not.toBe(choice);
+  // The same text to the same agent, once by the role and once by its name.
+  const [holder] = view.agents.filter(agent => agent.role === "builder" && agent.primary);
+  expect(secretChoice(view, { kind: "agent", id: holder!.id }, "One.")).not.toBe(choice);
+  const moved = { ...view, agents: view.agents.map(agent => agent.role === "builder" ? { ...agent, primary: agent.id === "sable" } : agent) };
+  expect(holder!.id).not.toBe("sable");
+  expect(secretChoice(moved, role, "One.")).not.toBe(choice);
 });

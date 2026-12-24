@@ -24,6 +24,7 @@ export function SecretWarning({ view, to, text, sure, change }: {
       <li>It is handed to {several ? "each of these chats" : to.kind === "role" ? `the chat that is primary ${to.role} when it reads it` : label}.
         A chat gives what it reads to the provider of its model.</li>
       {to.kind === "role" && <li>It goes only to an agent on this computer. If the role moves to another computer first, it fails there.</li>}
+      <li>{several ? "Each chat" : "The chat"} keeps it in its own conversation, and can pass it on. If it is a real key, replace it afterwards.</li>
       <li>The history says that you confirmed it.</li>
     </ul>
     <label className="check"><input type="checkbox" checked={sure} onChange={event => change(event.target.checked)} />

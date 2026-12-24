@@ -145,6 +145,36 @@ test("such a text goes to no agent on another computer, also when its role moves
   assert.equal(f.provider.list(1)[0]!.deliveries[0]!.state, "failed");
 });
 
+test("after a restart a confirmed text that still waits stays on this computer when its role moves", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t, { primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
+  f.plan("sable", { state: "deferred", reason: "Busy." });
+  await f.provider.send(intent(role, text, sure), ["sable"]);
+  await f.provider.send(intent(role, "And this."), ["sable"]);
+  const again = f.restart(true);
+  f.primaries.builder = "flint";
+  again.provider.freeze(false);
+  assert.deepEqual(again.taken.map(item => [item.agent, item.text]), [["flint", "And this."]]);
+  const [delivery] = again.provider.list(10)[0]!.deliveries;
+  assert.equal(delivery!.state, "failed");
+  assert.ok(delivery!.reason!.endsWith(secretStaysHere));
+});
+
+test("a confirmed text that could not be stored leaves no mark on the next one, which gets its number", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t, { primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
+  f.plan("sable", { state: "deferred", reason: "Busy." });
+  f.db.exec("CREATE TRIGGER full BEFORE INSERT ON dash_deliveries BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+  await assert.rejects(f.provider.send(intent(role, text, sure), ["sable"]), /disk full/);
+  f.db.exec("DROP TRIGGER full");
+  assert.deepEqual([f.provider.count(), f.db.prepare("SELECT COUNT(*) AS marks FROM dash_confirmed").get()!.marks], [0, 0]);
+  await f.provider.send(intent(role, "Hello."), ["sable"]);
+  assert.equal(f.provider.list(1)[0]!.id, "m-1");
+  f.primaries.builder = "flint";
+  f.provider.reassign("builder", "sable", "flint");
+  assert.deepEqual(f.taken.filter(item => item.agent === "flint").map(item => item.text), ["Hello."]);
+});
+
 test("a service that does not know where its agents are sends no such text", async t => {
   const f = setup(t);
   f.provider.close();
