@@ -75,7 +75,7 @@ export const isOpen = (task: Pick<TaskView, "phase">) =>
 export const tierText: Record<Tier, string> = {
   A: "Ask before any work",
   B: "Ask before push, merge, upload, spend, deploy or destructive work",
-  C: "Ask only before deploy or destructive work"
+  C: "Ask only before upload, spend, deploy or destructive work"
 };
 export const usageText = (agent: Agent) => !agent.usage ? "Usage not reported"
   : agent.usage.limit === null ? `${agent.usage.used} ${agent.usage.unit} used, limit not reported`

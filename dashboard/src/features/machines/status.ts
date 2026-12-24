@@ -35,7 +35,9 @@ export function identityCase({ trust, fingerprint, presentedFingerprint, identit
   if (identityWarning) return trust === "changed" && fingerprint !== null && presentedFingerprint === fingerprint ? "returned" : "new";
   return trust !== "changed" ? "none" : other ? "different" : "again";
 }
-export const trust = (machine: Machine): Status => !["again", "returned"].includes(identityCase(machine)) ? trustText[machine.trust]
+// The service lists its own computer as paired, but nobody ever approved that one.
+const own: Status = { label: "No approval needed", tone: "ok", detail: "It runs this workspace, so nobody had to approve it." };
+export const trust = (machine: Machine): Status => machine.host ? own : !["again", "returned"].includes(identityCase(machine)) ? trustText[machine.trust]
   : { label: "Needs approval again", tone: "warn",
       detail: "The stored approval could not be confirmed. It cannot connect until you compare and approve it again." };
 // What waits for the operator about the identity. Null when nothing does.

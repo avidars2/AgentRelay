@@ -44,7 +44,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const shown = name.trim() || "This client";
   const pledge = (seen: WorkspaceView) => `I confirm tier C for ${name.trim() || "this agent"} as ` +
     `${position(role, startPosition(seen, role, placeOf(seen) !== null).becomesPrimary)}: ` +
-    "it asks only before deploy or destructive work.";
+    "it asks only before upload, spend, deploy or destructive work.";
   const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
   return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" after={after} {...flow}
     impact={(seen, acted) => {

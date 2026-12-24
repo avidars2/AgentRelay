@@ -91,7 +91,7 @@ function AgentTiers() {
     <ActionDialog kind="tier" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
       title={`Change ${change?.name} to tier ${change?.tier}`} confirm={`Set tier ${change?.tier}`}
       tone={toC ? "danger" : "primary"}
-      acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before deploy or destructive work.`
+      acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
       impact={seen => change && <TierImpact seen={seen} change={change} />}
       body={(seen, { confirmed }) => {
