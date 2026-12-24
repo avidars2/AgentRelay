@@ -54,6 +54,7 @@ const reasons = {
     "when you start the dashboard.",
   inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works, so AgentRelay does not start it. " +
     "Under Waking and chains on the page you see which chat. Revoke its access, or name another program when you start the dashboard.",
+  runner: "The Codex program is a script, and AgentRelay does not start what runs it. Under Waking and chains on the page you see why.",
   none: "Its connector named no way to wake it.",
   plugin: "The AgentRelay plugin does not listen in this chat now.",
   listen: "This chat does not listen now."
@@ -156,29 +157,30 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   function programFor({ version }: Chat, places: readonly Place[]): { program: CodexProgram; path: string; fits: boolean; insteadOf?: string } | string {
     if (!found.programs.length) return codex === undefined ? reasons.program : reasons.noProgram;
     const fits = (program: CodexProgram) => version !== null && program.version === version;
+    let reason = reasons.runner;
     const inOrder = [...found.programs.filter(fits), ...found.programs.filter(program => !fits(program))];
     for (const program of inOrder) {
       const start = starts(program, places);
       if ("path" in start) return { program, path: start.path, fits: fits(program), ...program !== inOrder[0] && { insteadOf: inOrder[0]!.program } };
+      if ("agents" in start) reason = reasons.inFolder;
     }
-    return reasons.inFolder;
+    return reason;
   }
-  // The operator chose a named program with its folder. What runs it is still found
-  // on the PATH, so there the folders of chats count for it too.
   function starts(program: CodexProgram, places: readonly Place[]) {
     const key = JSON.stringify([program, places]);
     let start = started.get(key);
-    if (!start) started.set(key, start = startOf(program.program, found.path ?? process.env.PATH ?? "", places, program.from === "named"));
+    if (!start) started.set(key, start = startOf(program.program, found.path ?? process.env.PATH ?? "", places, { named: program.from === "named", ...found.written && { written: found.written } }));
     return start;
   }
 
   // What the page shows of it.
   function searched(): NonNullable<Waking["codex"]> {
     const places = chats()?.workplaces() ?? [];
-    return { programs: found.programs.map(program => {
-      const start = starts(program, places);
-      return { ...program, ..."agents" in start && { blockedBy: start.agents } };
-    }), refused: found.refused, ...found.unchecked && { unchecked: true as const } };
+    const all = found.programs.map(program => ({ program, start: starts(program, places) }));
+    // A found one was refused by the search already. This is for a named one.
+    const refused = all.flatMap(({ program: { program, from }, start }) => "why" in start ? [{ program, from, why: start.why }] : []);
+    return { programs: all.flatMap(({ program, start }) => "why" in start ? [] : [{ ...program, ..."agents" in start && { blockedBy: start.agents } }]),
+      refused: [...found.refused, ...refused], ...found.unchecked && { unchecked: true as const } };
   }
 
   // Counted once for each text, whatever the reason becomes later.

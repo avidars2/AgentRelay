@@ -51,13 +51,10 @@ test("each wait that hands texts over counts once in both counts, also after a r
   f.time.advance(1_000);
   const answer = await empty.answer();
   assert.deepEqual([answer.end, answer.waiting, answer.reason], ["time", 0, undefined]);
-  // The first look after them is paid. The next one counts for itself.
+  // A look after them counts for itself.
   await quill.writes(id, "Four");
   assert.deepEqual(await who.reads(), ["Four"]);
-  assert.deepEqual(spent(f, "Sable"), [2, 2]);
-  await quill.writes(id, "Five");
-  assert.deepEqual(await who.reads(), ["Five"]);
-  assert.deepEqual(counts(f, "Sable"), { "codex refused": 5, "inbox read": 1, "wait read": 2 });
+  assert.deepEqual(counts(f, "Sable"), { "codex refused": 4, "inbox read": 1, "wait read": 2 });
   await f.restart();
   assert.deepEqual(spent(f, "Sable"), [3, 3]);
   const { entries } = await f.history("?search=wait");
@@ -171,7 +168,7 @@ test("a text of the operator goes to a wait also at both limits, takes the other
 
 test("waking turned off changes nothing for a wait, and a freeze and a pause come first", slow, async t => {
   const { f, quill, who, id } = await one(t, claudeHello("session-sable"));
-  await act(f, { kind: "wake", agentId: id, enabled: false, perHour: 3 });
+  await act(f, { kind: "wake", agentId: id, enabled: false, perHour: 4 });
   await act(f, { kind: "wake_all", enabled: false });
   await quill.writes(id, "One");
   assert.equal((await who.call("wait")).texts!.length, 1);
@@ -189,8 +186,8 @@ test("waking turned off changes nothing for a wait, and a freeze and a pause com
     await act(f, off);
     assert.deepEqual(await who.reads(), [end]);
   }
-  // The wait paid for the first of the two looks at the inbox.
-  assert.deepEqual(spent(f, "Sable"), [2, 2]);
+  // Two looks at the inbox, each with a text. The wait before them pays for none.
+  assert.deepEqual(spent(f, "Sable"), [3, 3]);
   // Off, the limit of the agent still holds for a wait.
   await quill.writes(id, "Two");
   assert.equal((await who.call("wait")).texts!.length, 1);

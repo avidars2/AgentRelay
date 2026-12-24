@@ -103,7 +103,7 @@ export function WakeFields({ draft, change, most, claims, total }: {
     {hint && <p className="agent-why">{hint}</p>}
     {draft.enabled && claims?.wake === "claude-code" && (wholeNumber(draft.perHour) ?? 0) > 60 &&
       <p className="agent-why">The Claude Code plugin sends at most one notice a minute, so this chat is woken about 60 times an hour at most.</p>}
-    {draft.enabled && <Field label="Most wakes in one hour" hint={"Each wake costs a few model calls of that chat. One wake also pays for the first look at the inbox after it. Texts that it takes with the tool wait, or by looking without a wake, count as a wake too." +
+    {draft.enabled && <Field label="Most wakes in one hour" hint={"Each wake costs a few model calls of that chat. One notice also pays for the first look at the inbox after it. Texts that it takes with the tool wait, or by looking without a notice, count as a wake too." +
       (most === null ? "" : ` The service accepts up to ${most}.`)}>
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
         onChange={event => change({ ...draft, perHour: event.target.value })} /></Field>}
@@ -273,7 +273,7 @@ function WakeTotalRow() {
         return <>
           <p>All chats of this workspace together may be woken this many times in an hour. The limit of each agent stays.
             Now it is {now.perHour}, and {now.lastHour} {now.lastHour === 1 ? "was" : "were"} spent in the last hour.</p>
-          <Field label="Most wakes in one hour, all agents together" hint={`Each wake is a turn of that chat and costs a few model calls. One wake also pays for the first look at the inbox after it. Texts that a chat takes with the tool wait, or by looking without a wake, count as a wake too. The service accepts up to ${now.most}.`}>
+          <Field label="Most wakes in one hour, all agents together" hint={`Each wake is a turn of that chat and costs a few model calls. One notice also pays for the first look at the inbox after it. Texts that a chat takes with the tool wait, or by looking without a notice, count as a wake too. The service accepts up to ${now.most}.`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>
           <section className="agent-preview" aria-label="What changes">
@@ -318,7 +318,7 @@ function InboxHold() {
             <p><strong>{next === null ? "Enter a whole number of minutes." : next < now.least || next > now.most
               ? `Choose ${now.least} to ${now.most} minutes.` : tradeOf(next)}</strong></p>
             <ul>
-              <li>Each such look counts as a wake. The first look after a wake gets all that waits, and counts nothing more.</li>
+              <li>Each such look counts as a wake. The first look after a notice gets all that waits, and counts nothing more.</li>
               <li>Your own text is not held back.</li>
             </ul>
           </section>

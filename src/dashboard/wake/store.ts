@@ -75,7 +75,7 @@ export function openWakeStore(db: DatabaseSync) {
   // The last wake that paid for a look, and the newest text that waited then.
   const paidOf = db.prepare("SELECT wake, upto FROM dash_wake_paid WHERE agent=?");
   const setPaid = db.prepare("INSERT INTO dash_wake_paid VALUES (?,?,?) ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake, upto=max(upto, excluded.upto)");
-  const lastWake = db.prepare("SELECT max(seq) AS seq FROM dash_wakes WHERE agent=? AND at>? AND outcome<>'refused' AND route<>'inbox'");
+  const lastWake = db.prepare("SELECT max(seq) AS seq FROM dash_wakes WHERE agent=? AND at>? AND outcome<>'refused' AND route NOT IN ('inbox', 'wait')");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
@@ -206,8 +206,8 @@ export function openWakeStore(db: DatabaseSync) {
         return seq;
       });
     },
-    // What pays for a look of this agent. wake: the last counted wake of the last hour, if
-    // no look got texts since. A counted look is no such wake. upto: the newest text
+    // What pays for a look of this agent. wake: the last counted notice or open listen of the
+    // last hour, if no look got texts since. A counted look or wait has handed its texts over. upto: the newest text
     // that waited at the last look that a wake paid for. The rest of those is paid too.
     paid(agent: string, now: number) {
       const row = paidOf.get(agent), seq = lastWake.get(agent, now - hour)!.seq;

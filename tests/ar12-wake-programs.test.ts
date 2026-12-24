@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { codexNamed, findCodex, inOneOf, refusalOf, startOf, type Found } from "../src/dashboard/wake/programs.js";
+import { codexNamed, findCodex, inOneOf, refusalOf, startOf, trail, type Found } from "../src/dashboard/wake/programs.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -204,20 +204,89 @@ test("the folder of a chat counts for a program, for what runs it, and for the w
   const path = ["work/bin", "link", "indirect", "real"].map(folder => join(home, folder)).join(delimiter);
   const at = (...folders: string[]) => folders.map((folder, index) => ({ agent: `a${index}`, folder }));
   const away = join(home, "elsewhere");
-  assert.deepEqual(startOf(script, path, [], false, away), { path });
+  assert.deepEqual(startOf(script, path, [], { home: away, written: [] }), { path });
   // Neither the folder itself, nor a link to it, nor one whose node is in it.
-  assert.deepEqual(startOf(script, path, at(join(home, "work")), false, away), { path: dirname(node) });
-  assert.deepEqual(startOf(script, path, at(join(home, "work"), join(home, "real")), false, away), { agents: ["a0", "a1"] });
+  assert.deepEqual(startOf(script, path, at(join(home, "work")), { home: away, written: [] }), { path: dirname(node) });
+  assert.deepEqual(startOf(script, path, at(join(home, "work"), join(home, "real")), { home: away, written: [] }), { agents: ["a0", "a1"] });
   // One that needs nothing is started all the same, with what is left.
-  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), false, away), { path: "" });
-  assert.deepEqual(startOf(plain, path, at(join(home, "plain")), false, away), { agents: ["a0"] });
+  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), { home: away, written: [] }), { path: "" });
+  assert.deepEqual(startOf(plain, path, at(join(home, "plain")), { home: away, written: [] }), { agents: ["a0"] });
   // The operator chose the folder of a named one, not what is on the PATH.
-  assert.deepEqual(startOf(script, path, at(join(home, "tools"), join(home, "work")), true, away), { path: dirname(node) });
+  assert.deepEqual(startOf(script, path, at(join(home, "tools"), join(home, "work")), { named: true, home: away, written: [] }), { path: dirname(node) });
   // The home folder or one above it counts for all that is in the home folder, and for nothing else.
   for (const folder of [home, dirname(home), "/"]) {
-    assert.deepEqual(startOf(plain, "", at(folder), false, home), { agents: ["a0"] });
-    assert.deepEqual(startOf(process.execPath, "", at(folder), false, home), { path: "" });
+    assert.deepEqual(startOf(plain, "", at(folder), { home: home, written: [] }), { agents: ["a0"] });
+    assert.deepEqual(startOf(process.execPath, "", at(folder), { home: home, written: [] }), { path: "" });
   }
+});
+
+test("what runs a script is checked like the program, whether the script names it by its path or env finds it", slow, t => {
+  const { home, put } = place(t);
+  const away = join(home, "elsewhere");
+  const start = (program: string, folders: string[] = [], chats: string[] = [], written: string[] = []) => {
+    const got = startOf(program, folders.map(folder => join(home, folder)).join(delimiter),
+      chats.map((folder, index) => ({ agent: `a${index}`, folder: join(home, folder) })), { home: away, written: written.map(folder => join(home, folder)) });
+    return "why" in got ? got.why.replace(/^It is a script, and /, "") : "path" in got ? got.path.replaceAll(`${home}/`, "") : got;
+  };
+  // By its path.
+  const own = put("runs/runner");
+  const direct = put("tools/direct", `#!${own}\nmore`);
+  assert.equal(start(direct), "");
+  assert.deepEqual(start(direct, [], ["runs"]), { agents: ["a0"] });
+  assert.match(start(direct, [], [], ["runs"]) as string, /^the program that runs it could be changed/);
+  for (const [path, mode] of [["runs/runner", 0o777], ["runs", 0o777], ["runs/runner", 0o644]] as const) {
+    const before = statSync(join(home, path)).mode & 0o7777;
+    chmodSync(join(home, path), mode);
+    assert.match(start(direct) as string, /^the program that runs it could be changed/, path);
+    chmodSync(join(home, path), before);
+  }
+  // By env, which is not node: the first of its name that is safe.
+  put("one/bun");
+  put("two/bun");
+  const env = put("tools/env", "#!/usr/bin/env -S bun --quiet\n");
+  assert.equal(start(env, ["one", "two"]), "one:two");
+  chmodSync(join(home, "one/bun"), 0o777);
+  assert.equal(start(env, ["one", "two"]), "two");
+  assert.equal(start(env, ["one", "two"], [], ["two"]), "the program that runs it was not found in a safe folder of the PATH.");
+  assert.deepEqual(start(env, ["one", "two"], ["two"]), { agents: ["a0"] });
+  // One that needs no bun may have that folder.
+  assert.equal(start(put("tools/plain"), ["one", "two"]), "one:two");
+  // A runner that is a script itself has one too.
+  put("shims/deno", "#!/usr/bin/env helper\n");
+  const shim = put("tools/shim", "#!/usr/bin/env deno\n");
+  assert.match(start(shim, ["shims"]) as string, /was not found/);
+  put("work/helper");
+  assert.equal(start(shim, ["shims", "work"]), "shims:work");
+  assert.deepEqual(start(shim, ["shims", "work"], ["work"]), { agents: ["a0"] });
+  // A line that says it in another way.
+  for (const line of ["node", "./node", "/usr/bin/env", "/usr/bin/env -i node", "/usr/bin/env A=1 node", "/usr/bin/env ./node", "/usr/bin/env node\r", `/${"x".repeat(300)}`]) {
+    assert.match(start(put("tools/odd", `#!${line}\n`), ["one"]) as string, /cannot tell from its first line/, line);
+  }
+  // The search says it too, and does not hide the next program.
+  put("bad/codex", "#!node\n");
+  const good = put("good/codex");
+  const { programs, refused } = findCodex({ env: { PATH: [join(home, "bad"), dirname(good)].join(delimiter) }, home: away, platform, arch: "arm64", written: [] });
+  assert.deepEqual([programs.map(item => item.program), refused.map(item => /cannot tell/.test(item.why))], [[good], [true]]);
+});
+
+test("a link in the middle of the way through a folder of a chat or a written one is noticed", slow, t => {
+  const { home, put } = place(t);
+  const good = put("good/codex");
+  mkdirSync(join(home, "work"));
+  symlinkSync(dirname(good), join(home, "work/hop"));
+  symlinkSync(join(home, "work/hop"), join(home, "first"));
+  const over = join(home, "first/codex"), away = join(home, "elsewhere"), work = join(home, "work");
+  // Neither what is written nor where it ends shows that folder.
+  assert.ok(!over.includes("work") && !realpathSync(over).includes("work"));
+  assert.ok(trail(over).includes(join(home, "work/hop")));
+  assert.equal(inOneOf(over, [work], away), true);
+  assert.equal(inOneOf(good, [work], away), false);
+  assert.deepEqual(startOf(over, "", [{ agent: "a0", folder: work }], { home: away, written: [] }), { agents: ["a0"] });
+  // Also with a target that goes back up, and one that leads in a circle.
+  symlinkSync("work/hop/../good", join(home, "up"));
+  assert.equal(inOneOf(join(home, "up/codex"), [work], away), true);
+  symlinkSync(join(home, "round"), join(home, "round"));
+  assert.match(refusalOf(join(home, "round"))!, /no program file/);
 });
 
 const search = (f: Service) => (f.view() as unknown as { waking: { codex?: CodexSearch } }).waking.codex;
@@ -355,7 +424,7 @@ function planted(t: TestContext) {
   const plant = (path: string) => put(path, `#!/bin/sh\necho ran >> "${log}"\n`);
   plant("work/bin/node");
   const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
-  const found: Found = { refused: [], path, programs: [{ program, from: "path", version: null }] };
+  const found: Found = { refused: [], path, written: [], programs: [{ program, from: "path", version: null }] };
   return { home, real, program, found, plant, ran: () => existsSync(log) };
 }
 
@@ -378,15 +447,44 @@ test("a found program is not run by a node from the folder of a chat, also after
 
 test("a named script is not run by a node from the folder of a chat either", slow, async t => {
   const { home, real, program, found, ran } = planted(t);
-  const before = process.env.PATH;
-  t.after(() => { process.env.PATH = before; });
-  process.env.PATH = found.path;
-  const { f, join: joins } = await desk(t, "", { ...real, program });
+  const { f, join: joins } = await desk(t, "", real, () => ({ ...found, programs: [{ program, from: "named", version: null }] }));
   const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
   quiet(f);
   await tell(f, sable.id, "One");
   await real.ran(1);
   assert.equal(ran(), false);
+});
+
+test("a named script takes node from no written folder, also when no chat has named that one, and the page says when none is left", slow, async t => {
+  const { real, program, found, ran } = planted(t);
+  const before = process.env.PATH;
+  t.after(() => { process.env.PATH = before; });
+  // The planted one is in a temporary folder, as the checkout is a folder where chats write.
+  process.env.PATH = found.path;
+  const { f, join: joins } = await desk(t, "", { ...real, program });
+  const sable = await joins("Sable", says("sable"));
+  quiet(f);
+  await tell(f, sable.id, "One");
+  await real.ran(1);
+  assert.equal(ran(), false);
+  await sable.who.reads();
+  await f.restart();
+  await chat(f, sable.who.identity, says("sable"));
+  quiet(f);
+  await tell(f, sable.id, "Two");
+  await real.ran(2);
+  assert.equal(ran(), false);
+  assert.equal(real.runs()[1]!.env.PATH, dirname(process.execPath));
+  // Without the real one nothing is started.
+  process.env.PATH = found.path!.split(delimiter).slice(0, 2).join(delimiter);
+  f.time.advance(minute);
+  await tell(f, sable.id, "Three");
+  await settle(200);
+  await real.ran(2);
+  assert.equal(ran(), false);
+  assert.match(wayOf(f, "Sable").reason!, /does not start what runs it/);
+  assert.deepEqual(search(f)!.programs, []);
+  assert.match(search(f)!.refused[0]!.why, /was not found in a safe folder/);
 });
 
 test("the folder of a chat counts while its access exists, also when it is away or named another one", slow, async t => {

@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import type { WorkspaceView } from "../dashboard/src/contracts.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
-import { chat, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
+import { chat, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { claudeHello, codexHello, counts, desk, listenHello, quiet, reported, watch, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
@@ -206,11 +206,11 @@ test("the operator alone sets the time between two looks, within its range, and 
   assert.equal(waking(f).inboxHold.minutes, 10);
 });
 
-for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", claudeHello("session-sable")], ["listen", listenHello], ["wait", { client: "other" }]] as const) {
+for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", claudeHello("session-sable")], ["listen", listenHello]] as const) {
   test(`one counted wake through ${way} pays for one look, also at the limit and after a restart, and not for a second`, slow, async t => {
     const { f, codex, quill, who, id } = await one(t, hello);
     await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 1 });
-    const open = way === "codex" ? null : way === "wait" ? who.start("wait") : watch(who);
+    const open = way === "codex" ? null : watch(who);
     await settle();
     quiet(f);
     await quill.writes(id, "Woken");
@@ -222,7 +222,7 @@ for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", clau
     await f.restart();
     const writer = await chat(f, quill.who.identity);
     const back = await chat(f, who.identity, hello);
-    assert.deepEqual(await back.reads(), way === "wait" ? ["Later"] : ["Woken", "Later"]);
+    assert.deepEqual(await back.reads(), ["Woken", "Later"]);
     f.settled("a look that a wake paid for");
     assert.equal(spent(f, "Sable")[0], 1);
     // The next one is the extra look at a limit and counts, and then there is none.
@@ -234,35 +234,75 @@ for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", clau
   });
 }
 
-test("a wake cannot be kept for later: not after an hour, not two for two looks, and a counted look pays for none", slow, async t => {
-  const { f, quill, who, id, look } = await one(t);
-  const taken = async (text: string) => { await quill.writes(id, text); assert.equal((await who.call("wait")).texts!.length, 1); };
-  // Two wakes, then one look that finds nothing and two that do.
-  await taken("W1");
-  await taken("W2");
+test("a wake cannot be kept for later: not after an hour, not two for two looks, and a counted look or wait pays for none", slow, async t => {
+  const { f, quill, who, id, look } = await one(t, listenHello);
+  const woken = async (text: string) => {
+    const open = watch(who);
+    await settle();
+    await quill.writes(id, text);
+    assert.equal((await open.answer()).end, "waiting");
+  };
+  // Two notices, whose texts a wait takes, then a look that finds nothing and three that do.
+  for (const text of ["W1", "W2"]) { await woken(text); assert.equal((await who.call("wait")).texts!.length, 1); }
   assert.deepEqual((await look()).texts, []);
-  for (const [text, count] of [["Paid", 2], ["Not paid", 3], ["Nor this", 4]] as const) {
+  for (const [text, count] of [["Paid", 4], ["Not paid", 5], ["Nor this", 6]] as const) {
     await quill.writes(id, text);
     assert.deepEqual((await look()).texts, [text]);
     assert.equal(spent(f, "Sable")[0], count, text);
   }
-  // The same wake an hour later, one moment before and at the end.
-  for (const [age, count] of [[hour - 1, 1], [hour, 1]] as const) {
+  // A notice pays one moment before its hour ends, and not at the end.
+  for (const [age, looks] of [[hour - 1, 2], [hour, 3]] as const) {
     f.time.advance(hour);
-    await taken(`Again ${age}`);
+    await woken(`Again ${age}`);
+    assert.equal((await who.call("wait")).texts!.length, 1);
     f.time.advance(age);
     await quill.writes(id, `After ${age}`);
     assert.deepEqual((await look()).texts, [`After ${age}`]);
-    assert.equal(counts(f, "Sable")["inbox read"], age === hour ? 3 : 2);
-    assert.equal(spent(f, "Sable")[0], count);
+    assert.equal(counts(f, "Sable")["inbox read"], looks);
   }
 });
 
+for (const [first, second] of [["wait", "inbox"], ["inbox", "wait"]] as const) {
+  test(`chats that take turns with ${first} and ${second} get one call with texts for each count, also across a restart`, slow, async t => {
+    const { f, join } = await desk(t);
+    const both = [await join("Sable", { client: "other" }, "builder", long), await join("Iris", { client: "other" }, "reviewer", long)];
+    for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]] as const) await route(f, from, to);
+    for (const { id } of both) await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 2 });
+    await act(f, { kind: "wake_total", perHour: 4 });
+    // The limit of a chain is not what this is about.
+    await act(f, { kind: "chain", limit: 40 });
+    const got = [0, 0], late = [0, 0];
+    let sent = 0;
+    for (let round = 0; round < 6; round++) {
+      for (const [index, self] of both.entries()) {
+        const { who } = both[1 - index]!;
+        assert.equal((await who.call("send", { opId: `s${++sent}`, to: { agent: self.id }, text: `Text ${sent}` })).error, undefined);
+        const call = round % 2 ? second : first;
+        const open = self.who.start(call, call === "wait" ? { ms: 1_000 } : {});
+        await settle();
+        if (!open.done) f.time.advance(1_000);
+        if (!(await open.answer()).texts!.length) continue;
+        got[index]!++;
+        if (reported(f, ["Sable", "Iris"][index]!).wakes!.lastHour > 2) late[index]!++;
+      }
+      assert.deepEqual([...got.map((count, index) => count - reported(f, ["Sable", "Iris"][index]!).wakes!.lastHour), waking(f).total.lastHour], [0, 0, got[0]! + got[1]!]);
+      if (round !== 0 && round !== 3) continue;
+      for (const { who } of both) await who.leave();
+      await f.restart();
+      for (const item of both) item.who = await chat(f, item.who.identity);
+    }
+    // Two within the limit, and the one look in ten minutes that a limit leaves.
+    assert.deepEqual([got, late], [[3, 3], [1, 1]]);
+  });
+}
+
 test("a look that a wake paid for pays for the rest of what waited then, and for nothing that comes later", slow, async t => {
-  const { f, quill, who, id, look } = await one(t);
+  const { f, quill, who, id, look } = await one(t, listenHello);
   await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 1 });
+  const open = watch(who);
+  await settle();
   await quill.writes(id, "Woken");
-  await who.call("wait");
+  await open.answer();
   // Ten of one writer may wait, so the others come from a second one.
   const iris = await chat(f);
   await f.start(iris, "Iris", "orchestrator", long);
@@ -271,7 +311,7 @@ test("a look that a wake paid for pays for the rest of what waited then, and for
     assert.equal((await iris.call("send", { opId: `i${count}`, to: { agent: id }, text: `I${count}` })).error, undefined);
   }
   assert.deepEqual([(await look()).texts.length, spent(f, "Sable")[0]], [10, 1]);
-  assert.deepEqual([(await look()).texts, spent(f, "Sable")[0]], [["I1", "I2", "I3"], 1]);
+  assert.deepEqual([(await look()).texts, spent(f, "Sable")[0]], [["I0", "I1", "I2", "I3"], 1]);
   await quill.writes(id, "New");
   assert.deepEqual((await look()).texts, ["New"]);
   assert.equal(spent(f, "Sable")[0], 2);

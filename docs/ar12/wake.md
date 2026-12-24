@@ -57,7 +57,7 @@ last route and follows the same rules, but the dashboard promises nothing for it
 - **A text of the operator is not held back by the two limits.** See [below](#the-operators-own-text).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
 - **A `wait` that hands texts over counts like a wake.** See [below](#a-text-for-a-chat-that-waits).
-- **One wake also pays for the first look at the inbox after it.** Any other look that gets a new text counts like a wake. At a limit it gets such texts
+- **A notice also pays for the first look at the inbox after it.** Any other look that gets a new text counts like a wake. At a limit it gets such texts
   once in ten minutes. See [below](#a-look-at-the-inbox).
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running session.
@@ -82,7 +82,7 @@ sliding hour. So it survives a restart too.
 | Counts | Does not count |
 | --- | --- |
 | A notice that the service had Codex start | A refused wake, also one whose Codex program could not be started |
-| An open `listen` that ended because a text waits, of the plugin or of the chat itself, also when the chat has just called it | The first `inbox` that gets texts after a wake, and one that gets only texts which a wake was asked for, or none, or old ones with `repeat` |
+| An open `listen` that ended because a text waits, of the plugin or of the chat itself, also when the chat has just called it | The first `inbox` that gets texts after a notice or an open `listen` that ended for a text, and one that gets only texts which a wake was asked for, or none, or old ones with `repeat` |
 | A `wait` that hands texts over, once for each call | A `wait` that ends without a text |
 | Any other `inbox` that gets a text, once for each call | An `inbox` that is held back at a limit |
 | Wakes of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
@@ -161,15 +161,17 @@ costs its usage, so the owner chose that such a call counts like a wake.
 A chat that a limit holds back could call `inbox` again and again instead. The service cannot tell such a loop from a look
 that the user asked for in the chat, and that look must work at a limit too. So the owner chose this rule for every `inbox` without `repeat`:
 
-- **One wake pays for the first look after it.** That look may have every text that waits by then, also one that came after the notice, also
-  at a limit, and it counts nothing more. A wake here is a counted one: a notice, an open `listen` that ended for a text, or a `wait` that
-  handed texts over.
-- **It cannot be stretched.** The first `inbox` without `repeat` that gets a text uses up every wake before it, so two wakes
-  do not pay for two looks. A wake older than an hour, when it becomes `unread`, pays for nothing. A look that was itself
+- **A notice pays for the first look after it.** That look may have every text that waits by then, also one that came after the notice, also
+  at a limit, and it counts nothing more. The same holds for an open `listen` that ended
+  for a text. **A `wait` pays for no look.** It has handed its texts over, so a chat that takes turns with `wait` and `inbox` gets one
+  call with texts for each count.
+- **It cannot be stretched.** The first `inbox` without `repeat` that gets a text uses up every notice before it, so two
+  do not pay for two looks. One older than an hour, when it becomes `unread`, pays for nothing. A look that was itself
   counted pays for none. What was used is stored, so a restart or a new connection brings nothing back. An answer holds ten texts at most:
   when more waited at the paid look, the next looks get the rest of those for nothing, and no text that came later.
 - **Texts that a wake was asked for are always handed over,** also at a limit, and cost nothing more.
-  A text that waits and is older than one of them goes along.
+  A text that waits and is older than one of them goes along. When nobody was woken for that older one, the look counts, also
+  inside the ten minutes. So this counts one more and never one less.
 - **Any other look that gets a text counts like a wake,** once for each call. It is in both
   counts, with the route `inbox` and the outcome `read`. For example the second look in one turn, when a text came after the first.
 - **At a limit** texts for such a look are handed over once in ten minutes for each agent, and that is counted too, above the
@@ -181,7 +183,7 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
   from being woken. **Why not more than 60:** a text fails after two hours, so a look must come around before that.
   A change holds at once, also for a chat that is held back now. The last such look is stored, so a restart or a new connection gives none for free.
-- **A text of the operator** is handed over by the next look, at any limit, and takes the others along. It is counted, unless a wake has paid for that look. It does not use up
+- **A text of the operator** is handed over by the next look, at any limit, and takes the others along. It is counted, unless a notice has paid for that look. It does not use up
   the look of the ten minutes.
 - **A look that is held back is still a look.** An earlier notice counts as read, because the chat did call `inbox`, and a Codex chat
   that had left two unread may be woken again when there is room.
@@ -217,14 +219,20 @@ ask it. What a chat says of itself only chooses among programs that passed the c
 
 **What is checked before a found program is started,** each time again:
 
-- It is a regular file that can be started. Links are followed, also those of folders, and each place on the way is checked.
+- It is a regular file that can be started. Links are followed one by one, also those of folders, and each place on the way is
+  checked, also for the folders named below. So a link that leads through such a folder and out again is noticed.
 - The file and every folder above it belong to this user or to the system, and nobody else may write there.
   On macOS the group of administrators may, because Homebrew has it so. Access lists (ACLs) are not looked at.
 - It is not in the checkout of AgentRelay, in the folder where the dashboard was started, in a folder for temporary
   files, in a `node_modules/.bin`, or in a folder where a chat with access says it works.
 - The short environment is the same as for a named one, and its PATH has only those folders that pass the same
   checks, because the `codex` of npm is a script that takes `node` from there. A folder with an unsafe `node` is left
-  out. When no `node` is left for such a script, it is not started, and the page says so.
+  out.
+- **What runs a script gets all of these checks too.** The first line of the script names it by its full path, or through `env` by a name
+  such as `node` or `bun`. Then the first one of that name in the folders that are left counts, and a folder where that one is
+  not safe is left out. When what runs it is a script itself, the same goes for that one. When the first line cannot be
+  read, says it in another way or is longer than 255 bytes, or when nothing safe is left, the script is not started, and the page says why.
+  What the script then starts itself is not known, but it finds it in the same folders only.
 
 **The folder of a chat.** It counts as long as the access of that agent exists, also while the chat is away, paused or expired, and also
 one that it said earlier, up to 32 for each. A restart of the service forgets the folders of chats that have not said
@@ -233,8 +241,9 @@ takes in the extensions of VS Code and a Node under the home folder, as nvm inst
 it, or one named with `--codex`, is left. A chat can so keep programs from being used, for all Codex chats, but never
 bring one in. The page names the chat. Revoking its access ends it.
 
-A program named with its full path gets no check itself. It is the operator's word. When it is a script, what runs it is
-still not taken from the folder of a chat.
+**A program named with its full path** gets no check itself. It is the operator's word. That word does not cover what the PATH leads
+to: it is filtered as for a found program, and what runs a script gets the same checks. So also right after a restart, before any
+chat has said its folder, no `node` is taken from the checkout, where `npm run` puts a folder in front of the PATH, or from a temporary folder.
 
 **What is read.** The names in the extension folders, the owner and permissions of what was found, and those version
 files. No search over the home folder, nothing else inside the extensions, and no state of Codex. Nothing is changed.
