@@ -23,14 +23,12 @@ export function ownStatus({ name, own, trust, connected }: Machine): OwnStatus |
     : { label: "Marked here", tone: "neutral", detail: `${name} is not connected, so its side is not known now. Nothing passes until it is connected and says that it has the mark.` };
 }
 
-// Whether a chat lives on another computer that is the operator's as well, by the
-// mark of that computer. While it is not connected its own mark is not known, and
-// the one here decides. Whether he can write to an agent now is another question:
+// Whether a chat lives on another computer that is the operator's as well: both
+// marks were seen, also when it is not connected now. Whether he can write to an agent now is another question:
 // agent.messaging says that.
 export function onOwn(view: WorkspaceView, agent: Client | Agent): boolean {
   if (elsewhere(view, agent) === null) return false;
-  const machine = view.machines.find(item => item.id === agent.machine);
-  return !!machine?.own?.here && (machine.own.there ?? !machine.connected);
+  return !!view.machines.find(item => item.id === agent.machine)?.own?.agreed;
 }
 
 // Those where both marks count now.

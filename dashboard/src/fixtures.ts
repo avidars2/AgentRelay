@@ -71,7 +71,7 @@ export function seed(scenario: Scenario): State {
     if (unlisted) state.unlisted.push(id);
     state.away[id] = claims;
   }
-  for (const id of story.own?.here ?? []) state.view.machines.find(item => item.id === id)!.own = { here: true, there: true, counts: true };
+  for (const id of story.own?.here ?? []) state.view.machines.find(item => item.id === id)!.own = { here: true, there: true, counts: true, agreed: true };
   for (const id of story.own?.kept ?? []) findAgent(state.view, id)!.keptHere = true;
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))

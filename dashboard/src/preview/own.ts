@@ -7,8 +7,7 @@ import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 
-export const agreed = ({ view, marked }: State, id: string | null) =>
-  !!view.machines.find(item => item.id === id)?.own?.here && marked.includes(id!);
+export const agreed = ({ view }: State, id: string | null) => !!view.machines.find(item => item.id === id)?.own?.agreed;
 
 // What each computer says about its mark is known only while it is connected.
 export function reportOwn(state: State) {
@@ -18,7 +17,8 @@ export function reportOwn(state: State) {
     const here = !!machine.own?.here;
     const before = machine.own?.counts;
     const there = machine.connected && machine.trust === "paired" ? marked.includes(machine.id) : null;
-    machine.own = { here, there, counts: here && there === true };
+    machine.own = { here, there, counts: here && there === true,
+      agreed: here && (there ?? !!machine.own?.agreed) };
     if (!before && machine.own.counts) join(state, machine);
   }
 }
@@ -37,7 +37,7 @@ export function mark(state: State, machine: Machine, fingerprint: string | null)
   need(fingerprint, "confirmation_required", `Compare the fingerprint of ${name} on both screens first.`);
   need(fingerprint === machine.fingerprint, "conflict", `The fingerprint does not match the approved one of ${name}. Nothing changed.`);
   need(!machine.own?.here, "unavailable", `${name} is already marked as your own computer.`);
-  machine.own = { here: true, there: null, counts: false };
+  machine.own = { here: true, there: null, counts: false, agreed: false };
   return `Marked ${name} as your own computer. It counts once ${name} has the same mark for this one.`;
 }
 

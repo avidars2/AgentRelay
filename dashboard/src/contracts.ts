@@ -206,8 +206,9 @@ export type Machine = {
   // the machine of the service. here: he marked it here. there: it says over the
   // link of now that he marked this one there. That alone allows nothing. Null: it
   // said nothing, or it is not linked. counts: both hold now. Only then does
-  // anything cross that needs it.
-  own?: { here: boolean; there: boolean | null; counts: boolean };
+  // anything cross that needs it. agreed: both were seen, and neither was taken back
+  // as far as this service knows. It stays so while that machine is not linked.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean };
 };
 
 export type TaskView = {

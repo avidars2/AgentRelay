@@ -504,7 +504,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // For the view.
     machine(id: string): Machine["own"] {
       const heard = links.get(id)?.heard;
-      return { here: devices.mark(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id) };
+      return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id) };
     },
     agent(session: string): Pick<Agent, "home" | "keptHere"> {
       const row = rowOf(session);

@@ -31,7 +31,7 @@ const dialog = () => within(screen.getByRole("dialog"));
 
 test("each state of the two marks has its own words", () => {
   const at = (here: boolean, there: boolean | null, counts = false, connected = true) =>
-    ownStatus({ ...machineOf(fixture(own), "mobile"), connected, own: { here, there, counts } });
+    ownStatus({ ...machineOf(fixture(own), "mobile"), connected, own: { here, there, counts, agreed: counts } });
   expect(at(false, false)).toBeNull();
   expect(at(false, null)).toBeNull();
   expect(at(false, true)).toMatchObject({ label: "Marked there only", detail: expect.stringContaining("allows nothing here") });
@@ -40,7 +40,7 @@ test("each state of the two marks has its own words", () => {
   expect(at(true, true, true)).toMatchObject({ label: "Your own computer", tone: "ok" });
   expect(at(true, null)!.detail).toContain("older AgentRelay");
   expect(at(true, null, false, false)!.detail).toContain("not connected");
-  expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "revoked", own: { here: false, there: true, counts: false } })).toBeNull();
+  expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "revoked", own: { here: false, there: true, counts: false, agreed: false } })).toBeNull();
 });
 
 test("a mark says what a computer that was taken over can do, and sends the approved fingerprint after a tick", async () => {
@@ -51,7 +51,7 @@ test("a mark says what a computer that was taken over can do, and sends the appr
   await user.click(screen.getByRole("button", { name: "Mark Design PC as my own computer" }));
   const text = screen.getByRole("dialog").textContent!;
   for (const part of ["Whoever takes over Design PC", "as if they were you", "use up turns of your subscription", "They cannot change settings or approve work here",
-    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "end approvals that you gave here, 20 times a minute, and more while they end their own agents", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
+    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "end approvals that you gave here, up to 100 times a minute", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
   const confirm = dialog().getByRole("button", { name: "Mark as my own" });
   await user.click(confirm);
   expect(sent).toHaveLength(0);
@@ -65,7 +65,7 @@ test("a mark says what a computer that was taken over can do, and sends the appr
   await user.click(dialog().getByRole("button", { name: "Remove the mark" }));
   expect(sent[1]).toMatchObject({ kind: "device", action: "disown", machineId: "remote", fingerprint: null });
   expect(agentOf(workspace().view, "linden").session).toBeNull();
-  expect(machineOf(workspace().view, "remote").own).toEqual({ here: false, there: false, counts: false });
+  expect(machineOf(workspace().view, "remote").own).toEqual({ here: false, there: false, counts: false, agreed: false });
 });
 
 test("the mark can be removed while pairing is off, and none can be set", async () => {
@@ -252,15 +252,15 @@ test("whose computer a chat is on follows the mark, for agents and waiting chats
   delete heron.home;
   heron.messaging = { available: false, reason: "Its working session has ended." };
   expect(both()).toEqual([true, true]);
-  // Not connected: its own mark is not known.
-  Object.assign(machine, { connected: false, own: { here: true, there: null, counts: false } });
+  // Not connected, and both marks were seen before that.
+  Object.assign(machine, { connected: false, own: { here: true, there: null, counts: false, agreed: true } });
   expect(both()).toEqual([true, true]);
-  // It says that it has none, or nothing at all, as an older AgentRelay.
-  Object.assign(machine, { connected: true, own: { here: true, there: false, counts: false } });
-  expect(both()).toEqual([false, false]);
-  machine.own!.there = null;
-  expect(both()).toEqual([false, false]);
-  machine.own = { here: false, there: true, counts: false };
+  // Marked here only, connected or not, or there only.
+  for (const connected of [true, false]) {
+    Object.assign(machine, { connected, own: { here: true, there: connected ? false : null, counts: false, agreed: false } });
+    expect(both()).toEqual([false, false]);
+  }
+  machine.own = { here: false, there: true, counts: false, agreed: false };
   expect(both()).toEqual([false, false]);
 });
 
@@ -286,9 +286,13 @@ test("the preview gives and takes with the marks what the service does", () => {
   setConnected(state, "remote", false);
   expect(act({ kind: "device", machineId: "remote", action: "own", fingerprint: machineOf(state.view, "remote").fingerprint })).toBe("confirmed");
   expect(agentOf(state.view, "linden")).toBeUndefined();
+  expect(machineOf(state.view, "remote").own).toEqual({ here: true, there: null, counts: false, agreed: false });
   setConnected(state, "remote", true);
   reportOwn(state);
   expect(agentOf(state.view, "linden")).toMatchObject({ home: { tier: "B" } });
+  setConnected(state, "remote", false);
+  reportOwn(state);
+  expect(machineOf(state.view, "remote").own).toEqual({ here: true, there: null, counts: false, agreed: true });
   // Its limits go with the mark.
   expect(state.view.own!.routes).toHaveLength(1);
   expect(act({ kind: "device", machineId: "mobile", action: "disown", fingerprint: null })).toBe("confirmed");
@@ -309,6 +313,18 @@ test("the preview refuses what the service refuses", () => {
   // The limit of the laptop counts only for text that crosses to it or from it.
   const [heron, flint, wren] = ["heron", "flint", "wren"].map(id => agentOf(state.view, id));
   expect([textTier(state.view, heron!, flint!), textTier(state.view, wren!, flint!)]).toEqual(["B", null]);
+});
+
+test("the revoke of a chat of a computer that is marked here only promises no return", async () => {
+  const user = userEvent.setup();
+  const view = viewWith(next => {
+    delete agentOf(next, "heron").home;
+    Object.assign(machineOf(next, "mobile"), { connected: false, own: { here: true, there: null, counts: false, agreed: false } });
+  });
+  await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
+  await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Heron loses access now");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("it is an agent here again");
 });
 
 test("limits offered with a session for a chat of an own computer do not ask for a second one there", async () => {
