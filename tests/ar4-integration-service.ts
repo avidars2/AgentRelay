@@ -1,5 +1,6 @@
 // #41. The composed service with counters, for ar4-integration-kit.ts. Takes
-// the state directory, the page and the port. Answers one message at a time.
+// the state directory, the page, the port and, for the wakes of AR12, a stand-in
+// for the Codex program. Answers one message at a time.
 import { subscribe } from "node:diagnostics_channel";
 import type { Socket } from "node:net";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -11,22 +12,33 @@ export type Counters = {
   connections: number;
   // Everything on the dashboard port, headers and event socket included.
   bytesIn: number; bytesOut: number;
+  // The same on the private socket of the agents.
+  agentIn: number; agentOut: number;
   // Every statement that ran, BEGIN and COMMIT included, and how many began one.
   sql: number; transactions: number;
   cpuUs: number;
   rss: number; heap: number; peakRss: number;
 };
 
-const [stateDirectory, assets, port] = process.argv.slice(2);
+const [stateDirectory, assets, port, codex] = process.argv.slice(2);
 if (!stateDirectory || !assets || !port || !process.send) throw Error("Run by ar4-integration-kit.ts only");
 
-const count = { http: 0, connections: 0, sql: 0, transactions: 0, closedIn: 0, closedOut: 0 };
+const count = { http: 0, connections: 0, sql: 0, transactions: 0, closedIn: 0, closedOut: 0, agentIn: 0, agentOut: 0 };
 const open = new Set<Socket>();
+const agents = new Set<Socket>();
 subscribe("http.server.request.start", () => { count.http++; });
 subscribe("net.server.socket", message => {
   const { socket } = message as { socket: Socket };
   // The private sockets of the agents have no address.
-  if (!socket.remoteAddress) return;
+  if (!socket.remoteAddress) {
+    agents.add(socket);
+    socket.once("close", () => {
+      agents.delete(socket);
+      count.agentIn += socket.bytesRead;
+      count.agentOut += socket.bytesWritten;
+    });
+    return;
+  }
   count.connections++;
   open.add(socket);
   socket.once("close", () => {
@@ -50,7 +62,7 @@ DatabaseSync.prototype.exec = function (sql) {
 };
 
 const app = await assemble({ stateDirectory, assets, port: Number(port), name: "Studio",
-  machine: { name: "Studio desk", platform: null } });
+  machine: { name: "Studio desk", platform: null }, ...(codex ? { codex } : {}) });
 
 // What the collections below cost. It is no part of what is measured.
 let collecting = 0;
@@ -60,11 +72,13 @@ function counters(): Counters {
   globalThis.gc?.();
   collecting += cpu() - before;
   const { rss, heapUsed } = process.memoryUsage();
-  const live = [...open];
+  const live = [...open], joined = [...agents];
   return {
     http: count.http, connections: count.connections, sql: count.sql, transactions: count.transactions,
     bytesIn: live.reduce((sum, socket) => sum + socket.bytesRead, count.closedIn),
     bytesOut: live.reduce((sum, socket) => sum + socket.bytesWritten, count.closedOut),
+    agentIn: joined.reduce((sum, socket) => sum + socket.bytesRead, count.agentIn),
+    agentOut: joined.reduce((sum, socket) => sum + socket.bytesWritten, count.agentOut),
     cpuUs: cpu() - collecting, rss, heap: heapUsed, peakRss: process.resourceUsage().maxRSS * 1024
   };
 }

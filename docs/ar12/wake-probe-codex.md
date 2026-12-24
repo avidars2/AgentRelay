@@ -44,7 +44,7 @@ at the queue every 10 seconds. The 1.3 seconds of #9 need `--remote` to the
 server that holds the thread, here one that the tester had started.
 
 **Turns spent:** 17 model turns, one of them stopped. The panel run came
-later and is not counted: at least three more, the join and two wakes.
+later and is not counted: at least five more, the join and four wakes.
 
 **Thread id.** `_meta.threadId` and `_meta["x-codex-turn-metadata"].thread_id`
 were both present and equal. `CODEX_THREAD_ID` was not in the MCP server's
@@ -154,7 +154,7 @@ node tests/ar12-probe/codex/wake.mjs <chat id>
 `"woken":true` with `"turnTrigger":"queue"` is the proof. The owner should see
 the notice and `RECEIVED` appear. Still to repeat: another chat shown in the
 panel, the panel hidden, after Stop, after a window reload (the chat needs no
-new join for `codex queue`, but its server has a new chat id), idle for hours.
+new join for `codex queue`, but its server has a new chat id).
 
 If the tools do not appear in the chat, the fallback is the same
 `[mcp_servers.agentrelay-probe]` table in `~/.codex/config.toml` and a restart
@@ -176,15 +176,19 @@ A second notice was queued after the chat had been idle for 10 minutes and
 26 seconds. The chat called `inbox` 11.7 seconds later, again with the trigger
 `queue`.
 
+Two more followed. After about 90 idle minutes the chat called `inbox` 12.2
+seconds after the notice, and after about 3 hours and 50 minutes 12.0 seconds
+after it.
+
 The chat had the user's other MCP servers available. The project file only
 adds the probe, and `AR12_DENY_MCP` has no effect on the panel.
 
-Two wakes so far, the longer after ten idle minutes. Hours of idling, Stop and
-a window reload are not yet run in the panel.
+All four worked. This is the test kit in the real VS Code panel, not the built plugin and service.
+Stop, a window reload and `/clear` in the panel are still not proven.
 
 ## Not established
 
-In the panel: idle for hours, Stop, a window reload, and a thread that the
-panel no longer shows. Anywhere: idle for hours and sleep of the computer. A
+In the panel: Stop, a window reload, `/clear`, and a thread that the panel no
+longer shows. In a terminal: idle for hours. Anywhere: sleep of the computer. A
 chat that was open before the server was configured: one user reports that a
 running desktop chat does not see a new server.

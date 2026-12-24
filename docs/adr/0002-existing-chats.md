@@ -10,9 +10,9 @@ The brief has the parts, the threats and the checklist.
 of this written record is **pending**. The text route, the connector, the wake and the
 dashboard are built on the branch `epic/ar12`, not in main and not accepted yet. The
 [wake test](#wake-test-result) with a test kit covers all three clients in
-terminal sessions and similar hosts, and in the VS Code panel two wakes of each
-client, the longer after more than ten minutes of idling. Hours of idling, Stop and a
-window reload are not tested there yet. [The built wake](#the-built-wake) was tried in
+terminal sessions and similar hosts, and in the real VS Code panel four wakes of each
+client, the last after about 3.5 idle hours in Claude Code and almost four in the others. That is
+the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake](#the-built-wake) was tried in
 terminal sessions only.
 
 ## In short
@@ -197,7 +197,7 @@ the AR12.1 reports under `docs/ar12/`, added by issue #58.
 
 ### In the VS Code panel
 
-**Two wakes for each of the three clients, with the test kit.** The second came after 10
+**Four wakes for each of the three clients, with the test kit.** The second came after 10
 minutes and 30 seconds of idling in Claude Code (1.2 seconds to the inbox), 10 minutes and 26
 seconds in Codex (11.7 seconds) and almost 14 minutes in Antigravity (5.1 seconds). The
 table has the first.
@@ -272,9 +272,11 @@ What follows for the build:
 
 **Not established.**
 
-- In the panel of any client: the built wake, idle for hours, after Stop, after a
-  window reload, and a chat that was open before the install.
-- Anywhere: idle for hours, a resumed chat, sleep of the computer, and Windows.
+- In the panel of any client: the built wake, also after hours of idling, after Stop, after a
+  window reload, and a chat that was open before the install. With the test kit each client
+  woke there after about 3.5 to 4 idle hours.
+- Anywhere with the built wake: idle for hours. Anywhere at all: a resumed chat, sleep of
+  the computer, and Windows.
 - How often a model ignores the notice or forgets to listen again.
 - Whether a Codex chat stays loaded when the panel shows another chat. Codex
   unloads a thread that has had no client and was idle for 60 seconds, and then

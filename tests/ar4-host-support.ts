@@ -9,6 +9,7 @@ import type { Outcome, WorkspaceView } from "../dashboard/src/contracts.js";
 import type { ActionProvider, StateProvider } from "../dashboard/src/live/contracts/service.js";
 import { diff, eventsProtocol, paths, proofHeader, type Delta, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
 import { createHost, type Host, type HostOptions, type Timers } from "../src/dashboard/host/index.js";
+import { applicationData } from "../src/paths.js";
 import { disposable } from "./helpers.js";
 
 // A clock that only moves when the test says so, with the timers it drives.
@@ -115,12 +116,13 @@ const page = `<!doctype html><html><head><meta charset="UTF-8" />
 
 // A built dashboard, a private state directory and one file that must
 // never be served, reachable from the built directory only through a link.
-export function place(t: Pick<TestContext, "after">) {
+// asHome: where a program looks that gets root as its home directory.
+export function place(t: Pick<TestContext, "after">, asHome = false) {
   const root = disposable(t);
   const assets = join(root, "dist");
-  const stateDirectory = join(root, "state");
+  const stateDirectory = asHome ? join(applicationData("darwin", {}, root), "ar3") : join(root, "state");
   mkdirSync(join(assets, "assets"), { recursive: true });
-  mkdirSync(stateDirectory, { mode: 0o700 });
+  mkdirSync(stateDirectory, { mode: 0o700, recursive: asHome });
   writeFileSync(join(assets, "index.html"), page);
   writeFileSync(join(assets, "assets", "app.js"), "console.log('app')");
   writeFileSync(join(assets, "assets", "app.css"), "body{margin:0}");

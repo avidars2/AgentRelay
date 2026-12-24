@@ -134,9 +134,9 @@ export async function grant(f: Service, fingerprint: string, name = "Neon") {
 
 // Two services as on two computers, paired by both operators.
 // codex: stand-ins for the Codex programs of both.
-export async function twoMachines(t: TestContext, codex: { host?: string; away?: string } = {}) {
-  const host = await assembled(t, { pairing: true, name: "Studio", codex: codex.host });
-  const away = await assembled(t, { pairing: true, name: "Laptop", codex: codex.away });
+export async function twoMachines(t: TestContext, codex: { host?: string; away?: string } = {}, asHome = false) {
+  const host = await assembled(t, { pairing: true, name: "Studio", codex: codex.host, asHome });
+  const away = await assembled(t, { pairing: true, name: "Laptop", codex: codex.away, asHome });
   const idOf = (f: Service) => f.view().machines.find(item => item.host)!.id;
   const [hostId, awayId] = [idOf(host), idOf(away)];
   assert.equal(away.app.devices.dial(loopback, host.app.devices.port()!), true);
