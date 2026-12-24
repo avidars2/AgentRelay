@@ -4,7 +4,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { TextTransport } from "../messages/transport.js";
 
-export type Kind = "guest" | "client";
+// remote: a chat that joined the service of a paired machine (#64).
+export type Kind = "guest" | "client" | "remote";
 const neither = { state: "unsupported", reason: "This agent has not said that it takes text. " +
   "It does so when its chat joins through the AgentRelay connector." } as const;
 
@@ -28,10 +29,10 @@ export function createKinds(db: DatabaseSync) {
 }
 export type Kinds = ReturnType<typeof createKinds>;
 
-export function routeText({ kindOf, guests, clients }: {
-  kindOf(agent: string): Kind | null; guests: TextTransport; clients: TextTransport;
+export function routeText({ kindOf, guests, clients, remote }: {
+  kindOf(agent: string): Kind | null; guests: TextTransport; clients: TextTransport; remote: TextTransport;
 }): TextTransport {
-  const of = (agent: string) => ({ guest: guests, client: clients })[kindOf(agent)!] as TextTransport | undefined;
+  const of = (agent: string) => ({ guest: guests, client: clients, remote })[kindOf(agent)!] as TextTransport | undefined;
   return {
     refusal(agent) { const way = of(agent); return way ? way.refusal(agent) : neither; },
     // While nobody holds a role there is no way to ask yet. It is asked when
@@ -41,15 +42,15 @@ export function routeText({ kindOf, guests, clients }: {
     // guest gets no text of an agent, so nothing can stand in its way.
     barrier(route) {
       const kind = kindOf(route.agent);
+      if (kind === "remote") return remote.barrier!(route);
       return kind === "client" || (kind === null && route.role !== null) ? clients.barrier!(route) : null;
     },
     submit(text) { const way = of(text.agent); return way ? way.submit(text) : neither; },
     freeze(enabled) {
-      guests.freeze(enabled);
-      clients.freeze(enabled);
+      for (const way of [guests, clients, remote]) way.freeze(enabled);
     },
     subscribe(listener) {
-      const stops = [guests, clients].map(way => way.subscribe(listener));
+      const stops = [guests, clients, remote].map(way => way.subscribe(listener));
       return () => { for (const stop of stops) stop(); };
     }
   };

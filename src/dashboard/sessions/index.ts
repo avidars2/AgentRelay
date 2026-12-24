@@ -19,6 +19,9 @@ export type Link = {
   // From the proven key, never from what the client says about itself.
   fingerprint: string;
   machine: string | null;
+  // A chat that another machine speaks for. It is never the primary
+  // orchestrator here, because copies do not cross. Not set for a guest.
+  remoteChat?: true;
   // Closes the connection. Called when its session is revoked.
   end(): void;
 };
@@ -130,11 +133,14 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
       db.exec("BEGIN IMMEDIATE");
       const keep = db.prepare("INSERT INTO dash_sessions (session, ended) VALUES (?,?) " +
         "ON CONFLICT(session) DO UPDATE SET ended=excluded.ended");
-      for (const { session, expires } of authority.closeEnded(seen)) keep.run(session, expires);
+      const over = authority.closeEnded(seen);
+      for (const { session, expires } of over) keep.run(session, expires);
       const next = db.prepare("SELECT min(expires) AS next FROM task_grants WHERE expires>0").get()?.next;
       db.prepare("INSERT INTO dash_clock VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET seen=max(seen,excluded.seen)")
         .run(seen);
       db.exec("COMMIT");
+      // Later, because the time is also asked for in the middle of other work.
+      if (over.length) queueMicrotask(() => { if (!closed) changed(); });
       mark = seen;
       nextEnd = next === null ? Infinity : Number(next);
       arm(nextEnd);
@@ -169,7 +175,10 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     queueMicrotask(record);
   }
 
+  // Within together(): whether there is something to tell after it.
+  let quiet: { changed: boolean } | null = null;
   function changed() {
+    if (quiet) return void (quiet.changed = true);
     for (const listener of [...listeners]) {
       // The change is stored. A listener that fails cannot undo it.
       try { listener(); } catch { /* The listener owns its errors. */ }
@@ -243,7 +252,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
-    const result = tx.run({ ...input, op: "grant" });
+    const supporting = link.remoteChat && input.role === "orchestrator";
+    const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
       .run(String(result.session), name, link.machine);
     return result;
@@ -424,6 +434,15 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
       };
     },
     isConnected: (fingerprint: string) => links.has(fingerprint),
+    // One notice for all connections that come and go in this work.
+    together(work: () => void) {
+      if (quiet) return work();
+      const told = quiet = { changed: false };
+      try { work(); } finally {
+        quiet = null;
+        if (told.changed) changed();
+      }
+    },
 
     // Every authenticated connection, with or without a session. This and
     // onChange are the clients option of the state provider.

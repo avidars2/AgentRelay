@@ -1,9 +1,11 @@
 # AR12 · Frames between a connector and the dashboard service
 
 The contract for issues
-[#60](https://github.com/avidars2/AgentRelay/issues/60) (the service) and
-[#61](https://github.com/avidars2/AgentRelay/issues/61) (the connector).
-Part 1 describes what exists since AR3 and AR4. Part 2 is new.
+[#60](https://github.com/avidars2/AgentRelay/issues/60) (the service),
+[#61](https://github.com/avidars2/AgentRelay/issues/61) (the connector) and
+[#64](https://github.com/avidars2/AgentRelay/issues/64) (two machines).
+Part 1 describes what exists since AR3 and AR4. Part 2 is new. Part 3 is
+between two services and needs nothing new from a connector.
 Follow the [AR12 brief](../milestones/AR12.md).
 
 A client that speaks these frames is called a connector here. One connection
@@ -540,7 +542,7 @@ and counts are stored and survive a restart.
 | `untrusted` | same | The machine of this agent is not trusted |
 | `busy` | `wait` | A wait of this kind is already open |
 | `unknown_agent` | `send`, `reply` | No such agent in this workspace, or its access was revoked |
-| `unknown_task` | `send` | No such task, or this agent may not read it |
+| `unknown_task` | `send` | No such task, or this agent may not read it, or the reader is on another machine |
 | `unknown_message` | `reply`, `acknowledge` | No such text was handed over to this agent |
 | `self` | `send`, `reply` | The recipient is the sender |
 | `no_route` | `send`, `reply` | No route lets this role write to that role |
@@ -615,3 +617,156 @@ again, sends `hello`, and asks for it once more:
 > {"op":"text","call":"inbox","id":2,"repeat":true}
 < {"op":"text","id":2,"texts":[{"message":"m-13",…,"repeat":true,…}],"waiting":0,"unacknowledged":1}
 ```
+
+# Part 3 · Text between chats on two paired machines
+
+A connector notices little of this. A chat of another machine is in the answer
+to `agents` like any other, and `send`, `reply`, `inbox` and `wait` are the
+same. What differs is in [For the chat](#for-the-chat).
+
+## Who is who
+
+- A chat joins the service of its own machine, its home, and gets a session
+  there. Only then its home names it to the machines that are linked and paired.
+- The other machine lists it as a client that waits. Its operator gives it a
+  session there too, with a role and a tier of his choice. That one counts there
+  and nowhere else.
+- So each machine knows both chats and asks its own rules. **A text needs a yes
+  from both**: a session for both chats, a route in that direction and no tier A,
+  on each machine.
+- A name on the link belongs to one working session at home. A chat that gets a
+  new session at home is somebody else on the other machine, and its operator
+  starts a session again. Extending a session changes nothing.
+- Client, version and the name of the folder cross the link, as claims. Of the
+  path only the last name does, cut to 200 characters, and nothing when it is the
+  home folder itself. The id of a session, a thread, a conversation, a key, a task or a
+  message never does. The route of a wake does not either.
+- The other machine proves which machine it is. Which of its chats wrote is its
+  own word. It can speak for each of its chats, and for no other.
+
+## Frames
+
+Over the link of `src/dashboard/devices/`. The schema is
+`src/dashboard/text/chat-frames.ts`. Every name is 32 hexadecimal characters.
+
+| Frame | What it says |
+| --- | --- |
+| `chat_list` | `rev` and `chats`: at most 16 chats, each with `chat`, `connected` and `claims` or `null` |
+| `chat_text` | One text: `id`, `from`, `to`, `text`, `ageMs`, `depth`, `ack`, `replyTo` |
+| `chat_state` | `rev`, `seen`, `listed`, `ask`, `frozen`, `out` and `in` |
+
+A frame can get lost on the link without any sign. So a machine always sends
+its whole list and its whole state under a new `rev`, and repeats them after 1,
+2, 4, 8, 16 and then every 30 seconds until the other one names that `rev` in
+`seen` or `listed`. A machine that never sent one of these frames gets seven
+tries. It has an older AgentRelay, which ignores them. With `ask` a state wants
+an answer. An answer itself has `ask` only when it says something new.
+
+- `out` names the sender's own texts that may still change, each with `want`:
+  `go`, `hold` or `recall`. A text that it does not name counts as `recall`.
+- `in` says what became of the texts in the other machine's `out`: `waiting`,
+  `delivered`, `acknowledged`, `unknown` or `failed` with a code. One that is
+  missing never arrived. It is then sent again under the same `id`, at most five
+  times.
+- The words that a person or a chat reads are always those of its own service.
+  Only codes cross the link.
+
+Nothing is sent to a machine while no chat has joined with a session, on either
+machine.
+
+Each kind of frame has a limit of its own, so nothing can use up the places of
+the state, which says what is held or taken back:
+
+| Frame | Leaves | Read in a minute, from one machine |
+| --- | --- | --- |
+| `chat_list` | 20 at once, then one every 2 seconds | 60 |
+| `chat_state` | 60 at once, then one every half second | 240 |
+| `chat_text` | At once, within the limits of the chats | 240 |
+
+What changes faster waits, and the newest list or state then leaves. So a pause
+arrives after at most half a second more, however busy the chats are. A list that
+was confirmed is sent again when a state with `ask` names another one, as after a
+new link that replaced the old one unnoticed.
+
+## Where a text waits, and who decides
+
+The text waits in the service of its reader's home, as a text of part 2. Only
+that service hands it over, and only that service may wake the chat, by its own
+rules and limits. The machine of the sender cannot name whom to wake or what a
+wake says.
+
+It is handed over only while the link works and the sender's machine has said
+that it is not frozen and does not hold the text. So these take effect on both
+machines at once:
+
+| What happens | A text that waits |
+| --- | --- |
+| Freeze on either machine | Waits. The other operator sees why |
+| The sender or the reader is paused on either machine | Waits |
+| The session of the reader ends on the sender's machine | Waits, until it is extended there |
+| The session of the sender ends on either machine | Is handed over as usual, as on one machine |
+| A route closes, a tier becomes A or a role changes on either machine | Fails |
+| The access of the sender or of the reader is revoked on either machine | Fails |
+| Trust in the other machine is removed | Fails there where it waits for a chat of this machine. One that went to the other machine is `unknown` |
+| The link is lost | Waits. The sender's machine shows `unknown`, and asks again when the link is back |
+| Two hours since it was written, over both machines | Fails |
+
+"At once" means as soon as the frame arrives. A text that was handed over in
+that moment is reported as `delivered`.
+
+## Limits, and which machine counts
+
+The stricter machine wins. A limit that the other machine applies shows as
+`failed` with its reason, and only the operator there can lift it.
+
+| Limit | Counted by |
+| --- | --- |
+| Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
+| 30 texts of one agent to agents | Both |
+| 30 texts of one agent to the operator | The home of the agent. A text to an operator never crosses |
+| 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
+| 50 waiting texts of agents for one reader | Both |
+| Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
+| 120 frames of one key in a minute | The home of the chat |
+| 64 open texts on one other machine | The sender's machine. The next ones wait there |
+| 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
+| Wakes | The home of the reader |
+
+## What a machine that lies can do
+
+- It speaks for each of its chats that has a session here, within the rules and
+  limits of this machine.
+- It says anything about the delivery of texts that went to it.
+- It holds its own texts, or takes them back, also after one has woken its reader.
+  Each text and each wake still counts.
+- **It stops an agent here.** One text with a false `depth` counts like a long
+  chain. Its reader can then write to no agent, also not on this machine, until the
+  operator lets the agents go on. Then one more text does it again. This is
+  the safe direction: no limit is passed. The record of refused texts has
+  `reported` when only another machine says that the chain was so long, and at
+  most 25 of its 50 places are for those.
+  Who does not believe that machine ends the session of its chat, or the trust.
+
+It chooses no words that a person or a chat reads as those of the service.
+
+## For the chat
+
+- A refusal by the other machine comes later than the answer to `send`. The text
+  is recorded as `queued` first and becomes `failed`. Repeat the same call to see it.
+- `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and
+  task commands never cross.
+- `replyTo` names the reader's own text when both machines still know the pair,
+  for 24 hours. Otherwise it is `null`.
+- **A chat of another machine is never the primary orchestrator here**, because a
+  copy never crosses. A session with that role makes it a supporting one, also
+  when nobody holds the role or the session of the holder has just ended. That
+  holder keeps the place and is primary again when its session is extended. The
+  operator cannot make the other chat primary with the role action or as a
+  replacement. Guests are not chats of this kind, and other roles have no such rule.
+- Each machine has a primary orchestrator of its own, or none. Without one it is
+  as on a single machine: there is no copy, and the text goes.
+- The cost: a text to the role `orchestrator` waits while this machine has no
+  primary one, also when a chat of another machine has the role. An agent can
+  still write to that chat by its id.
+- An operator writes only to chats of his own machine. His text to another one is
+  `unsupported`.

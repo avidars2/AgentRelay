@@ -53,7 +53,7 @@ export class Authority {
   }
 
   grant(command: Grant, now: number) {
-    const { role, fingerprint, tier, ttlMs } = command;
+    const { role, fingerprint, tier, ttlMs, supporting } = command;
     const prior = this.db.prepare(
       "SELECT expires FROM task_grants WHERE fingerprint=?"
     ).get(fingerprint);
@@ -67,9 +67,11 @@ export class Authority {
       "SELECT 1 FROM task_primaries JOIN task_grants USING(session) " +
       "WHERE task_primaries.role=? AND expires>?"
     ).get(role, now);
-    if (!priorPrimary) this.primary(session, now);
+    // A holder whose session has ended keeps the place next to a supporting one.
+    const primary = !priorPrimary && !supporting;
+    if (primary) this.primary(session, now);
     else this.changed();
-    return { session, role, tier, expires: now + ttlMs, primary: !priorPrimary };
+    return { session, role, tier, expires: now + ttlMs, primary };
   }
 
   // Sets the end of a session, also of one that has ended. Only the operator

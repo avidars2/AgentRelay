@@ -10,7 +10,7 @@ import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
-import { openChains, TextRefused, type LimitName } from "./chain.js";
+import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -33,6 +33,9 @@ export type MessageOptions = {
 };
 // What became of a text that an agent wrote. repeat: it was recorded before.
 export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
+// ageMs: how long ago it was written. heard: the depth that its sender had
+// reached elsewhere. reported: the same by the word of its machine alone.
+export type Carried = { ageMs: number; heard: Depth; reported: number };
 // A stored text, for the transport that hands it over. Masked like in the view.
 export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested">;
 
@@ -44,7 +47,14 @@ export type MessageService = MessageProvider & {
   // The same for an agent that writes over its own channel. admit checks the
   // rules of this moment and names the recipients, or throws. It is asked only
   // for a text that is not recorded yet, so a repeat gets its record.
-  write(message: Posted, admit: () => string[]): Written;
+  // carried: for a text that another machine brought.
+  write(message: Posted, admit: () => string[], carried?: Carried): Written;
+  // Fails a text that still waits for this agent, because its sender's machine
+  // took it back. The copy for the orchestrator stays. False when it had left.
+  recall(messageId: string, agent: string, reason: string): boolean;
+  // How deep in a chain a stored text is, and the deepest that these agents were handed.
+  depthOf(messageId: string): number;
+  heardBy(agents: string[]): Depth;
   // A stored text, or null. Whoever asks decides who may see it.
   read(messageId: string): Stored | null;
   // Whether this text was handed over to this agent.
@@ -331,6 +341,16 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const row = store.byRequest(event.request);
     const from = row && progress[row.state];
     if (!row || from === undefined) return;
+    if (event.state === "waiting" || event.state === "returned") {
+      // Never back from a receipt.
+      if (from > 0) return;
+      deadlines.delete(event.request);
+      if (event.state === "returned") return move(row, "queued", null, null);
+      const reason = clean(event.reason);
+      deadlines.set(event.request, store.bySeq(row.message)!.at + maxHoldMs + answerTimeoutMs);
+      if (row.state !== "sent" || row.reason !== reason) move(row, "sent", reason);
+      return;
+    }
     if (event.state === "failed" || event.state === "unknown") {
       const reason = clean(event.reason);
       // Never back from a confirmed receipt, and no notice for a repeat.
@@ -382,7 +402,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Asks the other modules before the transaction opens, because they may open
   // their own. With recordOnly no agent is given a turn for this message.
-  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth = 0) {
+  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0) {
     const { sender } = message;
     const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
@@ -393,14 +413,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
         ? { state: "withdrawn" as const, reason: reasons.recorded }
         : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy) }));
-    return { message, operation, digest, targets, leads: lead === sender, depth };
+    return { message, operation, digest, targets, leads: lead === sender, depth, ageMs };
   }
 
   // Runs inside a transaction. The caller dispatches after it.
-  function write({ message, operation, digest, targets, leads, depth }: ReturnType<typeof prepare>) {
+  function write({ message, operation, digest, targets, leads, depth, ageMs }: ReturnType<typeof prepare>) {
     const at = clock();
     const seq = store.insertMessage({ operation, digest, sender: message.sender, kind: message.kind,
-      address: JSON.stringify(message.to), body: message.text, at, task: message.taskId,
+      address: JSON.stringify(message.to), body: message.text, at: at - ageMs, task: message.taskId,
       reply_to: message.replyTo === null ? null : seqOf(message.replyTo),
       ack: Number(message.ackRequested) });
     targets.forEach((target, position) => store.insertDelivery({ ...target, message: seq, position, changed: at }));
@@ -422,7 +442,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The recorded operation is looked up before any other check. A repeat
   // returns what was recorded then and sends nothing.
-  function take(message: Posted, admit: () => string[], operation: string): Written {
+  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried): Written {
     return unit(() => {
       outsideTransaction();
       const digest = digestOf(message);
@@ -430,12 +450,12 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest);
+      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried);
       return { id: idOf(seq), repeat: !!known, deliveries: store.deliveriesIn([seq]).map(row => visible(current(row))) };
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 }) {
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
       : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
@@ -455,10 +475,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     }
     // Only a text that another agent may read can keep a chain going.
     const readers = recipients.filter(agent => agent !== "operator");
-    const depth = sender !== "operator" && readers.length ? nextDepth(message) : 0;
+    const depth = sender !== "operator" && readers.length ? nextDepth(message, heard, reported) : null;
     const toOperator = sender !== "operator" && !readers.length;
     if (toOperator) stopAt(chains.nextAnswer(message, clock()));
-    const prepared = prepare(message, operation, digest, recipients, false, depth);
+    const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs);
     if (depth) refuseFull(prepared);
     const seq = store.atomic(() => {
       if (toOperator) chains.addAnswer(sender);
@@ -470,9 +490,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return seq;
   }
 
-  function nextDepth(message: Posted) {
-    const next = chains.next(message, clock());
-    if ("depth" in next) return next.depth;
+  function nextDepth(message: Posted, heard: Depth, reported: number): Depth {
+    const next = chains.next(message, clock(), heard, reported);
+    if ("depth" in next) return next;
     return stopAt(next);
   }
   function stopAt(end: { refused: TextRefused; news: boolean }): never;
@@ -558,7 +578,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (!name.safeParse(agentId).success) {
         return { available: false, reason: "That is not an agent of this workspace." };
       }
-      const refusal = transport.refusal(agentId);
+      const refusal = transport.refusal(agentId) ?? transport.senderRefusal("operator", agentId);
       return refusal ? { available: false, reason: refusal.reason } : { available: true };
     },
 
@@ -575,10 +595,21 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return take(message, () => to, `post:${message.sender}:${message.operationId}`).deliveries;
     },
 
-    write(input: Posted, admit: () => string[]) {
+    write(input: Posted, admit: () => string[], carried?: Carried) {
       const message = parse(posted, input, "The message");
-      return take(message, admit, `post:${message.sender}:${message.operationId}`);
+      return take(message, admit, `post:${message.sender}:${message.operationId}`, carried);
     },
+
+    recall(id: string, agent: string, reason: string) {
+      return unit(() => {
+        const row = store.delivery(seqOf(id), agent);
+        if (row?.state !== "queued") return false;
+        move(row, "failed", clean(reason));
+        return true;
+      });
+    },
+    depthOf: (id: string) => chains.depthOf(seqOf(id)),
+    heardBy: chains.heardBy,
 
     read(id: string) {
       const row = store.bySeq(seqOf(id));
