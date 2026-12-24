@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
 import { held } from "../shared/held";
-import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere } from "../shared/secret";
+import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { seed } from "../fixtures";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -1183,8 +1183,17 @@ test("a confirmed text that looks like a secret stays on this computer and with 
   state = done(state, lead(here.id));
   for (let times = 0; times < 3; times++) state = step(state)?.state ?? state;
   expect(waited()).toEqual(failed);
+  // It waits for the agent that was named, also when nobody holds the role, and never for the next one.
+  state = done(state, toRole(here.id, " Four."));
+  const fourth = () => state.view.messages.find(message => message.text === `${text} Four.`)!.deliveries;
   // Nobody holds it, so nobody can be named.
   state = done(state, { kind: "revoke", agentId: here.id, ...rules(state) });
+  for (let times = 0; times < 9; times++) state = step(state)?.state ?? state;
+  expect(fourth()).toEqual([{ agent: here.id, state: "queued", reason: secretWaits("builder") }]);
+  const vacated = state;
+  state = done(state, lead(next.id));
+  expect(fourth()).toEqual([{ agent: here.id, state: "failed", reason: secretMoved }]);
+  state = vacated;
   refused(state, toRole(here.id), "unavailable");
   expect(run(state, toRole(here.id)).outcome).toMatchObject({ message: secretNeedsReader("builder") });
 });

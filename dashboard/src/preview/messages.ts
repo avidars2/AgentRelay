@@ -1,7 +1,7 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
 import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
-import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere } from "../shared/secret";
+import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { refuseWakes, wakeChat } from "./chats";
 import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, primaryOf, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
@@ -92,9 +92,13 @@ function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined, s
 
 // The same for a text that waits already. An agent that cannot receive text now
 // does not end its wait, because a new session or another primary still can.
-function barrier(view: WorkspaceView, { to, sender }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
+function barrier(view: WorkspaceView, { to, sender, secretConfirmed }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
+  // It waits for the agent that was named, and for no other primary.
+  if (secretConfirmed && to.kind === "role" && !(agent?.primary && agent.role === to.role && isActive(view, agent))) {
+    return { state: "queued", reason: secretWaits(to.role) };
+  }
   const stop = barrierTo(view, to, agent, sender);
-  return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role"
+  return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role" && !secretConfirmed
     ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
 }
 
