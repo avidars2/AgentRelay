@@ -53,7 +53,7 @@ async function start(t: TestContext, home: string, folder: string, name: string,
 
 test("two chats join, write to each other while idle, are woken, reach the limits, go on and are frozen",
   { timeout: 120_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" }, async t => {
-    const { f, codex } = await desk(t, undefined, undefined, true);
+    const { f, codex } = await desk(t, undefined, undefined, undefined, true);
     // The page of the operator, which sees only what the service sends to it.
     const page = await f.tab();
 

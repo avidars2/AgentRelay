@@ -196,6 +196,9 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "handoff": return `Hand “${view.tasks.find(task => task.id === intent.taskId)?.title ?? intent.taskId}” to ${name(intent.target)}`;
     case "wake": return `Turn waking ${intent.enabled ? "on" : "off"} for ${name(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} for the whole workspace`;
+    case "wake_total": return `Allow up to ${intent.perHour} wakes an hour in the whole workspace`;
+    case "inbox_hold": return `Let a look at the inbox get texts once in ${intent.minutes} minutes at a limit`;
+    case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
     case "grant": return `Start a working session for ${intent.name}`;

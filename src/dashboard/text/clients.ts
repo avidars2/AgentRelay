@@ -11,6 +11,8 @@ import {
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
 import { limiter } from "./frames.js";
+import type { Look } from "../wake/index.js";
+import { placeOf } from "../wake/programs.js";
 import type { Kinds } from "./router.js";
 import type { Grant, TextRules } from "./rules.js";
 
@@ -48,10 +50,23 @@ class Refused extends Error {
 const refuse = (code: keyof typeof reasons): never => { throw new Refused(code, reasons[code]); };
 const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "frozen" ? code : "held";
 
-type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void };
+// What a wait says at its end when a limit on wakes held texts back. The same words
+// for both limits, so that nobody learns what other agents did.
+const limitedNow = "Texts wait, but the wakes of this hour are used up. Do not call wait again in this turn. The texts come when there is " +
+  "room again, or when the user asks this chat to look.";
+
+// The same for a look at the inbox. The time is that of its own last look.
+const limitedLook = (until: string) => "More texts wait, but the wakes of this hour are used up. Do not call inbox again before " + until +
+  ". Then a look gets them. Tell the user, and go on without them. If there is room earlier, a notice comes where this chat can be woken.";
+
+// hand: gives it what waits, if a limit allows that. first: the chat calls it just now.
+type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void;
+  hand(first: boolean): boolean };
 type Connection = {
   fingerprint: string;
   claims: Claims | null;
+  // Where the folder that it named was at that moment. A link can change later.
+  place: string | null;
   // Its agent, as last seen. Only for text that waits. Each call asks again.
   agent: string | null;
   waits: Wait[];
@@ -78,6 +93,9 @@ export type ChatNow = {
   // long that still holds back every Codex chat, or null.
   unsettled: number | null;
   calledAt: number | null;
+  // What the client says about itself. It only chooses between programs that the
+  // service found.
+  version: string | null;
 };
 // Longer than the pause that a program makes before it renews its wait.
 const listenBreakMs = 10_000;
@@ -100,7 +118,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   changed(): void;
   // Decides whether a wait may say that a text waits, and hears of each inbox
   // call that was answered.
-  wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void };
+  // mayHand: whether a wait may hand over what waits now. hasRoom: whether it may take
+  // a text that comes just now. look: what a look at the inbox may take. count: it does. limited: a limit is why it did not.
+  // keepFolder: this agent says that it works there.
+  wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void; mayHand(agent: string, first: boolean): boolean;
+    look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
+    keepFolder(agent: string, folder: string): void };
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -134,6 +157,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (agent === connection.agent) return;
     connection.agent = agent;
     if (agent === null) return;
+    // Its session may have begun after it said hello.
+    remember(connection);
     if (connection.claims) heard(connection.fingerprint, agent, connection.claims);
     const isNew = kinds.of(agent) === null;
     if (kinds.settle(agent, "client")) transport.open(agent);
@@ -159,6 +184,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // doubt for this key alone, or a false claim could keep its owner from waking.
   const known = new Set<string>();
   const threads = new Map<string, string>();
+  // Where a chat with access works: the place that it named, and where that name leads now.
+  function placesOf({ fingerprint, claims, place }: Connection) {
+    const agent = place !== null && rules.grantOfKey(fingerprint)?.session;
+    return agent ? [...new Set([place, placeOf(claims!.folder!)!])].map(folder => ({ agent, folder })) : [];
+  }
+  // The wake service keeps them.
+  function remember(connection: Connection) {
+    for (const { agent, folder } of placesOf(connection)) wakes.keepFolder(agent, folder);
+  }
+  // Where connected agents of this computer say that they work now.
+  const workplaces = () => [...connections.values()].flatMap(placesOf);
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
@@ -245,7 +281,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       : wake.route === "codex" ? `${wake.route} ${wake.thread}` : null;
     const fixed = connection.claims && target(connection.claims);
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
+    // The same name again says nothing new, also when it leads elsewhere by now.
+    if (connection.claims?.folder !== claims.folder) connection.place = claims.folder === undefined ? null : placeOf(claims.folder);
     connection.claims = claims;
+    remember(connection);
     follow(connection, rules.grantOfKey(caller.fingerprint));
     if (connection.agent !== null) heard(caller.fingerprint, connection.agent, claims);
     announce();
@@ -316,14 +355,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     try { store(); } catch (error) { if (!sent) throw error; }
   }
 
-  // Opens the way for texts of this agent into one answer. taken() is told of
-  // each text that comes after the first look.
-  function collect(agent: string, taken = () => {}) {
+  // Opens the way for texts of this agent into one answer. admits() may refuse one,
+  // which then goes on waiting.
+  function collect(agent: string, admits: (text: string) => boolean) {
     const { texts, add } = page();
     const asked = transport.ask(agent, { add(text: Outbound) {
-      if (!add(handed(text.delivery.split(":")[0]!, text.copy, false))) return false;
-      taken();
-      return true;
+      const id = text.delivery.split(":")[0]!;
+      return admits(id) && add(handed(id, text.copy, false));
     } });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
@@ -347,13 +385,15 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       }
       return;
     }
-    const open = collect(agent);
+    const look = wakes.look(agent);
+    const open = collect(agent, look.takes);
     let looked = false, sent = false;
     try {
       open.offer();
+      look.count(open.texts.map(({ message }) => message));
       looked = true;
     } finally {
-      open.close(() => sent = looked && answer(caller, id, answered(agent, open.texts)));
+      open.close(() => sent = looked && answer(caller, id, { ...answered(agent, open.texts), ...look.until !== null && { reason: limitedLook(look.until) } }));
     }
     if (sent) storeAfter(true, () => wakes.read(agent));
   }
@@ -364,7 +404,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     // told of nothing meanwhile. Its end could start a turn that finds nothing.
     if (handover) goesOn(agent);
     if (connection.waits.some(open => open.handover === handover)) refuse("busy");
-    const entry: Wait = { id, handover, agent, until: clock() + ms, finish: () => {} };
+    const entry: Wait = { id, handover, agent, until: clock() + ms, finish: () => {}, hand: () => false };
     const over = () => {
       if (entry.timer !== undefined) timers.clear(entry.timer);
       entry.timer = undefined;
@@ -389,25 +429,55 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       }
       return arm(entry);
     }
-    let first = true;
-    // Only once the store has recorded that the text left.
-    const open = collect(agent, () => { if (!first && open.texts.length === 1) queueMicrotask(() => finishSafely(entry, "texts")); });
+    // Set while review() or the call itself has decided. Otherwise a text that comes
+    // is taken only when no limit is reached, and the first one is counted.
+    let allowed = false, counted = false;
+    const open = collect(agent, () => {
+      if (counted) return true;
+      if (!allowed && !wakes.hasRoom(agent)) return false;
+      wakes.count(agent);
+      counted = true;
+      // Only once the store has recorded that the text left.
+      queueMicrotask(() => finishSafely(entry, "texts"));
+      return true;
+    });
     entry.finish = end => {
       if (!over()) return;
       connection.calledAt = clock();
       const stopped = end === "frozen" || end === "held" || end === "expired";
-      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts),
-        ...(stopped && { waiting: 0 }) }));
+      open.close(() => {
+        const now = answered(agent, open.texts);
+        return answer(caller, id, { end: open.texts.length ? "texts" : end, ...now, ...(stopped && { waiting: 0 }),
+          ...end === "time" && !open.texts.length && now.waiting > 0 && wakes.limited(agent) && { reason: limitedNow } });
+      });
     };
-    try {
-      open.offer();
-    } catch (error) {
-      if (over()) open.close(() => false);
-      throw error;
+    entry.hand = first => {
+      try {
+        if (!wakes.mayHand(agent, first)) return false;
+        allowed = true;
+        open.offer();
+      } catch (error) {
+        if (over()) open.close(() => false);
+        throw error;
+      } finally { allowed = false; }
+      if (!open.texts.length) return false;
+      entry.finish("texts");
+      return true;
+    };
+    if (!entry.hand(true)) arm(entry);
+  }
+  // Lets an open wait of this agent take what waits. Whether one did.
+  function hand(agent: string) {
+    for (const [caller, connection] of connections) if (connection.agent === agent) {
+      const entry = connection.waits.find(open => open.handover);
+      if (!entry || endNow(entry)) continue;
+      // Nobody asked now, but the wait still gets its one answer.
+      try { if (entry.hand(false)) return true; } catch (error) {
+        answer(caller, entry.id, explain(error));
+        return true;
+      }
     }
-    first = false;
-    if (open.texts.length) entry.finish("texts");
-    else arm(entry);
+    return false;
   }
 
   // Ends a wait without handover when a text waits that a wake may tell of now.
@@ -518,7 +588,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { fingerprint: caller.fingerprint, claims: null, agent: null, waits: [], listening: false, calledAt: null };
+        connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null };
         connections.set(caller, connection);
       }
       let result: Result | void;
@@ -547,6 +617,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         heard(caller.fingerprint, agent, claims);
         const target = targetOf(claims);
         if (target !== null) away.set(agent, target);
+        // A link that it named may lead elsewhere by now.
+        try { remember(connection); } catch { /* It was stored when the chat said it. */ }
       }
       for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
       if (connection.pause !== undefined) timers.clear(connection.pause);
@@ -570,9 +642,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       transport.sweep();
     },
 
-    claimsOf, unsettledUntil, prod,
+    claimsOf, unsettledUntil, prod, hand, workplaces,
+    // Until when an agent with access that has not said hello since the start of the
+    // service may still be on its way back, or 0.
+    mayReturnUntil: (agent: string) => clock() < settledAt && !known.has(agent) && rules.grantOf(agent) ? settledAt : 0,
     // Whether a wake could reach any connected chat. Costs no look at the store.
-    anyToWake: () => [...connections.values()].some(({ claims, listening }) => listening || (claims !== null && claims.wake.route !== "none")),
+    anyToWake: () => [...connections.values()].some(({ claims, listening, waits }) => listening || waits.length > 0 || (claims !== null && claims.wake.route !== "none")),
     // The chats of all connected agents with a stored session, also an ended one.
     chats(): ReadonlyMap<string, ChatNow> {
       const all = [...connections.values()].flatMap(({ fingerprint, claims, listening, calledAt }) => {
@@ -585,6 +660,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const doubtful = contested();
       return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
+        version: claims.version ?? null,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
         contested: target !== null && (doubtful.has(target) || (threads.get(fingerprint) ?? target) !== target)
       }]));

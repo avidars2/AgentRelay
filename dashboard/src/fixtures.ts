@@ -55,7 +55,7 @@ export function seed(scenario: Scenario): State {
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], woken: {}, ignored: {},
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], woken: {}, ignored: {}, looked: {},
     depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
   };
   // Every other agent is a guest. Only Heron has not said how it takes text.

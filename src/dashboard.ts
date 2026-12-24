@@ -9,6 +9,7 @@ import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
 import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
 import { runsFrom } from "./dashboard/program.js";
+import { codexNamed } from "./dashboard/wake/programs.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
 
@@ -27,9 +28,10 @@ served on this computer only.
                  only AgentRelay uses, or leave this out.
   --lan ADDRESS  Turn on pairing with other machines, on this private IPv4 address
                  of this computer. Uses the credential store of this computer.
-  --codex PROGRAM  The Codex program that wakes idle Codex chats, as a name or an
-                 absolute path. Without it "codex" is looked up in the PATH. Each
-                 wake uses the Codex sign-in of this computer.
+  --codex PROGRAM  The Codex program that wakes idle Codex chats, as a full
+                 path, or as a name that is looked up in the PATH. Without it "codex" is looked up in the PATH, then
+                 in the Codex extension of VS Code. The page shows which one is
+                 used. Each wake uses the Codex sign-in of this computer.
   --link         Ask the dashboard that already runs for a new sign-in link. It is
                  printed in the terminal where the dashboard was started, never
                  here. An earlier link that was not used stops working. Browsers
@@ -81,8 +83,8 @@ async function startDemo(port: number) {
 const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
-const startLive = (port: number, lan: string | undefined, codex = "codex") => assemble({
-  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex, runsFrom: runsFrom(),
+const startLive = (port: number, lan: string | undefined, codex?: string) => assemble({
+  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex), runsFrom: runsFrom(),
   ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");

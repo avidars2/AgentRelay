@@ -47,8 +47,14 @@ export type Story = {
 };
 
 const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
+// The start values of the service. What is spent is counted from the events.
+const waking: NonNullable<WorkspaceView["waking"]> = { enabled: true, perHour: 30, mostPerHour: 120, total: { perHour: 100, most: 600, lastHour: 0, roomAt: null },
+  inboxHold: { minutes: 10, least: 5, most: 60 },
+  codex: { refused: [], folders: [{ folder: "/work/old-tools", here: false, chats: [{ id: "fern", name: "Fern" }] }],
+    programs: [{ program: "/work/old-tools/bin/codex", from: "path", version: "0.179.0", blockedBy: ["/work/old-tools"] },
+    { program: "/Users/operator/.vscode/extensions/openai.chatgpt-26.1218.1-darwin-arm64/bin/macos-aarch64/codex", from: "vscode", version: "0.180.0" }] } };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, forget_folder: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
@@ -364,7 +370,7 @@ export const stories: Record<Scenario, Story> = {
   "Joined chats": {
     ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
-    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+    joined: { waking,
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
     chats: {
@@ -393,7 +399,7 @@ export const stories: Record<Scenario, Story> = {
   "Paired computers": {
     ...normalDay, client: "client-linden", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
-    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+    joined: { waking,
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
         sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
