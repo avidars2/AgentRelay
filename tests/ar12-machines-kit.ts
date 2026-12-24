@@ -31,8 +31,8 @@ export async function admits(f: Service, name: string, role: string, shown = nam
 
 // Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each operator has
 // given both a session, and both have routes in both directions.
-export async function across(t: TestContext) {
-  const pair = await twoMachines(t);
+export async function across(t: TestContext, codex?: Parameters<typeof twoMachines>[1]) {
+  const pair = await twoMachines(t, codex);
   const { host, away } = pair;
   const sable = await joins(host, "Sable", "builder");
   const iris = await joins(away, "Iris", "reviewer");

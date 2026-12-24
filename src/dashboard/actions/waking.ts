@@ -8,7 +8,8 @@ import type { Body, Step } from "./tasks.js";
 export interface WakeControls {
   // The highest limit accepted.
   most: number;
-  // False for a managed guest, which has no chat to wake.
+  // False for a managed guest, which has no chat to wake, and for a chat on
+  // another machine, which only that one can wake.
   applies(agentId: string): boolean;
   set(agentId: string, setting: WakeSetting): void;
   setAll(enabled: boolean): void;
@@ -19,7 +20,7 @@ export const noWaking = "Waking chats is not connected to this workspace service
 export function setWake(agentId: string, { enabled, perHour }: WakeSetting, waking: WakeControls) {
   // To turn it off must never fail because of the number that goes with it.
   need(!enabled || perHour <= waking.most, "invalid", `Choose at most ${waking.most} wakes an hour.`);
-  need(waking.applies(agentId), "invalid", "This agent is a managed guest. It has no chat to wake.");
+  need(waking.applies(agentId), "invalid", "This agent is a managed guest, or a chat on another computer. Nothing here can wake it.");
   waking.set(agentId, { enabled, perHour: Math.min(perHour, waking.most) });
 }
 

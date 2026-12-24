@@ -737,7 +737,8 @@ The stricter machine wins. A limit that the other machine applies shows as
 - It speaks for each of its chats that has a session here, within the rules and
   limits of this machine.
 - It says anything about the delivery of texts that went to it.
-- It holds its own texts, or takes them back.
+- It holds its own texts, or takes them back, also after one has woken its reader.
+  Each text and each wake still counts.
 - **It stops an agent here.** One text with a false `depth` counts like a long
   chain. Its reader can then write to no agent, also not on this machine, until the
   operator lets the agents go on. Then one more text does it again. This is
