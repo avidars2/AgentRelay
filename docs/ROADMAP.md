@@ -7,7 +7,7 @@ show progress. This checklist defines acceptance even if every issue is closed.
 
 ## Execution order
 
-**AR2 → AR3 → AR5 → AR6 → AR4 → AR7 → AR8 → AR9 → AR10.**
+**AR2 → AR3 → AR5 → AR6 → AR4 → AR12 → AR11 → AR7 → AR8 → AR9 → AR10.**
 IDs stay stable for existing links and issues. Prioritize a real Mac to
 Windows handoff before the dashboard. Use the CLI for operator decisions
 until AR4. Pairing, revocation, task authority and freeze must work without
@@ -114,14 +114,39 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 - [ ] **Gate** Owner reviews design and service behavior, verifies live
   Mac–Windows operation and records acceptance separately from PR merge.
 
-## Later gates · planning only
+## AR12 · Existing chats · planned, early build approved
 
-- [ ] **AR12 · Existing chats** Planned to follow AR4, before AR11.
-  See the [brief](milestones/AR12.md) and
-  [epic #57](https://github.com/avidars2/AgentRelay/issues/57). A chat that is already open in
-  VS Code joins the workspace, appears in the dashboard and exchanges text
-  with the other chats. A message starts a turn in an idle chat where its
-  client supports that.
+[Brief](milestones/AR12.md) · [Decision record](adr/0002-existing-chats.md) ·
+[Epic #57](https://github.com/avidars2/AgentRelay/issues/57). After AR4, before
+AR11. A chat that is already open in VS Code joins the workspace, appears in
+the dashboard and exchanges text with the other chats. A message starts a turn
+in an idle chat where its client supports that.
+
+**Early exception.** On 24 December 2026 the owner allowed AR12 to be built
+before AR4 is accepted, on the branch `epic/ar12`. Nothing is merged into main
+without him. This does not open the milestone or accept AR4.
+
+- [ ] **12.1** #58 test each client's way to start a turn in an idle chat.
+  Tested in terminal sessions and similar hosts. In the VS Code panel each
+  client was woken once after less than a minute. Long idle times, Stop and a
+  reload there are open.
+- [ ] **12.2** #59 record the decisions and update the architecture text.
+- [ ] **12.3** #60 carry text for chats in the service, and between agents by
+  route, with states, limits and freeze.
+- [ ] **12.4** #61 build the connector, its binding to one conversation, the
+  lasting key of #51 and the install for three clients.
+- [ ] **12.5** #62 wake an idle chat through its client's own route, with a
+  fixed notice, limits and counts.
+- [ ] **12.6** #63 show joined chats, how each is reached, waiting texts and
+  how to add an agent, in four designs and the preview.
+- [ ] **12.7** #64 carry text between chats on two paired machines.
+- [ ] **12.8** #65 verify end to end with two clients, write the install,
+  recovery and rollback guides and state every gap.
+- [ ] **Gate** The owner has a Claude Code chat and a Codex chat in VS Code
+  join, gives each a session, sends from one to the other while both are idle,
+  sees both texts in the dashboard, stops it with freeze and records acceptance.
+
+## Later gates · planning only
 
 - [ ] **AR11 · Remote operator access** Planned to follow AR12, before AR7.
   See the [brief](milestones/AR11.md). Reach the

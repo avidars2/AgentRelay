@@ -9,6 +9,8 @@ chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
 passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
 was accepted. AR5 and AR6 were accepted. AR4 is active under [#21](https://github.com/avidars2/AgentRelay/issues/21).
+[AR12](docs/milestones/AR12.md) comes next. It will let chats that are already open join
+and message each other.
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
