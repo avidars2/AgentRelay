@@ -120,6 +120,33 @@ test("Windows protects the secret for the current user and passes path and secre
   assert.match(scripts.read, /ProtectedData\]::Unprotect\(/);
 });
 
+test("adding a secret never replaces one that exists, and everyone gets the stored one", async () => {
+  const env = { SystemRoot: "C:\\Windows" };
+  for (const platform of ["darwin", "win32"] as const) {
+    const kept = new Map<string, string>();
+    const { calls, run } = recorder((_, args, input) => {
+      const adding = platform === "darwin" ? args[0] === "-i" : args.at(-1) === scripts.add;
+      if (!adding) return kept.has(name) ? { code: 0, stdout: kept.get(name)! } : { code: 44, stdout: "" };
+      const value = platform === "darwin" ? /^add-generic-password -a (\S+) -s agentrelay\.devices -w (\S+)\n$/.exec(input)![2]! : input.split("\n")[1]!;
+      if (kept.has(name)) return { code: 45, stdout: "" };
+      kept.set(name, value);
+      return { code: 0, stdout: "" };
+    });
+    const store = platformCredentialStore({ platform, env, run });
+    assert.equal(await store.add(name, secret), secret);
+    assert.equal(await store.add(name, other), secret);
+    for (const call of calls) assert.ok(!call.args.join(" ").includes(secret), "secret in arguments");
+    await failure(store.add("a b", secret));
+    await failure(store.add(name, "short"));
+    await failure(platformCredentialStore({ platform, env, run: async () => ({ code: 44, stdout: "" }) }).add(name, secret));
+  }
+  await failure(platformCredentialStore({ platform: "linux" }).add(name, secret));
+  // The file appears under its name in one step that refuses an existing one.
+  assert.match(scripts.add, /Flush\(\$true\).*\[IO\.File\]::Move\(\$new,\$path\)\}finally\{\[IO\.File\]::Delete\(\$new\)\}$/);
+  assert.match(scripts.add, /NewGuid/);
+  assert.doesNotMatch(scripts.add, /Replace|Move\(\$new,\$path,/);
+});
+
 test("a native store fails closed on any answer it cannot trust", async () => {
   for (const platform of ["darwin", "win32"] as const) {
     const env = { SystemRoot: "C:\\Windows" };

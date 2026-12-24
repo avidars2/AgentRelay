@@ -12,6 +12,13 @@ export interface CredentialStore {
   delete(name: string): Promise<void>;
 }
 
+// For a secret that several processes may want to make at the same time.
+export interface SharedStore extends CredentialStore {
+  // Keeps the secret only when the entry is missing. The answer is what is
+  // stored afterwards, so everyone who asks gets the same one.
+  add(name: string, secret: string): Promise<string>;
+}
+
 // Carries no detail on purpose. Tool output could hold a secret.
 export class CredentialFailure extends Error {
   // Damaged: the entry is there and unusable. Trying again cannot help.
@@ -49,10 +56,12 @@ const damaged = 45;
 type Tool = {
   read(name: string): ReturnType<Run>;
   write(name: string, secret: string): ReturnType<Run>;
+  // Must leave an entry that exists as it is, in one step.
+  add(name: string, secret: string): ReturnType<Run>;
   remove(name: string): ReturnType<Run>;
 };
 
-function native(tool: Tool): CredentialStore {
+function native(tool: Tool): SharedStore {
   async function get(name: string) {
     if (!nameShape.test(name)) throw new CredentialFailure();
     const { code, stdout } = await tool.read(name).catch(() => ({ code: null, stdout: "" }));
@@ -72,6 +81,13 @@ function native(tool: Tool): CredentialStore {
       const stored = await get(name);
       if (!stored || !timingSafeEqual(Buffer.from(stored), Buffer.from(secret))) throw new CredentialFailure();
     },
+    async add(name, secret) {
+      if (!nameShape.test(name) || !secretShape.test(secret)) throw new CredentialFailure();
+      await tool.add(name, secret).catch(() => undefined);
+      const stored = await get(name);
+      if (!stored) throw new CredentialFailure();
+      return stored;
+    },
     async delete(name) {
       if (!nameShape.test(name)) throw new CredentialFailure();
       const { code } = await tool.remove(name).catch(() => ({ code: null }));
@@ -82,11 +98,13 @@ function native(tool: Tool): CredentialStore {
 
 // macOS login keychain. The interactive mode of the tool reads the command
 // from stdin, which keeps the secret out of the process list.
-export function keychainStore(run: Run, service: string): CredentialStore {
+export function keychainStore(run: Run, service: string): SharedStore {
   const tool = "/usr/bin/security";
   return native({
     read: name => run(tool, ["find-generic-password", "-a", name, "-s", service, "-w"], ""),
     write: (name, secret) => run(tool, ["-i"], `add-generic-password -U -a ${name} -s ${service} -w ${secret}\n`),
+    // Without -U the tool refuses an entry that exists.
+    add: (name, secret) => run(tool, ["-i"], `add-generic-password -a ${name} -s ${service} -w ${secret}\n`),
     remove: name => run(tool, ["delete-generic-password", "-a", name, "-s", service], "")
   });
 }
@@ -118,24 +136,32 @@ export function dpapiScripts(service = product.service, folder = product.folder)
       "$new=$path+'.new';$file=[IO.File]::Create($new);" +
       "try{$file.Write($blob,0,$blob.Length);$file.Flush($true)}finally{$file.Dispose()};" +
       "if([IO.File]::Exists($path)){[IO.File]::Replace($new,$path,[NullString]::Value)}else{[IO.File]::Move($new,$path)}",
+    // A file of its own for each writer. Move refuses a target that exists.
+    add: prelude(2) + "$secret=[string]$lines[1];if($secret -cnotmatch '^[a-f0-9]{64}\\z'){exit 1};" +
+      "[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path));" +
+      "$blob=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($secret),$salt,$scope);" +
+      "$new=$path+'.'+[Guid]::NewGuid().ToString('N')+'.new';" +
+      "try{$file=[IO.File]::Create($new);try{$file.Write($blob,0,$blob.Length);$file.Flush($true)}finally{$file.Dispose()};" +
+      "[IO.File]::Move($new,$path)}finally{[IO.File]::Delete($new)}",
     remove: prelude(1) + "foreach($file in @($path,($path+'.new'))){if([IO.File]::Exists($file)){[IO.File]::Delete($file)}}"
   };
 }
 
-export function dpapiStore(run: Run, systemRoot: string, scripts: ReturnType<typeof dpapiScripts>): CredentialStore {
+export function dpapiStore(run: Run, systemRoot: string, scripts: ReturnType<typeof dpapiScripts>): SharedStore {
   const shell = win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const call = (script: string, input: string) =>
     run(shell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], input);
   return native({
     read: name => call(scripts.read, name + "\n"),
     write: (name, secret) => call(scripts.write, `${name}\n${secret}\n`),
+    add: (name, secret) => call(scripts.add, `${name}\n${secret}\n`),
     remove: name => call(scripts.remove, name + "\n")
   });
 }
 
-function unavailable(reason: string): CredentialStore {
+function unavailable(reason: string): SharedStore {
   const refuse = async () => { throw new CredentialFailure(); };
-  return { capability: () => ({ available: false, reason }), get: refuse, set: refuse, delete: refuse };
+  return { capability: () => ({ available: false, reason }), get: refuse, set: refuse, add: refuse, delete: refuse };
 }
 
 // The only store a normal launch can get. No setting selects another one,
@@ -147,7 +173,7 @@ export function platformCredentialStore(host: {
   env?: Record<string, string | undefined>;
   run?: Run;
   label?: string;
-} = {}): CredentialStore {
+} = {}): SharedStore {
   const { platform = process.platform, env = process.env, run = spawnRun, label } = host;
   if (label !== undefined && !/^[a-z0-9]{4,20}$/.test(label)) throw Error("Invalid check label");
   const { service, folder } = label === undefined ? product

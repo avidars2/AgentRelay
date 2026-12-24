@@ -10,9 +10,10 @@ import type { TestContext } from "node:test";
 import { connect, type TLSSocket } from "node:tls";
 import type { Intent, Outcome } from "../dashboard/src/contracts.js";
 import {
-  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceIntent, type DeviceLog, type DeviceMachine, type DeviceOptions,
+  CredentialFailure, createDeviceProvider, type DeviceIntent, type DeviceLog, type DeviceMachine, type DeviceOptions,
   type DeviceService
 } from "../src/dashboard/devices/index.js";
+import type { SharedStore } from "../src/dashboard/devices/credentials.js";
 import { deviceIdentity, newIdentitySecret, protocol, shortFingerprint } from "../src/dashboard/devices/identity.js";
 import { temporaryHome } from "./temp-home.js";
 
@@ -32,10 +33,16 @@ export function memoryCredentials(entries: Record<string, string> = {}) {
     state.waiting--;
     if (state.broken) throw new CredentialFailure();
   };
-  const store: CredentialStore = {
+  const store: SharedStore = {
     capability: () => ({ available: true }),
     async get(name) { await guard(); return kept.get(name) ?? null; },
     async set(name, secret) { await guard(); kept.set(name, secret); seen.add(secret); },
+    async add(name, secret) {
+      await guard();
+      if (!kept.has(name)) kept.set(name, secret);
+      seen.add(secret);
+      return kept.get(name)!;
+    },
     async delete(name) { await guard(); kept.delete(name); }
   };
   const hold = () => {
