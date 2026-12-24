@@ -32,7 +32,7 @@ export type Hold = "conflict" | "blocked" | "partial";
 export type Capability = { available: true } | { available: false; reason: string };
 
 // Working session. Separate from device trust and from being connected.
-export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000] as const;
+export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
 export const defaultSession = 7_200_000;
 export type WorkSession = {
   expires: number;

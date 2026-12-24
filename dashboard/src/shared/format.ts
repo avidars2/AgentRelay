@@ -12,10 +12,20 @@ export function span(ms: number) {
 }
 export const ago = (view: WorkspaceView, at: number | null) =>
   at === null ? "never seen" : view.now - at < 60_000 ? "just now" : span(view.now - at) + " ago";
-export const left = (view: WorkspaceView, at: number) =>
-  at <= view.now ? "expired" : span(at - view.now) + " left";
+// Whole days alone would hide up to a day of the time that a session still has.
+export function left(view: WorkspaceView, at: number) {
+  if (at <= view.now) return "expired";
+  const hours = Math.floor(Math.round((at - view.now) / 60_000) / 60);
+  return (hours >= 48 && hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : span(at - view.now)) + " left";
+}
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Local time of day, with the date once that is not today.
+export function clockOn(view: WorkspaceView, at: number) {
+  const day = (time: number) => new Date(time).toDateString();
+  return clock(at) + (day(at) === day(view.now) ? ""
+    : ` on ${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
+}
 // Date and time, so it stays true in a view that is old.
 export const moment = (at: number) => new Date(at).toLocaleString("en-GB",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

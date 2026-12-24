@@ -26,7 +26,6 @@ export type ServeOptions = {
 };
 export type TextClient = { fingerprint: string; send(frame: object): boolean; end(): void };
 
-const tierCReason = "A tier C session lasts at most 2 hours when it is started here. Use the dashboard for a longer one.";
 // Answers that a client has not read yet.
 const unreadBytes = 1_048_576;
 // What a connection may send before it has proven its key.
@@ -109,8 +108,7 @@ export async function serveTasks(directory: string, options: ServeOptions = {}) 
           return tasks.operator(input);
         } catch (error) {
           if (error instanceof Refusal) return { error: error.code };
-          const result = failure(error);
-          return result.error === "tier_c_limit" ? { ...result, reason: tierCReason } : result;
+          return failure(error);
         }
       },
       async close() {

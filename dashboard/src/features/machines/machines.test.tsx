@@ -282,14 +282,14 @@ test("removing trust previews the sessions it ends, and only then can the machin
     .getByText("Flint")).toBeVisible();
 });
 
-test("a session is extended only by choosing one of four lengths, two hours by default", async () => {
+test("a session is extended only by choosing one of five lengths, two hours by default", async () => {
   const user = userEvent.setup();
   const { sent, workspace } = await open("Laptop offline", <Machines />);
   await user.click(pick("Build laptop"));
   await user.click(pick("Extend the session of Flint"));
   const lengths = dialog().getAllByRole("radio");
   expect(lengths.map(item => item.closest("label")!.textContent))
-    .toEqual(["30 minutes", "2 hours (default)", "8 hours", "24 hours"]);
+    .toEqual(["30 minutes", "2 hours (default)", "8 hours", "24 hours", "7 days"]);
   expect(dialog().getByRole("radio", { name: "2 hours (default)" })).toBeChecked();
   expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
   expect(screen.getByRole("dialog")).toHaveTextContent("Reconnecting or trusting a machine never does.");
@@ -563,7 +563,7 @@ test("session time follows the view clock and the contract lengths", () => {
   expect(sessionClock(view, { expires: 1_000_000, paused: false })).toMatchObject({ label: "Session expired just now", tone: "warn" });
   expect(sessionClock(view, { expires: 1_000_000 + 7_200_000, paused: false })).toEqual({ label: "2 h left", tone: "ok" });
   expect(sessionClock(view, { expires: 1_000_000 - 60_000, paused: true }).label).toBe("Session expired 1 min ago");
-  expect(sessionPresets.map(presetLabel)).toEqual(["30 minutes", "2 hours", "8 hours", "24 hours"]);
+  expect(sessionPresets.map(presetLabel)).toEqual(["30 minutes", "2 hours", "8 hours", "24 hours", "7 days"]);
   expect(presetLabel(defaultSession)).toBe("2 hours");
 });
 

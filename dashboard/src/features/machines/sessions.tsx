@@ -3,7 +3,7 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
-import { ago, clock, tierText } from "../../shared/format";
+import { ago, clockOn, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
@@ -16,13 +16,6 @@ export function SessionClock({ agent }: { agent: Pick<Agent, "session"> }) {
   const { view } = useWorkspace();
   const { label, tone } = sessionClock(view, agent.session);
   return <Chip tone={tone}>{label}</Chip>;
-}
-
-// Local time of day, with the date once the end is not today.
-function endText(view: WorkspaceView, expires: number) {
-  const day = (at: number) => new Date(at).toDateString();
-  return `ends ${clock(expires)}` + (day(expires) === day(view.now) ? ""
-    : ` on ${new Date(expires).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
 }
 
 // Connection and session are separate, so an ended session on a connected
@@ -138,7 +131,7 @@ function SessionRow({ agent }: { agent: Agent }) {
     </div>
     <div className="session-time">
       <SessionClock agent={agent} />
-      {agent.session && state !== "expired" && <span className="text-muted">{endText(view, agent.session.expires)}</span>}
+      {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
     <p className="session-note">{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>

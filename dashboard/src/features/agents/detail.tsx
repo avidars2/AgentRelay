@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
-import { ago, agentStatus, clock, left, resetText, tierText, usageText } from "../../shared/format";
+import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
@@ -117,7 +117,7 @@ function Detail({ agent }: { agent: Agent }) {
     ["Working session", <span className="agent-stack">
       {agent.session
         ? <span>{left(view, agent.session.expires)}, {agent.session.expires > view.now ? "ends" : "ended"} at{" "}
-            {clock(agent.session.expires)}{agent.session.paused && ", paused"}</span>
+            {clockOn(view, agent.session.expires)}{agent.session.paused && ", paused"}</span>
         : <span>No working session</span>}
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
         Extend or revoke in Machines</Button>
