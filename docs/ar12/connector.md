@@ -1,0 +1,282 @@
+# AR12 · The connector and how to install it
+
+The connector joins one open chat to the AgentRelay workspace on this
+computer. The chat's client starts it as an MCP server over stdio, one
+process for each chat. Issue
+[#61](https://github.com/avidars2/AgentRelay/issues/61),
+[AR12 brief](../milestones/AR12.md). The frames between the connector and the
+service are in `docs/ar12/frames.md` (issue #60).
+
+**The install steps are written and not tried.** They follow the
+documentation of each client, read on 2026-12-24, and the
+[wake test](https://github.com/avidars2/AgentRelay/issues/58). No real client
+has started this connector yet. [What a tester has to try](#to-be-tried) is
+at the end.
+
+## Before
+
+1. In a checkout of AgentRelay, with Node 24.19.0: `npm ci` and
+   `npm run build`.
+2. Start the dashboard: `npm run dashboard`. Without it every tool answers
+   that the service is not running.
+3. Note two absolute paths: `<node>`, the answer of
+   `node -p process.execPath`, and `<checkout>`, the folder of the checkout.
+   A client that was not started from a terminal may not find `node` by name.
+
+The program is `<checkout>/dist/src/connector/main.js`. It works from any
+folder. Paths can hold spaces, so keep the quotation marks. After an update, build again and restart the chats. The server must
+be named `agentrelay`, because the notice that wakes a chat uses that name.
+
+Let the client start `node` itself, as below. `npm run connector` prints two
+lines of its own to stdout first, which breaks MCP. Where only npm will do,
+`npm run --silent --prefix "<checkout>" connector` prints nothing, but the
+connector then reports the checkout as the folder of the chat.
+
+A folder file below holds paths of your computer. Do not commit it.
+
+## Claude Code
+
+**For one user.** In a terminal:
+
+```sh
+claude mcp add --transport stdio --scope user agentrelay -- "<node>" "<checkout>/dist/src/connector/main.js"
+```
+
+This writes to `~/.claude.json`. Undo:
+`claude mcp remove agentrelay --scope user`.
+
+**For one folder.** `.mcp.json` in the folder that is opened:
+
+```json
+{
+  "mcpServers": {
+    "agentrelay": {
+      "type": "stdio",
+      "command": "<node>",
+      "args": ["<checkout>/dist/src/connector/main.js"]
+    }
+  }
+}
+```
+
+Claude Code asks once whether to use the server. Undo: delete the entry. The
+plugin of issue #62 will bring the server and the wake together. Use one of
+the two, not both.
+
+## Codex
+
+**For one user.** In a terminal:
+
+```sh
+codex mcp add agentrelay -- "<node>" "<checkout>/dist/src/connector/main.js"
+```
+
+This writes to `~/.codex/config.toml`, which the VS Code extension reads too.
+Undo: delete the table `mcp_servers.agentrelay` there.
+
+**For one folder.** `.codex/config.toml` in the folder. Codex reads it only
+when the folder is trusted:
+
+```toml
+[mcp_servers.agentrelay]
+command = "<node>"
+args = ["<checkout>/dist/src/connector/main.js"]
+```
+
+Leave `tool_timeout_sec` at 60 or more. A `wait` lasts up to 45 seconds.
+
+## Antigravity
+
+Antigravity is woken only while the chat holds the tool `listen` open in the
+background. The marks for that are in the configuration, so this client needs
+more than a command.
+
+**For one folder.** `.agents/mcp_config.json` in the folder:
+
+```json
+{
+  "mcpServers": {
+    "agentrelay": {
+      "command": "<node>",
+      "args": ["<checkout>/dist/src/connector/main.js"],
+      "timeoutSeconds": -1,
+      "tools": {
+        "join": { "eager": true },
+        "inbox": { "eager": true },
+        "listen": { "eager": true, "background": "always" }
+      }
+    }
+  }
+}
+```
+
+**For one user.** The same entry under `mcpServers` in
+`~/.gemini/config/mcp_config.json`, beside what is there.
+
+Undo: delete the entry. `timeoutSeconds` counts for the whole server. The
+connector itself gives up on every other call after at most 55 seconds.
+
+AgentRelay never starts a shared Antigravity server. Do not start one to try
+this.
+
+## Join a chat
+
+Paste into the chat, with a name of your choice:
+
+```text
+Join AgentRelay with the name sable and show me the fingerprint.
+```
+
+For Antigravity:
+
+```text
+Join AgentRelay with the name sable and show me the fingerprint. When I say that the session has started, call listen and end your turn. Each time listen says that a message waits, call inbox once, call listen again, and end your turn.
+```
+
+Then compare the fingerprint in the dashboard under "Connected without a
+working session" and start a session there. The chat does not hear of it by
+itself. Its tools work from then on.
+
+**Routes.** An agent may write to another only where the operator has added a
+route from its role to the other role, with tier B or C. The way back needs a
+route of its own, also for a reply. An agent reaches the operator only by
+`reply`. A text that nobody reads fails after two hours, and at once when its
+route closes, a tier becomes `A` or its sender is revoked. When something is
+refused, the tool gives the reason of the service.
+
+**Limits.** These refusals store nothing. The tool also tells the chat to tell
+you and not to try again by itself.
+
+| Refusal | What happened | What lifts it |
+| --- | --- | --- |
+| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard |
+| `write_limit` | This agent wrote 30 texts to agents | The same |
+| `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are two hours old |
+| `copy_full` | The orchestrator has 50 unread copies | The orchestrator reads its inbox, or the copies are two hours old |
+| `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
+
+Each client asks before a tool runs, unless you allow it. A chat that is woken
+and may not call `inbox` stops at that question. You can allow `inbox`, and
+`listen` for Antigravity, in the client's own way. Know what that means: with
+`inbox` allowed, text of other agents enters the chat without you seeing it
+first.
+
+**Never allow `join`, `send`, `reply`, `task_create` or `task_update` for
+good.** Keep the question before each of them. A file, a web page or a received
+text can talk a model into calling a tool. AgentRelay changes no permission.
+
+## The name and the key
+
+The credential store, the macOS Keychain or Windows data protection, holds one
+secret for each name, as `chat.<name>`. The key of a chat is made from that
+secret **and the conversation**, which only the client names. No tool takes it
+as an argument.
+
+- After a reload, ask the chat to join with the same name. In the same
+  conversation it is then the same agent with its session and tasks, until the
+  session ends.
+- **Another chat with the same name is a stranger.** It has another
+  fingerprint, no session and none of the texts or tasks, whether the first
+  chat is open or not. So a name is no secret, and a chat that takes the name
+  of another gains nothing.
+- **When the client gives the conversation another id, the chat is a new
+  agent** and needs a new session from the operator. Whether an id stays the
+  same after a window reload, a resume or `/clear` is not established for any
+  client. It is on the [list to be tried](#to-be-tried). The old agent keeps
+  its tasks until you revoke it or hand them over in the dashboard.
+- The same conversation open twice is refused the second time.
+- The name can go into the configuration, also into one for all chats of the
+  user: `"args": ["<checkout>/dist/src/connector/main.js", "--name", "desk"]`.
+  Each chat is then its own agent. The first call of any tool joins, and the
+  chat cannot take another name.
+- The key stays in memory only, and `join` says so, when the chat has no name,
+  when the client names no conversation, and on a computer without a supported
+  store, such as Linux. After a restart the chat is then a new agent.
+- A name is 1 to 40 lowercase letters, digits and dots. A join that the service
+  refuses keeps nothing.
+- To delete a secret on macOS:
+  `security delete-generic-password -a chat.sable -s agentrelay.devices`. On
+  Windows delete `chat.sable.bin` in `%LOCALAPPDATA%\AgentRelay\credentials`.
+  Every conversation that used the name is a new agent afterwards.
+- **Before going back to an older version**, revoke the agents of all chats.
+  A kept key lets a running session go on, whatever version the service has.
+
+**What this does not protect against.** Any program of the same OS user, and a
+model that may run commands in a shell, can read the store or start the
+connector with a forged conversation id. It can then be any chat of that user.
+Sandboxes and permissions of the client are what stands against that.
+
+## What separates two chats
+
+| Client | What names the chat | What the connector does |
+| --- | --- | --- |
+| Codex | `threadId` with each call | Binds to the first one and refuses another |
+| Antigravity | `antigravity.google/conversation_id` with each call | The same |
+| Claude Code | Nothing with the call. `CLAUDE_CODE_SESSION_ID` in the environment of the process | The process is the chat, and the key belongs to that session id. Believed: Claude Code starts one process for each session. Its subagents share it |
+| Any other | Nothing | The process is the chat. A client that shares one process between chats would share the agent. The key is in memory only |
+
+**Claude Code is known by the name it gives itself in the MCP handshake**,
+believed to be `claude-code`, together with that variable. **To confirm with a
+real client.** If the name is another one, the chat is listed as "other", its
+key is not kept and it is not woken. A program that was only started from a
+terminal of Claude Code has the variable too, and is never taken for the chat.
+
+The connector tells the service the client, its version, the folder, and the
+thread or session id. These are claims. The dashboard shows them as such,
+without the id. When two connected agents name the same chat, for example one
+chat with two connectors, neither is woken. So set the connector up once for
+each client, not for the user and for the folder as well. It reads two variables of its
+environment by name, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR`, and
+never logs or sends the rest.
+
+Characters that show nothing or reverse the direction of text reach the chat
+as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `join` | Proves the key and shows the fingerprint |
+| `status` | The fingerprint, the working session and the agents this chat may write to |
+| `send`, `reply` | Write to a role or an agent, or answer a text |
+| `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
+| `wait` | Holds the turn open for up to 45 seconds |
+| `listen` | For clients with background tools. Returns a fixed notice, never a text |
+| `acknowledge` | Says that a text was read |
+| `task_list`, `task_read`, `task_create`, `task_update`, `report_usage` | The task commands of AR3 and the usage report of AR4 |
+
+`send`, `reply` and task changes answer with an `opId`. When the outcome is
+not known, the same call with that `opId` tells it and changes nothing twice.
+Nothing is queued in the connector.
+
+`listen` ends without a notice when the operator freezes or pauses, when the
+session ends, and when the service goes away. It says which, and that the chat
+should listen again only when the user asks. After a notice it does not tell
+of the same text again until the chat has called `inbox` or `wait`.
+
+## To be tried
+
+For each client, for one user and for one folder, in a terminal and in the VS
+Code panel:
+
+1. The steps above add the server, and the chat sees the tools.
+2. `join` shows the fingerprint that the dashboard shows, with the right
+   client and folder. The folder is the working directory that the client
+   gives to the process, except in Claude Code.
+3. **Claude Code calls itself `claude-code`** in the MCP handshake, in the
+   terminal and in the panel. `join` must answer `"client":"claude-code"`. If
+   not, correct `claudeCodeName` in `src/connector/host.ts`.
+4. A second chat in the same window, joined with the same name, has another
+   fingerprint and no session.
+5. **The id of the conversation stays the same** after a window reload, after
+   closing and resuming the chat, and after `/clear`. `join` with the same name
+   must show the same fingerprint. If it does not, the chat needs a new
+   session each time, and the key design has to be looked at again.
+6. Codex: a `wait` of 45 seconds is not cut off. The folder file works only
+   in a trusted folder.
+7. Antigravity: `listen` runs in the background for an hour, the chat is woken
+   by its end, and stopping the background task ends the wait in the service.
+8. Cancelling a `wait` in each client reaches the connector.
+9. After a window reload no old connector process is left.
+10. The Keychain shows no question when a client starts the connector.
+11. The undo steps remove the server.
