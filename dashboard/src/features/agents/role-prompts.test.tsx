@@ -592,3 +592,20 @@ test("a link is used once, a change of one's own is no warning, and History name
   await expect.poll(() => screen.getAllByText("The builder gets no reminder of its role prompt.").map(item => item.closest(".history-entry")?.textContent).join())
     .toContain("Reminder changed");
 });
+
+test("while a dialog is open, its role is marked as not saved only when something differs", async () => {
+  const { user } = await show();
+  // Taken before: an open dialog hides the page from a search by role.
+  const builder = row("builder");
+  await openEditor(user);
+  await user.type(editor(), " More.");
+  expect(builder.getByText("Not saved yet")).toBeInTheDocument();
+  await write(user, editor(), defaultPrompts.builder);
+  expect(builder.queryByText("Not saved yet")).toBeNull();
+  await user.click(save("Close"));
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  expect(builder.getByText("Not saved yet")).toBeInTheDocument();
+  await user.click(dialog().getByRole("radio", { name: /^Once in/ }));
+  expect(builder.queryByText("Not saved yet")).toBeNull();
+});
