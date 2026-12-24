@@ -107,8 +107,8 @@ and nothing announced it, so the page kept the old time until another change. Th
 last contact now moves at most once a second and is announced each time. The
 other was a race in the test, which counted an answer before it could arrive. A
 builder session reproduced both in a Linux container: 30 of 30 runs failed before
-and 0 of 30 after, also with one CPU. The orchestrator read the change. No
-independent session reviewed it.
+and 0 of 30 after, also with one CPU. An independent session reviewed the change
+at `b4e209b` and approved it.
 
 **The hosted Mac runner is slow.** It needs about 6 times as long for the root
 tests as the Mac of the project and more for the dashboard. "a client that never
@@ -120,8 +120,9 @@ the Mac of the project and pass in the Linux job.
 
 Commit `77edc30` changes test files only. The check before a push runs the tests in
 a copy without `node_modules`, and three tests looked for it in the working
-directory. They now search upwards. The orchestrator made this change. It was not
-reviewed.
+directory. They now search upwards. The orchestrator made this change. An
+independent session reviewed it at `b4e209b` and approved it, with the higher time
+limit of `87ce67f` and the change of the workflow.
 
 ### The live dashboard
 
@@ -224,13 +225,16 @@ what nobody confirmed stays apart from active work.
 
 ## Decisions to confirm
 
-These were made during the build. Confirm or overrule each one.
+These were made during the build. Confirm or overrule each one. Decisions 1,
+10, 26 and 27 are answered. The others are still open.
 
 **What the merge changes in AR3**
 
 1. The AR3 task service behaves differently after the merge, also when nobody
-   starts the dashboard. This is an item to confirm at acceptance. The
+   starts the dashboard. The
    [list is under Rollback](#what-the-merge-changes-without-the-dashboard).
+   The owner confirmed these changes on 24 December 2026, and the new
+   dependency `ws` named there.
 
 **Sign-in**
 
@@ -295,7 +299,10 @@ A guest is a model session that you start yourself with
 
 26. `.gitleaksignore` names four findings by commit, file and line: the sample
     WebSocket key of RFC 6455 in three host tests, and one invented fingerprint in
-    the preview tests. The orchestrator added it in `2bc8eab`. It was not reviewed.
+    the preview tests. The orchestrator added it in `2bc8eab`. An independent
+    session checked at `b4e209b` that the scan reports exactly these four findings
+    without the file. Its lines name commits, so #55 needs a merge commit. After
+    a squash the scan on `main` would report all four again.
     The owner agreed to keep it on 23 December 2026. The other way was to rewrite
     the history.
 
@@ -308,8 +315,8 @@ A guest is a model session that you start yourself with
     of 10. The owner asked on 23 December 2026 to leave out hosted work that
     repeats local work where the time limit is the problem, for the project's own
     branches only. The limit of 25 minutes for forks is the orchestrator's
-    addition, so that a contributor's check can finish. Confirm it or name
-    another limit.
+    addition, so that a contributor's check can finish. The owner confirmed it
+    on 24 December 2026.
 
 ## Unsupported and known limits
 
@@ -348,6 +355,13 @@ A guest is a model session that you start yourself with
   [verification](verification.md#measurements).
 - *Tests.* Two deliberate faults were not caught by a test: the end of the slider
   in design D, and one check for changed tasks in `shared/workspace.tsx`.
+- *Machines.* If a link to a machine comes up and cannot be saved, its last contact
+  changes without a notice to the page. A reviewer showed this with a failing
+  store. The count and time of a repeated identity warning also change silently
+  once 12 warnings a minute are used up, which is intended.
+- *Hosted checks.* The 25 minutes for a fork on macOS are not measured. No test
+  covers a clock that is set back between two frames of a machine. A pull request
+  that adds a line to `.gitleaksignore` gets no high-risk warning.
 - *Hosted checks.* The dashboard unit tests do not run on macOS in CI for a
   branch of this repository. Nobody enforces the local run on a Mac: the check
   before a push runs the root tests only. Under load, "texts around crossing
@@ -533,7 +547,7 @@ approvals, so a push that waits must be approved again there.
    git revert -m 1 <merge commit of the pull request>
    ```
 
-   Leave out `-m 1` if the pull request was squashed.
+   Do not squash the pull request, see [decision 26](#decisions-to-confirm).
 2. Install and build again: `npm ci --ignore-scripts` and `npm run build`.
 3. Keep the workspace. `main` opens it, keeps all tasks, holds and reports, and
    does not use the `dash_` tables. A trigger in the store still adds a row to
