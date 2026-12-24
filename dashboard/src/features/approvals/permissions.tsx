@@ -28,11 +28,13 @@ function TierGuide() {
           {tiers.map(tier => <th key={tier} scope="col">Tier {tier}</th>)}</tr></thead>
         <tbody>{matrix.map(row => <tr key={row.label}>
           <th scope="row">{row.label}</th>
-          {tiers.map(tier => asks(tier, row.work[0]!)
+          {tiers.map(tier => row.noProfile || asks(tier, row.work[0]!)
             ? <td key={tier}><strong>Asks you</strong></td>
             : <td key={tier} className="text-muted">Allowed</td>)}
         </tr>)}</tbody>
       </table>
+      <p className="text-muted">A task to upload or spend does not start at any tier, because no profile for it can be
+        set up yet.</p>
       <p className="text-muted">Messages and reports never need approval. Only you change these
         permissions. The restrictions of each client still apply at every tier.</p>
     </details>
@@ -91,7 +93,7 @@ function AgentTiers() {
     <ActionDialog kind="tier" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
       title={`Change ${change?.name} to tier ${change?.tier}`} confirm={`Set tier ${change?.tier}`}
       tone={toC ? "danger" : "primary"}
-      acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before deploy or destructive work.`
+      acknowledge={toC ? `I confirm that ${change.name} may work at tier C and ask only before upload, spend, deploy or destructive work.`
         : undefined}
       impact={seen => change && <TierImpact seen={seen} change={change} />}
       body={(seen, { confirmed }) => {

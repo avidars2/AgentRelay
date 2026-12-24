@@ -41,6 +41,15 @@ test("discovered, paired, connected and authorized are separate columns", async 
   const host = within(row("Studio Mac"));
   expect(host.getByText("Hosts this workspace")).toBeVisible();
   expect(host.getByText("This machine")).toBeVisible();
+  // The service lists its own computer as paired, but nobody approved it.
+  expect(host.getByText("No approval needed")).toBeVisible();
+  expect(host.queryByText("Paired")).toBeNull();
+  expect(detail("Studio Mac")).toHaveTextContent("It runs this workspace, so nobody had to approve it.");
+  expect(host.getByText("This computer")).toBeVisible();
+  expect(detail("Studio Mac")).toHaveTextContent("It does not look for itself. Other computers can find it only while pairing is on.");
+  expect(detail("Studio Mac")).not.toHaveTextContent(/dvertise|iscovered/);
+  expect(detail("Studio Mac")).toHaveTextContent("7c1e-40ab-95d2 is its own.");
+  expect(detail("Studio Mac")).not.toHaveTextContent(/You approved this machine|you trusted it/);
   expect(within(detail("Studio Mac")).getByText(/runs this workspace, so its trust cannot change/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /trust in Studio Mac|Forget Studio Mac/ })).toBeNull();
 });
@@ -368,7 +377,7 @@ test("only an expired tier C session asks for a second confirmation before it re
   expect(within(session("Sable")).getByText("Tier C")).toBeVisible();
   await user.click(pick("Extend the session of Sable"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
-    "Sable works at tier C again: ask only before deploy or destructive work. That needs your explicit confirmation");
+    "Sable works at tier C again: ask only before upload, spend, deploy or destructive work. That needs your explicit confirmation");
   const confirm = dialog().getByRole("button", { name: "Set to 8 hours" });
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm);

@@ -63,7 +63,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
     expect(row(role).getByText(`“${defaultReminder(role)}”`)).toBeVisible();
   }
   const said = screen.getByRole("region", { name: "Role prompts" });
-  expect(said).toHaveTextContent("It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. The service names it with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
+  expect(said).toHaveTextContent("It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier. The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
   expect(said).toHaveTextContent("For one from a chat on another computer, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
   expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages only the primary orchestrator directs work. A supporting one does not.");
@@ -204,12 +204,13 @@ test("the default can be restored, and cannot when it is there already", async (
 });
 
 test("writing the default by hand restores it, so it follows an update", async () => {
-  const { user, elsewhere, sent } = await show();
+  const { user, elsewhere, sent, view } = await show();
   await elsewhere(now => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Mine.", policyVersion: now.policyVersion }));
   await openEditor(user);
   await write(user, editor(), `${defaultPrompts.builder}\n`);
   await user.click(save("Save the role prompt"));
-  expect(sent.at(-1)).toMatchObject({ kind: "role_prompt", prompt: null });
+  expect(sent.at(-1)).toMatchObject({ kind: "role_prompt", prompt: defaultPrompts.builder });
+  await expect.poll(() => prompt(view(), "builder").promptIsDefault).toBe(true);
 });
 
 test("the reminder can be turned off, and nothing in the text stands in the way", async () => {
@@ -395,6 +396,51 @@ test.each([["confirmed", undefined], ["refused", refusal]] as const)("a reminder
   expect(field()).toHaveValue("First. More.");
   expect(dialog().getByRole("radio", { name: /^With every message/ })).toBeChecked();
   expect(dialog().queryByText(/changed since you began/)).toBeNull();
+});
+
+test("a number that is changed while the reminder is saved is kept", async () => {
+  const { user, hold, view } = await show();
+  const go = hold();
+  const field = () => dialog().getByRole("textbox", { name: /^Number of messages/ });
+  await openReminder(user);
+  await write(user, field(), "10");
+  await user.click(save("Save the reminder"));
+  await write(user, field(), "12");
+  await go();
+  expect(prompt(view(), "builder").every).toBe(10);
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
+  await openReminder(user);
+  expect(field()).toHaveValue("12");
+  expect(dialog().queryByText(/changed since you began/)).toBeNull();
+});
+
+test("only a default that did not come from this text is named as a change since", async () => {
+  const { user, hold, elsewhere, view } = await show();
+  const mine = () => elsewhere(now => ({ kind: "role_prompt", role: "builder", promptVersion: prompt(now, "builder").version, prompt: "Mine.", policyVersion: now.policyVersion }));
+  await mine();
+  const go = hold();
+  await openEditor(user);
+  await write(user, editor(), defaultPrompts.builder);
+  await user.click(save("Save the role prompt"));
+  await user.type(editor(), " More.");
+  await go();
+  expect(prompt(view(), "builder").promptIsDefault).toBe(true);
+  await openEditor(user);
+  expect(editor()).toHaveValue(`${defaultPrompts.builder} More.`);
+  expect(dialog().queryByText(/changed since you began/)).toBeNull();
+  await user.click(save("Discard what I wrote"));
+  await user.click(save("Close"));
+  // A draft on top of "Mine.", and then the other dialog restores the default.
+  await mine();
+  await openEditor(user);
+  await user.type(editor(), " More.");
+  await user.click(save("Close"));
+  await user.click(row("builder").getByRole("button", { name: "Restore the default role prompt of the builder" }));
+  await user.click(save("Restore the default"));
+  await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+  await openEditor(user);
+  expect(editor()).toHaveValue("Mine. More.");
+  expect(dialog().getByText("The role prompt changed since you began.")).toBeVisible();
 });
 
 test("a newer text survives an answer that comes to a closed dialog, in another section too", async () => {

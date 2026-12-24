@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { join } from "node:path";
-import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretShapes, secretsIn, secretStaysHere } from "../dashboard/src/shared/secret.js";
+import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretShapes, secretsIn, secretStaysHere, secretWaits } from "../dashboard/src/shared/secret.js";
 import { createMessageProvider, MessageRefused } from "../src/dashboard/messages/index.js";
 import type { Posted } from "../src/dashboard/messages/index.js";
 import { admits, freeze, lied, meanwhile, token, joins, across, write } from "./ar12-machines-kit.js";
@@ -186,6 +186,8 @@ test("on this computer too, every waiting confirmed text fails when its role goe
     delete f.primaries.builder;
     f.provider.review();
     assert.deepEqual(f.provider.list(10).map(item => item.deliveries[0]!.state), Array(4).fill("queued"));
+    // Three wait for the role. The next primary gets none of them, so the page must not say so.
+    assert.deepEqual(f.provider.list(10).filter(item => item.to.kind === "role").map(item => item.deliveries[0]!.reason), Array(3).fill(secretWaits("builder")));
     f.primaries.builder = "moss";
     // The view says so before anybody reports the move.
     assert.deepEqual(f.provider.list(3 + 1).slice(0, 3).map(item => item.deliveries[0]!.reason), Array(3).fill(secretMoved));
@@ -351,6 +353,23 @@ test("over the service a confirmed text to a role reaches the agent that was nam
   confirmed(await f.submit({ kind: "replace", agentId: moss.id, replacementId: sable.id, evidence: "Checked.", tasks: [] }));
   assert.deepEqual([await sable.reads(), await moss.reads()], [[], []]);
   assert.equal(f.view().messages.at(-1)!.deliveries[0]!.reason, secretMoved);
+});
+
+test("over the service a confirmed text whose agent is revoked says that only this agent could get it, and fails with the next primary", slow, async t => {
+  const f = await assembled(t);
+  const role = { kind: "role", role: "builder" };
+  const [sable, wren, moss] = [await joins(f, "Sable", "builder"), await joins(f, "Wren", "builder"), await joins(f, "Moss", "builder")];
+  const first = () => f.view().messages.find(item => item.text === text)!.deliveries[0]!;
+  confirmed(await f.submit(body(role, sure(sable.id))));
+  confirmed(await f.submit({ kind: "revoke", agentId: sable.id }));
+  assert.deepEqual(first(), { agent: sable.id, state: "queued", reason: secretWaits("builder") });
+  // An ordinary text to the role does go to the next one.
+  confirmed(await f.submit({ ...body(role), text: "Hello" }));
+  assert.match(f.view().messages.find(item => item.text === "Hello")!.deliveries[0]!.reason!, /It is sent after you choose one/);
+  confirmed(await f.submit({ kind: "role", agentId: moss.id, role: "builder", primary: true }));
+  assert.deepEqual(first(), { agent: sable.id, state: "failed", reason: secretMoved });
+  assert.deepEqual([await moss.reads(), await wren.reads()], [["Hello"], []]);
+  assert.ok(secretWaits("orchestrator").length <= 240);
 });
 
 // Wren is the primary reviewer here, and a confirmed text waits for her. Then a guest

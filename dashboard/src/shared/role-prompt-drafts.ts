@@ -30,7 +30,7 @@ export function settleDrafts(drafts: Record<string, unknown>, intent: Intent): R
     if (!draft) return drafts;
     const sent = intent.prompt ?? defaultPrompts[intent.role];
     if (tidyPrompt(draft.text) === sent) return { ...drafts, [key]: { ...draft, base: sent, saved: true } };
-    // The default came back from its own dialog. This text began on what was there before.
+    // Null is sent only by the dialog that restores the default. This text began on what was there before.
     return intent.prompt === null ? drafts : { ...drafts, [key]: { ...draft, base: sent } };
   }
   if (intent.kind !== "role_reminder") return drafts;

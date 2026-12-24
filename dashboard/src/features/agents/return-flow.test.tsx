@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import type { Agent, Intent, IntentBody, Outcome, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
+import { tierText } from "../../shared/format";
 import type { PreviewSource } from "../../shared/preview";
 import { WorkspaceProvider } from "../../shared/workspace";
 import { Notices } from "../../shell/notices";
@@ -128,6 +129,8 @@ test("tier C is named and asked for, and the tick ends when the session length c
     answer: async () => ({ status: "denied", code: "failed", message: "Not now." }) });
   await compare();
   const pledge = () => dialog.getByRole("checkbox", { name: /^I confirm tier C for Sable as/ });
+  // The words that explain tier C everywhere else.
+  expect(pledge()).toHaveAccessibleName(expect.stringContaining(tierText.C.slice("Ask ".length)));
   expect(pledge()).not.toBeChecked();
   expect(start()).toHaveAttribute("aria-disabled", "true");
   await user.click(pledge());
