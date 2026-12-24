@@ -5,8 +5,10 @@ Run on 2026-12-24, macOS on Apple silicon, ChatGPT login. Issue #58. Kit:
 
 **An idle Codex chat was woken by `codex queue`, with nothing typed, in every
 idle try.** It worked in the plain terminal client, on a shared server and on
-a private stdio app server, which is how the extension runs Codex. The VS Code
-panel itself was not tried.
+a private stdio app server, which is how the extension runs Codex. The builder
+of this kit did not try the VS Code panel. The owner and the orchestrator did
+later the same day, and **the panel chat woke**: see
+[First run in the real panel](#first-run-in-the-real-panel).
 
 A wake counts only when `calls.jsonl` shows the chat's own `inbox` call after
 the trigger. The call also carries `turn_trigger: "queue"` in `_meta`, against
@@ -150,6 +152,21 @@ join for `codex queue`, but its server has a new chat id), idle for hours.
 If the tools do not appear in the chat, the fallback is the same
 `[mcp_servers.agentrelay-probe]` table in `~/.codex/config.toml` and a restart
 of the extension. That is a user-level change and needs the owner's yes.
+
+### First run in the real panel
+
+Run on 2026-12-24 by the owner and the orchestrator, after this report was
+written. The Codex extension for VS Code, version 26.1218, with the app
+server it starts itself, ChatGPT login. Nothing in the user's own settings
+was changed: the extension loaded the probe server from the folder's
+`.codex/config.toml`.
+
+The chat joined and was left idle for 35 seconds. `codex queue` stored the
+notice for its thread, and the chat called `inbox` 11.6 seconds later. Codex
+recorded the turn's trigger as `queue`.
+
+One wake so far. Longer idle times, Stop and a window reload are not yet run
+in the panel.
 
 ## Not established
 
