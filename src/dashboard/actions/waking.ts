@@ -2,7 +2,7 @@
 // it. None of these gives authority, so the policy version stays.
 import type { WakeSetting } from "../../../dashboard/src/contracts.js";
 import type { Committed } from "./ledger.js";
-import { checkPolicy, need } from "./refusal.js";
+import { checkPolicy, need, refuse } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
 
 export interface WakeControls {
@@ -18,7 +18,8 @@ export interface WakeControls {
   setAll(enabled: boolean): void;
   setTotal(perHour: number): void;
   setHold(minutes: number): void;
-  dropFolder(folder: string): { agent: string } | "here" | "unknown";
+  // until: the time of day until which its chat may still come back after a start of the service.
+  dropFolder(folder: string): { agent: string } | { until: string } | "here" | "unknown";
 }
 export const noWaking = "Waking chats is not connected to this workspace service.";
 
@@ -73,5 +74,6 @@ export function forgetFolder({ tx }: Step, { folder, policyVersion }: Body<"forg
   const kept = waking.dropFolder(folder);
   need(kept !== "here", "conflict", "A chat works in this folder now. Its folder counts until it has gone.");
   need(kept !== "unknown", "unknown_target", "No chat is remembered for this folder.");
+  if ("until" in kept) return refuse("conflict", `The service has just started, and a chat that worked in this folder may still work there. Try again at ${kept.until}, or revoke its access.`);
   return { target: kept.agent, result: {}, summary: "A folder where this chat worked no longer keeps Codex programs from being started." };
 }

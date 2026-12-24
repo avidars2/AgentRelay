@@ -26,7 +26,9 @@ const problems = {
   workspace: "It is in a folder where chats or temporary files are written.",
   runner: "It is a script, and the program that runs it was not found in a safe folder of the PATH.",
   runnerOpen: "It is a script, and the program that runs it could be changed by somebody else, or is where chats or temporary files are written.",
-  script: "It is a script, and AgentRelay cannot tell from its first line which program runs it."
+  script: "It is a script, and AgentRelay cannot tell from its first line which program runs it.",
+  read: "AgentRelay cannot read it, or a program that runs it, so it cannot tell what would run.",
+  path: "No safe folder is left where it could look for other programs."
 };
 const checkout = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -37,10 +39,11 @@ const real = (path: string) => { try { return realpathSync.native(path); } catch
 
 // macOS has two forms of a name with an accent, does not tell upper case from lower
 // case, and has a second way to the same disk.
-const plain = (path: string) => resolve(path).normalize("NFC").toLowerCase().normalize("NFC").replace(/^\/system\/volumes\/data(?=\/|$)/, "") || "/";
+export const plain = (path: string) => resolve(path).normalize("NFC").toLowerCase().normalize("NFC").replace(/^\/system\/volumes\/data(?=\/|$)/, "") || "/";
 // Whether a path is this folder or in it. Without case, as on macOS and Windows.
-export function inside(path: string, folder: string) {
-  const way = relative(plain(folder), plain(path));
+export const inside = (path: string, folder: string) => holds(plain(folder), plain(path));
+function holds(folder: string, path: string) {
+  const way = relative(folder, path);
   return way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way);
 }
 // Everything that the system goes through to reach a path: each folder, each link
@@ -64,6 +67,11 @@ export function trail(path: string): string[] {
   }
   return seen;
 }
+// One name for a folder where a chat says that it works: where it is now, as the disk
+// writes it, so a link that is changed later hides nothing. Null: it names no place.
+// Two such names are one folder when they are equal in plain().
+export const placeOf = (folder: string) => isAbsolute(folder)
+  ? (exists(folder) ? real(folder) : trail(resolve(folder)).at(-1) ?? folder).replace(/^\/system\/volumes\/data(?=\/)/i, "") : null;
 // Every place where something could be changed to make this path lead elsewhere. A
 // link in the middle shows in neither the path nor the real one.
 const placesOf = (path: string) => [path, real(path), ...trail(path)];
@@ -104,9 +112,9 @@ export function refusalOf(program: string, platform = process.platform, user = t
 
 // What the first line of a script names to run it. path: the program there. name: the
 // one that env then takes from the PATH, as for the codex of npm, which takes node.
-// Null: no script. "unknown": one that cannot be read or is written in another way.
+// Null: no script. "read": it cannot be read. "script": its line is written in another way.
 type Runner = { path: string; name: string | null };
-function runnerOf(program: string): Runner | null | "unknown" {
+function runnerOf(program: string): Runner | null | "read" | "script" {
   let file: number | undefined;
   try {
     file = openSync(program, "r");
@@ -116,22 +124,39 @@ function runnerOf(program: string): Runner | null | "unknown" {
     // Some systems cut a longer line off, which then names something else.
     const [line] = text.split("\n") as [string];
     const [, path, rest = ""] = Buffer.byteLength(line) > 255 || /[\r\0\ufffd]/.test(line) ? [] : /^#![ \t]*(\S+)(?:[ \t]+(.*))?$/.exec(line) ?? [];
-    if (!path || !isAbsolute(path)) return "unknown";
-    if (basename(path) !== "env") return { path, name: null };
-    const [, name] = /^(?:-S[ \t]*)?(\w[\w.+-]*)(?:[ \t]|$)/.exec(rest) ?? [];
-    return name && runnerOf(path) === null ? { path, name } : "unknown";
+    if (!path || !isAbsolute(path)) return "script";
+    // More words could name another program, or a file that is loaded first. These three
+    // options of a shell do not.
+    const words = rest.replace(/(^|[ \t])-[eux]+[ \t]*$/, "").trim();
+    if (basename(path) !== "env") return words ? "script" : { path, name: null };
+    const [, name] = /^(?:-S[ \t]*)?(\w[\w.+-]*)$/.exec(words) ?? [];
+    return name && name !== "env" && runnerOf(path) === null ? { path, name } : "script";
   } catch (error) {
     // One that is not there cannot be started either, and that is said then.
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "unknown";
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "read";
   } finally { if (file !== undefined) closeSync(file); }
 }
 
-// Whether a program is in the folder where a chat says that it works. A chat in the
-// home folder, or above it, counts for everything in the home folder.
-function worksAt(program: string, folder: string, home: string) {
-  const items = placesOf(program), homes = [home, real(home)];
-  return isAbsolute(folder) && [folder, real(folder)].some(place =>
-    (homes.some(item => inside(item, place)) ? homes : [place]).some(wide => items.some(item => inside(item, wide))));
+// Which chats say that they work where a file is. A chat in the home folder, or above
+// it, counts for everything in the home folder. Folders add up over the years, so
+// the disk is asked once for each folder and once for each file.
+function whoWorksAt(places: readonly Place[], home: string): (file: string) => Place[] {
+  const homes = [home, real(home)].map(plain), found = new Map<string, Place[]>();
+  const folders = new Map<string, { wide: string[]; theirs: Place[] }>();
+  for (const place of places) if (isAbsolute(place.folder)) {
+    const key = plain(place.folder), known = folders.get(key);
+    if (known) { known.theirs.push(place); continue; }
+    const wide = [key, plain(real(place.folder))].flatMap(folder => homes.some(item => holds(folder, item)) ? homes : [folder]);
+    folders.set(key, { wide: [...new Set(wide)], theirs: [place] });
+  }
+  return file => {
+    let theirs = found.get(file);
+    if (!theirs) {
+      const items = folders.size ? [...new Set(placesOf(file).map(plain))] : [];
+      found.set(file, theirs = [...folders.values()].flatMap(({ wide, theirs }) => wide.some(folder => items.some(item => holds(folder, item))) ? theirs : []));
+    }
+    return theirs;
+  };
 }
 // written: folders where chats and other programs write, so nothing is started from
 // there. named: the operator chose the program with its full path.
@@ -151,40 +176,60 @@ function safeFolders(path: string, needs: string[], { home, written, platform, u
   });
 }
 export type Place = { agent: string; folder: string };
+type Start = { path: string } | { places: Place[] } | { why: string };
+// Never an empty PATH. That one means the folder where the program is started.
+const system = (platform: NodeJS.Platform) => platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32") : "/usr/bin:/bin";
 // What a program is started with, or the folders of chats that keep it from being
 // started, or why else it is not. The word of the operator covers the program that he
 // named, not what runs it. path: the folders of the PATH that are safe and where no
-// chat works, or a chat could have a program of its own run in the place of node.
+// chat works, or a chat could have a program of its own run in the place of node. When
+// none is left, those of the system, with the same checks.
 export function startOf(program: string, path: string, places: readonly Place[], { named = false, platform = process.platform,
-  home = homedir(), written = writtenHere(platform), user = thisUser(platform) }: Rules = {}): { path: string } | { places: Place[] } | { why: string } {
-  const at = (file: string) => places.filter(({ folder }) => worksAt(file, folder, home));
+  home = homedir(), written = writtenHere(platform), user = thisUser(platform) }: Rules = {}): Start {
+  const at = whoWorksAt(places, home);
   const blocked = (found: Place[]) => ({ places: [...new Set(found)] });
   const own = named ? [] : at(program);
   if (own.length) return blocked(own);
-  const needs = [platform === "win32" ? "node.exe" : "node"];
-  let file = program;
-  // A runner can be a script itself. Each new name can take folders out, so it begins again.
-  for (let step = 0; step < 8; step++) {
-    const fit = safeFolders(path, needs, { home, written, platform, user })
+  // from: the folder where the last runner was found, or null.
+  function follow(path: string): { start: Start; from: string | null } {
+    const needs = [platform === "win32" ? "node.exe" : "node"];
+    const safe = (path: string) => safeFolders(path, needs, { home, written, platform, user })
       .map(folder => ({ folder, theirs: [folder, ...needs.map(name => join(folder, name)).filter(exists)].flatMap(at) }));
-    const free = fit.filter(({ theirs }) => !theirs.length);
-    const runner = runnerOf(file);
-    if (runner === null) return { path: free.map(({ folder }) => folder).join(delimiter) };
-    if (runner === "unknown") return { why: problems.script };
-    if (inOneOf(runner.path, written, home) || refusalOf(runner.path, platform, user) !== null) return { why: problems.runnerOpen };
-    const theirs = at(runner.path);
-    if (theirs.length) return blocked(theirs);
-    const { name } = runner;
-    if (name === null) file = runner.path;
-    else if (!needs.includes(name)) { needs.push(name); file = program; }
-    else {
-      const has = ({ folder }: { folder: string }) => exists(join(folder, name));
-      const first = free.find(has);
-      if (!first) return fit.some(has) ? blocked(fit.filter(has).flatMap(({ theirs }) => theirs)) : { why: problems.runner };
-      file = join(first.folder, name);
+    const free = (fit: ReturnType<typeof safe>) => fit.filter(({ theirs }) => !theirs.length).map(({ folder }) => folder);
+    let file = program, from: string | null = null;
+    // A runner can be a script itself. Each new name can take folders out, so it begins again.
+    for (let step = 0; step < 8; step++) {
+      const fit = safe(path), runner = runnerOf(file);
+      if (runner === null) {
+        const left = free(fit).join(delimiter) || free(safe(system(platform))).join(delimiter);
+        return { start: left ? { path: left } : { why: problems.path }, from };
+      }
+      if (typeof runner === "string") return { start: { why: problems[runner] }, from };
+      if (inOneOf(runner.path, written, home) || refusalOf(runner.path, platform, user) !== null) return { start: { why: problems.runnerOpen }, from };
+      const theirs = at(runner.path);
+      if (theirs.length) return { start: blocked(theirs), from };
+      const { name } = runner;
+      if (name === null) file = runner.path;
+      else if (!needs.includes(name)) { needs.push(name); file = program; from = null; }
+      else {
+        const has = (folder: string) => exists(join(folder, name));
+        const first = free(fit).find(has), others = fit.filter(({ folder }) => has(folder));
+        if (first === undefined) return { start: others.length ? blocked(others.flatMap(({ theirs }) => theirs)) : { why: problems.runner }, from };
+        file = join(first, name);
+        from = first;
+      }
     }
+    return { start: { why: problems.script }, from };
   }
-  return { why: problems.script };
+  // A folder whose runner is a script that cannot be started safely is left out too.
+  const left = new Set(path.split(delimiter)), failed: Start[] = [];
+  for (;;) {
+    const { start, from } = follow([...left].join(delimiter));
+    if ("path" in start) return start;
+    failed.push(start);
+    if (from === null) return failed.find(item => "places" in item) ?? failed[0]!;
+    left.delete(from);
+  }
 }
 
 // What the file beside the program says, for the program of the extension, a
@@ -246,5 +291,6 @@ export function findCodex({ env = process.env, home = homedir(), platform = proc
 
 // What --codex says. A full path is the word of the operator. A plain name is looked
 // for on the PATH, with the checks of a program that was found.
-export const codexNamed = (codex: string | undefined): string | FindCodex =>
-  codex === undefined ? () => findCodex() : isAbsolute(codex) ? codex : () => findCodex({ name: codex, onlyPath: true });
+// options: only for tests.
+export const codexNamed = (codex: string | undefined, options: Parameters<typeof findCodex>[0] = {}): string | FindCodex =>
+  codex === undefined ? () => findCodex(options) : isAbsolute(codex) ? codex : () => findCodex({ ...options, name: codex, onlyPath: true });

@@ -15,13 +15,13 @@ import type { ClientTransport } from "../text/client-transport.js";
 import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
-import { startOf, type FindCodex, type Found, type Place } from "./programs.js";
+import { placeOf, plain, startOf, type FindCodex, type Found, type Place } from "./programs.js";
 import { holdLimits, openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
 
 export { holdLimits, totalLimits, wakeLimits } from "./store.js";
 export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes; wakeProgram?: Agent["wakeProgram"] };
-type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "workplaces" | "anyToWake" | "unsettledUntil">;
+type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "workplaces" | "anyToWake" | "unsettledUntil" | "mayReturnUntil">;
 // One look at the inbox. takes: whether it may have this text. count: call it with
 // the texts that it got. until: when a look gets the texts that were held back, or
 // null when none was.
@@ -54,7 +54,7 @@ const reasons = {
     "when you start the dashboard.",
   inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works or has worked, so AgentRelay does not start it. " +
     "Under Waking and chains on the page you see which folder. Name another program when you start the dashboard, or look at this one and remove the folder there.",
-  runner: "The Codex program is a script, and AgentRelay does not start what runs it. Under Waking and chains on the page you see why.",
+  runner: "AgentRelay does not start the Codex program or what runs it. Under Waking and chains on the page you see why.",
   none: "Its connector named no way to wake it.",
   plugin: "The AgentRelay plugin does not listen in this chat now.",
   listen: "This chat does not listen now."
@@ -63,7 +63,6 @@ const reasons = {
 const clockOf = (at: number) => new Date(Math.ceil(at / minuteMs) * minuteMs)
   .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 // Texts are numbered in the order in which they were stored.
-const numberOf = (text: string) => Number(text.slice(2));
 const minutesTo = (at: number, now: number) => Math.ceil((at - now) / minuteMs);
 function unsettled(until: number, now: number) {
   const left = minutesTo(until, now);
@@ -145,7 +144,11 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   }
 
   // Where chats work now, and where they said before that they do.
-  const placesNow = (): Place[] => [...chats()?.workplaces() ?? [], ...store.folders()];
+  const working = (): Place[] => (chats()?.workplaces() ?? []).flatMap(({ agent, folder }) => {
+    const place = placeOf(folder);
+    return place === null ? [] : [{ agent, folder: place }];
+  });
+  const placesNow = () => [...working(), ...store.folders()];
   // Looks for the programs again. They can move with an update.
   function find() {
     const before = JSON.stringify(found);
@@ -183,16 +186,21 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     const all = found.programs.map(program => ({ program, start: starts(program, places) }));
     // A found one was refused by the search already. This is for a named one.
     const refused = all.flatMap(({ program: { program, from }, start }) => "why" in start ? [{ program, from, why: start.why }] : []);
-    return { programs: all.flatMap(({ program, start }) => "why" in start ? [] : [{ ...program, ..."places" in start && { blockedBy: [...new Set(start.places.map(({ folder }) => folder))] } }]),
-      refused: [...found.refused, ...refused], ...found.unchecked && { unchecked: true as const }, ...foldersOf(all.flatMap(({ start }) => "places" in start ? start.places : [])) };
+    const folders = foldersOf(all.flatMap(({ start }) => "places" in start ? start.places : []));
+    const blockedBy = (places: Place[]) => [...new Set(places.map(({ folder }) => folders.get(plain(folder))!.folder))];
+    return { programs: all.flatMap(({ program, start }) => "why" in start ? [] : [{ ...program, ..."places" in start && { blockedBy: blockedBy(start.places) } }]),
+      refused: [...found.refused, ...refused], ...found.unchecked && { unchecked: true as const }, ...folders.size && { folders: [...folders.values()] } };
   }
   // The folders that keep a program from being started, each with its chats.
-  function foldersOf(places: readonly Place[]): Pick<NonNullable<Waking["codex"]>, "folders"> {
-    const rows = new Map<string, Set<string>>();
-    for (const { agent, folder } of places) rows.set(folder, (rows.get(folder) ?? new Set()).add(agent));
-    const now = new Set(chats()?.workplaces().map(({ folder }) => folder));
-    return rows.size ? { folders: [...rows].map(([folder, agents]) => ({ folder, here: now.has(folder),
-      chats: [...agents].map(id => ({ id, name: nameOf(id) })) })) } : {};
+  function foldersOf(places: readonly Place[]) {
+    const rows = new Map<string, { folder: string; agents: Set<string> }>();
+    for (const { agent, folder } of places) {
+      const row = rows.get(plain(folder)) ?? { folder, agents: new Set() };
+      row.agents.add(agent);
+      rows.set(plain(folder), row);
+    }
+    const now = new Set(working().map(({ folder }) => plain(folder)));
+    return new Map([...rows].map(([key, { folder, agents }]) => [key, { folder, here: now.has(key), chats: [...agents].map(id => ({ id, name: nameOf(id) })) }]));
   }
 
   // Counted once for each text, whatever the reason becomes later.
@@ -364,16 +372,16 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       store.handed(agent, clock(), "wait");
       plan();
     },
-    // The chat looks at its inbox. The first look that gets texts after a counted wake
-    // may have all that waits by then, and costs nothing more. So does what a wake was
+    // The chat looks at its inbox. The first call that hands texts over uses up every wake
+    // before it. When that is a look, it may have all that waits by then, and costs nothing more. So does what a wake was
     // asked for, always, with the texts before it. Any other look that takes a text
     // counts like a wake. At a limit such texts are handed over only once in a
     // while, and always beside a text of the operator.
     look(agent: string): Look {
       const texts = messages.waitingFor(agent);
-      const paid = texts.length ? store.paid(agent, clock()) : { wake: null, upto: 0 };
+      const paid = texts.length ? store.paid(agent, clock()) : { wake: null, rest: new Set<string>() };
       const alone = new Set(!texts.length || paid.wake !== null ? []
-        : store.fresh(agent, texts, ["refused"]).filter(text => numberOf(text) > paid.upto));
+        : store.fresh(agent, texts, ["refused"]).filter(text => !paid.rest.has(text)));
       const limit = alone.size && !messages.waitingFromOperator(agent).length ? overLimit(agent) : null;
       const until = limit ? store.extraAt(agent) : 0;
       const rest = until > clock() ? new Set(texts.slice(texts.findLastIndex(text => !alone.has(text)) + 1)) : new Set<string>();
@@ -381,7 +389,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       return {
         takes: text => !rest.has(text),
         count(taken) {
-          if (paid.wake !== null && taken.length) return store.pay(agent, paid.wake, Math.max(...texts.map(numberOf)));
+          if (paid.wake !== null && taken.length) return store.pay(agent, paid.wake, texts.filter(text => !taken.includes(text)), clock());
           if (!taken.some(text => alone.has(text))) return;
           store.handed(agent, clock(), "inbox", limit !== null && until <= clock());
           plan();
@@ -389,7 +397,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         until: rest.size ? clockOf(until) : null
       };
     },
-    keepFolder: store.keepFolder,
+    keepFolder(agent: string, folder: string) {
+      const place = placeOf(folder);
+      if (place !== null) store.keepFolder(agent, place);
+    },
     // Whether a limit holds back what waits for this agent.
     limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
     // The chat called its inbox itself. The only proof that a wake worked.
@@ -408,12 +419,16 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     setTotal: store.setTotal,
     setHold: store.setHold,
     // Whose folder it was, or why it stays.
-    dropFolder(folder: string): { agent: string } | "here" | "unknown" {
-      const kept = store.folders().find(item => item.folder === folder);
-      if (chats()?.workplaces().some(item => item.folder === folder)) return "here";
-      if (!kept) return "unknown";
+    dropFolder(folder: string): { agent: string } | { until: string } | "here" | "unknown" {
+      const same = (item: Place) => plain(item.folder) === plain(folder);
+      const kept = store.folders().filter(same);
+      if (working().some(same)) return "here";
+      if (!kept.length) return "unknown";
+      // Its chat can go on working for a while before it connects again.
+      const until = Math.max(0, ...kept.map(({ agent }) => chats()?.mayReturnUntil(agent) ?? 0));
+      if (until) return { until: clockOf(until) };
       store.dropFolder(folder);
-      return kept;
+      return kept[0]!;
     },
 
     // For the view.

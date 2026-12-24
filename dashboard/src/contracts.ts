@@ -92,6 +92,7 @@ export type CodexSearch = {
   programs: (CodexProgram & { blockedBy?: string[] })[];
   // Those folders, with their chats, also ones whose access was revoked. here: a chat
   // works there now. Otherwise the operator can remove it. Absent: there is none.
+  // folder: where it is, not a link that the chat named.
   folders?: { folder: string; here: boolean; chats: { id: string; name: string | null }[] }[];
   // On Windows nobody can tell here who may change a program.
   unchecked?: true;

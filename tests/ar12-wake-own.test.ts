@@ -147,10 +147,19 @@ test("an own text that a wake was asked for lifts no limit for what comes later"
   const { f, codex, quill, sable, join } = await full(t);
   await tell(f, sable.id, "Mine");
   await codex.ran(2);
-  // It still waits. After an hour the wake is unread, and limits of now hold.
+  // It still waits. After an hour the wake is unread, and another agent has the only place.
+  const iris = await join("Iris", listenHello, "reviewer", long);
+  f.time.advance(59 * minute);
+  const first = watch(iris.who);
+  await settle();
+  await tell(f, iris.id, "For Iris");
+  assert.equal((await first.answer()).end, "waiting");
+  f.time.advance(minute);
+  assert.equal(counts(f, "Sable")["codex unread"], 1);
+  assert.equal(f.app.messages.waitingFromOperator(sable.id).length, 1);
   await quill.writes(sable.id, "Later");
-  await act(f, { kind: "wake", agentId: sable.id, enabled: true, perHour: 1 });
   await codex.ran(2);
+  assert.match(wayOf(f, "Sable").reason!, /^The whole workspace had/);
   // A chat that calls listen again after its wake for his text gets no second one.
   const moss = await join("Moss", listenHello, "reviewer", long);
   let open = watch(moss.who);
@@ -163,7 +172,7 @@ test("an own text that a wake was asked for lifts no limit for what comes later"
   await quill.writes(moss.id, "Later");
   await settle();
   assert.equal(open.done, false);
-  assert.equal(total(f).lastHour, 3);
+  assert.equal(total(f).lastHour, 2);
 });
 
 test("a freeze, a pause and both switches hold the operator's own text back too, and then it wakes", slow, async t => {
@@ -218,14 +227,20 @@ test("the rules for unread notices and for a chat in a turn hold the operator's 
 
 test("a chat that two agents name is not woken for the operator's own text, and the page says so", slow, async t => {
   const { f, codex, join, sable } = await full(t);
-  await join("Iris", codexHello("sable"), "reviewer", long);
+  const iris = await join("Iris", codexHello("sable"), "reviewer", long);
   await tell(f, sable.id, "Mine");
   await codex.ran(1);
   assert.match(wayOf(f, "Sable").reason!, /Another agent named the same chat/);
-  // Also after the other one has gone, while it is in doubt.
-  const leaving = f.agent("Iris");
-  await act(f, { kind: "pause", agentId: leaving.id, paused: true });
+  // Also while the other one is paused.
+  await act(f, { kind: "pause", agentId: iris.id, paused: true });
   await codex.ran(1);
+  // And after it named another chat, while it is in doubt whose this one is.
+  await iris.who.leave();
+  await chat(f, iris.who.identity, codexHello("iris"));
+  await codex.ran(1);
+  assert.match(wayOf(f, "Sable").yours!.reason!, /Another agent has named it too, or this agent named another chat before/);
+  await act(f, { kind: "revoke", agentId: iris.id });
+  await codex.ran(2);
 });
 
 test("after a start of the service the operator's own text waits as every Codex wake does", slow, async t => {

@@ -610,6 +610,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         heard(caller.fingerprint, agent, claims);
         const target = targetOf(claims);
         if (target !== null) away.set(agent, target);
+        // A link that it named may lead elsewhere by now.
+        try { remember(caller.fingerprint, claims); } catch { /* It was stored when the chat said it. */ }
       }
       for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
       if (connection.pause !== undefined) timers.clear(connection.pause);
@@ -634,6 +636,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     },
 
     claimsOf, unsettledUntil, prod, hand, workplaces,
+    // Until when an agent with access that has not said hello since the start of the
+    // service may still be on its way back, or 0.
+    mayReturnUntil: (agent: string) => clock() < settledAt && !known.has(agent) && rules.grantOf(agent) ? settledAt : 0,
     // Whether a wake could reach any connected chat. Costs no look at the store.
     anyToWake: () => [...connections.values()].some(({ claims, listening, waits }) => listening || waits.length > 0 || (claims !== null && claims.wake.route !== "none")),
     // The chats of all connected agents with a stored session, also an ended one.

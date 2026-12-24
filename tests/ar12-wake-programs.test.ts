@@ -2,7 +2,8 @@
 // in temporary folders, with stand-ins. No real Codex is looked for or started.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +19,8 @@ import { codexHello, counts, desk, fakeCodex, quiet, wayOf } from "./ar12-wake-k
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const platform = process.platform === "linux" ? "linux" : "darwin";
+// What a program gets when no folder of the PATH is left.
+const system = "/usr/bin:/bin";
 const target = platform === "linux" ? "linux-aarch64" : "macos-aarch64";
 
 // A home folder and what a test puts into it.
@@ -192,6 +195,10 @@ test("a full path is taken at its word, and a plain name is looked for with all 
   const named = codexNamed("mine");
   // Not run in a temporary folder, where this one is.
   assert.deepEqual([typeof named, typeof named === "function" && named().programs], ["function", []]);
+  // Elsewhere it is found, by this name alone and not in that folder of npm.
+  put("bin/codex");
+  const free = codexNamed("mine", { home, platform, arch: "arm64", written: [] });
+  assert.deepEqual(typeof free === "function" && free().programs.map(item => item.program), [mine]);
 });
 
 test("the folder of a chat counts for a program, for what runs it, and for the whole home folder", slow, t => {
@@ -209,30 +216,39 @@ test("the folder of a chat counts for a program, for what runs it, and for the w
   // Neither the folder itself, nor a link to it, nor one whose node is in it.
   assert.deepEqual(startOf(script, path, at(join(home, "work")), { home: away, written: [] }), { path: dirname(node) });
   assert.deepEqual(startOf(script, path, at(join(home, "work"), join(home, "real")), { home: away, written: [] }), { places: at(join(home, "work"), join(home, "real")) });
-  // One that needs nothing is started all the same, with what is left.
-  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), { home: away, written: [] }), { path: "" });
+  // One that needs nothing is started all the same, with what is left. Never with an empty
+  // PATH, which means the home folder there. Then it has the folders of the system.
+  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), { home: away, written: [] }), { path: system });
+  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), { named: true, home: away, written: [] }), { path: system });
+  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real"), "/usr"), { home: away, written: ["/bin"] }), { why: "No safe folder is left where it could look for other programs." });
   assert.deepEqual(startOf(plain, path, at(join(home, "plain")), { home: away, written: [] }), { places: at(join(home, "plain")) });
   // The operator chose the folder of a named one, not what is on the PATH.
   assert.deepEqual(startOf(script, path, at(join(home, "tools"), join(home, "work")), { named: true, home: away, written: [] }), { path: dirname(node) });
   // The home folder or one above it counts for all that is in the home folder, and for nothing else.
   for (const folder of [home, dirname(home), "/"]) {
     assert.deepEqual(startOf(plain, "", at(folder), { home: home, written: [] }), { places: at(folder) });
-    assert.deepEqual(startOf(process.execPath, "", at(folder), { home: home, written: [] }), { path: "" });
+    assert.deepEqual(startOf(process.execPath, "", at(folder), { home: home, written: [] }), { path: system });
   }
+  // Also when the home folder is reached through a link. The folder above it does not count for what is beside it.
+  const beside = put("beside/codex");
+  const link = place(t).home;
+  mkdirSync(join(home, "me"));
+  symlinkSync(join(home, "me"), `${link}/me`);
+  assert.deepEqual(startOf(beside, "", at(home), { home: `${link}/me`, written: [] }), { path: system });
 });
 
 test("what runs a script is checked like the program, whether the script names it by its path or env finds it", slow, t => {
   const { home, put } = place(t);
   const away = join(home, "elsewhere");
-  const start = (program: string, folders: string[] = [], chats: string[] = [], written: string[] = []) => {
+  const start = (program: string, folders: string[] = [], chats: string[] = [], written: string[] = [], named = false) => {
     const got = startOf(program, folders.map(folder => join(home, folder)).join(delimiter),
-      chats.map((folder, index) => ({ agent: `a${index}`, folder: join(home, folder) })), { home: away, written: written.map(folder => join(home, folder)) });
+      chats.map((folder, index) => ({ agent: `a${index}`, folder: join(home, folder) })), { named, home: away, written: written.map(folder => join(home, folder)) });
     return "why" in got ? got.why.replace(/^It is a script, and /, "") : "path" in got ? got.path.replaceAll(`${home}/`, "") : { agents: got.places.map(({ agent }) => agent) };
   };
   // By its path.
   const own = put("runs/runner");
   const direct = put("tools/direct", `#!${own}\nmore`);
-  assert.equal(start(direct), "");
+  assert.equal(start(direct), system);
   assert.deepEqual(start(direct, [], ["runs"]), { agents: ["a0"] });
   assert.match(start(direct, [], [], ["runs"]) as string, /^the program that runs it could be changed/);
   for (const [path, mode] of [["runs/runner", 0o777], ["runs", 0o777], ["runs/runner", 0o644]] as const) {
@@ -244,7 +260,7 @@ test("what runs a script is checked like the program, whether the script names i
   // By env, which is not node: the first of its name that is safe.
   put("one/bun");
   put("two/bun");
-  const env = put("tools/env", "#!/usr/bin/env -S bun --quiet\n");
+  const env = put("tools/env", "#!/usr/bin/env -S bun\n");
   assert.equal(start(env, ["one", "two"]), "one:two");
   chmodSync(join(home, "one/bun"), 0o777);
   assert.equal(start(env, ["one", "two"]), "two");
@@ -260,9 +276,40 @@ test("what runs a script is checked like the program, whether the script names i
   assert.equal(start(shim, ["shims", "work"]), "shims:work");
   assert.deepEqual(start(shim, ["shims", "work"], ["work"]), { agents: ["a0"] });
   // A line that says it in another way.
-  for (const line of ["node", "./node", "/usr/bin/env", "/usr/bin/env -i node", "/usr/bin/env A=1 node", "/usr/bin/env ./node", "/usr/bin/env node\r", `/${"x".repeat(300)}`]) {
-    assert.match(start(put("tools/odd", `#!${line}\n`), ["one"]) as string, /cannot tell from its first line/, line);
+  put("one/env");
+  for (const line of ["/usr/bin/env -S env /tmp/node", "/usr/bin/env -S env PATH=/tmp node", "/usr/bin/env env", "/usr/bin/env -S A=1 node", "/usr/bin/env -S node --require /tmp/x",
+    "/usr/bin/env -S -i node", "/usr/bin/env -S -P/tmp node", "/bin/sh /tmp/x", `${own} env node`, "node", "./node", "/usr/bin/env", "/usr/bin/env -i node", "/usr/bin/env A=1 node", "/usr/bin/env ./node", "/usr/bin/env node\r", `/${"x".repeat(300)}`]) {
+    for (const named of [false, true]) assert.match(start(put("tools/odd", `#!${line}\n`), ["one"], [], [], named) as string, /cannot tell from its first line/, line);
   }
+  // Those options of a shell are known.
+  put("sh/sh");
+  for (const line of ["/bin/sh -e", "/bin/sh -eu ", "/usr/bin/env -S sh -e"]) assert.equal(start(put("tools/shell", `#!${line}\n`), ["one", "sh"]), "one:sh", line);
+  // A named one with its runner in the folder of a chat, a written one, and one open to all.
+  assert.deepEqual(start(direct, [], ["runs"], [], true), { agents: ["a0"] });
+  assert.match(start(direct, [], [], ["runs"], true) as string, /could be changed/);
+  // The runner that is named by its full path, or env itself, is a script. What runs that one counts.
+  const outer = put("tools/outer", `#!${put("runs/inner", `#!${put("work/last")}\n`)}\n`);
+  assert.equal(start(outer), system);
+  assert.deepEqual(start(outer, [], ["work"]), { agents: ["a0"] });
+  assert.match(start(put("tools/fake", `#!${put("fake/env", "#!/bin/sh\n")} node\n`), ["one"]) as string, /cannot tell from its first line/);
+  // One that leads in a circle.
+  put("round/round", "#!/usr/bin/env round\n");
+  assert.match(start(put("tools/turn", "#!/usr/bin/env round\n"), ["round"]) as string, /cannot tell from its first line/);
+  // One that nobody can read. The administrator can read all.
+  if (process.getuid?.()) for (const named of [false, true]) {
+    assert.match(start(put(`tools/closed-${named}`, "#!/bin/sh\n", 0o111), ["one"], [], [], named) as string, /^AgentRelay cannot read it, or a program that runs it/);
+    assert.match(start(put("tools/behind", `#!${put(`runs/closed-${named}`, "", 0o111)}\n`), [], [], [], named) as string, /^AgentRelay cannot read it/);
+  }
+  // A folder whose node is a script that cannot be started safely is left out, like any unsafe one.
+  const usual = put("tools/usual", "#!/usr/bin/env node\n");
+  put("good/node");
+  for (const [line, chats, written] of [[own, ["runs"], []], [own, [], ["runs"]], ["node", [], []], ["/usr/bin/env node", [], []]] as const) {
+    put("shim/node", `#!${line}\n`);
+    assert.equal(start(usual, ["shim", "good"], [...chats], [...written]), "good", line);
+  }
+  put("shim/node", `#!${own}\n`);
+  assert.deepEqual(start(usual, ["shim"], ["runs"]), { agents: ["a0"] });
+  assert.match(start(usual, ["shim"], [], ["runs"]) as string, /could be changed/);
   // The search says it too, and does not hide the next program.
   put("bad/codex", "#!node\n");
   const good = put("good/codex");
@@ -361,9 +408,10 @@ test("a program in a folder where a chat works is not started for any chat", slo
   const sable = await join("Sable", says("sable", "0.179.0"));
   assert.equal(used(f, "Sable")!.program, first.program);
   await join("Iris", says("iris", undefined, dirname(first.program)), "reviewer");
+  const at = realpathSync(dirname(first.program));
   assert.deepEqual(used(f, "Sable"), { program: second.program, from: "vscode", fits: false, insteadOf: first.program });
-  assert.deepEqual(search(f)!.programs.map(item => item.blockedBy), [[dirname(first.program)], undefined]);
-  assert.deepEqual(search(f)!.folders, [{ folder: dirname(first.program), here: true, chats: [{ id: f.agent("Iris").id, name: "Iris" }] }]);
+  assert.deepEqual(search(f)!.programs.map(item => item.blockedBy), [[at], undefined]);
+  assert.deepEqual(search(f)!.folders, [{ folder: at, here: true, chats: [{ id: f.agent("Iris").id, name: "Iris" }] }]);
   quiet(f);
   await tell(f, sable.id, "One");
   await second.ran(1);
@@ -503,7 +551,7 @@ test("a named script takes node from no written folder, also when no chat has na
   await settle(200);
   await real.ran(2);
   assert.equal(ran(), false);
-  assert.match(wayOf(f, "Sable").reason!, /does not start what runs it/);
+  assert.match(wayOf(f, "Sable").reason!, /does not start the Codex program or what runs it/);
   assert.deepEqual(search(f)!.programs, []);
   assert.match(search(f)!.refused[0]!.why, /was not found in a safe folder/);
 });
@@ -545,9 +593,14 @@ test("the folder of a chat keeps a planted program out after the chat left, was 
   assert.deepEqual(search(f)!.folders, kept);
   // Only this folder, only the operator, and only on the page as it is now.
   refused(await forget(home), "unknown_target");
-  for (const folder of ["", 7, null, "x".repeat(1_025)]) refused(await f.submit({ kind: "forget_folder", folder }), "invalid");
+  for (const folder of ["", 7, null, "x".repeat(4_097)]) refused(await f.submit({ kind: "forget_folder", folder }), "invalid");
   refused(await f.submit({ kind: "forget_folder", folder: work, policyVersion: f.view().policyVersion - 1 }), "stale");
   assert.equal(ran(), false);
+  // Nor any chat.
+  const other = await chat(f, iris.who.identity, says("iris")).catch(() => null);
+  const answer = await other?.call("forget_folder", { folder: work }).catch(() => null);
+  assert.ok(!answer || answer.error);
+  assert.deepEqual(search(f)!.folders, kept);
   confirmed(await forget(work));
   f.settled("a folder that is removed");
   assert.equal(search(f)!.folders, undefined);
@@ -555,6 +608,141 @@ test("the folder of a chat keeps a planted program out after the chat left, was 
   const { entries } = await f.history();
   assert.ok(entries.some(item => item.action === "forget_folder" && item.actor === "operator"));
   assert.ok(!JSON.stringify(entries).includes(home));
+  // Nothing that is stored has the folder any more, also not the record of the action.
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(row => String(row.name));
+  const stored = tables.map(name => [name, JSON.stringify(db.prepare(`SELECT * FROM "${name}"`).all())] as const);
+  db.close();
+  assert.ok(stored.some(([, rows]) => rows.includes("forget_folder")));
+  assert.deepEqual(stored.filter(([, rows]) => rows.includes(work)).map(([name]) => name), []);
+});
+
+test("after a start of the service a folder is not removed while its chat may still come back, for ten minutes at most", slow, async t => {
+  const { work, f, join: joins, forget } = await plantedOnly(t);
+  const sable = await joins("Sable", says("sable", undefined, work));
+  await sable.who.leave();
+  await f.restart();
+  const early = await forget(work);
+  refused(early, "conflict");
+  assert.match(JSON.stringify(early), /may still work there\. Try again at \d\d:\d\d, or revoke its access/);
+  f.time.advance(10 * minute);
+  assert.equal(search(f)!.folders!.length, 1);
+  confirmed(await forget(work));
+  // Heard again and gone, or without access, it is not waited for.
+  for (const end of ["leave", "revoke"] as const) {
+    await (await chat(f, sable.who.identity, says("sable", undefined, work))).leave();
+    await f.restart();
+    if (end === "leave") await (await chat(f, sable.who.identity, says("sable", undefined, work))).leave();
+    else confirmed(await f.submit({ kind: "revoke", agentId: sable.id }));
+    confirmed(await forget(work));
+  }
+});
+
+test("all ways to write one folder are one row, and it is not removed while a chat works there under another one", slow, async t => {
+  const { home, work, f, join: joins, forget } = await plantedOnly(t);
+  symlinkSync(work, join(home, "alias"));
+  const ways = [work, `${work}/`, `${work}/.`, join(home, "alias"), `${home}//work`, join(home, "bin/../work"),
+    // Where the disk does not tell them apart.
+    ...existsSync(join(home, "WORK")) ? [join(home, "WORK")] : [], ...platform === "darwin" ? [`/System/Volumes/Data${work}`] : []];
+  const sable = await joins("Sable", says("sable", undefined, ways[0]));
+  const moss = await joins("Moss", says("moss"));
+  await sable.who.leave();
+  for (const way of ways) {
+    f.time.advance(minute);
+    assert.equal((await moss.who.call("hello", says("moss", undefined, way))).error, undefined);
+    assert.deepEqual(search(f)!.folders!.map(({ folder, here }) => [folder, here]), [[work, true]], way);
+    assert.deepEqual(search(f)!.programs[0]!.blockedBy, [work]);
+    refused(await forget(work), "conflict");
+    // Another spelling of what the page shows is the same folder. A link is not on the page.
+    refused(await forget(way), way === join(home, "alias") ? "unknown_target" : "conflict");
+  }
+  // One that is not there yet is no other folder in other letters either.
+  for (const way of ["none/x", "NONE/X", "none/x/"]) {
+    f.time.advance(minute);
+    assert.equal((await moss.who.call("hello", says("moss", undefined, `${home}/${way}`))).error, undefined);
+  }
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  const rows = db.prepare("SELECT agent, folder FROM dash_wake_folders").all().map(row => [String(row.agent), String(row.folder)]);
+  db.close();
+  assert.deepEqual(rows.sort(), [[moss.id, work], [moss.id, join(home, "none/x")], [sable.id, work]].sort());
+  // Removed for all chats at once.
+  await moss.who.leave();
+  confirmed(await forget(work));
+  assert.equal(search(f)!.folders, undefined);
+});
+
+test("a folder that a chat named through a link stays blocked when the link is gone or leads elsewhere", slow, async t => {
+  const { home, work, f, join: joins, blocked } = await plantedOnly(t);
+  const alias = join(home, "alias");
+  symlinkSync(work, alias);
+  const sable = await joins("Sable", says("sable", undefined, alias));
+  // While the chat is there, and after it left.
+  rmSync(alias);
+  await blocked("One");
+  mkdirSync(join(home, "empty"));
+  symlinkSync(join(home, "empty"), alias);
+  await blocked("Two");
+  await sable.who.leave();
+  await blocked("Three");
+  assert.deepEqual(search(f)!.folders!.map(item => item.folder), [work]);
+});
+
+test("a folder that a link leads to when the chat leaves is blocked too", slow, async t => {
+  const { home, work, join: joins, blocked } = await plantedOnly(t);
+  const alias = join(home, "alias");
+  mkdirSync(join(home, "empty"));
+  symlinkSync(join(home, "empty"), alias);
+  const sable = await joins("Sable", says("sable", undefined, alias));
+  rmSync(alias);
+  symlinkSync(work, alias);
+  await sable.who.leave();
+  await blocked("One");
+});
+
+test("a program that is named with its full path ends the block, and only for itself", slow, async t => {
+  const { work, f, real, program, join: joins, iris, blocked, ran } = await plantedOnly(t);
+  await joins("Sable", says("sable", undefined, work));
+  await blocked("One");
+  // The other program is in a folder where a chat worked too. The operator named it.
+  await joins("Moss", says("moss", undefined, dirname(real.program)));
+  await iris.who.leave();
+  (f.setup as { codex?: unknown }).codex = real.program;
+  await f.restart();
+  await chat(f, iris.who.identity, says("iris"));
+  f.time.advance(10 * minute);
+  await real.ran(1);
+  assert.equal(ran(), false);
+  assert.deepEqual([search(f)!.programs, search(f)!.folders], [[{ program: real.program, from: "named", version: null }], undefined]);
+  // Its PATH is filtered, also when it is no script that takes node from there.
+  assert.ok(!real.runs()[0]!.env.PATH!.split(delimiter).some(folder => folder.startsWith(work) || folder === ""));
+  assert.notEqual(program, real.program);
+});
+
+test("the disk is asked once for each folder of a chat and not again for each row, however many there are", slow, t => {
+  const { home, put } = place(t);
+  const script = put("tools/codex", "#!/usr/bin/env node\n"), folders = Array.from({ length: 8 }, (_, index) => `p${index}`);
+  for (const folder of folders) put(`${folder}/node`);
+  const path = folders.map(folder => join(home, folder)).join(delimiter);
+  let asked = 0, resolved = 0;
+  // The functions that programs.ts uses for the places of a file.
+  const real = fs.realpathSync.native, link = fs.readlinkSync;
+  t.after(() => { fs.realpathSync.native = real; fs.readlinkSync = link; syncBuiltinESMExports(); });
+  fs.realpathSync.native = ((...args: Parameters<typeof real>) => { asked++; resolved++; return real(...args); }) as typeof real;
+  fs.readlinkSync = ((...args: Parameters<typeof link>) => { asked++; return link(...args); }) as typeof link;
+  syncBuiltinESMExports();
+  const cost = (places: { agent: string; folder: string }[]) => {
+    asked = resolved = 0;
+    assert.deepEqual(startOf(script, path, places, { home: join(home, "me"), written: [] }), { path });
+    return asked;
+  };
+  const rows = (count: number, name: (index: number) => string) => Array.from({ length: count }, (_, index) => ({ agent: `a${index}`, folder: join(home, name(index)) }));
+  cost([]);
+  const none = resolved, one = cost(rows(1, () => "work"));
+  // The program, env, the eight folders and the node of each once, and the folder of the chat.
+  assert.equal(resolved - none, 19);
+  assert.equal(cost(rows(1_000, () => "work")), one);
+  assert.equal(cost(rows(1_000, index => index % 2 ? "work" : "WORK")), one);
+  assert.equal(cost(rows(1_000, index => `work${index}`)), one + 999);
 });
 
 test("a folder that is named through a link counts where it is", slow, async t => {
@@ -568,12 +756,16 @@ test("a folder that a chat said before its session began is kept too", slow, asy
   const { work, f, blocked } = await plantedOnly(t);
   const sable = await chat(f, undefined, says("sable", undefined, work));
   const id = await f.start(sable, "Sable", "builder");
+  // At once with the session, before the chat says or does anything more.
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  assert.deepEqual(db.prepare("SELECT agent, folder FROM dash_wake_folders").all().map(row => ({ ...row })), [{ agent: id, folder: work }]);
+  db.close();
   await sable.leave();
   confirmed(await f.submit({ kind: "revoke", agentId: id }));
   await blocked("One");
 });
 
-test("32 folders of a chat are kept, the first ones, and the one where it works now always counts", slow, async t => {
+test("known limit: 32 folders of a chat are kept, the first ones, so a later one counts only while the chat works there", slow, async t => {
   const { home, work, f, join: joins, iris, blocked, ran } = await plantedOnly(t);
   const sable = await joins("Sable", says("sable", undefined, join(home, "f1")));
   const move = async (folder: string) => {
@@ -594,4 +786,7 @@ test("32 folders of a chat are kept, the first ones, and the one where it works 
   assert.deepEqual(rows.sort(), Array.from({ length: 32 }, (_, index) => join(home, `f${index + 1}`)).sort());
   assert.equal(search(f)!.folders, undefined);
   assert.equal(ran(), false);
+  quiet(f);
+  await tell(f, iris.id, "Two");
+  await until(ran, "the program in the 33rd folder");
 });

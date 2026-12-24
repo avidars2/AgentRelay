@@ -163,12 +163,13 @@ that the user asked for in the chat, and that look must work at a limit too. So 
 
 - **A notice pays for the first look after it.** That look may have every text that waits by then, also one that came after the notice, also
   at a limit, and it counts nothing more. The same holds for an open `listen` that ended
-  for a text. **A `wait` pays for no look.** It has handed its texts over, so a chat that takes turns with `wait` and `inbox` gets one
-  call with texts for each count.
-- **It cannot be stretched.** The first `inbox` without `repeat` that gets a text uses up every notice before it, so two
-  do not pay for two looks. One older than an hour, when it becomes `unread`, pays for nothing. A look that was itself
+  for a text.
+- **The first call that hands texts over, `inbox` or `wait`, uses up every notice before it.** A `wait` is counted itself, and
+  no look after it is paid for. So a chat that takes turns with `wait` and `inbox` gets one call with texts for each count at most.
+- **It cannot be stretched.** A notice older than an hour, when it becomes `unread`, pays for nothing. A look that was itself
   counted pays for none. What was used is stored, so a restart or a new connection brings nothing back. An answer holds ten texts at most:
-  when more waited at the paid look, the next looks get the rest of those for nothing, and no text that came later.
+  when more waited at the paid look, the next looks get the rest of those for nothing. That holds for exactly those texts: not for one that came later, and
+  not for an older one that a pause of its sender kept back at that look.
 - **Texts that a wake was asked for are always handed over,** also at a limit, and cost nothing more.
   A text that waits and is older than one of them goes along. When nobody was woken for that older one, the look counts, also
   inside the ten minutes. So this counts one more and never one less.
@@ -179,7 +180,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   of a number, of which limit it is or of other agents. The texts go on waiting.
 - **The time is a setting of the operator,** 5 to 60 minutes, under "Waking and chains" on the page, action `inbox_hold`. It trades one thing for
   another: "look now" in a chat always works at least this often, and a chat that loops gets at most this many extra
-  hand-overs, six an hour with ten minutes. **Why not less than 5:** each extra one is a wake of the workspace too. With five
+  hand-overs, six an hour with ten minutes. **They take room from others:** they count in the total of the workspace, so when that is reached the texts of agents
+  wake no other chat either. **Why not less than 5:** each extra one is a wake of the workspace too. With five
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
   from being woken. **Why not more than 60:** a text fails after two hours, so a look must come around before that.
   A change holds at once, also for a chat that is held back now. The last such look is stored, so a restart or a new connection gives none for free.
@@ -227,12 +229,19 @@ ask it. What a chat says of itself only chooses among programs that passed the c
   files, in a `node_modules/.bin`, or in a folder where a chat says it works or has said so.
 - The short environment is the same as for a named one, and its PATH has only those folders that pass the same
   checks, because the `codex` of npm is a script that takes `node` from there. A folder with an unsafe `node` is left
-  out.
+  out. When none is left, it is `/usr/bin:/bin` with the same checks, on Windows the `System32` folder. It is never empty: an empty one means the
+  folder where the program is started, and that is the home folder. A program that needs no other one so goes on working.
 - **What runs a script gets all of these checks too.** The first line of the script names it by its full path, or through `env` by a name
   such as `node` or `bun`. Then the first one of that name in the folders that are left counts, and a folder where that one is
-  not safe is left out. When what runs it is a script itself, the same goes for that one. When the first line cannot be
-  read, says it in another way or is longer than 255 bytes, or when nothing safe is left, the script is not started, and the page says why.
+  not safe is left out. When what runs it is a script itself, the same goes for that one, and a folder where it leads to something unsafe is
+  left out too. The line may hold nothing more than that name, but for the options `-e`, `-u` and `-x` of a shell: another
+  word could name a second program, for example `env -S env PATH=...`. When the line says more, is longer than 255 bytes or cannot be read,
+  or when nothing safe is left, the program is not started, and the page says why.
   What the script then starts itself is not known, but it finds it in the same folders only.
+
+**What the check of folders covers.** A chat that somebody talked into writing a program into its folder, while its connector tells
+the truth about that folder. **What it does not cover:** a connector that names a wrong folder or none, and a program that the chat put elsewhere.
+What a connector says is a claim, and nothing here proves it.
 
 **The folder of a chat.** The service stores the folders that a chat with access says it works in. They go on counting when the chat
 has gone, **when its access is revoked** and after a restart, because a program that the chat put there is still there. A chat that works
@@ -243,13 +252,17 @@ from being used, for all Codex chats.
 - **Two ways out, both by the operator.** Start the dashboard with `--codex` and the full path of a program. Or remove the
   folder under "Waking and chains" (action `forget_folder`). **Look at the program in that folder first:** the chat could have put it there or
   changed it, and from then on AgentRelay starts it with the rights of the operator. The page says so before it asks. A folder where a connected
-  chat works now cannot be removed. When a chat works there again, the folder counts again.
+  chat works now cannot be removed. When a chat works there again, the folder counts again. **After a start of the service** a folder is not removed for ten minutes at
+  most while a chat that worked there has access and has not connected again, because it may still work there.
 - **Up to 32 for each agent are stored,** and the first ones stay. The one where a connected chat works now always counts. A later one than the 32nd is
-  forgotten when the chat has left it.
+  forgotten when the chat has left it. That is a known limit. The connector names one folder and does not change it.
+- **It is stored where it is,** not as the chat wrote it. So a link that is removed or changed later ends nothing. It is looked up when the chat names it and when it leaves.
 - **One folder can be written in more than one way.** Upper and lower case, the two Unicode forms of a letter with an accent, links, and the second
-  name of the disk on macOS (`/System/Volumes/Data`) make no difference.
-- **What is not noticed:** a folder that was moved or renamed after the chat worked there, a program that a chat put outside of the folder
-  it names, and a chat that names no folder or a wrong one. What a chat says is a claim.
+  name of the disk on macOS (`/System/Volumes/Data`) make no difference, for the check, for the page and for the removal. All of them are one entry. A disk that tells upper from lower case has them as one too.
+- **What is not noticed:** a folder that was moved or renamed after the chat worked there.
+- **Chats from before this version:** a chat whose access was revoked before the update is not covered, because its folder was never stored. One that still has access is
+  covered from its next connection.
+- **A chat in `/`:** the connector names no folder when it runs there, so nothing is protected for such a chat.
 
 **A program named with its full path** gets no check itself. It is the operator's word. That word does not cover what the PATH leads
 to: it is filtered as for a found program, and what runs a script gets the same checks. So also right after a restart, before any
