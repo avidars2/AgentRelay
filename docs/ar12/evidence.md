@@ -91,6 +91,9 @@ Each name in quotation marks is a test that passes. The files are:
 | link limits | `tests/ar12-machines-limits.test.ts` |
 | link wake | `tests/ar12-machines-wake.test.ts` |
 | link tasks | `tests/ar12-machines-tasks.test.ts` |
+| own | `tests/ar12-own.test.ts`, later than the run above |
+| own rules | `tests/ar12-own-rules.test.ts`, later than the run above |
+| own wake | `tests/ar12-own-wake.test.ts`, later than the run above |
 | threats | `tests/ar12-threats.test.ts`, new here |
 | rehearsal | `tests/ar12-rehearsal.test.ts`, new here |
 
@@ -278,6 +281,45 @@ the operator lets the agents go on. No limit is passed by that. Who does not bel
 the session of its chat, or the trust. **As primary reviewer** a chat there can leave the texts for that role
 unread, or answer them falsely. It blocks no task and no check by that. A machine can also hide that it dropped
 one of its own chats, or claim it.
+
+### Two computers of one operator
+
+Added after the run above. Each side is a service on one Mac over loopback. The lying computer is a
+script that writes its own frames. What it can still do is in
+[frames.md](frames.md#what-an-own-computer-that-lies-can-do).
+
+**It claims to be the operator's own computer.**
+- own rules: "a claim of the mark alone gains nothing, whatever comes with it"
+- own rules: "a key that is accepted in place of the marked one starts without the mark"
+- own rules: "nothing is taken over a new link before both marks were said again"
+- own: "trust that goes takes the mark along, and pairing again does not bring it back"
+
+**It gives its chats more than they have, or brings one back.**
+- own rules: "tier C that is claimed arrives as B, and nobody from there is ever primary"
+- own rules: "a chat that was revoked here is sent again and again, and stays out"
+- own rules: "a tier that goes up and down makes twenty changes in a minute, and one that goes down counts at once"
+
+**It writes in the name of the operator.**
+- own rules: "a false operator text reaches only a chat that this service names, once, and is never his own here"
+- own rules: "an answer counts only for a text that he wrote to that chat, and nobody there can write to him first"
+- own rules: "a message of his from there leaves an open approval as it is"
+- own: "freeze and pause on either computer hold his text, and one that looks like a password never leaves"
+
+**Its messages pass a limit too often.** The restarts of chains and the wakes past a limit share one number.
+- own: "his text lets stopped chains on the other computer go on, only so often in an hour"
+- own wake: "a lying own computer gets no more than its number out of a chat that calls listen, whatever it sends". The same for `wait` and `inbox`
+- own wake: "a message that restarts chains and wakes past a limit uses one, not two"
+- own wake: "one message of his pays for one call only, also when others stand before it"
+- own wake: "a new workspace takes fifteen in an hour, also over a restart of the service, and no limit takes any number"
+- own wake: "a message that woke past a limit does not do it again as long as it can wait, which is up to 48 hours"
+- own wake: "while agents work without the operator, his messages from there get no more wakes than the number"
+
+**The two computers let a text wait for different times.**
+- own: "his text waits as long as the computer of its reader allows, up to 48 hours"
+- own: "his text that is too old for the computer of its reader fails there at once, and restarts nothing"
+
+**Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
+when. The computer where he wrote says only that the message waits there.
 
 ## Holes that the reviews found
 

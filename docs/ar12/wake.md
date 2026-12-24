@@ -157,9 +157,13 @@ message is only its word: whoever takes it over can write in his name. So the ow
   them it has still used its one time up, and it goes on waiting like any other.
 - **When the number is used up** it waits at a limit like the message of an agent. The next look at the inbox after the ten minutes
   gets it, and so does a wake for something else. The page of this computer says why and at what time the next one can. When that time comes
-  or he raises the number, it wakes by itself. The computer where he wrote it says only that it waits.
+  or he raises the number, it wakes by itself. **A limit of this part:** the computer where he wrote
+  it says only that the message waits there, and neither this reason nor the time.
 - **What he writes on this page** wakes as before, whatever is used up.
-- The count is stored, so a restart of the service gives nothing back.
+- **While agents [work without the operator](frames.md#work-without-the-operator)** the same number holds. That window lifts the limit of
+  a chain and gives no message a further wake.
+- The count is stored, so a restart of the service gives nothing back. What a message has lifted is kept for 49 hours after its last use. That is an hour more than
+  any message can wait, so it is never forgotten too early, also when the operator sets a longer waiting time meanwhile.
 - **No limit** means that a computer in wrong hands can wake chats here without end. Then a pause, waking turned
   off, removing the mark or Freeze stop it. The page says so before he saves it.
 

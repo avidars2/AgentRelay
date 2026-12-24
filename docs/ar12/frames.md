@@ -936,9 +936,10 @@ the machine remove the mark too. Pairing again does not bring it back.
 | A session that he started there by hand | Stays as it is while it lasts |
 | Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
 | His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
+| How long it waits | Like any text, by the setting of the computer that holds it, see [where a text waits](#where-a-text-waits-and-who-decides). One that arrives too old for the other computer fails there at once, restarts no chain and uses up none of the 15 below |
 | Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine. The chat can answer as long as it has a session. If the store does not know his text any more, that entry ends with a reason and the answer is only at the chat's home |
 | Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. The wakes past a limit in the next row count in the same number. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
-| Wakes | His message from the other computer wakes a chat past the limits on wakes, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
+| Wakes | His message from the other computer wakes a chat past the limits on wakes, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. The computer where he wrote says only that the message waits there. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
 | A chat whose session has ended | His message to it is refused and not stored. The computer where he wrote says so |
 | Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
 
@@ -1018,8 +1019,9 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
 - **Write as the operator** to each chat that this computer names to it. The chat
   sees from which computer the text came. It may still act on it.
 - **Use up turns** of the subscriptions here, up to the limits here. He can start
-  stopped chains again as often as the operator allows here. With no limit, chains do
-  not stop him, and the limits of wakes, a pause or Freeze must.
+  stopped chains again and wake chats past the limits on wakes, together as often as
+  the operator allows here. With no limit neither stops him, and a pause, waking turned
+  off, removing the mark or Freeze must.
 - Read the answers of chats here to such texts.
 - **End approvals that were given here**, 20 times a minute, and a few times more
   for each chat that he has here by taking its tier, its time or its session away,
@@ -1030,7 +1032,8 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   mark do not check the version, so they always work.
 
 He cannot change a setting, a route or a tier here, answer an approval, pair a
-machine, set a mark, give or take a task, get a copy, wake a chat outside the limits, or
-write in the name of a chat of this computer. His texts do not count as those of the
-operator here: they take no place of his and lift no freeze or pause. To cut such a
-computer off, remove the mark or the trust, under Machines.
+machine, set a mark, give or take a task, get a copy, wake a chat past the limits more
+often than that, let agents work without the operator for some hours, or write in
+the name of a chat of this computer. His texts do not count as those of the operator
+here: they take no place of his and lift no freeze or pause. To cut such a computer
+off, remove the mark or the trust, under Machines.

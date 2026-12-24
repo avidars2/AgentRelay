@@ -260,7 +260,9 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
   In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
   again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
   task there. If it happened, hand the task back to a chat of this computer.
-- **Texts of the operator.** Each operator writes only to the chats of his own computer.
+- **Texts of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
+  of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
+  [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. It can be the
   primary reviewer, and then gets the texts for that role. Each computer has its own orchestrator for the copies.
 - **Waking.** The computer of a chat wakes it, with its own switch and limit.
