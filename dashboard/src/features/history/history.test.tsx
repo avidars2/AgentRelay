@@ -10,6 +10,7 @@ import { seed } from "../../fixtures";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
+import { kindText } from "./entry";
 import { ActivityFeed, HistoryView, sections } from "./index";
 
 function Where() {
@@ -593,4 +594,14 @@ test("a warning about another key reads apart from its end", async () => {
   expect(shown[0]).toHaveTextContent("Machine · Identity warning ended");
   expect(shown[1]).toHaveTextContent("Machine · Another key shown");
   expect(document.body).not.toHaveTextContent("identity_warning");
+});
+
+test("wakes have their own names, in the words of the service", async () => {
+  render(<Host source={previewSource("Joined chats")}><HistoryView /></Host>);
+  for (const name of ["Wake read", "Wake refused"]) expect((await screen.findAllByText(`Access · ${name}`))[0]).toBeVisible();
+  const [entry] = seed("Joined chats").history;
+  expect(["wake asked", "wake unread"].map(action => kindText({ ...entry!, category: "authority", action })))
+    .toEqual(["Access · Wake asked for", "Access · Wake not read"]);
+  expect(screen.getByText(/^Flint: No wake through its open listen call\. It had 2 wakes in the last hour/)).toBeVisible();
+  expect(screen.queryByText(/· wake /)).toBeNull();
 });

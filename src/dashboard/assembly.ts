@@ -19,6 +19,8 @@ import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
+import { codexQueue } from "./wake/codex.js";
+import { createWakes, wakeLimits } from "./wake/index.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -29,6 +31,9 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // Absent: no listener for other machines and no credential store at all. The
   // store has no default here, so only a caller that names one can reach it.
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
+  // The Codex program that wakes a chat of Codex, by name or absolute path. It
+  // has no default here, so only a caller that names one can start it.
+  codex?: string;
   clock?: () => number;
   timers?: Timers;
   // Shows a new sign-in link to the operator, where the service was started.
@@ -166,8 +171,16 @@ export async function assemble(options: AssemblyOptions) {
     });
     started.push(() => messages.close(), () => text.close());
 
+    const wakes = createWakes({
+      db, clock, timers, messages, transport: clients, kinds, stopOf, chats: () => calls ?? null,
+      ...options.codex === undefined ? {} : { askCodex: codexQueue(options.codex) },
+      // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
+      changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
+    });
+    started.push(wakes.close);
+
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages,
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most },
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
@@ -175,6 +188,7 @@ export async function assemble(options: AssemblyOptions) {
     function followSessions() {
       text.sweep();
       channel?.sync();
+      wakes.review();
     }
     // Commits that no operator action made. The state provider hears them too.
     // Trust can also change without one, and text to that machine follows it.
@@ -197,7 +211,8 @@ export async function assemble(options: AssemblyOptions) {
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
-      history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
+      wakes,
+      history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
     // Whether an agent can get text is part of the view and no delivery, so
@@ -223,8 +238,10 @@ export async function assemble(options: AssemblyOptions) {
           throw error;
         }
       },
-      changed() { chats.sync(); state.invalidate(); },
-      nameOf: agent => sessions.facts([agent]).get(agent)!.name,
+      // Another chat may be the one that a wake waited for. Paired machines hear of
+      // it too.
+      changed() { chats.sync(); state.invalidate(); wakes.review(); },
+      wakes, nameOf: agent => sessions.facts([agent]).get(agent)!.name,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
     // Guests are programs of their own. Nothing here starts one.
@@ -237,8 +254,9 @@ export async function assemble(options: AssemblyOptions) {
     started.push(channel.close);
     // What the last service could not finish: texts that the rules forbid now,
     // and the reasons of those that wait.
-    messages.review();
+    messages.review(sender => !rules.grantOf(sender));
     for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
+    wakes.review();
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
@@ -260,7 +278,7 @@ export async function assemble(options: AssemblyOptions) {
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
       attachText,
-      // For #62: when a text waits for a client, and what that client said about itself.
+      // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()

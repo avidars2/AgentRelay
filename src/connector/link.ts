@@ -54,6 +54,8 @@ export class Link {
   private readonly calls = new Map<number, Waiting>();
   private readonly commands: Waiting[] = [];
   private lastId = 0;
+  // The service has answered a call that needs a working session.
+  hadSession = false;
 
   private constructor(private readonly socket: Socket, readonly fingerprint: string, private readonly answerMs: number) {
     socket.once("close", () => this.fail());
@@ -91,6 +93,10 @@ export class Link {
     });
   }
 
+  onEnd(listener: () => void) {
+    if (this.closed) queueMicrotask(listener);
+    else this.socket.once("close", listener);
+  }
   get closed() { return this.socket.destroyed; }
   close() { this.socket.destroy(); }
 
@@ -131,7 +137,12 @@ export class Link {
   // A call about text. holdMs is how long the service may hold the answer.
   call(call: string, fields: object = {}, holdMs = 0) {
     const id = ++this.lastId;
-    const answer = this.expect(waiting => { this.calls.set(id, waiting); }, { op: "text", call, id, ...fields }, holdMs + this.answerMs);
+    const answer = this.expect(waiting => { this.calls.set(id, waiting); }, { op: "text", call, id, ...fields }, holdMs + this.answerMs)
+      .then(result => {
+        // A wait without a session is refused at once, so one that was cut off had it.
+        if (result.error ? call === "wait" && result.error === lost : call === "hello" ? result.agent : call !== "stop") this.hadSession = true;
+        return result;
+      });
     return { id, answer };
   }
 

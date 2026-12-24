@@ -12,10 +12,11 @@ import { chain, chainResume } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
-import { command, explain, nothingChanged, refusalOf } from "./refusal.js";
+import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+import { noWaking, setWake, wake, wakeAll, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
 export { approvalId } from "./tasks.js";
@@ -41,6 +42,7 @@ export type ActionOptions = {
   messages?: Messaging;
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
+  waking?: WakeControls;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
 };
@@ -72,15 +74,13 @@ function sent(deliveries: Delivery[]) {
       `${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
-// Issue #62 connects these.
-const noWaking: Capability = { available: false, reason: "Waking chats is not part of this workspace service yet." };
 
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -92,6 +92,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const noMessages: Capability = { available: false, reason: "Messaging is not connected to this workspace service." };
     const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
+    const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -102,8 +103,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
-      wake: noWaking, wake_all: noWaking,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
+      wake: wakes, wake_all: wakes,
       device
     } satisfies Record<IntentKind, Capability>;
   }
@@ -147,14 +148,19 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "route": return route(step, intent);
       case "revoke": return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
-      case "grant": return grant(step, intent, sessions!, db);
+      case "grant": {
+        need(!intent.wake || waking, "unavailable", noWaking);
+        const done = grant(step, intent, sessions!, db);
+        if (intent.wake) setWake(done.target!, intent.wake, waking!);
+        return done;
+      }
       case "session": return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
-      // Refused before: this service does not wake chats yet.
-      case "wake": case "wake_all": throw Error("Not available");
       // The same holds for these two.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
       case "chain_resume": return chainResume(step, intent);
+      case "wake": return wake(step, intent, waking!);
+      case "wake_all": return wakeAll(step, intent, waking!);
       default: return advance(step, intent);
     }
   }
@@ -265,9 +271,6 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // keep the current key needs no credential store. It refuses the rest.
     const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
     if (!answers && !able.available) return denied("unavailable", able.reason);
-    // A choice that would be dropped must not look as if it was stored.
-    const wake = capabilities().wake;
-    if (intent.kind === "grant" && intent.wake && !wake.available) return denied("unavailable", wake.reason);
     if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }

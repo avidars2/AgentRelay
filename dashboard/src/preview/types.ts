@@ -13,7 +13,7 @@ export interface PreviewSource extends WorkspaceSource {
   // What can happen to chats that joined: one writes to another, the client of
   // one refuses to be woken, and one looks at what waits for it.
   textBetween(from: string, to: string): void;
-  refuseWake(agentId: string): void;
+  spendWakes(agentId: string): void;
   readWaiting(agentId: string): void;
   // One writes to the operator until the service refuses, and the copies of
   // the orchestrator fill up while it does not look.
@@ -50,8 +50,11 @@ export type State = {
   revokedHolders: Partial<Record<Role, string>>;
   // Keys that an accepted new identity replaced, by machine. They never count again.
   replacedKeys: Record<string, string[]>;
-  // Chats that did not allow the last wake. They are not woken until they look.
-  refusedWakes: string[];
+  // The Codex thread that each chat names, by agent.
+  threads: Record<string, string>;
+  // When each wake of an agent left, and how many in a row a Codex chat left unread.
+  woken: Record<string, number[]>;
+  ignored: Record<string, number>;
   // How deep in a chain each text between agents is, the deepest one that each
   // agent was handed, and how many texts each wrote to agents and to the
   // operator. All of them start again when the operator takes part.

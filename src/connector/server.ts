@@ -20,6 +20,18 @@ const visible = (json: string) => json.replace(hidden, found =>
 export async function serveConnector(transport: Transport, options: ConnectorOptions) {
   const chat = new Chat(options);
   const bind = binding(options.env, options.workingFolder);
+  // Only join says that a person wants another conversation here. Any other tool
+  // could come from a helper of the same conversation, with an id of its own.
+  function owner({ name, _meta }: { name: string; _meta?: Record<string, unknown> }) {
+    try {
+      return bind({ meta: _meta, client: server.getClientVersion() });
+    } catch (error) {
+      if (name !== "join" || !(error instanceof Problem) || error.code !== "conversation_mismatch") throw error;
+      chat.moveOn();
+      throw new Problem(error.code, "The AgentRelay connector of this window belongs to an earlier conversation, and it cannot change over. That one " +
+        "does not listen any more. Only a restart of the client lets this conversation join. Tell the user, and do not call join again before that.");
+    }
+  }
   const server = new Server({ name: "agentrelay", version: "0.1.0" }, { capabilities: { tools: {} } });
   const listed: Tool[] = Object.entries(tools).map(([name, { description, input, readOnly }]) => ({
     name, description, inputSchema: z.toJSONSchema(input, { io: "input" }) as Tool["inputSchema"], annotations: { readOnlyHint: readOnly }
@@ -29,7 +41,7 @@ export async function serveConnector(transport: Transport, options: ConnectorOpt
     let value: Record<string, unknown> | string;
     try {
       // Before anything else, so that no second conversation gets any answer.
-      const who = bind({ meta: params._meta, client: server.getClientVersion() });
+      const who = owner(params);
       const tool = Object.hasOwn(tools, params.name) ? tools[params.name]! : undefined;
       if (!tool) throw new Problem("invalid", "There is no such tool.");
       const args = tool.input.safeParse(params.arguments ?? {});

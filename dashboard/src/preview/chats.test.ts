@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import type { IntentBody } from "../contracts";
 import { seed } from "../fixtures";
-import { fillCopies, readWaiting, refuseWake, textBetween, writeToOperator } from "./chats";
+import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, step } from "./engine";
+import { wakeReasons } from "./rules";
 import type { State } from "./types";
 
 const agent = (state: State, id: string) => state.view.agents.find(item => item.id === id)!;
@@ -19,12 +22,28 @@ function settled(state: State) {
   return state;
 }
 
-test("the scenario has one chat that wakes and one on request, and a client that says what it is", () => {
+const daysOf = (state: State, id: string) => Object.fromEntries(agent(state, id).wakes!.days.map(({ day, outcome, count }) => [`${day.slice(-2)} ${outcome}`, count]));
+const wakesIn = (state: State) => state.history.filter(item => item.action.startsWith("wake "));
+
+test("the reasons are sentences that the service writes", () => {
+  const source = readFileSync(resolve("../src/dashboard/wake/index.ts"), "utf8").replace(/" \+\s*"/g, "");
+  for (const reason of Object.values(wakeReasons)) expect(source).toContain(`"${reason}"`);
+});
+
+test("the scenario shows what the service sends for each kind of chat", () => {
   const state = seed("Joined chats");
-  expect(agent(state, "iris")).toMatchObject({ reach: { way: "wakes", reason: null }, textsWaiting: 0 });
-  expect(agent(state, "sable")).toMatchObject({ textsWaiting: 1,
-    reach: { way: "on request", reason: "Its connector named no way to wake it." } });
+  expect(agent(state, "iris")).toMatchObject({ reach: { way: "wakes", reason: null }, textsWaiting: 0, wakes: { lastHour: 1 } });
+  expect(daysOf(state, "iris")).toEqual({ "14 read": 1, "13 read": 1, "13 unread": 1 });
+  expect(agent(state, "flint")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 2 },
+    reach: { way: "on request", reason: "It had 2 wakes in the last hour, which is its limit." } });
+  expect(daysOf(state, "flint")).toEqual({ "14 read": 2, "14 refused": 1 });
+  expect(agent(state, "sable")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 0 }, reach: { way: "on request", reason: wakeReasons.ignored } });
+  expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 1 });
   expect(state.view.clients[0]!.claims).toMatchObject({ client: "antigravity", folder: "/work/map-tools", wake: "listen" });
+  // Each counted wake stands in the history too, in the words of the service.
+  expect(wakesIn(state)).toHaveLength(9);
+  expect(wakesIn(state).at(-1)).toMatchObject({ actor: "service", action: "wake refused", important: true,
+    summary: "Flint: No wake through its open listen call. It had 2 wakes in the last hour, which is its limit." });
 });
 
 test("other scenarios report nothing about chats, like a service that does not know them", () => {
@@ -34,39 +53,38 @@ test("other scenarios report nothing about chats, like a service that does not k
   expect(view.capabilities.wake).toMatchObject({ available: false });
 });
 
-test("a text wakes one chat and is counted, and waits for the other until it looks", () => {
+test("one wake covers all texts that wait, and a chat that is not woken reads when it looks", () => {
   let state = seed("Joined chats");
-  const read = () => agent(state, "iris").wakes!.days.find(item => item.outcome === "read")!.count;
-  const before = read(), hour = agent(state, "iris").wakes!.lastHour;
+  textBetween(state, "sable", "iris");
   textBetween(state, "sable", "iris");
   expect(last(state)).toMatchObject({ sender: "sable", deliveries: [{ agent: "iris", state: "queued" }] });
   state = settled(state);
   expect(last(state).deliveries[0]!.state).toBe("delivered");
-  expect(read()).toBe(before + 1);
-  expect(agent(state, "iris").wakes!.lastHour).toBe(hour + 1);
+  expect(daysOf(state, "iris")).toMatchObject({ "14 read": 2 });
+  expect(agent(state, "iris").wakes!.lastHour).toBe(2);
 
   textBetween(state, "iris", "sable");
   state = settled(state);
-  expect(last(state).deliveries[0]).toMatchObject({ state: "queued", reason: expect.stringContaining("until the chat looks") });
+  expect(last(state).deliveries[0]).toMatchObject({ state: "queued", reason: "It waits until this agent looks for its texts." });
   expect(agent(state, "sable").textsWaiting).toBe(2);
+  expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 2 });
   readWaiting(state, "sable");
   expect(last(state).deliveries[0]!.state).toBe("delivered");
-  expect(agent(state, "sable")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 0, days: [] } });
+  // It looked, so the next text wakes it again.
+  expect(agent(state, "sable")).toMatchObject({ textsWaiting: 0, reach: { way: "wakes", reason: null } });
 });
 
-test("a refused wake leaves the text waiting and is not repeated", () => {
+test("a chat that used up its hour is refused once for each text, and woken when the limit is raised", () => {
   let state = seed("Joined chats");
-  const refused = () => agent(state, "iris").wakes!.days.find(item => item.outcome === "refused")!.count;
-  const before = refused();
-  refuseWake(state, "iris");
+  spendWakes(state, "iris");
   state = settled(state);
-  expect(refused()).toBe(before + 1);
-  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1,
-    reach: { way: "on request", reason: "Its client did not allow the last wake." } });
-  refuseWake(state, "iris");
-  expect(refused()).toBe(before + 1);
-  readWaiting(state, "iris");
-  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, reach: { way: "wakes", reason: null } });
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 30 },
+    reach: { way: "on request", reason: "It had 30 wakes in the last hour, which is its limit." } });
+  expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
+  spendWakes(state, "iris");
+  expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
+  state = settled(done(state, { kind: "wake", agentId: "iris", enabled: true, perHour: 40, ...rules(state) }));
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 }, reach: { way: "wakes", reason: null } });
 });
 
 test("the switches and the limit of an hour stop a wake with their reason", () => {
@@ -76,9 +94,12 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
   expect(reason(all)).toMatch(/whole workspace/);
   expect(reason(done(all, { kind: "wake_all", enabled: true, ...rules(all) }))).toBeNull();
   expect(reason(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 5, policyVersion: 1 }))).toMatch(/this agent/);
-  const few = done(start, { kind: "wake", agentId: "iris", enabled: true, perHour: 2, ...rules(start) });
-  expect(reason(few)).toBe("It reached its limit of 2 wakes an hour.");
+  const few = done(start, { kind: "wake", agentId: "iris", enabled: true, perHour: 1, ...rules(start) });
+  expect(reason(few)).toBe("It had 1 wake in the last hour, which is its limit.");
   expect(reason(done(few, { kind: "freeze", enabled: true, ...rules(few) }))).toMatch(/frozen/);
+  // The number that goes with it never stops turning waking off.
+  expect(agent(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 900, policyVersion: 1 }), "iris").wake)
+    .toEqual({ enabled: false, perHour: 60 });
   // Approvals given before stay good, because no authority changed.
   expect(few.view.policyVersion).toBe(start.view.policyVersion);
 });
@@ -172,11 +193,15 @@ test("full copies end when the orchestrator reads, and not by the button", () =>
   fillCopies(state, "iris");
   expect(state.view.chains!.copiesFull).toMatchObject([{ sender: "rowan", to: { kind: "agent" } }]);
   expect(agent(state, "iris").textsWaiting).toBe(10);
+  // It was woken for them and has not looked.
+  expect(daysOf(state, "iris")).toMatchObject({ "14 asked": 1, "14 read": 1 });
   state = done(state, { kind: "chain_resume", ...rules(state) });
   expect(state.view.chains!.copiesFull).toHaveLength(1);
   readWaiting(state, "iris");
   expect(state.view.chains!.copiesFull).toEqual([]);
   expect(agent(state, "iris").textsWaiting).toBe(0);
+  expect(daysOf(state, "iris")).toEqual({ "14 read": 2, "13 read": 1, "13 unread": 1 });
+  expect(wakesIn(state).at(-1)).toMatchObject({ action: "wake read", summary: expect.stringMatching(/The chat looked at its inbox\.$/) });
 });
 
 test("closing a route or tier A fails the text that waits, and the writer goes on only with both", () => {
@@ -193,10 +218,19 @@ test("closing a route or tier A fails the text that waits, and the writer goes o
   }
 });
 
-test("two agents that name one chat are both not woken", () => {
+test("two agents that name one Codex thread are both not woken until one is revoked", () => {
   const state = seed("Joined chats");
   for (const id of ["rowan", "moss"]) expect(agent(state, id)).toMatchObject({ wakeShared: true,
-    reach: { way: "on request", reason: "Another agent names the same chat." } });
+    reach: { way: "on request", reason: wakeReasons.shared } });
+  // The session of Moss ends. Its key still has access, so the thread stays in doubt.
+  state.view.now = agent(state, "moss").session!.expires;
+  textBetween(state, "sable", "iris");
+  expect(agent(state, "moss").reach!.reason).toBe(wakeReasons.expired);
+  expect(agent(state, "rowan")).toMatchObject({ reach: { reason: wakeReasons.contested } });
+  expect(agent(state, "rowan")).not.toHaveProperty("wakeShared");
+  const free = done(state, { kind: "revoke", agentId: "moss", ...rules(state) });
+  expect(agent(free, "rowan")).toMatchObject({ reach: { way: "wakes", reason: null } });
+  expect(agent(free, "moss")).not.toHaveProperty("claims");
 });
 
 test("without a route no text is sent", () => {

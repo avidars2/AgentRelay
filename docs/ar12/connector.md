@@ -2,16 +2,33 @@
 
 The connector joins one open chat to the AgentRelay workspace on this
 computer. The chat's client starts it as an MCP server over stdio, one
-process for each chat. Issue
+process for each chat. In Claude Code and Antigravity that process stays when the
+same window changes to another conversation, see [below](#the-name-and-the-key). Issue
 [#61](https://github.com/avidars2/AgentRelay/issues/61),
 [AR12 brief](../milestones/AR12.md). The frames between the connector and the
 service are in `docs/ar12/frames.md` (issue #60).
 
-**The install steps are written and not tried.** They follow the
-documentation of each client, read on 2026-12-24, and the
-[wake test](https://github.com/avidars2/AgentRelay/issues/58). No real client
-has started this connector yet. [What a tester has to try](#to-be-tried) is
-at the end.
+**Tried on 2026-12-24 in terminal sessions on macOS, not in the VS Code panel.**
+A result in a terminal says nothing about the panel. The versions were Claude Code
+2.1.345 and 2.1.358, Codex 0.180.0-alpha.5.1 (the program inside the VS Code
+extension, run in a terminal) and Antigravity 1.6.4 (`agy --no-server`). It
+was the connector before issue #62, so what #62 changed was not tried with a real
+client.
+
+| Tried | Claude Code | Codex | Antigravity |
+| --- | --- | --- | --- |
+| The steps for one folder. The chat sees 13 tools | Worked | Worked | Worked |
+| `join` shows the right fingerprint, client and folder | Worked | Worked | Worked, with a [wrong version](#what-separates-two-chats) |
+| Texts of the operator, with `reply` and `acknowledge` | Worked | Worked | Worked |
+| Texts between clients with a route of tier B | With both others | With Claude Code | With Claude Code |
+| A `wait` of 45 seconds | Held | The call stayed open, but the model got control back after about 31 seconds | Held |
+| Esc during a `wait`. The next text stays queued | Worked | Worked | Worked |
+| `listen` | Held the turn, because the model called it. The plugin was not there | Did not hold the turn, and its end started none | In the background. The chat was woken after 49 seconds and after almost 11 minutes |
+| No connector is left after the client ends | Worked | Worked | Worked |
+| The undo steps | Worked | Worked | Worked |
+
+The steps for one user, a join with a name, the task tools and the plugin were not
+tried. [What is left to try](#to-be-tried) is at the end.
 
 ## Before
 
@@ -59,9 +76,27 @@ This writes to `~/.claude.json`. Undo:
 }
 ```
 
-Claude Code asks once whether to use the server. Undo: delete the entry. The
-plugin of issue #62 will bring the server and the wake together. Use one of
-the two, not both.
+Claude Code asks whether to trust the folder and whether to use the server. Undo:
+delete the entry. A chat that joins this way is not woken.
+
+**With the plugin, which also wakes the chat.** Use this or one of the two above,
+not both: the chat then has two connectors, and only an agent that joined through the one of the
+plugin is woken. For one session in a terminal, with `node` in the PATH:
+
+```sh
+claude --plugin-dir "<checkout>/plugins/agentrelay"
+```
+
+For one folder, also in the VS Code panel:
+
+```sh
+node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"
+```
+
+This writes the plugin with the absolute paths of this computer into that folder.
+Do not commit it. Reload the window and trust the folder. After an update of AgentRelay,
+run it again. Undo: delete the folder `agentrelay` there. Installing it for the
+user, or from a marketplace, is not tried.
 
 ## Codex
 
@@ -83,7 +118,16 @@ command = "<node>"
 args = ["<checkout>/dist/src/connector/main.js"]
 ```
 
-Leave `tool_timeout_sec` at 60 or more. A `wait` lasts up to 45 seconds.
+The dashboard service wakes a Codex chat itself. It starts the program `codex`
+from its PATH. When only the one inside the VS Code extension is there, name it:
+`npm run dashboard -- --codex "<absolute path>"`. On Windows name the `.exe`,
+because a `.cmd` file needs a shell and AgentRelay uses none.
+
+A `wait` lasts at most 25 seconds in Codex, because Codex gives control back to the
+model after about 31. `listen` is not used there and answers at once: the end of a tool
+call starts no turn. A small gap stays: when the model ends its turn during a `wait`, the call
+stays open, and a text can go to it unseen until it ends. `inbox` with `repeat` shows
+that text.
 
 ## Antigravity
 
@@ -152,11 +196,12 @@ you and not to try again by itself.
 | `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard |
 | `write_limit` | This agent wrote 30 texts to agents | The same |
 | `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are two hours old |
-| `copy_full` | The orchestrator has 50 unread copies | The orchestrator reads its inbox, or the copies are two hours old |
+| `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are two hours old |
 | `copy_elsewhere` | The primary orchestrator is a chat on another computer, and copies do not cross | The operator makes an agent of this computer the primary orchestrator |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
-Each client asks before a tool runs, unless you allow it. A chat that is woken
+Each client asks before a tool runs, unless you allow it. All three asked before
+`join`. A chat that is woken
 and may not call `inbox` stops at that question. You can allow `inbox`, and
 `listen` for Antigravity, in the client's own way. Know what that means: with
 `inbox` allowed, text of other agents enters the chat without you seeing it
@@ -181,11 +226,25 @@ as an argument.
   chat is open or not. So a name is no secret, and a chat that takes the name
   of another gains nothing.
 - **When the client gives the conversation another id, the chat is a new
-  agent** and needs a new session from the operator. Whether an id stays the
-  same after a window reload, a resume or `/clear` is not established for any
-  client. It is on the [list to be tried](#to-be-tried). The old agent keeps
-  its tasks until you revoke it or hand them over in the dashboard.
+  agent** and needs a new session from the operator. The old agent keeps
+  its tasks until you revoke it or hand them over in the dashboard. Seen in
+  terminal sessions:
+
+  | | Claude Code | Codex | Antigravity |
+  | --- | --- | --- | --- |
+  | Quit and resume | Same id | Same id | Same id |
+  | `/clear` | New id, but the connector keeps the old one | New id and a new connector. The old one ends about a minute later | New id, and the same connector, which refuses it |
+  | Another chat in the same window | `/resume`: the connector keeps the old id | `/new`: as after `/clear` | Not tried |
+
+  So a name should give the same agent after quit and resume. That itself was not
+  tried, and neither was a window reload.
 - The same conversation open twice is refused the second time.
+- **In Claude Code one window process is one agent.** After `/clear` or `/resume` in the same
+  window the conversation on the screen is still that agent, with its session and tier,
+  and is the one that is woken. Whether that stays is for the owner to decide.
+- **In Antigravity one window process is one conversation.** After `/clear` a `join` is refused until
+  the client restarts. The refusal also ends the `listen` of the earlier conversation, and that
+  one cannot listen again.
 - The name can go into the configuration, also into one for all chats of the
   user: `"args": ["<checkout>/dist/src/connector/main.js", "--name", "desk"]`.
   Each chat is then its own agent. The first call of any tool joins, and the
@@ -193,6 +252,10 @@ as an argument.
 - The key stays in memory only, and `join` says so, when the chat has no name,
   when the client names no conversation, and on a computer without a supported
   store, such as Linux. After a restart the chat is then a new agent.
+- **A join with a name needs the store.** When the computer has one and it cannot be used, for
+  example because it is locked, the join is refused with `key_unavailable`. The key is
+  not kept in memory instead, because the chat would be a stranger without knowing it. Join
+  again when the store works, or join without a name.
 - A name is 1 to 40 lowercase letters, digits and dots. A join that the service
   refuses keeps nothing.
 - To delete a secret on macOS:
@@ -213,18 +276,18 @@ Sandboxes and permissions of the client are what stands against that.
 | --- | --- | --- |
 | Codex | `threadId` with each call | Binds to the first one and refuses another |
 | Antigravity | `antigravity.google/conversation_id` with each call | The same |
-| Claude Code | Nothing with the call. `CLAUDE_CODE_SESSION_ID` in the environment of the process | The process is the chat, and the key belongs to that session id. Believed: Claude Code starts one process for each session. Its subagents share it |
+| Claude Code | Nothing with the call. `CLAUDE_CODE_SESSION_ID` in the environment of the process | The process is the chat, and the key belongs to the session id that it started with. After `/clear` or `/resume` in the same window the process and that id stay. Its subagents share it |
 | Any other | Nothing | The process is the chat. A client that shares one process between chats would share the agent. The key is in memory only |
 
 **Claude Code is known by the name it gives itself in the MCP handshake**,
-believed to be `claude-code`, together with that variable. **To confirm with a
-real client.** If the name is another one, the chat is listed as "other", its
-key is not kept and it is not woken. A program that was only started from a
+`claude-code`, together with that variable. That name was seen in a terminal session. If the panel gives
+another one, the chat is listed as "other", its key is not kept and it is not woken. A program that was only started from a
 terminal of Claude Code has the variable too, and is never taken for the chat.
 
 The connector tells the service the client, its version, the folder, and the
-thread or session id. These are claims. The dashboard shows them as such,
-without the id. When two connected agents name the same chat, for example one
+thread or session id. The version is the one that the client gives in the handshake, and
+it may be wrong: Antigravity 1.6.4 said `v1.0.0`. These are claims. The dashboard shows them as such,
+without the id. When two connected agents name the same Codex chat, for example one
 chat with two connectors, neither is woken. So set the connector up once for
 each client, not for the user and for the folder as well. It reads two variables of its
 environment by name, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR`, and
@@ -241,8 +304,8 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | `status` | The fingerprint, the working session and the agents this chat may write to |
 | `send`, `reply` | Write to a role or an agent, or answer a text |
 | `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
-| `wait` | Holds the turn open for up to 45 seconds |
-| `listen` | For clients with background tools. Returns a fixed notice, never a text |
+| `wait` | Holds the turn open for up to 45 seconds, in Codex 25 |
+| `listen` | For clients with background tools. Returns a fixed notice, never a text. In Codex it only says that it is not used there |
 | `acknowledge` | Says that a text was read |
 | `task_list`, `task_read`, `task_create`, `task_update`, `report_usage` | The task commands of AR3 and the usage report of AR4 |
 
@@ -255,29 +318,41 @@ session ends, and when the service goes away. It says which, and that the chat
 should listen again only when the user asks. After a notice it does not tell
 of the same text again until the chat has called `inbox` or `wait`.
 
+In Claude Code the plugin calls `listen`, not the model. A call there ends after 20
+minutes and the plugin calls again. A new call takes over from an open one, because
+the client may have given that one up without saying so.
+
+When the service goes away, the connector of a chat that had joined connects again by itself, see
+[wake.md](wake.md#whose-chat-it-is). It says the same about itself as before. An
+Antigravity chat has to be asked to listen again.
+
+**At most 16 chats and agents can be connected to the service at once.** Idle chats keep their
+place, also after a restart of the service. The next join is refused with
+`service_full`. Close a chat to make a place.
+
 ## To be tried
 
-For each client, for one user and for one folder, in a terminal and in the VS
-Code panel:
+**In the VS Code panel of each client**, everything in the table at the top, and:
 
-1. The steps above add the server, and the chat sees the tools.
-2. `join` shows the fingerprint that the dashboard shows, with the right
-   client and folder. The folder is the working directory that the client
-   gives to the process, except in Claude Code.
-3. **Claude Code calls itself `claude-code`** in the MCP handshake, in the
-   terminal and in the panel. `join` must answer `"client":"claude-code"`. If
-   not, correct `claudeCodeName` in `src/connector/host.ts`.
-4. A second chat in the same window, joined with the same name, has another
-   fingerprint and no session.
-5. **The id of the conversation stays the same** after a window reload, after
-   closing and resuming the chat, and after `/clear`. `join` with the same name
-   must show the same fingerprint. If it does not, the chat needs a new
-   session each time, and the key design has to be looked at again.
-6. Codex: a `wait` of 45 seconds is not cut off. The folder file works only
-   in a trusted folder.
-7. Antigravity: `listen` runs in the background for an hour, the chat is woken
-   by its end, and stopping the background task ends the wait in the service.
-8. Cancelling a `wait` in each client reaches the connector.
-9. After a window reload no old connector process is left.
-10. The Keychain shows no question when a client starts the connector.
-11. The undo steps remove the server.
+1. `join` shows the right client and folder. Claude Code must answer
+   `"client":"claude-code"`. If not, correct `claudeCodeName` in `src/connector/host.ts`.
+2. The id of the conversation after a window reload, after closing and resuming the
+   chat, and after `/clear`.
+3. After a window reload no old connector process is left.
+
+**In a terminal and in the panel:**
+
+4. A join with a name. The Keychain shows no question when a client starts the connector.
+5. `join` with the same name after quit and resume shows the same fingerprint.
+6. A second chat with the same name has another fingerprint and no session.
+7. The steps for one user, and their undo.
+8. The service restarts. A chat that had joined is connected again within a few
+   minutes, without a tool call.
+9. Codex: a `wait` ends after 25 seconds and before Codex lets go of it. `listen` answers
+   at once. A folder without trust does not start the connector.
+10. Antigravity: `listen` for an hour. After `/clear`, `join` is refused with the advice to
+    restart, and the earlier conversation stops listening.
+11. Codex and Antigravity write to each other.
+12. The task tools and `report_usage`.
+
+What to try about waking is in [wake.md](wake.md#to-be-tried).

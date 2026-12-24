@@ -19,6 +19,7 @@ const actions: Record<string, string> = {
   touch: "Changed elsewhere", freeze: "Frozen", resume: "Resumed", grant: "Session granted", role: "Role changed",
   replace: "Agent replaced", tier: "Tier changed", route: "Route changed", pause: "Paused", unpause: "Unpaused",
   session: "Session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all",
+  "wake asked": "Wake asked for", "wake read": "Wake read", "wake unread": "Wake not read", "wake refused": "Wake refused",
   chain: "Chain limit changed", chain_resume: "Chains started again", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
   forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",

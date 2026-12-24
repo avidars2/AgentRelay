@@ -106,7 +106,7 @@ export function invalid(error: z.ZodError) {
 const reached: Record<About["wake"]["route"], string> = {
   listen: "To be reached while idle, call listen as a background tool and end the turn. When it says that a message waits, call inbox, then listen again.",
   "claude-code": "Texts wait in the inbox. Call inbox when a notice of AgentRelay or the user asks for it.",
-  codex: "Texts wait in the inbox. Call inbox when a notice of AgentRelay or the user asks for it.",
+  codex: "Texts wait in the inbox. AgentRelay wakes this chat when one waits. End the turn, never call listen, and call inbox when a notice of AgentRelay or the user asks for it.",
   none: "This chat cannot be woken. Texts wait in the inbox until the user asks this chat to call inbox."
 };
 
@@ -153,13 +153,13 @@ export const tools: Record<string, Tool> = {
       return withNote(await chat.read(who, repeat, after), repeat ? { after } : undefined);
     }),
 
-  wait: tool("Hold this call open until a text arrives, at most 45 seconds. Each wait is part of a turn and costs usage, so only wait when " +
+  wait: tool("Hold this call open until a text arrives, at most 45 seconds, in Codex 25. Each wait is part of a turn and costs usage, so only wait when " +
     `the user wants it. ${data}`,
   z.strictObject({ ms: z.int().min(1).max(45_000).optional() }),
   async ({ ms }, { chat, who, signal }) => withNote(await chat.waitForTexts(who, ms, signal))),
 
   listen: tool("Only for clients that run this tool in the background, such as Antigravity. Stays open without a time limit and returns when a " +
-    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. Other clients use wait.",
+    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. In Claude Code the AgentRelay plugin calls it. It is not used in Codex. Other clients use wait.",
   z.strictObject({}), (_, { chat, who, signal }) => chat.listen(who, signal)),
 
   reply: tool("Answer a text that this chat received. The answer goes to its sender and acknowledges the text. It does not accept or finish a task. " +

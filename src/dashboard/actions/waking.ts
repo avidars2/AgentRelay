@@ -1,0 +1,41 @@
+// Whether and how often AgentRelay may wake a chat. The wake service enforces
+// it. None of these gives authority, so the policy version stays.
+import type { WakeSetting } from "../../../dashboard/src/contracts.js";
+import type { Committed } from "./ledger.js";
+import { checkPolicy, need } from "./refusal.js";
+import type { Body, Step } from "./tasks.js";
+
+export interface WakeControls {
+  // The highest limit accepted.
+  most: number;
+  // False for a managed guest, which has no chat to wake.
+  applies(agentId: string): boolean;
+  set(agentId: string, setting: WakeSetting): void;
+  setAll(enabled: boolean): void;
+}
+export const noWaking = "Waking chats is not connected to this workspace service.";
+
+// Inside the transaction of the action that starts the session, too.
+export function setWake(agentId: string, { enabled, perHour }: WakeSetting, waking: WakeControls) {
+  // To turn it off must never fail because of the number that goes with it.
+  need(!enabled || perHour <= waking.most, "invalid", `Choose at most ${waking.most} wakes an hour.`);
+  need(waking.applies(agentId), "invalid", "This agent is a managed guest. It has no chat to wake.");
+  waking.set(agentId, { enabled, perHour: Math.min(perHour, waking.most) });
+}
+
+export function wake({ tx }: Step, { agentId, enabled, perHour, policyVersion }: Body<"wake">, waking: WakeControls): Committed {
+  // Turning it off must always work, also from a view that is out of date.
+  if (enabled) checkPolicy(tx, policyVersion);
+  need(tx.session(agentId), "unknown_target", "That agent has no working session in this workspace.");
+  setWake(agentId, { enabled, perHour }, waking);
+  return { target: agentId, result: { enabled, perHour }, summary: enabled
+    ? `AgentRelay may wake this chat up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
+    : "AgentRelay does not wake this chat any more. Its texts wait." };
+}
+
+export function wakeAll({ tx }: Step, { enabled, policyVersion }: Body<"wake_all">, waking: WakeControls): Committed {
+  if (enabled) checkPolicy(tx, policyVersion);
+  waking.setAll(enabled);
+  return { target: null, result: { enabled }, summary: enabled ? "AgentRelay may wake chats again, each within its own setting."
+    : "AgentRelay wakes no chat any more. Texts wait." };
+}

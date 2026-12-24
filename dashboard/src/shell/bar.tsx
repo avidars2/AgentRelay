@@ -146,8 +146,8 @@ function Simulate() {
             className="menu-item" onSelect={() => preview.textBetween?.(from.id, to.id)}>
             Send a text from {from.name} to {to.name}</DropdownMenu.Item>))}
           {chats.filter(chat => chat.reach?.reason === null).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
-            onSelect={() => preview.refuseWake?.(chat.id)}>Refuse a wake of {chat.name}
-            <small>A text for it goes on waiting.</small></DropdownMenu.Item>)}
+            onSelect={() => preview.spendWakes?.(chat.id)}>Use up the wakes of {chat.name}
+            <small>The next text for it waits.</small></DropdownMenu.Item>)}
           {chats.filter(chat => chat.textsWaiting).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.readWaiting?.(chat.id)}>Ask {chat.name} to look</DropdownMenu.Item>)}
           {chats.filter(chat => !chat.wakeShared).map(chat => chat.role === "orchestrator" && chat.primary

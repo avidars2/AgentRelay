@@ -766,3 +766,144 @@ test("the built connector works from another folder and ends with its client", a
   const wrong = spawn(process.execPath, [resolve("dist/src/connector/main.js"), "--name", "Not A Name"], { cwd: folder, stdio: "ignore", env: { HOME: home } });
   assert.deepEqual(await once(wrong, "exit"), [1, null]);
 });
+
+test("a chat that lost the service tries again slowly, and says the same again", async t => {
+  const service = await fakeChatService(t);
+  const dials: number[] = [];
+  const own = await chat(t, { ...service, endpoint: () => { dials.push(performance.now()); return service.endpoint(); }, returnMs: [40, 160] },
+    { client: "codex-mcp-client", meta: { threadId: "th_1" } });
+  // A chat that never joined does nothing by itself.
+  await own.refused("inbox");
+  await service.stop();
+  await service.start();
+  const before = dials.length;
+  await new Promise(done => setTimeout(done, 120));
+  assert.equal(dials.length, before);
+
+  await own.ok("join");
+  const hellos = service.calls("hello").length;
+  dials.length = 0;
+  await service.stop();
+  await until(() => dials.length >= 5, "five attempts");
+  const gaps = dials.slice(1).map((at, index) => at - dials[index]!);
+  for (const [index, least] of [80, 160, 160, 160].entries()) assert.ok(gaps[index]! >= least - 5 && gaps[index]! < least + 120, `${gaps}`);
+  await service.start();
+  await until(() => service.calls("hello").length > hellos, "the hello after the return");
+  const [first, second] = [service.calls("hello")[0], service.calls("hello").at(-1)];
+  assert.deepEqual({ ...second, id: 0 }, { ...first, id: 0 });
+  await new Promise(done => setTimeout(done, 200));
+  assert.equal(service.clients.size, 1);
+});
+
+test("a chat that the service refuses, or whose access is gone, does not come back by itself", async t => {
+  for (const how of ["guest", "revoked", "client gone"]) {
+    const service = await fakeChatService(t);
+    let dials = 0;
+    const own = await chat(t, { ...service, endpoint: () => { dials++; return service.endpoint(); }, returnMs: [20, 40] }, antigravity);
+    const { fingerprint } = await own.ok("join") as { fingerprint: string };
+    service.grant(fingerprint);
+    await own.ok("inbox");
+    if (how === "revoked") service.revoke(fingerprint);
+    else {
+      await service.stop();
+      if (how === "guest") service.order.refuse.set("hello", "guest");
+      if (how === "client gone") await own.close();
+      await service.start();
+    }
+    await new Promise(done => setTimeout(done, 150));
+    const after = dials;
+    await new Promise(done => setTimeout(done, 200));
+    assert.equal(dials, after, how);
+    assert.equal(service.clients.size, 0, how);
+    if (how === "client gone") continue;
+    // The plugin of Claude Code calls listen by itself. That opens nothing.
+    assert.match((await own.call("listen")).text, /^AgentRelay: listening ended\./);
+    assert.equal(dials, after, how);
+  }
+});
+
+test("a chat whose key is refused once comes back", async t => {
+  const service = await fakeChatService(t);
+  let dials = 0;
+  const own = await chat(t, { ...service, endpoint: () => { dials++; return service.endpoint(); }, returnMs: [40, 80] }, antigravity);
+  await own.ok("join");
+  const hellos = service.calls("hello").length;
+  await service.stop();
+  service.order.refuseKey = true;
+  dials = 0;
+  await service.start();
+  await until(() => dials === 1, "the refused attempt");
+  await new Promise(done => setTimeout(done, 20));
+  assert.equal(service.clients.size, 0);
+  service.order.refuseKey = false;
+  await until(() => service.clients.size === 1, "the chat that came back");
+  await until(() => service.calls("hello").length === hellos + 1, "its hello");
+});
+
+test("after three refusals in a row a chat tries only at the longest pause, and does not give up", async t => {
+  const service = await fakeChatService(t);
+  const dials: number[] = [];
+  const own = await chat(t, { ...service, endpoint: () => { dials.push(performance.now()); return service.endpoint(); }, returnMs: [20, 500] }, antigravity);
+  await own.ok("join");
+  await service.stop();
+  service.order.refuseKey = true;
+  await service.start();
+  dials.length = 0;
+  await until(() => dials.length >= 5, "five attempts");
+  const gaps = dials.slice(1).map((at, index) => at - dials[index]!);
+  // Doubling alone would give 160 for the third.
+  assert.ok(gaps[0]! < 300 && gaps[1]! < 300 && gaps[2]! >= 495 && gaps[3]! >= 495, `${gaps}`);
+  service.order.refuseKey = false;
+  await until(() => service.clients.size === 1, "the chat that came back");
+});
+
+test("a chat whose session only ended stays, because the operator can extend it", async t => {
+  const service = await fakeChatService(t);
+  const own = await chat(t, { ...service, returnMs: [20, 40] }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
+  service.grant(fingerprint);
+  await own.ok("inbox");
+  await service.stop();
+  service.end("expired");
+  service.expire(fingerprint);
+  await service.start();
+  await until(() => service.clients.size === 1, "the chat that came back");
+  await new Promise(done => setTimeout(done, 100));
+  assert.equal(service.clients.size, 1);
+});
+
+test("a join of another conversation ends the listen of the earlier one, and no other tool does", async t => {
+  const { service, own, fingerprint } = await joined(t, antigravity);
+  const other = { "antigravity.google/conversation_id": "c2" };
+  const open = own.call("listen");
+  await until(() => service.calls("wait").length === 1, "the wait");
+  for (const name of names.filter(name => name !== "join")) {
+    assert.equal((await own.call(name, valid[name], other)).value.error, "conversation_mismatch", name);
+  }
+  assert.equal([...service.clients][0]!.waits.length, 1);
+  const refused = await own.call("join", {}, other);
+  assert.equal(refused.value.error, "conversation_mismatch");
+  assert.match(String(refused.value.reason), /earlier conversation.*Only a restart of the client/);
+  const ended = (await open).text;
+  assert.match(ended, /^AgentRelay: listening ended\. This window now shows another conversation\./);
+  // Nothing wakes the earlier one any more. Its other tools work.
+  service.text(fingerprint, "Hello");
+  assert.equal((await own.call("listen")).text, ended);
+  assert.equal(service.calls("wait").length, 1);
+  assert.equal((await own.ok("inbox") as { texts: unknown[] }).texts.length, 1);
+});
+
+test("in Codex listen answers at once, and a wait ends before Codex lets go of it", async t => {
+  const { service, own } = await joined(t, { client: "codex-mcp-client", meta: { threadId: "th_1" } });
+  const reply = await own.call("listen");
+  assert.deepEqual([reply.isError, reply.text],
+    [false, "AgentRelay: listen is not used in Codex. End the turn now. AgentRelay wakes this chat when a message waits."]);
+  assert.equal(service.calls("wait").length, 0);
+  for (const [index, args] of [{}, { ms: 45_000 }, { ms: 5 }].entries()) {
+    const open = own.call("wait", args);
+    await until(() => service.calls("wait").length > index, "the wait");
+    service.end("time");
+    await open;
+  }
+  assert.deepEqual(service.calls("wait").map(wait => wait.ms), [25_000, 25_000, 5]);
+});

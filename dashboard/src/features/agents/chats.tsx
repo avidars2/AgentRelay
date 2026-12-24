@@ -249,7 +249,7 @@ export function AgentChats() {
         {total > 0 && <span>{count(total, "text")} {total === 1 ? "waits" : "wait"}
           {texts[0] && `, the oldest from ${ago(view, texts[0].at)}`}</span>}
         {!!agent.textsLapsed && <span className="agent-why">{lapsedText(agent.textsLapsed)}</span>}
-        {agent.wakeShared ? <span className="agent-why">Another agent names the same chat, so neither is woken</span>
+        {agent.wakeShared ? <span className="agent-why">Another agent names the same Codex chat, so neither is woken</span>
           : agent.reach?.reason && <span className="text-muted">{agent.reach.reason}</span>}
       </li>;
     })}</ul>
