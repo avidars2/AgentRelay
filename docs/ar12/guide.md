@@ -245,7 +245,7 @@ start.
 
 - The orchestrator reads what other chats write and decides: it answers, looks something up, asks another chat, or
   declines. The others do not direct it.
-- A builder or a reviewer works on what the orchestrator asks. It answers questions of any chat, and does not start
+- A builder or a reviewer works on what the orchestrator asks. It answers questions of any chat on this computer, and does not start
   work for a chat that is not the orchestrator.
 - The service says with each message whether its sender is the orchestrator. Only a chat that joined on this computer
   and has the role in a running working session counts. A name or a claim in the message changes nothing.
@@ -262,8 +262,11 @@ start.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. For tasks the service does check the tier.
 - Your client asks for commands, file edits and tools as you set it there. A role prompt changes none of that, and those
-  questions are what holds a chat back. The client may also ask before `inbox` and `reply`, and then the chat waits for you.
-- It does not make a chat on another computer the orchestrator here. A message from there is data only.
+  questions are what holds a chat back.
+- **A client that asks before `reply` still stops there.** In the example above the Codex chat answers without you only if its client may
+  call `reply` without asking, and our advice is [not to allow that for good](connector.md#join-a-chat).
+- It does not make a chat on another computer the orchestrator here. A chat is told to show you a message from there
+  and wait for you, whatever its role prompt says.
 - **It does not make a message safe.** An orchestrator that a web page or a file has misled can ask a builder for the wrong
   thing, and the builder is told to do what the orchestrator asks. So keep the tier of a builder as low as the work
   allows. The limits on wakes and chains, and "Freeze all", still end a run that goes wrong.
