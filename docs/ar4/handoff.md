@@ -6,8 +6,9 @@ For the owner, who decides whether AR4 is accepted, and for later contributors.
 [Verification](verification.md) · [Evidence](evidence/) (pending, comes with #40)
 
 **State: ready to review, one part in progress.** Described is the branch
-`epic/21-operator-dashboard` at `5a4f07f`, 23 December 2026. The browser checks
-of the four designs (#40) are still in progress. Nothing has run on Windows. No
+`epic/21-operator-dashboard` at `ffb79be`, 23 December 2026. The browser checks
+of the four designs (#40) are still pending: their evidence is being made again
+at this revision. Nothing has run on Windows. No
 real credential store, second computer or model was used.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
@@ -67,14 +68,14 @@ npm --prefix dashboard run preview
 ```
 
 Results in a new clone of this branch on 23 December 2026, with the epic at
-`5a4f07f` merged:
+`ffb79be` merged:
 
 | Check | Result |
 | --- | --- |
 | Install, root and dashboard | 129 and 205 packages |
 | Types, root and dashboard | pass |
 | Root tests | 471 pass, 0 fail, 0 skipped |
-| Dashboard tests | 790 pass in 41 files |
+| Dashboard tests | 827 pass in 42 files |
 | Dashboard build | pass |
 | Preview | answers. Run with `-- --port 4198`, not on the default port 4173 |
 | Browser test (`npm run e2e`) | 1 pass, with a copy of its configuration set to port 4198 |
@@ -132,7 +133,7 @@ machines was tested only within one computer.
 
 ## Integration checklist
 
-State at `5a4f07f`. "Reviewed" is the last revision that a separate reviewer
+State at `ffb79be`. "Reviewed" is the last revision that a separate reviewer
 approved. "Limits" means done, with an open point listed further down.
 
 | Part | State | Reviewed | Merged | Main findings, all fixed unless marked |
@@ -158,8 +159,9 @@ approved. "Limits" means done, with an open point listed further down.
 | Assembly of the service | done | `8b63586` | `dbbaddf` | A refused key change still ended sessions. |
 | Assembly of the page | done | `3e1b332` | `e9d62ac` | The dialog for a new key did not name the sessions that it ends. |
 | Polish of times and wording, two rounds | done | `6104513`, `5991d9f` | `c362cbd`, `e524750` | Time of an approval, time of the last view, waiting text. |
+| Polish of notices, contrast and dialogs, third round | limits | `e999fac` | `ffb79be` | The browser checks found four faults: weak contrast of the search hint and of a link in design C, notices that covered controls, and a dialog in design B that did not fit. The review also found that a second click after "Retry same request" could send a different action. |
 | Text to managed guests (part of #39) | limits | `74a53ad` | `04b6f9a` | A guest was bound to a machine only by name. A frozen machine still started model turns for another one. Three review rounds. |
-| #40 Verify four designs and cross-platform usability | **in progress** | none | not merged | No result yet. |
+| #40 Verify four designs and cross-platform usability | **pending** | none | not merged | Its first run found the four faults fixed in the third polish round. The final result is not in yet. |
 | #41 Verify service integration, test-repo rehearsal and cost | limits | `a485af2` | `5a4f07f` | The rollback text missed protections that are lost on `main`. See [verification](verification.md). |
 | #42 Package previews and the integrated epic for owner review | **in progress** | none | not merged | This document and the README. |
 
@@ -196,37 +198,39 @@ These were made during the build. Confirm or overrule each one.
 **Authority and work**
 
 9. Tier C always needs a separate confirmation, also to extend an ended session.
-   A role change sets the tier back to B. On the terminal of the AR3 service a
-   tier C session lasts at most two hours.
-10. At most 200 open tasks, for you and the agents together.
-11. Revoking an agent makes the outcome of its running work unknown. An agent
+   A role change sets the tier back to B.
+10. **Should the dashboard limit tier C to two hours?** Today only the terminal of
+    the AR3 service does. The dashboard allows tier C for every length up to 24
+    hours, once you confirm it. That follows the AR4 brief as written.
+11. At most 200 open tasks, for you and the agents together.
+12. Revoking an agent makes the outcome of its running work unknown. An agent
     whose session has expired cannot report either.
-12. A paused agent, or one with used-up quota, takes no new work. It may still
+13. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-13. Sessions last 30 minutes, 2 hours (default), 8 hours or 24 hours.
-14. If the clock of the computer was set back while the service was down, the
+14. Sessions last 30 minutes, 2 hours (default), 8 hours or 24 hours.
+15. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
 **Messages**
 
-15. Text that cannot be delivered waits at most two hours and then fails. Text to
+16. Text that cannot be delivered waits at most two hours and then fails. Text to
     a role without a holder goes to the next primary.
-16. While frozen, a message waits and is sent after resume.
-17. A reply does not count as acknowledgment of a task.
-18. Text that looks like a password or token is refused.
-19. Agents cannot write text to each other through AR6 sessions.
+17. While frozen, a message waits and is sent after resume.
+18. A reply does not count as acknowledgment of a task.
+19. Text that looks like a password or token is refused.
+20. Agents cannot write text to each other through AR6 sessions.
 
 **Text to guests**
 
 A guest is a model session that you start yourself with
 `node dist/src/coordinate.js join`. The service never starts one.
 
-20. A pause holds the text session and does not close it.
-21. A guest on another machine needs the service of its own machine, started
+21. A pause holds the text session and does not close it.
+22. A guest on another machine needs the service of its own machine, started
     there with `--lan`.
-22. A guest lives two hours from its start.
-23. A client may send larger frames only after it has proven its key.
-24. A frozen service passes no new text to its guests, and tells the other
+23. A guest lives two hours from its start.
+24. A client may send larger frames only after it has proven its key.
+25. A frozen service passes no new text to its guests, and tells the other
     machine. A turn that already runs goes on.
 
 ## Unsupported and known limits
@@ -261,11 +265,24 @@ A guest is a model session that you start yourself with
   [verification](verification.md#measurements).
 - *Tests.* Two deliberate faults were not caught by a test: the end of the slider
   in design D, and one check for changed tasks in `shared/workspace.tsx`.
+- *Notices.* A control does not move because a notice comes or goes, and a second
+  click or Enter at the same place sends nothing else. These gaps remain:
+  - A notice can appear over a pointer that rests.
+  - New data can move the list in Messages, also without a retry.
+  - After a retry in Messages, a double click on the empty room under the list can
+    send another lost message again, under its same operation ID. Seen in designs
+    A, C and D at one of 16 window heights.
+  - A message that you retry from its notice leaves the list of the composer at once.
+  - The title "No answer. It may have happened." can stay above a text of the
+    service that says it was done. The text is right.
+  - All notices about a lost answer look alike in their visible text.
+  - Result texts in Approvals move Approve and Reject. Both open a dialog first.
 - *Console.* The strict content policy of the live page causes one console
   message for each dialog. It has no visible effect.
 
 **Not checked:** Windows, Linux outside the root tests in CI, Firefox, Safari,
-screen readers, real desktop notifications and sleep and wake of a computer.
+a real screen reader, classic scroll bars, real desktop notifications and
+sleep and wake of a computer.
 
 ### After AR4
 
@@ -346,7 +363,8 @@ code. From the merge on, also when nobody starts the dashboard:
 
 - it adds tables with the prefix `dash_` to its store at the first start,
 - it refuses new tasks above 200 open ones,
-- a session may last up to 24 hours, with tier C up to two,
+- a session may last up to 24 hours. Tier C started in this terminal may last up
+  to two. The dashboard does not have that limit,
 - the terminal also accepts `create` and `role`,
 - revoking an agent makes its running tasks uncertain,
 - the route from orchestrator to builder always applies, and removing a route
@@ -448,19 +466,20 @@ AR4, epic #21, issues #22 to #42. This adds:
 
 ## Verification
 
-macOS, Node 24.19.0, headless Chromium, at epic `5a4f07f`:
+macOS, Node 24.19.0, headless Chromium, at epic `ffb79be`:
 
-- Types pass. Root tests: 471 pass, 0 skipped. Dashboard tests: 790 pass.
+- Types pass. Root tests: 471 pass, 0 skipped. Dashboard tests: 827 pass.
 - Both builds pass. Preview browser test: 1 pass. Live page: 15 pass, not in CI.
 - Rehearsal with AgentRelayTest passes. Rollback to `main` tried with tasks.
 - Separate reviews are recorded in `docs/ar4/handoff.md`.
-- In progress: browser checks of the four designs (#40).
+- Pending: browser checks of the four designs (#40).
 - Not run: Windows, real credential stores, a second computer, a real model turn.
 
 ## For the owner to confirm
 
 - The AR3 task service changes with this merge, also without the dashboard.
-- The decisions listed in `docs/ar4/handoff.md`.
+- Whether the dashboard should limit tier C to two hours. Today it allows 24.
+- The other decisions listed in `docs/ar4/handoff.md`.
 - The losses after a rollback, listed there too.
 
 ## Checks only the owner can do

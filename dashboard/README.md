@@ -88,7 +88,8 @@ npm test
 npm run build
 ```
 
-The browser test starts its own preview on port 4173, so stop yours first:
+The browser test starts its own preview on port 4173, so stop yours first. The
+port is fixed for now. A setting for it, `DASHBOARD_E2E_PORT`, comes with #40:
 
 ```sh
 npm exec -- playwright install chromium --only-shell
