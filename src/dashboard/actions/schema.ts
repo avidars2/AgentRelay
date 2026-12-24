@@ -1,0 +1,105 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import {
+  roles, sessionPresets, workKinds, type Intent
+} from "../../../dashboard/src/contracts.js";
+
+// Task and agent names follow the task service: opaque keys, never paths.
+const key = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/);
+// Identities that the browser or another module made.
+const token = z.string().regex(/^[A-Za-z0-9._:-]{1,100}$/);
+const note = z.string().trim().min(1).max(240);
+const label = z.string().trim().min(1).max(80).nullable();
+const version = z.int().positive();
+const tier = z.enum(["A", "B", "C"]);
+const role = z.enum(roles);
+const duration = z.literal(sessionPresets);
+const distinct = (items: string[]) => new Set(items).size === items.length;
+const keys = z.array(key).max(8).refine(distinct);
+const task = { taskId: key, taskVersion: version };
+const policy = { policyVersion: version };
+
+const address = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("agent"), id: key }),
+  z.strictObject({ kind: z.literal("role"), role }),
+  z.strictObject({ kind: z.literal("group"), ids: z.array(key).min(1).max(16) })
+]);
+
+// No actor field exists. A strict object refuses one that is sent anyway.
+function intent<K extends string, S extends z.ZodRawShape>(kind: K, shape: S) {
+  return z.strictObject({
+    operationId: token, expectedVersion: z.int().nonnegative(), kind: z.literal(kind), ...shape
+  });
+}
+
+const schema = z.discriminatedUnion("kind", [
+  intent("freeze", { enabled: z.boolean(), ...policy }),
+  intent("decide", { approvalId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
+    approved: z.boolean(), note, ...task, ...policy }),
+  intent("message", { to: address, text: z.string().trim().min(1).max(1600),
+    taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean() }),
+  intent("create", { task: z.strictObject({
+    title: z.string().trim().min(1).max(120), instruction: note, work: z.enum(workKinds),
+    repository: label, milestone: label, priority: z.literal([1, 2, 3]).nullable(),
+    requires: keys, resources: keys
+  }) }),
+  intent("deliver", task),
+  intent("correct", { instruction: note, ...task }),
+  intent("cancel", task),
+  intent("interrupt", task),
+  intent("verify", { evidence: note, ...task }),
+  intent("resolve", { evidence: note, ...task }),
+  intent("reconcile", { evidence: note, ...task,
+    outcome: z.enum(["no_effect", "effect_observed", "partial", "stopped"]) }),
+  intent("handoff", { target: key, evidence: note, ...task }),
+  intent("retire", { outcome: z.enum(["failed", "superseded"]), evidence: note, ...task }),
+  intent("grant", { clientId: token, name: z.string().trim().min(1).max(40), role, tier,
+    confirmed: z.boolean(), durationMs: duration, ...policy }),
+  intent("role", { agentId: key, role, primary: z.boolean(), ...policy }),
+  intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
+    tasks: z.array(z.strictObject(task)).max(50)
+      .refine(items => distinct(items.map(item => item.taskId))) }),
+  intent("tier", { agentId: key, tier, confirmed: z.boolean(), ...policy }),
+  intent("route", { from: role, to: role, tier: tier.nullable(), ...policy }),
+  intent("pause", { agentId: key, paused: z.boolean(), ...policy }),
+  intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, ...policy }),
+  intent("revoke", { agentId: key, ...policy }),
+  intent("device", { machineId: token, fingerprint: token.nullable(),
+    warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
+    action: z.enum(["trust", "accept_change", "revoke", "forget"]) })
+]);
+
+// False here stops the build when the schema and the shared contract differ.
+type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
+export const mirrorsContract: Same<z.infer<typeof schema>, Intent> = true;
+
+// The problem names the field only. It never repeats what was sent.
+export function parseIntent(input: unknown): { intent: Intent } | { problem: string } {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) return { intent: parsed.data };
+  const field = parsed.error.issues[0]?.path.filter(part => typeof part !== "symbol").join(".");
+  return { problem: field ? `This action is not valid. Check “${field.slice(0, 60)}”.`
+    : "This action is not valid." };
+}
+
+// What a retry must repeat exactly. Key order must not matter. A digest, so
+// no instruction or message text is stored a second time.
+export function requestDigest(intent: Intent): string {
+  const { operationId: _, expectedVersion: __, ...body } = intent;
+  const ordered = JSON.stringify(body, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
+  return digest(ordered);
+}
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+
+// A retry of a create that was rolled back may reuse the name.
+export const taskIdFor = (operationId: string) => "task-" + digest(operationId).slice(0, 16);
+
+// Names for the service commands of one intent. The task service keeps its
+// own receipt for each, so they must be stable and must not collide.
+export function commandIds(operationId: string) {
+  const stem = "d" + digest(operationId).slice(0, 32);
+  return (step = 0) => `${stem}.${step}`;
+}

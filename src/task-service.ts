@@ -1,14 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
+import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { Denied } from "./protocol.js";
 import { Authority, type Principal } from "./task-authority.js";
 import { TaskJournal } from "./task-journal.js";
 import { createTask, isTerminal, transition, type Task } from "./task-lifecycle.js";
 import { mayVerify, needsApproval, requiredCheck } from "./task-policy.js";
-import { operatorCommand, taskCommand, type Mutation, type OperatorCommand } from "./task-protocol.js";
+import {
+  operatorCommand, taskCommand, type Mutation, type OperatorCommand, type Role
+} from "./task-protocol.js";
 import { Reservations } from "./task-reservations.js";
 
 type Spec = Pick<Extract<Mutation, { op: "create" }>,
-  "work" | "instruction" | "resources" | "requires" | "timeoutMs">;
+  "work" | "instruction" | "resources" | "requires" | "timeoutMs" |
+  "title" | "repository" | "milestone" | "priority">;
 
 type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
   origin: string;
@@ -27,16 +31,35 @@ type Job = { -readonly [K in keyof Task]: Task[K] } & Spec & {
 };
 
 type Actor = Principal | null; // null is reserved for the local operator console
+
+// What a caller of batch() may do inside its transaction.
+export type OperatorConsole = {
+  readonly now: number;
+  run(input: unknown): Record<string, unknown>;
+  policy(): { frozen: boolean; version: number };
+  holder(role: Role): string | null;
+  // The stored grant, also after it expired. Null once it is revoked.
+  session(id: string): Principal | null;
+  // Whether this service lets that session take new work now.
+  mayTakeWork(session: string): boolean;
+};
+
 function requireRule(ok: unknown, code = "forbidden"): asserts ok {
   if (!ok) throw new Denied(code);
 }
+
+// Before acceptance an approval request is about assigning, as in deliver.
+const gateOwner = (job: Job) => job.phase === "created" || job.phase === "delivered" ? null : job.owner;
 
 export class TaskService {
   private readonly auth: Authority;
   private readonly journal: TaskJournal;
   private readonly locks: Reservations;
 
-  constructor(private readonly db: DatabaseSync, private clock = Date.now) {
+  // mayTakeWork answers for one session whether it may accept, start or
+  // acknowledge now. It runs inside the transaction and must not write.
+  constructor(private readonly db: DatabaseSync, private clock = Date.now,
+    private readonly mayTakeWork: (session: string) => boolean = () => true) {
     this.auth = new Authority(db);
     this.journal = new TaskJournal(db);
     this.locks = new Reservations(db);
@@ -60,27 +83,116 @@ export class TaskService {
 
   // Run only after acquiring the service socket. Preserve all claim locks.
   recover() {
-    return this.atomic(() => {
-      const now = this.clock();
-      const running = this.db.prepare(`
-        SELECT task_id FROM task_history WHERE (task_id, version) IN (
-          SELECT task_id, max(version) FROM task_history GROUP BY task_id
-        ) AND json_extract(snapshot, '$.phase')='running'`).all();
-      for (const row of running) {
-        const id = String(row.task_id);
-        const job = this.job(id);
-        this.journal.record(id, "interrupt", {
-          ...job, ...transition(job, job.version, { kind: "interrupt" }, now),
-          actor: "service", action: "interrupt", policy: this.auth.policy().version
-        } as Job);
-      }
-      return running.length;
-    });
+    return this.atomic(() => this.interruptRunning(null, "service", this.clock()));
+  }
+
+  // The outcome of these attempts is unknown from now on. Reservations stay
+  // until reconciliation. Null means every owner.
+  private interruptRunning(owner: string | null, actor: "service" | "operator", now: number) {
+    const running = this.db.prepare(`
+      SELECT task_id FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.phase')='running'
+        AND (? IS NULL OR json_extract(snapshot, '$.owner')=?)`).all(owner, owner);
+    for (const row of running) {
+      const id = String(row.task_id);
+      const job = this.job(id);
+      this.journal.record(id, "interrupt", {
+        ...job, ...transition(job, job.version, { kind: "interrupt" }, now),
+        actor, action: "interrupt", policy: this.auth.policy().version, evidence: undefined
+      } as Job);
+    }
+    return running.length;
   }
 
   private job(id: string) {
     return this.journal.current(id) as Job;
   }
+
+  // AR4.14 dashboard reads start. For the local operator's view only. No
+  // writes and no transaction. The rules below still decide every action.
+  // A session is listed while its grant is active, it is primary, it is on
+  // an unfinished task or its key is connected. deadline is the next time
+  // that expiry or a timeout changes this answer without a commit.
+  overview(now: number, bounds: { open: number; closed: number; connected: readonly string[] }) {
+    const policy = this.auth.policy();
+    const page = this.journal.latest(bounds.open, bounds.closed);
+    const involved = new Set<string>();
+    const times: number[] = [];
+    // Tasks between the same two sessions share one tier.
+    const tiers = new Map<string, Principal["tier"] | null>();
+    const tierOf = (job: Job) => {
+      const pair = `${job.origin} ${gateOwner(job) ?? ""}`;
+      if (!tiers.has(pair)) tiers.set(pair, this.gateTier(job, now));
+      return tiers.get(pair)!;
+    };
+    const rows = page.rows.map(({ id, snapshot, evidence }) => {
+      const job = snapshot as Job;
+      const open = !isTerminal(job);
+      if (open) {
+        times.push(job.changedAt + job.timeoutMs);
+        for (const session of [job.origin, job.owner]) if (session) involved.add(session);
+      }
+      // pending() answers with exactly these words. Its inferred type is wider.
+      const pending = this.pending(job, now, policy.version) as "assignment_approval" |
+        "work_approval" | "human_check" | "profile_required" | "inactive_grant" | null;
+      return {
+        id, job, evidence, pending, overdue: open && now - job.changedAt >= job.timeoutMs,
+        tier: pending && pending !== "inactive_grant" && pending !== "profile_required"
+          ? tierOf(job) : null
+      };
+    });
+    // When the operator was asked. The journal does not record a change of the
+    // rules, so a request that only such a change caused reads as older.
+    const asked = rows.filter(row => row.pending && row.pending !== "inactive_grant" && row.pending !== "profile_required");
+    const since = asked.length ? this.journal.waitingSince(asked.map(row => row.id)) : new Map<string, number>();
+    const tasks = rows.map(row => ({ ...row, askedAt: since.get(row.id) ?? null }));
+    const sessions = this.db.prepare(`
+      SELECT g.session, g.fingerprint, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
+      FROM task_grants AS g
+      LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
+      WHERE g.expires>? OR p.session IS NOT NULL
+        OR g.session IN (SELECT value FROM json_each(?))
+        OR g.fingerprint IN (SELECT value FROM json_each(?))
+      ORDER BY g.rowid`
+    ).all(now, JSON.stringify([...involved]), JSON.stringify(bounds.connected)).map(row => ({
+      session: String(row.session), fingerprint: String(row.fingerprint),
+      role: row.role as Principal["role"], tier: row.tier as Principal["tier"],
+      expires: Number(row.expires), primary: row.leads === 1
+    }));
+    const routes = this.db.prepare(
+      "SELECT sender,recipient,tier FROM task_routes ORDER BY sender,recipient"
+    ).all().map(row => ({
+      from: row.sender as Principal["role"], to: row.recipient as Principal["role"],
+      tier: row.tier as Principal["tier"]
+    }));
+    for (const { expires } of sessions) times.push(expires);
+    const ahead = times.filter(at => at > now);
+    return {
+      policy, sessions, routes, tasks, omitted: page.total - tasks.length,
+      deadline: ahead.length ? Math.min(...ahead) : null
+    };
+  }
+
+  // The narrowest tier behind an approval request. Null after a grant ended.
+  private gateTier(job: Job, now: number) {
+    try {
+      const origin = this.auth.active(job.origin, now);
+      const owner = gateOwner(job);
+      return this.auth.effective(origin,
+        owner ? this.auth.active(owner, now) : { role: "builder", tier: "C" });
+    } catch (error) {
+      if (error instanceof Denied && error.message === "unpaired") return null;
+      throw error;
+    }
+  }
+
+  // One page of recorded task changes, newest first.
+  timeline(filter: Parameters<TaskJournal["entries"]>[0]) {
+    const { rows, rest } = this.journal.entries(filter);
+    return { rest, rows: rows.map(({ snapshot, ...row }) => ({ ...row, job: snapshot as Job })) };
+  }
+  // AR4.14 dashboard reads end.
 
   // Fingerprint comes from the authenticated socket, never the payload.
   request(fingerprint: string, input: unknown) {
@@ -96,6 +208,36 @@ export class TaskService {
     const command = operatorCommand.safeParse(input);
     if (!command.success) throw new Denied("invalid");
     return this.atomic(() => this.run(null, command.data, this.clock()));
+  }
+
+  // One transaction for several operator commands and the caller's own
+  // writes on the shared handle. A throw rolls all of it back. The console
+  // stops working when the transaction ends, so run must not be async.
+  batch<T>(run: (console: OperatorConsole) => T): T {
+    let open = true;
+    const inside = <R>(read: () => R) => {
+      if (!open) throw Error("Batch closed");
+      return read();
+    };
+    try {
+      return this.atomic(() => {
+        const now = this.clock();
+        return run({
+          now,
+          run: input => inside(() => {
+            const command = operatorCommand.safeParse(input);
+            if (!command.success) throw new Denied("invalid");
+            return this.run(null, command.data, now);
+          }),
+          policy: () => inside(() => this.auth.policy()),
+          holder: role => inside(() => this.auth.holder(role)),
+          session: id => inside(() => this.auth.stored(id)),
+          mayTakeWork: session => inside(() => this.mayTakeWork(session))
+        });
+      });
+    } finally {
+      open = false;
+    }
   }
 
   private visible(job: Job, actor: Actor) {
@@ -143,9 +285,14 @@ export class TaskService {
           ? { ...actor, primary: this.auth.isPrimary(actor), ...this.auth.policy() }
           : { sessions: this.auth.sessions(now), ...this.auth.policy() };
       case "primary": return this.auth.primary(command.session, now);
+      case "role": return this.auth.assign(command.session, command.role, command.primary, now);
       case "freeze": return this.auth.freeze(command.enabled);
       case "grant": return this.auth.grant(command, now);
-      case "revoke": return this.auth.update(command.session);
+      case "revoke": {
+        const policy = this.auth.update(command.session);
+        // A deleted grant never returns, so its owner can never report.
+        return { ...policy, interrupted: this.interruptRunning(command.session, "operator", now) };
+      }
       case "tier": return this.auth.update(command.session, command.tier);
       case "route": return this.auth.route(command.from, command.to, command.tier);
       case "list": {
@@ -203,16 +350,24 @@ export class TaskService {
   }
 
   private create(actor: Actor, command: Extract<Mutation, { op: "create" }>, now: number): Job {
-    requireRule(actor?.role === "orchestrator" && this.auth.isPrimary(actor));
+    // The operator console creates through the active primary orchestrator,
+    // which then directs the task. The instruction keeps operator priority.
+    const issuer = actor ?? this.auth.activePrimary("orchestrator", now);
+    requireRule(issuer.role === "orchestrator" && this.auth.isPrimary(issuer));
     requireRule(!this.auth.policy().frozen, "frozen");
     const { work, resources, requires, timeoutMs, instruction } = command;
-    requireRule(!this.db.prepare("SELECT 1 FROM task_history WHERE task_id=?")
-      .get(command.id), "task_exists");
-    for (const id of requires) requireRule(this.job(id).origin === actor.session);
+    const { title, repository, milestone, priority } = command;
+    const { taken, open } = this.journal.admission(command.id);
+    requireRule(!taken, "task_exists");
+    for (const id of requires) requireRule(this.job(id).origin === issuer.session);
     requireRule(work !== "build" || resources.length, "resource_required");
+    // One limit for the operator and for agents. The dashboard shows them all.
+    requireRule(open < limits.openTasks, "capacity");
     return {
       ...createTask(now), work, resources, requires, timeoutMs, instruction,
-      origin: actor.session, check: requiredCheck(work), action: "create", actor: actor.session, policy: 0
+      title, repository, milestone, priority,
+      origin: issuer.session, check: requiredCheck(work), action: "create", actor: issuer.session, policy: 0,
+      ...(actor ? {} : { instructionAuthority: "operator" as const })
     };
   }
 
@@ -227,6 +382,9 @@ export class TaskService {
       Object.assign(next, transition(task, version, action, now));
 
     requireRule(!isTerminal(task), "terminal");
+    // A session that left the orchestrator role may still stop and check its
+    // tasks, but it cannot send them or change what they ask for.
+    if (op === "correct" && actor && origin) requireRule(actor.role === "orchestrator", "not_orchestrator");
     if (op === "correct" && origin && task.action === "correct" &&
         version === task.version - 1 && command.instruction !== task.instruction &&
         !task.hold && task.instructionAuthority === (actor ? "origin" : "operator")) {
@@ -239,10 +397,14 @@ export class TaskService {
       requireRule(!policy.frozen, "frozen");
       requireRule(!task.hold, "held");
     }
+    if (actor && ["accept", "start", "acknowledge"].includes(op)) {
+      requireRule(this.mayTakeWork(actor.session), "paused");
+    }
     switch (command.op) {
       case "deliver": {
         requireRule(origin);
         const issuer = this.auth.active(task.origin, now);
+        requireRule(issuer.role === "orchestrator", "not_orchestrator");
         if (this.assignmentNeedsApproval(issuer)) {
           requireRule(task.assignmentApproved === policy.version, "approval_required");
         }

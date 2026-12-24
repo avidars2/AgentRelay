@@ -1,0 +1,42 @@
+/* Theme tokens only, so history fits all four designs. */
+@layer components {
+  .history { display: grid; gap: .875rem; max-width: 60rem; }
+  .history-results { display: grid; gap: .875rem; min-width: 0; }
+  .history-end { display: grid; gap: .5rem; }
+  .history-title { font: 600 1.375rem/1.3 var(--display); }
+  .history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+  .history-filters .field { flex: 1 1 14rem; max-width: 22rem; }
+  .history-views { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+  .history-views label { display: flex; align-items: center; gap: .4rem; font-weight: 600; cursor: pointer; }
+  .history-old { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; }
+  .history-old > span { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+  .history-list { display: grid; gap: .5rem; }
+  .history-entry {
+    display: grid; gap: .375rem; padding: .625rem .75rem; border: 1px solid var(--line);
+    border-left: 3px solid var(--line); border-radius: var(--round); background: var(--surface); overflow-wrap: anywhere;
+  }
+  .history-entry[data-important] { border-left-color: var(--warn); }
+  .history-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; font-size: .8125rem; color: var(--muted); }
+  .history-meta strong { color: var(--text); }
+  blockquote.history-text { padding-left: .625rem; border-left: 2px solid var(--line); white-space: pre-wrap; }
+  .history-evidence { font-size: .875rem; }
+  .history-evidence > span { margin-right: .5rem; color: var(--muted); font-weight: 600; }
+  .history-handoff { display: grid; gap: .375rem; padding: .5rem .625rem; border: 1px dashed var(--line); border-radius: var(--round); font-size: .875rem; }
+  .history-task { justify-self: start; color: var(--accent); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .history-deliveries { display: grid; gap: .125rem; font-size: .875rem; }
+  .history-deliveries li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+  .history-deliveries li > :first-child { min-width: 5rem; font-weight: 600; }
+
+  .history-feed { display: grid; gap: .5rem; min-width: 0; }
+  .history-lines { display: grid; }
+  .history-compact {
+    display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .75rem; padding: .25rem 0 .25rem .5rem;
+    border-left: 3px solid transparent; font-size: .875rem; overflow-wrap: anywhere;
+  }
+  .history-compact + .history-compact { border-top: 1px solid var(--line); }
+  .history-compact[data-important] { border-left-color: var(--warn); }
+  .history-compact .history-task { color: inherit; font-weight: inherit; text-decoration: none; }
+  .history-compact .history-task:hover .history-line { text-decoration: underline; }
+  .history-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+}

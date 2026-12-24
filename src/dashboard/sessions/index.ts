@@ -1,0 +1,478 @@
+// #38. Working sessions: how long an agent may work and whether it takes new
+// work. Being connected or trusted never starts, renews or resumes one. The
+// end is stored as a time, so a restart restores it and cannot extend it.
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import {
+  sessionPresets, type Agent, type Client, type Machine, type Outcome, type Role, type Tier, type WorkSession
+} from "../../../dashboard/src/contracts.js";
+import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
+import { Denied } from "../../protocol.js";
+import { Authority } from "../../task-authority.js";
+import type { OperatorConsole, TaskService } from "../../task-service.js";
+import { Refusal } from "../actions/refusal.js";
+import type { WorkingSessions } from "../actions/sessions.js";
+import type { Commit } from "../devices/records.js";
+
+// An authenticated client connection. The owner of the channel reports it.
+export type Link = {
+  // From the proven key, never from what the client says about itself.
+  fingerprint: string;
+  machine: string | null;
+  // Closes the connection. Called when its session is revoked.
+  end(): void;
+};
+export type Connected = { fingerprint: string; machine: string | null; connectedAt: number };
+
+export type SessionFacts = {
+  // A label for people. It identifies nobody. Null when none was given.
+  name: string | null;
+  machine: string | null;
+  connected: boolean;
+  // Null once access was revoked. An ended session keeps its past end.
+  session: WorkSession | null;
+  // What the client last reported.
+  usage: Agent["usage"];
+  // What keeps the agent from new work, in the order that the view shows.
+  // Null when nothing does. Whether it is working is for the reader to say.
+  state: Extract<Agent["state"], "offline" | "expired" | "paused" | "usage limited"> | null;
+};
+
+type Guardable = Pick<DeviceProvider, "capability"> & {
+  list(): Machine[];
+  // See DeviceService. approve holds the commit of another key for a machine.
+  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit): Promise<Outcome>;
+};
+
+export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: handle => clearTimeout(handle as NodeJS.Timeout)
+};
+// Longer waits overflow a timer.
+const longestWait = 2_147_483_647;
+// How much time may pass before the time is stored again.
+const markEvery = 60_000;
+
+export type SessionOptions = {
+  // The one shared handle, also used by the task service.
+  db: DatabaseSync;
+  // The computer's clock. Give everything else the clock that this returns.
+  clock: () => number;
+  timers?: Timers;
+  // Device trust. Needed for work from another machine, and never enough.
+  trusted(machineId: string): boolean;
+};
+
+const amount = z.number().nonnegative().max(1e15);
+const usageReport = z.strictObject({
+  op: z.literal("usage"), used: amount, limit: amount.nullable(),
+  unit: z.string().trim().regex(/^[\p{L}\p{N} %/_.-]{1,24}$/u), resetsAt: z.int().nonnegative().nullable()
+});
+
+export function createWorkingSessions({ db, clock: source, timers = systemTimers, trusted }: SessionOptions) {
+  const authority = new Authority(db);
+  // The end, role and tier stay in task_grants. This holds only the rest.
+  db.exec(`CREATE TABLE IF NOT EXISTS dash_sessions (
+    session TEXT PRIMARY KEY, name TEXT, machine TEXT, paused INTEGER NOT NULL DEFAULT 0,
+    used REAL, quota REAL, unit TEXT, resets INTEGER, ended INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS dash_clock (singleton INTEGER PRIMARY KEY CHECK(singleton=1), seen INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS dash_past_sessions (session TEXT PRIMARY KEY, role TEXT NOT NULL, tier TEXT NOT NULL);
+  CREATE TRIGGER IF NOT EXISTS dash_past_session AFTER DELETE ON task_grants BEGIN
+    INSERT OR REPLACE INTO dash_past_sessions VALUES (old.session, old.role, old.tier);
+  END`);
+  // session is the grant that this connection was last seen with.
+  const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
+  const listeners = new Set<() => void>();
+
+  // Machines that a device action is changing now. No session starts there.
+  const busy: string[] = [];
+  // Device providers made by guardDevices. Until there is one, no machine
+  // counts as trusted, because nothing would end its sessions with its trust.
+  const guarded = new WeakSet<object>();
+  let hasGuard = false;
+
+  // The latest time that was seen. The mark is what is stored of it.
+  let seen = Number(db.prepare("SELECT seen FROM dash_clock WHERE singleton=1").get()?.seen ?? 0);
+  let mark = seen;
+  // How far this clock runs ahead of the computer's while that one is behind.
+  let ahead = 0;
+  // The next stored end. Null when it must be read again.
+  let nextEnd: number | null = null;
+  let timer: unknown;
+  let closed = false;
+
+  // The time for sessions. It never goes back, also not across a restart: when
+  // the computer's clock is set back, this one goes on from the latest time
+  // seen. So an end that was reached stays reached.
+  // Accepted limit: a session that ends while the service is down, when the
+  // clock is set back before the next start. Nothing here saw that time pass.
+  function clock() {
+    const outside = source();
+    if (outside >= seen) ahead = 0;
+    else ahead = Math.max(seen, outside + ahead) - outside;
+    seen = outside + ahead;
+    if (nextEnd === null || seen >= nextEnd || seen - mark >= markEvery) {
+      // The time can still be asked for after the store closed.
+      if (closed || !db.isOpen) return seen;
+      // The caller's transaction may roll back, so the record waits for its end.
+      if (db.isTransaction) queueMicrotask(record);
+      else record();
+    }
+    return seen;
+  }
+
+  // Stores the time, and each end that has passed by then.
+  function record() {
+    if (closed || !db.isOpen) return;
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      const keep = db.prepare("INSERT INTO dash_sessions (session, ended) VALUES (?,?) " +
+        "ON CONFLICT(session) DO UPDATE SET ended=excluded.ended");
+      for (const { session, expires } of authority.closeEnded(seen)) keep.run(session, expires);
+      const next = db.prepare("SELECT min(expires) AS next FROM task_grants WHERE expires>0").get()?.next;
+      db.prepare("INSERT INTO dash_clock VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET seen=max(seen,excluded.seen)")
+        .run(seen);
+      db.exec("COMMIT");
+      mark = seen;
+      nextEnd = next === null ? Infinity : Number(next);
+      arm(nextEnd);
+    } catch {
+      // Telling the time must still work. This process keeps the time that it
+      // saw, and the next call or the timer writes it.
+      if (db.isOpen && db.isTransaction) db.exec("ROLLBACK");
+      arm(seen + markEvery);
+    }
+  }
+
+  // One timer, for the next end. A real wait also passes while the computer's
+  // clock is set back, so what it waited for counts as reached.
+  function arm(due: number) {
+    if (timer !== undefined) timers.clear(timer);
+    timer = undefined;
+    if (due === Infinity) return;
+    const wait = Math.min(Math.max(0, due - seen), longestWait);
+    const reached = seen + wait;
+    timer = timers.set(() => {
+      timer = undefined;
+      seen = Math.max(seen, reached);
+      clock();
+      // Nothing was due when the wait was cut short. It goes on then.
+      if (timer === undefined && nextEnd !== null) arm(nextEnd);
+    }, wait);
+  }
+
+  // A grant or extension moves the next end once its transaction is over.
+  function endsMoved() {
+    nextEnd = null;
+    queueMicrotask(record);
+  }
+
+  function changed() {
+    for (const listener of [...listeners]) {
+      // The change is stored. A listener that fails cannot undo it.
+      try { listener(); } catch { /* The listener owns its errors. */ }
+    }
+  }
+
+  // The stored grant of each connected key, also an ended one.
+  function granted(keys = [...links.keys()]) {
+    const rows = db.prepare("SELECT fingerprint, session FROM task_grants " +
+      "WHERE fingerprint IN (SELECT value FROM json_each(?))").all(JSON.stringify(keys));
+    return new Map(rows.map(row => [String(row.fingerprint), String(row.session)]));
+  }
+
+  const allowed = (machine: string | null) => machine === null || (hasGuard && !busy.includes(machine) && trusted(machine));
+
+  // The facts, and whether each machine that the session belongs to has trust.
+  function inspect(agentIds: readonly string[]): Map<string, { facts: SessionFacts; allowed: boolean }> {
+    const now = clock();
+    const rows = db.prepare(`SELECT asked.value AS id, fingerprint, expires, ended, name, machine,
+      paused, used, quota, unit, resets
+      FROM json_each(?) AS asked LEFT JOIN task_grants AS g ON g.session=asked.value
+      LEFT JOIN dash_sessions AS s ON s.session=asked.value`).all(JSON.stringify(agentIds));
+    return new Map(rows.map(row => {
+      const link = row.expires === null ? undefined : links.get(String(row.fingerprint));
+      const over = Number(row.expires) <= now;
+      const expires = Number(row.expires === 0 ? row.ended : row.expires);
+      const session = row.expires === null ? null : { expires, paused: row.paused === 1 };
+      const usage = row.used === null ? null : { used: Number(row.used), unit: String(row.unit),
+        limit: row.quota as number | null, resetsAt: row.resets as number | null };
+      const state = !session ? "expired" : !link ? "offline" : over ? "expired"
+        : session.paused ? "paused" : usedUp(usage) ? "usage limited" : null;
+      const machine = row.machine as string | null;
+      return [String(row.id), { allowed: allowed(machine) && allowed(link?.machine ?? null), facts: {
+        name: row.name as string | null, machine: link?.machine ?? machine,
+        connected: !!link, session, usage, state
+      } }];
+    }));
+  }
+
+  // Facts about these agents, in one statement. Also for revoked ones, which
+  // keep their name while their tasks wait to be moved.
+  const facts = (agentIds: readonly string[]) =>
+    new Map([...inspect(agentIds)].map(([id, item]) => [id, item.facts]));
+
+  // The last role and tier of revoked sessions. The trigger above keeps them
+  // whichever way a grant goes, because the grant itself is deleted.
+  function past(agentIds: readonly string[]) {
+    return new Map(db.prepare("SELECT * FROM dash_past_sessions WHERE session IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(agentIds)).map(row => [String(row.session), { role: row.role as Role, tier: row.tier as Tier }]));
+  }
+
+  // A reset time that has passed proves nothing. Only a new report does.
+  function usedUp(usage: SessionFacts["usage"]) {
+    return !!usage && usage.limit !== null && usage.used >= usage.limit;
+  }
+
+  function mayTakeWork(agentId: string) {
+    const { facts: { session, usage }, allowed } = inspect([agentId]).get(agentId)!;
+    // Trust can also go without an operator action, when an identity changes.
+    return !!session && session.expires > clock() && !session.paused && !usedUp(usage) && allowed;
+  }
+
+  // Grants a session to a connected key. An ended session of the same key is
+  // revoked first, so that work it left running is recorded as unknown.
+  function grant(tx: OperatorConsole, input: { fingerprint: string; [field: string]: unknown }, name: string | null) {
+    const link = links.get(input.fingerprint);
+    if (!link) throw new Refusal("unknown_target", "That client is not waiting any more.");
+    if (!allowed(link.machine)) {
+      throw new Refusal("unavailable", "Trust the machine of this client before you start a session on it.");
+    }
+    endsMoved();
+    const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
+    if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
+    const result = tx.run({ ...input, op: "grant" });
+    db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
+      .run(String(result.session), name, link.machine);
+    return result;
+  }
+
+  function preset(durationMs: number) {
+    if (!sessionPresets.some(item => item === durationMs)) {
+      throw new Refusal("invalid", "Choose one of the listed session lengths.");
+    }
+  }
+
+  const working: WorkingSessions = {
+    start(tx, { clientId, name, role, tier, durationMs }) {
+      preset(durationMs);
+      return String(grant(tx, { fingerprint: clientId, role, tier, ttlMs: durationMs }, name).session);
+    },
+    extend(tx, agentId, durationMs) {
+      preset(durationMs);
+      if (!inspect([agentId]).get(agentId)!.allowed) {
+        throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new session.");
+      }
+      endsMoved();
+      authority.extend(agentId, tx.now + durationMs);
+    },
+    pause(_tx, agentId, paused) {
+      const { session } = facts([agentId]).get(agentId)!;
+      if (!session) throw new Refusal("unknown_target", "That agent has no working session in this workspace.");
+      // Saying it twice changes nothing, so it must not end approvals.
+      if (session.paused === paused) return;
+      db.prepare("INSERT INTO dash_sessions (session, paused) VALUES (?,?) " +
+        "ON CONFLICT(session) DO UPDATE SET paused=excluded.paused").run(agentId, Number(paused));
+      authority.changed();
+    },
+    mayTakeWork,
+    onMachine(_tx, machineId) {
+      const here = [...links.values()].filter(link => link.machine === machineId).map(link => link.fingerprint);
+      return db.prepare(`SELECT g.session AS session FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session)
+        WHERE s.machine=? OR g.fingerprint IN (SELECT value FROM json_each(?))`)
+        .all(machineId, JSON.stringify(here)).map(row => String(row.session));
+    }
+  };
+
+  // Closes the open connections that lost their session. The authority itself
+  // ended in the commit.
+  function dropRevoked() {
+    if (!links.size) return;
+    const keys = granted();
+    for (const link of [...links.values()]) {
+      const session = keys.get(link.fingerprint) ?? null;
+      if (link.session && !session) {
+        links.delete(link.fingerprint);
+        // One connection that cannot close must not keep the others open.
+        try { link.end(); } catch { /* It has no authority any more. */ }
+      } else link.session = session;
+    }
+  }
+
+  // Closes every connection from this machine, also of a client that only
+  // waits. It came with the key that does not count any more.
+  function dropFrom(machine: string) {
+    const here = [...links.values()].filter(link => link.machine === machine);
+    for (const link of here) {
+      links.delete(link.fingerprint);
+      try { link.end(); } catch { /* It is not listed any more and gets no session. */ }
+    }
+    if (here.length) changed();
+  }
+
+  // Revokes every session on these machines. Their running work becomes
+  // unknown, as for any revoke. Returns how many there were.
+  function revokeOn(tx: OperatorConsole, machines: string[]) {
+    const ids = [...new Set(machines.flatMap(machine => working.onMachine(tx, machine)))];
+    for (const session of ids) tx.run({ op: "revoke", session });
+    return ids.length;
+  }
+
+  function endOn(tasks: Pick<TaskService, "batch">, machines: string[]) {
+    const ended = tasks.batch(tx => revokeOn(tx, machines));
+    if (ended) {
+      dropRevoked();
+      changed();
+    }
+    return ended;
+  }
+
+  // Ends what passed while the service was down, before anybody is served.
+  clock();
+
+  return {
+    ...working,
+    facts,
+    past,
+    clock,
+    // The same answer for an orchestrator that creates or delivers work.
+    mayStartWork: mayTakeWork,
+
+    // The device provider for the action layer. A revoke ends the sessions
+    // before the trust, so a crash or a late answer cannot leave one alive, and
+    // trust that returns finds none to revive. Another key ends them in the
+    // commit that accepts it, so a decision that is refused changes nothing.
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable):
+      Pick<DeviceProvider, "act" | "capability"> {
+      const guard: Pick<DeviceProvider, "act" | "capability"> = {
+        capability: () => devices.capability(),
+        async act(intent) {
+          const { machineId, action } = intent;
+          // The provider refuses to change the machine that runs the service.
+          const machine = devices.list().find(item => item.id === machineId);
+          if (machine?.host) return devices.act(intent);
+          const open = machine?.identityWarning;
+          // A decision about an open warning must name exactly that one. It is
+          // checked before any session ends, so a refusal changes nothing.
+          if (action === "accept_change" && open && (intent.warning?.firstAt !== open.firstAt ||
+              intent.warning.fingerprint !== open.fingerprint)) {
+            return { status: "denied", code: "stale", message: `The identity warning of ${machine.name} is not the one that ` +
+              "you decided on. Nothing changed. Look at the machine and decide again." };
+          }
+          // Sessions belong to the approved key. Another one never takes them over.
+          let ended = 0;
+          const approve: Commit = write => {
+            const result = tasks.batch(tx => {
+              ended = revokeOn(tx, [machineId]);
+              return write();
+            });
+            dropFrom(machineId);
+            return result;
+          };
+          busy.push(machineId);
+          try {
+            if (action === "revoke" || (action === "trust" && !trusted(machineId))) ended = endOn(tasks, [machineId]);
+            if (action === "revoke") dropFrom(machineId);
+            const outcome = await devices.act(intent, approve);
+            // Who arrived while the provider was still at work.
+            if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
+            // Nothing of a commit that failed has happened.
+            if (action === "accept_change" && outcome.status === "denied") return outcome;
+            if (!ended) return outcome;
+            const note = ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.`;
+            return outcome.status === "confirmed" ? { ...outcome, summary: outcome.summary + note }
+              : { ...outcome, message: outcome.message + note } as Outcome;
+          } finally {
+            busy.splice(busy.indexOf(machineId), 1);
+            // Also after a refusal: agents on that machine may work again.
+            changed();
+          }
+        }
+      };
+      guarded.add(guard);
+      hasGuard = true;
+      return guard;
+    },
+    // The action layer refuses to be built with any other device provider.
+    guards: (devices: object) => guarded.has(devices),
+
+    // Call once at start, after device trust has loaded and not before. Ends
+    // what an interrupted service left on machines without trust.
+    endUntrusted(tasks: Pick<TaskService, "batch">) {
+      const stored = db.prepare("SELECT DISTINCT machine FROM dash_sessions JOIN task_grants USING (session) " +
+        "WHERE machine IS NOT NULL").all().map(row => String(row.machine));
+      const here = [...links.values()].flatMap(link => link.machine ?? []);
+      return endOn(tasks, [...new Set([...stored, ...here])].filter(machine => !trusted(machine)));
+    },
+    // For the operator input of the task service, which has no names or presets.
+    grant: (tx: OperatorConsole, input: { fingerprint: string }) => grant(tx, input, null),
+
+    // Reports a connection after its key was proven. Returns what to call when
+    // it closes. It finds the session of the key and changes nothing about it.
+    connect(link: Link): () => void {
+      if (links.has(link.fingerprint)) throw Error("Already connected");
+      const session = granted([link.fingerprint]).get(link.fingerprint) ?? null;
+      const entry = { ...link, connectedAt: clock(), session };
+      links.set(link.fingerprint, entry);
+      changed();
+      return () => {
+        if (links.get(link.fingerprint) !== entry) return;
+        links.delete(link.fingerprint);
+        changed();
+      };
+    },
+    isConnected: (fingerprint: string) => links.has(fingerprint),
+
+    // Every authenticated connection, with or without a session. This and
+    // onChange are the clients option of the state provider.
+    connected: (): Connected[] => [...links.values()]
+      .map(({ fingerprint, machine, connectedAt }) => ({ fingerprint, machine, connectedAt })),
+
+    // The clients that wait for a first session. One whose session ended is
+    // still that agent and is shown as expired, so it is not listed here.
+    waiting(): Client[] {
+      const keys = granted();
+      return [...links.values()].filter(link => !keys.has(link.fingerprint)).map(link => ({
+        id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt
+      }));
+    },
+
+    // Call after each commit that may have revoked a session.
+    dropRevoked,
+
+    // What an authenticated client says about its own usage. Used-up usage
+    // stops new work until the client reports that there is some again.
+    reportUsage(fingerprint: string, input: unknown) {
+      const report = usageReport.safeParse(input);
+      if (!report.success) throw new Denied("invalid");
+      const { used, limit, unit, resetsAt } = report.data;
+      const { session } = authority.authenticate(fingerprint, clock());
+      const { changes } = db.prepare(`INSERT INTO dash_sessions (session, used, quota, unit, resets) VALUES (?,?,?,?,?)
+        ON CONFLICT(session) DO UPDATE SET used=excluded.used, quota=excluded.quota,
+          unit=excluded.unit, resets=excluded.resets
+        WHERE (used, quota, unit, resets) IS NOT (excluded.used, excluded.quota, excluded.unit, excluded.resets)`)
+        .run(session, used, limit, unit, resetsAt);
+      // A repeated report must not make every reader build the view again.
+      if (changes) changed();
+      return { recorded: true };
+    },
+
+    // Call before the store closes. Stores the time and what ended by then.
+    close() {
+      clock();
+      record();
+      closed = true;
+      if (timer !== undefined) timers.clear(timer);
+      timer = undefined;
+    },
+
+    // Connections, usage and commits that no operator action announces.
+    changed,
+    onChange(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    }
+  };
+}

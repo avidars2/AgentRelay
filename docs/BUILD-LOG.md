@@ -572,3 +572,30 @@ build, unit test and Chromium smoke test. Ran the [AR4](milestones/AR4.md)
 offline rehearsal with five verified fixtures, replay denial and recovery.
 The starter has no live controls. Open eligible children after preparation
 merges. Owner verifies live equipment and accepts the integrated work.
+
+## 2026-12-23 · AR4 build
+
+The contributor's session delivered the shared shell, the synthetic
+workspace and the shared contracts (#22, #23 and #35, up to `6c3f3f8`)
+and then stopped. At Avi's direction, separate Claude Opus 5.6 sessions
+built the remaining issues of #21 on that base and reviewed each one at
+an exact commit. Claude Fable 5.2 directed them and merged each reviewed
+branch into `epic/21-operator-dashboard`. No person has reviewed the
+code, and Avi has not accepted the milestone.
+
+The epic holds the four designs, the preview with its scenarios, the
+local service with single-use sign-in, operator actions, working
+sessions, pairing, messages and text to managed guests, with
+[verification](ar4/verification.md) and the [handoff](ar4/handoff.md).
+The AR3 task service shares the code and changes with it. The handoff
+lists those changes and the decisions that Avi is asked to confirm.
+
+On Node 24.19.0 on macOS, at `ffb79be`: root typecheck passed, 471 root
+tests passed without skips, the dashboard built, and 827 dashboard tests
+passed in 42 files. The browser matrix of #40 found four faults, fixed
+in the third polish round. Its final values are not on the epic yet.
+
+Not run: Windows, Linux, `--lan`, a second machine, a real credential
+store, a real model turn, and browsers other than headless Chromium.
+#34 and #38 stay open for that reason. The hosted checks have not run on
+this code. Avi verifies the live equipment and decides on acceptance.

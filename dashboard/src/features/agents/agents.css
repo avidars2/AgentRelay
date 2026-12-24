@@ -1,0 +1,83 @@
+/* Agents feature. Only theme tokens, so each design can restyle these parts. */
+@layer components {
+  .agents { display: grid; gap: var(--gap, 1rem); container-type: inline-size; }
+  .agents h1 { font: 600 1.375rem/1.3 var(--display); }
+  .agents-main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); gap: var(--gap, 1rem); align-items: start; }
+  .agents-side { display: grid; gap: var(--gap, 1rem); min-width: 0; }
+  @container (max-width: 52rem) { .agents-main { grid-template-columns: minmax(0, 1fr); } }
+
+  .agent-panel {
+    display: grid; gap: .75rem; min-width: 0; padding: .875rem; border: 1px solid var(--line);
+    border-radius: var(--round); background: var(--surface); color: var(--text);
+  }
+  .agent-panel h2 { font: 600 1.0625rem/1.3 var(--display); }
+  .agent-panel h3 { font-weight: 600; font-size: .875rem; }
+  .agent-hint { color: var(--muted); font-size: .8125rem; }
+  .agent-row { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; }
+  .agent-stack { display: grid; gap: .125rem; justify-items: start; }
+  .agent-list { display: grid; gap: .5rem; }
+  .agent-plain { margin-top: .375rem; padding-left: 1.25rem; list-style: disc; }
+
+  .agent-toggle { display: flex; margin-left: auto; border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
+  .agent-toggle label { padding: .2rem .75rem; cursor: pointer; }
+  .agent-toggle label + label { border-left: 1px solid var(--line); }
+  .agent-toggle label:has(:checked) { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .agent-toggle label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .agent-card {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .125rem .625rem;
+    padding: .375rem .5rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--raised);
+  }
+  .agent-card:has([aria-current]) { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+  .agent-card[draggable=true] .agent-grip { cursor: grab; }
+  .agent-card[data-dragging] { opacity: .55; }
+  .agent-card .chip + .chip { grid-column: 2 / 4; justify-self: end; }
+  .agent-grip { display: grid; width: .875rem; color: var(--muted); }
+  .agent-pick { display: grid; min-width: 0; padding: .125rem .25rem; border-radius: calc(var(--round) * .6); text-align: left; cursor: pointer; }
+  .agent-pick:hover .agent-name { text-decoration: underline; }
+  .agent-name { font-weight: 600; }
+  .agent-role { color: var(--muted); font-size: .8125rem; }
+  .agent-meta { grid-column: 2 / -1; padding-left: .25rem; color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+
+  /* A place that takes the dragged agent. Dashed first, filled under the pointer. */
+  :is(.agent-card, .agent-position)[data-drop] { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  :is(.agent-card, .agent-position)[data-drop=over] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+
+  .agent-roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .625rem; }
+  .agent-role-cell { display: grid; align-content: start; gap: .25rem; }
+  .agent-position {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .625rem; min-height: 2rem;
+    padding: .25rem .5rem; border: 1px solid var(--line); border-radius: var(--round);
+  }
+  .agent-position-name { min-width: 5.25rem; color: var(--muted); font-size: .8125rem; }
+  .agent-link { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+  /* The line and its arrow point from the directing agent to the directed one. */
+  .agent-tree { display: grid; gap: .5rem; }
+  .agent-tree .agent-tree { margin: .5rem 0 0 .875rem; padding-left: 1.25rem; border-left: 2px solid var(--line); }
+  .agent-tree .agent-tree > li { position: relative; }
+  .agent-tree .agent-tree > li::before {
+    content: ""; position: absolute; top: 1.25rem; left: -1.25rem; width: .875rem; border-top: 2px solid var(--line);
+  }
+  .agent-tree .agent-tree > li::after {
+    content: ""; position: absolute; top: calc(1.25rem - 4px); left: -.625rem;
+    border: 5px solid transparent; border-left-color: var(--muted);
+  }
+
+  .agent-client { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; }
+  .agent-client .btn { margin-left: auto; }
+
+  .agent-detail .btn-quiet { min-height: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .agent-group { display: grid; gap: .5rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+  .agent-group .empty { padding: 0; }
+  .agent-task { display: grid; gap: .25rem; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: var(--round); }
+  .agent-evidence { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+
+  .agent-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; }
+  .agent-preview { display: grid; gap: .5rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--bg); }
+  .agent-affected ul { margin-top: .125rem; }
+  .agent-tasks { display: grid; gap: .375rem; }
+  .agent-tasks legend { font-weight: 600; }
+  .agent-check { display: flex; align-items: baseline; gap: .5rem; }
+  .agent-check small { display: block; color: var(--warn); }
+}

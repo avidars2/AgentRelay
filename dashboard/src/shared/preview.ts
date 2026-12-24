@@ -1,0 +1,21 @@
+import type { Scenario, WorkspaceSource } from "../contracts";
+
+// Extra controls that only the synthetic source has. Live sources never do.
+export interface PreviewSource extends WorkspaceSource {
+  readonly scenario: Scenario;
+  // Both restore the exact seeded state and drop queued effects.
+  load(scenario: Scenario): void;
+  reset(): void;
+  setMachineConnected(machineId: string, connected: boolean): void;
+  // Another device shows its own key for this machine. Absent when a source cannot.
+  presentOtherKey?(machineId: string): void;
+  // Affects only the next submitted action.
+  failNext(failure: "lost_reply" | "version_conflict" | null): void;
+  // The failure that still waits for an action. Absent when a source cannot say.
+  readonly failure?: "lost_reply" | "version_conflict" | null;
+  setService(online: boolean): void;
+}
+
+export function isPreview(source: WorkspaceSource): source is PreviewSource {
+  return "failNext" in source;
+}

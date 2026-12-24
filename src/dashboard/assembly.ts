@@ -1,0 +1,199 @@
+// #41. The one live service: every reviewed provider on one shared store.
+// Nothing here decides a rule. It only fixes who is given what, and the order
+// in which the parts start and stop.
+import type { Machine } from "../../dashboard/src/contracts.js";
+import type { Role } from "../task-protocol.js";
+import { serveTasks } from "../task-socket.js";
+import { createActionProvider } from "./actions/index.js";
+import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
+import { createHost, type HostOptions, type Timers } from "./host/index.js";
+import { serveLinkRequests } from "./host/relaunch.js";
+import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
+import { createStateProvider, type SessionFacts } from "./state/index.js";
+import { createTextLinks } from "./text-links.js";
+import { createTextChannel } from "./text/index.js";
+
+export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
+  // Private directory of this workspace: the store, the sockets and the lock.
+  stateDirectory: string;
+  name: string;
+  // This computer as the operator and other machines see it.
+  machine: { name: string; platform: Machine["platform"] };
+  // Absent: no listener for other machines and no credential store at all. The
+  // store has no default here, so only a caller that names one can reach it.
+  pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
+  clock?: () => number;
+  timers?: Timers;
+  // Shows a new sign-in link to the operator, where the service was started.
+  // Called when somebody asked for one. Absent: nobody can ask.
+  showLink?: (link: string) => void;
+};
+export type Assembly = Awaited<ReturnType<typeof assemble>>;
+
+const loopback = "127.0.0.1";
+const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on.";
+const held = {
+  paused: "This agent is paused. It is sent after you resume the agent.",
+  usage: "This agent has used up its usage. It is sent after its client reports that there is some again.",
+  untrusted: "The machine of this agent is not trusted now.",
+  frozen: "The machine of this agent is frozen. It is sent after its operator resumes."
+};
+const noStore: CredentialStore = {
+  capability: () => ({ available: false, reason: pairingOff }),
+  get: () => Promise.reject(Error(pairingOff)),
+  set: () => Promise.reject(Error(pairingOff)),
+  delete: () => Promise.reject(Error(pairingOff))
+};
+// Nothing that waits may keep a stopping process alive.
+const systemTimers: Timers = {
+  set: (run, ms) => setTimeout(run, ms).unref(),
+  clear: handle => clearTimeout(handle as NodeJS.Timeout)
+};
+
+export async function assemble(options: AssemblyOptions) {
+  const { stateDirectory, pairing, timers = systemTimers } = options;
+  // What was started, in order. A stop and a failed start undo it backwards.
+  // Only the identity of this computer stays in the credential store when a
+  // first start with pairing fails later on. The next start uses it.
+  const started: (() => void | Promise<void>)[] = [];
+  async function undo() {
+    const problems: unknown[] = [];
+    for (let stop; (stop = started.pop());) {
+      // One part that cannot stop must not keep the others.
+      try { await stop(); } catch (error) { problems.push(error); }
+    }
+    if (problems.length) throw problems[0];
+  }
+
+  try {
+    // The private socket comes first. Whoever holds it owns the store.
+    let self: string | null = null;
+    let proven = (_machine: string) => false;
+    let channel: ReturnType<typeof createTextChannel> | undefined;
+    const service = await serveTasks(stateDirectory, {
+      clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
+      // A guest that comes before everything is ready tries again.
+      text: { receive: (client, frame) => channel ? channel.receive(client, frame) : client.end(), left: client => channel?.left(client) }
+    }).catch(error => {
+      throw (error as NodeJS.ErrnoException).code !== "EADDRINUSE" ? error : Error(
+        "The service of this workspace is already running. Stop it first, or use --link for a new sign-in link.");
+    });
+    started.push(service.close);
+    const { db, tasks, sessions } = service;
+    const { clock } = sessions;
+
+    // Built before any client can connect, so each one gets its machine.
+    const devices = createDeviceProvider({
+      db, self: options.machine, address: pairing?.address ?? loopback, credentials: pairing?.credentials ?? noStore,
+      clock, discover: pairing?.discover, log: pairing?.log,
+      schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
+    });
+    started.push(() => devices.close());
+    self = devices.list().find(machine => machine.host)!.id;
+    proven = devices.proven.bind(devices);
+    const guarded = sessions.guardDevices(tasks, devices);
+    await devices.start();
+    // Only once trust is known. Without it nobody there can work anyway.
+    if (devices.capability().available) sessions.endUntrusted(tasks);
+
+    const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
+      "WHERE p.role=? AND g.role=p.role AND g.expires>?");
+    const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
+    const text = createTextLinks({
+      transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
+      endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
+      // The same rule as for new work, and the freeze of another machine for its
+      // own guests. Only the reason is worked out here.
+      holdOf(agent) {
+        const { session, usage, machine } = sessions.facts([agent]).get(agent)!;
+        if (sessions.mayTakeWork(agent)) return machine !== null && channel?.isFrozen(machine) ? held.frozen : null;
+        return session?.paused ? held.paused
+          : usage && usage.limit !== null && usage.used >= usage.limit ? held.usage : held.untrusted;
+      }
+    });
+    const messages = createMessageProvider({
+      db, transport: text.transport, clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
+      primary(role: Role) { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; }
+    });
+    started.push(() => messages.close(), () => text.close());
+
+    const actions = createActionProvider({
+      db, tasks, sessions, devices: guarded, messages,
+      viewVersion: () => state.snapshot().version,
+      invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
+    });
+    function followSessions() {
+      text.sweep();
+      channel?.sync();
+    }
+    // Commits that no operator action made. The state provider hears them too.
+    // Trust can also change without one, and text to that machine follows it.
+    started.push(sessions.onChange(followSessions), devices.onChange(followSessions));
+
+    function sessionFacts(ids: readonly string[]) {
+      const facts = sessions.facts(ids);
+      const revoked = ids.filter(id => !facts.get(id)?.session);
+      const past = revoked.length ? sessions.past(revoked) : new Map<string, never>();
+      return new Map([...facts].map(([id, { name, machine, session, usage, state: held }]): [string, SessionFacts] => [id, {
+        name, machine, usage, paused: session?.paused ?? null, limited: held === "usage limited",
+        expires: session?.expires ?? null, last: past.get(id) ?? null
+      }]));
+    }
+    const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
+      .flatMap(([id, { name }]) => name === null ? [] : [[id, name] as const]));
+    const state = createStateProvider({
+      workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
+      clients: { list: sessions.connected, onChange: sessions.onChange },
+      sessionFacts, capabilities: actions.capabilities,
+      history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
+    });
+    started.push(() => state.close());
+    // Whether an agent can get text is part of the view and no delivery, so
+    // the message provider announces only what else changed.
+    text.transport.subscribe(event => { if (event.type === "route") state.invalidate(); });
+
+    function attachText(agent: string, send: (packet: object) => boolean, closed?: () => void) {
+      const link = text.attach(agent, send, closed);
+      // The agent can get text now, before its guest has said a word.
+      state.invalidate();
+      return link;
+    }
+    const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
+      "fingerprint IN (SELECT value FROM json_each(?))");
+    const policy = db.prepare("SELECT frozen FROM task_policy");
+    // Guests are programs of their own. Nothing here starts one.
+    channel = createTextChannel({
+      devices, clock, timers, connect: sessions.connect, attach: attachText,
+      frozen: () => policy.get()!.frozen !== 0, freezeChanged: text.sweep,
+      agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
+    });
+    started.push(channel.close);
+
+    // Last, so nobody is served before everything above is ready.
+    const host = await createHost({
+      state, actions, clock, timers: options.timers, stateDirectory,
+      assets: options.assets, port: options.port, bounds: options.bounds
+    });
+    started.push(host.stop);
+    const { showLink } = options;
+    if (showLink) {
+      const requests = await serveLinkRequests(stateDirectory, { clock, show: () => showLink(host.launch()) });
+      started.push(requests.close);
+    }
+
+    let stopped: Promise<void> | undefined;
+    return {
+      origin: host.origin, port: host.port, launch: host.launch,
+      // How many tasks were running when the last service ended.
+      recovered: service.recovered,
+      // The same parts for the channels to agents, which are no operator input.
+      state, actions, tasks, sessions, devices, messages,
+      attachText,
+      // Repeated calls share one stop.
+      stop: () => stopped ??= undo()
+    };
+  } catch (error) {
+    await undo().catch(() => { /* The reason for the failed start counts. */ });
+    throw error;
+  }
+}
