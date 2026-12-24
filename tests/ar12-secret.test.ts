@@ -8,9 +8,9 @@ import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, sec
 import { createMessageProvider, MessageRefused } from "../src/dashboard/messages/index.js";
 import type { Posted } from "../src/dashboard/messages/index.js";
 import { admits, freeze, lied, meanwhile, token, joins, across, write } from "./ar12-machines-kit.js";
-import { opId, pair, settle, tell, type Service } from "./ar12-text-kit.js";
+import { opId, pair, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
-import { assembled } from "./ar4-assembly-fixture.js";
+import { assembled, hour } from "./ar4-assembly-fixture.js";
 import { fakeProvider, grant, guest, reaches, twoMachines } from "./ar4-assembly-text-kit.js";
 import { fakeTransport, intent, setup } from "./ar4-messages-doubles.js";
 
@@ -424,4 +424,72 @@ test("after a restart it still fails when a guest of another computer takes its 
   failedHere(host, wren);
   assert.deepEqual(provider.turns(), ["Hello"]);
   assert.ok(!JSON.stringify([away.view(), far.events, host.terminal]).includes(letters));
+});
+
+test("a confirmed text that waits follows the time that the operator sets, and still fails when its role moves", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t, { primaries: { builder: "sable" } });
+  f.plan("sable", { state: "deferred", reason: "Busy." });
+  await f.provider.send(intent("sable", text, sure("sable")), ["sable"]);
+  await f.provider.send(intent("sable", "Hello."), ["sable"]);
+  await f.provider.send(intent(role, `${text} For the role.`, sure("sable")), ["sable"]);
+  f.provider.setTextLimit("wait", 6);
+  f.provider.followTextWait();
+  f.time.advance(6 * hour);
+  const states = () => f.provider.list(10).map(item => item.deliveries[0]!.state);
+  assert.deepEqual(states(), ["queued", "queued", "queued"]);
+  // All that name it as waiting do so too.
+  assert.deepEqual([f.provider.waitingFor("sable").length, f.provider.waitingFromOperator("sable").length, f.provider.waiting().get("sable"),
+    f.provider.waitingTexts().since.length, f.provider.tooOldAfter(2)], [3, 3, 3, 3, 3]);
+  // A longer time does not take it to another agent.
+  f.primaries.builder = "moss";
+  assert.deepEqual(states(), ["queued", "queued", "failed"]);
+  f.provider.reassign("builder", "sable", "moss");
+  assert.deepEqual(states(), ["queued", "queued", "failed"]);
+  assert.equal(f.provider.list(1)[0]!.deliveries[0]!.reason, secretMoved);
+  const before = f.taken.length;
+  f.plan("sable", null);
+  f.emit({ type: "route", agent: "sable" });
+  assert.deepEqual(f.taken.slice(before).map(item => [item.agent, item.text]), [["sable", text], ["sable", "Hello."]]);
+});
+
+test("a confirmed text waits longer than two hours for a chat when the operator sets that, and fails after that time", slow, async t => {
+  const { f, iris, irisId } = await pair(t);
+  confirmed(await f.submit({ kind: "session", agentId: irisId, durationMs: 168 * hour, confirmed: false }));
+  confirmed(await f.submit({ kind: "text_wait", hours: 6, failing: 0 }));
+  await tell(f, irisId, text, sure(irisId));
+  f.time.advance(6 * hour);
+  assert.equal(stateOf(f, text).state, "queued");
+  assert.deepEqual(await iris.reads(), [text]);
+  const unread = `${text} Unread.`;
+  await tell(f, irisId, unread, sure(irisId));
+  f.time.advance(6 * hour);
+  assert.equal(stateOf(f, unread).state, "queued");
+  f.time.advance(1);
+  assert.deepEqual([stateOf(f, unread).state, stateOf(f, unread).reason],
+    ["failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies."]);
+  // Stored, and not only shown so.
+  const db = store(f);
+  t.after(() => db.close());
+  assert.equal(db.prepare("SELECT state FROM dash_deliveries ORDER BY message DESC LIMIT 1").get()!.state, "failed");
+});
+
+test("a shorter time fails a confirmed text with the others, and it counts among those that the operator was told", slow, async t => {
+  const { f, iris, irisId } = await pair(t);
+  confirmed(await f.submit({ kind: "session", agentId: irisId, durationMs: 168 * hour, confirmed: false }));
+  confirmed(await f.submit({ kind: "text_wait", hours: 6, failing: 0 }));
+  await tell(f, irisId, text, sure(irisId));
+  await tell(f, irisId, "Hello.");
+  f.time.advance(3 * hour);
+  const young = `${text} Young.`;
+  await tell(f, irisId, young, sure(irisId));
+  assert.equal(f.view().textWait!.waitingSince.length, 3);
+  const shorter = (failing: number) => f.submit({ kind: "text_wait", hours: 2, failing });
+  assert.match(refused(await shorter(1), "stale").message, /would fail 2 waiting texts now/);
+  assert.deepEqual([text, "Hello.", young].map(item => stateOf(f, item).state), ["queued", "queued", "queued"]);
+  assert.equal(confirmed(await shorter(2)).summary, "A text that waits fails after 2 hours. 2 waiting texts failed because of this.");
+  assert.deepEqual([text, "Hello.", young].map(item => stateOf(f, item).state), ["failed", "failed", "queued"]);
+  assert.equal(stateOf(f, text).reason, stateOf(f, "Hello.").reason);
+  assert.equal(f.view().textWait!.waitingSince.length, 1);
+  assert.deepEqual(await iris.reads(), [young]);
 });

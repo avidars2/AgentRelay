@@ -1,5 +1,5 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
-import { usedUp, type Tone } from "../../shared/format";
+import { usedUp, waitLimit, type Tone } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
 import { held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
@@ -62,10 +62,13 @@ export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; miss
 // Why an agent cannot be reached now, in the order of the service. Null means
 // that nothing known stops it. never: a message would be refused or fail.
 // Otherwise it waits.
-const holdLimit = " If it still waits after two hours, it fails and is not sent.";
+const holdLimit = (view: WorkspaceView) => ` If it still waits after ${waitLimit(view)}, it fails and is not sent.`;
 export type Barrier = { never: boolean; short: string; text: string };
 export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const { session, messaging } = agent;
+  // Once another computer has the message, the time that is set there counts.
+  const place = elsewhere(view, agent);
+  const limit = place === null ? holdLimit(view) : ` If it waits too long, it fails. Once ${place} has it, the time that is set there counts.`;
   if (!messaging.available) {
     return { never: true, short: "cannot receive messages", text: `Cannot receive messages. ${messaging.reason}` };
   }
@@ -77,15 +80,15 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
     return { never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` };
   }
   const waits = (short: string, reason: string) => ({ never: false, short: `${short}, a message waits`,
-    text: `A message waits. ${reason}${holdLimit}` });
+    text: `A message waits. ${reason}${limit}` });
   if (view.frozen) return waits("everything is frozen", held.frozen);
   if (session.paused) {
-    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + holdLimit };
+    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + limit };
   }
   if (agent.home?.paused) return waits("paused on its own computer", "This agent is paused on its own computer. It reads the text after you resume it there.");
   if (usedUp(agent)) {
     return { never: false, short: "usage used up, a message waits",
-      text: "Its usage is used up, so a message waits until its client reports that there is some again." + holdLimit };
+      text: "Its usage is used up, so a message waits until its client reports that there is some again." + limit };
   }
   const machine = view.machines.find(item => item.id === agent.machine);
   if (machine && !machine.host && machine.trust !== "paired") return waits("machine not trusted", held.untrusted);
@@ -95,11 +98,11 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const reach = reachOfYours(agent);
   if (reach?.way === "on request") {
     return { never: false, short: "on request, a message waits", text: (reach.reason ? `${reach.reason} ` : "") +
-      `A message waits until the chat looks at its inbox. You can ask it to.${holdLimit}` };
+      `A message waits until the chat looks at its inbox. You can ask it to.${limit}` };
   }
   if (reach?.way === "at the next turn") {
     return { never: false, short: "a message waits for its next turn",
-      text: `A message waits until its next turn starts. You do not have to ask it.${holdLimit}` };
+      text: `A message waits until its next turn starts. You do not have to ask it.${limit}` };
   }
   // Texts leave in order, so what holds an earlier one holds the next one too.
   // Only its result says so: the view has no field for either case.
@@ -117,7 +120,7 @@ export function roleWait(view: WorkspaceView, role: Role): string | null {
   const other = role !== "reviewer" && view.agents.some(agent => agent.role === role && agent.session && elsewhere(view, agent) !== null);
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
       `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
-    (other ? ` A chat on another computer does not count: this computer needs a primary ${role} of its own.` : "") + holdLimit;
+    (other ? ` A chat on another computer does not count: this computer needs a primary ${role} of its own.` : "") + holdLimit(view);
 }
 
 export function recipientLabel(view: WorkspaceView, to: Address, delivery: Delivery, nameOf: (id: string) => string) {

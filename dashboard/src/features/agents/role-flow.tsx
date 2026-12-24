@@ -3,6 +3,7 @@ import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from 
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
 import { elsewhere, noTasks, primaryBar, reviewerTexts } from "../../shared/elsewhere";
+import { waitLimit } from "../../shared/format";
 import { roleThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
@@ -72,7 +73,7 @@ function RolePreview({ seen, agent, role, primary }: {
         promoted automatically. Until you choose one, messages to the {vacated} role
         wait{vacated === "builder" && " and offered work is not accepted"}
         {vacated === "orchestrator" && " and no task can be created"}. A message that still waits
-        after two hours fails and is not sent.</li>}
+        after {waitLimit(seen)} fails and is not sent.</li>}
       {impact.directed.length > 0 && role !== "orchestrator" && <li>{agent.name} can no longer send or
         change the tasks it directs. To continue them, replace {agent.name} with an orchestrator.</li>}
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}

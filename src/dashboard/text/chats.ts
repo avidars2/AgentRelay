@@ -9,12 +9,12 @@ import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contracts.js";
 import type { DeviceService } from "../devices/index.js";
-import { maxHoldMs, MessageRefused, none, TextRefused, type MessageService, type Timers } from "../messages/index.js";
+import { longestHoldMs, MessageRefused, none, TextRefused, type MessageService, type Timers } from "../messages/index.js";
 import { hasCredential } from "../messages/redact.js";
 import { createTables, lapsed } from "../messages/store.js";
 import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
 import {
-  chatFrame, chatKey, chatName, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
+  chatFrame, chatKey, chatName, deepest, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
   type CarriedCode, type ChatFrame, type FrameOf
 } from "./chat-frames.js";
 import type { Stop } from "./client-frames.js";
@@ -30,18 +30,19 @@ const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 // How often a text may turn out not to have arrived before it fails.
 const mostReturns = 5;
 // How long the names of carried texts are kept, for late outcomes and replies.
-const keepMs = 24 * 60 * 60_000;
-// How long after it was written a text may still get an outcome from there.
-const openMs = maxHoldMs + 60 * 60_000;
+const keepMs = longestHoldMs + 24 * 60 * 60_000;
+// How long after it was written a text may still get an outcome from there. The
+// limit of that machine counts for a text that it holds, and nobody here knows it.
+const openMs = longestHoldMs + 60 * 60_000;
 
 const reasons = {
   operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a route allows it.",
   relay: "Only a chat that joined on this machine can write to a chat on another one.",
   copy: "A copy never leaves this machine. The orchestrator is a chat on another one.",
-  away: "The machine of this chat is not connected now. The text is sent when it is, at most two hours after it was written.",
+  away: "The machine of this chat is not connected now. The text is sent when it is. Until then the limit of this machine says how long it may wait.",
   silent: "The machine of this chat has not said that it takes text for chats. It may be starting, or have an older AgentRelay.",
   crowded: "Too many texts are open on that machine. This one is sent when some have been read.",
-  waiting: "It waits on the machine of this chat until the chat looks for its texts.",
+  waiting: "It waits on the machine of this chat until the chat looks for its texts. The limit of that machine says how long it may wait there.",
   lost: "The link to the machine of this chat was lost. It is not known whether the chat got the text. That machine is asked again when it is back.",
   cutOff: "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.",
   never: "Not sent. The machine of this chat did not take the text.",
@@ -76,7 +77,7 @@ const refused: Record<CarriedCode, string> = {
   credential: "the text looks like it holds a password or token.",
   invalid: "that machine does not accept this text.",
   recalled: "it was taken back.",
-  old: "it waited longer than two hours. Send it again if it still applies.",
+  old: "it waited longer than the limit of that machine allows. Send it again if it still applies.",
   withdrawn: "the operator there withdrew it.",
   closed: "the access rules there no longer let the sender write to this chat, or its session is over."
 };
@@ -174,15 +175,21 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
   // the answer must name the text on both computers.
   const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?
     AND NOT EXISTS (SELECT 1 FROM dash_messages m WHERE m.seq = message AND m.sender = 'operator')`));
-  // Texts of this machine whose outcome can still change. Open ones come first.
+  // The other machine is done with these: only a late confirmation can still come.
+  // They take no place there, whatever it says how many of them.
+  const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason = '${reasons.cutOff}'))`;
+  // Texts of this machine whose outcome can still change. Open ones come first, then
+  // the newest of those that only a confirmation is missing for.
   const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
       CASE WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END AS role
     FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message AND d.agent = l.agent AND d.request = 'chat:' || l.id
       JOIN dash_messages m ON m.seq = l.message
     WHERE l.machine = ? AND l.peer = ? AND d.state IN ('sent', 'unknown', 'delivered') AND m.at >= ?
-    ORDER BY d.state = 'delivered', l.message LIMIT ${maxListed}`);
+    ORDER BY ${over}, CASE WHEN ${over} THEN -l.message ELSE l.message END LIMIT ${maxListed}`);
+  // By the time it was written, as above. One that is not listed any more takes no place.
   const countOpen = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message
-    AND d.agent = l.agent AND d.request = 'chat:' || l.id WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND l.at >= ?`);
+    AND d.agent = l.agent AND d.request = 'chat:' || l.id JOIN dash_messages m ON m.seq = l.message
+    WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND NOT ${over} AND m.at >= ?`);
   const known = db.prepare("SELECT 1 FROM dash_link_in WHERE machine = ? AND id = ?");
   // Texts of that machine here: all that it named, or those that wait.
   const arrived = `SELECT l.id, l.message, l.reader, d.state, d.reason, m.sender FROM dash_link_in l
@@ -322,11 +329,12 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
   const mine = (machine: string, peer: Peer) =>
     openTexts.all(machine, peer.fingerprint, clock() - openMs) as OpenText[];
 
-  // What the rules here say now about a text that waits on the other machine.
+  // What the rules here say now about a text that waits on the other machine. The
+  // limit of that machine says how old it may be, up to the most that any has.
   function verdict({ sender, agent, role, at }: OpenText): { want: Want; reason?: string; moved?: boolean } {
     // The role has another holder, or none. The text goes on waiting for that one.
     if (role !== null && primary(role) !== agent) return { want: "recall", moved: true };
-    if (clock() - at > maxHoldMs) return { want: "recall", reason: lapsed };
+    if (clock() - at > longestHoldMs) return { want: "recall", reason: lapsed };
     const barrier = barrierOf({ sender, agent, copy: false, role });
     if (barrier?.state === "failed") return { want: "recall", reason: barrier.reason };
     return { want: barrier || stopAt(agent) ? "hold" : "go" };
@@ -364,7 +372,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       return reason === null ? null : { state: "unsupported", reason };
     },
     barrier: barrierOf,
-    submit({ delivery, agent, sender, copy, text, expires }: Outbound): Submission {
+    submit({ delivery, agent, sender, copy, text }: Outbound): Submission {
       const refusal = never(sender, agent, copy);
       if (refusal !== null) return { state: "unsupported", reason: refusal };
       const why = whyNot(agent, sender);
@@ -377,7 +385,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       const peer = peers.get(machine)!;
       const name = delivery.split(":")[0]!;
       const message = Number(name.slice(2));
-      const { ackRequested, replyTo } = messages!.read(name)!;
+      const { ackRequested, replyTo, at } = messages!.read(name)!;
       const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
       // The other computer takes an answer only with the name of his text.
       if (chat === null && !answered) return { state: "unsupported", reason: reasons.nameless };
@@ -385,12 +393,12 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       const id = String(idOf.get(message, agent, machine, peer.fingerprint)?.id ?? token());
       for (const old of prune) old.run(clock() - keepMs);
       addOut.run(id, machine, peer.fingerprint, message, agent, clock());
-      const rest = { id, text, ageMs: Math.max(0, Math.round(maxHoldMs - (expires - clock()))), ack: ackRequested,
+      const rest = { id, text, ageMs: Math.max(0, clock() - at), ack: ackRequested,
         replyTo: answered ? String(answered.id) : null };
       const byOperator = sender === "operator";
       const frame: ChatFrame | OwnText = byOperator || chat === null
         ? { op: "own_text", v: 1, ...rest, from: byOperator ? null : chatName(sender, machine), to: chat }
-        : { op: "chat_text", ...rest, from: chatName(sender, machine), to: chat, depth: Math.max(1, messages!.depthOf(name)) };
+        : { op: "chat_text", ...rest, from: chatName(sender, machine), to: chat, depth: Math.min(deepest, Math.max(1, messages!.depthOf(name))) };
       if (!devices.send(machine, frame)) return wait(reasons.away);
       peer.due = true;
       plan(machine, peer);
@@ -469,9 +477,10 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       // Nobody can leave a chain by going through the other machine: a text is
       // deeper than any that a chat there was sent from here, whatever it says.
       const heard = messages!.heardBy(chatsOf(machine));
+      // One that is older than texts may be here is stored, and fails at once.
       const { id } = messages!.write({ operationId: `link:${frame.id}`, sender, kind: "coordination", to: { kind: "agent", id: reader },
         text, taskId: null, replyTo: answers(machine, peer, frame.replyTo, sender, reader), ackRequested: ack },
-        () => [reader], { ageMs: Math.min(ageMs, maxHoldMs), heard, reported: depth - 1 });
+        () => [reader], { ageMs: Math.min(ageMs, openMs), heard, reported: depth - 1 });
       return { message: id, reader };
     });
   }
@@ -489,7 +498,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     admitText(machine, peer, id, () => {
       if (!own.hears(machine)) return null;
       if (hasCredential(text)) return "credential";
-      const ageMs = Math.min(frame.ageMs, maxHoldMs);
+      const ageMs = Math.min(frame.ageMs, openMs);
       if (to !== null) {
         const session = ownSession(machine, to);
         if (!session) return "unknown_agent";

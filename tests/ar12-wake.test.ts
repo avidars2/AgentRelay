@@ -440,7 +440,8 @@ test("a Codex program that cannot start is a refused wake, and is tried again la
   await f.restart();
   const { id } = await join("Sable", codexHello("sable"));
   await tell(f, id, "One");
-  await settle(200);
+  const refused = (count: number) => until(() => (counts(f, "Sable")["codex refused"] ?? 0) >= count, "the refused wake");
+  await refused(1);
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex refused": 1 }, 0]);
   assert.match(wayOf(f, "Sable").reason!, /could not be started/);
   await settle(100);
@@ -448,7 +449,8 @@ test("a Codex program that cannot start is a refused wake, and is tried again la
   f.settled("a program that did not start");
   await codex.ran(0);
   f.time.advance(10 * minute);
-  await settle(200);
+  await refused(2);
+  await settle(100);
   assert.deepEqual(counts(f, "Sable"), { "codex refused": 2 });
 });
 
@@ -591,7 +593,8 @@ test("the launcher of Codex and its program both end at a freeze, a pause, a sec
 
 test("a Codex program that hangs ends at its own time limit, with its child", slow, async t => {
   const hanging = launcher(t);
-  const ask = codexQueue(hanging.codex.program, process.env, 2_000);
+  // Long enough for both to start on a busy machine first.
+  const ask = codexQueue(hanging.codex.program, process.env, 8_000);
   const end = ask(threadId("1"), () => assert.fail("it did start"));
   await hanging.both(1);
   assert.equal(hanging.living().length, 2);

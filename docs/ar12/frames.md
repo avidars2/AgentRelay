@@ -474,12 +474,12 @@ queued ──handed over──> delivered ──acknowledge, reply──> acknow
    │                        ^
    ├──handed over, but the connection or service ended──> unknown
    │                        └──────inbox with repeat────────┘
-   ├──two hours old, or the rules forbid it now──> failed
+   ├──older than a text may wait, or the rules forbid it now──> failed
    └──withdrawn by the operator, or replaced by a correction──> failed
 ```
 
-- A text that waits fails two hours after it was written, as for guests. A
-  text that is older is also not repeated.
+- A text that waits too long fails. See [How long a text waits](#how-long-a-text-waits).
+  A text that is older is also not repeated.
 - A text of an agent that waits fails as soon as the operator closes its route,
   sets the tier of the route or of the sender to `A`, changes the role of the
   sender or of the reader so that no route allows it any more, or revokes the
@@ -510,7 +510,39 @@ too many is recorded as `failed`. For an agent nothing is stored:
   when it has read some.
 - `copy_full`: the orchestrator has 10 unread copies of texts of this agent, or 50
   of all. This agent's texts to agents are refused until the orchestrator reads
-  some, or until they are two hours old. The dashboard shows it while it lasts.
+  some, or until they are older than a text may wait. The dashboard shows it while
+  it lasts.
+
+### How long a text waits
+
+A text that still waits this long after it was written fails: two hours at the
+start, or what the operator sets on the page (the action `text_wait`), in whole
+hours from 1 to 48. No call of a chat, of a connector or of a paired machine can
+change it. It is stored, survives a restart and stands in the history.
+
+- It holds for every text that waits on this machine, now and later, by the time
+  since it was written: texts of the operator, of agents and copies, for chats and
+  for guests. It has no part in failing at once when a route, tier or role changes.
+- A longer time keeps texts that were about to fail. One that has failed stays
+  failed.
+- A shorter time fails older texts as soon as it is saved. The page says first how
+  many. The action names that number, and is refused as `stale` when it would
+  fail more by now. Each reader counts, and each copy. The count ends at 500: the page
+  then says "500 or more", the action names 500, and more than 500 can fail.
+- A text that was handed over does not wait. Only its repeat with
+  `"repeat":true` follows the setting. A text under way to a guest keeps the time
+  that it left with.
+- The sender sees `failed` with the reason when it repeats its `send`. The reason
+  names no hours, because the setting may have changed.
+
+What a longer time costs: an unread text keeps its place. With 48 hours a chat that
+does not read can block one sender after 10 texts for two days. An orchestrator
+that does not read stops an agent from writing to other agents after 10 copies,
+and all of them after 50. No text is lost by it: the sender is told at once, the
+page names the full copies, and places come back when the reader looks. The places
+of the operator are apart. A waiting text also counts for the depth of its
+reader's chain as long as it waits. The numbers of places stay the same, so a
+longer time cannot fill the store.
 
 ## Repeats
 
@@ -529,15 +561,26 @@ repeats calls whose answer it did not get, with the same `opId`.
 Texts between agents have a depth. A text has one more than the deepest text
 between agents that its sender was handed or that waits for its sender. So
 nobody leaves a chain by not reading. The first one has depth 1. A text that
-would pass the limit is refused with `chain_ended`. The start value is 10. The
-operator can set 1 to 50.
+would pass the limit is refused with `chain_ended`. The start value is 50. The
+operator can set 1 to 500 (the action `chain`). This limit holds only while agents
+take turns. Agents that write several texts before they read stay at a low depth.
+They are stopped only by the number for each agent, so two agents can exchange twice
+that number: 400 texts at the start, 4,000 at the highest setting.
 
-Besides, one agent may write 30 texts to agents, read or not, until the operator
-takes part again. The next one is refused with `write_limit`.
+Besides, one agent may write 200 texts to agents, read or not, until the operator
+takes part again. The next one is refused with `write_limit`. The operator can set 1
+to 2,000 (the action `write_limit`).
 
-Replies to the operator have a count of their own: 30 of one agent until the
-operator takes part again, then `write_limit`. They do not use up the 30 texts to
-agents, nor the other way round, and they have no depth.
+High values are for work without the operator, for example over a night. Agents can
+then write that many texts to each other without him, and each can cost a turn of a
+client. Per hour only the limits on [wakes](wake.md) still cap that: those of each
+agent and the total of the workspace. A `wait` that hands texts over counts like a wake
+in both. So does an `inbox` that hands over a text which no wake was asked for, unless an
+earlier wake pays for that look, see [wake.md](wake.md#a-look-at-the-inbox).
+
+Replies to the operator have a count of their own: as many of one agent,
+200 at the start, until the operator takes part again, then `write_limit`. They do
+not use up the texts to agents, nor the other way round, and they have no depth.
 
 Texts of the operator count in none of these. A copy counts
 for the orchestrator like any text that it was handed, so a chain that ended can
@@ -546,12 +589,42 @@ stop the orchestrator too. It has no allowance past the limit.
 All chains and counts of the workspace start again at 0 when the operator
 
 - writes a text to an agent, or to a role that an agent holds,
-- resumes the workspace or an agent, or
-- lets the agents go on (the action `chain_resume`).
+- resumes the workspace or an agent,
+- lets the agents go on (the action `chain_resume`), or
+- lets them work without him for some hours, as below.
 
 Nothing else in the dashboard starts them again. The dashboard shows which agent
 was stopped, when, by which limit and whom it wanted to write to. Limits, depths
-and counts are stored and survive a restart.
+and counts are stored and survive a restart. A workspace that had the earlier start
+values, 10 and 30, keeps them until the operator changes them.
+
+### Work without the operator
+
+The operator can let the agents work until a time that he picks, 1 to 24 whole hours
+from now (the action `unattended`). Until then no chain is stopped for its depth.
+
+- **What still holds:** the number of texts of each agent, the places for waiting
+  texts, how long a text waits, routes and tiers, pause, freeze, and all limits on wakes.
+- **At its start** all chains and counts start again at 0, because the operator takes part.
+  Choosing a new end does the same and counts from that moment, not on top of the rest.
+- **It ends** at its time, when the operator ends it, or when he freezes the workspace. A
+  resume does not bring it back. While the workspace is frozen it cannot start.
+- **After its end** the limit of a chain holds again, and every chain counts from 0. With the
+  depth of those hours all agents would stop at once. The number of texts of each agent is
+  not set back, so the window gives nobody more of them.
+- **24 hours at most:** a night, or a day at work. One that was forgotten ends within a day.
+- It is stored with its end, survives a restart and stands in the history. When its time
+  passes while the service is down, it is over at the start.
+- The service's own clock never runs back. When the clock of the computer is set
+  back, the window can last longer by the time in which the service did not read that clock,
+  as a working session can. A clock set forward past the end closes the window as soon
+  as the page shows it, an agent writes or the service starts. Setting the clock back after
+  that does not open it again.
+- Only the signed-in page can start, change or end it. No call of a chat or a guest and no
+  frame of a paired machine can. The service announces it to nobody. Whoever the limit would
+  have stopped can notice that it did not: a chat whose chain goes on, or a paired machine
+  that sends a text with a depth above the limit. For how it works
+  with another machine see [Limits](#limits-and-which-machine-counts).
 
 ## Refusals
 
@@ -738,10 +811,25 @@ machines at once:
 | The access of the sender or of the reader is revoked on either machine | Fails |
 | Trust in the other machine is removed | Fails there where it waits for a chat of this machine. One that went to the other machine is `unknown` |
 | The link is lost | Waits. The sender's machine shows `unknown`, and asks again when the link is back |
-| Two hours since it was written, over both machines | Fails |
+| It is older than texts may wait on the machine that holds it | Fails |
+
+Each machine has a setting of its own for [how long a text waits](#how-long-a-text-waits),
+and it counts only for the texts that this machine holds:
+
+- Until the reader's machine has the text, it waits on the sender's machine, by the
+  setting there. That is so while the link is down or either machine is frozen.
+- From then on it waits on the reader's machine, and only the setting there counts. The
+  sender's machine shows that it waits there. It takes the text back only after 48
+  hours, the most that any machine allows.
+- The age goes with the text and starts at writing. So a text that arrives older
+  than the reader's machine allows fails there at once, and both pages say so.
 
 "At once" means as soon as the frame arrives. A text that was handed over in
 that moment is reported as `delivered`.
+
+One list names at most 100 texts: first the open ones, then the newest that only miss
+a confirmation. So a confirmation that comes after 100 newer such texts can be missed.
+The page then goes on saying `delivered` or `unknown`. No text is lost by it.
 
 ## Limits, and which machine counts
 
@@ -750,16 +838,29 @@ The stricter machine wins. A limit that the other machine applies shows as
 
 | Limit | Counted by |
 | --- | --- |
-| Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
-| 30 texts of one agent to agents | Both |
-| 30 texts of one agent to the operator | The home of the agent. Only an answer to [an operator with two computers](#two-computers-of-one-operator) crosses, and both computers count that one |
+| Depth of a chain, at most 500 by the setting of each machine | Both, each by its own setting. A chain ends at the lower one. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
+| 200 texts of one agent to agents at the start, at most 2,000 | Both, each by its own setting |
+| 200 texts of one agent to the operator | The home of the agent. Only an answer to [an operator with two computers](#two-computers-of-one-operator) crosses, and both computers count that one |
 | 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
 | 50 waiting texts of agents for one reader | Both |
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
 | 120 frames of one key in a minute | The home of the chat |
-| 64 open texts on one other machine | The sender's machine. The next ones wait there |
+| 64 open texts on one other machine | The sender's machine. The next ones wait there. A text that was handed over there, or whose reader's connection ended meanwhile, is not open |
 | 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
 | Wakes | The home of the reader |
+
+The [hours without the operator](#work-without-the-operator) count only on the machine
+where he set them:
+
+- **Only one of two machines has them:** that one stops no chain. The other one still ends a
+  chain at its own limit, for its own chats and for each text that arrives from there. The
+  sender's machine shows it as `failed`. So a chain between the two ends at the limit of
+  the machine without them.
+- **Both have them:** no chain between them ends. When one is over first, its machine refuses
+  the next text that is deeper than its limit, and the text still carries the depth
+  that the other machine goes on counting. So give both the same end.
+- **Both are over:** each chain counts from 0 on both.
+- A text carries its depth as before, 1,000 at most. A machine that takes no part is told nothing else.
 
 ## What a machine that lies can do
 
@@ -785,7 +886,7 @@ It chooses no words that a person or a chat reads as those of the service.
 - `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
-  for 24 hours. Otherwise it is `null`. A text of the operator to a chat of his other
+  for 72 hours. Otherwise it is `null`. A text of the operator to a chat of his other
   computer stays known longer, so that the chat can answer it.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task

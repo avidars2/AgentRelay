@@ -30,6 +30,10 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "chain_resume": return "Let agents go on writing to each other";
     case "own_restarts": return intent.perHour === null ? "Let your messages from your other computers always lift a limit here"
       : `Let your messages from your other computers lift a limit here up to ${intent.perHour} ${intent.perHour === 1 ? "time" : "times"} an hour`;
+    case "unattended": return intent.hours === null ? "Stop chains at their limit again"
+      : `Let agents work without you for ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
+    case "write_limit": return `Set the number of texts of one agent to ${intent.limit}`;
+    case "text_wait": return `Let a text wait up to ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
     case "device": return `${{ own: "Mark as your own computer:", disown: "Remove the mark as your own computer of", trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;

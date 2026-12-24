@@ -11,6 +11,7 @@ import { setupClients, setupsFor } from "./add-agent";
 import { sections as messageSections } from "../messages";
 import { barrier } from "../messages/model";
 import { AgentChats, sections } from "./index";
+import { clockOn } from "../../shared/format";
 import { wakeLines, wholeNumber } from "./reach";
 
 const Agents = sections!.Agents!;
@@ -116,7 +117,7 @@ test("texts that wait are listed with sender and age, and those that the view le
   const list = within(details("Sable").getByRole("list", { name: "Texts that wait for Sable" }));
   expect(list.getByText("From Iris, 12 min ago")).toBeVisible();
   expect(list.getByText("2 more texts wait")).toBeVisible();
-  expect(details("Sable").getByText("2 texts of other agents failed, because it did not read them within two hours")).toBeVisible();
+  expect(details("Sable").getByText("2 texts of other agents failed, because it did not read them in time")).toBeVisible();
 });
 
 test("the steps say what AgentRelay does not do, for every client", async () => {
@@ -178,6 +179,7 @@ test("a chat of another computer is named with it, and what it says is the word 
   expect(details("Heron").queryByRole("button", { name: "Change waking" })).toBeNull();
   // The count is of this computer only.
   expect(details("Heron").getByText("Only texts of this computer. What else waits on Build laptop is not known here.")).toBeVisible();
+  expect(details("Heron").getByText(/^A text waits here only until Build laptop has it, and fails after 6 hours here\. Once it waits on Build laptop, the time that is set there counts\.$/)).toBeVisible();
   expect(details("Heron").getByText("It is connected on its own computer. Tasks do not go to a chat on another computer.")).toBeVisible();
   // The service forgets what it said once that computer is away. The place stays.
   later(next => Object.assign(next.agents.find(agent => agent.id === "heron")!, { claims: null, state: "offline" }));
@@ -319,7 +321,7 @@ const stoppedTexts = (panel: Pick<typeof screen, "getByText">) =>
 test("a chain that only another computer counted says so", () => {
   show(() => {}, Agents, paired);
   const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
-  expect(stoppedTexts(panel).getByRole("listitem")).toHaveTextContent(/^A text from Heron to Iris .* limit of 10 texts in a row\. Another computer says so\./);
+  expect(stoppedTexts(panel).getByRole("listitem")).toHaveTextContent(/^A text from Heron to Iris .* limit of 50 texts in a row\. Another computer says so\./);
 });
 
 test("the overview names the computer of a chat, and lists it also while it is away", () => {
@@ -389,7 +391,7 @@ test("wakes are one line for each day and route, newest first", () => {
     { day: "2026-12-24", route: "codex", outcome: "refused", count: 4 }, { day: "2026-12-22", route: "codex", outcome: "refused", count: 1 }]))
     // A refused one never left, so it is no wake.
     .toMatchObject([{ total: "3 wakes", detail: "2 read, 1 not read yet, 4 refused" }, { total: "1 wake" }, { total: "No wake", detail: "1 refused" }]);
-  expect(["5", " 5 ", "0", "-1", "1.5", "", "x"].map(wholeNumber)).toEqual([5, 5, null, null, null, null, null]);
+  expect(["5", "05", " 5 ", "0", "-1", "1.5", "1.", "1e2", "0x10", "", "x"].map(wholeNumber)).toEqual([5, 5, ...Array(9).fill(null)]);
 });
 
 const row = (limit: "chain" | "perAgent", id = "iris", at = 0) =>
@@ -475,7 +477,7 @@ test("the total of the workspace shows what is spent, until when it is full, and
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why };
   });
   expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour. Texts of agents wait. There is room again at 14:32. Your own text still wakes its chat, and counts.");
-  expect(panelText()).toHaveTextContent("Texts wait for 2 chats now.");
+  expect(panelText()).toHaveTextContent("Texts wait for 3 chats now.");
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
   expect(details("Sable").getByText(`No wake for a text of an agent now: ${why}`)).toBeVisible();
 });
@@ -510,6 +512,15 @@ test("the time between two looks at a limit is shown with what it trades, and ch
   expect(dialog.getByText(/at least once in 60 minutes, and .* at most 1 extra time an hour\.$/)).toBeVisible();
   await user.click(dialog.getByRole("button", { name: "Save the time" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "inbox_hold", minutes: 60, policyVersion: view.policyVersion });
+  expect(dialog.queryByText(/a text can fail before/)).toBeNull();
+  cleanup();
+  const hour = show(next => { next.textWait!.hours = 1; });
+  const short = await openText(hour.user, "Change the time");
+  await hour.user.type(short.getByLabelText(/Minutes between two looks at a limit/), "59");
+  expect(short.queryByText(/a text can fail before/)).toBeNull();
+  await hour.user.clear(short.getByLabelText(/Minutes between two looks at a limit/));
+  await hour.user.type(short.getByLabelText(/Minutes between two looks at a limit/), "60");
+  expect(short.getByText(/^With 60 minutes here and\s+one hour of waiting, a text can fail before the chat looks again\.$/)).toBeVisible();
 });
 
 test("a limit is said not to hold back the operator's own text, and another rule is named when it does", async () => {
@@ -657,10 +668,10 @@ test("stopped texts say which limit it was, and one button lets them go on", asy
   const { user, submit, later } = show(view => { view.chains!.ended = [row("chain"), row("perAgent"), row("perAgent", "operator")]; });
   const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
   expect(stoppedTexts(panel).getAllByRole("listitem").map(item => item.textContent)).toEqual([
-    expect.stringMatching(/^A text from Sable to Iris .* limit of 10 texts in a row\./),
-    expect.stringMatching(/^A text from Sable to Iris .* wrote 30 texts to agents since/),
-    expect.stringMatching(/^A text from Sable to you .* wrote 30 texts to you since/)]);
-  expect(panel.getByText("30 texts to agents, and as many to you, until you take part again")).toBeVisible();
+    expect.stringMatching(/^A text from Sable to Iris .* limit of 50 texts in a row\./),
+    expect.stringMatching(/^A text from Sable to Iris .* wrote 200 texts to agents since/),
+    expect.stringMatching(/^A text from Sable to you .* wrote 200 texts to you since/)]);
+  expect(panel.getByText("200 texts to agents, and as many to you, until you take part again")).toBeVisible();
   const dialog = await openText(user, "Let them go on");
   expect(dialog.queryByText(/older state/)).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Let them go on" }));
@@ -668,6 +679,135 @@ test("stopped texts say which limit it was, and one button lets them go on", asy
   const again = await openText(user, "Let them go on");
   later(view => { view.policyVersion++; });
   expect(again.getByText(/older state/)).toBeVisible();
+});
+
+test("the time a text may wait names what fails before it is saved, and counts what was seen", async () => {
+  const { user, submit, later, view } = show(next => { next.textWait!.waitingSince = [-150, -90, -30].map(ago => next.now + ago * 60_000); next.textWait!.hours = 3; });
+  const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
+  expect(panel.getByText("A text that still waits fails 3 hours after it was written")).toBeVisible();
+  const dialog = await openText(user, "Change the waiting time");
+  expect(dialog.getByText(/a chat that was away still gets its text, but it may then read an instruction after things\s+have changed/)).toBeVisible();
+  expect(dialog.getByText(/A text for a chat on another computer waits here only until that computer has it/)).toBeVisible();
+  const field = dialog.getByLabelText(/^Hours that a text may wait/);
+  for (const [typed, words] of [["1", /^2 waiting texts fail when you save this\. They have waited longer than 1 hour/], ["2", /^1 waiting text fails when you save this\. It has waited longer than 2 hours/]] as const) {
+    await user.clear(field);
+    await user.type(field, typed);
+    expect(dialog.getByRole("status")).toHaveTextContent(words);
+  }
+  // Another text comes meanwhile. The number that was shown is what is agreed to.
+  later(next => { next.textWait!.waitingSince.unshift(view.now - 170 * 60_000); });
+  expect(dialog.getByRole("status")).toHaveTextContent(/^1 waiting text fails when you save this\./);
+  // Also when none would fail any more. All of the dialog goes by what was seen.
+  later(next => { next.textWait!.waitingSince = []; });
+  expect(dialog.getByRole("status")).toHaveTextContent(/^1 waiting text fails when you save this\./);
+  await user.click(dialog.getByRole("button", { name: "Save, and let older texts fail" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "text_wait", hours: 2, failing: 1, policyVersion: 9 });
+  cleanup();
+
+  const longer = show();
+  const again = await openText(longer.user, "Change the waiting time");
+  await longer.user.type(again.getByLabelText(/^Hours/), "8");
+  expect(again.queryByRole("status")).toBeNull();
+  expect(again.getByText(/Unread texts keep their places longer/)).toBeVisible();
+  await longer.user.click(again.getByRole("button", { name: "Save the time" }));
+  expect(longer.submit.mock.calls[0]![0]).toMatchObject({ kind: "text_wait", hours: 8, failing: 0 });
+  cleanup();
+
+  // The other way round: a text becomes too old while the dialog says that none fails.
+  const young = show(next => { next.textWait!.waitingSince = [next.now - 55 * 60_000]; });
+  const open = await openText(young.user, "Change the waiting time");
+  await young.user.type(open.getByLabelText(/^Hours/), "1");
+  young.later(next => { next.now += 6 * 60_000; });
+  expect(open.getByText("No waiting text is that old, so none fails now.")).toBeVisible();
+  await young.user.click(open.getByRole("button", { name: "Save the time" }));
+  expect(young.submit.mock.calls[0]![0]).toMatchObject({ hours: 1, failing: 0 });
+  cleanup();
+
+  const high = show(next => { next.textWait!.waitingSince = [next.now - 55 * 3_600_000]; });
+  const above = await openText(high.user, "Change the waiting time");
+  await high.user.type(above.getByLabelText(/^Hours/), "49");
+  expect(above.getByRole("status")).toHaveTextContent(/^That is too high\. Choose 48 at most\.$/);
+  expect(above.queryByText(/keep their places longer/)).toBeNull();
+  expect(above.getByRole("button", { name: "Save the time" })).toBeVisible();
+});
+
+test("a limit above the old ceiling says what it can cost, and what still caps an hour", async () => {
+  const { user, submit } = show();
+  for (const [open, label, old, most, kind, save] of [["Change the limit", /^Most texts in a row/, 50, 500, "chain", "Save the limit"],
+    ["Change the number", /^Most texts of one agent/, 200, 2_000, "write_limit", "Save the number"]] as const) {
+    const dialog = await openText(user, open);
+    const field = dialog.getByLabelText(label);
+    if (kind === "chain") expect(dialog.getByText(/only while they take turns\..* so two agents can exchange twice that number\./)).toBeVisible();
+    expect(dialog.getByText(`The service accepts up to ${most}.`)).toBeVisible();
+    await user.type(field, String(old));
+    expect(dialog.queryByRole("status")).toBeNull();
+    await user.clear(field);
+    await user.type(field, String(most + 1));
+    expect(dialog.getByRole("status")).toHaveTextContent(`That is too high. Choose ${most} at most.`);
+    expect(dialog.queryByText(/without you\. Each text|can cost a turn/)).toBeNull();
+    await user.clear(field);
+    await user.type(field, String(most));
+    expect(dialog.getByRole("status")).toHaveTextContent(new RegExp(`${kind === "chain" ? "write 500 texts to each other in a row"
+      : "write 2000 texts and two agents can exchange 4000"},?\\s+without you\\. Each text can cost a turn of your subscription\\. What still ` +
+      "limits an hour are the wakes of each agent and the total of the workspace\\. Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\\.$"));
+    await user.click(dialog.getByRole("button", { name: save }));
+    expect(submit.mock.lastCall![0]).toMatchObject({ kind, limit: most, policyVersion: 9 });
+  }
+});
+
+test("the time without the operator says what still caps the work, and shows its end wherever a chain could stop", async () => {
+  const { user, submit, later, view } = show();
+  const region = () => screen.getByRole("region", { name: "Waking and chains" });
+  expect(region()).toHaveTextContent("Off. A chain stops after 50 texts.");
+  expect(within(region()).queryByRole("note")).toBeNull();
+  const dialog = await openText(user, "Let them work until …");
+  expect(dialog.getByText(/^Until the time you pick, no chain of texts between agents is stopped\. What still caps the work: 200 texts of each agent, the wakes of each agent in an hour and those of the workspace\. Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\.$/)).toBeVisible();
+  for (const line of [/all counts start at 0/, /“Freeze all” ends it too/, /on this computer only/]) expect(dialog.getByText(line)).toBeVisible();
+  const hours = dialog.getByLabelText(/^Hours from now/);
+  await user.type(hours, "25");
+  expect(dialog.getByRole("status")).toHaveTextContent(/^That is too high\. Choose 24 at most\.$/);
+  expect(dialog.getByRole("button", { name: "Let them work" })).toBeVisible();
+  await user.clear(hours);
+  await user.type(hours, "8");
+  const end = clockOn(view, view.now + 8 * 3_600_000);
+  expect(end).not.toBe(clockOn(view, view.now));
+  await user.click(dialog.getByRole("button", { name: `Let them work until ${end}` }));
+  expect(submit.mock.lastCall![0]).toMatchObject({ kind: "unattended", hours: 8, policyVersion: 9 });
+  later(view => { view.chains!.unattended!.until = view.now + 8 * 3_600_000; view.chains!.ended = [row("perAgent")]; });
+  expect(within(region()).getByRole("note")).toHaveTextContent(`Agents may work without you until ${end}. No chain of texts is stopped before that`);
+  expect(region()).toHaveTextContent(`On until ${end}, 8 h left. No chain is stopped.`);
+  expect(region()).toHaveTextContent(`50 texts in a row, again from ${end}`);
+  const over = await openText(user, "End it now");
+  expect(over.getByText(/none stops at once\. Only a\s+chain with chats on another computer can, while agents still work without you there\./)).toBeVisible();
+  await user.click(over.getByRole("button", { name: "End it now" }));
+  expect(submit.mock.lastCall![0]).toMatchObject({ kind: "unattended", hours: null });
+  // The view is old and its time is over.
+  later(view => { view.chains!.unattended!.until = view.now; });
+  expect(region()).toHaveTextContent("Off. A chain stops after 50 texts.");
+  cleanup();
+  show(view => { view.chains!.unattended!.until = view.now + 3_600_000; }, AgentChats);
+  expect(screen.getByRole("note")).toHaveTextContent("No chain of texts is stopped before that");
+  cleanup();
+  show(view => { delete view.chains!.unattended; });
+  expect(screen.queryByText("Work without you")).toBeNull();
+});
+
+test("while everything is frozen the time without the operator cannot start, and the page says so first", async () => {
+  const why = "Everything is frozen. Resume before you let agents work without you.";
+  const { user, submit, later } = show(view => { view.frozen = true; });
+  const button = () => screen.getByRole("button", { name: "Let them work until …" });
+  expect(button()).toHaveAccessibleDescription(why);
+  await user.click(button());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // A freeze can also come while the dialog is open.
+  later(view => { view.frozen = false; });
+  const dialog = await openText(user, "Let them work until …");
+  await user.type(dialog.getByLabelText(/^Hours from now/), "8");
+  later(view => { view.frozen = true; });
+  const confirm = dialog.getByRole("button", { name: /^Let them work until/ });
+  expect(confirm).toHaveAccessibleDescription(why);
+  await user.click(confirm);
+  expect(submit).not.toHaveBeenCalled();
 });
 
 test("full copies are no ended chain, and have no button", () => {

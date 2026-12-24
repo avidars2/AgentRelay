@@ -35,6 +35,8 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
         {inFlight.length ? `The freeze leaves ${count(inFlight.length, "task")} in flight as ${inFlight.length === 1 ? "it is" : "they are"}: ${names(seen, "inFlight")}.`
           : "Nothing is in flight now."}{" "}
         A freeze does not stop processes outside AgentRelay.</li>
+      {!!seen.chains?.unattended?.until && seen.chains.unattended.until > seen.now &&
+        <li>The time in which agents may work without you ends. A resume does not bring it back.</li>}
       <li>{approvalsEnd}</li>
     </ul>
     <p className="text-muted">It stays frozen until you resume.</p>

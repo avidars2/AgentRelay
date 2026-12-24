@@ -209,7 +209,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   hand-overs, six an hour with ten minutes. **They take room from others:** they count in the total of the workspace, so when that is reached the texts of agents
   wake no other chat either. **Why not less than 5:** each extra one is a wake of the workspace too. With five
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
-  from being woken. **Why not more than 60:** a text fails after two hours, so a look must come around before that.
+  from being woken. **Why not more than 60:** a text fails after two hours, or after the time that the
+  operator sets, one hour at least. A look must come around before that.
   A change holds at once, also for a chat that is held back now. The last such look is stored, so a restart or a new connection gives none for free.
 - **A text of the operator** is handed over by the next look, at any limit, and takes the others along. It is counted, unless a notice has paid for that look. It does not use up
   the look of the ten minutes.

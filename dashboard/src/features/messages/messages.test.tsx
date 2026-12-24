@@ -1004,3 +1004,22 @@ test("a confirmation names the text, the address and the agents that it reaches,
   expect(holder!.id).not.toBe("sable");
   expect(secretChoice(moved, role, "One.")).not.toBe(choice);
 });
+
+test("a confirmed text that waits is shown as the service reports it, whatever its age", async () => {
+  const { now } = fixture("Normal day");
+  const text = `Use ${token} once.`;
+  const waiting = (hours: number, state: "queued" | "failed", reason: string): Partial<WorkspaceView> => ({
+    textWait: { hours, mostHours: 48, waitingSince: state === "queued" ? [now - 3 * 3_600_000] : [] },
+    messages: [note("m-1", { sender: "operator", kind: "instruction", to: { kind: "agent", id: "iris" }, text, at: now - 3 * 3_600_000,
+      secretConfirmed: true, deliveries: [{ agent: "iris", state, reason }] })]
+  });
+  const { update } = show(waiting(6, "queued", "It is busy."));
+  await choose(userEvent.setup(), /^Iris/);
+  const article = () => within(thread()).getByText(text).closest("article")!;
+  expect(results(article())).toEqual([["Iris", "Waiting to be sent", "It is busy."]]);
+  expect(article()).toHaveTextContent("Has waited for 3 h");
+  expect(article()).toHaveTextContent("You confirmed that it should be sent.");
+  update(waiting(2, "failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies."));
+  expect(results(article())[0]![2]).toMatch(/waited longer than a text may wait/);
+  expect(article()).not.toHaveTextContent("Has waited for");
+});

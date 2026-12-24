@@ -41,7 +41,7 @@ export type Story = {
   own?: { settings: NonNullable<WorkspaceView["own"]>; here: string[]; marked: string[]; kept: string[] };
   homes?: Record<string, { name: string; role: Role; tier: Tier; leftMs: number }>;
   // Set when chats have joined through a connector.
-  joined?: Required<Pick<WorkspaceView, "waking" | "chains">>;
+  joined?: Required<Pick<WorkspaceView, "waking" | "chains" | "textWait">>;
   // What the chats that joined say about themselves, and which thread of Codex.
   // They joined on the computer that runs the workspace.
   chats?: Record<string, Claims & { perHour?: number; thread?: string }>;
@@ -60,7 +60,7 @@ const waking: NonNullable<WorkspaceView["waking"]> = { enabled: true, perHour: 3
     programs: [{ program: "/work/old-tools/bin/codex", from: "path", version: "0.179.0", blockedBy: ["/work/old-tools"] },
     { program: "/Users/operator/.vscode/extensions/openai.chatgpt-26.1218.1-darwin-arm64/bin/macos-aarch64/codex", from: "vscode", version: "0.180.0" }] } };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, forget_folder: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly,
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, forget_folder: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly, unattended: joinedOnly, write_limit: joinedOnly, text_wait: joinedOnly,
   own_restarts: { available: false, reason: "Other computers of yours are not connected to this workspace service." } as Capability };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
@@ -210,8 +210,8 @@ const startLimit = { restarts: 15, mostRestarts: 120, roomAt: null, routes: [] }
 const pairedComputers: Story = {
   ...normalDay, client: "client-linden", own: { settings: startLimit, here: [], marked: [], kept: [] }, without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
   claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
-  joined: { waking,
-    chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
+  joined: { waking, textWait: { hours: 6, mostHours: 48, waitingSince: [] },
+    chains: { limit: 50, mostLimit: 500, perAgent: 200, mostPerAgent: 2_000, unattended: { until: null, mostHours: 24 }, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
       sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
   routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
     { from: "reviewer", to: "orchestrator", tier: "B" }],
@@ -411,8 +411,8 @@ export const stories: Record<Scenario, Story> = {
     ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
     own: { settings: startLimit, here: [], marked: [], kept: [] },
-    joined: { waking,
-      chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
+    joined: { waking, textWait: { hours: 2, mostHours: 48, waitingSince: [] },
+      chains: { limit: 50, mostLimit: 500, perAgent: 200, mostPerAgent: 2_000, unattended: { until: null, mostHours: 24 }, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
     chats: {
       iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
@@ -422,14 +422,17 @@ export const stories: Record<Scenario, Story> = {
     },
     agents: { sable: { textsLapsed: 2 }, moss: { provider: "Codex", model: "gpt-6.3" } },
     events: [
-      // Sable has not looked since its wakes, so it cannot have read that text.
-      ...normalDay.events.filter(event => event[2] !== "say" || event[4] !== "sable"),
+      // Its texts are its own: Sable has not looked since its wakes, so it cannot
+      // have read the one of the normal day.
+      ...normalDay.events.filter(event => event[2] !== "say"),
       [14, "sable", "say", "message", "iris", "The lighting is baked. The river has no dark seams.",
         { task: "canyon-lights", got: { iris: "acknowledged" } }],
       ...[840, 14].map((ago): Event => [ago, "service", "wake", "iris", "read"]),
       [700, "service", "wake", "iris", "unread"],
       ...[50, 35].map((ago): Event => [ago, "service", "wake", "flint", "read"]),
       ...[290, 175].map((ago): Event => [ago, "service", "wake", "sable", "unread"]),
+      // Nobody has asked Moss to look, so this one is the first to become too old.
+      [75, "iris", "say", "message", "moss", "Please compare the two exports when you are back."],
       [12, "iris", "say", "message", "sable", "Good. Which files did you change?", { task: "canyon-lights", answers: "sable" }],
       [6, "iris", "say", "message", "flint", "How long will the package still take?", { task: "demo-1" }]
     ]
