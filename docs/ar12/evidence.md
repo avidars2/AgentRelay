@@ -3,11 +3,14 @@
 For [#65](https://github.com/avidars2/AgentRelay/issues/65), item 12.8 of the
 [AR12 brief](../milestones/AR12.md). It covers the connector, text for chats, waking,
 the plugin and text between two machines (#64) together, on the branch `epic/ar12` at
-`fc35e62`.
+`fc35e62`. The runs on this page are of that commit where nothing else is said. What was merged
+later is in [a part of its own](#after-fc35e62).
 
 **AR12 is not accepted, and its gate is not met.**
 
-- **In the VS Code panel nothing that was built was tried**, only a test kit.
+- **In the VS Code panel the owner tried the built parts once**, between a Claude Code chat and a Codex
+  chat and with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze.
+  See [his first try](#the-owners-first-try-in-the-vs-code-panel).
 - **In terminal sessions the built wake works in all three clients.** In a first run the plugin
   did not load in Claude Code, and turns were spent with no text waiting. Fixes followed. In a
   [second run](#the-built-wake-second-run) the plugin loaded as it is installed, all three clients were
@@ -32,6 +35,24 @@ runs with [real clients](#real-clients) were done apart from this.
 
 The code of the dashboard page was not changed here, so its own tests were not run again.
 
+### After `fc35e62`
+
+At `b6ea4c4` `npm test` ran again on the same Mac: **901 pass, 0 fail, 0 skipped**. The measures, the single
+faults put into the rehearsal and the way back were not repeated. Each part below was checked by an independent reviewer
+at the commit named, with simulated clients only. "Small" and "full" are the two browser runs, `npm run e2e` and
+`npm run e2e:full`. A number marked \* is the builder's, and the reviewer did not repeat it.
+
+| Merged with | What | Checked at | Root tests | Dashboard tests | Browser tests |
+| --- | --- | --- | --- | --- | --- |
+| #84 | A total of wakes for the workspace, looks at the inbox at a limit, the operator's own message, the search for the Codex program | `81b473c` | 803 | 992 | small 97, full 259 |
+| #85 | Messages that the operator confirms although they look like a secret, limits in both directions | `c219159` | 824 | 1,007 | small 101, full 263 \* |
+| #87 | The time that a message may wait, higher limits, the hours without the operator | `c19d2dc` | 866, twice | 1,018 | small 109, full 271 \* |
+| #89 | Role prompts and their page | `d06672d` | 901 \* | 1,061 \* | small 113, full 275 \* |
+
+#78 brought the offer for a chat that returns and #83 the changes of main. #86 and #88 changed only tests and what they
+run with. A few tests failed at first in some of these runs, under a high load of the computer, and passed when they ran again.
+**Not run for any of them:** two computers, Windows and Linux. No reviewer or builder used a real client.
+
 ## The rehearsal
 
 `tests/ar12-rehearsal.test.ts` has two tests.
@@ -45,8 +66,9 @@ MCP clients, a stand-in for the Codex program and the clock are simulated.
    they cannot write.
 2. Each writes to the other while that one is idle. Codex is woken by its program,
    Claude Code by the mod. Each gets the fixed notice, reads, and the wake counts as read.
-3. They answer each other until the chain ends at 10 texts. "Let them go on" lifts it.
-4. One agent writes 30 texts and reaches its own limit. The hourly limit of wakes refuses.
+3. They answer each other until the chain ends at 10 messages. "Let them go on" lifts it.
+4. One agent writes 30 messages and reaches its own limit. The hourly limit of wakes refuses.
+   The test sets 10 and 30 itself. A new workspace starts at 50 and 200.
 5. "Freeze all" stops texts and wakes. After a resume a text arrives again.
 
 To see that it fails when a step breaks, 14 single faults were put into a copy of the
@@ -58,9 +80,10 @@ all 14, on the code of `fc35e62`.
 
 **It did not notice that real Claude Code refused the plugin**, because its stand-in
 for that client loads the mod without the client's own check. That is still so. Two other checks cover it now:
-`claude plugin validate`, which needs no model and accepts the plugin as it is, in 2.1.358, and the test
+`claude plugin validate`, which needs no model, and the test
 "Claude Code can load the mod: `$` goes only to functions at the top of the file" in `tests/ar12-plugin.test.ts`.
-The first is not a part of `npm test`, and the second knows only the rule that was broken.
+The first accepted the plugin in 2.1.358, and again at `560933d` with the hook for a shortened conversation. That hook was
+changed twice after that, and the check was not repeated. It is not a part of `npm test`, and the second knows only the rule that was broken.
 
 **On two paired services:** "chats on two paired services join, write to each other while idle, are woken at home, and are held and frozen from the other side".
 Both services run on loopback in one process, with simulated credential stores.
@@ -93,6 +116,16 @@ Each name in quotation marks is a test that passes. The files are:
 | link tasks | `tests/ar12-machines-tasks.test.ts` |
 | threats | `tests/ar12-threats.test.ts`, new here |
 | rehearsal | `tests/ar12-rehearsal.test.ts`, new here |
+| total | `tests/ar12-wake-total.test.ts` |
+| looks | `tests/ar12-wake-inbox.test.ts` |
+| waits | `tests/ar12-wake-wait.test.ts` |
+| own message | `tests/ar12-wake-own.test.ts` |
+| programs | `tests/ar12-wake-programs.test.ts` |
+| window | `tests/ar12-text-window.test.ts` |
+| ceiling | `tests/ar12-text-ceiling.test.ts` |
+| age | `tests/ar12-text-wait.test.ts` |
+| secret | `tests/ar12-secret.test.ts` |
+| roles | `tests/ar12-role-prompts.test.ts` |
 
 ### Text as instruction
 
@@ -103,9 +136,14 @@ Each name in quotation marks is a test that passes. The files are:
 - connector: "characters that a user cannot see are written as escapes"
 - wake: "a waiting text wakes the Codex thread of its agent with the fixed notice and nothing else"
 - plugin: "the mod submits the fixed notice and nothing else, and listens again"
+- roles: "only the service says who the orchestrator is, whatever a message or a name claims"
+- roles: "a chat that calls itself the operator is still a chat"
+- roles: "no session gives the statement of the operator, and one that did not join here is data"
+- roles: "a copy never directs the chat that reads it, also when its sender became the primary orchestrator"
 
-**Not covered.** What a model does with a hostile text. The label says that it is data, and
-a model may still follow it. The client's own question before a tool is what is left then.
+**Not covered.** What a model does with a hostile message. Since #81 a builder or a reviewer is told to work on what the
+primary orchestrator asks, and to answer questions from other chats. An orchestrator that was misled can so pass that on. The service can only tell a
+chat what holds, and a model may do something else. The client's own question before a tool is what is left then.
 In the dashboard, Messages can show the full text of a message with characters that reverse
 the reading direction.
 
@@ -133,6 +171,9 @@ is still the same agent, because the client keeps the connector.
 - limits: "only the operator's own part starts chains again, and the limit is an action like any other"
 - joined: "the limits of the service reach the chat, and an operator text lifts them"
 - threats: "the limit of a chain and the freeze hold for texts to a role and for those that nobody reads"
+- ceiling: "a chain goes on for 500 texts and one agent writes 2,000, and then both end as before"
+- window: "in a window no chain is stopped, but the texts of one agent still are"
+- window: "only the operator starts it, for whole hours up to 24, and no chat sees it"
 - rehearsal: the whole test
 
 ### Usage
@@ -144,13 +185,18 @@ is still the same agent, because the client keeps the connector.
 - threats: "no wake through codex for an agent whose usage is used up", and the same for
   "no wake through claude-code for an agent whose usage is used up" and
   "no wake through listen for an agent whose usage is used up"
+- total: "the wakes of all three clients count together, and at the total no chat is woken and the reason says until when"
+- total: "only the operator can change the total, within its range and for the rules of now"
+- waits: "two chats that stay in one turn and answer each other stop at the total"
+- looks: "a chat that loops on its inbox gets six more an hour at its limit, and they take room of the workspace from others"
+- own message: "no text of an agent, whatever it calls itself, and no copy for the orchestrator wakes at the limits"
 - The page shows the count for each agent and day: `dashboard/src/features/agents/chats.test.tsx`,
   "wakes are one line for each day and route, newest first"
 
 **Partly covered.** The service counts the wakes that it asks for, and not a turn that a client starts by
-itself. The first run with real clients had such turns, the second had none. There is no limit for the whole workspace. Ten agents with the first
-setting may have 300 wakes in an hour. The service counts wakes and cannot see what a turn
-costs.
+itself. The first run with real clients had such turns, the second had none. All agents together may have 100 wakes
+in an hour at the start. A message of the operator, and a look at the inbox once in ten minutes, get through at a limit and are counted
+too, so the count can go above it. The service counts wakes and cannot see what a turn costs.
 
 ### Waking the wrong chat
 
@@ -164,6 +210,7 @@ costs.
 - wake: "a claim is remembered when its connection ends after its session"
 - wake: "an agent that comes back does not share its chat with itself"
 - wake: "agents that name one Claude Code session are each woken over their own connection"
+- programs: "a program in a folder where a chat works is not started for any chat"
 - limits: "two agents that name one chat for waking get no wake, and the view marks both"
 
 **Not covered.** An agent that knows the id of a private Codex chat which nobody else named
@@ -178,6 +225,24 @@ that:** the false agent has a plain "wakes" until the true one is back. The chat
 - threats: "a connector cannot name its own role, tier or session"
 - text: "only a route at tier B or C lets an agent write, in that direction and at that moment"
 - limits: "closing a route fails the text that waits at once, and nobody hears of it"
+- roles: "only the primary orchestrator directs, and one that was replaced no longer does"
+- roles: "a message of the orchestrator names the lowest tier of the two chats and the route"
+- roles: "no call of a chat reads another role or changes a prompt"
+
+**Partly covered.** For a request in a message the tier is an instruction to the chat, and nothing stops a chat that does
+more. For work, the service checks the tier only in tasks.
+
+### A secret in a message
+
+A message that looks like it holds a password or token is refused. Only the operator can confirm one, for the agents that the dialog names.
+
+- secret: "no text of an agent can carry the confirmation or borrow it"
+- secret: "a confirmation holds only for the agents that it names, also when the same request is tried again"
+- secret: "a text for a chat or a guest on another computer is refused, and one for a guest here is not"
+- secret: "over the service a confirmed text to a role reaches the agent that was named, or nobody"
+
+**Not covered.** The message stays in the store and in the conversation of the chat, and there is no way to delete it. An older
+build does not know the rule, see the [guide](guide.md#before-you-stop-the-new-version).
 
 ### After Stop
 
@@ -214,6 +279,7 @@ operator froze the workspace, because the mod does not hear of that.
 - limits: "an agent on a machine without trust gets no text and sends none"
 - limits: "a text waits while its sender is paused, holds nobody back, and goes on after the resume"
 - limits: "an open wait ends with its session by its own timer, with that reason"
+- age: "only whole hours from 1 to 48, and only from the signed-in page"
 
 **Not covered.** A turn that already runs in a chat goes on. AgentRelay cannot stop it.
 
@@ -410,8 +476,8 @@ Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [fra
 - Two texts during one long turn of Claude Code can give two notices, and the second finds nothing.
 - A connector process that is stopped can still leave about 14 calls an hour in the background of Claude Code.
 - When the Codex launcher ends before its program, the program is not ended.
-- In Claude Code the conversation after `/clear` is still the same agent.
-- There is no limit of wakes for the workspace.
+- In Claude Code the conversation after `/clear` is still the same agent. The owner decided on 24 December 2026 to
+  keep that, and the page says it.
 - A paired machine can stop an agent here with one false text, see
   [above](#text-between-two-machines).
 - When the service crashes between two writes at the start of a session for a chat of another
@@ -422,10 +488,8 @@ Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [fra
   stopped, in the operator's own terminal. There he can still hand a task to such a chat or make it primary.
 - The page says "On another computer" at such a chat, with the name of the machine. A machine chooses its own name.
 
-Seen on the page in the run of [the pair](#claude-code-and-codex-each-woken-by-the-other):
-
-- The dialog of "Freeze all" does not say that texts and wakes stop too.
-- The dialog of "Resume" says "Nothing is held back now" while texts wait. It counts tasks only.
+Three points that stood here are closed. The workspace has a limit of wakes since #84. The dialog of "Freeze all"
+now says that messages and wakes stop too, and the one of "Resume" names the messages that wait.
 
 ## Measures
 
@@ -433,8 +497,8 @@ Counted as in [AR4](../ar4/verification.md#measurements): SQL is every statement
 those to all three tabs together, bytes to the page include headers. The service is a
 program of its own with a new store. CPU includes about 2.2 ms for each reading of the
 counters. Time is the median. Other work ran on the Mac at the same time, so time and CPU
-are rough. SQL, frames and bytes are not affected. The table was measured at `fc35e62`. Since
-`d120439` no step costs more SQL or frames. The page gets 48 to 101 bytes more in most of the steps, because
+are rough. SQL, frames and bytes are not affected. The table was measured at `fc35e62` and not again
+after it. From `d120439` to there no step cost more SQL or frames. The page gets 48 to 101 bytes more in most of the steps, because
 each chat now says what kind it is.
 
 | Step, three tabs open | Runs | Bytes from the chat | Bytes to the chat | Bytes to the page | Frames | SQL | Transactions | CPU ms | Time ms |
@@ -508,7 +572,7 @@ asked its store anything in an hour. CPU and bytes on a real network were not me
 
 ## Real clients
 
-Five different things were tried, all on 24 December 2026 on one Mac.
+Six different things were tried, all on 24 December 2026 on one Mac.
 
 ### The connector before #62
 
@@ -603,6 +667,20 @@ direction. The tools were allowed beforehand. The service reported "wakes" for b
 Not a part of this run: a join with a name, `reply`, a longer exchange, the limit of a chain, the install for the user,
 recovery, going back, and two computers.
 
+### The owner's first try, in the VS Code panel
+
+The owner did this himself, with the built service, connector and plugin at `6188d4d`, from before the later merges. This is
+his account. The seconds, the versions of the clients and the turns were not written down.
+
+- A Claude Code chat and a Codex chat, in two windows, joined without a name. He started a working session for each, Claude
+  Code as orchestrator and Codex as builder. The page said "wakes" for both.
+- Claude Code sent Codex a question. **Codex was woken**, and the page showed the message. Codex showed him the question and
+  waited, because the connector called every message data at that time. He then told it to answer the orchestrator's
+  questions by itself. It answered the next one without him, and **Claude Code was woken** by the answer.
+- Nothing is recorded about "Freeze all", Stop, a window reload, `/clear`, a long idle time or Antigravity.
+
+The [role prompts](guide.md#role-prompts) of #81 came from this try. They were not in it.
+
 ### The routes for waking, in the VS Code panel
 
 **With a test kit**, and not with the built service, connector or plugin. Four wakes for each client, and all
@@ -635,7 +713,9 @@ hold an older build.
 | Texts that waited | still shown as waiting, and cannot be delivered | not tried apart |
 | This branch opens the store again | yes, with everything | yes |
 
-The store then has 16 tables that the older version does not know. A store with chats of a paired
+The store then had 16 tables that the older version does not know. At `b6ea4c4` there are 25, counted in the code. The
+try was not repeated with them. What a reviewer tried since: a build of `fd3d9b4`, from before role prompts, opens a
+workspace with edited ones, and a build of `6188d4d` opens one with waiting confirmed messages. The [guide](guide.md#what-stays-in-the-store) says what each does. A store with chats of a paired
 machine, and a machine that stays on the new version beside one that went back, were not tried.
 
 So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
@@ -644,7 +724,11 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 
 **Never tried with a real client:**
 
-- the built connector, wake and plugin in the VS Code panel of any client,
+- Antigravity with the built parts in the VS Code panel, and for Claude Code and Codex there anything beyond
+  [the owner's first try](#the-owners-first-try-in-the-vs-code-panel),
+- what came after `6188d4d`: the total of wakes and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
+  a Codex program that the service found by itself,
+- role prompts, and the plugin's line after a shortened conversation,
 - a join with a name, and so the Keychain or Windows data protection,
 - a second chat with the same name, and the same agent after quit and resume,
 - quit and resume in Claude Code after `/clear`. The key belongs to the conversation that the connector started with, and
@@ -678,8 +762,8 @@ with a real chat of another computer.
 `$.mcp`, and the wake uses `codex queue`. An update of a client can change them.
 
 **Time:** the longest idle time before a wake was almost four hours in the panel, with the test
-kit, and about twelve minutes with the built wake. Hours with the built wake, a night and a sleeping computer were not tried. A text fails after two
-hours, so one that is written in the evening is gone in the morning.
+kit, and about twelve minutes with the built wake. Hours with the built wake, a night and a sleeping computer were not tried. A message fails after two
+hours unless the operator sets more, 48 at most. At the start value one that is written in the evening is gone in the morning.
 
 **Length of use:** no store was used for days. `dash_wakes` is never shortened.
 
@@ -688,25 +772,28 @@ hours, so one that is written in the evening is gone in the morning.
 1. A Claude Code chat and a Codex chat in the VS Code panel join, and each is woken by a
    text of the other while idle. Both texts are seen in the dashboard, and "Freeze all" stops a new one.
    This spends turns of both subscriptions. In terminal sessions all of
-   that worked with the built parts.
+   that worked with the built parts. In the panel he saw one wake in each direction in his first try, with an earlier state. Nothing is recorded there about the freeze.
 2. In the panel: a window reload, Stop and then a text, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
 4. The wake after hours of idle time, with the built parts. Only the test kit was tried for that long.
 5. Text between two real computers, with a person at each of them.
-6. AR12 on Windows, and what Linux needs, or acceptance without them.
-7. Whether these stay as they are: Claude Code after `/clear` is the same agent, no limit of
-   wakes for the workspace, one closed agent holds back all Codex wakes for ten minutes after a
-   restart, and two hours until a text fails.
+6. AR12 on Windows. That follows after the gate and does not hold AR12 back. What Linux needs is open.
+7. Whether one closed agent goes on holding back all Codex wakes for ten minutes after a restart.
+
+On 24 December 2026 he decided three points that stood here. Claude Code after `/clear` stays the same agent. The workspace has a
+total of wakes, 100 an hour at the start. How long a message waits is a setting of his, from 1 to 48 hours.
 
 ## The gate
 
-From the [brief](../milestones/AR12.md#proposed-checklist).
+From the [brief](../milestones/AR12.md#proposed-checklist). The owner set it for macOS, in the VS Code panel. Windows is a quick
+follow-up that does not gate AR12. The gate is for the finished state, and his [first try](#the-owners-first-try-in-the-vs-code-panel)
+was with an earlier one. So no line is met yet.
 
 | Line | State |
 | --- | --- |
-| A Claude Code chat and a Codex chat in VS Code join | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. Only the owner can do it |
+| A Claude Code chat and a Codex chat in VS Code join | **Not met.** Worked in his first try, and in terminal sessions with real clients |
 | The owner gives each a session | **Not met.** The same |
-| He sends from one to the other while both are idle | **Not met**, because the gate asks for the panel. Shown in terminal sessions with the built parts, [in both directions](#claude-code-and-codex-each-woken-by-the-other) |
-| He sees both texts in the dashboard | **Not met**, for the same reason. In that run the page showed both texts as delivered, in a headless browser of the tester |
+| He sends from one to the other while both are idle | **Not met.** Worked in his first try. In terminal sessions it was shown [in both directions](#claude-code-and-codex-each-woken-by-the-other), with times |
+| He sees both texts in the dashboard | **Not met.** He saw the question there in his first try. In the terminal run the page showed both messages as delivered, in a headless browser of the tester |
 | He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. There a freeze held texts and wakes of this pair, and each chat was woken once after the resume |
 | He records acceptance | Only the owner |
