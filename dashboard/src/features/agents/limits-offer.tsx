@@ -19,7 +19,6 @@ export function LimitsOffer({ seen, self, others, change }: {
   seen: WorkspaceView; self: Self; others: readonly Role[]; change: (next: Role[]) => void;
 }) {
   const { role, tier, place } = self;
-  const held = heldBack(seen, self);
   const { can } = useWorkspace();
   const able = can("route");
   return <fieldset className="agent-limits-offer">
@@ -35,9 +34,7 @@ export function LimitsOffer({ seen, self, others, change }: {
           const now = limitOf(seen, way);
           return <li key={way.from + way.to}>{now === null
             ? <><strong>Adds a limit {between(way)} with tier {added}.</strong> {textRule(way.from, way.to, added)}
-              {way.from === "orchestrator" && way.to === "builder" && <>{" "}Tasks from orchestrators to builders then ask you
-                before push, merge, upload and spend too.{held.length > 0 &&
-                  ` Now they do not where both agents are at tier C: ${held.join(", ")}.`}</>}</>
+              {way.from === "orchestrator" && way.to === "builder" && ` ${taskNote(heldBack(seen, self))}`}</>
             : <><strong>There is already a limit {between(way)} with tier {now}. It stays as it is.</strong>{" "}
               {textRule(way.from, way.to, now)}{now === "A" && " Tier A refuses text. You can change it in Approvals."}</>}</li>;
         })}</ul>
@@ -60,6 +57,13 @@ function heldBack(seen: WorkspaceView, self: Self) {
   const sides = [of("orchestrator"), of("builder")];
   return sides.every(names => names.length) ? sides.flat() : [];
 }
+
+// What the new limit does to tasks. It changes them only for those agents.
+const taskNote = (held: string[]) => held.length
+  ? "Tasks from orchestrators to builders then ask you before push, merge, upload and spend too. " +
+    `Now they do not where both agents are at tier C: ${held.join(", ")}.`
+  : "Tasks from orchestrators to builders ask you before push, merge, upload and spend. Now they ask already, " +
+    "because no orchestrator and builder are both at tier C.";
 
 // What is left to do once the session has started. Undefined when nothing was chosen.
 export function useLimits(role: Role, others: readonly Role[]): After | undefined {
