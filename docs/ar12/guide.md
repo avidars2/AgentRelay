@@ -27,7 +27,7 @@ Do the first four steps once. They are the same for every client.
    and the page with `npm --prefix dashboard ci --ignore-scripts` and
    `npm --prefix dashboard run build`.
 2. Start the dashboard in a terminal: `npm run dashboard`. Leave it running. When
-   it does not run, no chat can join and no text moves.
+   it does not run, no chat can join and no message moves.
 
    **For Codex** the service itself starts a Codex program to wake a chat. It looks for one on the PATH and in the newest
    Codex extension of VS Code, and prefers the one with the version of the chat. The page shows it under Agents, "Waking and
@@ -73,20 +73,20 @@ Then for each chat:
    Join AgentRelay without a name and show me the fingerprint.
    ```
 
-   *Seen.* After a restart of its client such a chat is a new agent and needs a new session. With a name the same
+   *Seen.* After a restart of its client such a chat is a new agent and needs a new working session. With a name the same
    conversation should stay the same agent. That uses the Keychain or the data protection of Windows, and was *not tried*. That line, and the longer one for Antigravity, are in
    [connector.md](connector.md#join-a-chat). For Antigravity without a name, change only the first sentence.
 7. In the dashboard, Agents lists the chat under "Connected without a working
    session". Compare the fingerprint, and start a working session. It needs a name for the agent, a role, a tier and a
    length, which is eight hours unless you choose another. The next step depends on the roles that you choose here. *Seen.*
 8. For two chats to write to each other, there must be a role communication limit **for each direction**, from the role
-   of the one to the role of the other, at tier B or C. Other pages call this a route. Without the way back a reply is
+   of the one to the role of the other, at tier B or C. Without the way back a reply is
    refused. There are two places to add it:
    - The form of step 7, "Let it write to and hear from". It adds the limits that are missing for both directions, at
      tier B. *Tested with simulated clients.*
-   - Later, "Add limit" under Approvals, "Limits between roles", once for each direction. That form starts at tier A,
+   - Later, "Add limit" under Approvals, "Role communication limits", once for each direction. That form starts at tier A,
      which lets no message through, so **choose tier B or C**. *Seen.*
-9. For Antigravity, tell the chat that the session has started, so that it listens.
+9. For Antigravity, tell the chat that the working session has started, so that it listens.
    *Seen.*
 10. Look at the chat under Agents. It says "wakes", or "wakes while it listens" for
     Antigravity. If not, it gives the reason. See [below](#a-chat-is-not-woken).
@@ -106,32 +106,32 @@ three clients. For the plugin it was *not tried*.
 | --- | --- | --- |
 | The chat says `service_off` | The dashboard does not run | [The service](#the-service-is-down-or-was-restarted) |
 | The chat says `not_joined` | Its client started a new connector | Ask it to join, with the same name as before if it had one |
-| The chat says `no_session` | It joined and has no session | Start one, after you compared the fingerprint |
+| The chat says `no_session` | It joined and has no working session | Start one, after you compared the fingerprint |
 | The chat says `key_refused` | The same conversation is open twice, or the service was just stopping | Close the other window. The connector tries again by itself |
 | The chat says `key_unavailable` or `key_damaged` | The credential store | [The key](#the-key-of-a-chat-is-lost) |
 | The chat says `conversation_mismatch` | Antigravity after `/clear` | [After /clear](#after-clear) |
-| The chat says `chain_ended` or `write_limit` | A limit stopped the agents | [A chain ended](#a-chain-of-texts-ended) |
+| The chat says `chain_ended` or `write_limit` | A limit stopped the agents | [A chain ended](#a-chain-of-messages-ended) |
 | The chat says `service_full` | 16 programs are connected | Close a chat or an agent |
 | The chat says `no_chats` | The service is older than AR12, or it stopped | Update it, or see [the way back](#back-to-the-version-before-ar12) |
 | Agents does not say "wakes" | The page has the reason | [Not woken](#a-chat-is-not-woken) |
 
 A message that was stored is not lost by any of these. It waits for two hours after it was written, unless you set
 another time, and then the page shows it as failed. Two hours are short for a night. Under Agents, "Waking and
-chains", "Waiting texts", you can set 1 to 48 hours. *The setting was tested with simulated clients.*
+chains", "Waiting messages", you can set 1 to 48 hours. *The setting was tested with simulated clients.*
 
 ### The service is down or was restarted
 
 *Seen in terminal sessions with stops of about a minute. The connectors of all three
 clients came back by themselves, and no client spent a turn on it. A longer stop was not tried.*
 
-1. Start it again: `npm run dashboard`, and open the new link. Sessions, routes,
-   texts and limits are still there. A task that was running is shown as uncertain,
+1. Start it again: `npm run dashboard`, and open the new link. Working sessions, role communication
+   limits, messages and the other limits are still there. A task that was running is shown as uncertain,
    as in AR3.
 2. **Wait up to five minutes.** The connector of a chat that had joined connects
    again by itself while its client runs. It tries after 5 seconds, and then after
    longer pauses. Nobody has to type.
 3. A chat that listened goes on listening, in Antigravity and in Claude Code with the plugin.
-4. No Codex chat is woken before every agent with a running session is back, **but for ten minutes at most**.
+4. No Codex chat is woken before every agent with a running working session is back, **but for ten minutes at most**.
    The dashboard counts the minutes down. When you know that a chat is closed for good, revoke its access, and nobody
    waits for it. *Seen.*
 5. A chat that is not back after that: ask it to call `status`. If it says
@@ -149,9 +149,9 @@ with a real client.*
 2. Look at the tasks of the old agent. Hand them over in the dashboard, or note them.
 3. **Revoke the access of the old agent**, under Machines in the list of working
    sessions. Work that it was doing gets an unknown
-   outcome, and texts that waited for it fail. For Codex this step is needed before
+   outcome, and messages that waited for it fail. For Codex this step is needed before
    the new agent is woken, because both name the same chat.
-4. Start a session for the new one. Send texts again that still matter.
+4. Start a working session for the new one. Send messages again that still matter.
 
 `key_unavailable` is something else: the store is there and could not be used, for
 example because it is locked. Unlock it and join again with the same name. It is then
@@ -166,16 +166,16 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | --- | --- |
    | not connected | Is the chat still open? Wait five minutes after a restart of the service. Then ask the chat to call `status` |
    | the plugin does not listen | Claude Code: was the chat joined through the plugin, and not through a connector of its own? Did you press Esc there? Then write in it. Otherwise the client may have refused the plugin, which it does not show. [Look for the reason](wake.md#the-plugin), write the plugin again with `install.mjs`, reload the window and join again |
-   | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. A freeze, a pause and a stop of the service do not end the listening. The end of its session does |
+   | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. A freeze, a pause and a stop of the service do not end the listening. The end of its working session does |
    | no way to wake it | The client is not known, or Claude Code gave itself another name. The chat reads when you ask it |
    | did not read its last two wakes | Codex: write in the chat and ask it to look at its inbox |
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
-   | every agent with a running session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
+   | every agent with a running working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
    | wakes in the last hour, of this agent | Its limit, 30 at the start. Wait, or raise it, to 120 at most |
    | wakes in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
    | turned waking off | You did, for this agent or for the workspace. Agents, "Waking and chains" |
-   | frozen, paused, usage, trust or an ended session | Lift that first |
+   | frozen, paused, usage, trust or an ended working session | Lift that first |
 
 2. The page says "wakes" and the wake is shown as not read:
    - Did you press Stop or Esc in that chat? No client is woken after that before you
@@ -183,7 +183,7 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
      clients.*
    - Does the chat ask whether `inbox` may run? It waits for your answer.
    - In Codex the chat must be loaded. Open it.
-3. In any case the text waits. Ask the chat: "Check your AgentRelay inbox."
+3. In any case the message waits. Ask the chat: "Check your AgentRelay inbox."
 
 ### After `/clear`
 
@@ -191,8 +191,8 @@ Each client does something else. *Seen* in terminal sessions, but for what is ma
 
 | Client | What happens | What to do |
 | --- | --- | --- |
-| Claude Code | The cleared chat **is still the same agent**, with its session and tier, and it is the one that is woken | Nothing, while the window stays open. After quit and resume it is a new agent, also with a name \*\*. Revoke the old one. If the new conversation should not have these rights, revoke the agent at once |
-| Codex | It is a new agent. The old one goes about a minute later | Join again. Revoke the old agent and start a session for the new one |
+| Claude Code | The cleared chat **is still the same agent**, with its working session and tier, and it is the one that is woken | Nothing, while the window stays open. After quit and resume it is a new agent, also with a name \*\*. Revoke the old one. If the new conversation should not have these rights, revoke the agent at once |
+| Codex | It is a new agent. The old one goes about a minute later | Join again. Revoke the old agent and start a working session for the new one |
 | Antigravity | The connector refuses the new conversation. The earlier one goes on being woken, and you do not see it. Asking the new one to join ends that listening | Ask it to join, so that the listening ends. Then restart the client and join \*. Revoke the old agent |
 
 \*\* Concluded from the code and the first run with real clients, and *not tried*.
@@ -213,7 +213,7 @@ simulated clients.*
 3. If it comes back, look for a second entry of the connector, one for the user and
    one for the folder. Keep one.
 
-### A chain of texts ended
+### A chain of messages ended
 
 The service stops agents after a number of messages in a row between them, and after a number of messages of one
 agent, until you take part. That is no fault. *Tested with simulated clients. The limits and
@@ -232,7 +232,7 @@ A workspace from before these numbers keeps its old ones, 10 and 30, until you c
 2. Read what they wrote.
 3. Press **"Let them go on"**, or write to one of them, or resume one. Each of these
    starts all chains and counts of the workspace again.
-4. The refused text was **not stored**. The chat has to send it again. Ask it to.
+4. The refused message was **not stored**. The chat has to send it again. Ask it to.
 
 `copy_full` is another case. The orchestrator has too many unread copies. Ask it to
 read its inbox. The button does not help there.
@@ -248,7 +248,7 @@ Until then no chain is stopped. *Tested with simulated clients, not tried with r
 - Starting it counts as taking part: agents that a limit had stopped go on, and all counts start at 0.
 - It holds on this computer only. Another one still stops a chain with its chats at its own limit.
 
-### A chat spends turns without a text
+### A chat spends turns without a message
 
 This should not happen. In the last run with real clients it did not. The dashboard counts wakes, and
 not such turns.
@@ -256,12 +256,12 @@ not such turns.
 - **Claude Code with the plugin:** was the plugin written by an earlier version of AR12? The client refuses the first one, and a
   patched copy of it spent a turn about every two minutes. Build AgentRelay again, write the plugin again, and
   restart the client. If it goes on, delete the plugin's folder and restart the client. The chat then reads when you ask it.
-- **Antigravity:** one turn when the listening ends for good: its session ended, you revoked it, or another
+- **Antigravity:** one turn when the listening ends for good: its working session ended, you revoked it, or another
   conversation in that window asked to join. *The first two are not tried.*
 
 ### Something looks wrong
 
-**"Freeze all" stops every text and every new wake at once.** A turn that already runs
+**"Freeze all" stops every message and every new wake at once.** A turn that already runs
 in a chat goes on, because AgentRelay does not control the client. Stop it there.
 Revoking one agent does the same for that one and ends its connection.
 
@@ -312,8 +312,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   limit for a request in it: the lowest of the sender's tier, its own tier and the role communication limit between them, the same as for a
   task to a builder.
   Spending and uploads always need you, at every tier. For tasks the service does check the tier.
-- **Lowering the route from orchestrator to builder does not lower what a reviewer is told.** Only a primary builder accepts a
-  task, so the task rules always count that route. A message to a reviewer counts the route from orchestrator to reviewer.
+- **Lowering the role communication limit from orchestrator to builder does not lower what a reviewer is told.** Only a primary builder accepts a
+  task, so the task rules always count that limit. A message to a reviewer counts the one from orchestrator to reviewer.
 - Your client asks for commands, file edits and tools as you set it there. A role prompt changes none of that, and those
   questions are what holds a chat back.
 - **A client that asks before `reply` still stops there.** In the example above the Codex chat answers without you only if its client may
@@ -348,55 +348,55 @@ Each computer has its own dashboard and its own operator. **Both have to say yes
    has the pairing in detail.
 2. In both dashboards, under Machines, compare the fingerprints of the two computers, best by voice, and trust the
    other one.
-3. Each chat joins **on its own computer**, as [above](#install), and its operator starts a session there.
+3. Each chat joins **on its own computer**, as [above](#install), and its operator starts a working session there.
    Before that the other computer does not hear of it.
 4. The chat is now listed on the **other** computer too, under "Connected without a working session", with the name of
-   its machine and the mark "On another computer". That operator starts a session there as well, with a role and tier
+   its machine and the mark "On another computer". That operator starts a working session there as well, with a role and tier
    of his own choice.
    **The fingerprint shown there is not the one that the chat shows.** Compare the name of the machine and of the folder,
    and ask the other operator which chat it is.
-5. Add the routes on **both** computers, in each direction, at tier B or C. The roles are those that each computer
+5. Add the role communication limits on **both** computers, in each direction, at tier B or C. The roles are those that each computer
    gave.
 
 The stricter computer wins: its rules, its limits and its freeze hold for both.
 
 ### What does not cross
 
-- **Tasks.** A text can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
+- **Tasks.** A message can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
   Work for a builder needs a builder on this computer.
   In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
   again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
   task there. If it happened, hand the task back to a chat of this computer.
-- **Texts of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
+- **Messages of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
   of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. It can be the
-  primary reviewer, and then gets the texts for that role. Each computer has its own orchestrator for the copies.
+  primary reviewer, and then gets the messages for that role. Each computer has its own orchestrator for the copies.
 - **Waking.** The computer of a chat wakes it, with its own switch and limit.
 - **Role prompts.** Each computer tells its own to the chats that joined there.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
 
-### When a text does not arrive
+### When a message does not arrive
 
 The dashboard of the **sender** shows the reason under Messages.
 
 | What you see | What to do |
 | --- | --- |
-| The other machine is not connected, or it is not known whether the chat got the text | Is the dashboard running on both, with `--lan`, in the same network? The link comes back by itself. The message goes on then, once, if it has not become too old. Until it has left, the time that is set here counts, and after that the time that is set there |
-| No route there, tier A there, or no session there | The operator **there** has to add it. The refused text is not sent again. Ask the chat to write once more |
-| Paused or frozen there | That operator lifts it. The text waits |
-| The chat has no working session there any more | It got a new session at home, and is somebody else for the other computer. Start a session for it there again. The page there says that the old one is gone, and offers to revoke its session |
-| Too many texts in a row, or too many texts, there | Only the operator **there** can press "Let them go on". The button here does not lift it |
+| The other machine is not connected, or it is not known whether the chat got the message | Is the dashboard running on both, with `--lan`, in the same network? The link comes back by itself. The message goes on then, once, if it has not become too old. Until it has left, the time that is set here counts, and after that the time that is set there |
+| No role communication limit there, tier A there, or no working session there | The operator **there** has to add it. The refused message is not sent again. Ask the chat to write once more |
+| Paused or frozen there | That operator lifts it. The message waits |
+| The chat has no working session there any more | It got a new working session at home, and is somebody else for the other computer. Start a working session for it there again. The page there says that the old one is gone, and offers to revoke its working session |
+| Too many messages in a row, or too many messages, there | Only the operator **there** can press "Let them go on". The button here does not lift it |
 | The other machine may have an older AgentRelay | Update it, and start it again |
 
 **A chat here says `chain_ended`, and your own agents hardly wrote.** The other computer says how long a chain already is,
 and this one believes it, because that only makes the limit stricter. The page then says "Another
-computer says so". Read the last texts from that computer, then press "Let them go on". If it comes back
-at once without a reason, end the session of its chat here, or remove the trust.
+computer says so". Read the last messages from that computer, then press "Let them go on". If it comes back
+at once without a reason, end the working session of its chat here, or remove the trust.
 
-**To cut it off at once:** remove the trust in the other machine, under Machines. Its chats lose their sessions here,
-and nothing more goes or comes. "Freeze all" on one of the two stops the text between them in both directions.
+**To cut it off at once:** remove the trust in the other machine, under Machines. Its chats lose their working sessions here,
+and nothing more goes or comes. "Freeze all" on one of the two stops the messages between them in both directions.
 
 ## Back to the version before AR12
 
@@ -406,7 +406,7 @@ That is the version with the dashboard of AR4 and without the connector, commit
 
 **The order matters.** A kept key outlives the version. This was tried on a store in a
 temporary directory, with simulated clients: when nobody was revoked, the older
-version accepted the kept key of a chat, with its session, role and tier.
+version accepted the kept key of a chat, with its working session, role and tier.
 
 ### Before you stop the new version
 
@@ -419,7 +419,7 @@ version accepted the kept key of a chat, with its session, role and tier.
    On Windows it is the folder `%LOCALAPPDATA%\AgentRelay\ar3`. *Not tried.*
 
    **The copy holds the running working sessions of all chats, and all messages as they were written**, also those that you
-   confirmed although they look like a secret. Who puts it back later gives these sessions back,
+   confirmed although they look like a secret. Who puts it back later gives these working sessions back,
    and a key with a name that is still in the store of the computer is accepted again. So revoke again after
    restoring it. Delete the copy when you no longer need it. *This follows from the code and was not tried.*
 2. Let the chats finish. Read what still waits. The older version cannot deliver it to a chat.
@@ -429,13 +429,13 @@ version accepted the kept key of a chat, with its session, role and tier.
    managed guest on another computer. *Tried with an earlier build of AR12. For `a45a322` it follows from the code.*
 3. **Revoke every joined chat**, under Machines in the list of working sessions. Their tasks stay. Hand them over first if somebody
    should go on with them.
-   **Chats of another computer too**, and on that computer the chats of this one. The older version has no text
-   for them, and their sessions would stay.
+   **Chats of another computer too**, and on that computer the chats of this one. The older version has no messages
+   for them, and their working sessions would stay.
    **The pairing stays too**, with the trust and its key. The older version can pair as well, so with `--lan` the
    two computers link again. To end that, first remove the trust in the other machine and forget it, under Machines, as in step 1 of the
    [AR4 rollback](../ar4/handoff.md#rollback).
-4. Remove the routes that you added only for text. In the older version a route is a
-   rule for tasks alone, and it stays in force there.
+4. Remove the role communication limits that you added only for messages. In the older version such a
+   limit is a rule for tasks alone, and it stays in force there.
 5. Freeze, then stop the service with Ctrl+C.
 
 ### Remove it from each client
@@ -471,17 +471,17 @@ see [connector.md](connector.md#the-name-and-the-key). *Not tried with a real st
 ### What stays in the store
 
 The older version opened the store without an error in the try, and the new one opened
-it again afterwards with the same agents, texts and tasks.
+it again afterwards with the same agents, messages and tasks.
 
-- **Texts stay.** The older version shows them, also those between agents. A text that
+- **Messages stay.** The older version shows them, also those between agents. A message that
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
 - **Thirty-one tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
   that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and five that begin with `dash_own_`. They hold settings, counts, times and ids of
-  agents, machines and messages, and no message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
-  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose session you
+  agents, machines and messages, and no word of a message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
+  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer. Leave them. When you come back, the counts
   and switches are as they were.
 - **What the older version does not know:** the limits of chains and of wakes, the switches of
@@ -490,9 +490,9 @@ it again afterwards with the same agents, texts and tasks.
 - **Role prompts.** A build from before them opens a workspace with edited role prompts, leaves the changes to them out of
   History, keeps your edits for the next update, and its chats hear the old fixed line again. *Tried with a build of
   AR12 from before role prompts.*
-- Sessions, tiers, pauses, the freeze and all tasks are as before.
+- Working sessions, tiers, pauses, the freeze and all tasks are as before.
 
-**A paired computer that stays on the new version** shows the chats of this one as not connected. Its texts
+**A paired computer that stays on the new version** shows the chats of this one as not connected. Its messages
 to them end as failed or unknown, after the time that is set there if they have not left, and after 48 hours at the
 latest. That follows from the code and was not tried.
 

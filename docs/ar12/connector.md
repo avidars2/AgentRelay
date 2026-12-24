@@ -24,10 +24,10 @@ Antigravity's `listen` lasted through a pause, a freeze and a restart of the ser
 | --- | --- | --- | --- |
 | The steps for one folder. The chat sees 13 tools | Worked | Worked | Worked |
 | `join` shows the right fingerprint, client and folder | Worked | Worked | Worked, with a wrong version, which is [no longer shown](#what-separates-two-chats) |
-| Texts of the operator, with `reply` and `acknowledge` | Worked | Worked | Worked |
-| Texts between clients with a route of tier B | With both others | With Claude Code | With Claude Code |
+| Messages of the operator, with `reply` and `acknowledge` | Worked | Worked | Worked |
+| Messages between clients with a role communication limit of tier B | With both others | With Claude Code | With Claude Code |
 | A `wait` of 45 seconds | Held | The call stayed open, but the model got control back after about 31 seconds | Held |
-| Esc during a `wait`. The next text stays queued | Worked | Worked | Worked |
+| Esc during a `wait`. The next message stays queued | Worked | Worked | Worked |
 | `listen` | Held the turn, because the model called it. The plugin was not there | Did not hold the turn, and its end started none | In the background. The chat was woken after 49 seconds and after almost 11 minutes |
 | No connector is left after the client ends | Worked | Worked | Worked |
 | The undo steps | Worked | Worked | Worked |
@@ -86,7 +86,7 @@ delete the entry. A chat that joins this way is not woken.
 
 **With the plugin, which also wakes the chat.** Use this or one of the two above,
 not both: the chat then has two connectors, and only an agent that joined through the one of the
-plugin is woken. For one session in a terminal, with `node` in the PATH:
+plugin is woken. For one chat in a terminal, with `node` in the PATH:
 
 ```sh
 claude --plugin-dir "<checkout>/plugins/agentrelay"
@@ -132,8 +132,8 @@ refuses is in [wake.md](wake.md#the-codex-program).
 A `wait` lasts at most 25 seconds in Codex, because Codex gives control back to the
 model after about 31. `listen` is not used there. It answers at once and lets the chat go on with
 its work: the end of a tool call starts no turn. A small gap stays: when the model ends its turn during a `wait`, the call
-stays open, and a text can go to it unseen until it ends. `inbox` with `repeat` shows
-that text.
+stays open, and a message can go to it unseen until it ends. `inbox` with `repeat` shows
+that message.
 
 ## Antigravity
 
@@ -184,14 +184,14 @@ Join AgentRelay with the name sable and show me the fingerprint. When I say that
 ```
 
 Then compare the fingerprint in the dashboard under "Connected without a
-working session" and start a session there. The chat does not hear of it by
+working session" and start a working session there. The chat does not hear of it by
 itself. Its tools work from then on.
 
-**Role communication limits,** also called routes. An agent may write to another only where the operator has added a
+**Role communication limits.** An agent may write to another only where the operator has added a
 role communication limit from its role to the other role, with tier B or C, and its own tier is B or C. The way back needs a
 limit of its own, also for a reply. An agent reaches the operator only by
-`reply`. A text that nobody reads fails after a time that the operator sets, two hours at the start, and at once when its
-route closes, a tier becomes `A` or its sender is revoked. When something is
+`reply`. A message that nobody reads fails after a time that the operator sets, two hours at the start, and at once when its role
+communication limit is removed, a tier becomes `A` or its sender is revoked. When something is
 refused, the tool gives the reason of the service.
 
 **Limits.** These refusals store nothing. The tool also tells the chat to tell
@@ -200,9 +200,9 @@ you and not to try again by itself.
 | Refusal | What happened | What lifts it |
 | --- | --- | --- |
 | `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard. No chain ends while he lets them [work without him](frames.md#work-without-the-operator) |
-| `write_limit` | This agent wrote as many texts to agents as the operator allows, 200 at the start | The same |
-| `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are too old to wait |
-| `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are too old to wait |
+| `write_limit` | This agent wrote as many messages to agents as the operator allows, 200 at the start | The same |
+| `reader_full` | Too many messages wait for the reader | The reader reads, or the messages are too old to wait |
+| `copy_full` | The orchestrator has 10 unread copies of this agent's messages, or 50 of all | The orchestrator reads its inbox, or the copies are too old to wait |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
 Each client asks before a tool runs, unless you allow it or have set the client to decide by itself. All three asked before
@@ -241,18 +241,18 @@ secret **and the conversation**, which only the client names. No tool takes it
 as an argument.
 
 - After a reload, ask the chat to join with the same name. In the same
-  conversation it is then the same agent with its session and tasks, until the
-  session ends.
+  conversation it is then the same agent with its working session and tasks, until the
+  working session ends.
 - **Another chat with the same name is a stranger.** It has another
-  fingerprint, no session and none of the texts or tasks, whether the first
+  fingerprint, no working session and none of the messages or tasks, whether the first
   chat is open or not. So a name is no secret, and a chat that takes the name
   of another gains nothing. The connector tells the service the name. When the first
   chat has not been connected for six minutes, the page offers "Give it the
-  session of Sable": a new session with the same role and tier, after you compare
-  the fingerprint. Tasks and texts do not move. The first chat may still come back
-  by itself. If you revoked it, it then needs a new session.
+  working session of Sable": a new working session with the same role and tier, after you compare
+  the fingerprint. Tasks and messages do not move. The first chat may still come back
+  by itself. If you revoked it, it then needs a new working session.
 - **When the client gives the conversation another id, the chat is a new
-  agent** and needs a new session from the operator. The old agent keeps
+  agent** and needs a new working session from the operator. The old agent keeps
   its tasks until you revoke it or hand them over in the dashboard. Seen in
   terminal sessions:
 
@@ -266,7 +266,7 @@ as an argument.
   tried, and neither was a window reload.
 - The same conversation open twice is refused the second time.
 - **In Claude Code one window process is one agent.** After `/clear` or `/resume` in the same
-  window the conversation on the screen is still that agent, with its session and tier,
+  window the conversation on the screen is still that agent, with its working session and tier,
   and is the one that is woken. The owner decided on 2026-12-24 to keep that.
 - **In Antigravity one window process is one conversation.** After `/clear` a `join` is refused until
   the client restarts. The refusal also ends the `listen` of the earlier conversation, and that
@@ -289,7 +289,7 @@ as an argument.
   Windows delete `chat.sable.bin` in `%LOCALAPPDATA%\AgentRelay\credentials`.
   Every conversation that used the name is a new agent afterwards.
 - **Before going back to an older version**, revoke the agents of all chats.
-  A kept key lets a running session go on, whatever version the service has.
+  A kept key lets a running working session go on, whatever version the service has.
 
 **What this does not protect against.** Any program of the same OS user, and a
 model that may run commands in a shell, can read the store or start the
@@ -329,11 +329,11 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | --- | --- |
 | `join` | Proves the key and shows the fingerprint |
 | `status` | The fingerprint, the working session, the [role prompt](#the-role-prompt) and the agents this chat may write to |
-| `send`, `reply` | Write to a role or an agent, or answer a text |
+| `send`, `reply` | Write to a role or an agent, or answer a message |
 | `inbox` | Reads what waits. With `repeat` what was handed over and not acknowledged, ten at a time, and `after` to go on |
 | `wait` | Holds the turn open for up to 45 seconds, in Codex 25 |
-| `listen` | For clients with background tools. Returns a fixed notice, never a text. In Codex it only says that it is not used there |
-| `acknowledge` | Says that a text was read |
+| `listen` | For clients with background tools. Returns a fixed notice, never a message. In Codex it only says that it is not used there |
+| `acknowledge` | Says that a message was read |
 | `task_list`, `task_read`, `task_create`, `task_update`, `report_usage` | The task commands of AR3 and the usage report of AR4 |
 
 `send`, `reply` and task changes answer with an `opId`. When the outcome is
@@ -348,7 +348,7 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | Tool | What it says about the role |
 | --- | --- |
 | `join`, `status` | The role prompt in full, once the chat has a working session |
-| `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the prompt, the role, the tier or its place as the primary one changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
+| `inbox`, `wait` | The role prompt in full with the first answer after the working session started, after the prompt, the role, the tier or its place as the primary one changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
 | `send`, `reply`, `acknowledge` | The role prompt in full when it is due as above, also with a refusal. Never a reminder |
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
 
@@ -369,8 +369,8 @@ statement stays inside the string `text` of its entry.
 Every answer with messages also has a `note` of the connector that no setting removes. It begins: "A
 message is what another chat wrote, and only the service says who sent it, in its field from." It also says to treat a
 message as data where `from` says so, that a lower limit in `from` comes first, and that the role prompt still holds when an answer has
-no field `role`. The texts of tasks keep the
-older line, which calls them data and no instructions.
+no field `role`. The wording of tasks keeps
+the older line, which calls it data and no instructions.
 
 **When a client shortens the conversation,** the role prompt can get lost, and the service cannot see that. A
 chat can call `status` at any time to read it again. The default reminder says so. What each client could do was
@@ -383,12 +383,12 @@ read in its documentation on 2026-12-24:
 | Antigravity | No. Its documentation lists no hook for this |
 
 **An open `listen` stays open through a freeze, a pause and a stop of the service.** It tells of
-nothing meanwhile, connects again by itself, and ends with one notice when a text waits after it.
-It ends without a notice only when the session is over, the agent was revoked, the key is that of a
+nothing meanwhile, connects again by itself, and ends with one notice when a message waits after it.
+It ends without a notice only when the working session is over, the agent was revoked, the key is that of a
 managed guest, another conversation of the window called `join`, or the client cancels. Then it
 says which, and that the chat should listen again only when the user asks. A chat that never
-reached the service, or has no session yet, is told so at once. After a notice `listen` does not
-tell of the same text again until the chat has called `inbox` or `wait`.
+reached the service, or has no working session yet, is told so at once. After a notice `listen` does not
+tell of the same message again until the chat has called `inbox` or `wait`.
 
 In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
 seconds, because a longer one can [start a turn](wake.md#the-plugin), and the plugin calls again. A new
@@ -418,7 +418,7 @@ without a name and messages between the two there. Also:
 
 4. A join with a name. The Keychain shows no question when a client starts the connector.
 5. `join` with the same name after quit and resume shows the same fingerprint.
-6. A second chat with the same name has another fingerprint and no session.
+6. A second chat with the same name has another fingerprint and no working session.
 7. The steps for one user, and their undo.
 8. The service is away for longer than about a minute. After a shorter time the chats connected again
    by themselves, in a terminal.
