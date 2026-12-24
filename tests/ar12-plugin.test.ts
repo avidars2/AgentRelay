@@ -68,6 +68,27 @@ test("after a compaction the next prompt of a joined chat brings one fixed line"
   assert.deepEqual(c.seen.submits, []);
 });
 
+test("a fault in the mod holds back no prompt and no compaction", async () => {
+  const c = await client(async () => says("AgentRelay: nothing waits yet."));
+  await c.tick(2);
+  const broken = (field: string) => Object.defineProperty({ text: "Hi" }, field, { enumerable: true, get() { throw Error("broken"); } });
+  assert.deepEqual(await c.compact(broken("agentId")), { messages: [] });
+  await c.compact();
+  // Each event arrives once, and as it came.
+  for (const event of [broken("origin"), broken("context"), { text: "Hi", context: 7 }]) {
+    await c.compact();
+    const passed: object[] = [];
+    await c.submitted(event, e => passed.push(e));
+    assert.equal(passed.length, 1);
+    assert.equal(passed[0], event);
+  }
+  // What refuses further on is no fault of the mod, and it is not asked again.
+  await c.compact();
+  let asked = 0;
+  await assert.rejects(async () => c.submitted({ text: "Hi" }, () => { asked++; throw Error("further on"); }), /further on/);
+  assert.equal(asked, 1);
+});
+
 test("the mod holds one call at a time, and after Stop it waits for the user", async () => {
   let end = (_: Result) => {};
   let drop = true;

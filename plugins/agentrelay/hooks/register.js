@@ -117,16 +117,25 @@ export function register(on) {
     $.clock.every(TICK_MS, () => { tick($) })
     return result
   })
+  // A fault of this plugin holds back no prompt and no compaction. next is outside
+  // of the try, so that nothing is passed on twice.
   on('prompt.submit', ($, e, next) => {
-    if (e.origin?.kind !== 'plugin') held = false
-    if (!shortened) return next(e)
-    shortened = false
-    return next({ ...e, context: [...(e.context ?? []), SHORTENED] })
+    let passed = e
+    try {
+      if (e.origin?.kind !== 'plugin') held = false
+      if (shortened) {
+        shortened = false
+        passed = { ...e, context: [...(e.context ?? []), SHORTENED] }
+      }
+    } catch { /* It goes on as it came. */ }
+    return next(passed)
   })
   on('session.compact', async ($, e, next) => {
     const result = await next(e)
-    // Not for a subagent, nor for a summary that is only made ahead of time.
-    if (joined && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened = true
+    try {
+      // Not for a subagent, nor for a summary that is only made ahead of time.
+      if (joined && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened = true
+    } catch { /* The chat can still call status. */ }
     return result
   })
 }
