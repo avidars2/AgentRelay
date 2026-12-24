@@ -255,7 +255,10 @@ export async function assemble(options: AssemblyOptions) {
       // Another chat may be the one that a wake waited for. Paired machines hear of
       // it too.
       changed() { chats.sync(); state.invalidate(); wakes.review(); },
-      wakes, prompts, nameOf: agent => sessions.facts([agent]).get(agent)!.name,
+      wakes, prompts, factsOf(agent) {
+        const { name, session } = sessions.facts([agent]).get(agent)!;
+        return { name, paused: session?.paused ?? false };
+      },
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
     // Guests are programs of their own. Nothing here starts one.

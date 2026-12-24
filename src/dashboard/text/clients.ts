@@ -108,7 +108,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, nameOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -130,13 +130,15 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
     keepFolder(agent: string, folder: string): void };
   prompts: Pick<RolePrompts, "of">;
-  nameOf(agent: string): string | null;
+  // Its name, and whether the operator paused it.
+  factsOf(agent: string): { name: string | null; paused: boolean };
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
   timers: Timers;
 }) {
-  const senders = createSenders({ kinds, clock });
+  const nameOf = (agent: string) => factsOf(agent).name;
+  const senders = createSenders({ kinds, rules, clock });
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
@@ -260,12 +262,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     changed();
   }
 
-  function handed(id: string, copy: boolean, repeat: boolean): HandedText {
+  function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
     const grant = sender === "operator" ? null : rules.grantOf(sender);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
-    return { message: id, from: { agent: sender, name: sender === "operator" ? null : nameOf(sender),
-      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+    const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
+    return { message: id, from: { agent: sender, name,
+      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
@@ -378,7 +381,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const { texts, add } = page();
     const asked = transport.ask(agent, { add(text: Outbound) {
       const id = text.delivery.split(":")[0]!;
-      return admits(id) && add(handed(id, text.copy, false));
+      return admits(id) && add(handed(agent, id, text.copy, false));
     } });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
@@ -395,7 +398,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     goesOn(agent);
     if (repeat) {
       const { texts, add } = page();
-      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(item.id, item.copy, true))) break;
+      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(agent, item.id, item.copy, true))) break;
       const { waiting, unacknowledged } = answered(agent, []);
       // Whoever starts to read again has lost an answer, and maybe more. Texts that
       // were handed over before do not count for the reminder.

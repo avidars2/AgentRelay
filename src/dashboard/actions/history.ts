@@ -12,8 +12,7 @@ const mostRows = 50;
 export type NamesOf = (agentIds: readonly string[]) => ReadonlyMap<string, string>;
 export type ActionHistory = (query: HistoryQuery, namesOf?: NamesOf) => HistoryPage;
 
-const aboutAgent = (kind: IntentKind) => !["freeze", "route", "wake_all", "wake_total", "inbox_hold", "chain", "chain_resume", "unattended", "write_limit", "text_wait",
-  "role_prompt", "role_reminder", "device"].includes(kind);
+const aboutAgent = (kind: IntentKind) => !["freeze", "route", "wake_all", "wake_total", "inbox_hold", "chain", "chain_resume", "unattended", "write_limit", "text_wait", "role_prompt", "role_reminder", "device"].includes(kind);
 
 function actionOf({ kind, detail }: AuditEntry) {
   if (kind === "freeze") return detail.enabled ? "freeze" : "resume";

@@ -464,13 +464,6 @@ export type IntentBody =
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
   | ({ kind: "chain_resume" } & PolicyTarget)
-  // The role prompt of one role. Null restores the default. promptVersion is version of
-  // the row that the operator saw. With another one now it is refused as stale. Refused
-  // as invalid: too long, empty, a credential, or a character that cannot be seen.
-  | ({ kind: "role_prompt"; role: Role; promptVersion: number; prompt: string | null } & PolicyTarget)
-  // The reminder of one role and how often it is repeated, always both. A null reminder
-  // restores its default text. A null every turns the reminder off.
-  | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
   // Stops no chain for this many hours from now. null ends that at once.
   | ({ kind: "unattended"; hours: number | null } & PolicyTarget)
   // How many texts one agent may write to agents, and as many to the operator,
@@ -479,6 +472,14 @@ export type IntentBody =
   // How long a text may wait. failing: how many waiting texts this will fail, as
   // the page said it. The service refuses as stale when there are more by now.
   | ({ kind: "text_wait"; hours: number; failing: number } & PolicyTarget)
+  // The role prompt of one role. Null restores the default. promptVersion is version of
+  // the row that the operator saw. With another one now it is refused as stale. Refused
+  // as invalid: too long, empty, a credential, or a control or format character, a mark
+  // that turns the direction of text, or one that Unicode lets a program leave out.
+  | ({ kind: "role_prompt"; role: Role; promptVersion: number; prompt: string | null } & PolicyTarget)
+  // The reminder of one role and how often it is repeated, always both. A null reminder
+  // restores its default text. A null every turns the reminder off.
+  | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

@@ -243,12 +243,13 @@ start.
 
 ### What a role prompt does
 
-- The orchestrator reads what other chats write and decides: it answers, looks something up, asks another chat, or
+- The primary orchestrator reads what other chats write and decides: it answers, looks something up, asks another chat, or
   declines. The others do not direct it.
 - A builder or a reviewer works on what the orchestrator asks. It answers questions of any chat on this computer, and does not start
   work for a chat that is not the orchestrator.
-- The service says with each message whether its sender is the orchestrator. Only a chat that joined on this computer
-  and has the role in a running working session counts. A name or a claim in the message changes nothing.
+- The service says with each message whether its sender is the orchestrator. Only the primary orchestrator counts, and
+  it must have joined on this computer and have a running working session. A supporting orchestrator can ask questions and
+  does not direct, also one that you replaced with another chat. A name or a claim in the message changes nothing.
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role or its
   tier, and when its connector connects again. It arrives with the next answer of `inbox`, `wait` or `status`. A chat that is idle does
   not hear of a change before that.
@@ -260,13 +261,15 @@ start.
 
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
-  asks of it, and nothing in AgentRelay stops it from doing more. For tasks the service does check the tier.
+  asks of it, and nothing in AgentRelay stops it from doing more. With each message of the orchestrator it is also told the
+  limit for a request in it: the lowest tier of the two chats and the route between them, the same as for a task. For tasks the service does check the tier.
 - Your client asks for commands, file edits and tools as you set it there. A role prompt changes none of that, and those
   questions are what holds a chat back.
 - **A client that asks before `reply` still stops there.** In the example above the Codex chat answers without you only if its client may
   call `reply` without asking, and our advice is [not to allow that for good](connector.md#join-a-chat).
 - It does not make a chat on another computer the orchestrator here. A chat is told to show you a message from there
-  and wait for you, whatever its role prompt says.
+  and wait for you, whatever its role prompt says. The same goes for a message of a chat whose access you revoked or whose
+  working session has ended.
 - **It does not make a message safe.** An orchestrator that a web page or a file has misled can ask a builder for the wrong
   thing, and the builder is told to do what the orchestrator asks. So keep the tier of a builder as low as the work
   allows. The limits on wakes and chains, and "Freeze all", still end a run that goes wrong.
@@ -411,14 +414,17 @@ it again afterwards with the same agents, texts and tasks.
 - **Texts stay.** The older version shows them, also those between agents. A text that
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. Whether it fails after two hours was not tried. A new text to such an agent is refused as not supported.
-- **Sixteen tables are left over and are not used**: `dash_text_kinds`,
-  `dash_text_limits`, `dash_copies_full`, five that begin with `dash_chain_`, five
+- **Seventeen tables are left over and are not used**: `dash_text_kinds`,
+  `dash_text_limits`, `dash_copies_full`, `dash_role_prompts`, five that begin with `dash_chain_`, five
   that begin with `dash_wake` and three that begin with `dash_link_`. They hold limits, counts and ids of
-  agents and texts, and no text and no key. Leave them. When you come back, the counts
+  agents and texts, and no message and no key. `dash_role_prompts` holds the role prompts that you edited. Leave them. When you come back, the counts
   and switches are as they were.
 - **What the older version does not know:** the limits of chains, the switches of
   waking, and what a chat said about itself. It has no text between agents, so
   nothing is unprotected by that.
+- **Role prompts.** A build from before them opens a workspace with edited role prompts, leaves the changes to them out of
+  History, keeps your edits for the next update, and its chats hear the old fixed line again. *Tried with a build of
+  AR12 from before role prompts.*
 - Sessions, tiers, pauses, the freeze and all tasks are as before.
 
 **A paired computer that stays on the new version** shows the chats of this one as not connected. Its texts

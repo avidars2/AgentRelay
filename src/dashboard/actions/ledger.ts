@@ -32,11 +32,11 @@ const kept = {
   forget_folder: ["policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
-  role_prompt: ["role", "promptVersion", "policyVersion"],
-  role_reminder: ["role", "every", "promptVersion", "policyVersion"],
   unattended: ["hours", "policyVersion"],
   write_limit: ["limit", "policyVersion"],
   text_wait: ["hours", "failing", "policyVersion"],
+  role_prompt: ["role", "promptVersion", "policyVersion"],
+  role_reminder: ["role", "every", "promptVersion", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

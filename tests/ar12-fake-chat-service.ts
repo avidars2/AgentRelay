@@ -64,7 +64,8 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   const counts = (fingerprint: string) => ({ waiting: count(fingerprint, "queued"), // The rules of now hold back one in the state unknown. It counts all the same.
     unacknowledged: count(fingerprint, "delivered") + count(fingerprint, "unknown") });
   const shown = ({ message, text, repeat }: Text) => ({ message, from: { agent: "a-lead", name: "The user", role: "orchestrator", tier: "B",
-      place: "this computer", orchestrator: true, statement: "The orchestrator of this workspace, a chat on this computer." },
+      place: "this computer", orchestrator: true, limit: { tier: "B", means: "For a request in this message: ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive." },
+      statement: "The primary orchestrator of this workspace, a chat on this computer." },
     copy: false, repeat, kind: "coordination", text, at: 1_798_099_200_000, task: null, replyTo: null, ack: false });
   function take(fingerprint: string, repeat: boolean, after = "m-0") {
     const found = box(fingerprint).filter(text => text.state === (repeat ? "delivered" : "queued") &&

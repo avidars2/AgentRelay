@@ -145,11 +145,11 @@ function perform(state: State, body: IntentBody): string {
     case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
-    case "role_prompt": return setRolePrompt(state, body);
-    case "role_reminder": return setRoleReminder(state, body);
     case "unattended": return chats.setUnattended(state, body);
     case "write_limit": return chats.setWriteLimit(state, body);
     case "text_wait": return chats.setTextWait(state, body);
+    case "role_prompt": return setRolePrompt(state, body);
+    case "role_reminder": return setRoleReminder(state, body);
     case "device": return people.device(state, body);
     default:
       need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);

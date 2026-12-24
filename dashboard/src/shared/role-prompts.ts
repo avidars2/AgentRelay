@@ -65,8 +65,10 @@ export const defaultRolePrompts = () => roles.map(defaultRolePrompt);
 // As it is stored: one kind of line break, and nothing around the text.
 export const tidyPrompt = (text: string) => text.replace(/\r\n?/g, "\n").trim();
 
-// Everything that cannot be seen or that changes the direction of text, except the
-// line break. A few emoji are made with such characters and are refused with them.
+// Control and format characters, marks that turn the direction of text, halves of
+// characters, and those that Unicode lets a program leave out. The line break is allowed.
+// Others that look empty are not refused, such as a no-break space, the blank Braille
+// cell, and private or unassigned characters. A few emoji are made with refused ones.
 const unseen = /(?!\n)[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
 
 // Why this text cannot be saved, or null. It never repeats a part of the text.
