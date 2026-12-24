@@ -1,3 +1,4 @@
+import { ReturnButton, ReturnOffer } from "./return-flow";
 import { roles, type Client, type Role } from "../../contracts";
 import { Button, Chip, Empty, Unknown } from "../../components/ui";
 import { elsewhere } from "../../shared/elsewhere";
@@ -95,6 +96,8 @@ function Waiting({ client }: { client: Client }) {
     {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} from={place} /></span>}
     {place !== null && <Elsewhere place={place} />}
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
+    <ReturnOffer client={client} />
+    <ReturnButton client={client} gate={firstBlock(can("grant"), trusted)} />
     <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}
       onClick={() => start({ kind: "grant", clientId: client.id })}>Start a working session</Button>

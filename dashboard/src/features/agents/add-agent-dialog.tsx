@@ -5,7 +5,7 @@ import { returnFocus } from "../../components/focus";
 import { useOverlay } from "../../components/overlay";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
-import { paired, parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
+import { paired, parts, setupClients, setupsFor, type SetupClient, type Snippet } from "./add-agent";
 
 function CopyBlock({ snippet: { label, text, into } }: { snippet: Snippet }) {
   // Said only after the browser confirms. A refusal leaves the text to select.
@@ -38,6 +38,7 @@ export function AddAgent() {
   const opener = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [client, setClient] = useState<SetupClient>("claude-code");
+  const setups = setupsFor(view.runsFrom);
   const setup = setups[client];
   return <>
     <button ref={opener} type="button" className="btn btn-primary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
@@ -52,7 +53,8 @@ export function AddAgent() {
             <p>These steps let a chat that you open yourself join this workspace. <strong>AgentRelay starts no chat by
               itself.</strong></p>
             {view.mode === "preview" && <p className="callout">This is a preview with synthetic data. A chat that follows
-              these steps joins your real workspace, not this one.</p>}
+              these steps joins your real workspace, not this one. The paths below are invented: copy from the page of your real
+              workspace.</p>}
             <p className="callout" data-tone="warn"><strong>Nobody has tried these steps in the VS Code panel
               yet, or the setup for all folders.</strong> The steps for one folder were tried once in terminal sessions of the three
               clients and worked. Waking was tried with simulated clients only. The ways it uses were tried once in the
@@ -66,6 +68,12 @@ export function AddAgent() {
             {!waking.available && <p className="callout">Waking is not available here now. {waking.reason}</p>}
             <ul className="agent-limits" aria-label={`Limits of ${setup.name}`}>
               {setup.limits.map(text => <li key={text}>{text}</li>)}</ul>
+            <section key={`${client}chat`} className="agent-part" aria-label={`Let the chat set it up, ${setup.name}`}>
+              <h3>Let the chat set it up</h3>
+              {setup.chat.before.map(text => <p key={text}>{text}</p>)}
+              <CopyBlock snippet={setup.chat.snippet} />
+              {setup.chat.after.map(text => <p key={text}>{text}</p>)}
+            </section>
             {/* New lists for each client, so no “Copied” stays from another one. */}
             {parts.map(([part, title]) => <section key={client + part} className="agent-part">
               <h3>{title}</h3>

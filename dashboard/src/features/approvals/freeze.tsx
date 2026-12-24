@@ -4,11 +4,22 @@ import type { WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
+import { waitingCount } from "../agents/reach";
 import { count, splitWork } from "./model";
 import { approvalsEnd, Outdated, WorkList } from "./parts";
 
 const names = (view: WorkspaceView, key: "inFlight" | "held") =>
   splitWork(view)[key].map(task => task.title).join(", ");
+
+// The texts that wait in this view, whatever holds them. A role that has no
+// primary now is a reader too, and is not in the list of agents.
+function waitingText(view: WorkspaceView) {
+  const rows = view.agents.map(agent => ({ name: agent.name, texts: waitingCount(view, agent) })).filter(row => row.texts > 0);
+  const known = new Set(view.agents.map(agent => agent.id));
+  const others = view.messages.flatMap(message => message.deliveries)
+    .filter(item => item.state === "queued" && !known.has(item.agent)).length;
+  return [...rows.map(row => `${row.texts} for ${row.name}`), ...others ? [`${others} for a reader that is not listed`] : []].join(", ");
+}
 
 function FreezeImpact({ seen }: { seen: WorkspaceView }) {
   const { inFlight, held } = splitWork(seen);
@@ -16,6 +27,8 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
     <ul>
       <li><strong>New dispatch stops.</strong> Nothing is offered, accepted, started or handed over
         until you resume.{held.length > 0 && ` ${count(held.length, "open task")} will be held back.`}</li>
+      <li><strong>Texts and wakes stop too.</strong> No text is handed to an agent and no chat is woken until you
+        resume. New texts wait, and one that waits too long fails.</li>
       <li><strong>Reporting still works.</strong> Agents can report progress and results, and you
         can check them.</li>
       <li><strong>Work in flight is not interrupted.</strong>{" "}
@@ -30,11 +43,17 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
 
 function ResumeImpact({ seen }: { seen: WorkspaceView }) {
   const { inFlight, held } = splitWork(seen);
+  const texts = waitingText(seen);
   return <>
     <ul>
       <li><strong>Dispatch starts again.</strong>{" "}
         {held.length ? `The freeze no longer holds back ${count(held.length, "task")}: ${names(seen, "held")}.`
-          : "Nothing is held back now."}</li>
+          : "No task is held back now."}</li>
+      <li><strong>Texts go out again.</strong>{" "}
+        {texts ? `Waiting now: ${texts}. Each goes out unless something else holds it, for example a pause.`
+          : "This page knows of no text that waits."}
+        {seen.waking && (seen.waking.enabled ? " Chats can be woken for them again."
+          : " Waking stays off for the whole workspace.")}</li>
       <li>A task that is on hold or needs your approval still waits for your decision.</li>
       <li>{inFlight.length ? `The freeze did not stop ${count(inFlight.length, "task")} in flight.`
         : "Nothing is in flight now."}</li>
@@ -87,11 +106,11 @@ export function FrozenWork() {
   const { inFlight, held } = splitWork(view);
   return <section className="callout ap-frozen" data-tone="warn" aria-label="Frozen work">
     <h2 className="ap-heading"><Snowflake aria-hidden="true" size={16} /> Everything is frozen</h2>
-    <p>No new work is offered, accepted or started. Agents can still report, and work in flight
+    <p>No new work is offered, accepted or started, no text is handed over and no chat is woken. Agents can still report, and work in flight
       is not interrupted. It stays frozen until you choose Resume work.</p>
     <div className="ap-split">
       <WorkList title="In flight, not interrupted" tasks={inFlight} empty="Nothing is in flight." />
-      <WorkList title="Held back until you resume" tasks={held} empty="Nothing is held back." />
+      <WorkList title="Held back until you resume" tasks={held} empty="No task is held back." />
     </div>
   </section>;
 }

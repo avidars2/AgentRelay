@@ -48,6 +48,9 @@ export type Claims = {
   client: "claude-code" | "codex" | "antigravity" | "other";
   version: string | null;
   folder: string | null;
+  // The name that it joined with, for its key. Another chat can say the same
+  // one. Absent: it joined without a name, on another computer or did not say it.
+  name?: string;
   // How it says that it can be woken.
   wake: WakeRoute | "none";
 };
@@ -113,6 +116,11 @@ export type Agent = {
   // listed, or nothing is known now.
   unlisted?: true;
   name: string;
+  // Only of a chat that joined on this computer: the key that has the session.
+  fingerprint?: string;
+  // Only of such a chat while it is not connected: since when, at the latest. The
+  // service forgets it when it stops, and then counts from its next start.
+  awaySince?: number;
   machine: string | null;
   role: Role;
   primary: boolean;
@@ -294,6 +302,9 @@ export type WorkspaceView = {
   // orchestrator has too many unread copies. That ends when it reads them.
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
     copiesFull?: Omit<EndedChain, "limit">[] };
+  // The Node and the checkout that the service runs from, for the setup steps.
+  // Only this page gets them: no chat, no other machine, no history and no log.
+  runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };

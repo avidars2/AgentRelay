@@ -106,7 +106,7 @@ export async function liar(f: Service, id = "e".repeat(32)) {
     };
     return { ...line, frames, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
   }
-  return { id, open };
+  return { id, open, heard: other.heard };
 }
 
 // One honest service with a chat, and a paired machine that says what it wants.

@@ -19,6 +19,8 @@ export interface PreviewSource extends WorkspaceSource {
   // the orchestrator fill up while it does not look.
   writeToOperator(agentId: string): void;
   fillCopies(agentId: string): void;
+  // Its chat is closed, and another conversation joins with the same name.
+  comeBack(agentId: string): void;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
   setService(online: boolean): void;
