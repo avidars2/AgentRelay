@@ -156,11 +156,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     try { return tasks.batch(work); } finally { read = null; }
   }
 
+  // When each message last lifted a limit, oldest first. Every view asks, and only lift() writes.
+  let lifted: number[] | null = null;
   // When a message that lifted nothing in this hour may lift a limit again. null: now.
   function roomAt() {
     const most = facts().restarts;
     if (most === null) return null;
-    const times = liftsSince.all(clock() - hourMs).map(row => Number(row.at));
+    lifted ??= liftsSince.all(clock() - hourMs).map(row => Number(row.at));
+    const times = lifted.filter(at => at > clock() - hourMs);
     return times.length < most ? null : times[times.length - most]! + hourMs;
   }
   // Tells everybody when there is room again: messages may wait for that.
@@ -495,6 +498,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // moves its time, so no hour ever has more uses than the limit.
     lift(message: string, by: "restart" | "wake") {
       if (!mayLift(message, by === "wake")) return false;
+      lifted = null;
       forgetLifts.run(clock() - keepLiftsMs);
       addLift.run(message, clock(), Number(by === "wake"));
       watchRoom();
