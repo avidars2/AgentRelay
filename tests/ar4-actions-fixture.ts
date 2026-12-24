@@ -48,7 +48,7 @@ export function workspace(t: TestContext, collaborators: Collaborators = {}) {
 
   const operator = (input: unknown) => tasks.operator(input);
   const grant = (fingerprint: string, role: string, extra = {}) =>
-    String(operator({ op: "grant", fingerprint, role, ...extra }).session);
+    String(operator({ op: "grant", fingerprint, role, ttlMs: 7_200_000, ...extra }).session);
   const lead = grant(keys.lead, "orchestrator");
   const builder = grant(keys.builder, "builder");
   const spare = grant(keys.spare, "builder");
