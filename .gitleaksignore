@@ -1,0 +1,11 @@
+# Findings of the secret scan that are test values and no secrets.
+# One line names one finding in one commit. Nothing else is ignored.
+
+# The sample key of RFC 6455, section 1.3 ("the sample nonce"), in hand-written
+# WebSocket requests of the host tests.
+8e350875fc3fc32e4872bdfc1e54e293083aa599:tests/ar4-host.test.ts:generic-api-key:506
+fe63868fbc5164d9f17e4df2d02a6cce0d6fc32a:tests/ar4-host-events.test.ts:generic-api-key:54
+497fc8a21ebb1f45dc7e59748564ea0192e884da:tests/ar4-host-launch.test.ts:generic-api-key:75
+
+# An invented machine fingerprint in the preview data ("b83f-1d06-ce47").
+3054caff4338bcf36df6f45244854a8a78db7db3:dashboard/src/preview/engine.test.ts:generic-api-key:694
