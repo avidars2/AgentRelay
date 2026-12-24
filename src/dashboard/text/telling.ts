@@ -10,8 +10,14 @@ import type { Grant } from "./rules.js";
 
 // key: what this connection was last told in full. since: messages handed over
 // after that, or after the last reminder.
-export type Told = { key: string | null; since: number };
-export const nothingTold = (): Told => ({ key: null, since: 0 });
+// prompt: its words then. replaced: this connection was told other words before.
+export type Told = { key: string | null; since: number; prompt: string | null; replaced: boolean };
+export const nothingTold = (): Told => ({ key: null, since: 0, prompt: null, replaced: false });
+
+// A chat keeps following a sentence that it was told once, also when the prompt of now
+// leaves it out. It stays with the prompt from the first change on, so that a chat
+// that lost the answer with the change still hears it.
+const replaces = "This role prompt replaces every role prompt that you were told before. Whatever an earlier one asked for and this one does not no longer holds.";
 
 // A task to spend or upload never starts without a profile, at any tier. A request in a
 // message has no such check, so the words name the operator also where the tier does not.
@@ -33,12 +39,19 @@ export function createTelling(prompts: Pick<RolePrompts, "of">) {
       const { prompt } = prompts.of(grant.role);
       state.key = keyOf(grant, prompt);
       state.since = 0;
-      return { ...about(grant), prompt };
+      state.replaced ||= state.prompt !== null && state.prompt !== prompt;
+      state.prompt = prompt;
+      return { ...about(grant), prompt, ...state.replaced && { replaces } };
+    },
+    // For an answer that hands no message over: the full prompt when it is due, else null.
+    due(state: Told, grant: Grant): RolePart | null {
+      return state.key === keyOf(grant, prompts.of(grant.role).prompt) ? null : this.full(state, grant);
     },
     // What goes with an answer that hands over this many messages, or null.
     next(state: Told, grant: Grant, handed: number): RolePart | null {
-      const { prompt, reminder, every } = prompts.of(grant.role);
-      if (state.key !== keyOf(grant, prompt)) return this.full(state, grant);
+      const { reminder, every } = prompts.of(grant.role);
+      const full = this.due(state, grant);
+      if (full) return full;
       state.since += handed;
       if (!handed || every === null || state.since < every) return null;
       state.since = 0;

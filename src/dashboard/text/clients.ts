@@ -264,11 +264,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
-    const grant = sender === "operator" ? null : rules.grantOf(sender);
+    const { grant, lead } = sender === "operator" ? { grant: null, lead: null } : rules.senderOf(sender);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
+    const from = { sender, grant, lead, paused };
+    const to = { session: reader, grant: () => rules.grantOf(reader) };
     return { message: id, from: { agent: sender, name,
-      role: who?.role ?? null, tier: who?.tier ?? null, ...copy ? senders.ofCopy(sender, grant, paused) : senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+      role: who?.role ?? null, tier: who?.tier ?? null, ...copy ? senders.ofCopy(from, to) : senders.of(from, to) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
@@ -294,6 +296,18 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const grant = running(rules.grantOf(agent));
     const role = grant && (repeat ? telling.full(connection.told, grant) : telling.next(connection.told, grant, texts.length));
     return role ? { role } : {};
+  }
+
+  // The answer of a call that hands no message over, also a refusal, with the full
+  // prompt when it is due: such a call can be the first one of a chat.
+  function told(connection: Connection, self: Grant, act: () => Result): Result {
+    let result: Result;
+    try { result = act(); } catch (error) { result = explain(error); }
+    // Nothing takes back what the call has stored.
+    try {
+      const role = telling.due(connection.told, self);
+      return role ? { ...result, role } as Result : result;
+    } catch { return result; }
   }
 
   function hello(caller: Caller, connection: Connection, { op: _, call: __, id: ___, ...claims }: CallOf<"hello">): Result {
@@ -567,13 +581,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     follow(connection, grant);
     switch (call.call) {
-      case "agents": return agents(self);
-      case "send": return sendText(caller, self, call);
+      case "agents": return told(connection, self, () => agents(self));
+      case "send": return told(connection, self, () => sendText(caller, self, call));
       case "role": return { role: telling.full(connection.told, self) };
       case "inbox": return inbox(caller, connection, self, call);
       case "wait": return void wait(caller, connection, self, call);
-      case "reply": return reply(self, call);
-      case "acknowledge": return acknowledge(self, call);
+      case "reply": return told(connection, self, () => reply(self, call));
+      case "acknowledge": return told(connection, self, () => acknowledge(self, call));
     }
   }
 

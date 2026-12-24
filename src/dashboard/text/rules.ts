@@ -17,6 +17,8 @@ export const article = (role: Role) => role === "orchestrator" ? `an ${role}` : 
 export function createTextRules(db: DatabaseSync) {
   const byKey = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE fingerprint=?");
   const bySession = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE session=?");
+  const senderOf = db.prepare(`SELECT session, role, tier, expires,
+    (SELECT session FROM task_primaries WHERE role='orchestrator') AS lead FROM task_grants WHERE session=?`);
   const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
   const holderOf = db.prepare("SELECT session FROM task_primaries WHERE role=?");
   const active = db.prepare("SELECT session, expires FROM task_grants WHERE expires>?");
@@ -42,6 +44,13 @@ export function createTextRules(db: DatabaseSync) {
     // Stored grants, also after they ended. Null once access was revoked.
     grantOfKey: (key: string) => byKey.get(key) as Grant | undefined ?? null,
     grantOf: (session: string) => bySession.get(session) as Grant | undefined ?? null,
+    // The session of a sender and who the primary orchestrator is, in one statement.
+    senderOf(session: string): { grant: Grant | null; lead: string | null } {
+      const row = senderOf.get(session) as (Grant & { lead: string | null }) | undefined;
+      if (!row) return { grant: null, lead: null };
+      const { lead, ...grant } = row;
+      return { grant, lead };
+    },
     holder: (role: Role) => { const row = holderOf.get(role); return row ? String(row.session) : null; },
     active: (now: number) => active.all(now) as Pick<Grant, "session" | "expires">[],
     others: (session: string, now: number) => others.all(now, session) as (Grant & { leads: number })[],
