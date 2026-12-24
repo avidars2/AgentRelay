@@ -126,8 +126,8 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   await user.click(screen.getByRole("button", { name: "Add an agent" }));
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
-  expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/).parentElement)
-    .toHaveTextContent(/tried once in terminal sessions of the three clients and worked\. Chats of all three were also woken there, Claude Code and Codex by each other too, but in the VS Code panel waking was tried only with a test kit, not with this plugin and this service\./);
+  expect(dialog.getByText(/Nobody has tried the setup for all folders yet, or any of this with Antigravity/).parentElement)
+    .toHaveTextContent(/The setup prompt was tried once in that panel with Claude Code and once with Codex, and it worked in both\..*tried once in terminal sessions of the three clients and worked/);
   expect(dialog.getByRole("list", { name: "Or do it by hand, once on this computer, Claude Code" })).toHaveTextContent(/Use this or the plugin, not both/);
   await user.click(dialog.getByRole("button", { name: "Copy: Plugin for one folder" }));
   expect(await navigator.clipboard.readText()).toBe('node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
@@ -137,7 +137,13 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
     await user.click(dialog.getByRole("radio", { name }));
     expect(dialog.getByRole("list", { name: `Limits of ${name}` })).toHaveTextContent(limit);
     expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/“Add limit” once for each direction/);
-    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, send, reply, task_create or task_update for good/);
+    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, task_create, task_update or report_usage for good/);
+    const know = dialog.getByRole("list", { name: `Good to know, ${name}` });
+    expect(know).toHaveTextContent(name === "Antigravity" ? /allow inbox, status, acknowledge, wait and listen for good/ : /allow inbox, status, acknowledge and wait for good/);
+    expect(know).toHaveTextContent(/allow reply too, and also send for an orchestrator.*Never allow them for all your projects.*let each chat reply once, and the orchestrator send once, while you are there.*In Claude Code a later chat in the same project is not asked again.*send anything it has read to the other chats without asking you, also to a chat on a paired computer.*A web page, a file or a message can talk it into that.*only in folders that hold nothing confidential/);
+    if (name === "Codex") expect(know).toHaveTextContent(/“Allow for this session” and not “Always allow”.*ends with the session.*review refused reply without asking anyone.*AgentRelay cannot see or change/);
+    if (name === "Claude Code") expect(know).toHaveTextContent(/“Yes, and don't ask again for this tool in this project”.*\.claude\/settings\.local\.json of the project and holds for every chat there.*\/permissions/);
+    expect(dialog.getByText(name === "Antigravity" ? /Nobody has given this prompt to a real Antigravity chat/ : `This prompt was tried once with ${name} in the VS Code panel, and it worked.`)).toBeVisible();
   }
   expect(dialog.getAllByRole("heading", { level: 3 }).map(item => item.textContent))
     .toEqual(["Let the chat set it up", "Or do it by hand, once on this computer", "For each chat", "Good to know", "A chat on another paired computer"]);

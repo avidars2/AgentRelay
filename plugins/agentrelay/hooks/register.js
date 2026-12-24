@@ -1,9 +1,10 @@
 // Wakes this chat when a message waits for it. Holds the connector's own tool
 // `listen` open, which costs no model turn. When that says that a message
-// waits, submits the same fixed notice as a prompt of this plugin. Nothing else
-// is ever submitted, logged or kept, and the environment is never read. After the
-// client has shortened the conversation, one fixed line goes with the next prompt,
-// because the service cannot see that the chat may have lost its role prompt.
+// waits, submits the same fixed notice as a prompt of this plugin. After the
+// client has shortened the conversation, one more fixed line goes with the next
+// prompt, typed or submitted here, because the service cannot see that the chat may
+// have lost its role prompt. Nothing but these two is ever submitted, logged or
+// kept, and the environment is never read.
 //
 // Claude Code loads this file only when every function that is given `$` is
 // declared at the top of it. A file that it refuses shows the user nothing.
@@ -46,6 +47,7 @@ let held = false
 let joined = false // the connector has listened for this chat
 let shortened = 0 // how often the client has shortened the conversation of a joined chat
 let told = 0 // how many of those the line has reached the chat for
+let sent = 0 // the same, also counting a prompt with the line that is still on its way
 
 const isNotice = result => !!result && !result.isError && result.content?.length === 1 &&
   result.content[0].type === 'text' && result.content[0].text === NOTICE
@@ -56,18 +58,31 @@ const isOurs = result => !!result?.content?.[0]?.text?.startsWith('AgentRelay:')
 // Only a chat that joined gets one of these two.
 const isListening = result => isNotice(result) || (isOurs(result) && result.content[0].text.startsWith(NOTHING))
 
+// Whether the next prompt takes the line. It is told only once that prompt got through.
+const owesLine = () => shortened > Math.max(told, sent)
+function settleLine(count, through) {
+  if (through) told = Math.max(told, count)
+  else sent = told
+}
+
 async function submit($) {
   const before = last
+  // Claude Code skips the hook below for a prompt that this plugin submits, and
+  // submit takes no context, so the line stands under the notice.
+  const line = owesLine() ? sent = shortened : 0
+  let through = false
   submitting = true
   owed = false
   // Also when it throws, because it may still have started a turn.
   last = Date.now()
   try {
-    const result = await $.prompt.submit({ text: NOTICE })
+    const result = await $.prompt.submit({ text: line ? `${NOTICE}\n${SHORTENED}` : NOTICE })
+    through = !result?.drop
     last = result?.drop ? before : Date.now()
     if (result?.drop) held = owed = true
   } catch { /* Not tried again. */ } finally {
     submitting = false
+    if (line) settleLine(line, through)
   }
 }
 
@@ -127,20 +142,23 @@ export function register(on) {
   // of the try, so that nothing is passed on twice.
   on('prompt.submit', async ($, e, next) => {
     let passed = e
-    let tells = told
+    let line = 0
     try {
       if (e.origin?.kind !== 'plugin') held = false
-      if (shortened > told) {
+      if (owesLine()) {
         passed = { ...e, context: [...(e.context ?? []), SHORTENED] }
-        tells = shortened
+        line = sent = shortened
       }
     } catch { /* It goes on as it came. */ }
     // When this throws or drops the prompt, the line goes with the next one.
-    const result = await next(passed)
+    let through = false
     try {
-      if (!result?.drop) told = Math.max(told, tells)
-    } catch { /* The line comes once more. */ }
-    return result
+      const result = await next(passed)
+      try { through = !result?.drop } catch { /* The line comes once more. */ }
+      return result
+    } finally {
+      if (line) settleLine(line, through)
+    }
   })
   on('session.compact', async ($, e, next) => {
     const result = await next(e)

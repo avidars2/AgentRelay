@@ -55,7 +55,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   const commands: Record<string, unknown>[] = [];
   const order = { refuse: new Map<string, string>(), waitMs: 45_000, silent: new Set<string>(), full: false, dropHello: false,
     // A service that is stuck, slow or not what it says.
-    mute: false, slowMs: 0, fingerprint: "", extra: {} as object, early: false, hang: "",
+    mute: false, slowMs: 0, fingerprint: "", extra: {} as object, withAgents: {} as object, early: false, hang: "",
     // Ends each connection after the proof, as for a key that is connected.
     refuseKey: false };
   let counter = 0;
@@ -95,7 +95,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     }
     if (!agents.has(fingerprint)) return refuse(expired.has(fingerprint) ? "expired" : "no_session");
     switch (frame.call) {
-      case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }] });
+      case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }], ...order.withAgents });
       case "role": return say({ role: rolePrompt });
       case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
       case "acknowledge": {
