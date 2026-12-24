@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
+import { held } from "../../shared/held";
 import {
   addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach,
   recipientLabel, roleWait
@@ -51,15 +52,18 @@ test("a role reaches only its primary session, and unknown agents are named", ()
   expect(group.missing).toEqual(["gone"]);
 });
 
+// The same view with every machine in contact.
+const near = { ...view, machines: view.machines.map(machine => ({ ...machine, trust: "paired" as const, connected: true })) };
+
 test("a revoked agent holds no role and is never reachable, and an ended session is not reachable now", () => {
   const flint = view.agents.find(agent => agent.id === "flint")!;
-  expect(barrier(view, flint)).toBeNull();
+  expect(barrier(near, flint)).toBeNull();
   const revoked = { ...flint, primary: true, session: null };
   const without = { ...view, agents: view.agents.map(agent => agent.id === "flint" ? revoked : agent) };
   expect(reach(without, { kind: "role", role: "builder" }).agents).toEqual([]);
   expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
   const ended = { ...flint, session: { expires: view.now, paused: false } };
-  expect(barrier(view, ended)).toMatchObject({ never: false, text: expect.stringContaining("Not reachable now") });
+  expect(barrier(view, ended)).toEqual({ never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` });
   // What the client cannot do comes first. No session changes that.
   expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
     .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
@@ -69,12 +73,12 @@ test("a message to a paused or used-up agent waits, and an ended session or no i
   const flint = view.agents.find(agent => agent.id === "flint")!;
   const paused = { ...flint, session: { ...flint.session!, paused: true } };
   const used = { ...flint, usage: { used: 5, limit: 5, unit: "requests", resetsAt: null } };
-  expect(barrier(view, paused)).toMatchObject({ never: false, text: "Paused, so a message waits until you resume it." });
-  expect(barrier(view, used)).toMatchObject({ never: false, short: "usage used up, a message waits" });
+  expect(barrier(view, paused)).toMatchObject({ never: false, text: "Paused, so a message waits until you resume it. If it still waits after two hours, it fails and is not sent." });
+  expect(barrier(view, used)).toMatchObject({ never: false, short: "usage used up, a message waits", text: expect.stringContaining("after two hours") });
   // A limit that is not reported stops nothing.
-  expect(barrier(view, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
+  expect(barrier(near, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
   expect(barrier(view, { ...paused, session: { expires: view.now, paused: true } }))
-    .toMatchObject({ short: "session ended, a message waits" });
+    .toMatchObject({ never: true, short: "session ended" });
   expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
 });
 
@@ -126,4 +130,27 @@ test("labels name the human, the kind and the address", () => {
   expect(addressLabel({ kind: "group", ids: ["a", "b", "a"] }, name)).toBe("A, B");
   expect(excerpt("one\n\n two   three", 9)).toBe("one two…");
   expect(countDeliveries(view.messages, "queued")).toBe(3);
+});
+
+test("the reason that the service gives first is told first", () => {
+  const flint = view.agents.find(agent => agent.id === "flint")!;
+  const paused = { ...flint, session: { ...flint.session!, paused: true } };
+  const used = { ...flint, usage: { used: 5, limit: 5, unit: "requests", resetsAt: null } };
+  const there = (change: object, more: object = {}) => ({ ...view, ...more,
+    machines: view.machines.map(machine => machine.id === flint.machine ? { ...machine, ...change } : machine) });
+  const queued = (...reasons: (string | null)[]) => ({ ...near, messages: reasons.map(reason => ({ ...view.messages[0]!,
+    deliveries: [{ agent: "flint", state: "queued" as const, reason }] })) });
+  const waits = (reason: string) => ({ never: false, text: `A message waits. ${reason} If it still waits after two hours, it fails and is not sent.` });
+  const gone = there({ connected: false });
+  expect(barrier(there({ connected: false }, { frozen: true }), paused)).toMatchObject(waits(held.frozen));
+  expect(barrier(gone, paused)!.short).toBe("paused, a message waits");
+  expect(barrier(gone, used)!.short).toBe("usage used up, a message waits");
+  expect(barrier(there({ connected: false, trust: "changed" }), flint)).toMatchObject(waits(held.untrusted));
+  expect(barrier(gone, flint)).toMatchObject(waits(held.offline));
+  // Nothing is claimed about a contact that is not known.
+  expect(barrier(there({ connected: null }), flint)).toBeNull();
+  expect(barrier(queued(held.sent), flint)).toMatchObject(waits(held.busy));
+  expect(barrier(queued(held.sent, held.frozenThere), flint)).toMatchObject(waits(held.frozenThere));
+  expect(barrier(queued(null), flint)).toBeNull();
+  expect(barrier(queued(held.sent), { ...flint, id: "somebody" })).toBeNull();
 });

@@ -29,12 +29,12 @@ export const words = {
   lineNewer: "The view shows a later change of this task or a later message about it. No entry for it is loaded.",
 
   // Headline
-  // Null when the page was opened, or this design chosen, without a connection.
+  // Null when the page never was online.
   lastView: (time: string | null) => `This is the last view that arrived${time === null ? ". It is not known here when." : `, from ${time}.`}`,
   lastViewAfter: "What happened after it is not known.",
   thingsWait: (total: number, current: boolean) => `${current ? count(total, "thing waits", "things wait")
     : `${count(total, "thing")} waited`} for you.`,
-  nothingWaits: "Nothing is listed as waiting for you.",
+  nothingWaits: (current: boolean) => `Nothing ${current ? "is" : "was"} listed as waiting for you.`,
   thingsUnknown: (total: number, current: boolean) => `${current ? count(total, "thing is", "things are")
     : count(total, "thing was", "things were")} not known.`,
   since: (time: string) => `Since ${time}, `,
@@ -89,7 +89,7 @@ export const words = {
   keyImportant: "Others, important",
   keyOther: "Others",
   // The view can be older than this moment, also while it is connected.
-  viewEnd: (time: string, arrived: boolean) => `${time}, ${arrived ? "time of this view" : "newest time in this view"}`,
+  viewEnd: (time: string) => `${time}, time of this view`,
   partLost: "Part of the recorded activity could not be loaded.",
   canBeMissing: "Changes can be missing here.",
   onlyNewest: (total: number) => `Only the newest ${count(total, "entry", "entries")} are loaded. History can load more.`,

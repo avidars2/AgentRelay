@@ -4,6 +4,7 @@ import type {
   Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
+import { held } from "../shared/held";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -72,31 +73,28 @@ export const isReachable = (view: WorkspaceView, agent: Agent) =>
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
-// Why no new text goes to an agent that takes no new work. It waits and is
-// sent once after that. Such an agent can still answer what it got before.
-export function deliveryHold(agent: Agent): Pick<Delivery, "state" | "reason"> | null {
-  return agent.session?.paused ? { state: "queued", reason: `${agent.name} is paused. It is sent after you resume it.` }
-    : isOutOfUsage(agent) ? { state: "queued",
-        reason: `${agent.name} has used up its usage. It is sent after its client reports that there is some again.` } : null;
-}
+type Stop = Pick<Delivery, "state" | "reason">;
+const waits = (reason: string): Stop => ({ state: "queued", reason });
 
-// Why a message to this agent cannot move now. Null means it can.
-export function deliveryBarrier(view: WorkspaceView, agent: Agent): Pick<Delivery, "state" | "reason"> | null {
+// Why a new text to this agent cannot leave now, in the order of the service.
+// Null means it can.
+export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
-  if (view.frozen) return { state: "queued", reason: "Everything is frozen. It is sent after you resume." };
-  if (agent.session.expires <= view.now) {
-    return { state: "queued", reason: `The session of ${agent.name} has ended. It is sent after you extend it.` };
-  }
+  if (!isActive(view, agent)) return { state: "unsupported", reason: held.ended };
+  if (view.frozen) return waits(held.frozen);
+  if (agent.session.paused) return waits(held.paused);
+  if (isOutOfUsage(agent)) return waits(held.usage);
   const machine = view.machines.find(item => item.id === agent.machine);
-  if (!machine || machine.connected === null) {
-    return { state: "queued", reason: `It is not known whether ${agent.name} is connected.` };
-  }
-  if (!machine.connected) {
-    return { state: "queued", reason: `${agent.name} is offline. It is sent when the machine is back.` };
-  }
-  return null;
+  if (machine && !machine.host && machine.trust !== "paired") return waits(held.untrusted);
+  if (!machine || machine.connected === null) return waits("It is not known whether this agent is connected.");
+  return machine.connected ? null : waits(held.offline);
 }
+
+// Whether an agent can still answer a text that it already has. A pause and
+// used-up usage stop only new ones.
+export const canAnswer = (view: WorkspaceView, agent: Agent) =>
+  agent.messaging.available && isActive(view, agent) && !view.frozen && isReachable(view, agent);
 
 function pendingFor(view: WorkspaceView, task: TaskView, meta: Meta): TaskView["pending"] {
   if (task.hold || isClosed(task)) return null;

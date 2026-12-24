@@ -264,8 +264,10 @@ function printed() {
 function stage(view: WorkspaceView, record: HistoryEntry[], pageLimit: number) {
   const views = new Set<(view: WorkspaceView) => void>(), lines = new Set<(connection: Connection) => void>();
   const truth = { view, record, given: new Set<string>(), online: true };
+  // What the page got last.
+  let last = structuredClone(view);
   const source: WorkspaceSource = {
-    snapshot: async () => structuredClone(truth.view),
+    snapshot: async () => last,
     subscribe: call => { views.add(call); return () => { views.delete(call); }; },
     watchConnection: call => { lines.add(call); call({ state: "online" }); return () => { lines.delete(call); }; },
     submit: async () => ({ status: "denied", code: "unavailable", message: "Not here." }),
@@ -287,11 +289,14 @@ function stage(view: WorkspaceView, record: HistoryEntry[], pageLimit: number) {
       change(truth.view, entry => added.unshift({ id: `late-${truth.view.version}-${added.length}`, at: truth.view.now, actor: "service", category: "task", action: "progress",
         summary: "Reported progress.", taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null, important: false, ...entry }));
       truth.record = [...added, ...truth.record];
-      for (const call of views) call(structuredClone(truth.view));
+      last = structuredClone(truth.view);
+      for (const call of views) call(last);
     },
     // The clock of the browser goes on between frames, with or without a connection.
     tick(ms: number) {
-      for (const call of views) call({ ...structuredClone(truth.view), now: truth.view.now + ms });
+      // Like live/clock.ts, only the time differs from the view that arrived.
+      last = { ...last, now: truth.view.now + ms };
+      for (const call of views) call(last);
     },
     drop() {
       truth.online = false;
@@ -408,8 +413,11 @@ for (const scenario of scenarios) {
       await compare(`an event ${pass / minute} minutes after`);
     }
     act(() => tick(20 * minute));
-    truth.view = { ...truth.view, now: truth.view.now + 20 * minute };
+    const arrived = truth.view;
+    truth.view = { ...arrived, now: arrived.now + 20 * minute };
     await compare("online, 20 minutes without a frame");
+    // Offline the page goes back to the time at which its view arrived.
+    truth.view = arrived;
     act(drop);
     await compare("offline");
     // Long enough for sessions to end by the clock. The last view stays what it was.

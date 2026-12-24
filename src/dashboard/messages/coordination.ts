@@ -10,6 +10,9 @@ export type SessionLink = {
   receive(packet: unknown): void;
   disconnected(): void;
   status(): ReturnType<Coordinator["status"]>;
+  // While there is a reason, this agent gets no text and no repeat of one. An
+  // answer to a text that it already has still counts.
+  hold(reason: string | null): void;
   close(): void;
 };
 export type CoordinationTransport = TextTransport & {
@@ -35,7 +38,7 @@ const repeatAfter = [5_000, 10_000, 20_000, 40_000, 80_000];
 // expired: its text under way became too old to repeat. The coordinator can only
 // repeat it or stay busy with it, so the session takes no more text.
 type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; expired?: boolean;
-  repeats: number; timer?: unknown;
+  held?: string | null; repeats: number; timer?: unknown;
   flight?: { id: number; request: string; expires: number } };
 
 const reasons = {
@@ -122,7 +125,7 @@ export function createCoordinationTransport(
     session.timer = timers.set(() => {
       session.timer = undefined;
       // A resume or a reconnect repeats it by itself.
-      if (!session.flight || frozen || !session.coordinator.status().online) return;
+      if (!session.flight || frozen || session.held || !session.coordinator.status().online) return;
       session.repeats++;
       try {
         // The coordinator repeats its pending request when it is told to go on.
@@ -211,6 +214,16 @@ export function createCoordinationTransport(
           flush();
         },
         status: () => session.coordinator.status(),
+        hold(reason) {
+          if (sessions.get(agent) !== session || (session.held ?? null) === reason) return;
+          session.held = reason;
+          session.repeats = 0;
+          session.coordinator.freeze(frozen || reason !== null);
+          settle(agent, session);
+          // Waiting texts get the new reason, or leave now.
+          queue.push({ type: "route", agent });
+          flush();
+        },
         close() {
           if (sessions.get(agent) !== session) return;
           sessions.delete(agent);
@@ -232,7 +245,7 @@ export function createCoordinationTransport(
       // The coordinator would trim it. Verbatim or not at all.
       if (text !== text.trim() || text.length > limits.input) return { state: "failed", reason: reasons.shape };
       const waits = !status.online ? reasons.offline
-        : frozen ? reasons.frozen : status.pending !== undefined ? reasons.busy : null;
+        : frozen ? reasons.frozen : session.held ? session.held : status.pending !== undefined ? reasons.busy : null;
       if (waits) return { state: "deferred", reason: waits };
       // Stored first, so a crash cannot leave a used worker unknown.
       if (status.turns === 0) addWorker.run(coordinator.worker()!);
@@ -253,7 +266,7 @@ export function createCoordinationTransport(
       frozen = enabled;
       for (const [agent, session] of sessions) {
         session.repeats = 0;
-        session.coordinator.freeze(enabled);
+        session.coordinator.freeze(enabled || !!session.held);
         settle(agent, session);
       }
       flush();

@@ -94,7 +94,8 @@
     --xy-background-color: var(--bg); --xy-background-pattern-color: var(--grid);
     --xy-attribution-background-color: var(--surface);
   }
-  .c-frame .react-flow__attribution a { color: var(--muted); }
+  /* The sheet of the map is in no layer, so it wins without this. */
+  .c-frame .react-flow__attribution a { color: var(--muted) !important; }
   .c-frame .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; }
   .c-frame :is(.c-region-head, .c-agent, .c-pill) { pointer-events: auto; }
 
@@ -110,8 +111,9 @@
   .c-region-clients { flex: none; color: var(--muted); font-size: .8125rem; }
   /* A long name takes a second line. The layout keeps room for it. */
   .c-region-name { min-width: 0; font: 600 1.1875rem/1.2 var(--display); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-  .c-region-facts { display: flex; flex-wrap: wrap; font-size: .875rem; color: var(--muted); }
-  .c-region-facts > span:not(:last-child)::after { content: "·"; margin: 0 .35rem; color: var(--muted); font-weight: 400; }
+  /* Every fact has its dot in front. The one at the start of a line is cut off. */
+  .c-region-facts { display: flex; flex-wrap: wrap; margin-left: -.95rem; clip-path: inset(0 0 0 .95rem); font-size: .875rem; color: var(--muted); }
+  .c-region-facts > span::before { content: "·"; display: inline-block; width: .95rem; text-align: center; color: var(--muted); font-weight: 400; }
   .c-region-facts [data-tone=danger] { color: var(--danger); font-weight: 650; }
   .c-region-facts [data-tone=warn] { color: var(--warn); font-weight: 650; }
   .c-region-facts [data-tone=unknown] { color: var(--unknown); font-weight: 650; }

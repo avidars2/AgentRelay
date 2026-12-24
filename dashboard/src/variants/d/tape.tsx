@@ -14,7 +14,7 @@ const at = (share: number) => ({ "--at": share }) as CSSProperties;
 // off, and the briefing below is written again from the entries after it.
 export function Tape() {
   const { connection } = useWorkspace();
-  const { view, arrived, mark, setMark, move, catchUp, entries, since, gap, briefing, loadedFrom, wholeRecord, problem, reload } = useMark();
+  const { view, mark, setMark, move, catchUp, entries, since, gap, briefing, loadedFrom, wholeRecord, problem, reload } = useMark();
   const title = useId();
   if (!mark || !entries) {
     return <section className="d-tape" aria-labelledby={title}>
@@ -38,9 +38,10 @@ export function Tape() {
   const { waits, unknown } = briefing;
   const news = changes > 0 || !!briefing.changes?.length || [...waits, ...unknown].some(strip => strip.fresh);
   // The steps are counted from the mark, so one key press is one full step. The
-  // last step can end after now, and the mark then goes to now.
+  // last step can end after now, and the mark then goes to now. A
+  // mark that was put after the last view arrived is later than now offline.
   const first = mark.at - Math.floor((mark.at - start) / step) * step;
-  const last = mark.at + Math.ceil((now - mark.at) / step) * step;
+  const last = mark.at + Math.max(0, Math.ceil((now - mark.at) / step)) * step;
   // Nothing is drawn for a time that is not loaded, so that time is hatched.
   // A whole record with an unreadable start has no known first time.
   const oldest = entries.at(-1);
@@ -96,7 +97,7 @@ export function Tape() {
     <div className="d-scale" aria-hidden="true">
       <span>{when(now, start)}</span>
       <span className="d-key"><i data-who="you" /> {words.keyYou} <i data-who="important" /> {words.keyImportant} <i /> {words.keyOther}</span>
-      <span>{words.viewEnd(when(now, now), arrived !== null)}</span>
+      <span>{words.viewEnd(when(now, now))}</span>
     </div>
     {problem !== null ? <div role="alert" className="callout d-problem" data-tone="unknown">
         <p><strong>{words.partLost}</strong> {problem} {words.canBeMissing}</p>

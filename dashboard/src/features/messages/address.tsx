@@ -46,7 +46,8 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
         {roles.map(role => {
           const [primary] = reach(view, { kind: "role", role }).agents;
           return <option key={role} value={role}>
-            {role}, {primary ? `primary session ${primary.name}${limit(primary)}` : "no primary session"}</option>;
+            {role}, {primary ? `primary session ${primary.name}${roleWait(view, role)
+              ? " (session ended, a message waits)" : limit(primary)}` : "no primary session"}</option>;
         })}
       </select></Field>}
     {target.kind === "group" && <fieldset className="msg-choice">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
@@ -12,21 +12,112 @@ import { addressKey, addressLabel, countSent, excerpt } from "./model";
 type MessageIntent = Extract<Intent, { kind: "message" }>;
 
 // Sends that got no answer. Retrying reuses the operation, so it cannot repeat.
+// Retry asks nothing first, so no other row may come under the pointer. A row
+// keeps its place and height with its answer in it, until the operator acts
+// outside the list. Until then the list also keeps its place in the window.
 function Unresolved({ lost, onSettled }: {
   lost: (Notice & { intent: MessageIntent })[]; onSettled: (intent: MessageIntent, outcome: Outcome) => void;
 }) {
-  const { retry, can, nameOf } = useWorkspace();
-  if (!lost.length) return null;
-  return <div className="callout" data-tone="unknown">
-    <strong>No answer. It may have been sent.</strong>
-    <p>Check the thread first. Retrying repeats the same request, so nothing is sent twice.</p>
-    <ul className="msg-lost">{lost.map(notice => <li key={notice.id}>
-      <span>“{excerpt(notice.intent.text, 60)}” to {addressLabel(notice.intent.to, nameOf)}</span>
-      <Button gate={can("message")}
-        onClick={async () => onSettled(notice.intent, await retry(notice))}>Retry same request</Button>
-    </li>)}</ul>
+  const { retry, can, nameOf, outcomeOf } = useWorkspace();
+  const [rows, setRows] = useState<MessageIntent[]>([]);
+  const isLost = (intent: MessageIntent) => lost.find(item => item.id === intent.operationId);
+  // The oldest is first, so a new one comes below and moves none.
+  const added = lost.filter(item => !rows.some(row => row.operationId === item.id)).map(item => item.intent).reverse();
+  if (added.length) setRows([...rows, ...added]);
+  const box = useRef<HTMLDivElement>(null), place = useRef<number>(null);
+  const tried = useRef(new Set<string>()), inside = useRef<{ control: Element; row: string | undefined }>(null);
+  const open = rows.filter(isLost).length;
+  const latest = useRef(() => {});
+  latest.current = () => {
+    place.current = null;
+    release();
+    if (box.current) box.current.style.margin = "";
+    if (open < rows.length) setRows(rows.filter(isLost));
+  };
+
+  useLayoutEffect(() => {
+    const own = box.current;
+    if (!own) return;
+    for (const item of own.querySelectorAll<HTMLElement>("[data-keep]")) {
+      if (!item.style.height) item.style.height = `${item.getBoundingClientRect().height}px`;
+    }
+    if (place.current !== null) hold(own, place.current);
+    const was = inside.current;
+    if (!was || was.control.isConnected) return;
+    inside.current = null;
+    // To the row, not to a button: another Enter would send that message.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    [...own.querySelectorAll<HTMLElement>("li")].find(item => item.dataset.row === was.row)?.focus({ preventScroll: true });
+  });
+  useEffect(() => {
+    // By its path: the answer can have removed the pressed button already.
+    const acted = (event: Event) => { if (!box.current || !event.composedPath().includes(box.current)) latest.current(); };
+    // Scrolled by the operator. After hold() it is the same place.
+    const scrolled = () => { if (place.current !== null && box.current) place.current = box.current.getBoundingClientRect().top; };
+    const resized = () => {
+      box.current?.querySelectorAll<HTMLElement>("[data-keep]").forEach(item => { item.style.height = ""; });
+      box.current?.querySelectorAll<HTMLElement>("[data-keep]").forEach(item => {
+        item.style.height = `${item.getBoundingClientRect().height}px`;
+      });
+    };
+    // Not at pointerdown: what the operator presses must not move before the click.
+    document.addEventListener("click", acted);
+    document.addEventListener("keydown", acted);
+    document.addEventListener("scroll", scrolled, true);
+    addEventListener("resize", resized);
+    return () => {
+      document.removeEventListener("click", acted);
+      document.removeEventListener("keydown", acted);
+      document.removeEventListener("scroll", scrolled, true);
+      removeEventListener("resize", resized);
+      release();
+    };
+  }, []);
+
+  if (!rows.length) return null;
+  return <div ref={box} className="callout" data-tone={open ? "unknown" : undefined}
+    onBlur={() => { inside.current = null; }}
+    onFocus={({ target }) => { inside.current = { control: target, row: target.closest("li")?.dataset.row }; }}>
+    <div data-keep="">{open ? <><strong>No answer. It may have been sent.</strong>
+      <p>Check the thread first. Retrying repeats the same request, so nothing is sent twice.</p></>
+      : <strong>Nothing here waits for an answer now.</strong>}</div>
+    <ul className="msg-lost">{rows.map(intent => {
+      const id = intent.operationId, notice = isLost(intent), outcome = outcomeOf(id);
+      // The notice announces its own retry.
+      const role = !tried.current.has(id) ? undefined : outcome?.status === "denied" ? "alert" : "status";
+      return <li key={id} data-keep="" data-row={id} tabIndex={-1}>
+        <span>“{excerpt(intent.text, 60)}” to {addressLabel(intent.to, nameOf)}</span>
+        {notice ? <div className="msg-lost-do"><Button gate={can("message")} onClick={async () => {
+          tried.current.add(id);
+          place.current ??= box.current!.getBoundingClientRect().top;
+          onSettled(intent, await retry(notice));
+        }}>Retry same request</Button>{notice.again && <span className="text-muted">{notice.again}</span>}</div>
+          // Recorded is not delivered, so it is never shown as a success.
+          : <p role={role}>{!outcome ? "Dismissed without an answer."
+            : outcome.status === "denied" ? `Not sent. ${outcome.message}`
+            : outcome.duplicate ? "Recorded once. The first attempt had arrived, so nothing was sent twice."
+            : `Recorded now. ${outcome.summary}`}</p>}
+      </li>;
+    })}</ul>
   </div>;
 }
+
+// The answer can also change what is above the list, for example the thread.
+function hold(list: HTMLElement, place: number) {
+  const page = document.getElementById("content");
+  if (!page) return;
+  // The browser would correct the same change a second time.
+  page.style.overflowAnchor = "none";
+  const off = () => list.getBoundingClientRect().top - place;
+  if (Math.abs(off()) < .5) return;
+  page.scrollTop += off();
+  // A page that cannot scroll that far gets the room for it.
+  if (off() >= .5) {
+    list.style.marginBottom = `${page.clientHeight}px`;
+    page.scrollTop += off();
+  } else if (off() <= -.5) list.style.marginTop = `${(parseFloat(list.style.marginTop) || 0) - off()}px`;
+}
+const release = () => { document.getElementById("content")?.style.removeProperty("overflow-anchor"); };
 
 // The operator writes as the human. The service marks it as an instruction.
 export function Composer() {
@@ -130,12 +221,8 @@ export function Composer() {
       }} />}
     <Unresolved lost={lost} onSettled={(intent, outcome) => {
       done(intent.text, outcome);
-      // Recorded is not delivered, so it is never shown as a success.
-      setResult(outcome.status === "unknown" ? undefined
-        : outcome.status === "denied" ? { refused: true, text: `Not sent. ${outcome.message}` }
-        : { refused: false, text: outcome.duplicate
-            ? "Recorded once. The first attempt had arrived, so nothing was sent twice."
-            : `Recorded now. ${outcome.summary}` });
+      // The answer is in its row.
+      setResult(undefined);
     }} />
     {result && <p role={result.refused ? "alert" : "status"} className="callout"
       data-tone={result.refused ? "danger" : undefined}>{result.text}</p>}

@@ -629,3 +629,36 @@ test("an approval request keeps the time it was made until it is a new request",
   s.restart();
   assert.equal(asked("site"), accepted);
 });
+
+test("a request that comes back after its approval ended is a new request", t => {
+  const s = studio(t);
+  const asked = () => {
+    s.state.invalidate();
+    return s.state.snapshot().approvals.map(item => [item.kind, item.requestedAt]);
+  };
+  for (const session of [s.origin, s.builder]) s.operator({ op: "tier", session, tier: "A" });
+  // Any change of the rules ends an approval, so the operator is asked again.
+  const rules = () => s.operator({ op: "route", from: "reviewer", to: "builder", tier: "A" });
+  s.create("site", "push");
+  assert.deepEqual(asked(), [["assignment", start]]);
+  s.advance(1_000);
+  s.act("", "approve", "site", 1, note);
+  const assigned = s.clock();
+  assert.deepEqual(asked(), []);
+  s.advance(1_000);
+  rules();
+  // The journal has no time for the change of the rules. The approval is the
+  // last thing it knows, and the first request was answered before that.
+  assert.deepEqual(asked(), [["assignment", assigned]]);
+  s.act("", "approve", "site", 2, note);
+  s.act(keys.issuer, "deliver", "site", 3);
+  s.act(keys.builder, "accept", "site", 4);
+  assert.deepEqual(asked(), [["work", s.clock()]]);
+  s.advance(1_000);
+  s.act("", "approve", "site", 5, note);
+  const allowed = s.clock();
+  assert.deepEqual(asked(), []);
+  s.advance(1_000);
+  rules();
+  assert.deepEqual(asked(), [["work", allowed]]);
+});

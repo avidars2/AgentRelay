@@ -6,6 +6,7 @@ import {
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
+import { clock } from "./format";
 import { isPreview, type PreviewSource } from "./preview";
 
 export type Selection = {
@@ -20,6 +21,9 @@ export type Notice = {
   id: string; tone: "ok" | "danger" | "unknown"; title: string; text: string;
   // Present when no answer arrived. Retry reuses the same operation.
   intent?: Intent;
+  // How often it was tried again without a settled answer, and the same in words.
+  tries?: number;
+  again?: string;
 };
 
 export type Settled = Exclude<Outcome, { status: "unknown" }>;
@@ -28,10 +32,12 @@ const settledKept = 50;
 export type Workspace = {
   view: WorkspaceView;
   connection: Connection;
-  // When this view last was current, by its own clock. view.now goes on while
-  // disconnected, so it never says how old the data is. Null before the first
-  // moment online.
+  // When the last view arrived, by its own clock. view.now goes on between
+  // views, also while disconnected or after a sleep, so it never says how old
+  // the data is. Null before the first moment online.
   currentAt: number | null;
+  // Up to when this view tells what happened: now while online, else currentAt.
+  asOf: number;
   source: WorkspaceSource;
   // Null in live mode.
   preview: PreviewSource | null;
@@ -113,9 +119,15 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const generation = useRef(0);
   const latest = useRef(view);
   latest.current = view;
-  const online = useRef<number>(null);
-  if (connection.state === "online") online.current = view.now;
-  const currentAt = online.current;
+  // A tick of the clock changes only `now`. A view that arrived has another
+  // version, or at least other rows. See live/clock.ts.
+  const arrival = useRef({ view, at: view.now });
+  if (arrival.current.view.version !== view.version || arrival.current.view.tasks !== view.tasks) arrival.current = { view, at: view.now };
+  const online = connection.state === "online";
+  const seen = useRef<number>(null);
+  if (online) seen.current = arrival.current.at;
+  const currentAt = seen.current;
+  const asOf = online ? view.now : currentAt ?? view.now;
 
   useEffect(() => {
     const next = writeHash(place.variation, place.section, scenario);
@@ -153,7 +165,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     return () => removeEventListener("hashchange", follow);
   }, [preview, restart]);
 
-  const send = useCallback(async (intent: Intent, replaces?: string): Promise<Outcome> => {
+  const send = useCallback(async (intent: Intent): Promise<Outcome> => {
     const started = generation.current;
     setBusy(count => count + 1);
     let outcome: Outcome;
@@ -176,15 +188,25 @@ export function WorkspaceProvider({ source, view, connection, children }: {
         : { id: intent.operationId, tone: "unknown", title: "No answer. It may have happened.",
             text: outcome.message, intent };
     // Never drop an unresolved one. It holds the only safe way to retry.
-    setNotices(all => [notice,
-      ...all.filter(item => item.id !== notice.id && item.id !== replaces && item.tone !== "ok")
-    ].filter((item, index) => index < 5 || item.intent));
+    // The answer to a retry has the same operation and takes the place of its notice.
+    setNotices(all => {
+      const before = all.find(item => item.id === notice.id);
+      const tries = (before?.tries ?? 0) + 1;
+      // The same words again would tell nobody that anything happened. What the
+      // service says stays: it can know that the action was done, or what to check.
+      const again = `Tried again${tries > 1 ? ` ${tries} times, last` : ""} at ${clock(latest.current.now)}.`;
+      const now = before?.intent && notice.intent
+        ? { ...notice, tries, again, text: `${again} ${notice.text.trim() || "Still no answer."}` } : notice;
+      return [...before ? [] : [now], ...all.flatMap(item =>
+        item === before ? [now] : item.tone === "ok" ? [] : [item])
+      ].filter((item, index) => index < 5 || item.intent || item === now);
+    });
     return outcome;
   }, [source]);
 
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, currentAt, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -206,12 +228,12 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
-    retry: notice => notice.intent ? send(notice.intent, notice.id)
+    retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, currentAt, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
   return <Context value={value}>{children}</Context>;
 }

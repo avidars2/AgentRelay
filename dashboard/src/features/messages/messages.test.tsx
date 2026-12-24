@@ -6,6 +6,7 @@ import type { Message, Scenario, WorkspaceSource, WorkspaceView } from "../../co
 import { fixture } from "../../fixtures";
 import { createPreview, type PreviewSource } from "../../preview";
 import { useWorkspace, WorkspaceProvider, writeHash, type Workspace } from "../../shared/workspace";
+import { held } from "../../shared/held";
 import { App } from "../../shell/app";
 import { sections } from "./index";
 
@@ -91,7 +92,7 @@ test("a thread names every sender and sets the human instruction apart", async (
   expect(human).toHaveTextContent("Acknowledgment requested");
   // One group message, one result for each recipient. Neither reads as accepted.
   expect(results(human)).toEqual([
-    ["Flint", "Waiting to be sent", "Flint is offline. It is sent when the machine is back."],
+    ["Flint", "Waiting to be sent", held.offline],
     ["Sable", "Acknowledged", "Confirmed receipt. This is not acceptance."]
   ]);
 
@@ -124,14 +125,14 @@ test("a quota scenario shows one result per recipient and who is out of quota", 
   within(list()).getByRole("button", { name: /^Flint, Sable, Moss/ }).focus();
   await user.keyboard("{Enter}");
   expect(results(within(thread()).getByRole("article", { name: "Coordination from Iris" }))).toEqual([
-    ["Flint", "Waiting to be sent", "Flint has used up its usage. It is sent after its client reports that there is some again."],
-    ["Sable", "Waiting to be sent", "Sable has used up its usage. It is sent after its client reports that there is some again."],
+    ["Flint", "Waiting to be sent", held.usage],
+    ["Sable", "Waiting to be sent", held.usage],
     ["Moss", "Accepted", "Took it on."]
   ]);
   const reached = within(composer()).getByRole("list", { name: "Who gets it" });
   expect(within(reached).getAllByRole("listitem").map(row => row.textContent))
     .toEqual([...["Flint", "Sable"].map(name => name +
-      "Out of quotaIts usage is used up, so a message waits until its client reports that there is some again."), "MossWorking"]);
+      "Out of quotaIts usage is used up, so a message waits until its client reports that there is some again. If it still waits after two hours, it fails and is not sent."), "MossWorking"]);
 });
 
 test("text for a paused agent can be sent, waits, and goes out once the agent is resumed", async () => {
@@ -143,11 +144,11 @@ test("text for a paused agent can be sent, waits, and goes out once the agent is
   };
   await pause(true);
   await choose(user, /^Flint(?!,)/);
-  expect(within(thread()).getByText("Paused, so a message waits until you resume it.")).toBeVisible();
+  expect(within(thread()).getByText("Paused, so a message waits until you resume it. If it still waits after two hours, it fails and is not sent.")).toBeVisible();
   await send(user, "Check the harbour next.", /^Send to Flint/);
   const mine = () => within(thread()).getByRole("article", { name: "Human instruction from You (operator)" });
   await waitFor(() => expect(results(mine())).toEqual([["Flint", "Waiting to be sent",
-    "Flint is paused. It is sent after you resume it."]]));
+    held.paused]]));
   await pause(false);
   await waitFor(() => expect(results(mine())[0]![1]).toBe("Delivered"), { timeout: 4_000 });
 });
@@ -181,7 +182,7 @@ test("a direct message to an offline agent is recorded as waiting, never as deli
   }));
   const mine = within(thread()).getByRole("article", { name: "Human instruction from You (operator)" });
   expect(mine).toHaveTextContent("Stop packaging until I confirm.");
-  expect(results(mine)).toEqual([["Flint", "Waiting to be sent", "Flint is offline. It is sent when the machine is back."]]);
+  expect(results(mine)).toEqual([["Flint", "Waiting to be sent", held.offline]]);
   expect(screen.getByText("Confirmed").parentElement).toHaveTextContent("1 waiting to be sent");
   expect(field()).toHaveValue("");
   expect(sendButton()).toHaveFocus();
@@ -427,11 +428,12 @@ test("a revoked primary is offered neither as a role nor as an agent that can be
   await user.selectOptions(names(), "flint");
   expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   expect(sendButton()).toHaveAccessibleDescription("Flint cannot receive messages. It no longer has a working session.");
-  // An ended session can come back, so its message may wait, and the operator is told.
-  expect(within(names()).getByRole("option", { name: "Sable, builder (session ended, a message waits)" })).toBeInTheDocument();
+  // The service refuses a new text to an ended session, so none can be sent.
+  expect(within(names()).getByRole("option", { name: "Sable, builder (session ended)" })).toBeInTheDocument();
   await user.selectOptions(names(), "sable");
-  expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(/Not reachable now/);
-  expect(sendButton()).not.toHaveAttribute("aria-disabled");
+  expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(held.ended);
+  expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sendButton()).toHaveAccessibleDescription(`Sable cannot receive messages. ${held.ended}`);
   await user.click(within(composer()).getByRole("radio", { name: "A role" }));
   const role = within(composer()).getByLabelText(/^Role/);
   expect(within(role).getByRole("option", { name: "builder, no primary session" })).toBeInTheDocument();
@@ -618,6 +620,66 @@ test("a refused retry is announced as an alert", async () => {
   expect(field()).toHaveValue("Check the output folder.");
 });
 
+const rows = () => within(within(composer()).getByText(/^No answer\. It may|^Nothing here waits/).closest<HTMLElement>(".callout")!)
+  .getAllByRole("listitem");
+async function loseTwo() {
+  const page = await open("Normal day");
+  await choose(page.user, /^Sable(?!,)/);
+  for (const text of ["First text.", "Second text."]) {
+    page.sent.mockResolvedValueOnce({ status: "unknown", message: "The request never left." });
+    await page.user.clear(field());
+    const dialog = await send(page.user, text, /^Send to Sable/);
+    await page.user.click(await within(dialog).findByRole("button", { name: "Close" }));
+  }
+  return page;
+}
+const retryIn = (row: HTMLElement) => within(row).getByRole("button", { name: "Retry same request" });
+
+test.each([
+  [{ status: "confirmed", duplicate: false, version: 9, summary: "Sent." } as const, "Recorded now. Sent.", "status"],
+  [{ status: "denied", code: "frozen", message: "Everything is frozen." } as const, "Not sent. Everything is frozen.", "alert"]
+])("an answered retry stays in its row until the operator acts outside the list: $status", async (answer, text, role) => {
+  const { user, sent } = await loseTwo();
+  expect(rows().map(row => row.querySelector("span")!.textContent)).toEqual(["“First text.” to Sable", "“Second text.” to Sable"]);
+  const [first, second] = rows();
+  sent.mockResolvedValueOnce(answer);
+  await user.click(retryIn(first!));
+  expect(await within(first!).findByRole(role)).toHaveTextContent(text);
+  expect(rows()).toEqual([first, second]);
+  // The same point again is the row, which does nothing.
+  await user.click(first!);
+  expect(sent).toHaveBeenCalledTimes(3);
+  expect(rows()).toEqual([first, second]);
+  await user.click(screen.getByRole("heading", { name: "Messages" }));
+  expect(rows()).toEqual([second]);
+});
+
+test("the keyboard stays on the row of its retry, so a second Enter sends nothing", async () => {
+  const { user, sent } = await loseTwo();
+  const [first, second] = rows();
+  sent.mockResolvedValueOnce({ status: "confirmed", duplicate: false, version: 9, summary: "Sent." });
+  retryIn(first!).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(first).toHaveFocus());
+  await user.keyboard("{Enter}");
+  expect(sent).toHaveBeenCalledTimes(3);
+  await user.tab();
+  expect(retryIn(second!)).toHaveFocus();
+  expect(rows()).toEqual([first, second]);
+});
+
+test("a retry without an answer says so in its row, and the list keeps its place when the page above it changes", async () => {
+  const { user, sent } = await loseTwo();
+  const page = document.getElementById("content")!, box = rows()[0]!.closest<HTMLElement>(".callout")!;
+  let above = 300;
+  box.getBoundingClientRect = () => new DOMRect(0, above - page.scrollTop, 600, 200);
+  sent.mockImplementationOnce(async () => { above = 420; return { status: "unknown", message: "Lost." }; });
+  await user.click(retryIn(rows()[1]!));
+  expect(await within(rows()[1]!).findByText(/^Tried again at \d\d:\d\d\.$/)).toBeVisible();
+  expect(page.scrollTop).toBe(120);
+  expect(page.style.getPropertyValue("overflow-anchor")).toBe("none");
+});
+
 test("arrow keys through the address kinds keep the chosen agent", async () => {
   const { user } = await open("Normal day");
   await user.selectOptions(agentField(), "sable");
@@ -661,4 +723,33 @@ test("a group with an agent that left the workspace can be repaired in place", a
   expect(within(composer()).queryByRole("checkbox", { name: /ghost/ })).toBeNull();
   expect(sendButton()).not.toHaveAttribute("aria-disabled");
   expect(field()).toHaveValue("Hold on.");
+});
+
+test("the composer says why a message would wait, in the words of the service", async () => {
+  const base = fixture("Normal day");
+  const flint = base.agents.find(agent => agent.id === "flint")!;
+  const machines = (change: object) => base.machines.map(machine => machine.id === flint.machine ? { ...machine, ...change } : machine);
+  const earlier = { messages: [{ ...note("first", {}), to: { kind: "agent" as const, id: "flint" },
+    deliveries: [{ agent: "flint", state: "queued" as const, reason: held.frozenThere }] }] };
+  const cases: [Partial<WorkspaceView>, string][] = [[{ frozen: true }, held.frozen], [{ machines: machines({ trust: "changed" }) }, held.untrusted],
+    [{ machines: machines({ connected: false }) }, held.offline], [earlier, held.frozenThere]];
+  for (const [change, reason] of cases) {
+    const { unmount } = show({ messages: [note("hello", {})], ...change });
+    await userEvent.setup().selectOptions(within(composer()).getByLabelText("Agent"), "flint");
+    expect(within(composer()).getByRole("list", { name: "Who gets it" }))
+      .toHaveTextContent(`A message waits. ${reason} If it still waits after two hours, it fails and is not sent.`);
+    unmount();
+  }
+});
+
+test("a role whose session ended is offered, and its text waits", async () => {
+  const base = fixture("Normal day");
+  show({ agents: base.agents.map(agent => agent.id === "flint" ? { ...agent, session: { expires: base.now - 1, paused: false } } : agent) });
+  const user = userEvent.setup();
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  const role = within(composer()).getByLabelText(/^Role/);
+  expect(within(role).getByRole("option", { name: "builder, primary session Flint (session ended, a message waits)" })).toBeInTheDocument();
+  await user.selectOptions(role, "builder");
+  await user.type(field(), "For whoever builds.");
+  expect(sendButton()).not.toHaveAttribute("aria-disabled");
 });
