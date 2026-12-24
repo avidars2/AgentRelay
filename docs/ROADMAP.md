@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 active.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 accepted for macOS. AR12 active.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -96,7 +96,11 @@ Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
 Avi accepted the [text-only coordination session](milestones/AR6.md).
 See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
-## AR4 · Operator dashboard · active
+## AR4 · Operator dashboard · accepted for macOS
+
+Avi accepted AR4 for macOS on 2026-12-24. The Windows checks, pairing two
+computers and a message between them are not run and follow separately.
+See the [build log](BUILD-LOG.md).
 
 [Brief](milestones/AR4.md) · [Epic #21](https://github.com/avidars2/AgentRelay/issues/21)
 · [Contributor handoff](handoffs/AR4-overnight.md). Claim eligible children only.
@@ -114,7 +118,7 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 - [ ] **Gate** Owner reviews design and service behavior, verifies live
   Mac–Windows operation and records acceptance separately from PR merge.
 
-## AR12 · Existing chats · planned, early build approved
+## AR12 · Existing chats · active on `epic/ar12`
 
 [Brief](milestones/AR12.md) · [Decision record](adr/0002-existing-chats.md) ·
 [Epic #57](https://github.com/avidars2/AgentRelay/issues/57). After AR4, before
@@ -122,9 +126,9 @@ AR11. A chat that is already open in VS Code joins the workspace, appears in
 the dashboard and exchanges text with the other chats. A message starts a turn
 in an idle chat where its client supports that.
 
-**Early exception.** On 24 December 2026 the owner allowed AR12 to be built
-before AR4 is accepted, on the branch `epic/ar12`. Nothing is merged into main
-without him. This does not open the milestone or accept AR4.
+**Early start.** On 24 December 2026 the owner allowed AR12 to be built
+before AR4 was accepted, on the branch `epic/ar12`. He accepted AR4 for macOS
+later that day. Nothing is merged into main without him.
 
 - [ ] **12.1** #58 test each client's way to start a turn in an idle chat.
   Tested in terminal sessions and similar hosts. In the VS Code panel a test
@@ -144,6 +148,7 @@ without him. This does not open the milestone or accept AR4.
 - [ ] **12.7** #64 carry text between chats on two paired machines.
 - [ ] **12.8** #65 verify end to end with two clients, write the install,
   recovery and rollback guides and state every gap.
+- [ ] **12.9** #81 state a role prompt to each chat, editable on the dashboard.
 - [ ] **Gate** The owner has a Claude Code chat and a Codex chat in VS Code
   join, gives each a session, sends from one to the other while both are idle,
   sees both texts in the dashboard, stops it with freeze and records acceptance.
@@ -155,7 +160,7 @@ without him. This does not open the milestone or accept AR4.
   dashboard through a relay that cannot read or act, keep an enrolled
   browser signed in and extend sessions from there.
 
-- [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
+- [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
   exhaustion and a safe handoff. Spending needs separate approval.

@@ -84,10 +84,15 @@ const beside = " If the file is there already, add only this entry beside what i
   "so do not commit it. Set the connector up once for a client, not for all folders and for one folder as well.";
 const restart = "Open a new chat, or restart an open one, so that its client starts the connector.";
 const join = (more = ""): SetupStep => ({
-  text: "Paste this line into the chat. Replace <name> with 1 to 40 small letters, digits or dots. A join with a " +
-    "name keeps its key in the Keychain, or in the data protection of Windows. That has not been tried with a real client yet.",
-  snippets: [{ label: "Join line", into: "In the chat",
-    text: `Join AgentRelay with the name <name> and show me the fingerprint.${more}` }]
+  text: "Paste the first line into the chat. It was tried with real clients. The second one was not: it gives the chat " +
+    "a name, so that it should stay the same agent after its client was restarted. Its key is then kept in the Keychain, " +
+    "or in the data protection of Windows. Replace <name> with 1 to 40 small letters, digits or dots.",
+  snippets: [
+    { label: "Join line", into: "In the chat",
+      text: `Join AgentRelay without a name and show me the fingerprint.${more}` },
+    { label: "Named join line, not tried", into: "In the chat, in place of the first",
+      text: `Join AgentRelay with the name <name> and show me the fingerprint.${more}` }
+  ]
 });
 const listen = " When I say that the session has started, call listen and end your turn. Each time listen says that a " +
   "message waits, call inbox once, call listen again, and end your turn.";
@@ -98,10 +103,11 @@ const start: SetupStep = {
 // What was seen on 2026-12-24 in terminal sessions, without a name. The VS Code
 // panel, a window reload and a join with a name were not tried.
 const again = (clear: string): SetupStep => ({
-  text: "After you close and resume a chat, ask it to join with the same name. The key belongs to the name and the " +
+  text: "A chat that joined without a name is a new agent after its client was restarted, and needs a new session. " +
+    "A chat with a name: after you close and resume it, ask it to join with the same name. The key belongs to the name and the " +
     "conversation together, and in terminal sessions the conversation kept its id, so it should be the same agent again. " +
     `The same name in another chat is another agent, without a session. When the first chat has not been connected for ` +
-    `five minutes, the page offers to start one like that of the first. ${clear} A reload of the VS Code window has not been tried.`
+    `six minutes, the page offers to start one like that of the first. ${clear} A reload of the VS Code window has not been tried.`
 });
 const routes: SetupStep = {
   text: "When you start the session, “Let it write to and hear from” adds the limits for both directions. To do it later, " +
@@ -178,13 +184,14 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
       }],
       each: [{ text: restart }, join(), start],
       know: [{
-        text: "When codex is only inside the VS Code extension, start the dashboard with its full path. On Windows name " +
-          "the .exe.",
-        snippets: [{ label: "Dashboard with the path of Codex", into: "In a terminal, in the checkout",
+        text: "If a Codex chat is not woken, open Agents and look under “Waking and chains” at the row “Program that wakes " +
+          "Codex”. It shows which program is used, and why one is not. Only to use another one, start the dashboard with " +
+          "its full path. On Windows name the .exe.",
+        snippets: [{ label: "Dashboard with another Codex program", into: "In a terminal, in the checkout",
           text: 'npm run dashboard -- --codex "<absolute path>"' }]
       }, allow("the tool inbox"), routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
-      limits: ["The service wakes a Codex chat itself, with the command codex queue. You set up nothing for it when a " +
-        "terminal finds the command codex.",
+      limits: ["The service wakes a Codex chat itself, with the command codex queue. You set up nothing for it: the " +
+        "dashboard finds the program by itself, on the PATH or in the Codex extension of VS Code.",
       "The notice that wakes the chat appears in it as if you had typed it. It is always the same notice and never holds " +
         "the text of an agent.",
       "A Codex chat should not call listen. The end of that call starts no turn there."]

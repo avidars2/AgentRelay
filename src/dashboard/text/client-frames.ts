@@ -82,7 +82,8 @@ export type Result =
       limits: typeof callLimits }
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
   | { message: string; repeat: boolean; deliveries: Delivery[] }
-  | Texts | ({ end: WaitEnd } & Texts) | { end: WaitEnd; waiting: number }
+  // reason: texts wait, and a limit on wakes holds them back.
+  | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { message: string; state: Delivery["state"] }
   | { error: RefusalCode; reason: string };

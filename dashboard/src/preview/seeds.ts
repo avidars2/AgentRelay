@@ -53,8 +53,14 @@ export type Story = {
 };
 
 const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
+// The start values of the service. What is spent is counted from the events.
+const waking: NonNullable<WorkspaceView["waking"]> = { enabled: true, perHour: 30, mostPerHour: 120, total: { perHour: 100, most: 600, lastHour: 0, roomAt: null },
+  inboxHold: { minutes: 10, least: 5, most: 60 },
+  codex: { refused: [], folders: [{ folder: "/work/old-tools", here: false, chats: [{ id: "fern", name: "Fern" }] }],
+    programs: [{ program: "/work/old-tools/bin/codex", from: "path", version: "0.179.0", blockedBy: ["/work/old-tools"] },
+    { program: "/Users/operator/.vscode/extensions/openai.chatgpt-26.1218.1-darwin-arm64/bin/macos-aarch64/codex", from: "vscode", version: "0.180.0" }] } };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly,
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, forget_folder: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly,
   own_restarts: { available: false, reason: "Other computers of yours are not connected to this workspace service." } as Capability };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
@@ -204,7 +210,7 @@ const startLimit = { restarts: 15, mostRestarts: 120, routes: [] };
 const pairedComputers: Story = {
   ...normalDay, client: "client-linden", own: { settings: startLimit, here: [], marked: [], kept: [] }, without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
   claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
-  joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+  joined: { waking,
     chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
       sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
   routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
@@ -235,14 +241,16 @@ export const stories: Record<Scenario, Story> = {
   "Normal day": normalDay,
   "Overnight": {
     extraMachine: renderBox, client: "client-birch", without: ["press-kit", "compass-icons", "export-guide"],
-    unavailable: { device: { available: false, reason: "The credential store of the Studio Mac is locked. Unlock that computer to change trust." } },
+    // The words of the service, in src/dashboard/devices/provider.ts.
+    unavailable: { device: { available: false, reason: "The credential store of this computer did not answer. Unlock this computer, then restart AgentRelay to change trust." } },
     agents: {
       iris: { session: { expires: seedTime + 22 * minute, paused: false }, usage: share(77) },
       sable: { session: { expires: seedTime - 95 * minute, paused: false } },
       wren: { session: { expires: seedTime - 38 * minute, paused: false } },
       flint: { session: { expires: seedTime + 48 * minute, paused: false }, usage: share(83) }
     },
-    machines: { remote: { connected: null, lastContact: seedTime - 190 * minute } },
+    // A locked store hides the key of this computer too.
+    machines: { studio: { fingerprint: null }, remote: { connected: null, lastContact: seedTime - 190 * minute } },
     events: [
       ...seamFixed(720),
       ...work("seam-merge", "flint", { deliver: 660, accept: 658, approve: 650, start: 640, report: 610, verify: 600 },
@@ -403,7 +411,7 @@ export const stories: Record<Scenario, Story> = {
     ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
     own: { settings: startLimit, here: [], marked: [], kept: [] },
-    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+    joined: { waking,
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
     chats: {

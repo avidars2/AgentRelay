@@ -269,7 +269,8 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
     whose session has expired cannot report either.
 13. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-14. Sessions last 30 minutes, 2 hours (default), 8 hours, 24 hours or 7 days.
+14. Sessions last 30 minutes, 2 hours, 8 hours (default), 24 hours or 7 days.
+    **Changed by the owner on 24 December 2026**: the default was 2 hours.
 15. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
@@ -280,6 +281,10 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 17. While frozen, a message waits and is sent after resume.
 18. A reply does not count as acknowledgment of a task.
 19. Text that looks like a password or token is refused.
+    **Changed by the owner on 24 December 2026** for his own texts: the page warns
+    and he can send that one text anyway. It then stays as it is in the store, on the
+    page and in the history, which says that he confirmed it. It goes only to agents
+    on this computer. Texts of agents are still refused.
 20. Agents cannot write text to each other through AR6 sessions.
     **Changed by the owner on 24 December 2026** for chats that join through the
     connector of AR12. Once AR12 is built, they may write to each other where a
@@ -417,6 +422,8 @@ The owner decided that these are not part of this pull request:
 ## Checks that only the owner can do
 
 All **not run here**. They touch real credentials, a second computer or a model.
+The owner ran the two Mac checks on 2026-12-24 and accepted AR4 for macOS. The
+[build log](../BUILD-LOG.md) has the results. Everything else below is still open.
 
 - [ ] **Credential store, Mac and Windows.** Choose a label of 4 to 20
       lower-case letters and digits. The probe writes only entries with this label and removes them.

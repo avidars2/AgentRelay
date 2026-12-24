@@ -591,8 +591,9 @@ test("statements, frames and bytes of a send, an empty wait and a wait that gets
   const start = await measure(iris, async () => { iris.start("wait"); await settle(); });
   const got = await measure(iris, () => sable.call("send", { opId: "m2", to: { agent: irisId }, text }));
   t.diagnostic(JSON.stringify({ send, "wait opened": start, "wait ends empty": empty, "send that ends a wait": got }));
-  // Bounds, not exact figures: a change that doubles the cost must be seen.
-  assert.ok(send.statements <= 60 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 90);
+  // Bounds, not exact figures: a change that doubles the cost must be seen. The last
+  // one was 90 before such a wait counted like a wake: one row to store, one to show.
+  assert.ok(send.statements <= 60 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 92);
   assert.deepEqual([send.frames, empty.frames, start.frames, got.frames], [1, 1, 0, 1]);
   assert.ok(empty.received < 120 && got.received < 700);
 });

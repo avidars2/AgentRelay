@@ -87,6 +87,7 @@ test("the offer starts a normal session with what the old agent had, and revokes
   // Nothing can start before the fingerprint is compared.
   expect(start()).toHaveAttribute("aria-disabled", "true");
   await compare();
+  expect(dialog.getByLabelText("Session length")).toHaveDisplayValue("8 h");
   expect(sent).toEqual([]);
   await go();
   await closed();
@@ -178,10 +179,10 @@ test("a chat that is still connected gets no offer, and the page says that two s
   expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
 });
 
-test("before five minutes there is no offer, and the page says that the chat may come back", async () => {
+test("before six minutes there is no offer, and the page says that the chat may come back", async () => {
   const { list } = await page({ change: view => edit("sable", { awaySince: view.now - 2 * 60_000 })(view) });
   expect(list.getByText(/^It says the name of/)).toHaveTextContent("The chat of Sable may come back by itself. When it has been away " +
-    "for five minutes, about 3 min from now, this page offers to give its session to this chat.");
+    "for six minutes, about 4 min from now, this page offers to give its session to this chat.");
   expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
   expect(list.queryByText(/gone/)).toBeNull();
 });
@@ -298,6 +299,16 @@ test("when the old chat comes back while the dialog is open, nothing can start",
   expect(start()).toHaveAttribute("aria-disabled", "true");
 });
 
+test("when another window starts a session for this chat, the dialog says so", async () => {
+  const { dialog, start, compare, client, real } = await open();
+  await compare();
+  await send({ kind: "grant", clientId: client.id, name: "Birch", role: "builder", tier: "B", confirmed: false,
+    durationMs: 7_200_000, policyVersion: 0 }, real);
+  expect(await dialog.findByText("This changed after you opened it.")).toBeVisible();
+  expect(dialog.getByText(/A working session was already started for this chat elsewhere, as Birch\./)).toBeVisible();
+  expect(start()).toHaveAttribute("aria-disabled", "true");
+});
+
 test("another waiting chat with the same name is a warning", async () => {
   const { dialog } = await open();
   expect(dialog.queryByText(/other chat/)).toBeNull();
@@ -350,8 +361,8 @@ test("a name matches only an agent of this computer whose chat is away for long 
   expect(when(() => {})).toBe("offer");
   expect(when(edit("sable", { name: "SABLE" }))).toBe("offer");
   expect(when(edit("sable", { state: "expired" }))).toBe("taken");
-  expect(when(edit("sable", { awaySince: view.now - 5 * 60_000 }))).toBe("offer");
-  expect(when(edit("sable", { awaySince: view.now - 5 * 60_000 + 1 }))).toBe("early");
+  expect(when(edit("sable", { awaySince: view.now - 6 * 60_000 }))).toBe("offer");
+  expect(when(edit("sable", { awaySince: view.now - 6 * 60_000 + 1 }))).toBe("early");
   expect(when(edit("sable", { awaySince: undefined }))).toBe("early");
   expect(when(edit("sable", { session: null }))).toBeNull();
   expect(when(edit("sable", { name: "Birch" }))).toBeNull();

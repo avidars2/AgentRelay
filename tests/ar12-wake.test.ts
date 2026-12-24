@@ -12,7 +12,7 @@ import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
-import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf } from "./ar12-wake-kit.js";
+import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const act = async (f: Service, body: { kind: string; [field: string]: unknown }) => confirmed(await f.submit(body));
@@ -36,13 +36,13 @@ test("a waiting text wakes the Codex thread of its agent with the fixed notice a
   f.settled("a wake");
   // Neither does a wait. Only the chat's own look at its inbox does.
   assert.equal((await sable.who.call("wait")).texts!.length, 1);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "wait read": 1 });
   assert.equal((await sable.who.call("inbox")).texts!.length, 0);
-  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "wait read": 1 });
   f.settled("a proven wake");
-  // An inbox call without a wake counts nothing.
+  // An inbox call that finds nothing counts nothing.
   await sable.who.call("inbox");
-  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex read": 1 }, 1]);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex read": 1, "wait read": 1 }, 2]);
   await codex.ran(1);
 });
 
@@ -58,7 +58,7 @@ test("one wake for each text, and no second notice behind one that nobody has re
   await act(f, { kind: "freeze", enabled: true });
   await act(f, { kind: "freeze", enabled: false });
   await codex.ran(1);
-  // Read, and what came meanwhile was read with it.
+  // Read, and what came meanwhile was read with it, for the one wake.
   assert.equal((await who.reads()).length, 3);
   quiet(f);
   await tell(f, id, "Four");
@@ -180,15 +180,16 @@ test("agents that name one Claude Code session are each woken over their own con
 
 test("the hourly limit refuses, and when it lifts there is one wake for all that waits", slow, async t => {
   const { f, codex, join } = await desk(t);
+  const quill = await writer(f);
   const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour, wake: { enabled: true, perHour: 2 } });
   assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 2 });
   for (const count of [1, 2]) {
-    await tell(f, id, `Text ${count}`);
+    await quill.writes(id, `Text ${count}`);
     await codex.ran(count);
     await who.reads();
     f.time.advance(minute);
   }
-  for (const count of [3, 4, 5]) await tell(f, id, `Text ${count}`);
+  for (const count of [3, 4, 5]) await quill.writes(id, `Text ${count}`);
   await codex.ran(2);
   assert.deepEqual(counts(f, "Sable"), { "codex read": 2, "codex refused": 3 });
   assert.match(wayOf(f, "Sable").reason!, /2 wakes in the last hour/);
@@ -211,9 +212,12 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   let open = watch(iris.who);
   await settle();
   const waking = () => (f.view() as unknown as { waking: object }).waking;
-  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 60 });
+  const total = (lastHour: number) => ({ perHour: 100, most: 600, lastHour, roomAt: null });
+  const programs = { programs: [{ program: codex.program, from: "named", version: null }], refused: [] };
+  const inboxHold = { minutes: 10, least: 5, most: 60 };
+  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0), inboxHold, codex: programs });
   await act(f, { kind: "wake_all", enabled: false });
-  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 60 });
+  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0), inboxHold, codex: programs });
   await tell(f, sable.id, "One");
   await tell(f, iris.id, "One");
   await codex.ran(0);
@@ -234,7 +238,7 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await act(f, { kind: "wake", agentId: iris.id, enabled: false, perHour: 7 });
   await act(f, { kind: "wake_all", enabled: false });
   await f.restart();
-  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 60 }]);
+  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2), inboxHold, codex: programs }]);
   open = watch(await chat(f, iris.who.identity, claudeHello("session-iris")));
   await settle();
   assert.equal(open.done, false);
@@ -493,9 +497,9 @@ test("the settings follow the rules of the page", slow, async t => {
   refused(await wake(stale), "stale");
   // Off never fails because of the number that goes with it.
   confirmed(await wake({ enabled: false, perHour: 500 }));
-  assert.deepEqual(reported(f, "Sable").wake, { enabled: false, perHour: 60 });
+  assert.deepEqual(reported(f, "Sable").wake, { enabled: false, perHour: 120 });
   confirmed(await wake({ ...stale, enabled: false }));
-  refused(await wake({ perHour: 61 }), "invalid");
+  refused(await wake({ perHour: 121 }), "invalid");
   refused(await wake({ perHour: 0 }), "invalid");
   refused(await wake({ agentId: "nobody" }), "unknown_target");
   confirmed(await f.submit({ kind: "wake_all", enabled: false, ...stale }));
@@ -504,11 +508,14 @@ test("the settings follow the rules of the page", slow, async t => {
   // A start that asks for too much starts nothing.
   const waiting = await chat(f);
   refused(await f.submit({ kind: "grant", clientId: waiting.fingerprint, name: "Iris", role: "reviewer", tier: "B", confirmed: false,
-    durationMs: 2 * hour, wake: { enabled: true, perHour: 61 } }), "invalid");
+    durationMs: 2 * hour, wake: { enabled: true, perHour: 121 } }), "invalid");
   assert.equal(f.agent("Iris"), undefined);
   const { entries } = await f.history();
   assert.deepEqual(entries.filter(item => item.action.startsWith("wake")).map(item => item.summary),
     ["AgentRelay wakes no chat any more. Texts wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its texts wait.")]);
+  // The highest value itself is accepted.
+  confirmed(await wake({ perHour: 120 }));
+  assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 120 });
 });
 
 test("an agent that comes back does not share its chat with itself", slow, async t => {
@@ -619,7 +626,7 @@ test("a Codex chat in a turn collects no notices", slow, async t => {
   // Nothing else happens. The service looks again by itself.
   f.time.advance(1);
   await codex.ran(2);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "inbox read": 34 });
 });
 
 test("a key that names a second Codex chat does not have that one woken", slow, async t => {

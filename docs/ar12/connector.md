@@ -122,10 +122,11 @@ command = "<node>"
 args = ["<checkout>/dist/src/connector/main.js"]
 ```
 
-The dashboard service wakes a Codex chat itself. It starts the program `codex`
-from its PATH. When only the one inside the VS Code extension is there, name it:
-`npm run dashboard -- --codex "<absolute path>"`. On Windows name the `.exe`,
-because a `.cmd` file needs a shell and AgentRelay uses none.
+The dashboard service wakes a Codex chat itself. It finds the program on its PATH or
+in the Codex extension of VS Code, and the page shows which one it uses. To use another
+one, name it: `npm run dashboard -- --codex "<absolute path>"`. On Windows name the `.exe`,
+because a `.cmd` file needs a shell and AgentRelay uses none. How it looks and what it
+refuses is in [wake.md](wake.md#the-codex-program).
 
 A `wait` lasts at most 25 seconds in Codex, because Codex gives control back to the
 model after about 31. `listen` is not used there. It answers at once and lets the chat go on with
@@ -228,7 +229,7 @@ as an argument.
   fingerprint, no session and none of the texts or tasks, whether the first
   chat is open or not. So a name is no secret, and a chat that takes the name
   of another gains nothing. The connector tells the service the name. When the first
-  chat has not been connected for five minutes, the page offers "Give it the
+  chat has not been connected for six minutes, the page offers "Give it the
   session of Sable": a new session with the same role and tier, after you compare
   the fingerprint. Tasks and texts do not move. The first chat may still come back
   by itself. If you revoked it, it then needs a new session.

@@ -4,7 +4,7 @@ import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
-import { agentsOn, identityCase, type IdentityCase } from "./status";
+import { agentsOn, identityCase, trustStop, type IdentityCase } from "./status";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 
@@ -197,9 +197,15 @@ function Forget({ machine }: { machine: Machine }) {
 }
 
 export function DeviceActions({ machine }: { machine: Machine }) {
-  const { connection } = useWorkspace();
+  const { connection, view } = useWorkspace();
   if (machine.host) {
-    return <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>;
+    // Also said here, because no other machine may be listed that could show it.
+    const reason = trustStop(view);
+    return <>
+      <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>
+      {reason !== null && <p className="callout" data-tone="warn"><strong>You cannot change trust in other machines
+        now.</strong> {reason}</p>}
+    </>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
   const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));

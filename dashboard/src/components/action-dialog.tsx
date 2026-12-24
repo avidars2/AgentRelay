@@ -16,8 +16,9 @@ type Props = {
   tone?: "primary" | "danger";
   // Text on the button that leaves without acting. For when "Keep as is" could be read as the action.
   leave?: string;
-  // What will and will not change. Built from the view seen when opening.
-  impact: (seen: WorkspaceView) => ReactNode;
+  // What will and will not change. Built from the view seen when opening. acted: this
+  // dialog has sent its action, so a change since then may be its own.
+  impact: (seen: WorkspaceView, acted: boolean) => ReactNode;
   // Uses the versions in seen, so a later change is refused, not overwritten.
   body: (seen: WorkspaceView, values: ActionValues) => IntentBody | null;
   // Evidence or a reason, recorded with the action.
@@ -116,7 +117,7 @@ function Form(props: Props & { close: () => void }) {
   }
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
     <div className="dialog-body">
-      {props.impact(seen)}
+      {props.impact(seen, sending || locked)}
       {props.children}
       {props.note && <Field label={props.note.label} hint={props.note.hint}>
         <textarea rows={2} maxLength={240} value={note} required={props.note.required}

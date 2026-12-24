@@ -77,7 +77,7 @@ Pin approved devices with long-lived secrets in platform credential stores.
 Keep only non-secret metadata in SQLite. Require confirmation on initial
 pairing and identity changes. Test revoked peers, forgetting, replay and
 automatic encrypted reconnect. Trust never renews a working grant. Offer
-30 minutes, 2 hours (default), 8 hours and 24 hours with explicit extension.
+30 minutes, 2 hours, 8 hours (default since 24 December 2026) and 24 hours with explicit extension.
 Expiry and exhausted usage pause new work and notify without losing task
 ownership. Invalidate revoked access promptly, including open sessions.
 

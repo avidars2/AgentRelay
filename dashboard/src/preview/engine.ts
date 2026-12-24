@@ -1,4 +1,5 @@
 import { noTasks } from "../shared/elsewhere";
+import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
@@ -108,8 +109,10 @@ function perform(state: State, body: IntentBody): string {
     }
     case "decide": return decide(state, body);
     case "message": {
-      const { kind: _, ...message } = body;
-      const summary = send(state, "operator", { ...message, kind: "instruction" });
+      const { kind: _, secretConfirmedFor, ...message } = body;
+      const secret = secretsIn(body.text).length > 0;
+      need(!secret || secretConfirmedFor, "invalid", credentialRefusal);
+      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } }, {}, secretConfirmedFor);
       const sent = view.messages.at(-1)!;
       state.moving.push(sent.id);
       // A role that nobody holds is no agent yet.
@@ -136,6 +139,9 @@ function perform(state: State, body: IntentBody): string {
     case "revoke": return people.revoke(state, body);
     case "wake": return chats.setWake(state, body);
     case "wake_all": return chats.setWakeAll(state, body);
+    case "wake_total": return chats.setWakeTotal(state, body);
+    case "inbox_hold": return chats.setInboxHold(state, body);
+    case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
     case "own_restarts": return people.recordAuthority(state, "own_restarts", setRestarts(state, body), null);

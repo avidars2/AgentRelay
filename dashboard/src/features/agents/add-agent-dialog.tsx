@@ -57,8 +57,9 @@ export function AddAgent() {
               workspace.</p>}
             <p className="callout" data-tone="warn"><strong>Nobody has tried these steps in the VS Code panel
               yet, or the setup for all folders.</strong> The steps for one folder were tried once in terminal sessions of the three
-              clients and worked. Waking was tried with simulated clients only. The ways it uses were tried once in the
-              VS Code panel with a test kit, not with this plugin and this service.</p>
+              clients and worked. Chats of all three were also woken there, Claude Code and
+              Codex by each other too, but in the VS Code panel waking was tried only with a test kit, not with this plugin and
+              this service.</p>
             <fieldset className="agent-clients">
               <legend>Client of the chat</legend>
               {setupClients.map(item => <label key={item}>

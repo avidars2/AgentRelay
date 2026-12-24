@@ -134,7 +134,8 @@ Stop on conflicting scope and ask the owner. Do not silently change risk.
 
 - Decide routine details, record reversible design choices, and ask about
   architecture, permissions, scope, security and cost before acting.
-- Run checks and self-review. Request a fresh review by another agent
+- Run checks and self-review, including the
+  [writing check](AGENTS.md#writing) for prose. Request a fresh review by another agent
   session or developer on the exact diff. Use approved tools and data only.
   Resolve findings and verify fixes. If unavailable, open a **draft** PR
   documenting the missing review and move to independent work. Do not

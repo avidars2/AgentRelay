@@ -1,6 +1,7 @@
 // Chats that joined through a connector (AR12): waking them, the limit of a
 // chain of texts, and what the Simulate menu lets happen to them.
 import type { Agent, Delivery, EndedChain, IntentBody, WakeCount, WakeRoute, WakeSetting, WorkspaceView } from "../contracts";
+import { reachOfYours } from "../shared/own-text";
 import { refreshWaiting, send, settle } from "./messages";
 import { textTier } from "./own";
 import { recordAuthority } from "./people";
@@ -38,6 +39,38 @@ export function setWakeAll(state: State, { enabled }: Body<"wake_all">) {
   state.view.waking.enabled = enabled;
   return changed(state, "wake_all", enabled ? "AgentRelay may wake chats again, each within its own setting."
     : "AgentRelay wakes no chat any more. Texts wait.");
+}
+
+export function setWakeTotal(state: State, { perHour }: Body<"wake_total">) {
+  const { waking } = state.view;
+  need(waking, "unavailable", none);
+  need(whole(perHour, waking.total.most), "invalid", `Choose at most ${waking.total.most} wakes an hour for the whole workspace.`);
+  waking.total.perHour = perHour;
+  return changed(state, "wake_total",
+    `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.`);
+}
+
+export function setInboxHold(state: State, { minutes }: Body<"inbox_hold">) {
+  const { waking } = state.view;
+  need(waking, "unavailable", none);
+  const { least, most } = waking.inboxHold;
+  need(whole(minutes, most) && minutes >= least, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
+  waking.inboxHold.minutes = minutes;
+  return changed(state, "inbox_hold", `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.`);
+}
+
+export function forgetFolder(state: State, { folder }: Body<"forget_folder">) {
+  const codex = state.view.waking?.codex;
+  need(codex, "unavailable", none);
+  const kept = codex.folders?.find(item => item.folder === folder);
+  need(!kept?.here, "conflict", "A chat works in this folder now. Its folder counts until it has gone.");
+  need(kept, "unknown_target", "No chat is remembered for this folder.");
+  codex.folders = codex.folders!.filter(item => item !== kept);
+  for (const program of codex.programs) if (program.blockedBy) {
+    program.blockedBy = program.blockedBy.filter(item => item !== folder);
+    if (!program.blockedBy.length) delete program.blockedBy;
+  }
+  return changed(state, "forget_folder", "A folder where this chat worked no longer keeps Codex programs from being started.");
 }
 
 export function setChain(state: State, { limit }: Body<"chain">) {
@@ -89,8 +122,9 @@ export function failClosed(state: State) {
 }
 
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
-const ways: Record<WakeRoute, string> = {
-  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
+const ways: Record<WakeCount["route"], string> = {
+  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call",
+  wait: "its open wait call", inbox: "its own look at the inbox"
 };
 const looks = {
   asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
@@ -98,7 +132,7 @@ const looks = {
 };
 type Outcome = WakeCount["outcome"];
 
-function count(agent: Agent, day: string, route: WakeRoute, outcome: Outcome, by: number) {
+function count(agent: Agent, day: string, route: WakeCount["route"], outcome: Outcome, by: number) {
   const { days } = agent.wakes!;
   const row = days.find(item => item.day === day && item.route === route && item.outcome === outcome);
   if (row) row.count += by;
@@ -110,7 +144,7 @@ function count(agent: Agent, day: string, route: WakeRoute, outcome: Outcome, by
 }
 
 // Counts one wake and writes it into the history, as the service does.
-export function addWake(state: State, agent: Agent, outcome: Outcome) {
+export function addWake(state: State, agent: Agent, outcome: Outcome, why = agent.reach?.reason) {
   const route = agent.claims?.wake;
   if (!agent.wakes || !route || route === "none") return;
   const { view } = state;
@@ -118,23 +152,24 @@ export function addWake(state: State, agent: Agent, outcome: Outcome) {
   if (outcome !== "refused") (state.woken[agent.id] ??= []).push(view.now);
   if (outcome === "unread" && route === "codex") state.ignored[agent.id] = (state.ignored[agent.id] ?? 0) + 1;
   record(state, { actor: "service", category: "authority", action: `wake ${outcome}`,
-    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${agent.reach?.reason}`
+    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${why}`
       : `Asked for a turn through ${ways[route]}. ${looks[outcome]}`}`,
     important: outcome === "refused" || outcome === "unread" });
 }
 
 // A new text for a connected chat that may not be woken. Counted once for it.
-export function refuseWakes(state: State, deliveries: Delivery[]) {
+export function refuseWakes(state: State, deliveries: Delivery[], sender: string) {
   for (const { agent: id, state: now } of deliveries) {
     const agent = findAgent(state.view, id);
-    if (now === "queued" && agent?.reach?.reason && isReachable(state.view, agent)) addWake(state, agent, "refused");
+    const reach = agent && (sender === "operator" ? reachOfYours(agent) : agent.reach);
+    if (now === "queued" && reach?.reason && isReachable(state.view, agent!)) addWake(state, agent!, "refused", reach.reason);
   }
 }
 
 // The notice left, and the chat called its inbox in the turn that it got.
 export function wakeChat(state: State, agent: Agent) {
   addWake(state, agent, "read");
-  readWaiting(state, agent.id);
+  read(state, agent.id);
 }
 
 const lines = ["I finished my part. Can you check it?", "I looked at it. One file is still missing.",
@@ -219,9 +254,38 @@ export function spendWakes(state: State, id: string) {
   if (other) textBetween(state, other.id, id);
 }
 
-// The chat looks, because it was woken or the operator asked it to. It reads
-// everything that waits.
+// The workspace has had all wakes of this hour. Agents that are gone since had
+// what is left, which the service counts too.
+export function spendTotal(state: State) {
+  const { view } = state;
+  if (!view.waking || view.waking.total.roomAt !== null) return;
+  const { perHour, lastHour } = view.waking.total;
+  (state.woken[""] ??= []).push(...Array.from({ length: perHour - lastHour }, () => view.now));
+  view.version++;
+  derive(state);
+}
+
+// The user asked the chat to look. When nothing could wake it for what waits, that
+// counts like a wake. At a limit it gets texts of agents only once in a while.
 export function readWaiting(state: State, id: string) {
+  const { view } = state;
+  const agent = findAgent(view, id);
+  const waiting = waitsFor(state, id);
+  if (!agent || !isActive(view, agent) || !(waiting.length || state.copies[id])) return;
+  if (view.waking && agent.wakes && agent.reach?.reason) {
+    if (agent.reach.yours && !waiting.some(item => item.sender === "operator")) {
+      if ((state.looked[id] ?? -Infinity) + view.waking.inboxHold.minutes * 60_000 > view.now) return;
+      state.looked[id] = view.now;
+    }
+    count(agent, dayOf(view.now), "inbox", "read", 1);
+    (state.woken[id] ??= []).push(view.now);
+    record(state, { actor: "service", category: "authority", action: "wake read", important: false,
+      summary: `${agent.name}: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake.` });
+  }
+  read(state, id);
+}
+// It reads everything that waits.
+function read(state: State, id: string) {
   const agent = findAgent(state.view, id);
   const waiting = waitsFor(state, id);
   if (!agent || !isActive(state.view, agent) || !(waiting.length || state.copies[id])) return;

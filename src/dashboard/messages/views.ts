@@ -2,6 +2,7 @@
 // identity, operation, digest or anything else of a transport is copied out.
 import type { Address, Delivery, HistoryEntry, Message } from "../../../dashboard/src/contracts.js";
 import { isNextPrimary, messageId, MessageRefused } from "./input.js";
+import { secretEvidence } from "../../../dashboard/src/shared/secret.js";
 import { redact } from "./redact.js";
 import { originOf, type DeliveryRow, type MessageRow } from "./store.js";
 
@@ -40,20 +41,25 @@ function writtenOn({ operation }: MessageRow) {
 }
 
 // Text is masked again when read, so a shape that is added later also covers older rows.
+// The one exception is a text that the operator confirmed.
+const textOf = (row: MessageRow) => row.confirmed ? row.body : redact(row.body);
+
 export function toMessage(row: MessageRow, deliveries: DeliveryRow[]): Message {
   return {
     id: idOf(row.seq), sender: row.sender, kind: row.kind as Message["kind"],
-    to: JSON.parse(row.address) as Address, text: redact(row.body), at: row.at, taskId: row.task,
+    to: JSON.parse(row.address) as Address, text: textOf(row), at: row.at, taskId: row.task,
     replyTo: row.reply_to === null ? null : idOf(row.reply_to), ackRequested: !!row.ack,
-    deliveries: deliveries.map(visible), ...writtenOn(row)
+    deliveries: deliveries.map(visible), ...row.confirmed && { secretConfirmed: true as const }, ...writtenOn(row)
   };
 }
 
 export function toEntry(row: MessageRow, deliveries: DeliveryRow[]): HistoryEntry {
+  const evidence = [row.confirmed ? secretEvidence : null,
+    row.superseded_by === null ? null : `Superseded by correction ${idOf(row.superseded_by)}.`].filter(note => note !== null);
   return {
     id: idOf(row.seq), at: row.at, actor: row.sender, category: "message", action: row.kind,
-    summary: redact(row.body), taskId: row.task, revision: null, taskVersion: null,
-    evidence: row.superseded_by === null ? null : `Superseded by correction ${idOf(row.superseded_by)}.`,
+    summary: textOf(row), taskId: row.task, revision: null, taskVersion: null,
+    evidence: evidence.length ? evidence.join(" ") : null,
     deliveries: deliveries.map(visible),
     // A text that a correction or a role change withdrew is no failure.
     important: deliveries.some(item => ["failed", "unsupported", "unknown"].includes(item.state)),

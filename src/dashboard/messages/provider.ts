@@ -11,6 +11,9 @@ import {
   transportEvent, type Posted
 } from "./input.js";
 import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
+import {
+  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere
+} from "../../../dashboard/src/shared/secret.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, originOf, ownOperation, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -29,6 +32,10 @@ export type MessageOptions = {
   // leaves, so a role change that nobody reports still counts. The primary
   // orchestrator gets a copy of text between agents.
   primary: (role: Role) => string | null;
+  // Whether this agent is on this computer for certain. A text that the operator
+  // confirmed although it looks like it holds a secret goes to no other one. Absent:
+  // to nobody.
+  isHere?: (agent: string) => boolean;
   clock?: () => number;
   timers?: Timers;
 };
@@ -37,7 +44,11 @@ export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
 // ageMs: how long ago it was written. heard: the depth that its sender had
 // reached elsewhere. reported: the same by the word of its machine alone.
 export type Carried = { ageMs: number; heard: Depth; reported: number };
-// A stored text, for the transport that hands it over. Masked like in the view.
+// What only some of the ways to store a text have. named: the readers that the operator
+// confirmed a text for that looks like it holds a secret.
+type Extra = { carried?: Carried; named?: string[]; mayRestart?: () => boolean };
+// A stored text, for the transport that hands it over. As in the view, so only one
+// that the operator confirmed is not masked.
 export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn">;
 // A text that the operator wrote on another computer of his, as that one brought it.
 export type OwnMessage = { machine: string; id: string; reader: string; text: string; replyTo: string | null; ackRequested: boolean; ageMs: number };
@@ -76,6 +87,9 @@ export type MessageService = MessageProvider & {
   received(messageId: string, agent: string): Delivery;
   // The texts that this agent could be handed now, oldest first. Nothing is offered.
   waitingFor(agent: string): string[];
+  // Those of them that the operator wrote on the signed-in page. No text that came
+  // over any other way is one, whatever name its sender has.
+  waitingFromOperator(agent: string): string[];
   // How many those are, for each agent that has any.
   waiting(): ReadonlyMap<string, number>;
   // Call after a commit that may have changed a session, a route, a tier or a
@@ -115,9 +129,11 @@ export type MessageService = MessageProvider & {
 
 // A turn of the managed session may take 120 s. After this an answer is late.
 export const answerTimeoutMs = 150_000;
-// How old a text may be when it leaves or is repeated: the default working
-// session. One that still waits then fails.
+// How old a text may be when it leaves or is repeated, whatever the length of
+// the session. One that still waits then fails.
 export const maxHoldMs = 2 * 60 * 60_000;
+// How the record names what send() stored. What post() and write() store begins with "post:".
+const sentPrefix = "send:";
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",
@@ -145,12 +161,12 @@ const defaultTimers: Timers = {
 };
 
 const vacant = (role: Role) => `No agent is the primary ${role} now. It is sent after you choose one.`;
-const digestOf = (message: Posted) => createHash("sha256").update(JSON.stringify([message.sender, message.kind,
-  message.to, message.text, message.taskId, message.replyTo, message.ackRequested])).digest("hex");
+const digestOf = (message: Posted, named?: readonly string[]) => createHash("sha256").update(JSON.stringify([message.sender, message.kind,
+  message.to, message.text, message.taskId, message.replyTo, message.ackRequested, ...named ? ["confirmed", ...[...named].sort()] : []])).digest("hex");
 const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 
 export function createMessageProvider(options: MessageOptions): MessageService {
-  const { db, transport, primary, clock = Date.now, timers = defaultTimers } = options;
+  const { db, transport, primary, isHere = () => false, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
   const chains = openChains(db);
   const listeners = new Set<() => void>();
@@ -249,6 +265,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Gives waiting text of each role to its primary of this moment. While nobody
   // is primary it stays where it is. Returns how many moved for each new holder.
+  // A confirmed text was confirmed for the holder of then. It never moves: every one
+  // fails right here, also while frozen, so none can leave when the role comes back.
   function followRoles(only: Role[] = store.waitingRoles()) {
     const moved = new Map<string, number>();
     for (const role of only) {
@@ -259,6 +277,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       store.atomic(() => {
         // One holder at a time, so a text that waits for two of them moves once.
         for (const holder of holders) {
+          for (const row of store.waiting(holder)) {
+            if (row.role === role && isKept(row)) store.move(row, "failed", secretMoved, null, at);
+          }
           moved.set(to, (moved.get(to) ?? 0) + store.handOver(holder, role, to, at));
           store.dropDouble(holder, role, "Not sent. The role moved to a session that already has this text.", at);
         }
@@ -275,11 +296,25 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     for (const agent of new Set([...agents, ...holders])) drain(agent);
   }
 
+  // A text that the operator confirmed although it looks like it holds a secret.
+  const isKept = (row: Pick<WaitingRoute, "sender" | "message">) => row.sender === "operator" && store.isConfirmed(row.message);
+  // Why such a text can reach nobody any more: its role has another holder than the
+  // one that was named, or that one is not on this computer.
+  function strayed(row: WaitingRoute): Barrier | null {
+    if (!isKept(row)) return null;
+    const holder = row.role === null ? row.agent : primary(row.role);
+    if (holder !== null && holder !== row.agent) return { state: "failed", reason: secretMoved };
+    return isNextPrimary(row.agent) || isHere(row.agent) ? null : { state: "failed", reason: secretStaysHere };
+  }
+
   // What the rules of this moment say about texts. Texts of one sender to one
   // reader share the answer, so ask for a new one whenever a rule may have changed.
   function barriers() {
     const known = new Map<string, Barrier | null>();
-    return ({ sender, agent, copy, role, origin }: Omit<WaitingRoute, "message">) => {
+    return (row: WaitingRoute) => {
+      const end = strayed(row);
+      if (end) return end;
+      const { sender, agent, copy, role, origin } = row;
       if (!transport.barrier) return null;
       const key = JSON.stringify([sender, agent, copy, role, origin]);
       if (!known.has(key)) known.set(key, transport.barrier({ sender, agent, copy: !!copy, role, ...origin === null ? {} : { origin } }));
@@ -293,7 +328,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   }
   // Whether this text could be handed to its reader now. Its role may have gone
   // to another session.
-  const isOpen = (row: Omit<WaitingRoute, "message">, barrier: ReturnType<typeof barriers>) =>
+  const isOpen = (row: WaitingRoute, barrier: ReturnType<typeof barriers>) =>
     (row.role === null || primary(row.role) === row.agent) && !barrier(row);
 
   // Offers waiting texts of one agent in order, until the transport defers one.
@@ -410,7 +445,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Asks the other modules before the transaction opens, because they may open
   // their own. With recordOnly no agent is given a turn for this message.
-  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0, back: string | null = null) {
+  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0,
+    back: string | null = null, confirmed = false) {
     const { sender } = message;
     const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
@@ -423,16 +459,17 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
         ? { state: "withdrawn" as const, reason: reasons.recorded }
         : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy, own) }));
-    return { message, operation, digest, targets, leads: lead === sender, depth, ageMs };
+    return { message, operation, digest, targets, leads: lead === sender, depth, ageMs, confirmed };
   }
 
   // Runs inside a transaction. The caller dispatches after it.
-  function write({ message, operation, digest, targets, leads, depth, ageMs }: ReturnType<typeof prepare>) {
+  function write({ message, operation, digest, targets, leads, depth, ageMs, confirmed }: ReturnType<typeof prepare>) {
     const at = clock();
     const seq = store.insertMessage({ operation, digest, sender: message.sender, kind: message.kind,
       address: JSON.stringify(message.to), body: message.text, at: at - ageMs, task: message.taskId,
       reply_to: message.replyTo === null ? null : seqOf(message.replyTo),
       ack: Number(message.ackRequested) });
+    if (confirmed) store.confirmText(seq);
     targets.forEach((target, position) => store.insertDelivery({ ...target, message: seq, position, changed: at }));
     if (depth) {
       chains.add(seq, message.sender, depth);
@@ -452,21 +489,21 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The recorded operation is looked up before any other check. A repeat
   // returns what was recorded then and sends nothing.
-  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried, mayRestart = () => true): Written {
+  function take(message: Posted, admit: () => string[], operation: string, extra: Extra = {}): Written {
     return unit(() => {
       outsideTransaction();
-      const digest = digestOf(message);
+      const digest = digestOf(message, extra.named);
       const known = store.byOperation(operation);
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried, mayRestart);
+      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, extra);
       return { id: idOf(seq), repeat: !!known, deliveries: store.deliveriesIn([seq]).map(row => visible(current(row))) };
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 },
-    mayRestart = () => true) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { carried, named, mayRestart = () => true }: Extra) {
+    const { ageMs, heard, reported } = carried ?? { ageMs: 0, heard: none, reported: 0 };
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
       : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
@@ -478,9 +515,17 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (message.kind === "correction" && message.taskId === null) {
       throw new MessageRefused("invalid", "A correction names the task that it corrects.");
     }
-    if ([message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {
-      throw new MessageRefused("invalid", "This text looks like it holds a credential. Remove it, then send again.");
+    // The operator can confirm his text, never a name that is stored next to it.
+    const kept = !!named && sender === "operator" && hasCredential(message.text);
+    if ([kept ? "" : message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {
+      throw new MessageRefused("invalid", credentialRefusal);
     }
+    if (kept && recipients.some(agent => !isNextPrimary(agent) && !isHere(agent))) {
+      throw new MessageRefused("forbidden", secretStaysHere);
+    }
+    if (kept && to.kind === "role" && primary(to.role) === null) throw new MessageRefused("unavailable", secretNeedsReader(to.role));
+    // Also a retry: the readers of then can be others now.
+    if (named && !sameReaders(named, recipients)) throw new MessageRefused("stale", secretOtherReaders);
     const first = message.replyTo === null ? undefined : store.bySeq(seqOf(message.replyTo));
     if (message.replyTo !== null && !first) {
       throw new MessageRefused("unknown_target", "The message that you answer is not in this workspace.");
@@ -492,12 +537,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (toOperator) stopAt(chains.nextAnswer(message, clock()));
     // The answer to a text from another computer of the operator goes back there too.
     const back = toOperator && first?.sender === "operator" ? originOf(first.operation) : null;
-    const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs, back);
+    const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs, back, kept);
     if (depth) refuseFull(prepared);
     const seq = store.atomic(() => {
       if (toOperator) chains.addAnswer(sender);
       return write(prepared);
     });
+    if (kept) store.remember(seq);
     // The operator takes part again. A role that nobody holds is no agent yet.
     if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) && !chains.isEmpty() && mayRestart()) letGoOn();
     dispatch(prepared);
@@ -554,10 +600,19 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function current(row: Addressed, barrier = barriers()): Addressed {
     if (row.state !== "queued") return row;
     if (clock() - row.at > maxHoldMs) return { ...row, state: "failed", reason: reasons.old };
+    const end = strayed(row);
+    if (end) return { ...row, state: "failed", reason: clean(end.reason) };
     const holder = row.role === null ? row.agent : primary(row.role);
     if (holder !== row.agent) return { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
     const barred = barrier(row);
-    return barred ? { ...row, reason: clean(barred.reason) } : row;
+    if (!barred) return row;
+    return { ...row, state: barred.state === "failed" ? "failed" : row.state, reason: clean(barred.reason) };
+  }
+
+  // The texts that could be handed to this agent now, oldest first.
+  function openFor(agent: string) {
+    const barrier = barriers();
+    return store.waiting(agent).filter(row => clock() - row.at <= maxHoldMs && isOpen(row, barrier));
   }
 
   // One query for the deliveries of a whole page, never one per message.
@@ -598,9 +653,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
     // The sender is always the operator. Throws MessageRefused for a refusal.
     async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
-      const { kind: _, expectedVersion: __, ...body } = parse(intent, input, "The message");
+      const { kind: _, expectedVersion: __, secretConfirmedFor, ...body } = parse(intent, input, "The message");
       const to = parse(recipientList, recipients, "The list of recipients");
-      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, `send:${body.operationId}`).deliveries;
+      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, sentPrefix + body.operationId, { named: secretConfirmedFor }).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {
@@ -611,7 +666,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
     write(input: Posted, admit: () => string[], carried?: Carried) {
       const message = parse(posted, input, "The message");
-      return take(message, admit, `post:${message.sender}:${message.operationId}`, carried);
+      return take(message, admit, `post:${message.sender}:${message.operationId}`, { carried });
     },
 
     writeOwn({ machine, id, reader, text, replyTo, ackRequested, ageMs }: OwnMessage, mayRestart: () => boolean) {
@@ -620,7 +675,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return take(message, () => {
         if (isFull(reader, "operator", 0, true)) throw new TextRefused("reader_full", reasons.crowded);
         return [reader];
-      }, ownOperation(machine, id), { ageMs, heard: none, reported: 0 }, mayRestart);
+      }, ownOperation(machine, id), { carried: { ageMs, heard: none, reported: 0 }, mayRestart });
     },
 
     recall(id: string, agent: string, reason: string) {
@@ -637,7 +692,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     read(id: string) {
       const row = store.bySeq(seqOf(id));
       if (!row) return null;
-      const { to: _, deliveries: __, ...text } = toMessage(row, []);
+      const { to: _, deliveries: __, secretConfirmed: ___, ...text } = toMessage(row, []);
       return text;
     },
 
@@ -660,10 +715,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
     unconfirmedCount: (agent: string) => store.unconfirmedCount(agent, clock() - maxHoldMs),
     received: (id: string, agent: string) => confirm(id, agent, "delivered"),
-    waitingFor(agent: string) {
-      const barrier = barriers();
-      return store.waiting(agent).filter(row => clock() - row.at <= maxHoldMs && isOpen(row, barrier)).map(row => idOf(row.message));
-    },
+    waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
+    waitingFromOperator: (agent: string) => openFor(agent)
+      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix)).map(row => idOf(row.message)),
     waiting() {
       const barrier = barriers();
       const counts = new Map<string, number>();
