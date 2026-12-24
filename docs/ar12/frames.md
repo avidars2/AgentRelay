@@ -818,12 +818,13 @@ the machine remove the mark too. Pairing again does not bring it back.
 | --- | --- |
 | Sessions | A chat with a session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer, but never make a chat of the other computer primary orchestrator or primary builder |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
-| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that session at home: whoever had started its session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that session at home, or remove the mark |
+| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that session at home: whoever had started its session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the session had come from home. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that session at home, or remove the mark |
 | A session that he started there by hand | Stays as it is while it lasts |
 | Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
 | His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine. The chat can answer as long as it has a session. If the store does not know his text any more, that entry ends with a reason and the answer is only at the chat's home |
-| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused or has an ended session, one of the computers is frozen, or the other one has not said over a new link what holds there |
+| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
+| A chat whose session has ended | His message to it is refused and not stored. The computer where he wrote says so |
 | Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
 
 These stay on each computer as before: its freeze, its pauses, its limits of texts
@@ -843,13 +844,13 @@ chat can say the name of another. A choice for the own key wins over one for the
 
 **Names.** No agent gets a name that contains "operator" or starts with the word
 "you", whoever starts its session. The page calls the operator "You" and "You, on"
-another computer. Capitals, accents, spaces, signs, small capitals and the Cyrillic
-and Greek letters and digits that look like those letters do not hide the word. A
-session that starts here with such a name is refused. A chat of the other computer
-with such a name works here without a name, and the history says so. A session from
-before this rule keeps its name and can be extended. Its next session needs another
-one. This is only the second line: what makes a text one of the operator is
-`from.agent`, see [A text](#a-text).
+another computer. Capitals, accents, spaces, signs, digits and the common letters
+that look like Latin ones do not hide the word. Such a list is never complete, so a
+rare letter can still pass. A session that starts here with such a name is refused.
+A chat of the other computer with such a name works here without a name, and the
+history says so. A session from before this rule keeps its name and can be extended.
+Its next session needs another one. What tells a message of the operator from one of
+an agent is `from.agent`, see [A text](#a-text).
 
 ### Its frames
 
