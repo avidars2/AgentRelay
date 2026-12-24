@@ -496,7 +496,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
           replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) },
         // One that cannot reach its reader now restarts nothing and uses nothing up.
-        () => stopOf(reader) === null && own.mayRestart());
+        () => stopOf(reader) === null && arrival({ sender: "operator", agent: reader, copy: false, role: null, origin: machine }) === null &&
+          own.mayRestart());
         return { message, reader };
       }
       const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, from!))?.session;
@@ -699,9 +700,9 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       // not take it back.
       restore.run(clock() - openMs);
       restoreOwn.run(clock() - openMs);
-      // Texts that waited when the last service ended.
       own.adoptAll();
       for (const agent of remotes.keys()) kinds.settle(agent, "remote");
+      // Texts that waited when the last service ended.
       for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");
       for (const { id } of devices.list()) if (own.agreed(id)) blocked.set(operatorAt(id), "");
     },

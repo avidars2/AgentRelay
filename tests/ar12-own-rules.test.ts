@@ -380,7 +380,8 @@ test("texts that wait when the mark goes are not handed over any more, in either
 });
 
 test("a text of his that cannot reach its reader restarts nothing and uses nothing up", slow, async t => {
-  const { f, line, iris, irisName } = await marked(t);
+  const { f, other, line: first, iris, irisName } = await marked(t);
+  let line = first;
   const moss = await joins(f, "Moss", "builder");
   await openRoutes(f);
   confirmed(await f.submit({ kind: "chain", limit: 1 }));
@@ -402,13 +403,29 @@ test("a text of his that cannot reach its reader restarts nothing and uses nothi
   const pause = (paused: boolean) => async () => confirmed(await f.submit({ kind: "pause", agentId: iris.id, paused }));
   assert.equal(await during("paused", pause(true), pause(false)), 1);
   assert.equal(await during("frozen", () => freeze(f, true), () => freeze(f, false)), 1);
+  // The other computer is frozen, or has not said over a new link what it holds.
+  const thereFrozen = (frozen: boolean) => async () => {
+    line.state({ frozen });
+    await settle(100);
+  };
+  assert.equal(await during("frozen there", thereFrozen(true), thereFrozen(false)), 1);
+  assert.equal(await during("over a new link", async () => {
+    line.socket.destroy();
+    await until(() => !f.machine(other.id)!.connected, "the lost link");
+    line = await open(f, other);
+    await line.does({ mark: first.mark });
+    await line.does({ mark: first.mark });
+  }, async () => {
+    line.state();
+    await settle(100);
+  }), 1);
   // The only one of this hour is still there, and after it there is none.
   assert.equal(await during("free", async () => {}, async () => {}), 0);
   assert.equal(await during("too many", async () => {}, async () => {}), 1);
   // Also when its session has ended.
   confirmed(await f.submit({ kind: "session", agentId: moss.id, durationMs: 8 * hour, confirmed: false }));
   f.time.advance(2 * hour + 1);
-  await line.does();
+  await line.does({ mark: first.mark });
   const wren = await joins(f, "Wren", "reviewer");
   await write(moss, wren.id, "Question at the end");
   await wren.call("inbox");
