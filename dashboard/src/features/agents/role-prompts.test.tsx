@@ -51,7 +51,7 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
   }
   const said = screen.getByRole("region", { name: "Role prompts" });
   expect(said).toHaveTextContent("The tier of the chat stays the ceiling. For a request in a message, the tier is an instruction to the chat that AgentRelay cannot enforce.");
-  expect(said).toHaveTextContent("For one from a chat on another computer, or from a managed guest, the service tells the chat to show it to you and wait, whatever its role prompt says.");
+  expect(said).toHaveTextContent("For one from a chat on another computer, the service tells the chat to show it to you and wait, whatever its role prompt says.");
   expect(said).toHaveTextContent("A message stays what another chat wrote.");
   expect(said).toHaveTextContent("The client of each chat still asks about edits and commands as you set it there.");
   expect(said).toHaveTextContent("from the computer where it joined");
