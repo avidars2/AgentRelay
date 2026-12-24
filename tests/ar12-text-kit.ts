@@ -19,7 +19,13 @@ export type Reply = { op: string; id: number; error?: string; reason?: string; m
   agents?: { id: string; name: string; role: string; primary: boolean; mayWrite: boolean }[] };
 export type Chat = Awaited<ReturnType<typeof chat>>;
 
-export const settle = (ms = 30) => new Promise(done => setTimeout(done, ms));
+// Until what is on its way has arrived, or nothing has for this long. Both ends run in
+// this process, so time alone proves little: on a busy machine it can be over before the
+// sockets were read. In each turn of the loop they are.
+export async function settle(ms = 30) {
+  await new Promise(done => setTimeout(done, ms));
+  for (let turn = 0; turn < 25; turn++) await new Promise(done => setImmediate(done));
+}
 
 export async function chat(f: Service, identity = new Identity(), hello: object | null = { client: "other" }) {
   const socket = connect(join(f.stateDirectory, "tasks.sock"));

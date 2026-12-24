@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { address, ready, slug, type Scenario, type Section, type Variation } from "./cells";
 
 export type Control = {
@@ -80,6 +80,21 @@ const undone: [name: RegExp, change: (page: Page) => Promise<void>][] = [
   [/^Iris$/, page => page.getByRole("main").getByRole("button", { name: "Flint", exact: true }).first().click()]
 ];
 
+// Within 3 seconds nothing may lie over a control that can be pressed. When it is free and the
+// press still took longer, the machine is slow, and it gets more time.
+async function press(target: Locator) {
+  try {
+    await target.click({ timeout: 3000 });
+  } catch (error) {
+    const free = await target.evaluate(item => {
+      const box = item.getBoundingClientRect();
+      return item.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }, undefined, { timeout: 3000 }).catch(() => false);
+    if (!free) throw error;
+    await target.click({ timeout: 15_000 });
+  }
+}
+
 async function use(page: Page, control: Control) {
   const target = page.locator(`[data-probe="${control.index}"]`);
   // The skip link is only drawn while the keyboard is on it.
@@ -97,8 +112,8 @@ async function use(page: Page, control: Control) {
   }
   // The operator presses the label of a control that is drawn as its label.
   const box = await target.boundingBox();
-  if (box && box.width > 2) return target.click({ timeout: 3000 });
-  await target.locator("xpath=ancestor::label[1]").click({ timeout: 3000 });
+  if (box && box.width > 2) return press(target);
+  await press(target.locator("xpath=ancestor::label[1]"));
 }
 
 // The kind of the notice that still lies over the control after the page was scrolled to show it.
