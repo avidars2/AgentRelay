@@ -88,13 +88,19 @@ npm test
 npm run build
 ```
 
-The browser test starts its own preview on port 4173, so stop yours first. The
-port is fixed for now. A setting for it, `DASHBOARD_E2E_PORT`, comes with #40:
+The browser tests start their own loopback preview on port 4173, so stop yours
+first, or set `DASHBOARD_E2E_PORT` for another port. Keep the Playwright browser
+cache outside tracked files.
 
 ```sh
 npm exec -- playwright install chromium --only-shell
 npm run e2e
 ```
+
+`npm run e2e` is a smoke set of about half a minute, and the only browser test
+in CI. `npm run e2e:full` checks every design, scenario and size. Start it by
+hand after a change to the page. [The evidence](../docs/ar4/evidence/README.md)
+says what each covers, how long the full run takes and when it last passed.
 
 `npm test` in the repository root builds and tests the service. The tests of the
 built page against a running service stay outside CI for AR4. With both builds
