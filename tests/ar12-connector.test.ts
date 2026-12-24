@@ -309,8 +309,10 @@ test("a chat gets its role prompt from join and status, and one of an older serv
   service.order.refuse.set("role", "invalid");
   for (const name of ["join", "status"]) assert.equal("role" in await own.ok(name), false, name);
   // The answers to other calls can bring it too, also a refusal. status keeps it when its own question for it fails.
-  service.order.extra = { role: rolePrompt };
+  service.order.withAgents = { role: rolePrompt };
   assert.deepEqual((await own.ok("status")).role, rolePrompt);
+  service.order.withAgents = {};
+  service.order.extra = { role: rolePrompt };
   assert.deepEqual((await own.ok("send", { toRole: "reviewer", text: "Hello" })).role, rolePrompt);
   service.order.refuse.set("send", "no_route");
   assert.match(JSON.stringify(await own.call("send", { toRole: "reviewer", text: "Hello" })), /You are a builder here/);

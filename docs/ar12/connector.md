@@ -415,7 +415,7 @@ without a name and messages between the two there. Also:
 11. Codex and Antigravity write to each other.
 12. The task tools and `report_usage`.
 13. A question from one chat to another is answered with the default role prompts, and nobody types anything into the
-    chat that receives it.
-14. Claude Code with the plugin: after `/compact` the chat calls `status` at the next prompt, and it is still woken.
+    chat that receives it. Seen in terminal sessions, with `reply` allowed for the session.
+14. Claude Code with the plugin: after `/compact` a wake brings the line too, and the chat calls `status`. With a typed prompt that was seen.
 
 What to try about waking is in [wake.md](wake.md#to-be-tried).
