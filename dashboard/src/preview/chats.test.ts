@@ -482,6 +482,24 @@ test("a longer time keeps the texts, and a shorter one fails only what was named
   for (const hours of [0, 49, 1.5]) expect(apply(start, { operationId: `h${hours}`, expectedVersion: 1, ...wait(start, hours) }).outcome).toMatchObject({ code: "invalid" });
 });
 
+test("a confirmed text that looks like a secret waits as long as any other, and is named with the others", () => {
+  const text = "Use gh" + "p_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123";
+  const start = seed("Joined chats");
+  const wait = (state: State, hours: number, failing = 0) => ({ kind: "text_wait", hours, failing, ...rules(state) }) as const;
+  const sent = done(done(start, wait(start, 6)), { kind: "message", to: { kind: "agent", id: "sable" }, text, taskId: null, replyTo: null,
+    ackRequested: false, secretConfirmedFor: ["sable"] });
+  const { id, at } = last(sent);
+  const state = (of: State) => of.view.messages.find(item => item.id === id)!.deliveries[0]!.state;
+  sent.view.now += 3 * 60 * 60_000;
+  const later = settled(sent);
+  expect(later.view.messages.find(item => item.id === id)).toMatchObject({ secretConfirmed: true, deliveries: [{ state: "queued" }] });
+  expect(later.view.textWait!.waitingSince).toContain(at);
+  const old = later.view.textWait!.waitingSince.filter(since => later.view.now - since > 2 * 60 * 60_000).length;
+  expect(apply(later, { operationId: "fewer", expectedVersion: later.view.version, ...wait(later, 2, old - 1) }).outcome).toMatchObject({ code: "stale" });
+  const shorter = done(later, wait(later, 2, old));
+  expect([state(shorter), shorter.view.textWait!.waitingSince.includes(at)]).toEqual(["failed", false]);
+});
+
 test("a text that waited longer than two hours fails and is not counted as waiting", () => {
   const state = seed("Joined chats");
   state.view.now += 2 * 60 * 60_000;
