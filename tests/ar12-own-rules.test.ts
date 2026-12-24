@@ -6,11 +6,11 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
-import { assembled, hour } from "./ar4-assembly-fixture.js";
-import { until } from "./ar4-devices-kit.js";
-import { across, freeze, joins, liar, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
+import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
+import { scripted, until } from "./ar4-devices-kit.js";
+import { across, freeze, joins, liar, meanwhile, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
 import { mark, ownOf, unmark } from "./ar12-own-kit.js";
-import { opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
 type State = { op: "own_state"; rev: string; seen: string | null; ask: boolean; mark: string | null; yours: string | null;
@@ -44,8 +44,13 @@ async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) {
     const rev = say(extra);
     await until(() => last()?.seen === rev, "the confirmation");
   };
+  // The same while the clock runs on. After many frames an answer waits for its turn.
+  const inTime = async (extra: object = {}) => {
+    const rev = say(extra);
+    await meanwhile([f], () => last()?.seen === rev, "the confirmation");
+  };
   const texts = () => line.own.filter(frame => frame.op === "own_text") as unknown as { id: string; from: string | null; to: string | null; text: string; replyTo: string | null }[];
-  return { ...line, mark: mine, say, does, texts, heard: last, ownText(to: string | null, text: string, extra: object = {}) {
+  return { ...line, mark: mine, say, does, inTime, texts, heard: last, ownText(to: string | null, text: string, extra: object = {}) {
     const frame = { op: "own_text", v: 1, id: token(), from: null, to, text, ageMs: 0, ack: false, replyTo: null, ...extra };
     line.tell(frame);
     return frame.id;
@@ -80,7 +85,7 @@ test("an older AgentRelay ignores the frames, never says the mark, and the stric
   const asked = line.own.length;
   assert.ok(asked <= 8, String(asked));
   assert.ok((line.own as State[]).every(frame => frame.grants === null && !frame.routes.length));
-  assert.deepEqual(ownOf(f, other.id), { here: true, there: null, counts: false });
+  assert.deepEqual(ownOf(f, other.id), { here: true, there: null, counts: false, agreed: false });
   const id = await f.start(f.view().clients[0]!, "Mallory", "builder");
   assert.equal(f.agent("Mallory").messaging.available, false);
   assert.equal((f.agent("Mallory")).home, undefined);
@@ -165,6 +170,64 @@ test("a chat that was revoked while the link was down stays out, also when the m
   assert.deepEqual([f.agent("Mallory"), f.agent("Eve").tier], [undefined, "B"]);
 });
 
+test("a revoke holds while another key claims the computer, and that key gets nothing of the mark", slow, async t => {
+  const { f, other, line } = await marked(t);
+  await line.does({ grants: [grant(mallory), grant("bb".repeat(16), { name: "Eve" })] });
+  confirmed(await f.submit({ kind: "revoke", agentId: f.agent("Mallory").id }));
+  line.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the lost link");
+  const impostor = await scripted(f.app.devices.port()!, { machine: other.id });
+  await (await impostor.open()).closed;
+  await until(() => f.machine(other.id)!.trust === "changed", "the other key");
+  // Something happens meanwhile, so that everything is looked at again.
+  await joins(f, "Wren", "builder");
+  const { fingerprint, identityWarning } = f.machine(other.id)!;
+  const decide = (key: string) => f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint: key,
+    warning: { fingerprint: identityWarning!.fingerprint, firstAt: identityWarning!.firstAt } });
+  confirmed(await decide(fingerprint!));
+  const back = await open(f, other);
+  back.state();
+  await back.does({ mark: line.mark });
+  await back.does({ mark: line.mark, grants: [grant(mallory), grant("cc".repeat(16), { name: "Moss" })] });
+  assert.deepEqual([f.agent("Mallory"), f.agent("Moss").tier], [undefined, "B"]);
+});
+
+test("a key that is accepted in place of the marked one starts without the mark", slow, async t => {
+  const { f, other, line } = await marked(t);
+  await line.does({ grants: [grant(mallory)], routes: [{ from: "builder", to: "reviewer", tier: "B" }] });
+  line.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the lost link");
+  const next = await scripted(f.app.devices.port()!, { machine: other.id });
+  await (await next.open()).closed;
+  await until(() => f.machine(other.id)!.trust === "changed", "the other key");
+  const { fingerprint, firstAt } = f.machine(other.id)!.identityWarning!;
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint, warning: { fingerprint, firstAt } }));
+  const opened = await other.open(next);
+  opened.tell({ op: "own_state", v: 1, rev: token(), seen: null, ask: true, mark: line.mark, yours: line.heard()!.mark, grants: [grant(mallory)], routes: [] });
+  await until(() => ownOf(f, other.id).there, "its claim");
+  await settle(100);
+  assert.deepEqual(ownOf(f, other.id), { here: false, there: true, counts: false, agreed: false });
+  assert.deepEqual([f.agent("Mallory"), f.view().own!.routes], [undefined, []]);
+});
+
+test("a chat that is kept here is named to no paired computer and cannot be reached from one", slow, async t => {
+  const { f, other, line } = await marked(t);
+  await openRoutes(f);
+  const wren = await joins(f, "Wren", "reviewer", { keepHere: true });
+  await line.does({ grants: [grant(mallory)] });
+  line.list([mallory]);
+  await until(() => f.agent("Mallory").state === "waiting", "the chat");
+  const wrenName = chatName(wren.id, other.id);
+  assert.equal((await line.said(line.ownText(wrenName, "To a kept chat"))).code, "unknown_agent");
+  assert.equal((await line.said(line.text(mallory, wrenName, "To a kept chat"))).code, "unknown_agent");
+  assert.equal(f.view().messages.length, 0);
+  // One that is paired and not marked.
+  const third = await (await liar(f, "d".repeat(32))).open();
+  third.state();
+  await until(() => third.last("chat_list"), "its list");
+  assert.deepEqual(third.last("chat_list")!.chats.map(item => item.claims?.folder), ["Iris"]);
+});
+
 test("a chat there cannot be named like the operator, and his own text says so by more than a name", slow, async t => {
   const { f, line, iris, irisName } = await marked(t);
   await openRoutes(f);
@@ -202,7 +265,7 @@ test("frames that are too large, malformed or too many change nothing, and the o
   assert.ok(f.view().policyVersion - policyVersion <= 20, String(f.view().policyVersion - policyVersion));
   // An end always counts.
   f.time.advance(61_000);
-  await line.does({ grants: [] });
+  await line.inTime({ grants: [] });
   assert.equal(f.view().agents.length, 1);
 });
 
@@ -260,7 +323,7 @@ test("the routes that it tells open nothing between chats here, and a third comp
   await until(() => other.last("chat_list"), "its list");
   assert.deepEqual(other.last("chat_list")!.chats.map(item => item.claims?.folder).sort(), ["Iris", "Moss"]);
   assert.equal(other.own.length, 0);
-  assert.deepEqual(ownOf(f, third.id), { here: false, there: null, counts: false });
+  assert.deepEqual(ownOf(f, third.id), { here: false, there: null, counts: false, agreed: false });
 });
 
 test("nothing is taken over a new link before both marks were said again", slow, async t => {
@@ -295,6 +358,18 @@ test("a mark taken back ends the chats of that computer and leaves its guests al
   assert.equal(f.agent("Neon").state, "waiting");
   await until(() => line.heard()!.mark === null, "the news");
   assert.equal(line.heard()!.grants, null);
+});
+
+test("a message of his that finds an ended session there says that it is the session of that chat", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [grant(mallory)] });
+  line.list([mallory]);
+  await until(() => f.agent("Mallory").state === "waiting", "the chat");
+  await tell(f, f.agent("Mallory").id, "Too late");
+  await until(() => line.texts().length, "the message");
+  line.state({ in: [{ id: line.texts()[0]!.id, state: "failed", code: "expired" }] });
+  await until(() => stateOf(f, "Too late").state === "failed", "what became of it");
+  assert.match(stateOf(f, "Too late").reason!, /working session of this chat has ended on its own computer/);
 });
 
 test("a freeze here stops what comes from there, and his text goes on afterwards", slow, async t => {
@@ -336,9 +411,63 @@ test("a tier that goes up and down makes twenty changes in a minute, and one tha
   // Eighteen that were free, and one more to take the tier away.
   assert.deepEqual([f.view().policyVersion - before, f.agent("Mallory").tier], [19, "A"]);
   f.time.advance(61_000);
-  await line.does({ grants: [grant(mallory, { left: 2 * hour })] });
+  await line.inTime({ grants: [grant(mallory, { left: 2 * hour })] });
   assert.equal(f.agent("Mallory").tier, "B");
 });
+
+const names = Array.from({ length: 16 }, (_, n) => n.toString(16).padStart(32, "0"));
+const all = (extra: object = {}, chats = names) => chats.map(name => grant(name, extra));
+// Says something that a minute has no room for. It is not confirmed until the next
+// one, and then the repeat of the same state does the rest.
+async function held(f: Service, line: Awaited<ReturnType<typeof open>>, grants: ReturnType<typeof grant>[]) {
+  const rev = line.say({ grants });
+  await until(() => line.heard()!.seen === null, "the answer that something waits");
+  return async () => {
+    f.time.advance(61_000);
+    line.say({ rev, grants: grants.map(item => ({ ...item, left: Math.max(0, item.left - 61_000) })) });
+    await meanwhile([f], () => line.heard()!.seen === rev, "the rest");
+  };
+}
+
+test("more new sessions than a minute allows start in the next one, and none is lost", slow, async t => {
+  const { f, line } = await marked(t);
+  // Ten changes for one chat, so that ten are left for fifteen others.
+  for (let n = 0; n < 10; n++) await line.does({ grants: [grant(names[0]!, { tier: n % 2 ? "A" : "B" })] });
+  const rest = await held(f, line, [grant(names[0]!, { tier: "A" }), ...all({}, names.slice(1))]);
+  assert.equal(f.view().agents.length, 1 + 1 + 10);
+  await rest();
+  assert.equal(f.view().agents.length, 1 + 16);
+});
+
+test("a higher tier and an earlier end that find no room are said to wait, and are done after the minute", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: all({ tier: "A" }) });
+  const mirrored = () => f.view().agents.filter(agent => agent.home);
+  const raised = await held(f, line, all());
+  assert.equal(mirrored().filter(agent => agent.tier === "B").length, 4);
+  await raised();
+  assert.ok(mirrored().every(agent => agent.tier === "B"));
+  // Twelve of the twenty were used for that. Eight are left, and sixteen for ends.
+  const soon = () => mirrored().filter(agent => agent.session!.expires < f.time.clock() + 40 * minute).length;
+  await line.does({ grants: all({ left: 50 * minute }) });
+  const sooner = await held(f, line, all({ left: 30 * minute }));
+  assert.equal(soon(), 8);
+  await sooner();
+  assert.equal(soon(), 16);
+});
+
+for (const [what, after] of [["an end", all({ tier: "A", left: 0 }, names.slice(0, 4))], ["a removal", []]] as const) {
+  test(`${what} uses up a change of the minute`, slow, async t => {
+    const { f, line } = await marked(t);
+    await line.does({ grants: all({ tier: "A" }) });
+    await line.does({ grants: [...after, ...all({ tier: "A" }, names.slice(4))] });
+    const rest = await held(f, line, [...after, ...all({}, names.slice(4))]);
+    const raised = () => f.view().agents.filter(agent => agent.home && agent.tier === "B").length;
+    assert.equal(raised(), 0);
+    await rest();
+    assert.equal(raised(), 12);
+  });
+}
 
 test("an end that comes nearer again and again has a limit in a minute, and the end itself counts at once", slow, async t => {
   const { f, line } = await marked(t);
@@ -347,7 +476,7 @@ test("an end that comes nearer again and again has a limit in a minute, and the 
   for (let n = 1; n <= 45; n++) line.say({ grants: [grant(mallory, { left: 8 * hour - n * 60_000 })] });
   await until(() => f.view().policyVersion >= before + 35, "the changes");
   await settle(150);
-  // Nineteen that were free, and one for each of sixteen chats.
+  // Nineteen that were free, and sixteen for all chats of that computer together.
   assert.equal(f.view().policyVersion - before, 35);
   line.say({ grants: [grant(mallory, { left: 0 })] });
   await until(() => f.view().policyVersion === before + 36, "the end");
@@ -430,9 +559,50 @@ test("a text of his that cannot reach its reader restarts nothing and uses nothi
   await write(moss, wren.id, "Question at the end");
   await wren.call("inbox");
   assert.equal((await write(wren, moss.id, "Answer at the end")).error, "chain_ended");
-  line.ownText(irisName, "To an ended session");
-  await until(() => f.view().messages.some(item => item.text === "To an ended session"), "the text");
-  assert.equal(stopped(), 1);
+  // Refused before it is stored, however many come.
+  const stored = f.view().messages.length;
+  for (let n = 0; n < 30; n++) line.ownText(irisName, `To an ended session ${n}`);
+  assert.equal((await line.said(line.ownText(irisName, "To an ended session"))).code, "expired");
+  assert.deepEqual([stopped(), f.view().messages.length], [1, stored]);
+  // It used nothing up: the only one of this hour still lifts the stop.
+  confirmed(await f.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  const last = line.ownText(irisName, "After the extension");
+  await until(() => f.view().messages.some(item => item.text === "After the extension"), "the text");
+  assert.ok(last);
+  assert.equal(stopped(), 0);
+});
+
+test("a restart of chains is counted only when one is stopped, and the count outlasts the service", slow, async t => {
+  const { f, other, line: first, iris, irisName } = await marked(t);
+  let line = first;
+  const moss = await joins(f, "Moss", "builder");
+  await openRoutes(f);
+  confirmed(await f.submit({ kind: "chain", limit: 1 }));
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 1 }));
+  const his = async (text: string) => {
+    line.ownText(irisName, text);
+    await until(() => f.view().messages.some(item => item.text === text), "the text");
+    return f.view().chains!.ended.length;
+  };
+  let round = 0;
+  const stop = async () => {
+    round++;
+    assert.equal((await write(moss, iris.id, `Question ${round}`)).error, undefined);
+    await iris.call("inbox");
+    assert.equal((await write(iris, moss.id, `Answer ${round}`)).error, "chain_ended");
+  };
+  for (const text of ["Nothing is stopped", "Still nothing"]) assert.equal(await his(text), 0);
+  await stop();
+  assert.equal(await his("The one of this hour"), 0);
+  await f.restart();
+  Object.assign(iris, await chat(f, iris.identity));
+  Object.assign(moss, await chat(f, moss.identity));
+  line = await open(f, other);
+  await line.inTime({ mark: first.mark });
+  line.state();
+  await line.inTime({ mark: first.mark });
+  await stop();
+  assert.equal(await his("One too many"), 1);
 });
 
 test("tier C that was confirmed here does not follow the session into another role", slow, async t => {

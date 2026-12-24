@@ -20,6 +20,18 @@ const edited = (f: Service, sql: string) => f.restart(() => {
   try { db.exec(sql); } finally { db.close(); }
 });
 
+// Two computers that lost their trust forget each other and pair as at first.
+async function pairAgain({ host, away, awayId, hostId }: Awaited<ReturnType<typeof twoMachines>>) {
+  const sides = [[host, awayId], [away, hostId]] as const;
+  for (const [f, id] of sides) confirmed(await f.submit({ kind: "device", machineId: id, action: "forget", fingerprint: null }));
+  assert.equal(away.app.devices.dial("127.0.0.1", host.app.devices.port()!), true);
+  await meanwhile([host, away], () => sides.every(([f, id]) => f.machine(id)?.presentedFingerprint), "both presentations");
+  for (const [f, id] of sides) {
+    confirmed(await f.submit({ kind: "device", machineId: id, action: "trust", fingerprint: f.machine(id)!.presentedFingerprint }));
+  }
+  await meanwhile([host, away], () => sides.every(([f, id]) => f.machine(id)!.connected), "the link");
+}
+
 test("one session and one route on one computer let two chats write to each other", slow, async t => {
   const { host, away, awayId, sable, iris, irisThere, sableThere } = await own(t);
   const shown = host.agent("Iris");
@@ -51,12 +63,12 @@ test("a mark on one side only changes nothing, on either computer", slow, async 
   await joins(host, "Sable", "builder");
   await joins(away, "Iris", "reviewer");
   await openRoutes(host);
-  assert.deepEqual(ownOf(host, awayId), { here: false, there: null, counts: false });
+  assert.deepEqual(ownOf(host, awayId), { here: false, there: null, counts: false, agreed: false });
   confirmed(await mark(host, awayId));
   await until(() => ownOf(host, awayId).there === false && ownOf(away, hostId).there === true, "the claim");
   await settle(100);
   assert.deepEqual([ownOf(host, awayId), ownOf(away, hostId)],
-    [{ here: true, there: false, counts: false }, { here: false, there: true, counts: false }]);
+    [{ here: true, there: false, counts: false, agreed: false }, { here: false, there: true, counts: false, agreed: false }]);
   for (const f of [host, away]) {
     assert.equal(f.view().agents.length, 1);
     assert.equal(f.view().clients.length, 1);
@@ -123,6 +135,21 @@ test("home decides about the end, the role, a pause and a lower tier, and the cl
   assert.ok(wren.id);
 });
 
+test("with clocks that differ by hours the end of a session here is judged by the clock here", slow, async t => {
+  const pair = await twoMachines(t);
+  const { host, away } = pair;
+  away.time.advance(5 * hour);
+  await meanwhile([host, away], () => host.machine(pair.awayId)!.connected && away.machine(pair.hostId)!.connected, "the link");
+  await joins(away, "Iris", "reviewer");
+  await markBoth(pair);
+  const { session } = await appears(host, "Iris");
+  assert.ok(Math.abs(session!.expires - host.time.clock() - 2 * hour) < minute, "two hours by the clock here");
+  assert.ok(away.agent("Iris").session!.expires - session!.expires > 4 * hour, "another time of day there");
+  host.time.advance(2 * hour + minute);
+  assert.ok(away.agent("Iris").session!.expires > away.time.clock() + hour);
+  assert.ok(!host.agent("Iris") || host.agent("Iris").state === "expired", "it is over here");
+});
+
 test("tier C arrives as B, is confirmed on each computer, and is asked for again after home took it", slow, async t => {
   const { host, away, iris, irisThere } = await own(t);
   refused(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: true }), "forbidden");
@@ -140,6 +167,11 @@ test("tier C arrives as B, is confirmed on each computer, and is asked for again
     await until(() => host.agent("Iris").home!.tier === tier, "the tier at home");
     assert.equal(host.agent("Iris").tier, there);
   }
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "A", confirmed: false }));
+  await until(() => host.agent("Iris").tier === "A", "tier A at home");
+  refused(await host.submit({ kind: "tier", agentId: irisThere, tier: "B", confirmed: false }), "forbidden");
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "C", confirmed: true }));
+  await until(() => host.agent("Iris").home!.tier === "C", "the tier at home");
   // Nor does C follow it into another role.
   confirmed(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: true }));
   confirmed(await away.submit({ kind: "role", agentId: iris.id, role: "builder", primary: false }));
@@ -208,6 +240,30 @@ test("a session that seems longer than any, as after a crash and a clock set bac
   assert.ok(host.agent("Iris").session!.expires <= host.time.clock() + longest);
 });
 
+test("a session that the task console took away while the service was stopped does not come back", slow, async t => {
+  const { host, away, awayId, irisThere } = await own(t);
+  await joins(away, "Wren", "reviewer");
+  await appears(host, "Wren");
+  // What tasks.js operator does with {"op":"revoke"}. The page is not part of it.
+  await edited(host, `DELETE FROM task_grants WHERE session = '${irisThere}'`);
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  confirmed(await away.submit({ kind: "pause", agentId: away.agent("Iris").id, paused: true }));
+  confirmed(await away.submit({ kind: "pause", agentId: away.agent("Wren").id, paused: true }));
+  await until(() => host.agent("Wren").home!.paused, "the next state");
+  assert.equal(host.agent("Iris"), undefined);
+});
+
+test("a mark that was taken away and set again before a start is no revoke of the chats", slow, async t => {
+  const { host, away, awayId, hostId } = await own(t);
+  await cut(host, away, awayId);
+  confirmed(await unmark(host, awayId));
+  await host.restart();
+  confirmed(await mark(host, awayId));
+  await meanwhile([host, away], () => !ownOf(away, hostId).here, "the end of the old mark");
+  confirmed(await mark(away, hostId));
+  await meanwhile([host, away], () => host.agent("Iris")?.home, "the chat");
+});
+
 test("one that he revoked before the marks were set stays out as well", slow, async t => {
   const pair = await across(t);
   confirmed(await pair.host.submit({ kind: "revoke", agentId: pair.irisThere }));
@@ -244,14 +300,8 @@ test("to forget a computer and to pair it again is a new start for its chats", s
   assert.ok(wren.id);
   for (const [f, id] of [[host, awayId], [away, hostId]] as const) {
     confirmed(await f.submit({ kind: "device", machineId: id, action: "revoke", fingerprint: null }));
-    confirmed(await f.submit({ kind: "device", machineId: id, action: "forget", fingerprint: null }));
   }
-  assert.equal(away.app.devices.dial("127.0.0.1", host.app.devices.port()!), true);
-  await meanwhile([host, away], () => host.machine(awayId)?.presentedFingerprint && away.machine(hostId)?.presentedFingerprint, "both presentations");
-  for (const [f, id] of [[host, awayId], [away, hostId]] as const) {
-    confirmed(await f.submit({ kind: "device", machineId: id, action: "trust", fingerprint: f.machine(id)!.presentedFingerprint }));
-  }
-  await meanwhile([host, away], () => host.machine(awayId)!.connected && away.machine(hostId)!.connected, "the link");
+  await pairAgain(pair);
   confirmed(await mark(host, awayId));
   confirmed(await mark(away, hostId));
   await meanwhile([host, away], () => ["Iris", "Wren"].every(name => host.agent(name)?.home) && away.agent("Sable")?.home, "the chats on both");
@@ -267,6 +317,9 @@ test("one that he starts over an ended one stays his, and what else home says st
   await appears(host, "Iris");
   host.time.advance(2 * hour + minute);
   const id = await host.start({ fingerprint: key }, "Iris by hand", "reviewer");
+  // Nor does a start of the service take the ended one for a revoke.
+  await host.restart();
+  await meanwhile([host, away], () => ownOf(host, pair.awayId).counts, "the marks");
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
   await joins(away, "Wren", "reviewer");
   await appears(host, "Wren");
@@ -361,6 +414,17 @@ test("a kept chat stays kept with its next session, whatever way it starts, unti
   assert.equal(waiting(back.fingerprint)!.keptBefore, undefined);
 });
 
+test("a kept chat that was revoked before a restart is kept again in its next session without a choice", slow, async t => {
+  const { host, away, awayId } = await own(t);
+  const wren = await chat(host);
+  confirmed(await host.submit({ kind: "revoke", agentId: await host.start(wren, "Wren", "builder", { keepHere: true }) }));
+  await host.restart();
+  await host.start(await chat(host, wren.identity), "Wren", "builder");
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  await settle(100);
+  assert.deepEqual([host.agent("Wren").keptHere, away.agent("Wren")], [true, undefined]);
+});
+
 test("a chat with a borrowed name changes nothing for the one that is kept", slow, async t => {
   const { host, away } = await own(t);
   const claims = { client: "codex", name: "wren" };
@@ -384,9 +448,18 @@ test("a chat with a borrowed name changes nothing for the one that is kept", slo
   assert.deepEqual([host.agent("Wren").keptHere, away.agent("Wren")], [true, undefined]);
   // The choice for its own key also wins over that for the name.
   confirmed(await host.submit({ kind: "revoke", agentId: secondId }));
-  await chat(host, second.identity, claims);
+  let again = await chat(host, second.identity, claims);
   await until(() => host.view().clients.some(item => item.fingerprint === second.fingerprint), "the second one");
   assert.equal(before(second.fingerprint), undefined);
+  // Also at its next session without a choice, and at the one after that.
+  for (const time of ["next", "last"]) {
+    const agentId = await host.start(again, `Second ${time}`, "builder");
+    await appears(away, `Second ${time}`);
+    confirmed(await host.submit({ kind: "revoke", agentId }));
+    again = await chat(host, second.identity, claims);
+    await until(() => host.view().clients.some(item => item.fingerprint === second.fingerprint), "the second one again");
+    assert.equal(before(second.fingerprint), undefined);
+  }
 });
 
 test("a session from before the rule for names keeps its name, and its next one needs another", slow, async t => {
@@ -407,7 +480,8 @@ test("no agent gets a name that reads as the operator", slow, async t => {
   const { host } = await own(t);
   const moss = await chat(host);
   for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator", "\u00f8perat\u00f8r", "\u1d0f\u1d18\u1d07\u0280\u1d00\u1d1b\u1d0f\u0280",
-    "you", "You, on Laptop", "\u0443ou", "y\u200bou", "\u201cYou\u201d (Studio)"]) {
+    "you", "You, on Laptop", "\u0443ou", "y\u200bou", "\u201cYou\u201d (Studio)",
+    "\u03a5ou", "y o u", "y.o.u, on Laptop", "\u03b3ou", "\u04afou", "yo\u057d"]) {
     refused(await host.submit({ kind: "grant", clientId: moss.fingerprint, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }), "invalid");
   }
   await host.start(moss, "Opera fan", "builder");
@@ -424,6 +498,9 @@ test("one route is enough for a text that crosses, two are the stricter, and nei
   assert.equal((await write(sable, irisThere, "Closed there")).error, "route_tier");
   await route(away, "builder", "reviewer", "C");
   await until(() => host.view().own!.routes[0]!.tier === "C", "the route of Laptop");
+  await route(host, "builder", "reviewer", "A");
+  assert.equal((await write(sable, irisThere, "Closed here")).error, "route_tier");
+  await route(host, "builder", "reviewer", "B");
   await write(sable, irisThere, "Open again");
   await waits(away, "Open again");
   // Removing the route here does not close it while Laptop has one.
@@ -540,6 +617,15 @@ test("freeze and pause on either computer hold his text, and one that looks like
   assert.ok(id);
 });
 
+test("an agent cannot write to the operator at the other computer by his address", slow, async t => {
+  const { host, away, hostId, iris } = await own(t);
+  await openRoutes(away);
+  const { error } = await write(iris, `operator@${hostId}`, "To him directly");
+  assert.equal(error, "unknown_agent");
+  await settle(100);
+  assert.deepEqual([away.view().messages.length, host.view().messages.length], [0, 0]);
+});
+
 test("his text has ten places of its own there and takes none of the local operator's", slow, async t => {
   const { host, away, iris, irisThere } = await own(t);
   for (let n = 1; n <= 11; n++) await tell(host, irisThere, `Text ${n}`);
@@ -577,7 +663,8 @@ test("his text lets stopped chains on both computers go on, on the other one onl
   assert.equal(await lifted(), true);
   confirmed(await away.submit({ kind: "own_restarts", perHour: null }));
   assert.deepEqual([await lifted(), await lifted(), await lifted()], [true, true, true]);
-  refused(await away.submit({ kind: "own_restarts", perHour: 121 }), "invalid");
+  for (const perHour of [0, -1, 1.5, 121]) refused(await away.submit({ kind: "own_restarts", perHour }), "invalid");
+  for (const perHour of [1, 120]) confirmed(await away.submit({ kind: "own_restarts", perHour }));
   assert.ok(sable.id);
 });
 
@@ -639,10 +726,17 @@ for (const side of ["host", "away"] as const) {
 
 test("trust that goes takes the mark along, and pairing again does not bring it back", slow, async t => {
   const pair = await own(t);
-  const { host, awayId } = pair;
+  const { host, away, awayId, hostId } = pair;
   confirmed(await host.submit({ kind: "device", machineId: awayId, action: "revoke", fingerprint: null }));
   assert.equal(host.agent("Iris"), undefined);
   assert.deepEqual([ownOf(host, awayId).here, host.view().own!.routes], [false, []]);
+  confirmed(await away.submit({ kind: "device", machineId: hostId, action: "revoke", fingerprint: null }));
+  await pairAgain(pair);
+  await settle(100);
+  for (const [f, id] of [[host, awayId], [away, hostId]] as const) {
+    assert.deepEqual(ownOf(f, id), { here: false, there: null, counts: false, agreed: false });
+    assert.deepEqual([f.view().agents.length, f.view().own!.routes], [1, []]);
+  }
 });
 
 test("a restart and a lost link keep the sessions, and nothing is handed over before both said it again", slow, async t => {
