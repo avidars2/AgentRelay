@@ -310,6 +310,28 @@ test("a message that woke past a limit does not do it again as long as it can wa
   assert.equal(stateOf(f, "His").state, "queued");
 });
 
+test("without a limit on the number one message still wakes past a limit only once", slow, async t => {
+  const { f, line, who, says } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: null });
+  let at = watch(who);
+  await settle();
+  says(line, "His");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.equal(spent(f), 2);
+  // It is still unread, and the chat listens again.
+  at = watch(who);
+  await settle(150);
+  assert.deepEqual([at.done, spent(f), stateOf(f, "His").state], [false, 2, "queued"]);
+  const wait = who.start("wait", { ms: 1_000 });
+  await settle(100);
+  f.time.advance(1_001);
+  assert.deepEqual([(await wait.answer()).texts, spent(f)], [[], 2]);
+  // Another one can.
+  says(line, "Another");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.equal(spent(f), 3);
+});
+
 test("a message that woke its chat below the limit and was not read wakes nobody past it", slow, async t => {
   const { f, line, iris, who, id, says } = await atLimit(t);
   await act(f, { kind: "own_restarts", perHour: 1 });
@@ -542,6 +564,8 @@ test("the reason of a limit names the next use only for a message that can still
   says(line, "His");
   assert.equal((await at.answer()).end, "waiting");
   assert.notEqual(roomAt(f), null);
+  const had = () => f.view().messages.filter(item => item.hadWake).map(item => item.text);
+  assert.deepEqual(had(), ["His"]);
   // It has had its use and is still unread. A text of an agent is refused beside it.
   const wait = who.start("wait", { ms: 1_000 });
   await settle();
@@ -560,5 +584,6 @@ test("the reason of a limit names the next use only for a message that can still
   await waits(f, "Another of his");
   await settle(150);
   assert.match(refusals().at(-1)!, /The next one can at/);
+  assert.deepEqual(had(), ["His"]);
   assert.equal(at.done, false);
 });

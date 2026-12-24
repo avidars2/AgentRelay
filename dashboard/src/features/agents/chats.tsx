@@ -84,7 +84,7 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
   // Those that this view leaves out as well.
   const unseen = Math.max(0, (agent.textsFromOwn ?? 0) - mine.filter(message => message.writtenOn !== undefined).length);
   const ofAgents = total - mine.length - unseen;
-  const whys = [...mine.map(message => message.writtenOn), ...unseen ? ["another"] : []].flatMap(writtenOn => whyYoursWaits(view, agent, writtenOn) ?? []);
+  const whys = [...mine, ...unseen ? [{ writtenOn: "another" }] : []].flatMap(message => whyYoursWaits(view, agent, message) ?? []);
   return <span className="agent-stack"><ul className="agent-texts" aria-label={`Texts that wait for ${agent.name}`}>
     {texts.slice(0, textsShown).map(message => <li key={message.id}>
       <span>From {writer(message)}, {ago(view, message.at)}</span>

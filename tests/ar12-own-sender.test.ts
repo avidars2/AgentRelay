@@ -99,7 +99,7 @@ test("one that was revoked here, or paused on either computer, does not direct",
   await until(() => !away.agent("Fable").home!.paused, "the end of the pause");
   assert.equal((await read())[1], true);
   confirmed(await away.submit({ kind: "revoke", agentId: fableThere }));
-  assert.deepEqual(await read(), ["own computer", false, `A ${there}. The operator revoked its access. It is not the orchestrator. ${asData}`, null]);
+  assert.deepEqual(await read(), ["own computer", false, `A ${there}. That computer does not list it any more, or the operator revoked its access here. It is not the orchestrator. ${asData}`, null]);
 });
 
 test("one whose session here has ended does not direct", slow, async t => {

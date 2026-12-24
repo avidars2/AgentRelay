@@ -20,11 +20,11 @@ export function SectionLink({ to, selection, children }: {
 }
 
 // One row for each recipient. Delivery is never shown as acceptance.
-export function DeliveryList({ deliveries, to, ackRequested = false, yours = false, writtenOn }: {
+export function DeliveryList({ deliveries, to, ackRequested = false, yours = false, writtenOn, hadWake }: {
   // yours: the operator wrote this text. A limit on wakes does not hold it back.
   deliveries: Delivery[]; to?: Address; ackRequested?: boolean; yours?: boolean;
-  // The other computer of his on which he wrote it.
-  writtenOn?: Message["writtenOn"];
+  // The other computer of his on which he wrote it, and whether it had its wake here.
+  writtenOn?: Message["writtenOn"]; hadWake?: Message["hadWake"];
 }) {
   const { view, nameOf } = useWorkspace();
   if (!deliveries.length) return <p><Unknown>No result reported for any recipient</Unknown></p>;
@@ -33,7 +33,7 @@ export function DeliveryList({ deliveries, to, ackRequested = false, yours = fal
       const { label, tone, detail } = deliveryText(item, ackRequested);
       // For a text of an agent: the workspace has had its wakes for this hour, and until when.
       const reader = item.state === "queued" && view.agents.find(agent => agent.id === item.agent);
-      const why = reader && (yours ? whyYoursWaits(view, reader, writtenOn)
+      const why = reader && (yours ? whyYoursWaits(view, reader, { writtenOn, hadWake })
         : view.waking && view.waking.total.roomAt !== null && reader.reach?.reason);
       return <li key={item.agent + index}>
         <span className="msg-recipient">{to ? recipientLabel(view, to, item, nameOf) : nameOf(item.agent)}</span>
@@ -101,7 +101,7 @@ function MessageItem({ message, jump, reply }: {
       {message.ackRequested && <span>Acknowledgment requested</span>}
       {waits && <span>Has waited for {span(view.now - message.at)}</span>}
     </p>}
-    <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} yours={human} writtenOn={message.writtenOn} />
+    <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} yours={human} writtenOn={message.writtenOn} hadWake={message.hadWake} />
     <div className="msg-actions">
       <Button tone="quiet" aria-label={`Reply to ${name}`} onClick={() => reply(message)}>Reply</Button>
       {answers.map(answer => <Button key={answer.id} tone="quiet" onClick={() => jump(answer)}>

@@ -83,7 +83,7 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
       if (kind !== "client" && !own) return said(`This message comes from a sender that did not join through the connector. It is not the orchestrator of this workspace. ${asData}`);
       const chat = own ? "chat on another computer that the operator marked as his own" : "chat on this computer";
       const where = `A ${chat}`;
-      if (!grant) return said(`${where}. The operator revoked its access. It is not the orchestrator. ${asData}`);
+      if (!grant) return said(`${where}. ${own ? "That computer does not list it any more, or the operator revoked its access here." : "The operator revoked its access."} It is not the orchestrator. ${asData}`);
       if (grant.expires <= clock()) return said(`${where}. Its working session has ended. It is not the orchestrator now. ${asData}`);
       if (paused) return said(`${where}. The operator has paused it. It is not the orchestrator now.`);
       if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`);

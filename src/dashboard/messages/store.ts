@@ -114,8 +114,12 @@ export function openStore(db: DatabaseSync) {
   const byOperation = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m WHERE m.operation = ?`);
   const bySeq = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m WHERE m.seq = ?`);
   const total = prepare<{ total: number }>("SELECT COUNT(*) AS total FROM dash_messages");
+  // At most half of them came from other computers of the operator, so that no such
+  // computer pushes everything else off the page.
   const newest = prepare<MessageRow>(
-    `SELECT * FROM (SELECT ${row} FROM dash_messages m ORDER BY m.seq DESC LIMIT ?) ORDER BY seq`);
+    `SELECT * FROM (SELECT ${row} FROM dash_messages m WHERE m.operation NOT LIKE 'own:%' OR m.seq IN
+      (SELECT seq FROM dash_messages WHERE operation >= 'own:' AND operation < 'own;' ORDER BY seq DESC LIMIT ?1 / 2)
+      ORDER BY m.seq DESC LIMIT ?1) ORDER BY seq`);
   const page = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m
     WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
       AND (?3 IS NULL OR m.body LIKE ?3 ESCAPE '\\' OR m.sender LIKE ?3 ESCAPE '\\'
