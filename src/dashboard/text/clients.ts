@@ -264,7 +264,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
-    const { grant, lead } = sender === "operator" ? { grant: null, lead: null } : rules.senderOf(sender);
+    const { grant, lead } = sender === "operator" ? { grant: null, lead: null } : rules.senderOf(sender, clock());
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
     const from = { sender, grant, lead, paused };
