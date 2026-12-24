@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
+import ts from "typescript";
 import { notice } from "../src/connector/chat.js";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { assembled } from "./ar4-assembly-fixture.js";
@@ -21,16 +22,23 @@ type Result = { isError?: boolean; content: { type: string; text: string }[] };
 type Hook = ($: object, e: object, next: (e: object) => unknown) => unknown;
 const says = (text: string, isError = false): Result => ({ isError, content: [{ type: "text", text }] });
 
-// The parts of a client that the mod uses. Time passes only with tick().
+let clients = 0;
+
+// The parts of a client that the mod uses. Time passes only with tick(). Every
+// client loads the file afresh, because the mod keeps its state in it.
 async function client(listen: () => Promise<Result>, submit: () => Promise<object> = async () => ({ text: notice })) {
-  const { register } = await import(join(plugin, "hooks/register.js")) as { register(on: (event: string, hook: Hook) => void): void };
+  const { register } = await import(`${join(plugin, "hooks/register.js")}?${++clients}`) as { register(on: (event: string, hook: Hook) => void): void };
   const hooks = new Map<string, Hook>();
   register((event, hook) => { hooks.set(event, hook); });
   let run = () => {};
-  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true };
+  const seen = { listens: [] as unknown[][], submits: [] as object[], server: true,
+    connecting: undefined as undefined | (() => Promise<void>) };
   const $ = {
     clock: { every(ms: number, fn: () => void) { assert.equal(ms, 1000); run = fn; } },
-    mcp: { connect: async (name: string) => ({ isConnected: seen.server, server: `plugin:agentrelay:${name}` }),
+    mcp: { async connect(name: string) {
+      await seen.connecting?.();
+      return { isConnected: seen.server, server: `plugin:agentrelay:${name}` };
+    },
       call(...args: unknown[]) { seen.listens.push(args); return listen(); } },
     prompt: { submit(input: object) { seen.submits.push(input); return submit(); } }
   };
@@ -115,23 +123,82 @@ test("a notice that Stop holds back is dropped after an hour", async t => {
   assert.deepEqual([c.seen.submits.length, c.seen.listens.length], [1, 2]);
 });
 
-test("the mod calls again at once after a call that was cut off late", async () => {
-  for (const cut of [async () => { throw Error("cut off"); }, async () => says("no response for 30s", true)]) {
+test("the mod calls again at once after a long call, and pauses after a short one", async () => {
+  for (const over of [async () => { throw Error("cut off"); }, async () => says("no response for 30s", true), async () => says("AgentRelay: nothing waits yet.")]) {
     let end = () => {};
-    const c = await client(async () => { await new Promise<void>(done => { end = done; }); return cut(); });
+    const c = await client(async () => { await new Promise<void>(done => { end = done; }); return over(); });
     await c.tick(10);
     end();
     await settle(5);
-    await c.tick();
+    // Without another tick, so no second passes in which a wake could be lost.
     assert.equal(c.seen.listens.length, 2);
-    // One that fails at once is not repeated at once.
     end();
     await settle(5);
     await c.tick(6);
     assert.equal(c.seen.listens.length, 2);
     await c.tick();
     assert.equal(c.seen.listens.length, 3);
+    assert.deepEqual(c.seen.submits, []);
   }
+});
+
+test("a call that does not end is given up before 100 seconds, and its late notice still counts", async () => {
+  const ends: ((_: Result) => void)[] = [];
+  const c = await client(() => new Promise(done => { ends.push(done); }));
+  await c.tick(95);
+  assert.equal(ends.length, 1);
+  await c.tick();
+  assert.equal(ends.length, 2);
+  // Never a third, so that calls do not pile up in a client that ends none.
+  await c.tick(400);
+  assert.equal(ends.length, 2);
+  // The end of the first one makes room and starts nothing.
+  ends[0]!(says("AgentRelay: listening ended."));
+  await settle(5);
+  await c.tick();
+  assert.deepEqual([ends.length, c.seen.submits.length], [3, 0]);
+  ends[1]!(says(notice));
+  await settle(5);
+  await c.tick();
+  assert.deepEqual([ends.length, c.seen.submits.length], [3, 1]);
+});
+
+test("a server that does not answer, and a submit that waits, do not keep the mod from listening", async () => {
+  const c = await client(async () => says(notice), () => new Promise(() => {}));
+  const slow: (() => void)[] = [];
+  c.seen.connecting = () => new Promise(done => { slow.push(done); });
+  await c.tick(96);
+  assert.equal(slow.length, 2);
+  // The one that was given up must not call as well.
+  slow[0]!();
+  await settle(5);
+  assert.equal(c.seen.listens.length, 0);
+  slow[1]!();
+  c.seen.connecting = undefined;
+  await settle(5);
+  await c.tick(3);
+  // The submit waits for the end of a turn. One waits at a time.
+  assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
+  await c.tick(200);
+  assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
+});
+
+test("Claude Code can load the mod: `$` goes only to functions at the top of the file", () => {
+  // It refuses the whole file otherwise, and the user sees nothing of that.
+  const file = ts.createSourceFile("register.js", readFileSync(join(plugin, "hooks/register.js"), "utf8"), ts.ScriptTarget.Latest, true);
+  const top = new Set(file.statements.filter(ts.isFunctionDeclaration).map(each => each.name?.text));
+  const given: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isIdentifier(node) && node.text === "$" && !ts.isParameter(node.parent)) {
+      // Else only $.noun.event(...) at the call.
+      if (ts.isCallExpression(node.parent)) given.push(node.parent.expression.getText());
+      else assert.match(node.parent.parent.parent.getText(), /^\$\.[a-z]+\.[a-z]+\(/);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  assert.deepEqual(given.sort(), ["deliver", "deliver", "listen", "submit", "tick"]);
+  for (const name of given) assert.ok(top.has(name), name);
 });
 
 const claude = (session: string) => ({ env: { CLAUDE_CODE_SESSION_ID: session, ANOTHER_VALUE: "private" }, name: "sable" });
