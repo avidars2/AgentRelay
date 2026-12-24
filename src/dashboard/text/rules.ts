@@ -12,7 +12,7 @@ export type Denial = { code: Extract<RefusalCode, "no_route" | "route_tier">; re
 // reader's was. pausedSender: the operator paused the sender.
 export type Standing = { from: Pick<Grant, "role" | "tier"> | null; to: Role | null; route: Tier | null; pausedSender: boolean };
 
-const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
+export const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
 export function createTextRules(db: DatabaseSync) {
   const byKey = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE fingerprint=?");

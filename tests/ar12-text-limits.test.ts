@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test } from "node:test";
+import { defaultRolePrompt } from "../dashboard/src/shared/role-prompts.js";
 import { createMessageProvider } from "../src/dashboard/messages/index.js";
 import type { Answer } from "../src/dashboard/text/client-frames.js";
 import { createClientTransport } from "../src/dashboard/text/client-transport.js";
@@ -466,7 +467,8 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
     rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, active: () => [], others: () => [], denial: () => null,
       judge: () => null, standing: () => { throw Error("not asked here"); } },
     timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
-    wakes: { tell: () => true, read() { looks++; }, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, nameOf: () => null, lastOf: () => null });
+    wakes: { tell: () => true, read() { looks++; }, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, nameOf: () => null, lastOf: () => null,
+    prompts: { of: defaultRolePrompt } });
   let open = true, looks = 0;
   const frames: Answer[] = [];
   const caller = { fingerprint: "key", end() {}, send(frame: Answer) { frames.push(frame); return open; } };
@@ -506,7 +508,8 @@ test("an open wait ends with its session by its own timer, with that reason", ()
     rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, active: () => [], others: () => [], denial: () => null,
       judge: () => null, standing: () => { throw Error("not asked here"); } },
     timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
-    wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => false, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, nameOf: () => null, lastOf: () => null });
+    wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => false, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, nameOf: () => null, lastOf: () => null,
+    prompts: { of: defaultRolePrompt } });
   const ends: unknown[] = [];
   const caller = { fingerprint: "key", end() {}, send(frame: Answer) { if ("end" in frame) ends.push(frame.end); return true; } };
   calls.receive(caller, { op: "text", call: "hello", id: 1, client: "other" });
