@@ -116,7 +116,14 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
-- [ ] **AR11 · Remote operator access** Planned to follow AR4, before AR7.
+- [ ] **AR12 · Existing chats** Planned to follow AR4, before AR11.
+  See the [brief](milestones/AR12.md) and
+  [epic #57](https://github.com/avidars2/AgentRelay/issues/57). A chat that is already open in
+  VS Code joins the workspace, appears in the dashboard and exchanges text
+  with the other chats. A message starts a turn in an idle chat where its
+  client supports that.
+
+- [ ] **AR11 · Remote operator access** Planned to follow AR12, before AR7.
   See the [brief](milestones/AR11.md). Reach the
   dashboard through a relay that cannot read or act, keep an enrolled
   browser signed in and extend sessions from there.
