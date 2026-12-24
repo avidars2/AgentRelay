@@ -2,7 +2,7 @@ import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
-import { seenTask, type Body, type Done, type Step } from "./tasks.js";
+import { noTasks, seenTask, type Body, type Done, type Step } from "./tasks.js";
 
 export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
 
@@ -43,13 +43,21 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
       : `There is no limit on work from ${from} to ${to} now.` };
 }
 
-// The primary orchestrator gets a copy of the texts between agents, and a copy
-// never crosses to another machine.
-const onlySupporting = "A chat on another computer can only be a supporting orchestrator here.";
+// The primary orchestrator directs new tasks and gets a copy of the texts between
+// agents. The primary builder is offered the tasks. Neither crosses to another
+// machine. The primary reviewer only gets the texts for its role, and those do.
+const onlySupporting: Partial<Record<Role, string>> = {
+  orchestrator: "A chat on another computer can only be a supporting orchestrator here.",
+  builder: "A chat on another computer can only be a supporting builder here. Tasks do not go there."
+};
+function checkPrimary(role: Role, isRemoteChat: boolean) {
+  const reason = onlySupporting[role];
+  need(!reason || !isRemoteChat, "forbidden", reason!);
+}
 
 export function role({ tx }: Step, intent: Body<"role">, isRemoteChat: (agentId: string) => boolean): Done {
   checkPolicy(tx, intent.policyVersion);
-  need(!intent.primary || intent.role !== "orchestrator" || !isRemoteChat(intent.agentId), "forbidden", onlySupporting);
+  if (intent.primary) checkPrimary(intent.role, isRemoteChat(intent.agentId));
   const from = intent.primary ? tx.holder(intent.role) : null;
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
@@ -93,7 +101,8 @@ export function replace({ tx, name }: Step, intent: Body<"replace">, isRemoteCha
     "There is nothing to move. That agent is not primary and no task is listed.");
   need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
   const directs = next.role === "orchestrator";
-  need(!takesRole || !directs || !isRemoteChat(replacementId), "forbidden", onlySupporting);
+  if (takesRole) checkPrimary(next.role, isRemoteChat(replacementId));
+  need(!tasks.length || !isRemoteChat(replacementId), "forbidden", noTasks);
 
   tasks.forEach(({ taskId, taskVersion }, index) => {
     try {

@@ -5,7 +5,7 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -97,8 +97,21 @@ export type EndedChain = {
   reported?: true;
 };
 
+// guest: a program that AgentRelay runs text through. client: a chat that joined
+// on this machine. remote: a chat that joined on another paired machine. A task
+// never goes to a remote one, and it is never the primary orchestrator or builder.
+export type AgentKind = "guest" | "client" | "remote";
+
 export type Agent = {
   id: string;
+  // Absent: it has not said how it takes text, or it is not reported. The kind
+  // stays, also while the agent is away and once its access was revoked.
+  kind?: AgentKind;
+  // Only for a remote chat whose machine is linked now: that machine does not list
+  // this chat any more, because its session there is over for good. It never comes
+  // back under this name, so the session here can be revoked. Absent: it is
+  // listed, or nothing is known now.
+  unlisted?: true;
   name: string;
   machine: string | null;
   role: Role;
@@ -142,6 +155,8 @@ export type Agent = {
 // or work until the operator grants a session.
 export type Client = {
   id: string;
+  // Absent: it is no chat, or has not said so yet. A guest is not reported here.
+  kind?: Exclude<AgentKind, "guest">;
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;

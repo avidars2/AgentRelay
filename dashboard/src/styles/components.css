@@ -69,7 +69,9 @@
   .dialog-body ul { list-style: disc; padding-left: 1.25rem; }
   .dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1.25rem; }
   .menu {
-    z-index: 50; min-width: 13rem; max-width: 22rem; padding: .25rem; background: var(--raised); color: var(--text);
+    position: relative; z-index: 50; min-width: 13rem; max-width: 22rem; padding: .25rem;
+    /* A long menu scrolls, so every item can be reached. */
+    max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; background: var(--raised); color: var(--text);
     border: 1px solid var(--line); border-radius: var(--round); box-shadow: 0 12px 32px rgb(0 0 0 / .22); font-size: .875rem;
   }
   .menu-item { display: grid; padding: .4rem .625rem; border-radius: calc(var(--round) * .6); cursor: pointer; outline: none; }

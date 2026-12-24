@@ -3,7 +3,7 @@
 import { isTerminal } from "../../task-lifecycle.js";
 import type { TaskService } from "../../task-service.js";
 import type {
-  Agent, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
+  Agent, AgentKind, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
 import type { Report } from "../wake/index.js";
 type Overview = ReturnType<TaskService["overview"]>;
@@ -11,7 +11,9 @@ type TaskRow = Overview["tasks"][number];
 
 // An authenticated connection, with or without a working session. The owner
 // of the client socket reports these. The task service only knows grants.
-export type Connected = { fingerprint: string; machine: string | null; connectedAt: number | null };
+export type Connected = { fingerprint: string; machine: string | null; connectedAt: number | null;
+  // Another machine speaks for this chat.
+  remoteChat?: true };
 
 // What the owner of working sessions knows about them. Null means that it
 // does not know. An id without an entry is not known at all.
@@ -108,8 +110,9 @@ export function people(
   messaging: (agentId: string) => Capability,
   known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
   // Each part is absent when nobody reports it.
-  { waiting, lapsed, claims, shared, wakes }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
-    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report } = {}
+  { waiting, lapsed, claims, shared, wakes, kindOf, isUnlisted }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
+    kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -133,6 +136,7 @@ export function people(
   const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 },
     ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
   const said = (fingerprint: string) => claims ? { claims: claims.get(fingerprint) ?? null } : {};
+  const kind = (session: string) => { const kind = kindOf?.(session); return kind ? { kind } : {}; };
   // Not reported by any client yet.
   const unknown = { provider: null, model: null } as const;
   const agents = sessions.map((grant): Agent => {
@@ -148,6 +152,7 @@ export function people(
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
       session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
+      ...kind(grant.session), ...isUnlisted?.(grant.session) && { unlisted: true as const },
       ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }, ...wakes?.(grant.session)
     };
   });
@@ -158,12 +163,13 @@ export function people(
     agents.push({
       id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
       state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
-      session: null, messaging: messaging(session), ...texts(session)
+      session: null, messaging: messaging(session), ...kind(session), ...texts(session)
     });
   }
   const keys = new Set(sessions.map(grant => grant.fingerprint));
   const clients = connected.filter(link => !keys.has(link.fingerprint)).map((link): Client => ({
     id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt,
+    ...link.remoteChat ? { kind: "remote" as const } : claims?.has(link.fingerprint) ? { kind: "client" as const } : {},
     ...said(link.fingerprint)
   }));
   return { agents, clients };

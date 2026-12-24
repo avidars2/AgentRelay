@@ -44,7 +44,7 @@ your mark.
 ## Wording
 
 Every text of this design is in `words.ts`. `words.test.tsx` has one row for each
-with the condition in the view that makes it true. It draws the page in all nine
+with the condition in the view that makes it true. It draws the page in all ten
 scenarios, in many states of the source and at several marks, and fails when a text
 shows without its condition, is missing, or has no row. `numbers.test.tsx` works out
 every count, time and name again from the view and the record, and compares the page
@@ -65,7 +65,7 @@ with them. Labels and details of the shared alerts are not part of it.
   which the last view arrived, the same as the shared bar, so the lists, the times and
   "Caught up" all belong to that view, also when the design is chosen during the outage.
 
-## In the nine scenarios
+## In the ten scenarios
 
 The first mark, and what the briefing says from there.
 
@@ -80,6 +80,7 @@ The first mark, and what the briefing says from there.
 | Conflicting instructions | 34 min ago | 2 | Two conflicts, changed identity | A partly done bake, an unconfirmed stop |
 | Completed | 55 min ago | 0 | Nothing | Nothing. Move the mark back to read the finished work |
 | Joined chats | 55 min ago | 13 | An approval | One delivery between agents |
+| Paired computers | 55 min ago | 9 | An approval | One delivery between agents |
 
 ## What it deliberately does not do
 

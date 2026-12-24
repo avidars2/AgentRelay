@@ -212,6 +212,7 @@ export async function assemble(options: AssemblyOptions) {
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
+      kindOf: kinds.of, isUnlisted: chats.unlisted,
       wakes,
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });

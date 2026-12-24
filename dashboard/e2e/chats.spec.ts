@@ -223,4 +223,88 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-limit`);
   });
+
+  test("shows chats of other paired computers, and what this computer cannot do for them", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Overview", "Paired computers");
+    const chats = page.getByRole("region", { name: "Chats that joined" });
+    await expect(chats.getByRole("listitem").filter({ hasText: "Heron" }).filter({ hasText: "On another computer" })).toContainText("Build laptop");
+    await expect(chats).toContainText("Another computer says so.");
+    await sound(page);
+    await look(page, `${design}-paired-overview`);
+    await chats.scrollIntoViewIfNeeded();
+    await look(page, `${design}-paired-overview-chats`, true);
+
+    await goTo(page, "Agents");
+    await page.getByRole("button", { name: /^Heron/ }).first().click();
+    const detail = page.getByRole("region", { name: "Details of Heron" });
+    await expect(detail).toContainText("Build laptop says it is Claude Code 2.1.357");
+    await expect(detail).toContainText("Only Build laptop can wake it");
+    await expect(detail).toContainText("Only texts of this computer.");
+    await sound(page);
+    await look(page, `${design}-paired-agents`, true);
+
+    const client = page.getByRole("region", { name: "Clients without a working session" });
+    await expect(client).toContainText("Design PC says it works in a folder named website");
+    await client.getByRole("button", { name: /^Start a working session/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Start a working session" });
+    await dialog.getByLabel("Name").fill("Linden");
+    await dialog.getByLabel("Role").selectOption("orchestrator");
+    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await expect(dialog).toContainText("Linden starts as supporting orchestrator.");
+    await sound(page);
+    await look(page, `${design}-paired-grant`, true);
+    await dialog.getByRole("button", { name: "Start working session" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: /^Linden/ }).first().click();
+    const linden = page.getByRole("region", { name: "Details of Linden" });
+    await expect(linden.getByRole("button", { name: "Make primary orchestrator" })).toHaveAccessibleDescription(/can only be a supporting orchestrator/);
+    await linden.getByRole("button", { name: "Change role or position" }).click();
+    const role = page.getByRole("dialog", { name: "Change the role of Linden" });
+    await expect(role.getByLabel(/^Position/).getByRole("option")).toHaveText(["Supporting"]);
+    await sound(page);
+    await look(page, `${design}-paired-role`);
+    await role.getByLabel("Role").selectOption("builder");
+    await expect(role.getByLabel(/^Position/).getByRole("option")).toHaveText(["Supporting"]);
+    await role.getByLabel("Role").selectOption("reviewer");
+    await role.getByLabel(/^Position/).selectOption("primary");
+    await expect(role).toContainText("Texts that agents write to the role reviewer go to this chat on Design PC.");
+    await sound(page);
+    await look(page, `${design}-paired-reviewer`);
+    await role.getByRole("button", { name: "Keep as is" }).click();
+
+    // Its own computer does not list the old chat any more.
+    await page.getByRole("button", { name: /^Moss/ }).first().click();
+    const moss = page.getByRole("region", { name: "Details of Moss" });
+    await expect(moss).toContainText("Design PC does not list this chat any more");
+    await sound(page);
+    await look(page, `${design}-paired-unlisted`, true);
+    await moss.getByRole("button", { name: "Revoke the session of Moss" }).click();
+    const revoke = page.getByRole("dialog", { name: "Revoke the session of Moss" });
+    await expect(revoke).toContainText("It does not come back under this name.");
+    await sound(page);
+    await look(page, `${design}-paired-revoke`);
+    await revoke.getByRole("button", { name: "Revoke session" }).click();
+    await expect(revoke).toHaveCount(0);
+    await expect(moss).toContainText("No working session");
+    await expect(moss.getByRole("button", { name: "Revoke the session of Moss" })).toHaveCount(0);
+
+    // The service forgets what a computer said once it is away.
+    await simulate(page, /^Disconnect Build laptop/);
+    await page.getByRole("button", { name: /^Heron/ }).first().click();
+    await expect(detail).toContainText("Build laptop says nothing about it now");
+    await expect(detail).toContainText("Then revoke this session in Machines.");
+    await sound(page);
+    await look(page, `${design}-paired-away`, true);
+    await page.getByRole("button", { name: "Add an agent" }).click();
+    const add = page.getByRole("dialog", { name: "Add an agent" });
+    await add.getByRole("list", { name: "A chat on another paired computer" }).scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-paired-add`);
+    await add.getByRole("button", { name: "Close" }).click();
+    await goTo(page, "Machines");
+    await sound(page);
+    await look(page, `${design}-paired-machines`, true);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
 });

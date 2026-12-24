@@ -30,12 +30,17 @@ export type Story = {
   machines?: Record<string, Partial<Machine>>;
   extraMachine: Machine;
   client: string;
+  // Its machine, where that is not the Design PC.
+  clientOn?: string;
   // What the waiting client says about itself.
   claims?: Claims;
   // Set when chats have joined through a connector.
   joined?: Required<Pick<WorkspaceView, "waking" | "chains">>;
   // What the chats that joined say about themselves, and which thread of Codex.
+  // They joined on the computer that runs the workspace.
   chats?: Record<string, Claims & { perHour?: number; thread?: string }>;
+  // Chats that joined on another paired computer and have a session here too.
+  away?: Record<string, Claims & { machine: string; unlisted?: true }>;
   // Added to the routes that every scenario has.
   routes?: RouteRule[];
   unavailable?: Partial<Record<IntentKind, Capability>>;
@@ -353,11 +358,11 @@ export const stories: Record<Scenario, Story> = {
         { ack: true, got: { flint: "accepted", sable: "acknowledged", moss: "acknowledged" } }]
     ]
   },
-  // The normal day, with five chats that joined. Iris is woken and reads. Flint
+  // The normal day, with five chats that joined on the Studio Mac. Iris is woken and reads. Flint
   // has had its two wakes of this hour. Sable is a Codex chat that left two wakes
   // unread. Rowan and Moss name one Codex thread, so neither of them is woken.
   "Joined chats": {
-    ...normalDay, client: "client-juniper", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
+    ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
     joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
@@ -380,6 +385,38 @@ export const stories: Record<Scenario, Story> = {
       ...[290, 175].map((ago): Event => [ago, "service", "wake", "sable", "unread"]),
       [12, "iris", "say", "message", "sable", "Good. Which files did you change?", { task: "canyon-lights", answers: "sable" }],
       [6, "iris", "say", "message", "flint", "How long will the package still take?", { task: "demo-1" }]
+    ]
+  },
+  // The normal day, with chats on three paired computers. Heron joined on the
+  // Build laptop and has a session here. Moss joined on the Design PC, where its
+  // session is over. The chat got a new one there, so it waits as a new client.
+  "Paired computers": {
+    ...normalDay, client: "client-linden", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
+    claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
+    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+      chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
+        sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
+    routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
+      { from: "reviewer", to: "orchestrator", tier: "B" }],
+    chats: {
+      iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
+      rowan: { client: "claude-code", version: "2.1.357", folder: "/work/website", wake: "claude-code" },
+      flint: { client: "antigravity", version: "1.6.4", folder: "/work/example-game", wake: "listen" },
+      sable: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "codex", thread: "game" },
+      wren: { client: "claude-code", version: "2.1.357", folder: "/work/map-tools", wake: "claude-code" }
+    },
+    away: { heron: { machine: "mobile", client: "claude-code", version: "2.1.357", folder: "map-tools", wake: "none" },
+      moss: { machine: "remote", client: "codex", version: "0.180.0", folder: "website", wake: "none", unlisted: true } },
+    agents: { moss: { provider: null, model: null, usage: null } },
+    events: [
+      // No task goes to Moss, so Flint hands the loading stall to Sable here.
+      ...normalDay.events.filter(event => event[3] !== "load-stall" || event[0] > 62),
+      [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "sable" }],
+      ...work("load-stall", "sable", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
+      [31, "iris", "say", "message", "heron", "Can you read the exporter notes on your computer?", { got: { heron: "delivered" } }],
+      [28, "heron", "say", "message", "iris", "I read them. The zoom levels are wrong in two places.",
+        { answers: "iris", got: { iris: "delivered" } }],
+      [28, "service", "wake", "iris", "read"]
     ]
   }
 };

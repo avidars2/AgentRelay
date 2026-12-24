@@ -25,7 +25,7 @@ export function setWake(state: State, { agentId, enabled, perHour }: Body<"wake"
   const setting = wakeSetting(state, { enabled, perHour });
   const agent = findAgent(state.view, agentId);
   need(agent, "unknown_target", "That agent is not in this workspace.");
-  need(agent.wake, "unavailable", `Waking does not apply to ${agent.name}.`);
+  need(agent.wake, "invalid", "This agent is a managed guest, or a chat on another computer. Nothing here can wake it.");
   agent.wake = setting;
   return changed(state, "wake", enabled
     ? `AgentRelay may wake this chat up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
@@ -185,8 +185,8 @@ export function fillCopies(state: State, id: string) {
   const { view } = state;
   const reader = findAgent(view, id);
   if (!view.chains || !isActive(view, reader)) return;
-  const pair = view.agents.filter(item => item.id !== id && isActive(view, item)).flatMap(from => view.agents
-    .filter(to => to.id !== id && to.id !== from.id && isActive(view, to) && mayWrite(view, from, to)).map(to => ({ from, to })))[0];
+  const pair = view.agents.filter(item => item.id !== id && !state.away[item.id] && isActive(view, item)).flatMap(from => view.agents
+    .filter(to => to.id !== id && to.id !== from.id && !state.away[to.id] && isActive(view, to) && mayWrite(view, from, to)).map(to => ({ from, to })))[0];
   if (!pair) return;
   state.copies[id] = mostCopies;
   view.chains.copiesFull = [{ at: view.now, sender: pair.from.id, to: { kind: "agent", id: pair.to.id }, replyTo: null }];

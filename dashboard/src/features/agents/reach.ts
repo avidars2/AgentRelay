@@ -6,8 +6,9 @@ import { count } from "./model";
 const clients: Record<Claims["client"], string> = {
   "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", other: "another client"
 };
-export const saysItIs = ({ client, version }: Claims) =>
-  `Says it is ${clients[client]}${version === null ? "" : ` ${visible(version)}`}`;
+// from: the other computer whose word this is, for a chat that joined there.
+export const saysItIs = ({ client, version }: Claims, from: string | null = null) =>
+  `${from === null ? "Says it is" : `${from} says it is`} ${clients[client]}${version === null ? "" : ` ${visible(version)}`}`;
 
 // Characters that show nothing or turn the direction of text around are drawn
 // as escapes, as the connector does, so a name cannot be shown reversed.
@@ -77,6 +78,6 @@ export const refusals = {
   copy_full: (reader: string) => `Too many copies wait for ${reader}, who gets a copy of each text between other agents.`,
   reader_full: "When too many texts wait for it, the service refuses more until it reads them."
 };
-export const whyEnded = ({ to, limit }: EndedChain, chains: NonNullable<WorkspaceView["chains"]>) => limit !== "perAgent"
-  ? refusals.chain_ended(chains.limit)
+export const whyEnded = ({ to, limit, reported }: EndedChain, chains: NonNullable<WorkspaceView["chains"]>) => limit !== "perAgent"
+  ? refusals.chain_ended(chains.limit) + (reported ? " Another computer says so. This one did not count that many itself." : "")
   : refusals.write_limit(chains.perAgent, to.kind === "agent" && to.id === "operator" ? "you" : "agents");
