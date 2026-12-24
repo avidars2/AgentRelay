@@ -372,6 +372,36 @@ test("a message of his that finds an ended session there says that it is the ses
   assert.match(stateOf(f, "Too late").reason!, /working session of this chat has ended on its own computer/);
 });
 
+test("a message of an agent that is refused as expired there still speaks of the session of its sender", slow, async t => {
+  const { f, line, iris } = await marked(t);
+  await openRoutes(f);
+  await line.does({ grants: [grant(mallory)] });
+  line.list([mallory]);
+  await until(() => f.agent("Mallory").state === "waiting", "the chat");
+  assert.equal((await write(iris, f.agent("Mallory").id, "From Iris")).error, undefined);
+  await until(() => line.asked().length, "the message");
+  line.state({ in: [{ id: line.asked()[0]!.id, state: "failed", code: "expired" }] });
+  await until(() => stateOf(f, "From Iris").state === "failed", "what became of it");
+  assert.match(stateOf(f, "From Iris").reason!, /session of the sender has ended there/);
+});
+
+test("a message of his from there leaves an open approval as it is", slow, async t => {
+  const { f, line, irisName } = await marked(t);
+  const { builder } = await f.team();
+  const id = await f.delivered({ work: "push", title: "Push the hall" });
+  await f.step(builder, "accept", id);
+  await f.step(builder, "start", id);
+  const before = f.view();
+  assert.equal(before.approvals.length, 1);
+  const text = line.ownText(irisName, "Yes, approved");
+  line.state({ out: [{ id: text, want: "go" }] });
+  await until(() => f.view().messages.some(item => item.text === "Yes, approved"), "the message");
+  assert.deepEqual([f.view().approvals, f.view().policyVersion, f.row(id).version], [before.approvals, before.policyVersion, before.tasks.find(task => task.id === id)!.version]);
+  assert.notEqual((await f.step(builder, "start", id)).execute, true);
+  confirmed(await f.operate("decide", id, { approvalId: before.approvals[0]!.id, approved: true, note: "Go" }));
+  assert.equal((await f.step(builder, "start", id)).execute, true);
+});
+
 test("a freeze here stops what comes from there, and his text goes on afterwards", slow, async t => {
   const { f, line, iris, irisName } = await marked(t);
   await openRoutes(f);

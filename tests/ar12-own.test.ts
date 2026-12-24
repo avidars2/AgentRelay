@@ -141,8 +141,11 @@ test("with clocks that differ by hours the end of a session here is judged by th
   away.time.advance(5 * hour);
   await meanwhile([host, away], () => host.machine(pair.awayId)!.connected && away.machine(pair.hostId)!.connected, "the link");
   await joins(away, "Iris", "reviewer");
-  await markBoth(pair);
-  const { session } = await appears(host, "Iris");
+  confirmed(await mark(host, pair.awayId));
+  confirmed(await mark(away, pair.hostId));
+  // The jump may drop the link only now, so the clocks go on during the wait.
+  await meanwhile([host, away], () => ownOf(host, pair.awayId).counts && ownOf(away, pair.hostId).counts && host.agent("Iris"), "the chat");
+  const { session } = host.agent("Iris");
   assert.ok(Math.abs(session!.expires - host.time.clock() - 2 * hour) < minute, "two hours by the clock here");
   assert.ok(away.agent("Iris").session!.expires - session!.expires > 4 * hour, "another time of day there");
   host.time.advance(2 * hour + minute);
@@ -219,6 +222,8 @@ test("a session that he started himself and revoked does not come back with the 
 test("a session that a crash left without its chat is known again at the next start, also without the link", slow, async t => {
   const { host, away, awayId, irisThere } = await own(t);
   await cut(host, away, awayId);
+  // Without the link nothing counts, and the marks are still known.
+  assert.deepEqual([ownOf(host, awayId).counts, ownOf(host, awayId).agreed], [false, true]);
   await away.stop();
   await edited(host, `DELETE FROM dash_link_chats WHERE session = '${irisThere}'; DELETE FROM dash_text_kinds WHERE session = '${irisThere}'`);
   assert.deepEqual([host.agent("Iris").id, host.agent("Iris").kind], [irisThere, "remote"]);
@@ -235,7 +240,7 @@ test("a session that seems longer than any, as after a crash and a clock set bac
   await edited(away, `UPDATE task_grants SET expires = expires + ${hour} WHERE session = '${iris.id}'`);
   await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
-  await until(() => host.agent("Iris").home!.paused, "the next state");
+  await meanwhile([host, away], () => host.agent("Iris").home!.paused, "the next state");
   assert.equal(host.agent("Iris").id, irisThere);
   assert.ok(host.agent("Iris").session!.expires <= host.time.clock() + longest);
 });
@@ -249,7 +254,7 @@ test("a session that the task console took away while the service was stopped do
   await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
   confirmed(await away.submit({ kind: "pause", agentId: away.agent("Iris").id, paused: true }));
   confirmed(await away.submit({ kind: "pause", agentId: away.agent("Wren").id, paused: true }));
-  await until(() => host.agent("Wren").home!.paused, "the next state");
+  await meanwhile([host, away], () => host.agent("Wren").home!.paused, "the next state");
   assert.equal(host.agent("Iris"), undefined);
 });
 
@@ -635,8 +640,8 @@ test("his text has ten places of its own there and takes none of the local opera
   assert.equal(stateOf(away, "Local 50").state, "queued");
 });
 
-test("his text lets stopped chains on both computers go on, on the other one only so often in an hour", slow, async t => {
-  const { host, away, sable, iris, irisThere } = await own(t);
+test("his text lets stopped chains on the other computer go on, only so often in an hour", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
   const moss = await joins(away, "Moss", "builder");
   await openRoutes(away, "B");
   confirmed(await away.submit({ kind: "chain", limit: 1 }));
@@ -665,7 +670,22 @@ test("his text lets stopped chains on both computers go on, on the other one onl
   assert.deepEqual([await lifted(), await lifted(), await lifted()], [true, true, true]);
   for (const perHour of [0, -1, 1.5, 121]) refused(await away.submit({ kind: "own_restarts", perHour }), "invalid");
   for (const perHour of [1, 120]) confirmed(await away.submit({ kind: "own_restarts", perHour }));
-  assert.ok(sable.id);
+});
+
+test("his text lets stopped chains on the computer where he writes go on each time, whatever the number is", slow, async t => {
+  const { host, away, sable, irisThere } = await own(t);
+  const wren = await joins(host, "Wren", "reviewer");
+  await appears(away, "Wren");
+  confirmed(await host.submit({ kind: "chain", limit: 1 }));
+  confirmed(await host.submit({ kind: "own_restarts", perHour: 1 }));
+  for (const time of [1, 2, 3]) {
+    assert.equal((await write(sable, wren.id, `Here ${time}`)).error, undefined);
+    await wren.call("inbox");
+    assert.equal((await write(wren, sable.id, `Back ${time}`)).error, "chain_ended");
+    assert.equal(host.view().chains!.ended.length, 1);
+    await tell(host, irisThere, `Both go on ${time}`);
+    assert.equal(host.view().chains!.ended.length, 0);
+  }
 });
 
 test("a new workspace lets his text from there lift chains fifteen times an hour", slow, async t => {
