@@ -42,7 +42,15 @@ export async function follow(open: Tab) {
 }
 
 export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string } = {}) {
-  const where = place(t);
+  // The directory goes last. A service that still stops would write into a
+  // store without its files, for example when a text becomes too old meanwhile.
+  const removals: (() => unknown)[] = [];
+  const where = place({ after: remove => { removals.push(remove as () => unknown); } });
+  let app!: Assembly;
+  let begun = false;
+  t.after(async () => {
+    try { await stop(); } finally { for (const remove of removals) await remove(); }
+  });
   const time = fakeTime();
   const vault = memoryCredentials();
   // What the service printed in its own terminal.
@@ -53,15 +61,16 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
     showLink: link => { terminal.push(link); },
     ...(options.pairing ? { pairing: { address: loopback, credentials: vault.store } } : {})
   };
-  let app: Assembly = await assemble(setup);
+  app = await assemble(setup);
+  begun = true;
   let session = await signIn(app);
   async function stop() {
+    if (!begun) return;
     const stopped = app.stop();
     // Whatever a test left open is cut off at the end of the grace period.
     time.advance(5_000);
     await within(stopped, "the service to stop");
   }
-  t.after(stop);
 
   // Every commit must have reached the view by itself. Asking for a rebuild
   // now may show nothing new, or some commit path forgot to announce itself.
