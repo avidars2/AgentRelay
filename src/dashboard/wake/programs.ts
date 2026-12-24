@@ -32,11 +32,15 @@ const checkout = fileURLToPath(new URL("../../../..", import.meta.url));
 
 const names = (folder: string) => { try { return readdirSync(folder); } catch { return []; } };
 const exists = (file: string) => { try { lstatSync(file); return true; } catch { return false; } };
-const real = (path: string) => { try { return realpathSync(path); } catch { return path; } };
+// As the disk writes it. The other form of this function keeps what it was given.
+const real = (path: string) => { try { return realpathSync.native(path); } catch { return path; } };
 
+// macOS has two forms of a name with an accent, does not tell upper case from lower
+// case, and has a second way to the same disk.
+const plain = (path: string) => resolve(path).normalize("NFC").toLowerCase().normalize("NFC").replace(/^\/system\/volumes\/data(?=\/|$)/, "") || "/";
 // Whether a path is this folder or in it. Without case, as on macOS and Windows.
 export function inside(path: string, folder: string) {
-  const way = relative(resolve(folder).toLowerCase(), resolve(path).toLowerCase());
+  const way = relative(plain(folder), plain(path));
   return way !== ".." && !way.startsWith(".." + sep) && !isAbsolute(way);
 }
 // Everything that the system goes through to reach a path: each folder, each link
@@ -147,14 +151,14 @@ function safeFolders(path: string, needs: string[], { home, written, platform, u
   });
 }
 export type Place = { agent: string; folder: string };
-// What a program is started with, or the agents whose folders keep it from being
+// What a program is started with, or the folders of chats that keep it from being
 // started, or why else it is not. The word of the operator covers the program that he
 // named, not what runs it. path: the folders of the PATH that are safe and where no
 // chat works, or a chat could have a program of its own run in the place of node.
 export function startOf(program: string, path: string, places: readonly Place[], { named = false, platform = process.platform,
-  home = homedir(), written = writtenHere(platform), user = thisUser(platform) }: Rules = {}): { path: string } | { agents: string[] } | { why: string } {
-  const at = (file: string) => places.filter(({ folder }) => worksAt(file, folder, home)).map(({ agent }) => agent);
-  const blocked = (agents: string[]) => ({ agents: [...new Set(agents)] });
+  home = homedir(), written = writtenHere(platform), user = thisUser(platform) }: Rules = {}): { path: string } | { places: Place[] } | { why: string } {
+  const at = (file: string) => places.filter(({ folder }) => worksAt(file, folder, home));
+  const blocked = (found: Place[]) => ({ places: [...new Set(found)] });
   const own = named ? [] : at(program);
   if (own.length) return blocked(own);
   const needs = [platform === "win32" ? "node.exe" : "node"];
@@ -162,8 +166,8 @@ export function startOf(program: string, path: string, places: readonly Place[],
   // A runner can be a script itself. Each new name can take folders out, so it begins again.
   for (let step = 0; step < 8; step++) {
     const fit = safeFolders(path, needs, { home, written, platform, user })
-      .map(folder => ({ folder, agents: [folder, ...needs.map(name => join(folder, name)).filter(exists)].flatMap(at) }));
-    const free = fit.filter(({ agents }) => !agents.length);
+      .map(folder => ({ folder, theirs: [folder, ...needs.map(name => join(folder, name)).filter(exists)].flatMap(at) }));
+    const free = fit.filter(({ theirs }) => !theirs.length);
     const runner = runnerOf(file);
     if (runner === null) return { path: free.map(({ folder }) => folder).join(delimiter) };
     if (runner === "unknown") return { why: problems.script };
@@ -176,7 +180,7 @@ export function startOf(program: string, path: string, places: readonly Place[],
     else {
       const has = ({ folder }: { folder: string }) => exists(join(folder, name));
       const first = free.find(has);
-      if (!first) return fit.some(has) ? blocked(fit.filter(has).flatMap(({ agents }) => agents)) : { why: problems.runner };
+      if (!first) return fit.some(has) ? blocked(fit.filter(has).flatMap(({ theirs }) => theirs)) : { why: problems.runner };
       file = join(first.folder, name);
     }
   }

@@ -328,3 +328,36 @@ test("a text that a wake was asked for is free for a look also after the hour of
   assert.deepEqual(await look(), { texts: ["Woken"], ...none });
   assert.deepEqual([spent(f, "Sable"), counts(f, "Sable")], [[0, 0], { "codex unread": 1 }]);
 });
+
+test("an older text that nobody was woken for goes along with one that a wake was asked for, also between two looks at a limit, and is counted", slow, async t => {
+  const { f, codex, quill, id, look } = await one(t, codexHello("sable"));
+  await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 1 });
+  const other = async (name: string) => {
+    const who = await chat(f);
+    const agent = await f.start(who, name, "orchestrator", long);
+    return { id: agent, writes: async (text: string) => assert.equal((await who.call("send", { opId: `op-${text}`, to: { agent: id }, text })).error, undefined) };
+  };
+  const [older, third] = [await other("Older"), await other("Third")];
+  const pause = (agentId: string, paused: boolean) => act(f, { kind: "pause", agentId, paused });
+  assert.deepEqual((await look()).texts, []);
+  // Still in its turn, so one wake comes later. It covers what may be read then.
+  await tell(f, id, "Mine");
+  await older.writes("Old");
+  await pause(older.id, true);
+  await quill.writes(id, "Woken");
+  await codex.ran(0);
+  quiet(f);
+  await codex.ran(1);
+  await pause(quill.id, true);
+  assert.deepEqual((await look()).texts, ["Mine"]);
+  assert.equal(spent(f, "Sable")[0], 1);
+  // The look that a limit leaves in ten minutes.
+  await third.writes("Extra");
+  assert.deepEqual((await look()).texts, ["Extra"]);
+  assert.equal(spent(f, "Sable")[0], 2);
+  await pause(older.id, false);
+  assert.deepEqual((await look()).texts, []);
+  await pause(quill.id, false);
+  assert.deepEqual(await look(), { texts: ["Old", "Woken"], ...none });
+  assert.equal(spent(f, "Sable")[0], 3);
+});

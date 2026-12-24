@@ -87,9 +87,12 @@ export type CodexProgram = {
   version: string | null;
 };
 export type CodexSearch = {
-  // blockedBy: agents that say they work in its folder, or in that of a program it
-  // needs. It is not started while one of them has access.
+  // blockedBy: folders where a chat works or has worked, with this program in them or
+  // the one that runs it. It is not started. See folders.
   programs: (CodexProgram & { blockedBy?: string[] })[];
+  // Those folders, with their chats, also ones whose access was revoked. here: a chat
+  // works there now. Otherwise the operator can remove it. Absent: there is none.
+  folders?: { folder: string; here: boolean; chats: { id: string; name: string | null }[] }[];
   // On Windows nobody can tell here who may change a program.
   unchecked?: true;
   // Found and never started, with the reason.
@@ -402,6 +405,8 @@ export type IntentBody =
   | ({ kind: "wake_total"; perHour: number } & PolicyTarget)
   // How long a chat at a limit waits between two looks that hand it texts.
   | ({ kind: "inbox_hold"; minutes: number } & PolicyTarget)
+  // A folder where a chat worked keeps no Codex program from being started any more.
+  | ({ kind: "forget_folder"; folder: string } & PolicyTarget)
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)

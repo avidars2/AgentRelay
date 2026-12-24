@@ -1,5 +1,6 @@
 // What is stored about waking: the switches, each wake with its outcome, and
-// which waiting texts a wake was already asked for. Never a text or a chat id.
+// which waiting texts a wake was already asked for. Also the folders where chats said
+// that they work. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
 import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
 
@@ -20,6 +21,8 @@ export const totalLimits = { first: 100, most: 600 } as const;
 // text waits for two hours, so a look still finds it.
 export const holdLimits = { first: 10, least: 5, most: 60 } as const;
 const daysShown = 7;
+// A chat works in one folder, or in a few over time.
+const foldersKept = 32;
 
 // asked: a wake was asked for this text. looked: the chat has called its inbox
 // since. twice: a second wake covered it, and it never gets a third. refused: a
@@ -49,6 +52,7 @@ export function openWakeStore(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS dash_wake_hold (singleton INTEGER PRIMARY KEY CHECK(singleton=1), minutes INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_wake_extra (agent TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wake_paid (agent TEXT PRIMARY KEY, wake INTEGER NOT NULL, upto INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_folders (agent TEXT NOT NULL, folder TEXT NOT NULL, PRIMARY KEY (agent, folder)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wakes (
       seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, route TEXT NOT NULL,
       outcome TEXT NOT NULL, reason TEXT
@@ -76,6 +80,9 @@ export function openWakeStore(db: DatabaseSync) {
   const paidOf = db.prepare("SELECT wake, upto FROM dash_wake_paid WHERE agent=?");
   const setPaid = db.prepare("INSERT INTO dash_wake_paid VALUES (?,?,?) ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake, upto=max(upto, excluded.upto)");
   const lastWake = db.prepare("SELECT max(seq) AS seq FROM dash_wakes WHERE agent=? AND at>? AND outcome<>'refused' AND route NOT IN ('inbox', 'wait')");
+  const allFolders = db.prepare("SELECT agent, folder FROM dash_wake_folders");
+  const addFolder = db.prepare("INSERT OR IGNORE INTO dash_wake_folders VALUES (?,?)");
+  const dropFolder = db.prepare("DELETE FROM dash_wake_folders WHERE folder=?");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
@@ -108,6 +115,7 @@ export function openWakeStore(db: DatabaseSync) {
   let allowed: boolean | null = null;
   let most: number | null = null;
   let hold: number | null = null;
+  let folders: { agent: string; folder: string }[] | null = null;
   const counted = new Map<string, WakeCount[]>();
   // When each wake of an agent left, for those within an hour of now.
   const left = new Map<string, number[]>();
@@ -155,6 +163,13 @@ export function openWakeStore(db: DatabaseSync) {
     return value;
   }
 
+  function foldersNow() {
+    if (!db.isTransaction && folders) return folders;
+    const rows = allFolders.all().map(row => ({ agent: String(row.agent), folder: String(row.folder) }));
+    if (!db.isTransaction) folders = rows;
+    return rows;
+  }
+
   // Codex wakes that this chat left unread since it last looked.
   function ignoredBy(agent: string) {
     let count = unread.get(agent);
@@ -179,6 +194,17 @@ export function openWakeStore(db: DatabaseSync) {
     setTotal(perHour: number) { most = null; setTotal.run(perHour); },
     setHold(minutes: number) { hold = null; setHold.run(minutes); },
     hold: holdSetting,
+    // Where chats said that they work, also those whose access was revoked. What they
+    // left there is still there. Only the operator takes one out.
+    folders: foldersNow,
+    keepFolder(agent: string, folder: string) {
+      const own = foldersNow().filter(item => item.agent === agent);
+      // The first ones stay, so nobody can push one out by saying many.
+      if (own.length >= foldersKept || own.some(item => item.folder === folder)) return;
+      folders = null;
+      addFolder.run(agent, folder);
+    },
+    dropFolder(folder: string) { folders = null; dropFolder.run(folder); },
     // When a look may hand over texts at a limit again. In the past: now.
     extraAt(agent: string) {
       const row = extraOf.get(agent);

@@ -7,6 +7,7 @@ import { TaskService } from "../src/task-service.js";
 import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { confirmed, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { station } from "./ar4-devices-kit.js";
+import { chat } from "./ar12-text-kit.js";
 
 test("every action and every agent command reaches the view without being asked", { timeout: 60_000 }, async t => {
   // The fixture asks for a rebuild after each commit and fails if it shows news.
@@ -37,6 +38,11 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "wake_all", enabled: true });
   await agree({ kind: "wake_total", perHour: 40 });
   await agree({ kind: "inbox_hold", minutes: 15 });
+  const visitor = await chat(f, undefined, { client: "other", folder: "/work/visitor" });
+  const visitorId = await f.start(visitor, "Fern", "reviewer");
+  await visitor.leave();
+  await agree({ kind: "revoke", agentId: visitorId });
+  await agree({ kind: "forget_folder", folder: "/work/visitor" });
   await agree({ kind: "session", agentId: spareId, confirmed: false, durationMs: 30 * minute });
   await agree({ kind: "message", to: { kind: "role", role: "reviewer" }, text: "Later", taskId: null, replyTo: null, ackRequested: false });
 

@@ -52,8 +52,8 @@ const reasons = {
   program: "The Codex program could not be started on this computer.",
   noProgram: "No Codex program that AgentRelay may start was found on this computer. Install Codex, or name its program " +
     "when you start the dashboard.",
-  inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works, so AgentRelay does not start it. " +
-    "Under Waking and chains on the page you see which chat. Revoke its access, or name another program when you start the dashboard.",
+  inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works or has worked, so AgentRelay does not start it. " +
+    "Under Waking and chains on the page you see which folder. Name another program when you start the dashboard, or look at this one and remove the folder there.",
   runner: "The Codex program is a script, and AgentRelay does not start what runs it. Under Waking and chains on the page you see why.",
   none: "Its connector named no way to wake it.",
   plugin: "The AgentRelay plugin does not listen in this chat now.",
@@ -71,7 +71,7 @@ function unsettled(until: number, now: number) {
     `but it waits ten minutes at most. ${left} ${left === 1 ? "minute is" : "minutes are"} left.`;
 }
 
-export function createWakes({ db, clock, timers, messages, transport, kinds, stopOf, chats, codex, changed }: {
+export function createWakes({ db, clock, timers, messages, transport, kinds, stopOf, chats, codex, nameOf, changed }: {
   db: DatabaseSync;
   clock: () => number;
   timers: Timers;
@@ -84,6 +84,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   // The program that the operator named, or how to find one. Absent: this
   // service never starts Codex.
   codex?: string | FindCodex;
+  // The name of an agent, also of one whose access was revoked.
+  nameOf(agent: string): string | null;
   // Something that report() or waking() tells has changed.
   changed(): void;
 }) {
@@ -142,6 +144,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     return typeof choice === "string" ? choice : clock() < (broken.get(choice.program.program) ?? 0) ? reasons.program : null;
   }
 
+  // Where chats work now, and where they said before that they do.
+  const placesNow = (): Place[] => [...chats()?.workplaces() ?? [], ...store.folders()];
   // Looks for the programs again. They can move with an update.
   function find() {
     const before = JSON.stringify(found);
@@ -162,7 +166,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     for (const program of inOrder) {
       const start = starts(program, places);
       if ("path" in start) return { program, path: start.path, fits: fits(program), ...program !== inOrder[0] && { insteadOf: inOrder[0]!.program } };
-      if ("agents" in start) reason = reasons.inFolder;
+      if ("places" in start) reason = reasons.inFolder;
     }
     return reason;
   }
@@ -175,12 +179,20 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
 
   // What the page shows of it.
   function searched(): NonNullable<Waking["codex"]> {
-    const places = chats()?.workplaces() ?? [];
+    const places = placesNow();
     const all = found.programs.map(program => ({ program, start: starts(program, places) }));
     // A found one was refused by the search already. This is for a named one.
     const refused = all.flatMap(({ program: { program, from }, start }) => "why" in start ? [{ program, from, why: start.why }] : []);
-    return { programs: all.flatMap(({ program, start }) => "why" in start ? [] : [{ ...program, ..."agents" in start && { blockedBy: start.agents } }]),
-      refused: [...found.refused, ...refused], ...found.unchecked && { unchecked: true as const } };
+    return { programs: all.flatMap(({ program, start }) => "why" in start ? [] : [{ ...program, ..."places" in start && { blockedBy: [...new Set(start.places.map(({ folder }) => folder))] } }]),
+      refused: [...found.refused, ...refused], ...found.unchecked && { unchecked: true as const }, ...foldersOf(all.flatMap(({ start }) => "places" in start ? start.places : [])) };
+  }
+  // The folders that keep a program from being started, each with its chats.
+  function foldersOf(places: readonly Place[]): Pick<NonNullable<Waking["codex"]>, "folders"> {
+    const rows = new Map<string, Set<string>>();
+    for (const { agent, folder } of places) rows.set(folder, (rows.get(folder) ?? new Set()).add(agent));
+    const now = new Set(chats()?.workplaces().map(({ folder }) => folder));
+    return rows.size ? { folders: [...rows].map(([folder, agents]) => ({ folder, here: now.has(folder),
+      chats: [...agents].map(id => ({ id, name: nameOf(id) })) })) } : {};
   }
 
   // Counted once for each text, whatever the reason becomes later.
@@ -256,7 +268,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") return;
     const texts = messages.waitingFor(agent);
     if (!store.fresh(agent, texts, ["refused"]).length) return;
-    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat, calls.workplaces()) : null);
+    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat, placesNow()) : null);
     if (reason) refuse(agent, chat.route, texts, reason);
     // A second notice would only queue behind the first one.
     else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
@@ -265,13 +277,13 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       else {
         // Checked again right before it is started.
         find();
-        const choice = programFor(chat, calls.workplaces());
+        const choice = programFor(chat, placesNow());
         if (typeof choice === "string") refuse(agent, chat.route, texts, choice);
         else wakeCodex(agent, chat.thread, texts, choice);
       }
     }
     // Nobody tells when a program is installed.
-    if (chat.route === "codex" && typeof programFor(chat, calls.workplaces()) === "string") quietAt = Math.min(quietAt ?? Infinity, clock() + tryAgainMs);
+    if (chat.route === "codex" && typeof programFor(chat, placesNow()) === "string") quietAt = Math.min(quietAt ?? Infinity, clock() + tryAgainMs);
   }
   // Several reasons at once need one look.
   function soon() {
@@ -377,6 +389,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         until: rest.size ? clockOf(until) : null
       };
     },
+    keepFolder: store.keepFolder,
     // Whether a limit holds back what waits for this agent.
     limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
     // The chat called its inbox itself. The only proof that a wake worked.
@@ -394,6 +407,14 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     setAll: store.setAll,
     setTotal: store.setTotal,
     setHold: store.setHold,
+    // Whose folder it was, or why it stays.
+    dropFolder(folder: string): { agent: string } | "here" | "unknown" {
+      const kept = store.folders().find(item => item.folder === folder);
+      if (chats()?.workplaces().some(item => item.folder === folder)) return "here";
+      if (!kept) return "unknown";
+      store.dropFolder(folder);
+      return kept;
+    },
 
     // For the view.
     waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most, total: store.total(clock()),
@@ -403,7 +424,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     report(): (agent: string) => Report {
       const now = chats()?.chats();
       let known: Place[] | undefined;
-      const places = () => known ??= chats()!.workplaces();
+      const places = () => known ??= placesNow();
       function reachOf(agent: string): Reach {
         const chat = now?.get(agent);
         const never = (reason: string): Reach => ({ way: "on request", reason });

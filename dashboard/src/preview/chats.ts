@@ -58,6 +58,20 @@ export function setInboxHold(state: State, { minutes }: Body<"inbox_hold">) {
   return changed(state, "inbox_hold", `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.`);
 }
 
+export function forgetFolder(state: State, { folder }: Body<"forget_folder">) {
+  const codex = state.view.waking?.codex;
+  need(codex, "unavailable", none);
+  const kept = codex.folders?.find(item => item.folder === folder);
+  need(!kept?.here, "conflict", "A chat works in this folder now. Its folder counts until it has gone.");
+  need(kept, "unknown_target", "No chat is remembered for this folder.");
+  codex.folders = codex.folders!.filter(item => item !== kept);
+  for (const program of codex.programs) if (program.blockedBy) {
+    program.blockedBy = program.blockedBy.filter(item => item !== folder);
+    if (!program.blockedBy.length) delete program.blockedBy;
+  }
+  return changed(state, "forget_folder", "A folder where this chat worked no longer keeps Codex programs from being started.");
+}
+
 export function setChain(state: State, { limit }: Body<"chain">) {
   const { chains } = state.view;
   need(chains, "unavailable", none);

@@ -50,10 +50,11 @@ const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website",
 // The start values of the service. What is spent is counted from the events.
 const waking: NonNullable<WorkspaceView["waking"]> = { enabled: true, perHour: 30, mostPerHour: 120, total: { perHour: 100, most: 600, lastHour: 0, roomAt: null },
   inboxHold: { minutes: 10, least: 5, most: 60 },
-  codex: { refused: [], programs: [{ program: "/opt/homebrew/bin/codex", from: "path", version: "0.179.0" },
+  codex: { refused: [], folders: [{ folder: "/work/old-tools", here: false, chats: [{ id: "fern", name: "Fern" }] }],
+    programs: [{ program: "/work/old-tools/bin/codex", from: "path", version: "0.179.0", blockedBy: ["/work/old-tools"] },
     { program: "/Users/operator/.vscode/extensions/openai.chatgpt-26.1218.1-darwin-arm64/bin/macos-aarch64/codex", from: "vscode", version: "0.180.0" }] } };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, inbox_hold: joinedOnly, forget_folder: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",

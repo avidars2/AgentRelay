@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
 
 // The fields of each intent that the audit record keeps. Instructions,
-// notes, evidence, message text, names and fingerprints are left out.
+// notes, evidence, message text, names, folders and fingerprints are left out.
 const kept = {
   freeze: ["enabled", "policyVersion"],
   decide: ["approvalId", "approved", "taskVersion", "policyVersion"],
@@ -29,6 +29,7 @@ const kept = {
   wake_all: ["enabled", "policyVersion"],
   wake_total: ["perHour", "policyVersion"],
   inbox_hold: ["minutes", "policyVersion"],
+  forget_folder: ["policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
   device: ["action"]

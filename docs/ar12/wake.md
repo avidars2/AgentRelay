@@ -224,7 +224,7 @@ ask it. What a chat says of itself only chooses among programs that passed the c
 - The file and every folder above it belong to this user or to the system, and nobody else may write there.
   On macOS the group of administrators may, because Homebrew has it so. Access lists (ACLs) are not looked at.
 - It is not in the checkout of AgentRelay, in the folder where the dashboard was started, in a folder for temporary
-  files, in a `node_modules/.bin`, or in a folder where a chat with access says it works.
+  files, in a `node_modules/.bin`, or in a folder where a chat says it works or has said so.
 - The short environment is the same as for a named one, and its PATH has only those folders that pass the same
   checks, because the `codex` of npm is a script that takes `node` from there. A folder with an unsafe `node` is left
   out.
@@ -234,12 +234,22 @@ ask it. What a chat says of itself only chooses among programs that passed the c
   read, says it in another way or is longer than 255 bytes, or when nothing safe is left, the script is not started, and the page says why.
   What the script then starts itself is not known, but it finds it in the same folders only.
 
-**The folder of a chat.** It counts as long as the access of that agent exists, also while the chat is away, paused or expired, and also
-one that it said earlier, up to 32 for each. A restart of the service forgets the folders of chats that have not said
-`hello` since. A chat that works in the home folder, or above it, counts for every program in the home folder. That
-takes in the extensions of VS Code and a Node under the home folder, as nvm installs it. Then only a program outside of
-it, or one named with `--codex`, is left. A chat can so keep programs from being used, for all Codex chats, but never
-bring one in. The page names the chat. Revoking its access ends it.
+**The folder of a chat.** The service stores the folders that a chat with access says it works in. They go on counting when the chat
+has gone, **when its access is revoked** and after a restart, because a program that the chat put there is still there. A chat that works
+in the home folder, or above it, counts for every program in the home folder. That takes in the extensions of VS Code and a Node under
+the home folder, as nvm installs it. Then only a program outside of it, or one named with `--codex`, is left. So a chat can keep programs
+from being used, for all Codex chats.
+
+- **Two ways out, both by the operator.** Start the dashboard with `--codex` and the full path of a program. Or remove the
+  folder under "Waking and chains" (action `forget_folder`). **Look at the program in that folder first:** the chat could have put it there or
+  changed it, and from then on AgentRelay starts it with the rights of the operator. The page says so before it asks. A folder where a connected
+  chat works now cannot be removed. When a chat works there again, the folder counts again.
+- **Up to 32 for each agent are stored,** and the first ones stay. The one where a connected chat works now always counts. A later one than the 32nd is
+  forgotten when the chat has left it.
+- **One folder can be written in more than one way.** Upper and lower case, the two Unicode forms of a letter with an accent, links, and the second
+  name of the disk on macOS (`/System/Volumes/Data`) make no difference.
+- **What is not noticed:** a folder that was moved or renamed after the chat worked there, a program that a chat put outside of the folder
+  it names, and a chat that names no folder or a wrong one. What a chat says is a claim.
 
 **A program named with its full path** gets no check itself. It is the operator's word. That word does not cover what the PATH leads
 to: it is filtered as for a found program, and what runs a script gets the same checks. So also right after a restart, before any
@@ -251,7 +261,7 @@ The service looks at its start, at most once a minute while a Codex chat is conn
 before each wake. Without a program it looks again after ten minutes at most while a text waits.
 
 **What the page shows.** Under "Waking and chains" each program with its path, its version and where it was found,
-which chat keeps one from being started, those that were refused with the reason, or that none was found and what to do. In the details of a
+which folder of a chat keeps one from being started and whose it is, those that were refused with the reason, or that none was found and what to do. In the details of a
 Codex chat the one that wakes it. The paths go to the signed-in page only, not to a chat, a paired machine or the history.
 
 **Not covered:** Cursor, Windsurf, VSCodium and other editors, a portable VS Code, another extensions folder, and VS Code on a

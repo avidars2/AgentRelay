@@ -19,8 +19,6 @@ export type Caller = { fingerprint: string; send(frame: Answer): boolean; end():
 
 // Frames of one key in a minute, over all its connections.
 const callsPerMinute = 120;
-// A chat works in one folder, or in a few over time.
-const foldersKept = 32;
 const reasons = {
   invalid: "The service does not accept this call as written.",
   hello_first: "Say hello first on this connection.",
@@ -119,8 +117,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // call that was answered.
   // mayHand: whether a wait may hand over what waits now. hasRoom: whether it may take
   // a text that comes just now. look: what a look at the inbox may take. count: it does. limited: a limit is why it did not.
+  // keepFolder: this agent says that it works there.
   wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void; mayHand(agent: string, first: boolean): boolean;
-    look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean };
+    look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
+    keepFolder(agent: string, folder: string): void };
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -154,6 +154,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (agent === connection.agent) return;
     connection.agent = agent;
     if (agent === null) return;
+    // Its session may have begun after it said hello.
+    remember(connection.fingerprint, connection.claims);
     if (connection.claims) heard(connection.fingerprint, agent, connection.claims);
     const isNew = kinds.of(agent) === null;
     if (kinds.settle(agent, "client")) transport.open(agent);
@@ -178,25 +180,16 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // doubt for this key alone, or a false claim could keep its owner from waking.
   const known = new Set<string>();
   const threads = new Map<string, string>();
-  // The folders that each key said, while its access exists, also after its chat has
-  // gone. A restart of the service forgets them. See workplaces().
-  const said = new Map<string, Set<string>>();
+  // The folder where a chat with access says that it works. The wake service keeps it.
   function remember(fingerprint: string, claims: Claims | null) {
-    if (!claims?.folder || !rules.grantOfKey(fingerprint)) return;
-    const folders = said.get(fingerprint) ?? new Set();
-    // The first ones stay, so nobody can push one out by saying many.
-    if (folders.size < foldersKept) said.set(fingerprint, folders.add(claims.folder));
+    const agent = claims?.folder && rules.grantOfKey(fingerprint)?.session;
+    if (agent) wakes.keepFolder(agent, claims.folder!);
   }
-  // Where agents of this computer say that they work, or did. No program is started
-  // from there.
-  function workplaces(): { agent: string; folder: string }[] {
-    for (const { fingerprint, claims } of connections.values()) remember(fingerprint, claims);
-    return [...said].flatMap(([key, folders]) => {
-      const grant = rules.grantOfKey(key);
-      if (!grant) { said.delete(key); return []; }
-      return [...folders].map(folder => ({ agent: grant.session, folder }));
-    });
-  }
+  // Where connected agents of this computer say that they work now.
+  const workplaces = () => [...connections.values()].flatMap(({ fingerprint, claims }) => {
+    const agent = claims?.folder && rules.grantOfKey(fingerprint)?.session;
+    return agent ? [{ agent, folder: claims.folder! }] : [];
+  });
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
@@ -283,7 +276,6 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       : wake.route === "codex" ? `${wake.route} ${wake.thread}` : null;
     const fixed = connection.claims && target(connection.claims);
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
-    remember(caller.fingerprint, connection.claims);
     connection.claims = claims;
     remember(caller.fingerprint, claims);
     follow(connection, rules.grantOfKey(caller.fingerprint));
@@ -612,7 +604,6 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       connections.delete(caller);
       if (!connection) return;
       const { claims } = connection;
-      remember(caller.fingerprint, claims);
       // Also when its session has ended. The operator can extend it.
       const agent = claims && rules.grantOfKey(caller.fingerprint)?.session;
       if (agent) {

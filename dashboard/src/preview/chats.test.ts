@@ -188,7 +188,11 @@ test("a Codex chat is shown with the program of its version", () => {
   expect(agent(state, "iris").wakeProgram).toBeUndefined();
   agent(state, "sable").claims!.version = "0.1.0";
   derive(state);
-  expect(agent(state, "sable").wakeProgram).toEqual({ program: path!.program, from: "path", fits: false });
+  // The first one is in a folder where a chat worked, until that folder is removed.
+  expect(agent(state, "sable").wakeProgram).toEqual({ program: code!.program, from: "vscode", fits: false, insteadOf: path!.program });
+  const after = done(state, { kind: "forget_folder", folder: "/work/old-tools", ...rules(state) });
+  expect(agent(after, "sable").wakeProgram).toEqual({ program: path!.program, from: "path", fits: false });
+  expect(after.view.waking!.codex!.folders).toEqual([]);
 });
 
 test("the sentence about the total is the one of the service", () => {

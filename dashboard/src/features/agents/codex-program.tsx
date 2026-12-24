@@ -1,6 +1,7 @@
 // Which Codex program of this computer wakes a chat, and where it was found.
 import type { Agent, CodexProgram, CodexSearch } from "../../contracts";
-import { useWorkspace } from "../../shared/workspace";
+import { ActionDialog } from "../../components/action-dialog";
+import { Outdated } from "./parts";
 import { visible } from "./reach";
 
 const places: Record<CodexProgram["from"], string> = {
@@ -19,8 +20,29 @@ export function WakeProgram({ agent: { wakeProgram: used } }: { agent: Agent }) 
   return <span className="text-muted">Codex program for its wakes: <code>{visible(used.program)}</code>. {places[used.from]}. {why}</span>;
 }
 
-export function CodexPrograms({ search: { programs, refused, unchecked } }: { search: CodexSearch }) {
-  const { nameOf } = useWorkspace();
+type Folder = NonNullable<CodexSearch["folders"]>[number];
+// A folder that keeps a program from being started, and the way to end that.
+function FolderOfChat({ item: { folder, here, chats } }: { item: Folder }) {
+  const names = chats.map(({ id, name }) => visible(name ?? id)).join(", ");
+  return <li><code>{visible(folder)}</code>
+    <span className="text-muted">{names} {here ? "says it works here." : "said it worked here."}</span>
+    {here ? <span className="text-muted">It can be removed when no chat works here any more.</span>
+      : <ActionDialog kind="forget_folder" title="Remove a folder of a chat" confirm="Remove the folder" tone="danger" trigger="Remove this folder" triggerTone="quiet"
+        triggerLabel={`Remove the folder ${visible(folder)}`}
+        impact={seen => {
+          const blocked = seen.waking?.codex?.programs.filter(item => item.blockedBy?.includes(folder)) ?? [];
+          return <>
+            <p><strong>Look at the program first.</strong> A chat that worked here could have put it there or changed it. After this
+              AgentRelay starts it with your rights to wake a Codex chat, unless another folder still keeps it.</p>
+            <p>Folder: <code>{visible(folder)}</code></p>
+            <ul>{blocked.map(item => <li key={item.program}><code>{visible(item.program)}</code>, or the program that runs it</li>)}</ul>
+            <Outdated seen={seen} />
+          </>;
+        }}
+        body={seen => ({ kind: "forget_folder", folder, policyVersion: seen.policyVersion })} />}</li>;
+}
+
+export function CodexPrograms({ search: { programs, refused, unchecked, folders = [] } }: { search: CodexSearch }) {
   const named = programs[0]?.from === "named";
   return <span className="agent-stack">
     {programs.length === 0 && <span className="agent-why">No Codex program that AgentRelay may start was found, so no
@@ -28,10 +50,12 @@ export function CodexPrograms({ search: { programs, refused, unchecked } }: { se
     {programs.length > 0 && <ul className="agent-texts" aria-label="Codex programs that wake chats">{programs.map(item =>
       <li key={item.program}><code>{visible(item.program)}</code>
         <span className="text-muted">{places[item.from]}. {named ? "Its version was not looked up." : item.version === null ? "Version not known." : `Version ${item.version}.`}</span>
-        {!!item.blockedBy?.length && <span className="agent-why">Not started now: {item.blockedBy.map(nameOf).join(", ")} {
-          item.blockedBy.length === 1 ? "says it works" : "say they work"} in its folder, or in that of the program that runs it, or in the whole
-          home folder. A chat could change it there. This ends when you revoke that access. Or start the dashboard with <code>--codex</code> and
-          the full path of a program elsewhere.</span>}</li>)}</ul>}
+        {!!item.blockedBy?.length && <span className="agent-why">Not started now. It, or the program that runs it, is in a folder where a chat works or has
+          worked.</span>}</li>)}</ul>}
+    {folders.length > 0 && <>
+      <span className="agent-why">A chat could have put a program into the folders below or changed it, so AgentRelay starts none from there, also after you
+        revoke that access. To wake Codex chats all the same, start the dashboard with <code>--codex</code> and the full path of a program elsewhere.</span>
+      <ul className="agent-texts" aria-label="Folders of chats that keep a program from being started">{folders.map(item => <FolderOfChat key={item.folder} item={item} />)}</ul></>}
     {unchecked && !named && <span className="agent-why">On Windows AgentRelay cannot check who owns these programs or who may change them.
       Another user of this computer could place a codex.exe in a folder of the PATH that is open to all. To be sure, start the dashboard
       with <code>--codex</code> and the full path.</span>}

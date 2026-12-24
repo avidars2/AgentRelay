@@ -115,6 +115,24 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await look(page, `${design}-history`, true);
   });
 
+  test("names the folder of a chat that keeps a program from being started, and removes it after a warning", async ({ page }) => {
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    const folders = panel.getByRole("list", { name: "Folders of chats that keep a program from being started" });
+    await expect(folders).toContainText("Fern said it worked here.");
+    await folders.scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-folder`);
+    await folders.getByRole("button", { name: "Remove the folder /work/old-tools" }).click();
+    const dialog = page.getByRole("dialog", { name: "Remove a folder of a chat" });
+    await expect(dialog).toContainText("Look at the program first.");
+    await sound(page);
+    await look(page, `${design}-folder-remove`);
+    await dialog.getByRole("button", { name: "Remove the folder" }).click();
+    await expect(folders).toHaveCount(0);
+    await expect(panel).not.toContainText("Not started now.");
+  });
+
   test("changes waking and the limit of a chain, and shows a chain that ended", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     await page.getByRole("button", { name: /^Iris/ }).first().click();

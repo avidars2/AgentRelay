@@ -18,6 +18,7 @@ export interface WakeControls {
   setAll(enabled: boolean): void;
   setTotal(perHour: number): void;
   setHold(minutes: number): void;
+  dropFolder(folder: string): { agent: string } | "here" | "unknown";
 }
 export const noWaking = "Waking chats is not connected to this workspace service.";
 
@@ -63,4 +64,14 @@ export function inboxHold({ tx }: Step, { minutes, policyVersion }: Body<"inbox_
   waking.setHold(minutes);
   return { target: null, result: { minutes },
     summary: `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.` };
+}
+
+// A folder where a chat worked keeps programs from being started until the operator
+// says otherwise. The history names the chat and not the folder.
+export function forgetFolder({ tx }: Step, { folder, policyVersion }: Body<"forget_folder">, waking: WakeControls): Committed {
+  checkPolicy(tx, policyVersion);
+  const kept = waking.dropFolder(folder);
+  need(kept !== "here", "conflict", "A chat works in this folder now. Its folder counts until it has gone.");
+  need(kept !== "unknown", "unknown_target", "No chat is remembered for this folder.");
+  return { target: kept.agent, result: {}, summary: "A folder where this chat worked no longer keeps Codex programs from being started." };
 }

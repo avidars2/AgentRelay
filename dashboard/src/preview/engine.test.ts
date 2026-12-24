@@ -96,6 +96,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "wake_total", perHour: 601, ...rules(s) }), code: "invalid" },
   inbox_hold: { from: "Joined chats", allow: s => ({ kind: "inbox_hold", minutes: 20, ...rules(s) }),
     deny: s => ({ kind: "inbox_hold", minutes: 4, ...rules(s) }), code: "invalid" },
+  forget_folder: { from: "Joined chats", allow: s => ({ kind: "forget_folder", folder: "/work/old-tools", ...rules(s) }),
+    deny: s => ({ kind: "forget_folder", folder: "/work", ...rules(s) }), code: "unknown_target" },
   chain: { from: "Joined chats", allow: s => ({ kind: "chain", limit: 3, ...rules(s) }),
     deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),

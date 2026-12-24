@@ -173,9 +173,10 @@ export function reportReach(state: State) {
     if (isActive(view, agent) && rivals(state, agent).some(other => isActive(view, other))) agent.wakeShared = true;
     else delete agent.wakeShared;
     agent.reach = reachOf(state, agent)!;
-    const same = view.waking?.codex?.programs.find(item => item.version === agent.claims!.version);
-    const used = same ?? view.waking?.codex?.programs[0];
-    if (used && agent.claims.wake === "codex" && isReachable(view, agent)) agent.wakeProgram = { program: used.program, from: used.from, fits: !!same };
+    const programs = view.waking?.codex?.programs ?? [];
+    const same = programs.find(item => item.version === agent.claims!.version);
+    const wanted = same ?? programs[0], used = wanted?.blockedBy ? programs.find(item => !item.blockedBy) : wanted;
+    if (used && agent.claims.wake === "codex" && isReachable(view, agent)) agent.wakeProgram = { program: used.program, from: used.from, fits: used === same, ...used !== wanted && { insteadOf: wanted!.program } };
     else delete agent.wakeProgram;
     // A copy counts as a text that waits. This preview keeps only its number.
     agent.textsWaiting = (state.copies[agent.id] ?? 0) + view.messages.filter(message =>

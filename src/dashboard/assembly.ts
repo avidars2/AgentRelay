@@ -175,6 +175,7 @@ export async function assemble(options: AssemblyOptions) {
     const wakes = createWakes({
       db, clock, timers, messages, transport: clients, kinds, stopOf, chats: () => calls ?? null,
       ...options.codex === undefined ? {} : { codex: options.codex },
+      nameOf: agent => sessions.facts([agent]).get(agent)?.name ?? null,
       // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });

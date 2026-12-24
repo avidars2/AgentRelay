@@ -487,15 +487,38 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   expect(details("Sable").queryByText(/^Codex program for its wakes:/)).toBeNull();
   // Blocked by a chat: the list names it, and the details say why another one is used.
   later(view => {
-    view.waking!.codex = { unchecked: true, refused: [], programs: [{ ...path!, blockedBy: ["iris"] }, code!] };
+    view.waking!.codex = { unchecked: true, refused: [], programs: [{ ...path!, blockedBy: ["/work/iris"] }, code!],
+      folders: [{ folder: "/work/iris", here: true, chats: [{ id: "iris", name: "Iris" }] }] };
     view.agents.find(agent => agent.id === "sable")!.wakeProgram = { program: code!.program, from: "vscode", fits: false, insteadOf: path!.program };
   });
-  expect(within(screen.getByRole("list", { name: "Codex programs that wake chats" })).getByText(/^Not started now: Iris says it works in its folder/)).toBeVisible();
+  expect(within(screen.getByRole("list", { name: "Codex programs that wake chats" })).getByText(/^Not started now\. It, or the program that runs it, is in a folder where a chat works or has/)).toBeVisible();
+  const kept = within(screen.getByRole("list", { name: "Folders of chats that keep a program from being started" }));
+  expect(kept.getByText("Iris says it works here.")).toBeVisible();
+  // A folder where a chat works now cannot be removed.
+  expect(kept.queryByRole("button")).toBeNull();
   expect(line()).toHaveTextContent(`It takes the place of ${path!.program}, which is not started now because of the folder of a chat.`);
   expect(line()).not.toHaveTextContent("No program was found");
   expect(panelText()).toHaveTextContent("On Windows AgentRelay cannot check who owns these programs");
   later(view => { view.waking!.codex = { programs: [{ program: "codex", from: "named", version: null }], refused: [] }; });
   expect(panelText()).toHaveTextContent("Named when the dashboard was started. Its version was not looked up.");
+});
+
+test("a folder where a chat worked is removed after a warning to look at the program first", async () => {
+  const { user, submit, view, later } = show();
+  const list = () => screen.queryByRole("list", { name: "Folders of chats that keep a program from being started" });
+  expect(within(list()!).getByText("Fern said it worked here.")).toBeVisible();
+  // Revoking is no way out, and the page does not say so.
+  expect(panelText()).toHaveTextContent("so AgentRelay starts none from there, also after you revoke that access.");
+  await user.click(screen.getByRole("button", { name: "Remove the folder /work/old-tools" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Remove a folder of a chat" }));
+  expect(dialog.getByText("Look at the program first.")).toBeVisible();
+  expect(dialog.getByText("/work/old-tools/bin/codex")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Remove the folder" }));
+  expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "forget_folder", folder: "/work/old-tools", policyVersion: view.policyVersion }));
+  // The next view of the service has it no more.
+  later(next => { delete next.waking!.codex!.folders; delete next.waking!.codex!.programs[0]!.blockedBy; });
+  expect(list()).toBeNull();
+  expect(panelText()).not.toHaveTextContent("Not started now.");
 });
 
 test("a total above the limits of all agents is called idle, and a limit above the total comes second", async () => {
