@@ -25,7 +25,7 @@
 // start from a drag or from the actions menu of an agent. Both open the same
 // ActionDialog with the same preview, and nothing is sent before the operator
 // confirms it. This feature owns the intents grant, role, replace, pause, wake,
-// wake_all, chain and the agent side of handoff. Tier and routes are in Approvals, session
+// wake_all, chain, chain_resume and the agent side of handoff. Tier and routes are in Approvals, session
 // extension and revoke are in Machines. The detail view links to both.
 //
 // Styles are in agents.css, in the components layer, and use only the theme

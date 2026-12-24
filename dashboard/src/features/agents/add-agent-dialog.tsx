@@ -32,7 +32,8 @@ function CopyBlock({ snippet: { label, text, into } }: { snippet: Snippet }) {
 
 // Explains how a chat joins. It changes nothing, so it needs no connection.
 export function AddAgent() {
-  const { view } = useWorkspace();
+  const { view, can } = useWorkspace();
+  const waking = can("wake");
   const overlay = useOverlay();
   const opener = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -52,6 +53,9 @@ export function AddAgent() {
               itself.</strong></p>
             {view.mode === "preview" && <p className="callout">This is a preview with synthetic data. A chat that follows
               these steps joins your real workspace, not this one.</p>}
+            <p className="callout" data-tone="warn"><strong>Nobody has tried these steps with a real client yet.</strong> They
+              follow the documentation of each client. Something may have to be done differently.</p>
+            {!waking.available && <p className="callout">Waking is not available here now. {waking.reason}</p>}
             <fieldset className="agent-clients">
               <legend>Client of the chat</legend>
               {setupClients.map(item => <label key={item}>

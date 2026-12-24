@@ -112,8 +112,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await waking.getByRole("button", { name: "Save waking" }).click();
     // The service decides, the page only shows its answer.
     await expect(waking.getByRole("alert")).toContainText("Choose between 1 and 60 wakes an hour.");
+    // Off depends on no number, so the refused one does not matter any more.
     await waking.getByRole("checkbox").uncheck();
-    await waking.getByLabel(/Most wakes in one hour/).fill("5");
     await look(page, `${design}-waking`);
     await waking.getByRole("button", { name: "Save waking" }).click();
     await expect(detail).toContainText("Cannot be woken: You turned waking off for this agent.");
@@ -132,7 +132,81 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await panel.getByRole("button", { name: "Turn waking off for all" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Turn waking off" }).click();
     await expect(panel).toContainText("Off for the whole workspace");
-    // Any action of the operator starts the chains again.
+    // That action did not start the chain again. Only this button does here.
+    await expect(panel).toContainText("A text from Iris to Sable was refused");
+    await panel.getByRole("button", { name: "Let them go on" }).click();
+    const again = page.getByRole("dialog", { name: "Let agents go on writing" });
+    await look(page, `${design}-go-on`);
+    await again.getByRole("button", { name: "Let them go on" }).click();
     await expect(panel).not.toContainText("was refused");
+    await expect(page.locator("#content")).toBeFocused();
+  });
+
+  test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    await expect(panel).toContainText("30 texts to agents, and as many to you");
+    await simulate(page, /^Let Sable write to you too often/);
+    await simulate(page, /^Fill the unread copies of Iris/);
+    await expect(panel).toContainText("A text from Sable to you was refused");
+    await expect(panel).toContainText("It wrote 30 texts to you since you last took part.");
+    await sound(page);
+    await look(page, `${design}-limits`, true);
+    await goTo(page, "Overview");
+    await page.getByRole("region", { name: "Chats that joined" }).scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-overview-limits`, true);
+    await goTo(page, "Agents");
+    await panel.getByRole("button", { name: "Let them go on" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Let them go on" }).click();
+    await expect(panel).toContainText("The unread copies of Iris are full.");
+    await expect(panel.getByRole("button", { name: "Let them go on" })).toHaveCount(0);
+    await simulate(page, /^Ask Iris to look/);
+    await expect(panel).not.toContainText("copies of Iris are full");
+    await page.getByRole("button", { name: /^Sable/ }).first().click();
+    await expect(page.getByRole("region", { name: "Details of Sable" })).toContainText("2 texts of other agents failed");
+    await page.getByRole("button", { name: /^Moss/ }).first().click();
+    await expect(page.getByRole("region", { name: "Details of Moss" })).toContainText("Another agent names the same chat for waking");
+    await look(page, `${design}-shared`, true);
+  });
+
+  test("a long folder name stays in its place", async ({ page }) => {
+    // A folder may have 1,024 characters, and one part of a path has no place to break.
+    await page.route("**/*", async route => {
+      const answer = await route.fetch();
+      const body = await answer.text();
+      await route.fulfill({ response: answer, body: body.replaceAll("/work/map-tools", `/work/${"m".repeat(950)}`) });
+    });
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Clients without a working session" });
+    const outside = (selector: string) => page.locator(selector).evaluateAll(all => all.filter(item => {
+      const frame = item.closest(".agent-panel, .dialog")!.getBoundingClientRect();
+      return item.getBoundingClientRect().right > frame.right + 1;
+    }).length);
+    await expect(panel).toContainText("mmmmmm");
+    expect(await outside(".agent-claims code")).toBe(0);
+    await panel.getByRole("button", { name: /^Start a working session/ }).click();
+    const dialog = page.getByRole("dialog");
+    expect(await outside(".dialog code")).toBe(0);
+    await dialog.getByLabel("Name").fill("Juniper");
+    await dialog.getByRole("button", { name: "Start working session" }).click();
+    await page.getByRole("button", { name: /^Juniper/ }).first().click();
+    await expect(page.getByRole("region", { name: "Details of Juniper" })).toContainText("mmmmmm");
+    expect(await outside(".agent-detail code")).toBe(0);
+  });
+
+  test("Approvals says what a limit does for text", async ({ page }) => {
+    await open(page, design, "Approvals", scenario);
+    const heading = page.getByRole("heading", { name: "Limits between roles" });
+    await heading.scrollIntoViewIfNeeded();
+    await expect(page.getByText("For text between two agents, a limit is also the permission.")).toBeVisible();
+    await page.getByLabel("From role").selectOption("reviewer");
+    await page.getByRole("combobox", { name: "Limit", exact: true }).selectOption("B");
+    await sound(page);
+    await look(page, `${design}-approvals`, true);
+    await page.getByRole("button", { name: "Add limit" }).click();
+    await expect(page.getByRole("dialog")).toContainText("The way back needs a limit of its own.");
+    await sound(page);
+    await look(page, `${design}-limit`);
   });
 });

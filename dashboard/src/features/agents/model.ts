@@ -186,6 +186,7 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "wake": return `Turn waking ${intent.enabled ? "on" : "off"} for ${name(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} for the whole workspace`;
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
+    case "chain_resume": return "Let agents go on writing to each other";
     case "grant": return `Start a working session for ${intent.name}`;
     default: return null;
   }

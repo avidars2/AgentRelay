@@ -119,6 +119,10 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
         Work in flight is not interrupted.</li>
       {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The session has{" "}
         {left(seen, agent.session.expires)} and ends {clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.</li>}
+      {change.tier === "A" && <li>{agent.name} may then write no text to other agents. One of its texts that still
+        waits fails at once.</li>}
+      {agent.tier === "A" && <li>{agent.name} may then write text to other agents where a limit between the roles with
+        tier B or C allows it.</li>}
       {limits.map(rule => <li key={rule.from + rule.to}>
         Work from {rule.from} to {rule.to} stays limited to tier {rule.tier}.</li>)}
       <li>{approvalsEnd}</li>
@@ -127,6 +131,13 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
     <Outdated seen={seen} />
   </>;
 }
+
+// For text a limit is also the permission: the service takes no text between two
+// roles without one, and none at tier A.
+const textRule = (from: Role, to: Role, tier: Tier | null) => tier === null || tier === "A"
+  ? `No agent that is ${roleOf(from)} may write text to ${roleOf(to)}.`
+  : `An agent that is ${roleOf(from)} may write text to ${roleOf(to)}, unless its own tier is A.`;
+const roleOf = (role: Role) => `${role === "orchestrator" ? "an" : "a"} ${role}`;
 
 type RouteChange = { from: Role; to: Role; tier: Tier | null };
 
@@ -147,7 +158,12 @@ function RouteLimits() {
     <h2 id={heading} className="ap-heading">Limits between roles</h2>
     <p className="text-muted">A limit caps the tier for work that one role sends to another. The narrowest
       of the sender’s tier, the recipient’s tier and the limit applies.</p>
-    {view.routes.length === 0 ? <Empty>No limits between roles. The tiers of the agents decide.</Empty>
+    <p className="text-muted"><strong>For text between two agents, a limit is also the permission.</strong> An agent
+      may write to another only when there is a limit from its role to the other role, with tier B or C. Without
+      one no text goes, and a reply needs one in the other direction. Tier A refuses text, as the tier of the limit and
+      as the tier of the writer.</p>
+    {view.routes.length === 0 ? <Empty>No limits between roles. For tasks the tiers of the agents decide. No text passes
+      between agents.</Empty>
       : <table className="ap-table">
         <thead><tr><th scope="col">From, to</th><th scope="col">Asks you</th><th scope="col">Limit</th>
           <th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
@@ -171,6 +187,7 @@ function RouteLimits() {
         gate={able.available && taken
           ? { available: false, reason: "That route already has a limit. Change it in the list." } : able}>
         Add limit</Button>
+      {!taken && <p className="text-muted">With this limit: {textRule(from, to, tier)}</p>}
       {taken && <p className="text-muted">That route already has a limit. Change it in the list.</p>}
     </fieldset>
     <ActionDialog kind="route" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
@@ -200,6 +217,9 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
     <ul>
       <li>{change.tier ? "The narrowest of the sender’s tier, the recipient’s tier and this limit applies."
         : "Only the tiers of the sender and the recipient decide then."} Work in flight is not interrupted.</li>
+      <li><strong>Text:</strong> {textRule(change.from, change.to, change.tier)}{" "}
+        {change.tier === null || change.tier === "A" ? "One that still waits there fails at once."
+          : change.from !== change.to && "The way back needs a limit of its own."}</li>
       <li>{approvalsEnd}</li>
     </ul>
     <Outdated seen={seen} />

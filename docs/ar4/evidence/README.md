@@ -49,7 +49,7 @@ Chromium crashed on the Mac used here. Pages use UTC and British English, so tha
 
 | Check | Where | How |
 | --- | --- | --- |
-| A to D in all eight scenarios at 1280x800 and 1600x1000, all eight sections | `matrix.spec.ts` | 64 cells. No console error or warning, no failed view, no sideways page scroll, no text cut without a sign, no request or socket to another origin |
+| A to D in all nine scenarios at 1280x800 and 1600x1000, all eight sections | `matrix.spec.ts` | 72 cells. No console error or warning, no failed view, no sideways page scroll, no text cut without a sign, no request or socket to another origin |
 | Contrast | `matrix.spec.ts` | No text is excused. Every drawn text against the colours painted behind it. Limit 4.5:1, and 3:1 from 24 px or from 18.66 px bold (WCAG 2.2 AA, 1.4.3). In a pattern the worst colour counts. Unavailable controls are exempt |
 | Keyboard | `matrix.spec.ts` | Tab from the top to the end, then the arrow keys in lists and on the map. Every control is reached, in the window, with a visible mark of at least 2 px |
 | Focus after dialogs and menus | `focus.spec.ts` | Every dialog button and menu of all sections in two scenarios, at both sizes. Focus enters, a dialog keeps it, Escape returns it |
@@ -74,7 +74,7 @@ All are PNG in the size that their name ends with. The contact sheet is 2640x104
 | Files | Show |
 | --- | --- |
 | `contact-sheet.png` | The Overview of all four designs in Normal day and Laptop offline, 2640 px wide |
-| `overview-<design>-<scenario>-1280x800.png` | The Overview in each of the eight scenarios |
+| `overview-<design>-<scenario>-1280x800.png` | The Overview in each scenario of AR4, so without Joined chats of AR12 |
 | `overview-<design>-<scenario>-1600x1000.png` | The same at the larger size, for Normal day and Laptop offline, and in B for Quota exhausted |
 | `agents-`, `tasks-` and `approvals-<design>-normal-day-1280x800.png` | Three shared sections in each design |
 | `tasks-B-quota-exhausted-1280x800.png` and `-1600x1000.png` | Blocked work in B |
