@@ -55,6 +55,7 @@ const reasons = {
   unsaidThere: "The computer of its sender has not said over this link that both are your own. It is handed over when it has.",
   frozenBack: "This computer or the other one is frozen. The answer goes there after a resume.",
   nameless: "Not sent. It is not known any more which text of yours from the other computer this answers. You can read it here.",
+  readerOver: "Not handed over. The working session of this chat has ended on its own computer.",
   notOwn: "Not sent. That computer is not marked as your own any more.",
   senderGone: "Not sent. The access of its sender was revoked."
 };
@@ -425,7 +426,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       else {
         const { reason, moved } = code === "recalled" ? verdict(text) : {} as ReturnType<typeof verdict>;
         if (moved) back(text, true);
-        else outcome(id, { state: "failed", reason: reason ?? explain(code ?? "invalid") });
+        else outcome(id, { state: "failed", reason: reason ?? (code === "expired" && text.sender === "operator" ? reasons.readerOver : explain(code ?? "invalid")) });
       }
     }
     // It confirmed the list that names these, and does not have them.
@@ -490,8 +491,11 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       if (hasCredential(text)) return "credential";
       const ageMs = Math.min(frame.ageMs, maxHoldMs);
       if (to !== null) {
-        const reader = ownSession(machine, to)?.session;
-        if (!reader) return "unknown_agent";
+        const session = ownSession(machine, to);
+        if (!session) return "unknown_agent";
+        // Stored, it would take none of the ten places, so nothing would limit them.
+        if (session.expires <= clock()) return "expired";
+        const reader = session.session;
         // The answer of a chat here went to him there, under the name of the operator there.
         const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
           replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) },
@@ -700,7 +704,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       // not take it back.
       restore.run(clock() - openMs);
       restoreOwn.run(clock() - openMs);
-      own.adoptAll();
+      own.restore();
       for (const agent of remotes.keys()) kinds.settle(agent, "remote");
       // Texts that waited when the last service ended.
       for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");

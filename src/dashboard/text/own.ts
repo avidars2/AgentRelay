@@ -55,7 +55,7 @@ type Peer = { machine: string; mine: string; theirs: string; routes: string };
 type Row = { key: string; machine: string; chat: string; session: string | null; tier: Tier; choice: Tier | null; home: Tier;
   paused: number; refused: number };
 // The last choice for a chat of this computer, by its key. joined: the name it joined
-// with. kept: 0 when he said otherwise for this key, although its name was kept.
+// with. kept: 0 when he said otherwise for this key, which wins over its name.
 type Kept = { key: string; session: string; name: string; joined: string | null; kept: number };
 
 const token = () => randomUUID().replaceAll("-", "");
@@ -348,8 +348,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           sessions.setEnd(session, tx.now);
         }
         else if (left && (ended || Math.abs(here.expires - tx.now - left) > driftMs)) {
-          // An earlier end can move again and again, so also that has a limit: once
-          // for each chat, on top of the changes.
+          // An earlier end can move again and again, so also that has a limit: 16 in a
+          // minute for all chats of that computer together, on top of the changes.
           const free = changes() || (!ended && here.expires > tx.now + left && sooner());
           complete &&= free;
           if (free) sessions.setEnd(session, tx.now + left);
@@ -405,8 +405,19 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   }
 
   return {
-    agreed: (machine: string) => agreed(machine) !== null, hears, counts, told, sync, adoptAll,
+    agreed: (machine: string) => agreed(machine) !== null, hears, counts, told, sync,
     isKept,
+    // At the start of the service, before anything arrives.
+    restore() {
+      // The task console takes a session away without the action here. Without a grant
+      // for the session or its chat, a stored one was revoked. Those that went with a
+      // mark or with trust are of a computer that is not agreed any more.
+      for (const row of facts().rows) {
+        if (row.session === null || rules.grantOf(row.session) || rules.grantOfKey(row.key) || !agreed(row.machine)) continue;
+        stored(() => save({ ...row, session: null, choice: null, refused: 1 }));
+      }
+      adoptAll();
+    },
 
     // The limit that another computer of the operator has for a text between these
     // two agents, one of which lives there. As told last, also while it is away.
@@ -466,9 +477,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       const joined = joinedAs(key);
       const before = wasKept(key, joined);
       const keep = keepHere ?? before;
+      // An earlier "no" for this key goes on as well, or the name would win next time.
+      const said = facts().kept.some(row => row.key === key);
       // Only for this key. Anybody can say the name of a chat that is kept.
       dropKept.run(key);
-      if (keep || before) addKept.run(key, session, plain(name), joined === undefined ? null : plain(joined), Number(keep));
+      if (keep || said || before) addKept.run(key, session, plain(name), joined === undefined ? null : plain(joined), Number(keep));
       unsettled();
       return keep;
     },
