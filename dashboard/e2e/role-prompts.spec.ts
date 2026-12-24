@@ -55,7 +55,7 @@ for (const design of variations) test(`${design} finds, reads and changes a role
   const reminder = page.getByRole("dialog", { name: "Change the reminder of the builder" });
   await look(page, `${design}-6-reminder`, 1_000);
   await reminder.getByRole("radio", { name: /^Off/ }).check();
-  await expect(reminder.getByText("The text is kept for when you turn the reminder on again.")).toBeVisible();
+  await expect(reminder.getByText("This text is kept for when you turn the reminder on again.")).toBeVisible();
   await sound(page);
   await look(page, `${design}-7-reminder-off`);
   await reminder.getByRole("button", { name: "Save the reminder" }).click();
