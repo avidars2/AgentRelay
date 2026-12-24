@@ -73,11 +73,8 @@ export function workUntil({ chains, now }: WorkspaceView) {
   return until !== null && until > now ? until : null;
 }
 
-// Null while it is no whole number above zero. The service sets the highest.
-export function wholeNumber(text: string) {
-  const value = Number(text);
-  return text.trim() && Number.isInteger(value) && value > 0 ? value : null;
-}
+// Digits only. Null while it is no whole number above zero. The service sets the highest.
+export const wholeNumber = (text: string) => /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : null;
 
 // Why the service took a text of an agent or not, in plain words. The service
 // stores nothing for a refused text. It reports only the first two and copy_full.

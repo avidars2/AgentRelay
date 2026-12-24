@@ -161,8 +161,9 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
 
 // Every text that waits, once for each reader. This preview keeps no time of a
 // copy, only how many there are.
+const mostSince = 500;
 const waitingSince = (view: WorkspaceView) => view.messages
-  .flatMap(message => message.deliveries.filter(item => item.state === "queued").map(() => message.at)).sort((a, b) => a - b);
+  .flatMap(message => message.deliveries.filter(item => item.state === "queued").map(() => message.at)).sort((a, b) => a - b).slice(0, mostSince);
 
 export function reportReach(state: State) {
   const { view } = state;

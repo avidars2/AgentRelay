@@ -9,7 +9,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
 import { CodexPrograms, WakeProgram } from "./codex-program";
-import { Gone, Outdated } from "./parts";
+import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
 import {
@@ -215,7 +215,8 @@ function ChainLimit() {
         <Field label="Most texts in a row" hint={`The service accepts up to ${seen.chains?.mostLimit}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
-        {limit !== null && limit > 50 && <ManyTurns>Agents can then write {limit} texts to each other in a row without
+        {limit !== null && limit > chains.mostLimit && <TooHigh most={chains.mostLimit} />}
+        {limit !== null && limit > 50 && limit <= chains.mostLimit && <ManyTurns>Agents can then write {limit} texts to each other in a row without
           you.</ManyTurns>}
         <p>A higher limit also lets the agents go on that the old one had stopped.</p>
         <Outdated seen={seen} />
@@ -235,7 +236,7 @@ function AgentTexts() {
   const [text, setText] = useState("");
   const { chains } = view;
   if (chains?.perAgent === undefined) return null;
-  const limit = wholeNumber(text);
+  const limit = wholeNumber(text), { mostPerAgent = Infinity } = chains;
   return <span className="agent-stack">
     <span>{count(chains.perAgent, "text")} to agents, and as many to you, until you take part again</span>
     <ActionDialog kind="write_limit" title="Change how many texts one agent may write" confirm="Save the number" trigger="Change the number"
@@ -247,7 +248,8 @@ function AgentTexts() {
           : `The service accepts up to ${seen.chains.mostPerAgent}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
-        {limit !== null && limit > 200 && <ManyTurns>Each agent can then write {limit} texts and two agents can exchange {limit * 2},
+        {limit !== null && limit > mostPerAgent && <TooHigh most={mostPerAgent} />}
+        {limit !== null && limit > 200 && limit <= mostPerAgent && <ManyTurns>Each agent can then write {limit} texts and two agents can exchange {limit * 2},
           without you.</ManyTurns>}
         <p>A higher number also lets the agents go on that the old one had stopped. The limit of a chain stays as it is.</p>
         <Outdated seen={seen} />
@@ -360,6 +362,8 @@ function InboxHold() {
             <ul>
               <li>Each such look counts as a wake. The first look after a notice gets all that waits, and counts nothing more.</li>
               <li>Your own text is not held back.</li>
+              {next !== null && next <= now.most && seen.textWait && next >= seen.textWait.hours * 60 && <li>With {next} minutes here and
+                one hour of waiting, a text can fail before the chat looks again.</li>}
             </ul>
           </section>
           <Outdated seen={seen} />

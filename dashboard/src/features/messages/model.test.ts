@@ -82,6 +82,14 @@ test("a message to a paused or used-up agent waits, and an ended session or no i
   expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
 });
 
+test("for an agent on another computer no time of this computer is promised", () => {
+  const paired = fixture("Paired computers");
+  const heron = { ...paired.agents.find(agent => agent.id === "heron")!, messaging: { available: true } as const };
+  const barred = barrier({ ...paired, frozen: true }, heron)!;
+  expect(barred.text).toMatch(/If it waits too long, it fails\. Once Build laptop has it, the time that is set there counts\.$/);
+  expect(barred.text).not.toMatch(/hour/);
+});
+
 test("a role without a working primary makes a message wait, and says for whom", () => {
   expect(roleWait(view, "builder")).toBeNull();
   const flint = (change: object) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint" ? { ...agent, ...change } : agent) });

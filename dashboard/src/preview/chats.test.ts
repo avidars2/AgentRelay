@@ -264,6 +264,20 @@ test("in the time without the operator no chain ends, and afterwards each one co
   expect(apply(state, { operationId: "frozen", expectedVersion: 1, kind: "unattended", hours: 5, ...rules(state) }).outcome).toMatchObject({ code: "frozen" });
 });
 
+test("the number of one agent still counts in the time without the operator, and goes on after it", () => {
+  let state = seed("Joined chats");
+  state = done(state, { kind: "write_limit", limit: 3, ...rules(state) });
+  state = done(state, { kind: "unattended", hours: 1, ...rules(state) });
+  const say = () => { textBetween(state, "sable", "iris"); readWaiting(state, "iris"); return ended(state).length; };
+  expect([say(), say()]).toEqual([0, 0]);
+  const more = structuredClone(state);
+  expect([say(), say()]).toEqual([0, 1]);
+  expect(ended(state)).toMatchObject([{ sender: "sable", limit: "perAgent" }]);
+  // Two were written in that time, so one is left after it.
+  state = done(more, { kind: "unattended", hours: null, ...rules(more) });
+  expect([say(), say()]).toEqual([0, 1]);
+});
+
 test("an unread text counts for the chain too", () => {
   let state = seed("Joined chats");
   state = done(state, { kind: "chain", limit: 1, ...rules(state) });
@@ -463,6 +477,8 @@ test("a longer time keeps the texts, and a shorter one fails only what was named
   const shorter = done(longer, wait(longer, 4, 1));
   expect([agent(shorter, "moss").textsWaiting, agent(shorter, "sable").textsWaiting]).toEqual([0, 1]);
   expect(shorter.history.at(-1)).toMatchObject({ action: "text_wait", summary: "A text that waits fails after 4 hours. 1 waiting text failed because of this." });
+  // Fewer fail than were named, for example because one was read meanwhile.
+  expect(agent(done(longer, wait(longer, 4, 3)), "moss").textsWaiting).toBe(0);
   for (const hours of [0, 49, 1.5]) expect(apply(start, { operationId: `h${hours}`, expectedVersion: 1, ...wait(start, hours) }).outcome).toMatchObject({ code: "invalid" });
 });
 

@@ -8,12 +8,16 @@ import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
 export type ActionValues = { note: string; confirmed: boolean };
+type Can = ReturnType<typeof useWorkspace>["can"];
 type Props = {
   kind: IntentKind;
   title: string;
   // Text on the confirming button. Name the effect, for example "Freeze all".
-  confirm: string;
-  tone?: "primary" | "danger";
+  // A function when it depends on the view seen when opening, as the impact does.
+  confirm: string | ((seen: WorkspaceView) => string);
+  tone?: "primary" | "danger" | ((seen: WorkspaceView) => "primary" | "danger");
+  // Why this cannot be done now, although the service reports its kind as available.
+  blocked?: string | null;
   // Text on the button that leaves without acting. For when "Keep as is" could be read as the action.
   leave?: string;
   // What will and will not change. Built from the view seen when opening.
@@ -38,6 +42,11 @@ type Props = {
       triggerLabel?: never; triggerClass?: never }
 );
 
+const gateOf = (can: Can, { kind, always, blocked }: Props) => {
+  const able = can(kind, always);
+  return able.available && blocked ? { available: false as const, reason: blocked } : able;
+};
+
 // Every consequential action passes here: preview, confirm, honest result.
 export function ActionDialog(props: Props) {
   const { can } = useWorkspace();
@@ -47,7 +56,7 @@ export function ActionDialog(props: Props) {
   const overlay = useOverlay();
   const opener = useRef<Element>(null);
   return <>
-    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={can(props.kind, props.always)}
+    {props.trigger !== undefined && <Button tone={props.triggerTone} gate={gateOf(can, props)}
       className={props.triggerClass} aria-label={props.triggerLabel} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{props.trigger}</Button>}
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -86,7 +95,8 @@ function Form(props: Props & { close: () => void }) {
   // The answer comes after everything else in the body, which can be out of sight.
   const answer = useRef<HTMLDivElement>(null);
   useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
-  const gate = can(props.kind, props.always);
+  const gate = gateOf(can, props);
+  const { confirm, tone = "primary" } = props;
   const body = props.body(seen, { note: note.trim(), confirmed });
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps
@@ -140,10 +150,10 @@ function Form(props: Props & { close: () => void }) {
     </div>
     <div className="dialog-actions">
       <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
-      {!locked && <Button type="submit" tone={props.tone ?? "primary"}
+      {!locked && <Button type="submit" tone={typeof tone === "function" ? tone(seen) : tone}
         gate={!gate.available ? gate : ready ? undefined
           : { available: false, reason: "Complete the required fields first." }}>
-        {sending ? "Waiting for confirmation" : props.confirm}</Button>}
+        {sending ? "Waiting for confirmation" : typeof confirm === "function" ? confirm(seen) : confirm}</Button>}
     </div>
   </form>;
 }

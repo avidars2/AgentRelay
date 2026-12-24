@@ -4,7 +4,7 @@ import { Field } from "../../components/ui";
 import { clockOn, left } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { count } from "./model";
-import { Outdated } from "./parts";
+import { Outdated, TooHigh } from "./parts";
 import { takenText, wholeNumber, workUntil } from "./reach";
 
 // Wherever the page says that a limit stopped a chain, or could.
@@ -22,18 +22,20 @@ export function Unattended() {
   const { chains } = view;
   if (!chains?.unattended) return null;
   const until = workUntil(view);
-  const hours = wholeNumber(text);
+  const hours = wholeNumber(text), { mostHours } = chains.unattended;
   return <span className="agent-stack">
     <span>{until === null ? `Off. A chain stops after ${count(chains.limit, "text")}.`
       : `On until ${clockOn(view, until)}, ${left(view, until)}. No chain is stopped.`}</span>
     <ActionDialog kind="unattended" title="Let agents work without you" trigger={until === null ? "Let them work until …" : "Change the end"} triggerTone="quiet"
-      confirm={hours === null ? "Let them work" : `Let them work until ${clockOn(view, view.now + hours * 3_600_000)}`}
+      blocked={view.frozen ? "Everything is frozen. Resume before you let agents work without you." : null}
+      confirm={hours === null || hours > mostHours ? "Let them work" : `Let them work until ${clockOn(view, view.now + hours * 3_600_000)}`}
       impact={seen => <>
         <p>Until the time you pick, no chain of texts between agents is stopped. What still caps the work: {seen.chains?.perAgent === undefined ? "the number of texts"
           : count(seen.chains.perAgent, "text")} of each agent, the wakes of each agent in an hour and those of the workspace. {takenText}</p>
-        <Field label="Hours from now" hint={`A whole number from 1 to ${seen.chains?.unattended?.mostHours}.`}>
+        <Field label="Hours from now" hint={`A whole number from 1 to ${mostHours}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
+        {hours !== null && hours > mostHours && <TooHigh most={mostHours} />}
         <ul className="agent-plain">
           <li>Each text can cost a turn of your subscription.</li>
           <li>It counts as if you take part now: agents that a limit had stopped go on, and all counts start at 0.</li>
@@ -46,8 +48,10 @@ export function Unattended() {
       body={seen => hours === null ? null : { kind: "unattended", hours, policyVersion: seen.policyVersion }}
       onDone={outcome => { if (outcome.status === "confirmed") setText(""); }} />
     {until !== null && <ActionDialog kind="unattended" title="End the time without you" trigger="End it now" triggerTone="quiet" confirm="End it now"
-      impact={seen => <p>A chain stops after {count(seen.chains?.limit ?? 0, "text")} again. Each one counts from 0, so none stops at once.
-        What each agent has written goes on counting.</p>}
+      // It is never refused for an older view, so the limit is that of now.
+      impact={() => <p>A chain stops after {count(chains.limit, "text")} again. Each one counts from 0, so none stops at once. Only a
+        chain with chats on another computer can, while agents still work without you there. What each agent has written goes on
+        counting.</p>}
       body={seen => ({ kind: "unattended", hours: null, policyVersion: seen.policyVersion })} />}
   </span>;
 }

@@ -274,7 +274,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const dialog = page.getByRole("dialog", { name: "Let agents work without you" });
     const hours = dialog.getByLabel(/^Hours from now/);
     await hours.fill("25");
-    await dialog.getByRole("button", { name: /^Let them work until/ }).click();
+    await dialog.getByRole("button", { name: "Let them work", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText("Choose at most 24 hours.");
     await hours.fill("8");
     await sound(page);
