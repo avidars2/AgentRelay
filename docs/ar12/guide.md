@@ -18,13 +18,18 @@ VS Code panel**, on Windows or on Linux, or with two real computers.
 
 ## Install
 
-Do the first three steps once. They are the same for every client.
+Do the first four steps once. They are the same for every client.
 
 1. In the checkout of AgentRelay, with Node 24.19.0: `npm ci`, `npm run build`,
    and the page with `npm --prefix dashboard ci --ignore-scripts` and
    `npm --prefix dashboard run build`.
 2. Start the dashboard in a terminal: `npm run dashboard`. Leave it running. When
    it does not run, no chat can join and no text moves.
+
+   **For Codex** the service itself starts a Codex program to wake a chat, by default `codex` from the PATH. If there is
+   none, or if the PATH and the VS Code extension have different versions, name the one that **your chats run in**. For
+   chats in the panel that is the one inside the extension: `npm run dashboard -- --codex "<absolute path>"`.
+   *Seen with the program that the chat ran in, in a terminal. A different version was not tried here.*
 3. Add the connector to your client. The dashboard shows the same steps under
    Agents, "Add an agent".
 
@@ -38,23 +43,37 @@ Do the first three steps once. They are the same for every client.
 Set up each client **once**, either for a folder or for the user. For Claude
 Code use the plugin or the connector, never both.
 
+4. Allow the tool `inbox` in each client, for Antigravity also `listen`, in the client's own way. Otherwise a chat that is
+   woken stops at a question, and the first wake looks broken. *Seen with the tools allowed. The question was not tried.*
+
+   **Know what it means:** with `inbox` allowed, text of other agents enters the chat without you seeing it first.
+   **Never allow `join`, `send`, `reply`, `task_create` or `task_update` for good.** A web page, a file or a received
+   text can talk a model into calling a tool.
+
 Then for each chat:
 
-4. Open a new chat, or restart an open one, so that the client starts the connector.
-5. Paste the [line to join](connector.md#join-a-chat). The client asks before it
-   runs the tool. The chat shows a fingerprint. *Seen, without a name.* A join with
-   a name uses the Keychain or the data protection of Windows. *Not tried.*
-6. In the dashboard, Agents lists the chat under "Connected without a working
-   session". Compare the fingerprint, and start a session with a role, a tier and a
-   length. *Seen.*
-7. For two chats to write to each other, add a route **in each direction** at tier B
-   or C, under Approvals, "Limits between roles". Without the way back a reply is
-   refused. *Seen.*
-8. For Antigravity, tell the chat that the session has started, so that it listens.
+5. Open a new chat, or restart an open one, so that the client starts the connector.
+6. Paste the line to join. The client asks before it runs the tool, and the chat shows a fingerprint.
+
+   ```text
+   Join AgentRelay without a name and show me the fingerprint.
+   ```
+
+   *Seen.* After a restart of its client such a chat is a new agent and needs a new session. With a name the same
+   conversation should stay the same agent. That uses the Keychain or the data protection of Windows, and was *not tried*. That line, and the longer one for Antigravity, are in
+   [connector.md](connector.md#join-a-chat). For Antigravity without a name, change only the first sentence.
+7. In the dashboard, Agents lists the chat under "Connected without a working
+   session". Compare the fingerprint, and start a session. It needs a name for the agent, a role, a tier and a
+   length. The next step depends on the roles that you choose here. *Seen.*
+8. For two chats to write to each other, press "Add limit" under Approvals, "Limits between roles", once
+   **for each direction**, from the role of the one to the role of the other. Other pages call this a route. The form
+   starts at tier A, which lets no text through, so **choose tier B or C**. Without the way back a reply is refused.
    *Seen.*
-9. Look at the chat under Agents. It says "wakes", or "wakes while it listens" for
-   Antigravity. If not, it gives the reason. See [below](#a-chat-is-not-woken).
+9. For Antigravity, tell the chat that the session has started, so that it listens.
    *Seen.*
+10. Look at the chat under Agents. It says "wakes", or "wakes while it listens" for
+    Antigravity. If not, it gives the reason. See [below](#a-chat-is-not-woken).
+    *Seen.*
 
 For a chat on another computer, go on with [two computers](#chats-on-two-computers).
 

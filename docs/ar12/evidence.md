@@ -11,7 +11,8 @@ the plugin and text between two machines (#64) together, on the branch `epic/ar1
 - **In terminal sessions the built wake works in all three clients.** In a first run the plugin
   did not load in Claude Code, and turns were spent with no text waiting. Fixes followed. In a
   [second run](#the-built-wake-second-run) the plugin loaded as it is installed, all three clients were
-  woken, and none started a turn without a text.
+  woken, and none started a turn without a text. In a third run a Claude Code chat and a Codex chat
+  [woke each other](#claude-code-and-codex-each-woken-by-the-other).
 - **Two real computers were never used.** Everything about them is from two services on
   one Mac.
 
@@ -421,6 +422,11 @@ Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [fra
   stopped, in the operator's own terminal. There he can still hand a task to such a chat or make it primary.
 - The page says "On another computer" at such a chat, with the name of the machine. A machine chooses its own name.
 
+Seen on the page in the run of [the pair](#claude-code-and-codex-each-woken-by-the-other):
+
+- The dialog of "Freeze all" does not say that texts and wakes stop too.
+- The dialog of "Resume" says "Nothing is held back now" while texts wait. It counts tasks only.
+
 ## Measures
 
 Counted as in [AR4](../ar4/verification.md#measurements): SQL is every statement, frames are
@@ -502,7 +508,7 @@ asked its store anything in an hour. CPU and bytes on a real network were not me
 
 ## Real clients
 
-Four different things were tried, all on 24 December 2026 on one Mac.
+Five different things were tried, all on 24 December 2026 on one Mac.
 
 ### The connector before #62
 
@@ -577,8 +583,25 @@ wrote to another one in this run.
 
 ### Claude Code and Codex, each woken by the other
 
-<!-- gate pair run -->
-The pair of the gate, in terminal sessions with the built wake at `fc35e62` and the page open in a browser. **No result yet.**
+This is the pair of the gate. In terminal sessions on one Mac, with the built service, connector and plugin at
+`fc35e62`, the plugin as shipped, and a store that was thrown away afterwards. **It says nothing about the VS Code
+panel.** Claude Code was 2.1.358, Codex 0.180.0-alpha.5.1, each with a cheap model at low effort. Claude Code used
+its subscription. Codex used the ChatGPT login, as recorded in the first test and not checked again.
+
+Both joined without a name, got a session at tier B as builder and as reviewer, and a limit at tier B in each
+direction. The tools were allowed beforehand. The service reported "wakes" for both.
+
+| | Result |
+| --- | --- |
+| A text of Claude Code to the idle Codex chat | **Woken.** Its own `inbox` call came 9.3 s after the send |
+| A text of Codex to the idle Claude Code chat | **Woken.** 0.7 s after the send |
+| The page, History, in a headless browser signed in with the link from the terminal | Both chats, both texts as "Delivered", and both wakes as "Wake read" |
+| "Freeze all", then a text of the operator to each | No turn in either chat for just over two minutes. Both texts waited |
+| Resume | One wake each, read about 1.5 s after it in Claude Code and 3.4 s in Codex |
+| Turns | Four in each chat, none without a text |
+
+Not a part of this run: a join with a name, `reply`, a longer exchange, the limit of a chain, the install for the user,
+recovery, going back, and two computers.
 
 ### The routes for waking, in the VS Code panel
 
@@ -638,7 +661,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 - anything between two machines.
 
 **Seen only before the fixes**, for Claude Code with a patched plugin: `/clear` in Claude Code and
-Antigravity, waking off and on, texts between chats, a pause in Claude Code, and a lowered limit for tool
+Antigravity, waking off and on, texts between Antigravity and another chat, a pause in Claude Code, and a lowered limit for tool
 calls. The simulated tests cover them with the code of now.
 
 **Platforms:** only macOS on one Mac. Windows and Linux were not run. On Windows the private
@@ -664,9 +687,8 @@ hours, so one that is written in the evening is gone in the morning.
 
 1. A Claude Code chat and a Codex chat in the VS Code panel join, and each is woken by a
    text of the other while idle. Both texts are seen in the dashboard, and "Freeze all" stops a new one.
-   This spends turns of both subscriptions. In terminal sessions a text of Codex woke Claude Code, with
-   the patched plugin and before the fixes. A text of Claude Code to an idle Codex chat was never tried with
-   the built wake.
+   This spends turns of both subscriptions. In terminal sessions all of
+   that worked with the built parts.
 2. In the panel: a window reload, Stop and then a text, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
 4. The wake after hours of idle time, with the built parts. Only the test kit was tried for that long.
@@ -684,7 +706,7 @@ From the [brief](../milestones/AR12.md#proposed-checklist).
 | --- | --- |
 | A Claude Code chat and a Codex chat in VS Code join | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. Only the owner can do it |
 | The owner gives each a session | **Not met.** The same |
-| He sends from one to the other while both are idle | **Not met.** Both directions are shown with simulated clients only. In terminal sessions a text of Codex woke an idle Claude Code chat, with the patched plugin and before the fixes. A text of Claude Code to an idle Codex chat was not tried with the built wake. Codex was woken by a text of Antigravity |
-| He sees both texts in the dashboard | **Not met.** The service showed real chats in terminal sessions. No record says that the page was open in a browser |
-| He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. Texts and wakes stopped there, but not between this pair |
+| He sends from one to the other while both are idle | **Not met**, because the gate asks for the panel. Shown in terminal sessions with the built parts, [in both directions](#claude-code-and-codex-each-woken-by-the-other) |
+| He sees both texts in the dashboard | **Not met**, for the same reason. In that run the page showed both texts as delivered, in a headless browser of the tester |
+| He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. There a freeze held texts and wakes of this pair, and each chat was woken once after the resume |
 | He records acceptance | Only the owner |
