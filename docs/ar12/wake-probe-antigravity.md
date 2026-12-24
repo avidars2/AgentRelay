@@ -62,7 +62,7 @@ nothing." No run here reached that. It would probably have cost a turn and
 left the chat deaf, so the limit was removed afterwards.
 
 **Turns spent:** about 23 in our conversations. The panel run came later and
-is not counted: at least three more, the join and two wakes.
+is not counted: at least five more, the join and four wakes.
 
 ### What the shared server did
 
@@ -105,7 +105,7 @@ context to a turn that happens anyway. Kind (c) runs on a timer.
 
 | Mechanism | Kind | Where | Folder scope | Evidence |
 | --- | --- | --- | --- | --- |
-| Background MCP tool call (`background: "always"`) | a | MCP page lists the App, CLI, IDE and the VS Code extension | yes, `.agents/mcp_config.json` | **run** in the CLI and twice in the VS Code panel |
+| Background MCP tool call (`background: "always"`) | a | MCP page lists the App, CLI, IDE and the VS Code extension | yes, `.agents/mcp_config.json` | **run** in the CLI and four times in the VS Code panel |
 | Background shell command that ends (`run_command`) | a | App and CLI changelogs speak of background-task wakeups | the chat starts it | read. Commands were denied here |
 | `/schedule`, tool `schedule` | c. Cron, so at least 1 minute. A one-shot timer takes seconds | App, CLI, VS Code extension | in the chat | **run** in the CLI |
 | [Hooks](https://antigravity.google/docs/hooks) `PreInvocation`, `PostInvocation` | b, `injectSteps` with a `systemMessage` | App, CLI, IDE and the VS Code extension | yes, `.agents/hooks.json` | read |
@@ -200,7 +200,7 @@ node tests/ar12-probe/antigravity/wake.mjs <chat id>
 `"listening":true` and `"woken":true` are the proof. Do not type during the
 wait: the log cannot tell a typed look at the inbox from a wake. Still to
 repeat: a typed message while it listens, after Stop, with another
-conversation shown, after a window reload, idle for hours.
+conversation shown, after a window reload.
 
 If the tools do not appear, the one user-level change is to add the two
 entries of `ignored/ar12/ws-agy/.agents/mcp_config.json` under `mcpServers` in
@@ -225,15 +225,19 @@ That second `listen` had waited for 13 minutes and 50 seconds when the next
 message was set to wait. The chat called `inbox` 5.1 seconds after the
 trigger, and listened again.
 
+Two more followed. After about 90 minutes of listening the chat called `inbox`
+3.5 seconds after the trigger, and after about 3 hours and 50 minutes 3.7
+seconds after it.
+
 The chat had the user's other MCP servers available, and the deny rules of
 `session-settings.json` did not apply: they belong to `agy --settings`, which
 only the terminal sessions get.
 
-Two wakes so far, the longer after almost fourteen idle minutes. Hours of
-idling, Stop and a window reload are not yet run in the panel.
+All four worked. This is the test kit in the real VS Code panel, not the built plugin and service.
+Stop, a window reload and `/clear` in the panel are still not proven.
 
 ## Not established
 
-In the panel: idle for hours, Stop, a window reload, and another conversation
-shown. Anywhere: `listen` for hours, over sleep or a lost network. Whether a
+In the panel: Stop, a window reload, `/clear`, and another conversation shown. In a
+terminal: `listen` for hours. Anywhere: `listen` over sleep or a lost network. Whether a
 background shell command wakes a chat. Hooks.

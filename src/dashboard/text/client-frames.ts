@@ -25,6 +25,8 @@ const claims = {
   client: z.enum(["claude-code", "codex", "antigravity", "other"]),
   version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(),
   folder: z.string().regex(/^[^\p{Cc}\p{Cs}]+$/u).max(1_024).optional(),
+  // The name of its key, as keyName in src/connector/key.ts.
+  name: z.string().regex(/^[a-z0-9][a-z0-9.]{0,39}$/).optional(),
   wake: z.discriminatedUnion("route", [
     z.strictObject({ route: z.literal("none") }),
     z.strictObject({ route: z.literal("listen") }),

@@ -381,5 +381,6 @@ export const ClaimFacts = ({ claims, from = null }: { claims: Agent["claims"]; f
   ? <span className="agent-stack"><span>{saysItIs(claims, from)}</span>
     {claims.folder === null ? <Unknown>Folder not said</Unknown>
       : <span>{from === null ? "Says it works in" : `${from} says it works in a folder named`} <code>{visible(claims.folder)}</code></span>}
+    {claims.name !== undefined && <span>Says it joined with the name <code>{claims.name}</code></span>}
     {from !== null && <span className="text-muted">This computer cannot check that.</span>}</span>
   : <Unknown>{from === null ? "It said nothing about itself" : `${from} says nothing about it now`}</Unknown>;

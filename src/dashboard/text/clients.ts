@@ -169,7 +169,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // For the operator, by key. No id of a chat, because the page needs none.
   const shown = (): ReadonlyMap<string, ShownClaims> => new Map([...connections].flatMap(([{ fingerprint }, { claims }]) => claims
-    ? [[fingerprint, { client: claims.client, version: claims.version ?? null, folder: claims.folder ?? null, wake: claims.wake.route }] as const] : []));
+    ? [[fingerprint, { client: claims.client, version: claims.version ?? null, folder: claims.folder ?? null, wake: claims.wake.route,
+      ...claims.name !== undefined && { name: claims.name } }] as const] : []));
   // The chat that an agent named before its connection ended, in memory only. It
   // still counts while the session runs. Otherwise a false claim would stand
   // alone as soon as the true chat is away.

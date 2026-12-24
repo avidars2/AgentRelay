@@ -8,6 +8,7 @@ import { platformCredentialStore } from "./dashboard/devices/index.js";
 import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
 import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
+import { runsFrom } from "./dashboard/program.js";
 import { codexNamed } from "./dashboard/wake/programs.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
@@ -83,7 +84,7 @@ const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
 const startLive = (port: number, lan: string | undefined, codex?: string) => assemble({
-  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex),
+  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex), runsFrom: runsFrom(),
   ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");

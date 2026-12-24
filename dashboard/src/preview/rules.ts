@@ -71,8 +71,10 @@ export function effectiveTier(view: WorkspaceView, origin: Party, owner: Party):
 export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
   effectiveTier(view, origin, { role: "builder", tier: "C" });
 
+// The conversation of a chat of this computer was closed. Nothing is known of it then.
+export const isAway = (agent: Agent) => agent.kind === "client" && agent.claims === null;
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
-  !agent.unlisted && view.machines.some(machine => machine.id === agent.machine && machine.connected);
+  !agent.unlisted && !isAway(agent) && view.machines.some(machine => machine.id === agent.machine && machine.connected);
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
@@ -133,13 +135,13 @@ const rivals = ({ view, threads }: State, { id }: Agent) => threads[id] === unde
 function reachOf(state: State, agent: Agent): Agent["reach"] {
   const { view } = state;
   const { claims, wake, wakes } = agent;
-  if (!claims || !wake || !agent.session) return null;
+  if (claims === undefined || !wake || !agent.session) return null;
   const { perHour } = wake;
   const machine = view.machines.find(item => item.id === agent.machine);
   const told = (reason: string | null): NonNullable<Agent["reach"]> =>
-    ({ way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason });
+    ({ way: reason ? "on request" : claims?.wake === "listen" ? "wakes while it listens" : "wakes", reason });
   const stop = !isReachable(view, agent) ? wakeReasons.away
-    : claims.wake === "none" ? wakeReasons.none
+    : !claims || claims.wake === "none" ? wakeReasons.none
     : !isActive(view, agent) ? wakeReasons.expired
     : view.frozen ? wakeReasons.frozen
     : agent.session.paused ? wakeReasons.paused
@@ -168,15 +170,15 @@ export function reportReach(state: State) {
   }
   if (view.waking) view.waking.total = totalOf(state);
   for (const agent of view.agents) {
-    if (!agent.claims || state.away[agent.id]) continue;
+    if ((!agent.claims && !isAway(agent)) || state.away[agent.id]) continue;
     if (agent.wakes) agent.wakes.lastHour = (state.woken[agent.id] ?? []).filter(at => at > view.now - hourMs).length;
     if (isActive(view, agent) && rivals(state, agent).some(other => isActive(view, other))) agent.wakeShared = true;
     else delete agent.wakeShared;
     agent.reach = reachOf(state, agent)!;
     const programs = view.waking?.codex?.programs ?? [];
-    const same = programs.find(item => item.version === agent.claims!.version);
+    const same = programs.find(item => item.version === agent.claims?.version);
     const wanted = same ?? programs[0], used = wanted?.blockedBy ? programs.find(item => !item.blockedBy) : wanted;
-    if (used && agent.claims.wake === "codex" && isReachable(view, agent)) agent.wakeProgram = { program: used.program, from: used.from, fits: used === same, ...used !== wanted && { insteadOf: wanted!.program } };
+    if (used && agent.claims?.wake === "codex" && isReachable(view, agent)) agent.wakeProgram = { program: used.program, from: used.from, fits: used === same, ...used !== wanted && { insteadOf: wanted!.program } };
     else delete agent.wakeProgram;
     // A copy counts as a text that waits. This preview keeps only its number.
     agent.textsWaiting = (state.copies[agent.id] ?? 0) + view.messages.filter(message =>
@@ -301,7 +303,7 @@ export function derive(state: State) {
     else delete agent.unlisted;
     agent.state = !agent.session ? "expired"
       : !machine || machine.connected === null ? "unknown"
-      : !machine.connected || agent.unlisted ? "offline"
+      : !machine.connected || agent.unlisted || isAway(agent) ? "offline"
       : !isActive(view, agent) ? "expired"
       : agent.session.paused ? "paused"
       : isOutOfUsage(agent) ? "usage limited"

@@ -1,7 +1,7 @@
 // #41. The one live service: every reviewed provider on one shared store.
 // Nothing here decides a rule. It only fixes who is given what, and the order
 // in which the parts start and stop.
-import type { Machine } from "../../dashboard/src/contracts.js";
+import type { Machine, WorkspaceView } from "../../dashboard/src/contracts.js";
 import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
@@ -35,6 +35,8 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // has no default here, so only a caller that names one, or says how to find
   // one, can start it.
   codex?: string | FindCodex;
+  // For the setup steps on the page. Given to the view and to nothing else.
+  runsFrom?: WorkspaceView["runsFrom"];
   clock?: () => number;
   timers?: Timers;
   // Shows a new sign-in link to the operator, where the service was started.
@@ -209,8 +211,8 @@ export async function assemble(options: AssemblyOptions) {
     const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
       .flatMap(([id, { name }]) => name === null ? [] : [[id, name] as const]));
     const state = createStateProvider({
-      workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
-      clients: { list: sessions.connected, onChange: sessions.onChange },
+      workspace: { id: "ar3", name: options.name }, runsFrom: options.runsFrom, tasks, devices, messages, clock, timers,
+      clients: { list: sessions.connected, onChange: sessions.onChange, awaySince: sessions.awaySince },
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),

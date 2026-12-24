@@ -6,6 +6,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { WakeFlow } from "./chats";
 import { GrantFlow } from "./grant-flow";
 import { findAgent, firstBlock, position, replacements, sessionGate, takeoverGate } from "./model";
+import { ReturnFlow } from "./return-flow";
 import { ReplaceFlow, RoleFlow } from "./role-flow";
 import { HandoffFlow, PauseFlow } from "./work-flow";
 
@@ -18,6 +19,8 @@ export type AgentAction =
   // One side is given, the other is chosen in the dialog.
   | { kind: "handoff"; taskId: string | null; targetId: string | null }
   | { kind: "grant"; clientId: string }
+  // A new session for this client, with what that agent had.
+  | { kind: "return"; clientId: string; agentId: string }
   | { kind: "wake"; agentId: string };
 export type Flow = { open: boolean; onOpenChange: (open: boolean) => void };
 export type FlowOf<K extends AgentAction["kind"]> = { action: Extract<AgentAction, { kind: K }> } & Flow;
@@ -52,6 +55,7 @@ function ActionFlow({ action, ...flow }: { action: AgentAction } & Flow) {
     case "pause": return <PauseFlow action={action} {...flow} />;
     case "handoff": return <HandoffFlow action={action} {...flow} />;
     case "grant": return <GrantFlow action={action} {...flow} />;
+    case "return": return <ReturnFlow action={action} {...flow} />;
     case "wake": return <WakeFlow action={action} {...flow} />;
   }
 }

@@ -337,14 +337,14 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       const chat = chats()?.chats().get(agent);
       // Codex starts no turn when a tool call ends. It has its own way.
       if (closed || !chat || chat.route === "codex") return false;
+      const route = chat.route === "claude-code" ? chat.route : "listen";
+      const texts = messages.waitingFor(agent);
+      if (!texts.length || !store.fresh(agent, texts, !again ? ["refused"] : route === "listen" ? ["refused", "looked", "asked"] : ["refused", "looked"]).length) {
+        return false;
+      }
       // Several may hear of a text at once, for example after a freeze. The order
       // of review() decides who gets the room that is left. It asks this wait again.
       if (!again && !inOrder) { soon(); return false; }
-      const route = chat.route === "claude-code" ? chat.route : "listen";
-      const texts = messages.waitingFor(agent);
-      if (!store.fresh(agent, texts, !again ? ["refused"] : route === "listen" ? ["refused", "looked", "asked"] : ["refused", "looked"]).length) {
-        return false;
-      }
       const reason = barred(agent, chat);
       if (reason) refuse(agent, route, texts, reason);
       else ask(agent, route, texts);

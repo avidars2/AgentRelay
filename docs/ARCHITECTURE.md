@@ -128,11 +128,13 @@ only that a text waits, and nothing counts as delivered until the chat calls
 service, because its end can start a turn. In Claude Code the plugin holds it, in
 calls of 80 seconds.
 
-**What was seen.** In the VS Code panel, the test kit of issue #58 woke each of the
-three twice, after less than a minute and after more than ten minutes of idling.
+**What was seen.** In the real VS Code panel, the test kit of issue #58 woke each of the
+three four times, the last after about 3.5 idle hours in Claude Code and almost four in the
+others. That was the kit, not the built plugin and service.
 In terminal sessions the built wake worked in all three clients, and none started
 a turn without a text. An idle Claude Code chat spent none in almost 13 minutes. The
-built wake was not tried in the panel. Hours of idling, Stop and a reload are not tested there either.
+built wake was not tried in the panel, nor for hours anywhere. Stop, a window reload and `/clear` in the panel are
+not proven, also not with the kit.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
 
 **AgentRelay never starts a shared Antigravity server** (`agy server run`,
