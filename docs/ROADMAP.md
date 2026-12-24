@@ -116,6 +116,11 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
+- [ ] **AR11 · Remote operator access** Proposed, awaiting owner decisions
+  on scope and order. See the [draft brief](milestones/AR11.md). Reach the
+  dashboard through a relay that cannot read or act, keep an enrolled
+  browser signed in and renew lower-tier sessions.
+
 - [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
