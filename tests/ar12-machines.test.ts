@@ -308,17 +308,19 @@ test("each orchestrator gets the copy of its own machine, and a copy never cross
     assert.deepEqual(texts!.map(({ text, copy, from }) => [text, copy, from.name]), [["Seen by both", true, "Sable"]]);
   }
   assert.deepEqual(await iris.reads(), ["Seen by both"]);
-  // A chat of the other machine leads here from now on. A copy that waits goes
-  // to it like any text of its role, and fails, because it does not cross.
+  // A chat of the other machine gets the same role here. It never takes the
+  // place of the primary one, so a copy that waits goes on waiting for that.
   await write(sable, irisThere, "Written before");
   await waits(away, "Written before");
   confirmed(await host.submit({ kind: "revoke", agentId: fable.id }));
   const mossThere = await admits(host, "Moss", "orchestrator");
-  assert.equal(stateOf(host, "Written before", mossThere).state, "failed");
-  assert.match(stateOf(host, "Written before", mossThere).reason!, /never leaves this machine/);
-  // Without a copy there is no new text.
-  assert.equal((await write(sable, irisThere, "No copy")).error, "copy_elsewhere");
-  assert.deepEqual(await iris.reads(), ["Written before"]);
+  assert.equal(host.agent("Moss").primary, false);
+  assert.equal(host.view().messages.find(item => item.text === "Written before")!.deliveries.some(item => item.agent === mossThere), false);
+  // As on one machine without an orchestrator: there is no copy, and the text goes.
+  await write(sable, irisThere, "No copy");
+  await waits(away, "No copy");
+  assert.deepEqual(host.view().messages.find(item => item.text === "No copy")!.deliveries.map(item => item.agent), [irisThere]);
+  assert.deepEqual(await iris.reads(), ["Written before", "No copy"]);
 });
 
 test("the operator of one machine cannot write to a chat of the other, and tasks stay where they are", slow, async t => {

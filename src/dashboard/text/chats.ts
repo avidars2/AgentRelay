@@ -5,6 +5,7 @@
 // and only while the link works: until then the sender's machine can stop it.
 // What the other machine says is a claim. It can speak for its own chats only.
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contracts.js";
 import type { DeviceService } from "../devices/index.js";
@@ -35,8 +36,6 @@ const reasons = {
   operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a route allows it.",
   relay: "Only a chat that joined on this machine can write to a chat on another one.",
   copy: "A copy never leaves this machine. The orchestrator is a chat on another one.",
-  noCopy: "The primary orchestrator is a chat on another computer, and copies do not cross. Without its copy no text between agents " +
-    "is sent. The operator can make an agent of this computer the primary orchestrator.",
   away: "The machine of this chat is not connected now. The text is sent when it is, at most two hours after it was written.",
   silent: "The machine of this chat has not said that it takes text for chats. It may be starting, or have an older AgentRelay.",
   crowded: "Too many texts are open on that machine. This one is sent when some have been read.",
@@ -63,8 +62,6 @@ const refused: Record<CarriedCode, string> = {
   write_limit: "the sender has written too many texts without the operator there, who has to take part.",
   reader_full: "too many texts already wait for this chat there.",
   copy_full: "the orchestrator there has too many unread copies.",
-  copy_elsewhere: "the primary orchestrator there is a chat on another computer, and copies do not cross. The operator there can make an " +
-    "agent of that computer the primary orchestrator.",
   credential: "the text looks like it holds a password or token.",
   invalid: "that machine does not accept this text.",
   recalled: "it was taken back.",
@@ -125,7 +122,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
   ownClaims(): ReadonlyMap<string, ShownClaims>;
   isConnected(key: string): boolean;
   // Lists a chat of another machine for the operator. See sessions.connect.
-  connect(link: { fingerprint: string; machine: string; end(): void }): () => void;
+  connect(link: { fingerprint: string; machine: string; remoteChat: true; end(): void }): () => void;
   // Connections that come and go in here give one notice, after all of them.
   together(work: () => void): void;
   // Something that the rules or the view depend on has changed.
@@ -254,6 +251,15 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
   // ---- The chats of this machine, for the other one
 
   const chatsOf = (machine: string) => [...remotes].filter(([, chat]) => chat.machine === machine).map(([session]) => session);
+  // Only the last name of the path. The others can name a person or a customer,
+  // and for the home folder itself also the last one names the person.
+  function folderOf(path: string) {
+    const names = (text: string) => text.split(/[\\/]/).filter(Boolean);
+    const last = names(path).at(-1);
+    if (!last || names(path).join("/") === names(homedir()).join("/")) return null;
+    // A cut must not leave half a character.
+    return last.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "") || null;
+  }
   const isOwn = (session: string) => kinds.of(session) === "client";
   function ownChats(machine: string) {
     const claims = ownClaims();
@@ -261,11 +267,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     return grants.all().filter(row => isOwn(String(row.session))).map(row => {
       const connected = Number(row.expires) > now && isConnected(String(row.fingerprint));
       const said = connected ? claims.get(String(row.fingerprint)) : undefined;
-      // Only the last name of the path. The others can name a person or a
-      // customer. A cut must not leave half a character.
-      const folder = said?.folder?.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "");
       return { chat: chatName(String(row.session), machine), connected,
-        claims: said ? { client: said.client, version: said.version, folder: folder || null } : null };
+        claims: said ? { client: said.client, version: said.version, folder: said.folder === null ? null : folderOf(said.folder) } : null };
     }).sort((a, b) => Number(b.connected) - Number(a.connected)).slice(0, maxChats);
   }
   function ownSession(machine: string, chat: string) {
@@ -307,7 +310,6 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       const stop = stopOf(agent);
       return stop?.code === "expired" ? { state: "unsupported", reason: stop.reason } : null;
     },
-    copyRefusal: () => reasons.noCopy,
     // Whether it would be a copy is not known here. barrier() decides that.
     senderRefusal(sender) {
       const reason = never(sender, false);
@@ -519,7 +521,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
         entry.disconnect = undefined;
       } else if (!entry.disconnect) {
         // end is called when its session or the trust in its machine was revoked.
-        entry.disconnect = connect({ fingerprint: entry.key, machine, end: () => { entry.disconnect = undefined; } });
+        entry.disconnect = connect({ fingerprint: entry.key, machine, remoteChat: true, end: () => { entry.disconnect = undefined; } });
       }
     }
   }

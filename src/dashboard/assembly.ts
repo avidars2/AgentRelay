@@ -181,6 +181,7 @@ export async function assemble(options: AssemblyOptions) {
 
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most },
+      isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }

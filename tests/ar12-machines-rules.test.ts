@@ -3,6 +3,7 @@
 // a crash, a new link or a machine that lies does to it.
 import assert from "node:assert/strict";
 import { connect } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -13,7 +14,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, admits, becomes, freeze, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
-import { chat, opId, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 90_000 };
 const bodies = (f: Service) => f.view().messages.map(item => item.text);
@@ -459,51 +460,107 @@ test("only the last name of a folder crosses the link", slow, async t => {
     return line.last("chat_list")!.chats[0]!.claims!.folder;
   };
   for (const [folder, name] of [["/Users/someone/Customer/site", "site"], ["/Users/someone/Customer/site//", "site"], ["C:\\Users\\someone\\Lights", "Lights"],
-    ["/", null], [`/a/${"x".repeat(300)}`, "x".repeat(200)], [`/a/${"x".repeat(199)}\u{1f512}y`, "x".repeat(199)]] as const) {
+    ["/", null], [`/a/${"x".repeat(300)}`, "x".repeat(200)], [`/a/${"x".repeat(199)}\u{1f512}y`, "x".repeat(199)],
+    [homedir(), null], [`${homedir()}/`, null], [`${homedir()}/site`, "site"]] as const) {
     assert.equal(await heard(folder), name);
     assert.equal(f.agent("Iris").claims!.folder, folder);
   }
   assert.doesNotMatch(JSON.stringify(line.frames), /someone|Customer/);
 });
 
-test("without a primary orchestrator on this machine that can get the copy, no text between other agents is taken", slow, async t => {
+const agents = (f: Service, text: string) => f.view().messages.find(item => item.text === text)!.deliveries.map(item => item.agent);
+
+test("a chat of another machine is only a supporting orchestrator, and texts between other agents go without a copy", slow, async t => {
   const { host, away, sable, iris, irisThere, sableThere } = await across(t);
   const wren = await joins(host, "Wren", "reviewer");
   const moss = await joins(away, "Moss", "orchestrator");
   const mossThere = await admits(host, "Moss", "orchestrator");
-  assert.equal(host.agent("Moss").primary, true);
-  for (const to of [irisThere, wren.id]) {
-    const refusal = await write(sable, to, "Unseen");
-    assert.equal(refusal.error, "copy_elsewhere");
-    assert.match(refusal.reason!, /on another computer, and copies do not cross.*make an agent of this computer the primary orchestrator/);
-  }
-  assert.deepEqual(bodies(host), []);
-  // One that comes from the other machine is refused in the same way.
+  assert.equal(host.agent("Moss").primary, false);
+  // As on one machine without an orchestrator: there is no copy, and the text goes.
+  await write(sable, wren.id, "Between two here");
+  assert.deepEqual([agents(host, "Between two here"), await wren.reads()], [[wren.id], ["Between two here"]]);
+  await write(sable, irisThere, "To the other machine");
+  await waits(away, "To the other machine");
+  assert.deepEqual(agents(host, "To the other machine"), [irisThere]);
   await write(iris, sableThere, "From there");
-  await becomes(away, "From there", "failed", /primary orchestrator there is a chat on another computer/);
-  assert.deepEqual(bodies(host), []);
-  // To that orchestrator, from it, and between a chat and the operator no copy is needed.
+  await waits(host, "From there");
+  assert.deepEqual([agents(host, "From there"), await sable.reads()], [[sable.id], ["From there"]]);
+  // A text for the role waits for one of this machine. By its id that chat gets one.
   await route(host, "builder", "orchestrator");
-  await route(host, "orchestrator", "builder");
   await route(away, "builder", "orchestrator");
-  await route(away, "orchestrator", "builder");
-  await write(sable, mossThere, "To the lead");
-  await waits(away, "To the lead");
-  const { texts } = await moss.call("inbox");
-  assert.deepEqual(texts!.filter(item => !item.copy).map(item => item.text), ["To the lead"]);
-  await write(moss, sableThere, "From the lead");
-  await waits(host, "From the lead");
-  assert.deepEqual(await sable.reads(), ["From the lead"]);
-  await tell(host, wren.id, "From the operator");
-  assert.deepEqual(await wren.reads(), ["From the operator"]);
-  await wren.call("reply", { opId: opId(), message: host.view().messages.find(item => item.text === "From the operator")!.id, text: "To the operator" });
-  assert.equal(stateOf(host, "To the operator").state, "delivered");
-  // What the reason says helps.
+  await sable.call("send", { opId: opId(), to: { role: "orchestrator" }, text: "To the role" });
+  assert.match(stateOf(host, "To the role").reason!, /No agent is the primary orchestrator/);
+  await write(sable, mossThere, "To that chat");
+  await waits(away, "To that chat");
+  assert.deepEqual((await moss.call("inbox")).texts!.filter(item => !item.copy).map(item => item.text), ["To that chat"]);
+  const fable = await joins(host, "Fable", "orchestrator");
+  assert.equal(host.agent("Fable").primary, true);
+  assert.deepEqual(await fable.reads(), ["To the role"]);
+  // Only that role is meant. Another one goes to a chat of that machine too.
+  assert.equal(host.agent("Iris").primary, true);
+});
+
+test("an orchestrator whose session has ended keeps its place next to a chat of another machine", slow, async t => {
+  const { host, away, sable, irisThere } = await across(t);
+  const fable = await joins(host, "Fable", "orchestrator");
+  const wren = await joins(host, "Wren", "reviewer");
+  for (const id of [sable.id, wren.id, irisThere]) confirmed(await host.submit({ kind: "session", agentId: id, durationMs: 8 * hour, confirmed: false }));
+  host.time.advance(2 * hour + 1);
+  await joins(away, "Moss", "orchestrator");
+  const mossThere = await admits(host, "Moss", "orchestrator");
+  assert.equal(host.agent("Moss").primary, false);
+  await write(sable, wren.id, "While it is over");
+  assert.deepEqual([agents(host, "While it is over"), await wren.reads()], [[wren.id], ["While it is over"]]);
+  confirmed(await host.submit({ kind: "session", agentId: fable.id, durationMs: 2 * hour, confirmed: false }));
+  assert.deepEqual([host.agent("Fable").primary, host.agent("Moss").primary], [true, false]);
+  await write(sable, wren.id, "Seen again");
+  assert.deepEqual(await fable.reads(), ["Seen again"]);
+  assert.equal(agents(host, "Seen again").includes(mossThere), false);
+});
+
+test("no action makes a chat of another machine the primary orchestrator", slow, async t => {
+  const { host, away, irisThere } = await across(t);
+  const fable = await joins(host, "Fable", "orchestrator");
+  await joins(away, "Moss", "orchestrator");
+  const mossThere = await admits(host, "Moss", "orchestrator");
+  const words = "A chat on another computer can only be a supporting orchestrator here.";
+  for (const action of [{ kind: "role", agentId: mossThere, role: "orchestrator", primary: true },
+    { kind: "role", agentId: irisThere, role: "orchestrator", primary: true },
+    { kind: "replace", agentId: fable.id, replacementId: mossThere, evidence: "Moss leads from now on.", tasks: [] }]) {
+    assert.deepEqual(await host.submit(action), { status: "denied", code: "forbidden", message: words });
+  }
+  assert.deepEqual([host.agent("Fable").primary, host.agent("Moss").primary, host.agent("Iris").role], [true, false, "reviewer"]);
+  // A supporting one it can be, and one of this machine can lead.
+  confirmed(await host.submit({ kind: "role", agentId: irisThere, role: "orchestrator", primary: false }));
+  const wren = await joins(host, "Wren", "orchestrator");
+  confirmed(await host.submit({ kind: "replace", agentId: fable.id, replacementId: wren.id, evidence: "Wren leads from now on.", tasks: [] }));
+  assert.equal(host.agent("Wren").primary, true);
+});
+
+test("a guest of another machine can still be the primary orchestrator", slow, async t => {
+  const { host, awayId } = await across(t);
+  const id = await host.start(host.remote(awayId), "Gus", "orchestrator");
+  assert.equal(host.agent("Gus").primary, true);
   const fable = await joins(host, "Fable", "orchestrator");
   confirmed(await host.submit({ kind: "role", agentId: fable.id, role: "orchestrator", primary: true }));
-  await write(sable, irisThere, "Seen again");
-  await waits(away, "Seen again");
-  assert.deepEqual(await fable.reads(), ["Seen again"]);
+  confirmed(await host.submit({ kind: "role", agentId: id, role: "orchestrator", primary: true }));
+  assert.equal(host.agent("Gus").primary, true);
+});
+
+test("a route that closes after three hundred other changes still stops a text that waits there", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await across(t);
+  await write(sable, irisThere, "Taken back");
+  await waits(away, "Taken back");
+  await waits(host, "Taken back");
+  const sent = counted(host);
+  for (let at = 0; at < 300; at++) await pause(host, sable.id, at % 2 === 0);
+  // More changes than states may leave at once.
+  assert.ok(sent.chat_state! < 100, `${sent.chat_state} states`);
+  confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
+  // The newest state leaves half a second later, whatever came before it.
+  host.time.advance(paces.state.everyMs);
+  await becomes(away, "Taken back", "failed", /took this text back/);
+  assert.deepEqual(await iris.reads(), []);
 });
 
 test("a text for a role that nobody holds leaves when a chat of another machine gets the role", slow, async t => {

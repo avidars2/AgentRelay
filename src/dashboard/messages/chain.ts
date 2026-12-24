@@ -25,7 +25,7 @@ const mostEnded = 50;
 
 // A text of an agent that was not taken. Nothing of it was stored.
 export class TextRefused extends MessageRefused {
-  constructor(readonly refusal: "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "copy_elsewhere", message: string) {
+  constructor(readonly refusal: "chain_ended" | "write_limit" | "reader_full" | "copy_full", message: string) {
     super("capacity", message);
   }
 }

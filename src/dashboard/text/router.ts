@@ -38,7 +38,6 @@ export function routeText({ kindOf, guests, clients, remote }: {
     // While nobody holds a role there is no way to ask yet. It is asked when
     // the text leaves.
     senderRefusal: (sender, agent) => of(agent)?.senderRefusal(sender, agent) ?? null,
-    copyRefusal: agent => of(agent)?.copyRefusal?.(agent) ?? null,
     // A text for a role that nobody holds waits under the rules of clients. A
     // guest gets no text of an agent, so nothing can stand in its way.
     barrier(route) {

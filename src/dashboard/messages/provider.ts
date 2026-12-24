@@ -506,9 +506,6 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // Stores nothing for a text that no reader has a place for. Without its copy
   // the orchestrator would not know what the agents write, so then neither.
   function refuseFull({ message, targets }: ReturnType<typeof prepare>) {
-    const copy = targets.find(target => target.copy);
-    const elsewhere = copy && transport.copyRefusal?.(copy.agent);
-    if (elsewhere) throw new TextRefused("copy_elsewhere", elsewhere);
     if (targets.some(target => target.reason === reasons.crowdedCopy)) {
       stopAt({ refused: new TextRefused("copy_full", reasons.crowdedCopy), news: chains.copyRefused(message, clock()) });
     }

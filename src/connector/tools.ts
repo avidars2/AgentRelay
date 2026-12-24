@@ -41,8 +41,6 @@ const advice: Record<string, string> = {
     "not try again until the user asks.",
   copy_full: "No text was stored. There is a place again when the primary orchestrator has read some of its copies with inbox, or when they are two " +
     "hours old. Tell the user, and do not try again until the user asks.",
-  copy_elsewhere: "No text was stored. Only the operator can lift this, by making an agent of this computer the primary orchestrator in the " +
-    "dashboard. Tell the user, and do not try again until the user says that it is done. A reply to the operator still works.",
   rate: "Do not call again for a minute."
 };
 const advised = (answer: Answer): Answer => typeof answer.error === "string" && Object.hasOwn(advice, answer.error)

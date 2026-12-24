@@ -59,7 +59,7 @@ export const idOfCall = (input: object) => id.parse((input as { id?: unknown }).
 
 export type RefusalCode = "invalid" | "hello_first" | "guest" | "rate" | "failed" | "claim_fixed" | "no_session"
   | StopCode | "busy" | "unknown_agent" | "unknown_task" | "unknown_message" | "self" | "no_route" | "route_tier"
-  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "copy_elsewhere" | "credential" | "op_conflict";
+  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict";
 // What keeps an agent from text in both directions.
 export type StopCode = "expired" | "frozen" | "paused" | "usage" | "untrusted";
 export type Stop = { code: StopCode; reason: string };

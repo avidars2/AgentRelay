@@ -19,6 +19,9 @@ export type Link = {
   // From the proven key, never from what the client says about itself.
   fingerprint: string;
   machine: string | null;
+  // A chat that another machine speaks for. It is never the primary
+  // orchestrator here, because copies do not cross. Not set for a guest.
+  remoteChat?: true;
   // Closes the connection. Called when its session is revoked.
   end(): void;
 };
@@ -249,7 +252,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
-    const result = tx.run({ ...input, op: "grant" });
+    const supporting = link.remoteChat && input.role === "orchestrator";
+    const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
       .run(String(result.session), name, link.machine);
     return result;
