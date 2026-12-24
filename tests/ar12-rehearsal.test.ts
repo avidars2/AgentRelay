@@ -4,7 +4,9 @@
 // of its own for each chat, the assembled service with its store and socket, and
 // the mod of the plugin. Simulated are the two clients, the Codex program and the
 // time of the service. No real client runs and no model answers. The chats join
-// without a name, so no credential store is touched.
+// without a name, so no credential store is touched. The second test does the same
+// with a chat on each of two paired services on loopback (#64), with simulated
+// credential stores. No second computer is used.
 import assert from "node:assert/strict";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -14,8 +16,10 @@ import { test, type TestContext } from "node:test";
 import { notice } from "../src/connector/chat.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { twoMachines } from "./ar4-assembly-text-kit.js";
+import { admits, becomes, freeze, listed, openRoutes, waits } from "./ar12-machines-kit.js";
 import { route, settle, stateOf, tell } from "./ar12-text-kit.js";
-import { counts, desk, modClient, quiet, reported, says, wayOf } from "./ar12-wake-kit.js";
+import { counts, desk, fakeCodex, modClient, quiet, reported, says, wayOf } from "./ar12-wake-kit.js";
 
 type Texts = { texts: { message: string; text: string; from: { name: string; role: string; tier: string } }[] };
 
@@ -181,4 +185,75 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     // Whatever was submitted or started, it was only ever the fixed notice.
     assert.ok(mod.seen.submits.every(input => JSON.stringify(input) === JSON.stringify({ text: notice })));
     assert.ok(codex.runs().every(run => run.args.join(" ") === `queue --thread th_sable --message ${notice}`));
+  });
+
+test("chats on two paired services join, write to each other while idle, are woken at home, and are held and frozen from the other side",
+  { timeout: 120_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" }, async t => {
+    const programs = { host: fakeCodex(t), away: fakeCodex(t) };
+    const { host, away } = await twoMachines(t, { host: programs.host.program, away: programs.away.program }, true);
+
+    // Each joins at home. The other machine hears of it once it has a session there.
+    const sable = await start(t, host.root, "site", "codex-mcp-client", {}, { threadId: "th_sable" });
+    const iris = await start(t, away.root, "game", "codex-mcp-client", {}, { threadId: "th_iris" });
+    const [sableKey, irisKey] = [await sable.ok("join"), await iris.ok("join")].map(item => ({ fingerprint: String(item.fingerprint) }));
+    await settle(100);
+    assert.deepEqual([listed(host, "game"), listed(away, "site")], [undefined, undefined]);
+    const sableId = await host.start(sableKey!, "Sable", "builder");
+    await away.start(irisKey!, "Iris", "reviewer");
+    const [irisThere, sableThere] = [await admits(host, "game", "reviewer", "Iris"), await admits(away, "site", "builder", "Sable")];
+
+    // One machine's route is not enough.
+    await openRoutes(host);
+    const send = (text: string) => sable.ok("send", { toAgent: irisThere, text });
+    await send("Too early");
+    await becomes(host, "Too early", "failed", /no route there/);
+    await openRoutes(away);
+
+    // Each text waits at its reader's home, and that service wakes the chat.
+    let [runs, back] = [0, 0];
+    async function irisWoken() {
+      quiet(away);
+      await programs.away.ran(++runs);
+      return (await iris.ok("inbox") as Texts).texts;
+    }
+    await send("Please check the hall lights.");
+    await waits(away, "Please check the hall lights.");
+    const [asked] = await irisWoken();
+    assert.deepEqual([asked!.text, asked!.from.name, asked!.from.role], ["Please check the hall lights.", "Sable", "builder"]);
+    await iris.ok("reply", { message: asked!.message, text: "Two are out." });
+    await waits(host, "Two are out.");
+    quiet(host);
+    await programs.host.ran(++back);
+    assert.deepEqual((await sable.ok("inbox") as Texts).texts.map(item => [item.text, item.from.name]), [["Two are out.", "Iris"]]);
+    await becomes(host, "Please check the hall lights.", "acknowledged");
+    await becomes(away, "Two are out.", "delivered");
+
+    // What the sender's machine holds is neither handed over nor worth a wake.
+    async function held(text: string, stop: () => Promise<unknown>, reason: RegExp, go: () => Promise<unknown>) {
+      await send(text);
+      await waits(away, text);
+      await stop();
+      await until(() => reason.test(stateOf(away, text).reason ?? ""), `${text} to be held`);
+      quiet(away);
+      await settle(100);
+      await programs.away.ran(runs);
+      assert.deepEqual((await iris.ok("inbox") as Texts).texts, []);
+      await go();
+      await until(() => !reason.test(stateOf(away, text).reason ?? ""), `${text} to go on`);
+      assert.deepEqual((await irisWoken()).map(item => item.text), [text]);
+    }
+    const pause = async (paused: boolean) => confirmed(await host.submit({ kind: "pause", agentId: sableId, paused }));
+    await held("During a pause", () => pause(true), /holds this text|is paused/, () => pause(false));
+    await held("During a freeze", () => freeze(host, true), /frozen/, () => freeze(host, false));
+
+    // A freeze here also stops what the other chat writes.
+    await freeze(host, true);
+    assert.equal(await sable.refused("send", { toAgent: irisThere, text: "While frozen" }), "frozen");
+    await iris.ok("send", { toAgent: sableThere, text: "To a frozen machine" });
+    quiet(host);
+    await settle(100);
+    await programs.host.ran(back);
+    assert.equal(await sable.refused("inbox"), "frozen");
+    for (const program of Object.values(programs)) assert.ok(program.runs().every(run => run.args.at(-1) === notice));
+    assert.deepEqual([programs.host.runs()[0]!.args[2], programs.away.runs()[0]!.args[2]], ["th_sable", "th_iris"]);
   });

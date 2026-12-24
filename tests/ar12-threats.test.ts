@@ -6,6 +6,7 @@ import { test, type TestContext } from "node:test";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { across, becomes, waits, write } from "./ar12-machines-kit.js";
 import { chat, opId, pair, settle, tell } from "./ar12-text-kit.js";
 import { claudeHello, codexHello, counts, desk, listenHello, quiet, watch, wayOf } from "./ar12-wake-kit.js";
 
@@ -143,6 +144,41 @@ test("an idle service with joined chats sends nothing and asks its store nothing
   assert.deepEqual(frames(), start.map((count, index) => index === 1 ? count + renewed : count));
   assert.ok(cost <= renewed * 25, `${cost} statements`);
   await codex.ran(1);
+});
+
+test("two paired services with joined chats say nothing and ask their stores nothing while idle", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await across(t);
+  let links = 0;
+  for (const { devices } of [host.app, away.app]) {
+    const { send } = devices;
+    devices.send = (machine, body) => { links++; return send.call(devices, machine, body); };
+  }
+  const tabs = [await host.tab(), await away.tab()];
+  await settle(300);
+  const seen = statements(t);
+  links = 0;
+  await write(sable, irisThere, "Counted");
+  await waits(host, "Counted");
+  const { texts } = await iris.call("inbox");
+  await iris.call("acknowledge", { message: texts![0]!.message });
+  await becomes(host, "Counted", "acknowledged");
+  await settle(300);
+  t.diagnostic(`one text until its acknowledgment: ${seen()} statements in both services, ${links} frames between them`);
+  // The first minutes may still store the time of the last contact.
+  const idle = async (minutes: number) => {
+    for (; minutes > 0; minutes--) {
+      for (const f of [host, away]) f.time.advance(minute);
+      await settle(2);
+    }
+    await settle(100);
+  };
+  await idle(5);
+  seen();
+  links = 0;
+  const frames = () => [...[sable, iris].map(who => who.frames.length), ...tabs.map(tab => tab.open.frames.length)];
+  const before = frames();
+  await idle(60);
+  assert.deepEqual([seen(), links, frames()], [0, 0, before]);
 });
 
 test("the limit of a chain and the freeze hold for texts to a role and for those that nobody reads", slow, async t => {
