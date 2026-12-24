@@ -181,7 +181,7 @@ test("a session for a chat of another computer has no choice about waking and na
   await user.click(awayClient(view));
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.queryByLabelText(/Most wakes/)).toBeNull();
-  expect(dialog.queryByRole("checkbox")).toBeNull();
+  expect(dialog.queryByRole("checkbox", { name: /Wake/ })).toBeNull();
   expect(dialog.getByText(/operator of Design PC must also start a session\s+there for your own chat, and set the limits there/)).toBeVisible();
   expect(dialog.getByText(/^Only Design PC can wake it/)).toBeVisible();
   expect(dialog.getByText("Tasks do not go to a chat on another computer.")).toBeVisible();
@@ -406,7 +406,7 @@ test("a choice about waking is never dropped without a word", async () => {
   const { user, submit, later } = show();
   const dialog = await openText(user, screen.getByRole("button", { name: /^Start a working session for client/ }).getAttribute("aria-label")!);
   await user.type(dialog.getByLabelText("Name"), "Juniper");
-  await user.click(dialog.getByRole("checkbox"));
+  await user.click(dialog.getByRole("checkbox", { name: /Wake/ }));
   later(view => { view.capabilities.wake = off; });
   await user.click(dialog.getByRole("button", { name: "Start working session" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "grant", wake: { enabled: false, perHour: 30 } });

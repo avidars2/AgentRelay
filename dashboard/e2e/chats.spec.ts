@@ -42,8 +42,23 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-grant`);
     await look(page, `${design}-grant-full`, true);
+    // Off unless chosen. The limit that is there already stays as it is.
+    await dialog.getByRole("checkbox", { name: "Reviewers" }).check();
+    const limits = dialog.getByRole("list", { name: "Limits between roles" });
+    await expect(limits).toContainText("There is already a limit from builder to reviewer with tier A. It stays as it is.");
+    await expect(limits).toContainText("Adds a limit from reviewer to builder with tier B.");
+    await dialog.getByRole("group", { name: /^Let it write to/ }).scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-grant-limits`);
+    await look(page, `${design}-grant-limits-full`, true);
     await dialog.getByRole("button", { name: "Start working session" }).click();
     await expect(dialog).toHaveCount(0);
+    await goTo(page, "Approvals");
+    await expect(page.getByRole("group", { name: "Limit from reviewer to builder" }).getByRole("button", { name: "Tier B" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "Limit from builder to reviewer" }).getByRole("button", { name: "Tier A" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await goTo(page, "Agents");
     await page.getByRole("button", { name: /^Juniper/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Juniper" });
     await expect(detail).toContainText("Wakes while it listens");
@@ -217,6 +232,9 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await heading.scrollIntoViewIfNeeded();
     await expect(page.getByText("For text between two agents, a limit is also the permission.")).toBeVisible();
     await page.getByLabel("From role").selectOption("reviewer");
+    await expect(page.getByText("Tier A refuses text between agents. For text choose tier B or C.")).toBeVisible();
+    await sound(page);
+    await look(page, `${design}-approvals-tier-a`, true);
     await page.getByRole("combobox", { name: "Limit", exact: true }).selectOption("B");
     await sound(page);
     await look(page, `${design}-approvals`, true);
@@ -224,6 +242,21 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(page.getByRole("dialog")).toContainText("The way back needs a limit of its own.");
     await sound(page);
     await look(page, `${design}-limit`);
+  });
+
+  test("freeze and resume say what happens to texts and wakes", async ({ page }) => {
+    await open(page, design, "Approvals", scenario);
+    await page.getByRole("button", { name: "Freeze all" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Texts and wakes stop too.");
+    await sound(page);
+    await look(page, `${design}-freeze`);
+    await dialog.getByRole("button", { name: "Freeze all" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Resume work" }).first().click();
+    await expect(dialog).toContainText(/Waiting now: .*for Flint/);
+    await sound(page);
+    await look(page, `${design}-resume`);
   });
 
   test("shows chats of other paired computers, and what this computer cannot do for them", async ({ page }) => {
@@ -252,7 +285,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const dialog = page.getByRole("dialog", { name: "Start a working session" });
     await dialog.getByLabel("Name").fill("Linden");
     await dialog.getByLabel("Role").selectOption("orchestrator");
-    await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+    await expect(dialog.getByRole("checkbox", { name: /Wake/ })).toHaveCount(0);
     await expect(dialog).toContainText("Linden starts as supporting orchestrator.");
     await sound(page);
     await look(page, `${design}-paired-grant`, true);

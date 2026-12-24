@@ -93,6 +93,9 @@
   .agent-texts li { display: grid; justify-items: start; }
   .agent-line-text { max-width: 100%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agent-wake-fields { display: grid; gap: .5rem; }
+  .agent-limits-offer { display: grid; gap: .375rem; min-width: 0; }
+  .agent-limits-offer legend { margin-bottom: .25rem; font-weight: 600; font-size: .875rem; }
+  .agent-limits-offer .agent-plain { margin-top: 0; }
   .agent-chats { display: grid; gap: .5rem; min-width: 0; font-size: .875rem; }
   .agent-chats h2 { font: 600 1rem/1.3 var(--display); }
   .agent-chats > ul { display: grid; gap: .625rem; }

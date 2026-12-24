@@ -103,7 +103,8 @@ const again = (clear: string): SetupStep => ({
     `The same name in another chat is another agent, without a session. ${clear} A reload of the VS Code window has not been tried.`
 });
 const routes: SetupStep = {
-  text: "For two chats to write to each other, open Approvals, go to “Limits between roles” and press “Add limit” once " +
+  text: "When you start the session, “Let it write to and hear from” adds the limits for both directions. To do it later, " +
+    "or for two chats that have a session, open Approvals, go to “Limits between roles” and press “Add limit” once " +
     "for each direction, from the role of the one to the role of the other, with tier B or C. This is the route that " +
     "text needs. Without it, or with tier A, no text goes, and no reply either."
 };

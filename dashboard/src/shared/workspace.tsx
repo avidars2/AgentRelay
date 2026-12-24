@@ -61,6 +61,8 @@ export type Workspace = {
   can(kind: IntentKind, always?: boolean): Capability;
   // Adds the operation identity. Never throws. Problems also become notices.
   submit(body: IntentBody): Promise<Outcome>;
+  // The newest view, also inside something that waited. For actions that follow each other.
+  latest(): WorkspaceView;
   retry(notice: Notice): Promise<Outcome>;
   busy: number;
   notices: Notice[];
@@ -228,6 +230,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
+    latest: () => latest.current,
     retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
