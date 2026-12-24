@@ -563,8 +563,8 @@ test("resuming names the texts that wait, also when no task does", async () => {
   const waiting = await resume(view => { for (const agent of view.agents) agent.textsWaiting = agent.id === "iris" ? 3 : 0; });
   expect(waiting.getByText("Dispatch starts again.").parentElement).toHaveTextContent("No task is held back now.");
   const texts = waiting.getByText("Texts go out again.").parentElement!;
-  // The service counts three for Iris. The other two are in the messages of the view.
-  expect(texts).toHaveTextContent("Waiting now: 3 for Iris, 1 for Flint, 1 for Sable.");
+  // The service counts three for Iris. The other three are in the messages of the view.
+  expect(texts).toHaveTextContent("Waiting now: 3 for Iris, 1 for Flint, 1 for Sable, 1 for Moss.");
   expect(texts).toHaveTextContent("Chats can be woken for them again.");
   cleanup();
   const none = await resume(view => {

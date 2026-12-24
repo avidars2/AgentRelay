@@ -140,6 +140,9 @@ test("the limits of the service reach the chat, and an operator text lifts them"
   for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) {
     confirmed(await desk.submit({ kind: "route", from, to, tier: "B" }));
   }
+  // Lower than the start values, so that this test stays short.
+  confirmed(await desk.submit({ kind: "chain", limit: 10 }));
+  confirmed(await desk.submit({ kind: "write_limit", limit: 30 }));
   const write = () => own.call("send", { toRole: "reviewer", text: "Hello" });
   const sent: unknown[] = [];
   for (let round = 0; round < 3; round++) {

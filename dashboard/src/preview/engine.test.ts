@@ -107,6 +107,12 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "role_prompt", role: "builder", promptVersion: 2, prompt: null, ...rules(s) }), code: "stale" },
   role_reminder: { from: "Normal day", allow: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: null, ...rules(s) }),
     deny: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: 0, ...rules(s) }), code: "invalid" },
+  unattended: { from: "Joined chats", allow: s => ({ kind: "unattended", hours: 24, ...rules(s) }),
+    deny: s => ({ kind: "unattended", hours: 25, ...rules(s) }), code: "invalid" },
+  write_limit: { from: "Joined chats", allow: s => ({ kind: "write_limit", limit: 2_000, ...rules(s) }),
+    deny: s => ({ kind: "write_limit", limit: 2_001, ...rules(s) }), code: "invalid" },
+  text_wait: { from: "Joined chats", allow: s => ({ kind: "text_wait", hours: 1, failing: 1, ...rules(s) }),
+    deny: s => ({ kind: "text_wait", hours: 1, failing: 0, ...rules(s) }), code: "stale" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
@@ -953,7 +959,7 @@ test("text that waited longer than two hours fails visibly and is never sent lat
   const inTime = lead(waited(maxHoldMs - 10_000), "sable", "builder", true);
   expect(sent(step(inTime)!.state)).toMatchObject([{ agent: "sable", state: "delivered" }]);
   const failed = [{ agent: "next primary builder", state: "failed",
-    reason: "Not sent. It waited longer than two hours. Send it again if it still applies." }];
+    reason: "Not sent. It waited longer than a text may wait. Send it again if it still applies." }];
   // It fails by itself, also while everything is frozen.
   for (const state of [waited(maxHoldMs), done(waited(maxHoldMs - 2_000), freeze(start, true))]) {
     const late = step(state)!;

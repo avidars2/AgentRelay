@@ -159,8 +159,15 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
   return limit ? { ...told(limit), yours: way } : way;
 }
 
+// Every text that waits, once for each reader. This preview keeps no time of a
+// copy, only how many there are.
+const mostSince = 500;
+const waitingSince = (view: WorkspaceView) => view.messages
+  .flatMap(message => message.deliveries.filter(item => item.state === "queued").map(() => message.at)).sort((a, b) => a - b).slice(0, mostSince);
+
 export function reportReach(state: State) {
   const { view } = state;
+  if (view.textWait) view.textWait.waitingSince = waitingSince(view);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.
   for (const [id, claims] of Object.entries(state.away)) {

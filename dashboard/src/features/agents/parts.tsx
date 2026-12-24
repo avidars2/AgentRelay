@@ -45,6 +45,9 @@ export function Expiring({ seen, primary, instead }: { seen: WorkspaceView; prim
 export const Gone = ({ what = "agent" }: { what?: "agent" | "client" }) =>
   <p className="callout" data-tone="warn">This {what} is no longer in the workspace. Close this and look again.</p>;
 
+// Beside a field, instead of what a number would do that the service refuses.
+export const TooHigh = ({ most }: { most: number }) => <p className="agent-why" role="status">That is too high. Choose {most} at most.</p>;
+
 // A preview shows what was seen when it opened. Say so as soon as that is old,
 // because the service refuses an action on an older version.
 export function Outdated({ seen, policy = true, tasks = [] }: {
