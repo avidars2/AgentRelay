@@ -117,9 +117,10 @@ export function openChains(db: DatabaseSync) {
   let empty = !db.prepare("SELECT 1 FROM dash_chain_written UNION ALL SELECT 1 FROM dash_chain_answers LIMIT 1").get();
   const stoppedRow = (row: Record<string, unknown>): EndedChain => ({ at: Number(row.at), sender: String(row.sender),
     to: JSON.parse(String(row.address)) as Address, replyTo: row.reply_to === null ? null : String(row.reply_to) });
-  // A window that is over is closed by
-  // the first one who asks for a depth, so no late timer lets a text pass or
-  // stops one for a depth of the window. True when it did that.
+  // A window that is over is closed at the start and by the first one who asks for a
+  // depth or for the view. So no late timer lets a text pass or stops one for a depth
+  // of the window, and a clock that is set back does not open it again. True when it
+  // did that.
   function closeOver(at: number, until = window.get()?.until ?? null) {
     if (until === null || at < Number(until)) return false;
     endWindow();
@@ -148,6 +149,7 @@ export function openChains(db: DatabaseSync) {
       for (const table of forget) table.run();
     },
     endWindow,
+    closeOver: (at: number) => { closeOver(at); },
     // The depth of the next text of this agent. A refusal, with a record for the
     // operator, when that is too deep or it has written too many. news: the
     // record is new. heard: a depth that it reached elsewhere, at least.
@@ -155,7 +157,11 @@ export function openChains(db: DatabaseSync) {
     next({ sender, to, replyTo }: Posted, at: number, heard = none, reported = 0): Depth | { refused: TextRefused; news: boolean } {
       const read = () => reached.get(sender) as Record<"depth" | "reported" | "texts" | "chain" | "perAgent", number> & { until: number | null };
       let here = read();
-      if (closeOver(at, here.until)) here = read();
+      if (closeOver(at, here.until)) {
+        here = read();
+        // It was asked for just before the end, so it is a depth of the window.
+        heard = none;
+      }
       const unlimited = here.until !== null;
       const { texts, chain, perAgent } = here;
       const counted = Math.max(heard.reported ? 0 : heard.depth, here.reported ? 0 : here.depth);
@@ -206,8 +212,9 @@ export function openChains(db: DatabaseSync) {
     heard(agent: string, message: number) { hear.run(agent, message); },
     // For the view: the limits, and whom one has stopped since the last reset.
     report(at: number): Omit<NonNullable<WorkspaceView["chains"]>, "copiesFull"> {
+      closeOver(at);
       const { until, ...now } = limitsShown.get() as { limit: number; perAgent: number; until: number | null };
-      return { ...now, unattended: { until: until !== null && at < until ? until : null, mostHours: mostWindowHours }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
+      return { ...now, unattended: { until, mostHours: mostWindowHours }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
       ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]>,
         ...row.reported === 1 && { reported: true as const } })) };
     },

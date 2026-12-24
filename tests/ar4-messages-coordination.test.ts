@@ -7,10 +7,13 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { Correspondent, limits } from "../src/coordination.js";
-import { createCoordinationTransport, createMessageProvider, maxHoldMs, type Posted } from "../src/dashboard/messages/index.js";
+import { createCoordinationTransport, createMessageProvider, type Posted, textLimits } from "../src/dashboard/messages/index.js";
 import { model } from "../src/neon.js";
 import { fakeTime, intent } from "./ar4-messages-doubles.js";
 import { disposable } from "./helpers.js";
+
+// The start value of how long a text may wait.
+const maxHoldMs = textLimits.wait.first * 3_600_000;
 
 const sent = "Sent. No answer has arrived yet.";
 const none = "No managed text session is connected for this agent. AgentRelay sends text only through one.";

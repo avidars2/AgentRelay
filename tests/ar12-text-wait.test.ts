@@ -46,6 +46,97 @@ test("a longer time keeps texts that were about to fail, and the page shows what
     ["failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies.", 1, []]);
 });
 
+test("a longer time does not bring back a text that was too old already, also when its timer is late", () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 1_000;
+  // Its timers never fire, as while the computer sleeps.
+  const messages = createMessageProvider({ db, frozen: false, primary: () => null, clock: () => now, timers: { set: () => 0, clear() {} },
+    transport: { refusal: () => null, senderRefusal: () => null, freeze() {}, subscribe: () => () => {}, submit: () => ({ state: "deferred", reason: "Busy" }) } });
+  const say = (text: string) => messages.write({ operationId: text, sender: "sable", kind: "coordination", to: { kind: "agent", id: "iris" }, text,
+    taskId: null, replyTo: null, ackRequested: false }, () => ["iris"]);
+  const state = (text: string) => messages.list(10).find(item => item.text === text)!.deliveries[0]!.state;
+  say("Too old");
+  now += hour;
+  say("Younger");
+  now += hour + 1;
+  assert.deepEqual([state("Too old"), state("Younger")], ["failed", "queued"]);
+  messages.setTextLimit("wait", 6);
+  messages.followTextWait();
+  assert.deepEqual([state("Too old"), state("Younger")], ["failed", "queued"]);
+  assert.deepEqual([messages.waitingFor("iris").length, messages.textWait().hours], [1, 6]);
+  messages.close();
+});
+
+test("a text that is too old is neither handed over nor named as waiting, also when its timer is late", () => {
+  let now = 1_000, ready = false;
+  let tellOf: (event: TransportEvent) => void = () => {};
+  const left: string[] = [];
+  const messages = createMessageProvider({ db: new DatabaseSync(":memory:"), frozen: false, primary: () => null, clock: () => now, timers: { set: () => 0, clear() {} },
+    transport: { refusal: () => null, senderRefusal: () => null, freeze() {}, subscribe(listener) { tellOf = listener; return () => {}; },
+      submit({ text }) {
+        if (!ready) return { state: "deferred", reason: "Busy" };
+        left.push(text);
+        return { state: "submitted", request: `r${left.length}` };
+      } } });
+  const say = (sender: string, text: string) => messages.send({ kind: "message", operationId: text, expectedVersion: 0, to: { kind: "agent", id: sender }, text,
+    taskId: null, replyTo: null, ackRequested: false }, [sender]);
+  void say("iris", "Too old");
+  now += hour;
+  void say("iris", "Younger");
+  now += hour;
+  const named = () => [messages.waitingFor("iris").length, messages.waitingFromOperator("iris").length, messages.waiting().get("iris"),
+    messages.waitingTexts().since.length, messages.tooOldAfter(1)];
+  assert.deepEqual(named(), [2, 2, 2, 2, 1]);
+  now += 1;
+  // Of the two older than an hour, one is over already. So a shorter time fails only the other.
+  assert.deepEqual(named(), [1, 1, 1, 1, 1]);
+  ready = true;
+  tellOf({ type: "route", agent: "iris" });
+  assert.deepEqual(left, ["Younger"]);
+  messages.close();
+});
+
+test("a workspace of an earlier version has no stored time, and gets two hours and keeps its other limits", () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 1_000;
+  const start = () => createMessageProvider({ db, frozen: false, primary: () => null, clock: () => now,
+    transport: { refusal: () => null, senderRefusal: () => null, freeze() {}, subscribe: () => () => {}, submit: () => ({ state: "deferred", reason: "Busy" }) } });
+  const first = start();
+  first.write({ operationId: "o1", sender: "sable", kind: "coordination", to: { kind: "agent", id: "iris" }, text: "From before",
+    taskId: null, replyTo: null, ackRequested: false }, () => ["iris"]);
+  first.close();
+  db.exec("DELETE FROM dash_text_limits WHERE name = 'wait'; DROP TABLE dash_chain_window; " +
+    "UPDATE dash_text_limits SET value = 10 WHERE name = 'chain'; UPDATE dash_text_limits SET value = 30 WHERE name = 'perAgent'");
+  now += 2 * hour;
+  const next = start();
+  const { limit, perAgent, unattended } = next.chains();
+  assert.deepEqual([limit, perAgent, unattended!.until, next.textWait().hours], [10, 30, null, 2]);
+  assert.equal(next.waitingFor("iris").length, 1);
+  now += 1;
+  assert.equal(next.waitingFor("iris").length, 0);
+  next.setTextLimit("wait", 6);
+  next.followTextWait();
+  assert.equal(next.textWait().hours, 6);
+  next.close();
+});
+
+test("a shorter time also ends a younger text on time, when nobody asks", slow, async t => {
+  const { f, sable, irisId, sableId } = await pair(t);
+  await long(f, irisId, sableId);
+  confirmed(await set(f, 10));
+  await write(sable, irisId, "Still young");
+  f.time.advance(hour);
+  confirmed(await set(f, 2));
+  f.time.advance(hour);
+  assert.equal(lapsed(f, "Iris"), 0);
+  f.time.advance(1);
+  // Stored, and not only shown so.
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  assert.equal(db.prepare("SELECT state FROM dash_deliveries").get()!.state, "failed");
+  db.close();
+  assert.deepEqual([states(f, "Still young"), lapsed(f, "Iris")], [["failed"], 1]);
+});
+
 test("a shorter time fails older texts only once the operator was told how many", slow, async t => {
   const { f, sable, irisId, sableId } = await pair(t);
   const lead = await chat(f);
@@ -126,6 +217,11 @@ test("a change that was not stored changes nothing", slow, async t => {
     f.app.messages.setTextLimit("wait", 48);
     throw Error("rolled back");
   }), /rolled back/);
+  // Also not once the stored time is read again.
+  f.app.messages.followTextWait();
+  assert.equal(setting(f).hours, 2);
+  await f.restart();
+  assert.equal(setting(f).hours, 2);
   f.time.advance(2 * hour + 1);
   assert.deepEqual([setting(f).hours, states(f, "As before")], [2, ["failed"]]);
 });
@@ -258,6 +354,52 @@ test("a text that arrives older than the other machine allows fails there, and b
   assert.deepEqual([await iris.reads(), lapsed(away, "Iris")], [[], 1]);
 });
 
+test("a text brings its whole age along to a machine where it may still wait", slow, async t => {
+  const { host, away, sable, irisThere, sableThere, iris } = await across(t);
+  await long(host, sable.id, irisThere);
+  await long(away, iris.id, sableThere);
+  confirmed(await set(host, 12));
+  confirmed(await set(away, 10));
+  await freeze(away, true);
+  await settle();
+  await write(sable, irisThere, "Five hours old");
+  await becomes(host, "Five hours old", "queued", /frozen/);
+  for (const f of [host, away]) f.time.advance(5 * hour);
+  await freeze(away, false);
+  await waits(away, "Five hours old");
+  for (const f of [host, away]) f.time.advance(4 * hour);
+  await settle();
+  assert.deepEqual(states(away, "Five hours old"), ["queued"]);
+  for (const f of [host, away]) f.time.advance(hour + minute);
+  await becomes(away, "Five hours old", "failed", /longer than a text may wait/);
+});
+
+test("an outcome after two days and an answer a day later still find their text", slow, async t => {
+  const { host, away, sable, iris, irisThere, sableThere } = await across(t);
+  await long(host, sable.id, irisThere);
+  await long(away, iris.id, sableThere);
+  confirmed(await set(away, 48));
+  await write(sable, irisThere, "Question");
+  await waits(host, "Question");
+  const both = (hours: number) => { for (const f of [host, away]) f.time.advance(hours * hour); };
+  const on = (f: Service, text: string) => f.view().messages.find(item => item.text === text);
+  // Forgetting the names of old texts comes with a new one.
+  both(47);
+  await settle();
+  await write(sable, irisThere, "Next");
+  await meanwhile([host, away], () => on(away, "Next") && stateOf(host, "Question").state === "queued", "the next text there");
+  const { texts } = await iris.call("inbox");
+  assert.deepEqual(texts!.map(item => item.text), ["Question", "Next"]);
+  await meanwhile([host, away], () => stateOf(host, "Question").state === "delivered", "the late outcome");
+  both(22);
+  await settle();
+  await write(sable, irisThere, "Last");
+  await meanwhile([host, away], () => on(away, "Last"), "one more text there");
+  assert.equal((await iris.call("reply", { opId: "answer", message: texts![0]!.message, text: "Answer" })).error, undefined);
+  await meanwhile([host, away], () => on(host, "Answer"), "the answer");
+  assert.equal(on(host, "Answer")!.replyTo, on(host, "Question")!.id);
+});
+
 test("a machine cannot make a text younger or older than its own word", slow, async t => {
   const { f, line, irisName, mallory, iris, said } = await lied(t);
   line.text(mallory, irisName, "From long ago", { ageMs: 1e12 });
@@ -286,6 +428,13 @@ test("a text that waits for more than a day is not asked for again because other
     await codex.ran(2);
     f.time.advance(2 * hour);
     await codex.ran(2);
+    // Again shortly before the longest time is over.
+    f.time.advance(18 * hour);
+    assert.equal((await write(moss.who, iris.id, "And again")).error, undefined);
+    await codex.ran(3);
+    f.time.advance(90 * minute);
+    await settle(100);
+    await codex.ran(3);
     assert.deepEqual(states(f, "Away for long"), ["queued"]);
   });
 

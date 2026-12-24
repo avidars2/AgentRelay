@@ -456,6 +456,44 @@ test("texts whose link was lost still take their places, and are named before th
   assert.equal(second.asked()[0]!.text, "One more");
 });
 
+test("a text that left late in its wait holds its place there no longer than it is listed", slow, async t => {
+  const { f, other, line } = await lied(t);
+  const names = Array.from({ length: 8 }, (_, at) => String(at + 10).repeat(16));
+  line.list(names);
+  await until(() => f.view().clients.length === 8, "the chats");
+  const long = async (agentId: string) => { confirmed(await f.submit({ kind: "session", agentId, durationMs: 168 * hour, confirmed: false })); return agentId; };
+  const readers: string[] = [];
+  for (const [at, client] of f.view().clients.entries()) readers.push(await long(await f.start(client, `Reader ${at}`, "builder")));
+  const writers: Chat[] = [];
+  for (let writer = 0; writer < 3; writer++) {
+    const from = await joins(f, `Writer${writer}`, "reviewer");
+    await long(from.id);
+    writers.push(from);
+  }
+  confirmed(await f.submit({ kind: "text_wait", hours: 48, failing: 0 }));
+  line.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the end of the link");
+  for (let at = 0; at < 64; at++) {
+    const reader = Math.floor(at / 10);
+    assert.equal((await write(writers[Math.floor(reader / 3)]!, readers[reader]!, `Text ${at}`)).error, undefined);
+  }
+  f.time.advance(47 * hour);
+  const second = await other.open();
+  second.list(names);
+  second.state({ seen: null });
+  await meanwhile([f], () => second.asked().length === 64, "the texts there");
+  second.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the lost link");
+  // 50 hours after they were written, and three after they left.
+  f.time.advance(3 * hour);
+  const third = await other.open();
+  third.list(names);
+  third.state({ seen: null });
+  assert.equal((await write(writers[2]!, readers[7]!, "One more")).error, undefined);
+  await meanwhile([f], () => third.asked().length === 1, "a place for the next one");
+  assert.deepEqual([third.asked()[0]!.text, third.last("chat_state")!.out.length <= 1], ["One more", true]);
+});
+
 test("an answer to a state asks for no answer, so two machines never keep each other busy", slow, async t => {
   const { f, line } = await lied(t);
   await settle();

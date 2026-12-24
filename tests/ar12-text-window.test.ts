@@ -18,10 +18,10 @@ const long = async (f: Service, ...agents: string[]) => {
 };
 
 // Every text is taken and confirmed at once, on a clock of its own.
-function provider(db = new DatabaseSync(":memory:"), frozen = false) {
+function provider(db = new DatabaseSync(":memory:"), frozen = false, now = 1_000) {
   let tellIt: (event: TransportEvent) => void = () => {};
   let count = 0;
-  const time = { now: 1_000 };
+  const time = { now };
   const transport: TextTransport = {
     refusal: () => null, senderRefusal: () => null, freeze() {},
     subscribe(listener) { tellIt = listener; return () => {}; },
@@ -147,6 +147,40 @@ test("a window is stored with its end, and one that ended while the service was 
   provider(first.db).messages.letWork(3);
   assert.equal(provider(first.db, true).window(), null);
   assert.equal(provider(first.db).window(), null);
+});
+
+test("a window that was over once stays over when the clock is set back, seen by the view or by a start", () => {
+  const over = 1_000 + 3 * hour, back = 1_000 + hour;
+  for (const sees of ["view", "start"]) {
+    const first = provider();
+    first.messages.setTextLimit("chain", 2);
+    first.messages.letWork(2);
+    if (sees === "view") {
+      first.time.now = over;
+      assert.equal(first.window(), null);
+    }
+    first.messages.close();
+    if (sees === "start") provider(first.db, false, over).messages.close();
+    // No agent wrote anything meanwhile.
+    const next = provider(first.db, false, back);
+    assert.equal(next.window(), null, sees);
+    assert.deepEqual(next.volley("iris", "sable", 20), [2, "chain_ended"]);
+    next.messages.close();
+  }
+});
+
+test("a depth that was asked for just before the end does not count after it", () => {
+  const { messages, volley, time } = provider();
+  messages.letWork(1);
+  assert.deepEqual(volley("iris", "sable", 80), [80, null]);
+  time.now += hour - 1;
+  const heard = messages.heardBy(["iris"]);
+  assert.ok(heard.depth >= 79);
+  time.now += 1;
+  const { id } = messages.write({ operationId: "late", sender: "moss", kind: "coordination", to: { kind: "agent", id: "wren" }, text: "From there",
+    taskId: null, replyTo: null, ackRequested: false }, () => ["wren"], { ageMs: 0, heard, reported: 0 });
+  assert.equal(messages.depthOf(id), 1);
+  messages.close();
 });
 
 test("only the operator starts it, for whole hours up to 24, and no chat sees it", slow, async t => {

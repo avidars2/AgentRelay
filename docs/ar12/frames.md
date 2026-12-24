@@ -527,7 +527,8 @@ change it. It is stored, survives a restart and stands in the history.
   failed.
 - A shorter time fails older texts as soon as it is saved. The page says first how
   many. The action names that number, and is refused as `stale` when it would
-  fail more by now. Each reader counts, and each copy.
+  fail more by now. Each reader counts, and each copy. The count ends at 500: the page
+  then says "500 or more", the action names 500, and more than 500 can fail.
 - A text that was handed over does not wait. Only its repeat with
   `"repeat":true` follows the setting. A text under way to a guest keeps the time
   that it left with.
@@ -616,10 +617,13 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
   passes while the service is down, it is over at the start.
 - The service's own clock never runs back. When the clock of the computer is set
   back, the window can last longer by the time in which the service did not read that clock,
-  as a working session can. A clock set forward past the end closes the window, and setting
-  it back does not open it again.
+  as a working session can. A clock set forward past the end closes the window as soon
+  as the page shows it, an agent writes or the service starts. Setting the clock back after
+  that does not open it again.
 - Only the signed-in page can start, change or end it. No call of a chat or a guest and no
-  frame of a paired machine can, and no answer or frame says that it runs. For how it works
+  frame of a paired machine can. The service announces it to nobody. Whoever the limit would
+  have stopped can notice that it did not: a chat whose chain goes on, or a paired machine
+  that sends a text with a depth above the limit. For how it works
   with another machine see [Limits](#limits-and-which-machine-counts).
 
 ## Refusals

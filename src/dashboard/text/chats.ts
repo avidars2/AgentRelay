@@ -165,8 +165,10 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       JOIN dash_messages m ON m.seq = l.message
     WHERE l.machine = ? AND l.peer = ? AND d.state IN ('sent', 'unknown', 'delivered') AND m.at >= ?
     ORDER BY ${over}, CASE WHEN ${over} THEN -l.message ELSE l.message END LIMIT ${maxListed}`);
+  // By the time it was written, as above. One that is not listed any more takes no place.
   const countOpen = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message
-    AND d.agent = l.agent AND d.request = 'chat:' || l.id WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND NOT ${over} AND l.at >= ?`);
+    AND d.agent = l.agent AND d.request = 'chat:' || l.id JOIN dash_messages m ON m.seq = l.message
+    WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND NOT ${over} AND m.at >= ?`);
   const known = db.prepare("SELECT 1 FROM dash_link_in WHERE machine = ? AND id = ?");
   // Texts of that machine here: all that it named, or those that wait.
   const arrived = `SELECT l.id, l.message, l.reader, d.state, d.reason, m.sender FROM dash_link_in l

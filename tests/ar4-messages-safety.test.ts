@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { Outcome } from "../dashboard/src/contracts.js";
-import { createMessageProvider, maxHoldMs, MessageRefused, type Posted } from "../src/dashboard/messages/index.js";
+import { createMessageProvider, MessageRefused, type Posted, textLimits } from "../src/dashboard/messages/index.js";
 import { Authority } from "../src/task-authority.js";
 import { fakeTime, fakeTransport, intent, setup } from "./ar4-messages-doubles.js";
+
+// The start value of how long a text may wait.
+const maxHoldMs = textLimits.wait.first * 3_600_000;
 
 const frozen = "Everything is frozen. It is sent after you resume.";
 const offline = { state: "deferred" as const, reason: "The machine is not connected." };

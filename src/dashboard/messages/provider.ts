@@ -126,9 +126,8 @@ export type MessageService = MessageProvider & {
 export const answerTimeoutMs = 150_000;
 const hourMs = 60 * 60_000;
 // How old a text may be when it leaves or is repeated. One that still waits then
-// fails. The operator sets it (textLimits.wait). This is the start value, and
-// longestHoldMs the most that any machine can have.
-export const maxHoldMs = textLimits.wait.first * hourMs;
+// fails. The operator sets it (textLimits.wait). This is the most that any
+// machine can have.
 export const longestHoldMs = textLimits.wait.most * hourMs;
 // More waiting texts than this are not told apart by their age.
 export const mostSince = 500;
@@ -178,6 +177,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   let frozen = options.frozen;
   // The service can end between the freeze and this.
   if (frozen) chains.endWindow();
+  else chains.closeOver(clock());
   let busy = false;
   let dirty = false;
   let timer: unknown;
@@ -597,7 +597,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function waitingTexts() {
     const barrier = barriers();
     const counts = new Map<string, number>();
-    const rows = store.waitingRoutes();
+    // One that is too old does not wait any more, also when its timer is late.
+    const rows = store.waitingRoutes().filter(row => clock() - row.at <= holdMs);
     for (const row of rows) if (isOpen(row, barrier)) counts.set(row.agent, (counts.get(row.agent) ?? 0) + 1);
     return { counts, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince) };
   }
@@ -729,12 +730,19 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
     setTextLimit: (name: LimitName, value: number) => chains.setLimit(name, value),
     textWait: () => ({ hours: holdMs / hourMs, mostHours: textLimits.wait.most }),
-    tooOldAfter: (hours: number) => Math.min(mostSince, store.countBefore(clock() - hours * hourMs)),
+    // Without those that are too old already. No change of the time fails them.
+    tooOldAfter(hours: number) {
+      const now = clock();
+      return Math.min(mostSince, Math.max(0, store.countBefore(now - hours * hourMs) - store.countBefore(now - holdMs)));
+    },
     followTextWait() {
       outsideTransaction();
-      holdMs = storedHold();
-      stale = staleAt();
-      // A unit fails first what is too old.
+      // A unit fails first what is too old. So what had passed the old time stays
+      // failed, also when its timer is late.
+      unit(() => {
+        holdMs = storedHold();
+        stale = staleAt();
+      });
       unit(() => undefined);
     },
     lapsed: () => new Map(store.lapsed().map(row => [row.agent, row.total])),
