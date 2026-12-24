@@ -5,6 +5,8 @@ import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from 
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
+import { ClaimFacts, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
+import { waitingCount } from "./reach";
 import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
 
 const finishedShown = 3;
@@ -40,6 +42,7 @@ function Usage({ agent }: { agent: Agent }) {
   </span>;
 }
 
+type Row = [string, ReactNode];
 // Owned work can be handed over. Directed work names its owner instead.
 type Kind = "owned" | "directed" | "finished";
 
@@ -88,7 +91,8 @@ function Detail({ agent }: { agent: Agent }) {
   const finished = finishedWork(view, agent.id);
   const link = (id: string) => <button key={id} type="button" className="agent-link"
     onClick={() => select({ agent: id })}>{nameOf(id)}</button>;
-  const rows: [string, ReactNode][] = [
+  const rows: Row[] = [
+    ...agent.claims ? [["Client", <ClaimFacts claims={agent.claims} />] as Row] : [],
     ["Machine", !machine ? <Unknown>Machine not reported</Unknown> : <span className="agent-stack">
       <span>{machine.name}, {machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
       {machine.connected === null ? <Unknown>Connection not known</Unknown>
@@ -123,7 +127,11 @@ function Detail({ agent }: { agent: Agent }) {
         Extend or revoke in Machines</Button>
     </span>],
     ["Messages", !agent.messaging.available ? agent.messaging.reason
-      : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"]
+      : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"],
+    // Said only where text can reach the agent at all.
+    ...agent.messaging.available && agent.session ? [["How text reaches it", <ReachFacts agent={agent} />] as Row] : [],
+    ...agent.wake || agent.wakes ? [["Waking", <WakeFacts agent={agent} />] as Row] : [],
+    ...waitingCount(view, agent) || agent.textsWaiting !== undefined ? [["Texts that wait", <WaitingTexts agent={agent} />] as Row] : []
   ];
   return <section className="agent-panel agent-detail" aria-label={`Details of ${agent.name}`}>
     <div className="agent-row">

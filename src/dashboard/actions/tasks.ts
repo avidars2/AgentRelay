@@ -1,7 +1,6 @@
-import type { Role } from "../../../dashboard/src/contracts.js";
+import type { Intent, IntentKind, Role } from "../../../dashboard/src/contracts.js";
 import { isTerminal, type Task } from "../../task-lifecycle.js";
 import type { OperatorConsole } from "../../task-service.js";
-import type { Intent, IntentKind } from "../wake/contract.js";
 import type { Committed } from "./ledger.js";
 import { command, need, rulesChanged, taskChanged, type Reading, type Special } from "./refusal.js";
 

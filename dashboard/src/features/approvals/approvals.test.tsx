@@ -522,3 +522,22 @@ test("without a connection every control explains itself and nothing is sent", a
   }
   expect(sent).toEqual([]);
 });
+
+test("a limit is explained as the permission for text between agents", async () => {
+  const { user } = await open("Normal day");
+  const block = () => main().getByRole("heading", { name: "Limits between roles" }).closest("section")!;
+  expect(block()).toHaveTextContent("For text between two agents, a limit is also the permission.");
+  await user.selectOptions(main().getByLabelText("From role"), "reviewer");
+  expect(block()).toHaveTextContent("With this limit: No agent that is a reviewer may write text to a builder.");
+  await user.selectOptions(main().getByLabelText("Limit"), "B");
+  expect(block()).toHaveTextContent("With this limit: An agent that is a reviewer may write text to a builder, unless its own tier is A.");
+  await user.click(main().getByRole("button", { name: "Add limit" }));
+  expect(dialog().getByText(/The way back needs a limit of its own/)).toBeVisible();
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  for (const pair of ["orchestrator to builder", "builder to reviewer"]) {
+    await user.click(main().getByRole("button", { name: `Remove the limit from ${pair}` }));
+    expect(dialog().getByText(/One that still waits there fails at once/)).toBeVisible();
+    await user.click(dialog().getByRole("button", { name: "Remove limit" }));
+  }
+  expect(block()).toHaveTextContent("No text passes between agents.");
+});

@@ -67,7 +67,7 @@
   .agent-client { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .75rem; }
   .agent-client .btn { margin-left: auto; }
 
-  .agent-detail .btn-quiet { min-height: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  :is(.agent-detail, .agent-waking) .btn-quiet { min-height: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
   .agent-group { display: grid; gap: .5rem; padding-top: .75rem; border-top: 1px solid var(--line); }
   .agent-group .empty { padding: 0; }
   .agent-task { display: grid; gap: .25rem; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: var(--round); }
@@ -80,4 +80,42 @@
   .agent-tasks legend { font-weight: 600; }
   .agent-check { display: flex; align-items: baseline; gap: .5rem; }
   .agent-check small { display: block; color: var(--warn); }
+
+  /* Chats that joined. */
+  .agent-client .agent-claims { flex-basis: 100%; min-width: 0; font-size: .875rem; }
+  .agent-stack { min-width: 0; overflow-wrap: anywhere; }
+  .agent-ended { display: grid; gap: .375rem; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+  .agent-ended .agent-plain { margin-top: 0; }
+  .agent-more { padding-left: .25rem; }
+  .agent-more summary { cursor: pointer; }
+  .agent-why { color: var(--warn); font-weight: 600; }
+  .agent-wakes, .agent-texts { display: grid; gap: .25rem; }
+  .agent-texts li { display: grid; justify-items: start; }
+  .agent-line-text { max-width: 100%; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .agent-wake-fields { display: grid; gap: .5rem; }
+  .agent-chats { display: grid; gap: .5rem; min-width: 0; font-size: .875rem; }
+  .agent-chats h2 { font: 600 1rem/1.3 var(--display); }
+  .agent-chats > ul { display: grid; gap: .625rem; }
+  .agent-chats > ul > li { display: grid; gap: .125rem; justify-items: start; overflow-wrap: anywhere; }
+  .b-side > .agent-chats { margin-top: 2.5rem; }
+  .d-bays .agent-chats { margin-top: 1.5rem; }
+  .cc-scroll > .agent-chats { padding: .5rem .75rem .75rem; }
+
+  .dialog.agent-add { width: min(44rem, calc(100vw - 2rem)); }
+  .agent-clients { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .agent-clients legend { margin-bottom: .25rem; font-weight: 600; font-size: .875rem; }
+  .agent-clients label { padding: .3rem .75rem; border: 1px solid var(--muted); border-radius: var(--round); cursor: pointer; }
+  .agent-clients label:has(:checked) { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .agent-clients label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .agent-part { display: grid; gap: .625rem; min-width: 0; padding-top: .75rem; border-top: 1px solid var(--line); }
+  .agent-part h3 { font: 600 1.0625rem/1.3 var(--display); }
+  .agent-steps { display: grid; gap: .875rem; padding-left: 1.5rem; list-style: decimal; }
+  .agent-steps li { padding-left: .25rem; min-width: 0; }
+  .agent-snippet { display: grid; gap: .25rem; margin-top: .5rem; min-width: 0; }
+  .agent-snippet .agent-row { justify-content: space-between; }
+  .agent-snippet pre {
+    position: relative;
+    min-width: 0; margin: 0; padding: .5rem .625rem; overflow: auto; border: 1px solid var(--line); border-radius: var(--round);
+    background: var(--bg); font: .8125rem/1.5 var(--code); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
 }

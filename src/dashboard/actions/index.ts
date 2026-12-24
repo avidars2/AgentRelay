@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  Address, Capability, Delivery, Outcome, Role
+  Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
 } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider
@@ -8,7 +8,6 @@ import type {
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
 import type { MessageService } from "../messages/index.js";
-import type { Intent, IntentKind } from "../wake/contract.js";
 import { chain, chainResume } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
@@ -74,6 +73,7 @@ function sent(deliveries: Delivery[]) {
     : `Recorded for ${total}. ${count(["queued"])} waiting to be sent` +
       `${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
+
 
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.

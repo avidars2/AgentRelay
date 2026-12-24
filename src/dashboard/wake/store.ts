@@ -1,9 +1,9 @@
 // What is stored about waking: the switches, each wake with its outcome, and
 // which waiting texts a wake was already asked for. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryEntry, HistoryPage, HistoryQuery } from "../../../dashboard/src/contracts.js";
-import type { WakeCount, WakeOutcome, WakeRoute, WakeSetting } from "./contract.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting } from "../../../dashboard/src/contracts.js";
 
+type WakeOutcome = WakeCount["outcome"];
 const hour = 3_600_000;
 const day = 24 * hour;
 // first: the start value of AR12. most: one a minute. A wake costs the chat at

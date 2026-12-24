@@ -753,3 +753,13 @@ test("a role whose session ended is offered, and its text waits", async () => {
   await user.type(field(), "For whoever builds.");
   expect(sendButton()).not.toHaveAttribute("aria-disabled");
 });
+
+test("a text between agents says so, and an answer to the operator does not", async () => {
+  const user = userEvent.setup();
+  show({ messages: [note("m-1", {}), note("m-2", { to: { kind: "agent", id: "operator" } })] });
+  await choose(user, /^Flint/);
+  expect(within(thread()).getByText("Between agents")).toBeVisible();
+  await choose(user, /^You/);
+  expect(within(thread()).getByText("m-2")).toBeVisible();
+  expect(within(thread()).queryByText("Between agents")).toBeNull();
+});

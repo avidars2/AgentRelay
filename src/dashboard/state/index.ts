@@ -5,8 +5,7 @@ import type { Claims, Machine, WorkspaceView } from "../../../dashboard/src/cont
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
-import type { Report } from "../wake/index.js";
-import type { Waking } from "../wake/contract.js";
+import type { Report, Waking } from "../wake/index.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { fit, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";

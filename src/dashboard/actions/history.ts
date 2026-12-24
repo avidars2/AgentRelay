@@ -1,5 +1,4 @@
-import type { HistoryEntry, HistoryPage, HistoryQuery } from "../../../dashboard/src/contracts.js";
-import type { IntentKind } from "../wake/contract.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery, IntentKind } from "../../../dashboard/src/contracts.js";
 import type { AuditEntry, Ledger } from "./ledger.js";
 
 // Actions on access and machines. The task journal and the message record

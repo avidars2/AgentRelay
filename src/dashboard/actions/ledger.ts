@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Intent, IntentKind } from "../wake/contract.js";
+import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
 
 // The fields of each intent that the audit record keeps. Instructions,
 // notes, evidence, message text, names and fingerprints are left out.

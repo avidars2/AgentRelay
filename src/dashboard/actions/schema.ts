@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { roles, sessionPresets, workKinds } from "../../../dashboard/src/contracts.js";
-import type { Intent } from "../wake/contract.js";
+import {
+  roles, sessionPresets, workKinds, type Intent
+} from "../../../dashboard/src/contracts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.
 const key = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/);
@@ -17,6 +18,7 @@ const distinct = (items: string[]) => new Set(items).size === items.length;
 const keys = z.array(key).max(8).refine(distinct);
 const task = { taskId: key, taskVersion: version };
 const policy = { policyVersion: version };
+// The highest limits of AR12. The workspace can accept less.
 const perHour = z.int().min(1).max(1_000);
 
 const address = z.discriminatedUnion("kind", [

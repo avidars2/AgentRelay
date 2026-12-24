@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { defaultSession, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
+import { useState, type ReactNode } from "react";
+import { capability, defaultSession, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
 import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
+import { ClaimFacts, settingOf, WakeFields, type WakeDraft } from "./chats";
 import { capital, position, startPosition } from "./model";
 import { Expiring, Gone, MessageLine, Outdated } from "./parts";
 
@@ -14,11 +15,18 @@ const nameLimit = 40;
 // Starts a working session for a connected client. Trust in its machine is a
 // separate decision, and tier C needs its own explicit confirmation.
 export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
-  const { nameOf } = useWorkspace();
+  const { view, nameOf } = useWorkspace();
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("builder");
   const [tier, setTier] = useState<Tier>("B");
   const [durationMs, setDurationMs] = useState<typeof sessionPresets[number]>(defaultSession);
+  // Only for a chat that joined, and only while the service can wake chats.
+  // Read from the view that the dialog shows. A choice that the service cannot
+  // take any more goes along and is refused, never dropped.
+  const wakes = (from: WorkspaceView) => !!from.waking && capability(from, "wake").available &&
+    !!from.clients.find(item => item.id === action.clientId)?.claims;
+  const cameLater = (seen: WorkspaceView) => wakes(view) && !wakes(seen);
+  const [draft, setDraft] = useState<WakeDraft>({ enabled: true, perHour: String(view.waking?.perHour ?? "") });
   // The exact choice that the operator confirmed for tier C. Any other
   // name, role, position, length or state of the rules needs a new tick.
   const [agreedTo, setAgreedTo] = useState<string>();
@@ -35,7 +43,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
       return <>
         <Facts rows={[
           ["Client", <code>{client.fingerprint}</code>],
-          ["Machine", client.machine === null ? <Unknown /> : nameOf(client.machine)]
+          ["Machine", client.machine === null ? <Unknown /> : nameOf(client.machine)],
+          ...client.claims !== undefined ? [["Claims", <ClaimFacts claims={client.claims} />] as [string, ReactNode]] : []
         ]} />
         <div className="agent-fields">
           <Field label="Name">
@@ -59,6 +68,9 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
             </select></Field>
         </div>
+        {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} />}
+        {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
+          chosen whether it may be. Close this and open it again.</p>}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{shown} starts as {position(role, becomesPrimary)}.</strong>{" "}
             {becomesPrimary
@@ -71,6 +83,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
+            {client.claims && <li>It may write to another agent only where Approvals has a limit from its role to the
+              other role with tier B or C. Without one no text goes, and an answer needs one of its own.</li>}
           </ul>
           <Expiring seen={seen} primary={stays} instead={shown === "This client" ? "this client" : shown} />
         </section>
@@ -84,9 +98,11 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     body={seen => {
       const client = seen.clients.find(item => item.id === action.clientId);
       if (!client || !name.trim() || (tier === "C" && agreedTo !== choice(seen))) return null;
+      const wake = wakes(seen) ? settingOf(draft, seen.waking!.perHour) : undefined;
+      if (wake === null || cameLater(seen)) return null;
       return {
         kind: "grant", clientId: client.id, name: name.trim(), role, tier, durationMs,
-        confirmed: tier === "C", policyVersion: seen.policyVersion
+        confirmed: tier === "C", ...wake && { wake }, policyVersion: seen.policyVersion
       };
     }} />;
 }

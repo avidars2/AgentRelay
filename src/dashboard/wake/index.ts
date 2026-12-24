@@ -7,16 +7,17 @@
 // the operator, and none while something stops the agent. A wake that is refused
 // leaves its text waiting. When it is allowed again, one wake covers all of them.
 import type { DatabaseSync } from "node:sqlite";
+import type { Reach, WakeRoute, Wakes, WakeSetting, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { MessageService, Timers } from "../messages/index.js";
 import type { Stop, StopCode } from "../text/client-frames.js";
 import type { ClientTransport } from "../text/client-transport.js";
 import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import type { AskCodex } from "./codex.js";
-import type { Reach, Waking, WakeRoute, Wakes, WakeSetting } from "./contract.js";
 import { openWakeStore, wakeLimits } from "./store.js";
 
 export { wakeLimits } from "./store.js";
+export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes };
 type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "anyToWake" | "unsettledUntil">;
 type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;

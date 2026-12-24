@@ -1,5 +1,7 @@
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { AgentActions } from "./actions";
+import { AddAgent } from "./add-agent-dialog";
+import { AgentWaking } from "./chats";
 import { AgentDetail } from "./detail";
 import { count, describe, hierarchy, spread } from "./model";
 import { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
@@ -38,6 +40,7 @@ export function Agents() {
             <input type="radio" name="agents-layout" className="sr-only" checked={layout === item}
               onChange={() => setLayout(item)} />{item}</label>)}
         </fieldset>
+        <AddAgent />
       </div>
       <Unconfirmed />
       <div className="agents-main">
@@ -45,6 +48,7 @@ export function Agents() {
           <AgentRoles />
           {layout === "List" ? <AgentList /> : <AgentHierarchy />}
           <AgentClients />
+          <AgentWaking />
         </div>
         <AgentDetail />
       </div>

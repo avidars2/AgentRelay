@@ -1,6 +1,6 @@
 // Whether and how often AgentRelay may wake a chat. The wake service enforces
 // it. None of these gives authority, so the policy version stays.
-import type { WakeSetting } from "../wake/contract.js";
+import type { WakeSetting } from "../../../dashboard/src/contracts.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, need } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
@@ -17,9 +17,10 @@ export const noWaking = "Waking chats is not connected to this workspace service
 
 // Inside the transaction of the action that starts the session, too.
 export function setWake(agentId: string, { enabled, perHour }: WakeSetting, waking: WakeControls) {
-  need(perHour <= waking.most, "invalid", `Choose at most ${waking.most} wakes an hour.`);
+  // To turn it off must never fail because of the number that goes with it.
+  need(!enabled || perHour <= waking.most, "invalid", `Choose at most ${waking.most} wakes an hour.`);
   need(waking.applies(agentId), "invalid", "This agent is a managed guest. It has no chat to wake.");
-  waking.set(agentId, { enabled, perHour });
+  waking.set(agentId, { enabled, perHour: Math.min(perHour, waking.most) });
 }
 
 export function wake({ tx }: Step, { agentId, enabled, perHour, policyVersion }: Body<"wake">, waking: WakeControls): Committed {
