@@ -739,7 +739,7 @@ The stricter machine wins. A limit that the other machine applies shows as
 | --- | --- |
 | Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
 | 30 texts of one agent to agents | Both |
-| 30 texts of one agent to the operator | The home of the agent. Only an answer to [an operator with two computers](#two-computers-of-one-operator) crosses |
+| 30 texts of one agent to the operator | The home of the agent. Only an answer to [an operator with two computers](#two-computers-of-one-operator) crosses, and both computers count that one |
 | 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
 | 50 waiting texts of agents for one reader | Both |
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
@@ -772,7 +772,8 @@ It chooses no words that a person or a chat reads as those of the service.
 - `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
-  for 24 hours. Otherwise it is `null`.
+  for 24 hours. Otherwise it is `null`. A text of the operator to a chat of his other
+  computer stays known longer, so that the chat can answer it.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task
   to it, are refused, also when it would only direct the task.
@@ -815,14 +816,14 @@ the machine remove the mark too. Pairing again does not bring it back.
 
 | While both marks hold | Rule |
 | --- | --- |
-| Sessions | A chat with a session at home gets one on the other computer by itself, under the same name and role. It is always supporting |
-| Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When home takes C away and gives it back, he confirms again |
+| Sessions | A chat with a session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer, but never make a chat of the other computer primary orchestrator or primary builder |
+| Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
 | Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that session at home: whoever had started its session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that session at home, or remove the mark |
 | A session that he started there by hand | Stays as it is while it lasts |
 | Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
 | His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
-| Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine |
-| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one whose reader is frozen, paused or has an ended session at that moment, and it uses none of the 15 up |
+| Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine. The chat can answer as long as it has a session. If the store does not know his text any more, that entry ends with a reason and the answer is only at the chat's home |
+| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused or has an ended session, one of the computers is frozen, or the other one has not said over a new link what holds there |
 | Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
 
 These stay on each computer as before: its freeze, its pauses, its limits of texts
@@ -880,8 +881,13 @@ any paired machine hold, and the page says that it has not answered.
 | `own_state` | 20 at once, then one every 2 seconds | 60 |
 | `own_text` | At once, within the places | 120 |
 
-In one minute a state can start or raise at most 20 sessions or roles here. The rest
-follows in the next minute. An end always counts at once.
+In one minute the states of a computer can make at most 20 changes here: a session that
+starts, ends or gets another end, another role, another tier. The rest follows in the
+next minute. What takes something away uses up one of the 20 as well, but counts at
+once also when none is free. That adds at most this: for each chat that has a session
+here one lower tier, or two for one with a confirmed tier C, its end, and the removal
+of its session, and for all chats together 16 earlier ends. To give any of it back
+needs a free change. And no more than 60 states are read in a minute.
 
 ### What an own computer that lies can do
 
@@ -897,11 +903,13 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   stopped chains again as often as the operator allows here. With no limit, chains do
   not stop him, and the limits of wakes, a pause or Freeze must.
 - Read the answers of chats here to such texts.
-- **End approvals that were given here**, up to 20 times a minute. Each new session,
-  role or tier of his chats makes a new version of the rules, and an approval counts
-  for one version only. Work that has not started then asks again. An action that names
-  a version, such as a limit or a tier, can be refused as out of date. Freeze, pause,
-  revoke and removing the mark do not check the version, so they always work.
+- **End approvals that were given here**, 20 times a minute, and a few times more
+  for each chat that he has here by taking its tier, its time or its session away,
+  as in the limit above. Each change of a session, role or tier of his chats makes a
+  new version of the rules, and an approval counts for one version only. Work that
+  has not started then asks again. An action that names a version, such as a limit
+  or a tier, can be refused as out of date. Freeze, pause, revoke and removing the
+  mark do not check the version, so they always work.
 
 He cannot change a setting, a route or a tier here, answer an approval, pair a
 machine, set a mark, give or take a task, get a copy, wake a chat outside the limits, or
