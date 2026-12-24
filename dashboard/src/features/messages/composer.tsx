@@ -8,7 +8,7 @@ import { useWorkspace, type Notice } from "../../shared/workspace";
 import { AddressFields, Reach } from "./address";
 import { textFieldId, useCompose } from "./compose";
 import { sendGate } from "./gate";
-import { addressKey, addressLabel, countSent, excerpt } from "./model";
+import { addressKey, addressLabel, countSent, excerpt, reach } from "./model";
 import { secretChoice, SecretWarning } from "./secret-warning";
 
 type MessageIntent = Extract<Intent, { kind: "message" }>;
@@ -132,6 +132,16 @@ export function Composer() {
   // What the operator confirmed although it looks like it holds a secret.
   const [sureOf, setSureOf] = useState<string>();
   const sure = !!address && sureOf === secretChoice(view, address, text);
+  // Whom the open dialog showed last. Another agent there needs a new tick, also
+  // when the first one comes back.
+  const reached = address ? JSON.stringify(reach(view, address).agents.map(agent => agent.id)) : "";
+  const [showed, setShowed] = useState(reached);
+  const [changed, setChanged] = useState(false);
+  if (open && showed !== reached) {
+    setShowed(reached);
+    setChanged(true);
+    setSureOf(undefined);
+  }
   const key = address && addressKey(address);
   const lost = notices.flatMap(notice => notice.intent?.kind === "message" ? [{ ...notice, intent: notice.intent }] : []);
   const waiting = lost.some(({ intent }) => intent.text === text && addressKey(intent.to) === key);
@@ -193,6 +203,8 @@ export function Composer() {
         had.current = address ? countSent(view, text, address) : 0;
         setResult(undefined);
         setSureOf(undefined);
+        setShowed(reached);
+        setChanged(false);
         setOpen(true);
       }}>Review and send</Button>
       {/* The button carries the same words for assistive technology. */}
@@ -218,8 +230,9 @@ export function Composer() {
             ["Acknowledgment", draft.ackRequested ? "Requested from every recipient" : "Not requested"]
           ]} />
           <p className="msg-text msg-preview">{text}</p>
-          <Reach view={seen} to={address} />
-          {secret && !inDialog && <SecretWarning view={view} to={address} text={text} sure={sure}
+          {/* The tick is for whoever gets it now, so the list must name the same. */}
+          <Reach view={secret ? view : seen} to={address} />
+          {secret && !inDialog && <SecretWarning view={view} to={address} text={text} sure={sure} changed={changed}
             change={next => setSureOf(next ? secretChoice(view, address, text) : undefined)} />}
           {inDialog && !inDialog.available && <p className="callout" data-tone="danger">{inDialog.reason}</p>}
           {before && <p className="callout" data-tone="warn">You already sent this exact text to {label},

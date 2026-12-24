@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { secretEvidence, secretShapes, secretsIn, secretStaysHere } from "../dashboard/src/shared/secret.js";
 import { createMessageProvider, MessageRefused } from "../src/dashboard/messages/index.js";
 import type { Posted } from "../src/dashboard/messages/index.js";
-import { lied, token, joins, across, write } from "./ar12-machines-kit.js";
+import { admits, freeze, lied, meanwhile, token, joins, across, write } from "./ar12-machines-kit.js";
 import { opId, pair, settle, tell, type Service } from "./ar12-text-kit.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
@@ -160,6 +160,34 @@ test("after a restart a confirmed text that still waits stays on this computer w
   assert.ok(delivery!.reason!.endsWith(secretStaysHere));
 });
 
+test("while everything is frozen a confirmed text fails as soon as its role moves away, and does not leave when the role comes back", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t, { frozen: true, primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
+  await f.provider.send(intent(role, text, sure), ["sable"]);
+  await f.provider.send(intent(role, "And this."), ["sable"]);
+  f.primaries.builder = "flint";
+  f.provider.reassign("builder", "sable", "flint");
+  const states = () => f.provider.list(10).map(item => item.deliveries[0]!.state);
+  assert.deepEqual(states(), ["failed", "queued"]);
+  assert.ok(f.provider.list(10)[0]!.deliveries[0]!.reason!.endsWith(secretStaysHere));
+  assert.deepEqual(f.provider.history({ importantOnly: true }).entries.map(item => [item.summary, item.important]), [[text, true]]);
+  f.primaries.builder = "sable";
+  f.provider.reassign("builder", "flint", "sable");
+  assert.deepEqual(states(), ["failed", "queued"]);
+  f.provider.freeze(false);
+  assert.deepEqual(f.taken.map(item => [item.agent, item.text]), [["sable", "And this."]]);
+});
+
+test("a waiting text that the rules of this moment fail is shown as failed before anything stored it", async t => {
+  const elsewhere = new Set<string>();
+  const f = setup(t, { frozen: true, elsewhere });
+  await f.provider.send(intent("sable", text, sure), ["sable"]);
+  assert.equal(f.provider.list(1)[0]!.deliveries[0]!.state, "queued");
+  elsewhere.add("sable");
+  assert.deepEqual(f.provider.list(1)[0]!.deliveries, [{ agent: "sable", state: "failed", reason: secretStaysHere }]);
+  assert.equal(f.provider.history({}).entries[0]!.important, true);
+});
+
 test("a confirmed text that could not be stored leaves no mark on the next one, which gets its number", async t => {
   const role = { kind: "role" as const, role: "builder" as const };
   const f = setup(t, { primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
@@ -240,11 +268,88 @@ test("a chat of a paired machine gets no such text, and that machine can say not
   assert.deepEqual(f.view().messages, []);
 });
 
-test("a text to a role reaches only a session on this computer", slow, async t => {
+test("a confirmed text to a role that nobody holds waits, and the first chat here that takes the role gets it", slow, async t => {
   const f = await assembled(t);
   const role = { kind: "role", role: "builder" };
   confirmed(await f.submit(body(role, sure)));
   assert.equal(f.view().messages[0]!.deliveries[0]!.state, "queued");
   const sable = await joins(f, "Sable", "builder");
   assert.deepEqual(await sable.reads(), [text]);
+});
+
+// A guest or a chat of the other computer becomes the primary reviewer here, while a confirmed text waits for that role.
+const reviewer = { kind: "role", role: "reviewer" };
+const last = (f: Service) => f.view().messages.find(item => item.text === text)!.deliveries[0]!;
+const failedHere = (f: Service) => {
+  assert.equal(last(f).state, "failed");
+  assert.ok(last(f).reason!.endsWith(secretStaysHere));
+};
+const waitsHere = async (f: Service) => {
+  confirmed(await f.submit(body(reviewer, sure)));
+  assert.equal(last(f).state, "queued");
+};
+
+test("a confirmed text fails when a guest of another computer takes its role, and nothing of it gets there", slow, async t => {
+  const { host, away } = await twoMachines(t);
+  const provider = fakeProvider(t);
+  const far = await guest(t, away, provider.binary, { machine: "Studio" });
+  const key = await far.registered();
+  await waitsHere(host);
+  confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
+  const farId = await grant(host, key, "Far");
+  assert.equal(host.agent("Far").primary, true);
+  // The ordinary text shows that the way there is open.
+  await reaches(host, "Hello", "delivered");
+  failedHere(host);
+  assert.equal(last(host).agent, farId);
+  assert.deepEqual(provider.turns(), ["Hello"]);
+  assert.ok(!JSON.stringify([away.view(), far.events, host.terminal]).includes(letters));
+});
+
+test("a confirmed text fails when a chat of another computer takes its role, and nothing of it gets there", slow, async t => {
+  const { host, away } = await twoMachines(t);
+  await waitsHere(host);
+  const iris = await joins(away, "Iris", "reviewer");
+  await admits(host, "Iris", "reviewer");
+  assert.equal(host.agent("Iris").primary, true);
+  failedHere(host);
+  await settle();
+  assert.deepEqual(await iris.reads(), []);
+  assert.deepEqual(away.view().messages, []);
+});
+
+test("while frozen it fails at the move too, and stays failed when the role comes back before the resume", slow, async t => {
+  const { host, away } = await twoMachines(t);
+  const provider = fakeProvider(t);
+  const far = await guest(t, away, provider.binary, { machine: "Studio" });
+  const key = await far.registered();
+  await freeze(host, true);
+  await waitsHere(host);
+  const farId = await grant(host, key, "Far");
+  failedHere(host);
+  confirmed(await host.submit({ kind: "revoke", agentId: farId }));
+  const wren = await joins(host, "Wren", "reviewer");
+  assert.equal(host.agent("Wren").primary, true);
+  confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
+  await freeze(host, false);
+  assert.deepEqual(await wren.reads(), ["Hello"]);
+  failedHere(host);
+  assert.deepEqual(provider.turns(), []);
+});
+
+test("after a restart it still fails when a guest of another computer takes its role", slow, async t => {
+  const { host, away, awayId } = await twoMachines(t);
+  const provider = fakeProvider(t);
+  const far = await guest(t, away, provider.binary, { machine: "Studio" });
+  const key = await far.registered();
+  await waitsHere(host);
+  await host.restart();
+  assert.equal(last(host).state, "queued");
+  await meanwhile([host, away], () => host.machine(awayId)?.connected && host.view().clients.some(item => item.id === key), "the guest after the restart");
+  confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
+  await grant(host, key, "Far");
+  await reaches(host, "Hello", "delivered");
+  failedHere(host);
+  assert.deepEqual(provider.turns(), ["Hello"]);
+  assert.ok(!JSON.stringify([away.view(), far.events, host.terminal]).includes(letters));
 });

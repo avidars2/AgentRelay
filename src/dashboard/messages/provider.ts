@@ -248,6 +248,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Gives waiting text of each role to its primary of this moment. While nobody
   // is primary it stays where it is. Returns how many moved for each new holder.
+  // A confirmed text that a role takes to another computer fails right here, also
+  // while frozen, so it cannot leave when the role comes back before the resume.
   function followRoles(only: Role[] = store.waitingRoles()) {
     const moved = new Map<string, number>();
     for (const role of only) {
@@ -255,11 +257,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const holders = to === null ? [] : store.holders(to, role);
       if (to === null || !holders.length) continue;
       const at = clock();
+      const away = !isHere(to);
       store.atomic(() => {
         // One holder at a time, so a text that waits for two of them moves once.
         for (const holder of holders) {
           moved.set(to, (moved.get(to) ?? 0) + store.handOver(holder, role, to, at));
           store.dropDouble(holder, role, "Not sent. The role moved to a session that already has this text.", at);
+        }
+        if (away) for (const row of store.waiting(to)) {
+          if (row.sender === "operator" && store.isConfirmed(row.message)) store.move(row, "failed", secretStaysHere, null, at);
         }
       });
       dirty = true;
@@ -562,7 +568,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const holder = row.role === null ? row.agent : primary(row.role);
     if (holder !== row.agent) return { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
     const barred = barrier(row);
-    return barred ? { ...row, reason: clean(barred.reason) } : row;
+    if (!barred) return row;
+    return { ...row, state: barred.state === "failed" ? "failed" : row.state, reason: clean(barred.reason) };
   }
 
   // One query for the deliveries of a whole page, never one per message.

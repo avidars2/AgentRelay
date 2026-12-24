@@ -895,6 +895,44 @@ test("the tick ends when the text, the address or the agent that it reaches chan
   expect(sent.mock.calls.filter(([intent]) => intent.kind === "message")).toEqual([]);
 });
 
+test("the dialog of such a text names whom it reaches now, and says that this changed and needs a new tick", async () => {
+  const { user, sent, preview } = await open(joined);
+  const dialog = () => within(screen.getByRole("dialog"));
+  const names = () => dialog().getByRole("list", { name: "Who gets it" }).textContent;
+  const tick = () => dialog().getByRole("checkbox", { name: /^Send exactly this text/ });
+  const lead = async (agentId: string) => {
+    const { version, policyVersion } = await preview.snapshot();
+    await act(async () => { expect(await preview.submit({ kind: "role", agentId, role: "orchestrator", primary: true,
+      policyVersion, operationId: `lead-${agentId}-${version}`, expectedVersion: version })).toMatchObject({ status: "confirmed" }); });
+  };
+  const { agents } = (await preview.snapshot());
+  const first = agents.find(agent => agent.role === "orchestrator" && agent.primary)!;
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  await user.selectOptions(within(composer()).getByRole("combobox", { name: /^Role/ }), "orchestrator");
+  await user.type(field(), `Use ${token} once.`);
+  await user.click(sendButton());
+  expect(names()).toContain(first.name);
+  expect(dialog().queryByText(/changed while this was open/)).toBeNull();
+  await user.click(tick());
+  await lead("sable");
+  expect(names()).toContain("Sable");
+  expect(names()).not.toContain(first.name);
+  expect(dialog().getByRole("status")).toHaveTextContent("Who gets this changed while this was open. Now it is Sable. A tick from before does not count.");
+  expect(tick()).not.toBeChecked();
+  // The first agent is back. Its old tick is not.
+  await lead(first.id);
+  expect(names()).toContain(first.name);
+  expect(dialog().getByRole("status")).toHaveTextContent(`Now it is ${first.name}.`);
+  expect(tick()).not.toBeChecked();
+  await user.click(tick());
+  await user.click(dialog().getByRole("button", { name: /^Send to/ }));
+  expect(sent.mock.calls.at(-1)![0]).toMatchObject({ kind: "message", secretConfirmed: true });
+  // Opened again, nothing has changed yet.
+  await user.type(field(), `Use ${token} again.`);
+  await user.click(sendButton());
+  expect(dialog().queryByText(/changed while this was open/)).toBeNull();
+});
+
 test("a confirmation names the text, the address and the agents that it reaches, each on its own", () => {
   const view = fixture("Normal day");
   const role = { kind: "role", role: "builder" } as const;

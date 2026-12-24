@@ -9,8 +9,10 @@ export const secretChoice = (view: WorkspaceView, to: Address, text: string) =>
   JSON.stringify([to, text, reach(view, to).agents.map(agent => agent.id)]);
 
 // Before a text of the operator that looks like it holds a secret is sent.
-export function SecretWarning({ view, to, text, sure, change }: {
-  view: WorkspaceView; to: Address; text: string; sure: boolean; change: (sure: boolean) => void;
+export function SecretWarning({ view, to, text, sure, changed, change }: {
+  view: WorkspaceView; to: Address; text: string; sure: boolean;
+  // Another agent gets it than when the dialog opened, or did in between.
+  changed: boolean; change: (sure: boolean) => void;
 }) {
   const { nameOf } = useWorkspace();
   const label = addressLabel(to, nameOf);
@@ -27,6 +29,8 @@ export function SecretWarning({ view, to, text, sure, change }: {
       <li>{several ? "Each chat" : "The chat"} keeps it in its own conversation, and can pass it on. If it is a real key, replace it afterwards.</li>
       <li>The history says that you confirmed it.</li>
     </ul>
+    {changed && <p role="status"><strong>Who gets this changed while this was open.</strong> {reach(view, to).agents.length
+      ? `Now it is ${reach(view, to).agents.map(agent => agent.name).join(", ")}.` : "Now nobody holds this role."} A tick from before does not count.</p>}
     <label className="check"><input type="checkbox" checked={sure} onChange={event => change(event.target.checked)} />
       <span>Send exactly this text to {label}, with the part that looks like a secret.</span></label>
   </div>;
