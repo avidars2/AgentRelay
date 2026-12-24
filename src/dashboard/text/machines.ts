@@ -1,5 +1,6 @@
 import type { DeviceService } from "../devices/index.js";
 import type { Timers } from "../messages/coordination.js";
+import type { Answer } from "./client-frames.js";
 import type { createGuests } from "./guests.js";
 import { guestKey, limiter, machineFrame, maxGuests, type MachineFrame, type Online, type Pinned, type Reply, type ServiceFrame } from "./frames.js";
 
@@ -7,7 +8,7 @@ import { guestKey, limiter, machineFrame, maxGuests, type MachineFrame, type Onl
 // runs next to the service of its own machine. That service carries it to the
 // one that the guest named, where the operator may grant it a session.
 
-export type Client = { fingerprint: string; send(frame: ServiceFrame): boolean; end(): void };
+export type Client = { fingerprint: string; send(frame: ServiceFrame | Answer): boolean; end(): void };
 type Connect = (link: { fingerprint: string; machine: string; end(): void }) => () => void;
 
 const seconds = (...list: number[]) => list.map(item => item * 1_000);

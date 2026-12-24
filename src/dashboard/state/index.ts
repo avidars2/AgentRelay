@@ -29,7 +29,9 @@ export type StateOptions = {
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
-  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number };
+  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
+    // How many texts wait, for each agent that any waits for.
+    waiting?(): ReadonlyMap<string, number> };
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
@@ -86,7 +88,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
-      agentId => structuredClone(messages.capability(agentId)), sessionFacts);
+      agentId => structuredClone(messages.capability(agentId)), sessionFacts, messages.waiting?.());
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);

@@ -57,7 +57,11 @@ export type Agent = {
   // Who directs this session's work. Null at the top or when not known.
   reportsTo: string | null;
   session: WorkSession | null;
+  // Whether this agent takes text, and why not.
   messaging: Capability;
+  // How many texts wait in the store for this agent. Absent: not reported.
+  // The texts are the queued deliveries in messages and in history.
+  textsWaiting?: number;
 };
 
 // A connected client that has no working session yet. It has no role, tier

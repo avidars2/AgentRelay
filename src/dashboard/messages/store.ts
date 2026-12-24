@@ -56,6 +56,8 @@ const schema = `
   ) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS dash_deliveries_open ON dash_deliveries (agent, message)
     WHERE state IN ('queued', 'sent');
+  CREATE INDEX IF NOT EXISTS dash_deliveries_unread ON dash_deliveries (agent, message)
+    WHERE state IN ('delivered', 'unknown');
 `;
 const problem = "('failed', 'unsupported', 'unknown')";
 // Waiting text for a role: addressed to the role, or the orchestrator's copy.
@@ -110,6 +112,13 @@ export function openStore(db: DatabaseSync) {
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued}`);
   const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
     WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
+  const waitingCounts = prepare<{ agent: string; total: number }>(
+    "SELECT agent, COUNT(*) AS total FROM dash_deliveries d " + `WHERE ${queued} GROUP BY agent`);
+  // Handed over and not confirmed, by age. A replaced text is not worth reading twice.
+  const unread = "FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? " +
+    "AND d.state IN ('delivered', 'unknown') AND m.at >= ? AND m.superseded_by IS NULL";
+  const unconfirmed = prepare<DeliveryRow>(`SELECT d.* ${unread} ORDER BY d.message LIMIT ?`);
+  const unconfirmedCount = prepare<{ total: number }>(`SELECT COUNT(*) AS total ${unread}`);
   const waitingAgents = prepare<{ agent: string }>(
     "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
   const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
@@ -171,6 +180,10 @@ export function openStore(db: DatabaseSync) {
     oldest: () => oldest.get()!.at,
     // Fails waiting texts written before a time. Returns how many.
     expire: (before: number, reason: string, at: number) => Number(expire.run(reason, at, before).changes),
+    // How many texts wait, for each agent that any waits for.
+    waitingCounts: () => waitingCounts.all(),
+    unconfirmed: (agent: string, since: number, limit: number) => unconfirmed.all(agent, since, limit),
+    unconfirmedCount: (agent: string, since: number) => unconfirmedCount.get(agent, since)!.total,
     waitingAgents: () => waitingAgents.all().map(row => row.agent),
     move(row: Pick<DeliveryRow, "message" | "agent">, state: State, reason: string | null,
       request: string | null, at: number) {

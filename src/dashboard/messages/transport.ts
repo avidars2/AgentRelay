@@ -31,8 +31,8 @@ export interface TextTransport {
   // carries text for this agent, so a text that already waits is kept for the
   // next one. "failed" means that this session is used up, so nothing is kept.
   refusal(agent: string): RouteRefusal | null;
-  // Why no session of this transport can ever carry text of this sender, or null.
-  senderRefusal(sender: string): RouteRefusal | null;
+  // Why no text of this sender can ever be carried to this agent, or null.
+  senderRefusal(sender: string, agent: string): RouteRefusal | null;
   submit(text: Outbound): Submission;
   // While frozen nothing new leaves and nothing is sent again. Outcomes of
   // texts that already left are still reported.

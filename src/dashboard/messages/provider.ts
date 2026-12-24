@@ -10,6 +10,7 @@ import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
+import { openChains } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
 import { openStore, type Addressed, type DeliveryRow, type MessageRow, type State } from "./store.js";
 import type { TextTransport, TransportEvent } from "./transport.js";
@@ -30,11 +31,40 @@ export type MessageOptions = {
   clock?: () => number;
   timers?: Timers;
 };
+// What became of a text that an agent wrote. repeat: it was recorded before.
+export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
+// A stored text, for the transport that hands it over. Masked like in the view.
+export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested">;
+
 export type MessageService = MessageProvider & {
   // Text written by an agent, or a correction. Only server code may call this:
   // it derives the sender from an authenticated agent, never from a browser.
   // A correction replaces only text of lower authority or of its own sender.
   post(message: Posted, recipients: string[]): Delivery[];
+  // The same for an agent that writes over its own channel. admit checks the
+  // rules of this moment and names the recipients, or throws. It is asked only
+  // for a text that is not recorded yet, so a repeat gets its record.
+  write(message: Posted, admit: () => string[]): Written;
+  // A stored text, or null. Whoever asks decides who may see it.
+  read(messageId: string): Stored | null;
+  // Whether this text was handed over to this agent.
+  wasHanded(messageId: string, agent: string): boolean;
+  // Texts that were handed over to this agent and not confirmed, oldest first,
+  // and how many there are. None that is too old to be repeated.
+  unconfirmed(agent: string, limit: number): { id: string; copy: boolean }[];
+  unconfirmedCount(agent: string): number;
+  // It was handed over again, so its outcome is known now.
+  received(messageId: string, agent: string): Delivery;
+  // The texts that wait for this agent now, oldest first. Nothing is offered.
+  waitingFor(agent: string): { id: string; sender: string; copy: boolean }[];
+  // How many texts wait, for each agent that any waits for.
+  waiting(): ReadonlyMap<string, number>;
+  // The operator did something. Chains of texts between agents start again.
+  operatorActed(): void;
+  // How many texts agents may write in a row without the operator. Stored.
+  // Only an operator channel may set it.
+  chainLimit(): number;
+  setChainLimit(limit: number): void;
   // What a recipient confirmed over an authenticated channel. Recorded while frozen too.
   acknowledge(messageId: string, agent: string): Delivery;
   accept(messageId: string, agent: string): Delivery;
@@ -90,6 +120,7 @@ const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 export function createMessageProvider(options: MessageOptions): MessageService {
   const { db, transport, primary, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
+  const chains = openChains(db);
   const listeners = new Set<() => void>();
   // When the answer to a request that left in this process is late.
   const deadlines = new Map<string, number>();
@@ -234,6 +265,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         }
         if (result.state === "submitted") {
           move(row, "sent", reasons.sent, result.request);
+          if (row.sender !== "operator") chains.heard(agent, row.message);
           deadlines.set(result.request, clock() + answerTimeoutMs);
         } else {
           move(row, result.state, clean(result.reason));
@@ -288,14 +320,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (store.open(agent) >= bounds.waiting) return { state: "failed", reason: reasons.crowded };
     // A text for a role goes to its primary, so only the route of that one counts.
     const refusal = (role === null || primary(role) === agent ? transport.refusal(agent) : null)
-      ?? transport.senderRefusal(sender);
+      ?? transport.senderRefusal(sender, agent);
     return refusal ? { state: refusal.state, reason: clean(refusal.reason) }
       : { state: "queued", reason: frozen ? reasons.frozen : null };
   }
 
   // Asks the other modules before the transaction opens, because they may open
   // their own. With recordOnly no agent is given a turn for this message.
-  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false) {
+  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth = 0) {
     const { sender } = message;
     const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
@@ -306,17 +338,18 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
         ? { state: "withdrawn" as const, reason: reasons.recorded }
         : plan(target.agent, sender, target.copy ? "orchestrator" : role) }));
-    return { message, operation, digest, targets, leads: lead === sender };
+    return { message, operation, digest, targets, leads: lead === sender, depth };
   }
 
   // Runs inside a transaction. The caller dispatches after it.
-  function write({ message, operation, digest, targets, leads }: ReturnType<typeof prepare>) {
+  function write({ message, operation, digest, targets, leads, depth }: ReturnType<typeof prepare>) {
     const at = clock();
     const seq = store.insertMessage({ operation, digest, sender: message.sender, kind: message.kind,
       address: JSON.stringify(message.to), body: message.text, at, task: message.taskId,
       reply_to: message.replyTo === null ? null : seqOf(message.replyTo),
       ack: Number(message.ackRequested) });
     targets.forEach((target, position) => store.insertDelivery({ ...target, message: seq, position, changed: at }));
+    if (depth) chains.add(seq, depth);
     if (message.kind === "correction" && store.supersede(seq, message.taskId!, message.sender, leads)) {
       store.withdraw(seq, `Not sent. Correction ${idOf(seq)} replaced this text.`, at);
     }
@@ -331,7 +364,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The recorded operation is looked up before any other check. A repeat
   // returns what was recorded then and sends nothing.
-  function take(message: Posted, recipients: string[], operation: string) {
+  function take(message: Posted, admit: () => string[], operation: string): Written {
     return unit(() => {
       outsideTransaction();
       const digest = digestOf(message);
@@ -339,8 +372,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      return store.deliveriesIn([known?.seq ?? create(message, recipients, operation, digest)])
-        .map(row => visible(current(row)));
+      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest);
+      return { id: idOf(seq), repeat: !!known, deliveries: store.deliveriesIn([seq]).map(row => visible(current(row))) };
     });
   }
 
@@ -362,13 +395,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if (message.replyTo !== null && !store.bySeq(seqOf(message.replyTo))) {
       throw new MessageRefused("unknown_target", "The message that you answer is not in this workspace.");
     }
-    const prepared = prepare(message, operation, digest, recipients);
+    // Only a text that another agent may read can keep a chain going.
+    const depth = sender !== "operator" && recipients.some(agent => agent !== "operator") ? chains.next(sender) : 0;
+    const prepared = prepare(message, operation, digest, recipients, false, depth);
     const seq = store.atomic(() => write(prepared));
     dispatch(prepared);
     return seq;
   }
 
-  function confirm(id: string, agent: string, state: "acknowledged" | "accepted") {
+  function confirm(id: string, agent: string, state: "delivered" | "acknowledged" | "accepted") {
     return unit(() => {
       const seq = seqOf(id);
       const row = store.delivery(seq, agent);
@@ -432,15 +467,45 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     // The sender is always the operator. Throws MessageRefused for a refusal.
     async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
       const { kind: _, expectedVersion: __, ...body } = parse(intent, input, "The message");
-      return take({ ...body, sender: "operator", kind: "instruction" },
-        parse(recipientList, recipients, "The list of recipients"), `send:${body.operationId}`);
+      const to = parse(recipientList, recipients, "The list of recipients");
+      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, `send:${body.operationId}`).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {
       const message = parse(posted, input, "The message");
-      return take(message, parse(recipientList, recipients, "The list of recipients"),
-        `post:${message.sender}:${message.operationId}`);
+      const to = parse(recipientList, recipients, "The list of recipients");
+      return take(message, () => to, `post:${message.sender}:${message.operationId}`).deliveries;
     },
+
+    write(input: Posted, admit: () => string[]) {
+      const message = parse(posted, input, "The message");
+      return take(message, admit, `post:${message.sender}:${message.operationId}`);
+    },
+
+    read(id: string) {
+      const row = store.bySeq(seqOf(id));
+      if (!row) return null;
+      const { to: _, deliveries: __, ...text } = toMessage(row, []);
+      return text;
+    },
+
+    wasHanded(id: string, agent: string) {
+      const row = store.delivery(seqOf(id), agent);
+      return !!row && progress[row.state] !== undefined;
+    },
+
+    unconfirmed: (agent: string, limit: number) => store.unconfirmed(agent, clock() - maxHoldMs, limit)
+      .map(row => ({ id: idOf(row.message), copy: !!row.copy })),
+    unconfirmedCount: (agent: string) => store.unconfirmedCount(agent, clock() - maxHoldMs),
+    received: (id: string, agent: string) => confirm(id, agent, "delivered"),
+    waitingFor: (agent: string) => store.waiting(agent)
+      .filter(row => current(row).state === "queued" && (row.role === null || primary(row.role) === agent))
+      .map(row => ({ id: idOf(row.message), sender: row.sender, copy: !!row.copy })),
+    waiting: () => new Map(store.waitingCounts().map(row => [row.agent, row.total])),
+
+    operatorActed: () => chains.reset(),
+    chainLimit: () => chains.limit(),
+    setChainLimit: (limit: number) => chains.setLimit(limit),
 
     acknowledge: (id, agent) => confirm(id, agent, "acknowledged"),
     accept: (id, agent) => confirm(id, agent, "accepted"),

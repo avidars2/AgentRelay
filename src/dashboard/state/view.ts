@@ -106,7 +106,9 @@ const label = (role: Role, session: string) =>
 export function people(
   sessions: Overview["sessions"], tasks: TaskView[], connected: Connected[], now: number,
   messaging: (agentId: string) => Capability,
-  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>
+  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
+  // Texts that wait for each agent. Absent when nobody reports them.
+  waiting?: ReadonlyMap<string, number>
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -127,6 +129,7 @@ export function people(
   const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
   const facts = known([...granted, ...ended.map(([session]) => session)]);
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
+  const texts = (session: string) => waiting ? { textsWaiting: waiting.get(session) ?? 0 } : {};
   // Not reported by any client yet.
   const unknown = { provider: null, model: null } as const;
   const agents = sessions.map((grant): Agent => {
@@ -141,7 +144,8 @@ export function people(
       state: !link ? "offline" : grant.expires <= now ? "expired"
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session)
+      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
+      ...texts(grant.session)
     };
   });
   for (const [session, guess] of ended) {
@@ -151,7 +155,7 @@ export function people(
     agents.push({
       id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
       state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
-      session: null, messaging: messaging(session)
+      session: null, messaging: messaging(session), ...texts(session)
     });
   }
   const keys = new Set(sessions.map(grant => grant.fingerprint));

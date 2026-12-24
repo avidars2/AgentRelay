@@ -296,6 +296,10 @@ One connection has at most one open `wait` that hands texts over, and one that
 does not. Another one of the same kind is refused with `busy`. Other calls work
 meanwhile. An `inbox` during a wait does not end it.
 
+After a refusal, or an end that is not `"texts"`, `"waiting"` or `"time"`, a
+program that renews its wait by itself pauses for 5 seconds first. Otherwise it
+would ask without a break while everything is frozen.
+
 ### A wait that hands nothing over
 
 For a program that watches for the chat and then wakes it: the listen tool for
