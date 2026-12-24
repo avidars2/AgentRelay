@@ -108,8 +108,8 @@ export type MessageService = MessageProvider & {
 
 // A turn of the managed session may take 120 s. After this an answer is late.
 export const answerTimeoutMs = 150_000;
-// How old a text may be when it leaves or is repeated: the default working
-// session. One that still waits then fails.
+// How old a text may be when it leaves or is repeated, whatever the length of
+// the session. One that still waits then fails.
 export const maxHoldMs = 2 * 60 * 60_000;
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",

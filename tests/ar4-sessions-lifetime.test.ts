@@ -7,7 +7,7 @@ import { hour, live, minute } from "./ar4-sessions-fixture.js";
 
 test("each preset ends exactly after its length and no other length is accepted", async t => {
   const f = await live(t);
-  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 2 * hour]);
+  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 8 * hour]);
   for (const durationMs of sessionPresets) {
     const client = await f.peer();
     const id = await f.start(client, "reviewer", { durationMs });

@@ -483,7 +483,7 @@ test("a connected client gets a working session, and tier C needs its own confir
   const dialog = within(await screen.findByRole("dialog", { name: "Start a working session" }));
   const confirm = dialog.getByRole("button", { name: "Start working session" });
   expect(dialog.getByLabelText("Permission tier")).toHaveValue("B");
-  expect(dialog.getByLabelText("Session length")).toHaveValue("7200000");
+  expect(dialog.getByLabelText("Session length")).toHaveValue("28800000");
   expect(dialog.queryByRole("checkbox")).toBeNull();
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.type(dialog.getByLabelText("Name"), "Aspen");
@@ -598,7 +598,7 @@ test("the tier C confirmation belongs to the final choice and clears when that c
   await user.type(dialog.getByLabelText("Name"), "2");
   expect(box()).not.toBeChecked();
   await user.click(box());
-  await user.selectOptions(dialog.getByLabelText("Session length"), "8 h");
+  await user.selectOptions(dialog.getByLabelText("Session length"), "2 h");
   expect(box()).not.toBeChecked();
   await user.click(confirm);
   expect(submit).not.toHaveBeenCalled();
@@ -606,7 +606,7 @@ test("the tier C confirmation belongs to the final choice and clears when that c
   await user.click(confirm);
   expect(await screen.findByText("Confirmed")).toBeVisible();
   expect(submit.mock.calls[0]![0]).toMatchObject(
-    { kind: "grant", name: "Aspen2", role: "orchestrator", tier: "C", confirmed: true, durationMs: 28_800_000 });
+    { kind: "grant", name: "Aspen2", role: "orchestrator", tier: "C", confirmed: true, durationMs: 7_200_000 });
 });
 
 test("after a review of the latest state, a listed task that changed must be chosen again", async () => {

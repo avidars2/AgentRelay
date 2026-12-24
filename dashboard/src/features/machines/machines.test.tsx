@@ -282,20 +282,23 @@ test("removing trust previews the sessions it ends, and only then can the machin
     .getByText("Flint")).toBeVisible();
 });
 
-test("a session is extended only by choosing one of five lengths, two hours by default", async () => {
+test("a session is extended only by choosing one of five lengths, eight hours by default", async () => {
   const user = userEvent.setup();
   const { sent, workspace } = await open("Laptop offline", <Machines />);
   await user.click(pick("Build laptop"));
   await user.click(pick("Extend the session of Flint"));
   const lengths = dialog().getAllByRole("radio");
   expect(lengths.map(item => item.closest("label")!.textContent))
-    .toEqual(["30 minutes", "2 hours (default)", "8 hours", "24 hours", "7 days"]);
-  expect(dialog().getByRole("radio", { name: "2 hours (default)" })).toBeChecked();
-  expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
+    .toEqual(["30 minutes", "2 hours", "8 hours (default)", "24 hours", "7 days"]);
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("shorter than the time left");
   expect(screen.getByRole("dialog")).toHaveTextContent("Reconnecting or trusting a machine never does.");
-  dialog().getByRole("radio", { name: "2 hours (default)" }).focus();
+  dialog().getByRole("radio", { name: "8 hours (default)" }).focus();
+  await user.keyboard("{ArrowUp}");
+  expect(dialog().getByRole("radio", { name: "2 hours" })).toBeChecked();
+  expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
   await user.keyboard("{ArrowDown}");
-  expect(dialog().getByRole("radio", { name: "8 hours" })).toBeChecked();
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
   expect(screen.getByRole("dialog")).not.toHaveTextContent("shorter than the time left");
   const { policyVersion } = workspace().view;
   await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
@@ -305,7 +308,7 @@ test("a session is extended only by choosing one of five lengths, two hours by d
   // The machine is still away. Extending a session connects nothing.
   expect(within(row("Build laptop")).getByText("Not connected")).toBeVisible();
   await user.click(pick("Extend the session of Flint"));
-  expect(dialog().getByRole("radio", { name: "2 hours (default)" })).toBeChecked();
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
 });
 
 test("an expired session on a connected machine stops new work and keeps the old", async () => {
@@ -335,9 +338,9 @@ test("only an expired tier C session asks for a second confirmation before it re
   // Wren is expired at tier B: the ordinary case has no second question.
   await user.click(pick("Extend the session of Wren"));
   expect(dialog().queryByRole("checkbox")).toBeNull();
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "wren", confirmed: false });
-  expect(session("Wren")).toHaveTextContent("2 h left");
+  expect(session("Wren")).toHaveTextContent("8 h left");
 
   await act(async () => { await workspace().submit({ kind: "tier", agentId: "sable", tier: "C", confirmed: true,
     policyVersion: workspace().view.policyVersion }); });
@@ -345,20 +348,20 @@ test("only an expired tier C session asks for a second confirmation before it re
   await user.click(pick("Extend the session of Sable"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
     "Sable works at tier C again: ask only before deploy or destructive work. That needs your explicit confirmation");
-  const confirm = dialog().getByRole("button", { name: "Set to 2 hours" });
+  const confirm = dialog().getByRole("button", { name: "Set to 8 hours" });
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm);
   expect(sent.filter(intent => intent.kind === "session")).toHaveLength(1);
   expect(session("Sable")).toHaveTextContent("Session expired");
   await user.click(dialog().getByRole("checkbox", { name: "I confirm that Sable may work at tier C again." }));
   await user.click(confirm);
-  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", durationMs: 7_200_000, confirmed: true });
-  expect(session("Sable")).toHaveTextContent("2 h left");
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", durationMs: 28_800_000, confirmed: true });
+  expect(session("Sable")).toHaveTextContent("8 h left");
 
   // Tier C with a session that still runs is the ordinary case again.
   await user.click(pick("Extend the session of Sable"));
   expect(dialog().queryByRole("checkbox")).toBeNull();
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", confirmed: false });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -403,7 +406,7 @@ test("a lost answer is not shown as success and is retried as the same request",
   await user.click(pick("Build laptop"));
   source.failNext("lost_reply");
   await user.click(pick("Extend the session of Heron"));
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(dialog().getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
   expect(dialog().queryByRole("button", { name: /Set to/ })).toBeNull();
   await user.click(dialog().getByRole("button", { name: "Close" }));
@@ -420,13 +423,13 @@ test("access rules that changed meanwhile refuse the extension until the operato
   await user.click(pick("Build laptop"));
   await user.click(pick("Extend the session of Heron"));
   source.failNext("version_conflict");
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(dialog().getByRole("alert")).toHaveTextContent("Not done. The access rules changed");
   expect(session("Heron")).toHaveTextContent("1 h 58 min left");
   await user.click(dialog().getByRole("button", { name: "Review the latest state" }));
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(session("Heron")).toHaveTextContent("2 h left");
+  expect(session("Heron")).toHaveTextContent("8 h left");
   expect((sent[1] as { policyVersion: number }).policyVersion).toBe((sent[0] as { policyVersion: number }).policyVersion + 1);
 });
 
@@ -564,7 +567,7 @@ test("session time follows the view clock and the contract lengths", () => {
   expect(sessionClock(view, { expires: 1_000_000 + 7_200_000, paused: false })).toEqual({ label: "2 h left", tone: "ok" });
   expect(sessionClock(view, { expires: 1_000_000 - 60_000, paused: true }).label).toBe("Session expired 1 min ago");
   expect(sessionPresets.map(presetLabel)).toEqual(["30 minutes", "2 hours", "8 hours", "24 hours", "7 days"]);
-  expect(presetLabel(defaultSession)).toBe("2 hours");
+  expect(presetLabel(defaultSession)).toBe("8 hours");
 });
 
 const unverified = (presentedFingerprint: string | null, more = {}) => {

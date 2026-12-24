@@ -269,7 +269,8 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
     whose session has expired cannot report either.
 13. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-14. Sessions last 30 minutes, 2 hours (default), 8 hours, 24 hours or 7 days.
+14. Sessions last 30 minutes, 2 hours, 8 hours (default), 24 hours or 7 days.
+    **Changed by the owner on 24 December 2026**: the default was 2 hours.
 15. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
