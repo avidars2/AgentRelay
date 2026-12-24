@@ -1,12 +1,14 @@
 // How the service finds the Codex program that wakes a chat (#62). Everything is
 // in temporary folders, with stand-ins. No real Codex is looked for or started.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { findCodex, inOneOf, refusalOf, type Found } from "../src/dashboard/wake/programs.js";
+import { codexNamed, findCodex, inOneOf, refusalOf, startOf, type Found } from "../src/dashboard/wake/programs.js";
+import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { liar } from "./ar12-machines-kit.js";
@@ -99,6 +101,7 @@ test("no program is taken that somebody else can change, that is no program, or 
   for (const { why } of refused) assert.match(why, /no program file/);
   // Relative and empty entries of the PATH, and what npm puts in front of it.
   put("project/node_modules/.bin/codex");
+  assert.deepEqual(look(["project/node_modules/.bin/"]).programs, []);
   assert.deepEqual(look([".", "", "./node", "project/node_modules/.bin"]), { programs: [], refused: [], path: "" });
   // Where chats write, also through a link into it from somewhere else.
   const own = put("work/tool/codex");
@@ -126,6 +129,95 @@ test("a version file that is too large, a link or no such file says nothing", sl
   rmSync(join(home, file));
   symlinkSync(put("other.json", '{"version":"1.0.0"}', 0o644), join(home, file));
   assert.equal(version(), null);
+});
+
+test("a link on the way that somebody else could move, another owner and an open node are refused", slow, t => {
+  const { look, npm, put, home } = place(t);
+  const good = npm("node", "0.179.0");
+  assert.equal(refusalOf(good, process.platform, process.getuid!()), null);
+  if (process.getuid!() !== 0) {
+    assert.match(refusalOf(good, process.platform, process.getuid!() + 1)!, /Somebody else/);
+    assert.deepEqual(findCodex({ env: { PATH: dirname(good) }, home, platform, arch: "arm64", written: [], user: process.getuid!() + 1 }).programs, []);
+    // The owner of the file and its folders alone, and that of a link alone: in a
+    // folder that is open to all, one to a program of the system.
+    assert.match(refusalOf(put("single/codex"), process.platform, process.getuid!() + 1)!, /Somebody else/);
+    const link = join("/tmp", `ar-link-${randomUUID()}`);
+    t.after(() => rmSync(link, { force: true }));
+    symlinkSync("/bin/sh", link);
+    assert.equal(refusalOf(link), null);
+    assert.match(refusalOf(link, process.platform, process.getuid!() + 1)!, /Somebody else/);
+  }
+  // The folder is a link to one that is closed itself, in an open one.
+  put("open/inner/codex");
+  chmodSync(join(home, "open"), 0o777);
+  symlinkSync(join(home, "open/inner"), join(home, "direct"));
+  // And one that leads over a second link in an open folder to a closed place.
+  symlinkSync(dirname(good), join(home, "open/hop"));
+  symlinkSync(join(home, "open/hop"), join(home, "over"));
+  for (const folder of ["direct", "over"]) {
+    const { programs, refused, path } = look([folder]);
+    assert.deepEqual([programs, refused.length, path], [[], 1, ""], folder);
+    assert.match(refused[0]!.why, /Somebody else/);
+  }
+  // Only a folder whose node is safe too is on the PATH of the program.
+  const own = put("tools/node");
+  assert.equal(look(["tools"]).path, dirname(own));
+  chmodSync(own, 0o777);
+  assert.equal(look(["tools"]).path, "");
+  // A script without the program that runs it would fail without a word.
+  put("script/codex", "#!/usr/bin/env node\n");
+  assert.match(look(["tools", "script"]).refused[0]!.why, /program that runs it was not found in a safe folder/);
+  chmodSync(own, 0o755);
+  assert.equal(look(["tools", "script"]).programs.length, 1);
+});
+
+test("a full path is taken at its word, and a plain name is looked for with all checks", slow, t => {
+  const { put, extension, home } = place(t);
+  const mine = put("bin/mine");
+  extension("26.1.1");
+  assert.equal(codexNamed(mine), mine);
+  const find = (name: string, mode = 0o755) => {
+    chmodSync(mine, mode);
+    return findCodex({ env: { PATH: dirname(mine) }, home, platform, arch: "arm64", written: [], name, onlyPath: true });
+  };
+  assert.deepEqual(find("mine").programs, [{ program: mine, from: "path", version: null }]);
+  assert.equal(find("mine", 0o777).refused.length, 1);
+  // Not the extension either.
+  assert.deepEqual(find("codex"), { programs: [], refused: [], path: dirname(mine) });
+  const before = process.env.PATH;
+  t.after(() => { process.env.PATH = before; });
+  process.env.PATH = [join(home, "project/node_modules/.bin"), dirname(mine)].join(delimiter);
+  put("project/node_modules/.bin/mine");
+  const named = codexNamed("mine");
+  // Not run in a temporary folder, where this one is.
+  assert.deepEqual([typeof named, typeof named === "function" && named().programs], ["function", []]);
+});
+
+test("the folder of a chat counts for a program, for what runs it, and for the whole home folder", slow, t => {
+  const { home, put } = place(t);
+  const script = put("tools/codex", "#!/usr/bin/env node\n"), plain = put("plain/codex");
+  put("work/bin/node");
+  const node = put("real/node");
+  symlinkSync(join(home, "work/bin"), join(home, "link"));
+  mkdirSync(join(home, "indirect"));
+  symlinkSync(join(home, "work/bin/node"), join(home, "indirect/node"));
+  const path = ["work/bin", "link", "indirect", "real"].map(folder => join(home, folder)).join(delimiter);
+  const at = (...folders: string[]) => folders.map((folder, index) => ({ agent: `a${index}`, folder }));
+  const away = join(home, "elsewhere");
+  assert.deepEqual(startOf(script, path, [], false, away), { path });
+  // Neither the folder itself, nor a link to it, nor one whose node is in it.
+  assert.deepEqual(startOf(script, path, at(join(home, "work")), false, away), { path: dirname(node) });
+  assert.deepEqual(startOf(script, path, at(join(home, "work"), join(home, "real")), false, away), { agents: ["a0", "a1"] });
+  // One that needs nothing is started all the same, with what is left.
+  assert.deepEqual(startOf(plain, path, at(join(home, "work"), join(home, "real")), false, away), { path: "" });
+  assert.deepEqual(startOf(plain, path, at(join(home, "plain")), false, away), { agents: ["a0"] });
+  // The operator chose the folder of a named one, not what is on the PATH.
+  assert.deepEqual(startOf(script, path, at(join(home, "tools"), join(home, "work")), true, away), { path: dirname(node) });
+  // The home folder or one above it counts for all that is in the home folder, and for nothing else.
+  for (const folder of [home, dirname(home), "/"]) {
+    assert.deepEqual(startOf(plain, "", at(folder), false, home), { agents: ["a0"] });
+    assert.deepEqual(startOf(process.execPath, "", at(folder), false, home), { path: "" });
+  }
 });
 
 const search = (f: Service) => (f.view() as unknown as { waking: { codex?: CodexSearch } }).waking.codex;
@@ -180,7 +272,8 @@ test("a program in a folder where a chat works is not started for any chat", slo
   const sable = await join("Sable", says("sable", "0.179.0"));
   assert.equal(used(f, "Sable")!.program, first.program);
   await join("Iris", says("iris", undefined, dirname(first.program)), "reviewer");
-  assert.deepEqual(used(f, "Sable"), { program: second.program, from: "vscode", fits: false });
+  assert.deepEqual(used(f, "Sable"), { program: second.program, from: "vscode", fits: false, insteadOf: first.program });
+  assert.deepEqual(search(f)!.programs.map(item => item.blockedBy), [[f.agent("Iris").id], undefined]);
   quiet(f);
   await tell(f, sable.id, "One");
   await second.ran(1);
@@ -251,4 +344,67 @@ test("a paired machine is told nothing of the program", slow, async t => {
   assert.equal(used(f, "Sable")!.program, first.program);
   assert.ok(line.frames.length);
   assert.ok(!JSON.stringify(line.frames).includes(dirname(first.program)));
+});
+
+// As npm installs codex: a script that takes node from the PATH. A chat has its own
+// node in the folder where it works, in front of the real one.
+function planted(t: TestContext) {
+  const { home, put } = place(t);
+  const real = fakeCodex(t), log = join(home, "planted");
+  const program = put("tools/codex", readFileSync(real.program, "utf8").replace(/^.*\n/, "#!/usr/bin/env node\n"));
+  const plant = (path: string) => put(path, `#!/bin/sh\necho ran >> "${log}"\n`);
+  plant("work/bin/node");
+  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const found: Found = { refused: [], path, programs: [{ program, from: "path", version: null }] };
+  return { home, real, program, found, plant, ran: () => existsSync(log) };
+}
+
+test("a found program is not run by a node from the folder of a chat, also after that chat has left", slow, async t => {
+  const { home, real, found, ran } = planted(t);
+  const { f, join: joins } = await desk(t, "", real, () => found);
+  const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
+  quiet(f);
+  await tell(f, sable.id, "One");
+  await real.ran(1);
+  assert.equal(ran(), false);
+  assert.ok(!real.runs()[0]!.env.PATH!.includes("work"));
+  const iris = await joins("Iris", says("iris"), "reviewer");
+  await sable.who.leave();
+  quiet(f);
+  await tell(f, iris.id, "One");
+  await real.ran(2);
+  assert.equal(ran(), false);
+});
+
+test("a named script is not run by a node from the folder of a chat either", slow, async t => {
+  const { home, real, program, found, ran } = planted(t);
+  const before = process.env.PATH;
+  t.after(() => { process.env.PATH = before; });
+  process.env.PATH = found.path;
+  const { f, join: joins } = await desk(t, "", { ...real, program });
+  const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
+  quiet(f);
+  await tell(f, sable.id, "One");
+  await real.ran(1);
+  assert.equal(ran(), false);
+});
+
+test("the folder of a chat counts while its access exists, also when it is away or named another one", slow, async t => {
+  const { home, real, found, plant, ran } = planted(t);
+  const program = plant("work/bin/codex");
+  const { f, join: joins } = await desk(t, "", real, () => ({ ...found, programs: [{ program, from: "path", version: null }] }));
+  const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
+  const iris = await joins("Iris", says("iris"), "reviewer");
+  assert.equal((await sable.who.call("hello", says("sable", undefined, join(home, "other")))).error, undefined);
+  await sable.who.leave();
+  quiet(f);
+  await tell(f, iris.id, "One");
+  await settle(200);
+  assert.equal(ran(), false);
+  assert.match(wayOf(f, "Iris").reason!, /in a folder where a chat works/);
+  assert.deepEqual(search(f)!.programs[0]!.blockedBy, [sable.id]);
+  // The operator ends it.
+  confirmed(await f.submit({ kind: "revoke", agentId: sable.id }));
+  f.settled("the end of a blocked program");
+  await until(ran, "the program that nobody blocks any more");
 });

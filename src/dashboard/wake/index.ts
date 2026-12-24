@@ -15,13 +15,13 @@ import type { ClientTransport } from "../text/client-transport.js";
 import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
-import { inOneOf, type FindCodex, type Found } from "./programs.js";
+import { startOf, type FindCodex, type Found, type Place } from "./programs.js";
 import { openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
 
 export { totalLimits, wakeLimits } from "./store.js";
 export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes; wakeProgram?: Agent["wakeProgram"] };
-type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "anyToWake" | "unsettledUntil">;
+type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "workplaces" | "anyToWake" | "unsettledUntil">;
 type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;
 
 // A program that could not be started is not tried again before this.
@@ -48,8 +48,8 @@ const reasons = {
   program: "The Codex program could not be started on this computer.",
   noProgram: "No Codex program that AgentRelay may start was found on this computer. Install Codex, or name its program " +
     "when you start the dashboard.",
-  inFolder: "The Codex program is in a folder where a chat works, so AgentRelay does not start it. Name another one when " +
-    "you start the dashboard.",
+  inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works, so AgentRelay does not start it. " +
+    "Under Waking and chains on the page you see which chat. Revoke its access, or name another program when you start the dashboard.",
   none: "Its connector named no way to wake it.",
   plugin: "The AgentRelay plugin does not listen in this chat now.",
   listen: "This chat does not listen now."
@@ -84,6 +84,9 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   // What was found, and when it was last looked for.
   let found: Found = { programs: [], refused: [] };
   let lookedAt = 0;
+  // How each program is started. Every rebuild of the view asks. find() forgets it,
+  // also right before a start.
+  const started = new Map<string, ReturnType<typeof startOf>>();
   // The Codex programs that still run, by agent.
   const running = new Map<string, () => void>();
   // Those that could not be started, and until when they are not tried again.
@@ -125,10 +128,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     return limit && !ownTexts(agent) ? limit : null;
   }
   // Notices that nobody reads would collect in Codex and run one after another.
-  function codexBarred(agent: string, chat: Chat, all: ReadonlyMap<string, Chat>) {
+  function codexBarred(agent: string, chat: Chat, places: readonly Place[]) {
     if (chat.contested) return reasons.contested;
     if (store.ignored(agent) >= mostIgnored) return reasons.ignored;
-    const choice = programFor(chat, all);
+    const choice = programFor(chat, places);
     return typeof choice === "string" ? choice : clock() < (broken.get(choice.program.program) ?? 0) ? reasons.program : null;
   }
 
@@ -136,21 +139,40 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   function find() {
     const before = JSON.stringify(found);
     lookedAt = clock();
-    if (typeof codex === "string") found = { programs: [{ program: codex, from: "named", version: null }], refused: [] };
+    started.clear();
+    if (typeof codex === "string") found = { programs: [{ program: codex, from: "named", version: null }], refused: [], path: process.env.PATH ?? "" };
     else if (codex) try { found = codex(); } catch { found = { programs: [], refused: [] }; }
     if (JSON.stringify(found) !== before) changed();
   }
   // The program that wakes this chat, or why there is none. The version that the
   // chat says only chooses between those that were found. Without one that fits,
-  // the first is used, and the page says so.
-  function programFor({ version }: Chat, all: ReadonlyMap<string, Chat>): { program: CodexProgram; fits: boolean } | string {
-    const [first] = found.programs;
-    if (!first) return codex === undefined ? reasons.program : reasons.noProgram;
-    if (first.from === "named") return { program: first, fits: false };
-    const folders = [...all.values()].flatMap(({ folder }) => folder ?? []);
-    const free = found.programs.filter(({ program }) => !inOneOf(program, folders));
-    const same = version === null ? undefined : free.find(program => program.version === version);
-    return same ? { program: same, fits: true } : free[0] ? { program: free[0], fits: false } : reasons.inFolder;
+  // the first is used, and the page says so. One that is blocked gives way.
+  function programFor({ version }: Chat, places: readonly Place[]): { program: CodexProgram; path: string; fits: boolean; insteadOf?: string } | string {
+    if (!found.programs.length) return codex === undefined ? reasons.program : reasons.noProgram;
+    const fits = (program: CodexProgram) => version !== null && program.version === version;
+    const inOrder = [...found.programs.filter(fits), ...found.programs.filter(program => !fits(program))];
+    for (const program of inOrder) {
+      const start = starts(program, places);
+      if ("path" in start) return { program, path: start.path, fits: fits(program), ...program !== inOrder[0] && { insteadOf: inOrder[0]!.program } };
+    }
+    return reasons.inFolder;
+  }
+  // The operator chose a named program with its folder. What runs it is still found
+  // on the PATH, so there the folders of chats count for it too.
+  function starts(program: CodexProgram, places: readonly Place[]) {
+    const key = JSON.stringify([program, places]);
+    let start = started.get(key);
+    if (!start) started.set(key, start = startOf(program.program, found.path ?? process.env.PATH ?? "", places, program.from === "named"));
+    return start;
+  }
+
+  // What the page shows of it.
+  function searched(): NonNullable<Waking["codex"]> {
+    const places = chats()?.workplaces() ?? [];
+    return { programs: found.programs.map(program => {
+      const start = starts(program, places);
+      return { ...program, ..."agents" in start && { blockedBy: start.agents } };
+    }), refused: found.refused, ...found.unchecked && { unchecked: true as const } };
   }
 
   // Counted once for each text, whatever the reason becomes later.
@@ -169,7 +191,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     return seq;
   }
 
-  function wakeCodex(agent: string, thread: string, texts: string[], { program }: { program: CodexProgram }) {
+  function wakeCodex(agent: string, thread: string, texts: string[], { program, path }: { program: CodexProgram; path: string }) {
     const seq = ask(agent, "codex", texts);
     // At most one program for each agent.
     running.get(agent)?.();
@@ -184,7 +206,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       // It spent nothing, so another agent may have its place in the total.
       soon();
     };
-    const askCodex = codexQueue(program.program, process.env, undefined, program.from === "named" ? undefined : found.path);
+    const askCodex = codexQueue(program.program, process.env, undefined, path);
     try { running.set(agent, askCodex(thread, notStarted)); } catch { notStarted(); }
   }
 
@@ -226,7 +248,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") return;
     const texts = messages.waitingFor(agent);
     if (!store.fresh(agent, texts, ["refused"]).length) return;
-    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat, now) : null);
+    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat, calls.workplaces()) : null);
     if (reason) refuse(agent, chat.route, texts, reason);
     // A second notice would only queue behind the first one.
     else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
@@ -235,13 +257,13 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       else {
         // Checked again right before it is started.
         find();
-        const choice = programFor(chat, now);
+        const choice = programFor(chat, calls.workplaces());
         if (typeof choice === "string") refuse(agent, chat.route, texts, choice);
         else wakeCodex(agent, chat.thread, texts, choice);
       }
     }
     // Nobody tells when a program is installed.
-    if (chat.route === "codex" && typeof programFor(chat, now) === "string") quietAt = Math.min(quietAt ?? Infinity, clock() + tryAgainMs);
+    if (chat.route === "codex" && typeof programFor(chat, calls.workplaces()) === "string") quietAt = Math.min(quietAt ?? Infinity, clock() + tryAgainMs);
   }
   // Several reasons at once need one look.
   function soon() {
@@ -341,10 +363,12 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
 
     // For the view.
     waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most, total: store.total(clock()),
-      ...codex !== undefined && { codex: { programs: found.programs, refused: found.refused } } }),
+      ...codex !== undefined && { codex: searched() } }),
     // One look at the connections for all agents of a view.
     report(): (agent: string) => Report {
       const now = chats()?.chats();
+      let known: Place[] | undefined;
+      const places = () => known ??= chats()!.workplaces();
       function reachOf(agent: string): Reach {
         const chat = now?.get(agent);
         const never = (reason: string): Reach => ({ way: "on request", reason });
@@ -362,7 +386,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         switch (chat.route) {
           case "none": return never(reasons.none);
           case "codex": {
-            const why = codexBarred(agent, chat, now!) ?? (chat.unsettled === null ? null : unsettled(chat.unsettled, clock()));
+            const why = codexBarred(agent, chat, places()) ?? (chat.unsettled === null ? null : unsettled(chat.unsettled, clock()));
             return why ? never(why) : { way: "wakes", reason: null };
           }
           case "claude-code": return chat.listening ? { way: "wakes", reason: null } : never(reasons.plugin);
@@ -372,10 +396,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       }
       function programOf(agent: string): Pick<Report, "wakeProgram"> {
         const chat = now?.get(agent);
-        const choice = chat?.route === "codex" ? programFor(chat, now!) : "";
+        const choice = chat?.route === "codex" ? programFor(chat, places()) : "";
         if (typeof choice === "string") return {};
-        const { program, from } = choice.program;
-        return { wakeProgram: { program, from, fits: choice.fits } };
+        const { program: { program, from }, fits, insteadOf } = choice;
+        return { wakeProgram: { program, from, fits, ...insteadOf !== undefined && { insteadOf } } };
       }
       return agent => kinds.of(agent) !== "client" ? { reach: null, wake: null }
         : { reach: reachOf(agent), wake: store.setting(agent), ...programOf(agent), wakes: { lastHour: store.lastHour(agent, clock()), days: store.days(agent) } };

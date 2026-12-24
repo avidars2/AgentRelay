@@ -76,7 +76,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
             </select></Field>
         </div>
-        {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} />}
+        {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} total={seen.waking?.total.perHour ?? null} />}
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
         <section className="agent-preview" aria-label="What changes">

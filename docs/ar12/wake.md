@@ -168,7 +168,8 @@ The service starts a program of this computer to wake a Codex chat. It looks for
 
 **Order.** The first that is there wins:
 
-1. The one named with `--codex`. Then no other is looked for, and it wakes every Codex chat.
+1. The one named with `--codex` and its full path. Then no other is looked for, and it wakes every Codex chat.
+   A plain name is looked for on the PATH only, with all checks below.
 2. `codex` in the folders of the PATH of the dashboard.
 3. The one in the newest Codex extension of VS Code: `~/.vscode/extensions/openai.chatgpt-<version>-<system>/bin/<system>/codex`.
 4. The same for VS Code Insiders, in `~/.vscode-insiders/extensions`.
@@ -181,17 +182,24 @@ ask it. What a chat says of itself only chooses among programs that passed the c
 
 **What is checked before a found program is started,** each time again:
 
-- It is a regular file that can be started. Links are followed, and each place on the way is checked.
+- It is a regular file that can be started. Links are followed, also those of folders, and each place on the way is checked.
 - The file and every folder above it belong to this user or to the system, and nobody else may write there.
   On macOS the group of administrators may, because Homebrew has it so. Access lists (ACLs) are not looked at.
 - It is not in the checkout of AgentRelay, in the folder where the dashboard was started, in a folder for temporary
-  files, in a `node_modules/.bin`, or in a folder where a chat with a session says it works. A chat that
-  works in the whole home folder does not count, or nothing would be left. A chat can so keep a
-  program from being used, for all Codex chats, but never bring one in.
+  files, in a `node_modules/.bin`, or in a folder where a chat with access says it works.
 - The short environment is the same as for a named one, and its PATH has only those folders that pass the same
-  checks, because the launcher of npm takes Node from there.
+  checks, because the `codex` of npm is a script that takes `node` from there. A folder with an unsafe `node` is left
+  out. When no `node` is left for such a script, it is not started, and the page says so.
 
-A named program gets none of these checks. It is the operator's word, as before: an absolute path or a plain name.
+**The folder of a chat.** It counts as long as the access of that agent exists, also while the chat is away, paused or expired, and also
+one that it said earlier, up to 32 for each. A restart of the service forgets the folders of chats that have not said
+`hello` since. A chat that works in the home folder, or above it, counts for every program in the home folder. That
+takes in the extensions of VS Code and a Node under the home folder, as nvm installs it. Then only a program outside of
+it, or one named with `--codex`, is left. A chat can so keep programs from being used, for all Codex chats, but never
+bring one in. The page names the chat. Revoking its access ends it.
+
+A program named with its full path gets no check itself. It is the operator's word. When it is a script, what runs it is
+still not taken from the folder of a chat.
 
 **What is read.** The names in the extension folders, the owner and permissions of what was found, and those version
 files. No search over the home folder, nothing else inside the extensions, and no state of Codex. Nothing is changed.
@@ -199,7 +207,7 @@ The service looks at its start, at most once a minute while a Codex chat is conn
 before each wake. Without a program it looks again after ten minutes at most while a text waits.
 
 **What the page shows.** Under "Waking and chains" each program with its path, its version and where it was found,
-those that were refused with the reason, or that none was found and what to do. In the details of a
+which chat keeps one from being started, those that were refused with the reason, or that none was found and what to do. In the details of a
 Codex chat the one that wakes it. The paths go to the signed-in page only, not to a chat, a paired machine or the history.
 
 **Not covered:** Cursor, Windsurf, VSCodium and other editors, a portable VS Code, another extensions folder, and VS Code on a
@@ -207,8 +215,10 @@ remote computer. Name the path there. An update can move the program inside the 
 and an older extension that is still on the disk does not take its place.
 
 **Windows.** Built and never run there: `codex.exe` on the PATH and in the extension, whose folder name
-`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. Owner and
-permissions of a file are not checked there, because Node does not tell them. On Linux the folder names in the extension are a guess too.
+`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. **Owner and
+permissions of a file are not checked there**, because Node does not tell them. So another user of the computer could place a
+`codex.exe` in a folder of the PATH that is open to all, for example one directly under `C:\`, and it would run with the
+rights of the operator. It was so before the search too. The page says it there. A full path with `--codex` avoids it. On Linux the folder names in the extension are a guess too.
 
 ## Outcomes
 

@@ -87,7 +87,11 @@ export type CodexProgram = {
   version: string | null;
 };
 export type CodexSearch = {
-  programs: CodexProgram[];
+  // blockedBy: agents that say they work in its folder, or in that of a program it
+  // needs. It is not started while one of them has access.
+  programs: (CodexProgram & { blockedBy?: string[] })[];
+  // On Windows nobody can tell here who may change a program.
+  unchecked?: true;
   // Found and never started, with the reason.
   refused: (Pick<CodexProgram, "program" | "from"> & { why: string })[];
 };
@@ -175,7 +179,9 @@ export type Agent = {
   wakes?: Wakes;
   // Only for a Codex chat of this computer that can be woken by a program now.
   // fits: the chat says that it has the version of this program.
-  wakeProgram?: Omit<CodexProgram, "version"> & { fits: boolean };
+  wakeProgram?: Omit<CodexProgram, "version"> & { fits: boolean;
+    // The one that would have come first for this chat, but is blocked.
+    insteadOf?: string };
   // Only for Codex, the one client that is woken by the id of its chat. Another
   // agent with a running session names the same thread, or did before its
   // connection ended. The service wakes neither of them until the operator

@@ -18,6 +18,8 @@ export type Caller = { fingerprint: string; send(frame: Answer): boolean; end():
 
 // Frames of one key in a minute, over all its connections.
 const callsPerMinute = 120;
+// A chat works in one folder, or in a few over time.
+const foldersKept = 32;
 const reasons = {
   invalid: "The service does not accept this call as written.",
   hello_first: "Say hello first on this connection.",
@@ -86,9 +88,8 @@ export type ChatNow = {
   unsettled: number | null;
   calledAt: number | null;
   // What the client says about itself. It only chooses between programs that the
-  // service found, and keeps it from starting one in a folder where a chat works.
+  // service found.
   version: string | null;
-  folder: string | null;
 };
 // Longer than the pause that a program makes before it renews its wait.
 const listenBreakMs = 10_000;
@@ -172,6 +173,25 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // doubt for this key alone, or a false claim could keep its owner from waking.
   const known = new Set<string>();
   const threads = new Map<string, string>();
+  // The folders that each key said, while its access exists, also after its chat has
+  // gone. A restart of the service forgets them. See workplaces().
+  const said = new Map<string, Set<string>>();
+  function remember(fingerprint: string, claims: Claims | null) {
+    if (!claims?.folder || !rules.grantOfKey(fingerprint)) return;
+    const folders = said.get(fingerprint) ?? new Set();
+    // The first ones stay, so nobody can push one out by saying many.
+    if (folders.size < foldersKept) said.set(fingerprint, folders.add(claims.folder));
+  }
+  // Where agents of this computer say that they work, or did. No program is started
+  // from there.
+  function workplaces(): { agent: string; folder: string }[] {
+    for (const { fingerprint, claims } of connections.values()) remember(fingerprint, claims);
+    return [...said].flatMap(([key, folders]) => {
+      const grant = rules.grantOfKey(key);
+      if (!grant) { said.delete(key); return []; }
+      return [...folders].map(folder => ({ agent: grant.session, folder }));
+    });
+  }
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
@@ -258,7 +278,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       : wake.route === "codex" ? `${wake.route} ${wake.thread}` : null;
     const fixed = connection.claims && target(connection.claims);
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
+    remember(caller.fingerprint, connection.claims);
     connection.claims = claims;
+    remember(caller.fingerprint, claims);
     follow(connection, rules.grantOfKey(caller.fingerprint));
     if (connection.agent !== null) heard(caller.fingerprint, connection.agent, claims);
     announce();
@@ -580,6 +602,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       connections.delete(caller);
       if (!connection) return;
       const { claims } = connection;
+      remember(caller.fingerprint, claims);
       // Also when its session has ended. The operator can extend it.
       const agent = claims && rules.grantOfKey(caller.fingerprint)?.session;
       if (agent) {
@@ -609,7 +632,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       transport.sweep();
     },
 
-    claimsOf, unsettledUntil, prod, hand,
+    claimsOf, unsettledUntil, prod, hand, workplaces,
     // Whether a wake could reach any connected chat. Costs no look at the store.
     anyToWake: () => [...connections.values()].some(({ claims, listening, waits }) => listening || waits.length > 0 || (claims !== null && claims.wake.route !== "none")),
     // The chats of all connected agents with a stored session, also an ended one.
@@ -624,7 +647,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const doubtful = contested();
       return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
-        version: claims.version ?? null, folder: claims.folder ?? null,
+        version: claims.version ?? null,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
         contested: target !== null && (doubtful.has(target) || (threads.get(fingerprint) ?? target) !== target)
       }]));

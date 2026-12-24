@@ -201,7 +201,11 @@ test("a revoked agent keeps its share, and a Codex program that did not start gi
   await quill.writes(sable.id, "One");
   await quill.writes(iris.id, "One");
   quiet(f);
+  // An agent cannot write during a freeze, but only its end asks the open waits
+  // before anything else does.
+  await act(f, { kind: "freeze", enabled: true });
   await act(f, { kind: "wake_all", enabled: true });
+  await act(f, { kind: "freeze", enabled: false });
   assert.equal((await open.answer()).end, "waiting");
   assert.deepEqual([counts(f, "Sable"), left(f, "Iris"), total(f).lastHour], [{ "codex refused": 2 }, 1, 1]);
   await act(f, { kind: "revoke", agentId: iris.id });

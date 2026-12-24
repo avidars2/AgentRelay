@@ -470,6 +470,15 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   expect(panelText()).toHaveTextContent("No Codex program that AgentRelay may start was found, so no Codex chat can be woken. Install Codex, or start the dashboard with --codex");
   expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/not used\. It is no program file/)).toBeVisible();
   expect(details("Sable").queryByText(/^Codex program for its wakes:/)).toBeNull();
+  // Blocked by a chat: the list names it, and the details say why another one is used.
+  later(view => {
+    view.waking!.codex = { unchecked: true, refused: [], programs: [{ ...path!, blockedBy: ["iris"] }, code!] };
+    view.agents.find(agent => agent.id === "sable")!.wakeProgram = { program: code!.program, from: "vscode", fits: false, insteadOf: path!.program };
+  });
+  expect(within(screen.getByRole("list", { name: "Codex programs that wake chats" })).getByText(/^Not started now: Iris says it works in its folder/)).toBeVisible();
+  expect(line()).toHaveTextContent(`It takes the place of ${path!.program}, which is not started now because of the folder of a chat.`);
+  expect(line()).not.toHaveTextContent("No program was found");
+  expect(panelText()).toHaveTextContent("On Windows AgentRelay cannot check who owns these programs");
   later(view => { view.waking!.codex = { programs: [{ program: "codex", from: "named", version: null }], refused: [] }; });
   expect(panelText()).toHaveTextContent("Named when the dashboard was started. Its version was not looked up.");
 });
@@ -485,7 +494,21 @@ test("a total above the limits of all agents is called idle, and a limit above t
   cleanup();
   const { user } = show(view => { view.waking!.total.perHour = 10; });
   const dialog = await openText(user, "Change waking");
-  expect(dialog.getByText("The whole workspace may have only 10 wakes an hour, so that limit comes first.")).toBeVisible();
+  const first = /^This limit is above the total of all agents together: the workspace total of 10 is reached first\./;
+  expect(dialog.getByText(first)).toBeVisible();
+  await user.clear(dialog.getByLabelText(/Most wakes in one hour/));
+  await user.type(dialog.getByLabelText(/Most wakes in one hour/), "10");
+  expect(dialog.queryByText(first)).toBeNull();
+  cleanup();
+  const all = show(view => { view.agents.find(agent => agent.id === "iris")!.wake!.perHour = 120; });
+  expect(details("Iris").getByText("On, up to 120 wakes an hour, but the workspace total of 100 is reached first")).toBeVisible();
+  const total = await openText(all.user, "Change the total");
+  const field = total.getByLabelText(/Most wakes in one hour, all agents together/);
+  await all.user.type(field, "119");
+  expect(total.getByText("Iris has a limit above this: the workspace total of 119 is reached first.")).toBeVisible();
+  await all.user.clear(field);
+  await all.user.type(field, "120");
+  expect(total.queryByText(/reached first/)).toBeNull();
 });
 
 test("texts that a waiting chat took are named beside its wakes, and both dialogs say that they count", async () => {

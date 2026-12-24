@@ -42,7 +42,8 @@ export function WakeFacts({ agent }: { agent: Agent }) {
   const { wake, wakes } = agent;
   const lines = wakeLines(wakes?.days ?? []);
   return <span className="agent-stack">
-    {wake && <><span>{wake.enabled ? `On, up to ${count(wake.perHour, "wake")} an hour` : "Off for this agent"}</span>
+    {wake && <><span>{wake.enabled ? `On, up to ${count(wake.perHour, "wake")} an hour${
+      view.waking && wake.perHour > view.waking.total.perHour ? `, but ${totalFirst(view.waking.total.perHour)}` : ""}` : "Off for this agent"}</span>
       <Button tone="quiet" gate={firstBlock(can("wake"), unsure(view, agent) ? { available: false, reason: notKnown } : { available: true })} aria-haspopup="dialog"
         onClick={() => start({ kind: "wake", agentId: agent.id })}>Change waking</Button></>}
     {wakes ? <>
@@ -90,8 +91,10 @@ export const settingOf = ({ enabled, perHour }: WakeDraft, stored: number): Wake
   const limit = enabled ? wholeNumber(perHour) : stored;
   return limit === null ? null : { enabled, perHour: limit };
 };
-export function WakeFields({ draft, change, most, claims }: {
-  draft: WakeDraft; change: (next: WakeDraft) => void; most: number | null; claims: Agent["claims"];
+// Two numbers that seem to contradict each other: the lower one counts.
+const totalFirst = (total: number) => `the workspace total of ${total} is reached first`;
+export function WakeFields({ draft, change, most, claims, total }: {
+  draft: WakeDraft; change: (next: WakeDraft) => void; most: number | null; claims: Agent["claims"]; total: number | null;
 }) {
   const hint = unwakeable(claims);
   return <div className="agent-wake-fields">
@@ -104,6 +107,8 @@ export function WakeFields({ draft, change, most, claims }: {
       (most === null ? "" : ` The service accepts up to ${most}.`)}>
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
         onChange={event => change({ ...draft, perHour: event.target.value })} /></Field>}
+    {draft.enabled && total !== null && (wholeNumber(draft.perHour) ?? 0) > total &&
+      <p className="agent-why">This limit is above the total of all agents together: {totalFirst(total)}. To use it in full, raise the total too.</p>}
   </div>;
 }
 
@@ -119,7 +124,7 @@ export function WakeFlow({ action, ...flow }: FlowOf<"wake">) {
       if (!agent.wake) return <p className="callout" data-tone="warn">Waking does not apply to {agent.name} now.</p>;
       const setting = settingOf(draft, agent.wake.perHour);
       return <>
-        <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={agent.claims} />
+        <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={agent.claims} total={seen.waking?.total.perHour ?? null} />
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{!setting ? "Enter a whole number of wakes." : !draft.enabled ? `${agent.name} is not woken any more.`
             : `${unwakeable(agent.claims) ? `Once it can be woken, ${agent.name}` : agent.name} may be woken up to ` +
@@ -128,8 +133,6 @@ export function WakeFlow({ action, ...flow }: FlowOf<"wake">) {
             <li>{draft.enabled ? "When a limit is reached, texts of agents stay stored and wait. Your own text still wakes it, and counts." : "Its texts wait until the chat looks."}</li>
             <li>A text that nobody reads fails after two hours.</li>
             {draft.enabled && agent.wakeShared && <li>{sharedNote}</li>}
-            {draft.enabled && setting && seen.waking && setting.perHour > seen.waking.total.perHour &&
-              <li>The whole workspace may have only {count(seen.waking.total.perHour, "wake")} an hour, so that limit comes first.</li>}
             {draft.enabled && seen.waking && !seen.waking.enabled && <li>Waking is off for the whole workspace, so it is not woken before you turn that on.</li>}
           </ul>
         </section>
@@ -265,6 +268,7 @@ function WakeTotalRow() {
     <ActionDialog kind="wake_total" title="Change the total of wakes" confirm="Save the total" trigger="Change the total" triggerTone="quiet"
       impact={seen => {
         const now = seen.waking!.total;
+        const above = next === null ? [] : seen.agents.filter(({ wake }) => wake?.enabled && wake.perHour > next);
         const useless = next === null ? null : idleTotal(seen, next);
         return <>
           <p>All chats of this workspace together may be woken this many times in an hour. The limit of each agent stays.
@@ -277,6 +281,8 @@ function WakeTotalRow() {
             <ul>
               <li>When the total is reached, texts of agents wait until there is room. Your own text still wakes its chat, and counts.</li>
               {next !== null && next <= now.lastHour && <li>That many are spent already, so texts of agents wake no chat at first.</li>}
+              {next !== null && above.length > 0 && <li><strong>{above.map(agent => agent.name).join(", ")} {above.length === 1 ? "has" : "have"} a limit
+                above this: {totalFirst(next)}.</strong></li>}
               {useless && <li>{useless} Only their own limits, Freeze and the switches do.</li>}
             </ul>
           </section>
