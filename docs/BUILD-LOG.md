@@ -580,12 +580,14 @@ Avi decided: "The cap for session length should be increased to 7 days, for all 
 The dashboard offers 7 days as a fifth length. The task service accepts up to
 604,800,000 ms when a session is granted or extended. The default stays two hours.
 The two-hour limit for tier C in the terminal operator is gone, also for raising
-a running session to C. The dashboard still asks for a confirmation of tier C.
+a running session to C. So the terminal now grants tier C for up to 7 days with no
+confirmation step, as decided. The dashboard still asks for a confirmation of tier C.
 A session still ends at its time unless the operator extends it.
 
-Tier C may now run for 7 days without asking for push and merge. By the same
-unchanged tier rules it does not ask for upload and spend either. Deploy and
-destructive work still always ask.
+Tier C may now run for 7 days without asking for push and merge. Deploy and
+destructive work still always ask. Upload and spend are refused at every tier today,
+because no profile for them exists. If one is added, tier C would not ask for them
+under the present rules.
 
 Long times left keep their hours, such as "6 d 23 h left", and an end on another
 day has its date. The dialog that raises an agent to C says when its session ends.

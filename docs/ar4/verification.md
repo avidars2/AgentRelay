@@ -185,7 +185,8 @@ found first. These were manual checks with scripts outside the repository.
 
 **Before a rollback:** finish or stop running work and reconcile it. Revoke
 every agent that must not work. Do not rely on a pause. Then freeze, and stop the
-service with Ctrl+C. Freeze and revocation both held on main. Before you lift the
+service with Ctrl+C. Revoke sessions of 7 days above all: one that is forgotten stays
+valid on main for the rest of its week. Freeze and revocation both held on main. Before you lift the
 freeze there, check the open tasks, because the lost protections then matter.
 
 What works:
@@ -195,6 +196,10 @@ What works:
 - Main keeps the stored sessions and roles, also longer ones than it would
   grant itself. They only help a client that still has its key. The shipped
   client does not, see below.
+- **That includes sessions of 7 days, with their tier.** The independent review of
+  `2e77837` tried this on a temporary copy. Main (`d92f829`) kept the full 7 days
+  and tier C, and a client that had kept its key pushed there without approval.
+  `revoke` worked on main.
 - **With a test client that kept its keys**, every open task could be finished
   on main: new, sent, accepted, reported, corrected, blocked, uncertain, and a
   push that was approved before the rollback. A push without approval was still
@@ -238,8 +243,7 @@ What does not:
   AR3 task service when the dashboard is never started, because both use the same
   files, such as `task-service.ts`, `task-authority.ts` and `task-socket.ts`. The
   handoff lists the changes. They were not compared with AR3 in real use.
-- Rollback with a paired machine, a managed text session, tier C, a session longer
-  than 24 hours (the limit is 7 days since the decision in the build log) or a store that
+- Rollback with a paired machine, a managed text session, or a store that
   was in long use, and a revert of the merge itself. Only the case above was tried.
 
 ## Checks that only the owner can do
