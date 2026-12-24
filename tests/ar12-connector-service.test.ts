@@ -9,7 +9,7 @@ import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
-import { chat } from "./ar12-connector-kit.js";
+import { chat, threadId } from "./ar12-connector-kit.js";
 import { quiet, counts, desk as codexDesk, fakeCodex, wayOf } from "./ar12-wake-kit.js";
 import { settle, tell } from "./ar12-text-kit.js";
 
@@ -58,11 +58,7 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   assert.deepEqual(answer.texts.map(item => [item.text, item.replyTo]), [["Two are out.", sent.message]]);
   assert.equal((await sable.ok("acknowledge", { message: answer.texts[0]!.message })).state, "acknowledged");
 
-  const frozen = iris.call("listen");
-  // Answered only after the service has the wait that came before it.
-  await iris.ok("status");
   confirmed(await desk.submit({ kind: "freeze", enabled: true }));
-  assert.match((await frozen).text, /listening ended\. The operator froze/);
   assert.equal(await sable.refused("inbox"), "frozen");
 });
 
@@ -72,26 +68,26 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
   const desk = await assembled(t);
   const { store } = memoryCredentials();
   const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store };
-  let own = await chat(t, options, as("th_1"));
+  let own = await chat(t, options, as("c1"));
   const first = await own.call("join", { name: "sable" });
   if (first.value.error === "no_chats") return t.skip(older);
   const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
-  const lead = await chat(t, options, as("th_2"));
+  const lead = await chat(t, options, as("c2"));
   await desk.start({ fingerprint: String((await lead.ok("join")).fingerprint) }, "Fable", "orchestrator");
-  const twin = await chat(t, options, as("th_1"));
+  const twin = await chat(t, options, as("c1"));
   assert.equal(await twin.refused("join", { name: "sable" }), "key_refused");
   await twin.close();
   // Another conversation with the same name is a stranger, also while the
   // first one is closed and a text waits for it.
   confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "For Sable only", taskId: null, replyTo: null, ackRequested: false }));
   await own.close();
-  const thief = await chat(t, options, as("th_9"));
+  const thief = await chat(t, options, as("c9"));
   const taken = await thief.ok("join", { name: "sable" });
   assert.equal(taken.agent, null);
   assert.notEqual(taken.fingerprint, first.value.fingerprint);
   assert.equal(await thief.refused("inbox"), "no_session");
   await thief.close();
-  own = await chat(t, options, as("th_1"));
+  own = await chat(t, options, as("c1"));
   assert.equal((await own.ok("join", { name: "sable" })).fingerprint, first.value.fingerprint);
   assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), ["For Sable only"]);
 
@@ -121,16 +117,13 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
     await own.ok("status");
     return open;
   };
-  const paused = listens();
-  await own.ok("status");
   confirmed(await desk.submit({ kind: "pause", agentId: id, paused: true }));
-  assert.match((await paused).text, /The operator paused this agent/);
   assert.equal(await own.refused("inbox"), "paused");
   confirmed(await desk.submit({ kind: "pause", agentId: id, paused: false }));
   const revoked = listens();
   await own.ok("status");
   confirmed(await desk.submit({ kind: "revoke", agentId: id }));
-  assert.match((await revoked).text, /the operator revoked this agent/);
+  assert.match((await revoked).text, /The operator revoked this agent/);
   assert.equal(await own.refused("inbox"), "no_session");
   assert.equal((await own.ok("status")).fingerprint, first.value.fingerprint);
 });
@@ -138,10 +131,10 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
 test("the limits of the service reach the chat, and an operator text lifts them", async t => {
   const desk = await assembled(t);
   const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store: memoryCredentials().store };
-  const own = await chat(t, options, { meta: { threadId: "th_1" } });
+  const own = await chat(t, options, { meta: { threadId: threadId("1") } });
   const first = await own.call("join");
   if (first.value.error === "no_chats") return t.skip(older);
-  const iris = await chat(t, options, { meta: { threadId: "th_2" } });
+  const iris = await chat(t, options, { meta: { threadId: threadId("2") } });
   const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
   await desk.start({ fingerprint: String((await iris.ok("join")).fingerprint) }, "Iris", "reviewer");
   for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) {
@@ -211,7 +204,7 @@ test("after a restart of the service a joined chat comes back alone and is woken
     const codex = fakeCodex(t);
     const { f } = await codexDesk(t, "", codex);
     const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store, returnMs: [20, 100] as const };
-    const own = await chat(t, options, { client: "codex-mcp-client", meta: { threadId: "th_sable" } });
+    const own = await chat(t, options, { client: "codex-mcp-client", meta: { threadId: threadId("sable") } });
     const { fingerprint } = await own.ok("join") as { fingerprint: string };
     const id = await f.start({ fingerprint }, "Sable", "builder");
     for (const count of [1, 2]) {
@@ -223,7 +216,7 @@ test("after a restart of the service a joined chat comes back alone and is woken
       assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), [`Text ${count}`]);
       quiet(f);
     }
-    assert.deepEqual(codex.threads(), ["th_sable", "th_sable"]);
+    assert.deepEqual(codex.threads(), [threadId("sable"), threadId("sable")]);
     assert.deepEqual(counts(f, "Sable"), { "codex read": 2 });
 
     // Without access it does not come back.
@@ -243,3 +236,72 @@ test("after a restart of the service a joined chat comes back alone and is woken
     await settle(400);
     assert.equal(f.app.sessions.isConnected(fingerprint), false);
   });
+
+for (const client of ["antigravity", "claude-code"] as const) {
+  test(`one open listen of ${client} lasts through a freeze, a pause and restarts, and tells of a text after each`, { timeout: 60_000 }, async t => {
+    const f = await assembled(t);
+    const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store, returnMs: [20, 100] as const,
+      ...(client === "claude-code" ? { env: { CLAUDE_CODE_SESSION_ID: "s-1" } } : {}) };
+    const own = await chat(t, options, client === "claude-code" ? { client } : as("one"));
+    const { fingerprint } = await own.ok("join") as { fingerprint: string };
+    const id = await f.start({ fingerprint }, "Sable", "builder");
+    const waiting = client === "claude-code" ? "wakes" : "wakes while it listens";
+    const freeze = async (enabled: boolean) => confirmed(await f.submit({ kind: "freeze", enabled }));
+    const pause = async (paused: boolean) => confirmed(await f.submit({ kind: "pause", agentId: id, paused }));
+    const restart = async () => {
+      for (let times = 0; times < 2; times++) {
+        await f.restart();
+        await until(() => f.app.sessions.isConnected(fingerprint) && wayOf(f, "Sable").way === waiting, "the chat that listens again");
+      }
+    };
+    const between: [name: string, before: () => Promise<unknown>, after: () => Promise<unknown>][] = [
+      ["freeze", () => freeze(true), () => freeze(false)], ["pause", () => pause(true), () => pause(false)],
+      ["restarts", restart, async () => {}], ["restart while frozen", async () => { await freeze(true); await f.restart(); }, () => freeze(false)]
+    ];
+    for (const [name, before, after] of between) {
+      let over = false;
+      const open = own.call("listen").then(reply => { over = true; return reply; });
+      await until(() => wayOf(f, "Sable").way === waiting, "the chat that listens");
+      await before();
+      await settle(150);
+      assert.equal(over, false, name);
+      if (name !== "restarts") {
+        await tell(f, id, name);
+        await settle(150);
+        assert.equal(over, false, name);
+        await after();
+      } else await tell(f, id, name);
+      assert.equal((await open).text, notice, name);
+      assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), [name]);
+    }
+    assert.equal(counts(f, "Sable")[`${client === "antigravity" ? "listen" : client} read`], between.length);
+    // It ends once for good, and says why.
+    const open = own.call("listen");
+    await until(() => wayOf(f, "Sable").way === waiting, "the chat that listens");
+    confirmed(await f.submit({ kind: "revoke", agentId: id }));
+    assert.match((await open).text, /^AgentRelay: listening ended\. The operator revoked this agent\./);
+  });
+}
+
+test("a text that came between two calls of listen ends the next one at once", { timeout: 60_000 }, async t => {
+  const f = await assembled(t);
+  const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store, listenMs: 300, env: { CLAUDE_CODE_SESSION_ID: "s-1" } };
+  const own = await chat(t, options, { client: "claude-code" });
+  const id = await f.start({ fingerprint: String((await own.ok("join")).fingerprint) }, "Sable", "builder");
+  const empty = async () => {
+    const open = own.call("listen");
+    // Until the service has the wait. Its time passes only here.
+    await settle(100);
+    f.time.advance(300);
+    assert.match((await open).text, /nothing waits yet/);
+  };
+  // The first time nobody was told of anything. After that the chat was told and did not look.
+  for (const text of ["One", "Two"]) {
+    await empty();
+    assert.equal(wayOf(f, "Sable").way, "wakes");
+    await tell(f, id, text);
+    assert.equal((await own.call("listen")).text, notice);
+  }
+  await empty();
+  assert.deepEqual(counts(f, "Sable"), { "claude-code asked": 2 });
+});

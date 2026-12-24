@@ -9,6 +9,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { fakeProvider, guest, rawGuest, reaches } from "./ar4-assembly-text-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, opId, pair, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -181,10 +182,23 @@ test("a wait without handover says only that a text waits, once for each", slow,
   wait = watch();
   await quiet(wait);
   await freeze(f, true);
-  assert.equal((await wait.answer()).end, "frozen");
-  assert.equal((await watch().answer()).error, "frozen");
+  // A freeze ends nothing and is told of nothing. The next wait begins in it.
+  await tell(f, irisId, "Meanwhile");
+  await quiet(wait);
+  assert.equal((await iris.call("stop")).stopped, true);
+  assert.equal((await wait.answer()).end, "stopped");
+  wait = watch();
+  await quiet(wait);
   await freeze(f, false);
-  assert.deepEqual(await iris.reads(), ["Secret plan", "Another"]);
+  assert.deepEqual(await wait.answer(), { op: "text", id: wait.id, end: "waiting", waiting: 3 });
+  // Only the end of the session ends it, also while something else stops the agent.
+  await pause(f, irisId, true);
+  wait = watch();
+  await quiet(wait);
+  await pause(f, irisId, false);
+  await quiet(wait);
+  assert.equal((await iris.call("stop")).stopped, true);
+  assert.deepEqual(await iris.reads(), ["Secret plan", "Another", "Meanwhile"]);
   // Beside a wait that takes the text it stays open.
   wait = watch();
   const taking = iris.start("wait");
@@ -298,9 +312,8 @@ test("texts have the limits of the operator, and one that looks like a credentia
 test("frozen, paused, revoked and expired agents get no text and send none", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
   const attempts = async (who: Chat, other: string) => [(await write(who, { agent: other }, "Out")).error,
-    (await who.call("inbox")).error, (await who.call("inbox", { repeat: true })).error, (await who.call("wait")).error,
-    (await who.call("wait", { handover: false })).error];
-  const all = (code: string) => Array(5).fill(code);
+    (await who.call("inbox")).error, (await who.call("inbox", { repeat: true })).error, (await who.call("wait")).error];
+  const all = (code: string) => Array(4).fill(code);
   await tell(f, irisId, "Before");
   const [before] = (await iris.call("inbox")).texts!;
 
@@ -471,7 +484,7 @@ test("what a connector says about itself stays a claim of its own connection", s
   const f = await assembled(t);
   const sable = await chat(f, undefined, null);
   assert.equal((await sable.call("inbox")).error, "hello_first");
-  const wake = { route: "codex", thread: "th_1" };
+  const wake = { route: "codex", thread: threadId("1") };
   const first = await sable.call("hello", { client: "codex", version: "0.180.0", folder: "/work/site" });
   assert.deepEqual([first.fingerprint, first.agent], [sable.fingerprint, null]);
   assert.equal((await sable.call("inbox")).error, "no_session");
@@ -479,7 +492,7 @@ test("what a connector says about itself stays a claim of its own connection", s
   const { agent } = await sable.call("hello", { client: "codex", wake });
   assert.deepEqual([agent!.id, agent!.name, agent!.role, agent!.tier], [id, "Sable", "builder", "B"]);
   assert.deepEqual(f.app.claimsOf(id), { client: "codex", wake });
-  assert.equal((await sable.call("hello", { client: "codex", wake: { ...wake, thread: "th_2" } })).error, "claim_fixed");
+  assert.equal((await sable.call("hello", { client: "codex", wake: { ...wake, thread: threadId("2") } })).error, "claim_fixed");
   assert.equal((await sable.call("hello", { client: "codex" })).error, "claim_fixed");
   for (const thread of ["--resume", "", "a b", "x".repeat(129)]) {
     assert.equal((await sable.call("hello", { client: "codex", wake: { ...wake, thread } })).error, "invalid");

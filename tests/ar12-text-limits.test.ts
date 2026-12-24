@@ -12,6 +12,7 @@ import { createKinds } from "../src/dashboard/text/router.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { chat, opId, pair, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -284,12 +285,12 @@ test("a repeat goes on after the text that it names", slow, async t => {
 test("two agents that name one chat for waking get no wake, and the view marks both", slow, async t => {
   const f = await assembled(t);
   const [sable, iris] = [await chat(f, undefined, null), await chat(f, undefined, null)];
-  const wake = { route: "codex", thread: "th_iris" };
+  const wake = { route: "codex", thread: threadId("iris") };
   await iris.call("hello", { client: "codex", version: "0.180.0", folder: "/work/site", wake });
   f.settled("a claim");
   const said = { client: "codex", version: "0.180.0", folder: "/work/site", wake: "codex" };
   assert.deepEqual(f.view().clients.map(item => item.claims), [null, said]);
-  await sable.call("hello", { client: "codex", wake: { ...wake, thread: "TH_iris" } });
+  await sable.call("hello", { client: "codex", wake: { ...wake, thread: threadId("iris").toUpperCase() } });
   const irisId = await f.start(iris, "Iris", "reviewer");
   // A key without a session is no agent and takes nothing from one.
   assert.deepEqual(f.app.claimsOf(irisId)!.wake, wake);
@@ -305,7 +306,7 @@ test("two agents that name one chat for waking get no wake, and the view marks b
   // It is over when it says something else, or its session ends.
   const back = await chat(f, sable.identity, null);
   assert.equal(f.app.claimsOf(irisId), null);
-  await back.call("hello", { client: "codex", wake: { ...wake, thread: "th_sable" } });
+  await back.call("hello", { client: "codex", wake: { ...wake, thread: threadId("sable") } });
   assert.deepEqual([f.app.claimsOf(irisId)!.wake, f.agent("Iris").wakeShared], [wake, undefined]);
   await back.leave();
   const third = await chat(f, sable.identity, null);
@@ -315,7 +316,7 @@ test("two agents that name one chat for waking get no wake, and the view marks b
   await revoke(f, sableId);
   f.settled("a revoked claim");
   assert.deepEqual([f.app.claimsOf(irisId)!.wake, f.agent("Iris").wakeShared], [wake, undefined]);
-  assert.ok(!JSON.stringify(f.view()).includes("th_iris"));
+  assert.ok(!JSON.stringify(f.view()).includes(threadId("iris")));
 });
 
 test("closing a route fails the text that waits at once, and nobody hears of it", slow, async t => {

@@ -350,7 +350,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function wait(caller: Caller, connection: Connection, self: Grant, { id, ms, handover, again }: CallOf<"wait">) {
     const agent = self.session;
-    goesOn(agent);
+    // One that hands nothing over stays open through a freeze or a pause. It is
+    // told of nothing meanwhile. Its end could start a turn that finds nothing.
+    if (handover) goesOn(agent);
     if (connection.waits.some(open => open.handover === handover)) refuse("busy");
     const entry: Wait = { id, handover, agent, until: clock() + ms, finish: () => {} };
     const over = () => {
@@ -420,13 +422,19 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     try { entry.finish(end); } catch { /* A late answer becomes unknown by itself. */ }
   }
 
+  // Why this open wait has to end now, or null.
+  function endNow({ agent, handover }: Wait): WaitEnd | null {
+    if (!handover) return running(rules.grantOf(agent)) ? null : "expired";
+    const stop = stopOf(agent);
+    return stop && endOf(stop.code);
+  }
   // One timer for each open wait: its own end, or that of the session.
   function arm(entry: Wait) {
     const expires = rules.grantOf(entry.agent)?.expires ?? 0;
     entry.timer = timers.set(() => {
       entry.timer = undefined;
-      const stop = stopOf(entry.agent);
-      if (stop) finishSafely(entry, endOf(stop.code));
+      const end = endNow(entry);
+      if (end) finishSafely(entry, end);
       else if (clock() >= entry.until) finishSafely(entry, "time");
       // The session was extended.
       else arm(entry);
@@ -537,8 +545,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       for (const [caller, connection] of [...connections]) {
         if (!connection.claims) continue;
         for (const entry of [...connection.waits]) {
-          const held = stopOf(entry.agent);
-          if (held) finishSafely(entry, endOf(held.code));
+          const end = endNow(entry);
+          if (end) finishSafely(entry, end);
         }
         try { follow(connection, rules.grantOfKey(caller.fingerprint)); } catch { /* The next call follows it again. */ }
       }

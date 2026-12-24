@@ -15,7 +15,7 @@ import { CredentialFailure } from "../src/dashboard/devices/credentials.js";
 import { taskCommand } from "../src/task-protocol.js";
 import { authenticate, Identity } from "../src/wire.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
-import { chat, type Reply } from "./ar12-connector-kit.js";
+import { chat, threadId, type Reply } from "./ar12-connector-kit.js";
 import { fakeChatService } from "./ar12-fake-chat-service.js";
 import { cleanupChild, disposable } from "./helpers.js";
 
@@ -28,11 +28,11 @@ const valid: Record<string, object> = {
   task_create: { id: "t1", work: "research", instruction: "Look at the hall lights" },
   task_update: { action: "accept", id: "t1", version: 1 }, report_usage: { used: 1, limit: null, unit: "%", resetsAt: null }
 };
-async function joined(t: TestContext, as: Parameters<typeof chat>[2] = {}) {
+async function joined(t: TestContext, as: Parameters<typeof chat>[2] = {}, session = true) {
   const service = await fakeChatService(t);
   const own = await chat(t, service, as);
   const { fingerprint } = await own.ok("join") as { fingerprint: string };
-  service.grant(fingerprint);
+  if (session) service.grant(fingerprint);
   return { service, own, fingerprint };
 }
 
@@ -54,7 +54,7 @@ test("the tools say that received text is data and that a name proves nothing", 
 
 test("join proves the key and shows the fingerprint of the service", async t => {
   const service = await fakeChatService(t);
-  const own = await chat(t, service, { client: "codex", meta: { threadId: "th_7Qa" } });
+  const own = await chat(t, service, { client: "codex", meta: { threadId: threadId("7Qa") } });
   const answer = await own.ok("join");
   assert.equal(answer.fingerprint, [...service.clients][0]!.fingerprint);
   assert.equal(answer.agent, null);
@@ -63,7 +63,7 @@ test("join proves the key and shows the fingerprint of the service", async t => 
   assert.match(String(answer.note), /memory only/);
   const { id: _id, ...hello } = service.calls("hello")[0]!;
   assert.deepEqual(hello, { op: "text", call: "hello", client: "codex", version: "1.2.3", folder: "/work/site",
-    wake: { route: "codex", thread: "th_7Qa" } });
+    wake: { route: "codex", thread: threadId("7Qa") } });
   // Joining again is the same agent on the same connection.
   assert.equal((await own.ok("join")).fingerprint, answer.fingerprint);
   assert.equal(service.clients.size, 1);
@@ -89,7 +89,8 @@ test("without a service every tool says so at once and nothing is kept for later
   const named = await chat(t, { ...service, store, name: "sable" });
   const start = Date.now();
   for (const who of [own, stranger, named]) {
-    for (const name of names) {
+    // A chat that had joined goes on listening until the service is back.
+    for (const name of names.filter(name => who !== own || name !== "listen")) {
       const reply = await who.call(name, valid[name]);
       assert.match(reply.text, /service is not running/, name);
       if (name !== "listen") assert.equal(reply.value.error, "service_off", name);
@@ -148,8 +149,8 @@ test("what the connector says about itself comes from named fields only", () => 
     binding(from, folder)({ meta: meta as Record<string, unknown>, client: who ?? undefined }).about;
   assert.deepEqual(about(undefined), { client: "claude-code", version: "2.1.357", folder: "/work/hall", wake: { route: "claude-code", session: "5b1e-77" } });
   // The client that names a conversation wins over inherited variables.
-  assert.deepEqual(about({ threadId: "th_1" }), { client: "codex", version: "2.1.357", folder: "/work/site", wake: { route: "codex", thread: "th_1" } });
-  assert.deepEqual(about({ "antigravity.google/conversation_id": "c1" }), { client: "antigravity", version: "2.1.357", folder: "/work/site", wake: { route: "listen" } });
+  assert.deepEqual(about({ threadId: threadId("1") }), { client: "codex", version: "2.1.357", folder: "/work/site", wake: { route: "codex", thread: threadId("1") } });
+  assert.deepEqual(about({ "antigravity.google/conversation_id": "c1" }), { client: "antigravity", folder: "/work/site", wake: { route: "listen" } });
   // A program that only inherited the variables would have the wrong chat woken.
   for (const name of ["codex-mcp-client", "cursor", "opencode", "test-client", "claude-code-helper", "Claude-Code", ""]) {
     assert.deepEqual(about(undefined, claude, { name, version: "1" }), { client: "other", version: "1", folder: "/work/site", wake: { route: "none" } });
@@ -158,7 +159,10 @@ test("what the connector says about itself comes from named fields only", () => 
   assert.equal(about(undefined, env({})).client, "other");
   // Nothing that could be read as an option of a command, and no value that the frames forbid.
   assert.deepEqual(about({ threadId: "--resume" }).wake, { route: "none" });
-  assert.deepEqual(about({ threadId: "x".repeat(129) }).wake, { route: "none" });
+  // Codex would take the name of a session in the place of its id.
+  for (const id of ["x".repeat(129), "roof-plan", `${threadId("1")}0`, threadId("1").replaceAll("-", ""), `${threadId("1")}\n`]) {
+    assert.deepEqual(about({ threadId: id }).wake, { route: "none" });
+  }
   for (const session of ["--resume", "x".repeat(129), "a b"]) {
     assert.deepEqual(about(undefined, env({ CLAUDE_CODE_SESSION_ID: session })).wake, { route: "none" });
   }
@@ -366,10 +370,12 @@ test("listen ends with the reason, without a word of a message", async t => {
     assert.match(reply.text, says);
     assert.match(reply.text, /^AgentRelay: listening ended\. .*Do not call listen again until the user asks\.$/);
   };
-  await ended(() => service.end("frozen"), /froze/);
-  await ended(() => service.end("held"), /paused/);
   await ended(() => service.end("expired"), /working session of this agent has ended/);
-  await ended(() => service.revoke(fingerprint), /service stopped, or the operator revoked/);
+  // Also when the service gave the reason to no call: the chat looks once more.
+  await ended(() => service.revoke(fingerprint), /The operator revoked this agent/);
+  assert.match((await own.call("listen")).text, /The operator revoked this agent/);
+  service.grant(fingerprint);
+  await own.ok("inbox");
   const refused = async (code: string, says: RegExp) => {
     service.order.refuse.set("wait", code);
     const reply = await own.call("listen");
@@ -377,13 +383,86 @@ test("listen ends with the reason, without a word of a message", async t => {
     assert.doesNotMatch(reply.text, /fake service/);
     service.order.refuse.clear();
   };
-  await refused("frozen", /froze/);
   await refused("expired", /has ended/);
-  await refused("rate", /refused to go on/);
-  assert.match((await own.call("listen")).text, /has not started a working session/);
+  await refused("invalid", /refused to go on/);
+  service.order.refuse.set("hello", "guest");
+  await ended(async () => { await service.stop(); await service.start(); }, /managed guest/);
+  // A chat without a session, and one that cannot join.
+  const { own: early } = await joined(t, antigravity, false);
+  assert.match((await early.call("listen")).text, /has not started a working session/);
+  const named = await chat(t, { ...service, name: "sable" }, antigravity);
+  await service.stop();
+  assert.match((await named.call("listen")).text, /service is not running/);
+});
+
+test("listen goes on through whatever passes, and tells of the text after it", async t => {
+  const service = await fakeChatService(t);
+  let dials = 0;
+  const own = await chat(t, { ...service, endpoint: () => { dials++; return service.endpoint(); }, returnMs: [20, 60], brakeMs: 20 }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
   service.grant(fingerprint);
-  await ended(() => service.stop(), /connection to the AgentRelay service ended/);
-  assert.match((await own.call("listen")).text, /service is not running/);
+  let over = false;
+  const open = own.call("listen").then(reply => { over = true; return reply; });
+  const waits = () => service.calls("wait").length;
+  for (const end of ["frozen", "held", "stopped", "time"]) {
+    const before = waits();
+    await until(() => [...service.clients][0]?.waits.length === 1, "the wait");
+    service.end(end);
+    await until(() => waits() > before, `the wait after ${end}`);
+  }
+  for (const code of ["frozen", "paused", "usage", "untrusted", "rate", "busy", "failed"]) {
+    const before = waits();
+    service.order.refuse.set("wait", code);
+    service.end("time");
+    await until(() => waits() >= before + 3, `renewals after ${code}`);
+    service.order.refuse.clear();
+  }
+  for (let times = 0; times < 2; times++) {
+    dials = 0;
+    await service.stop();
+    await until(() => dials >= 3, "attempts while the service is away");
+    await service.start();
+    await until(() => [...service.clients][0]?.waits.length === 1, "the wait after the return");
+  }
+  // Another tool may connect again first. The open call hears of that at once.
+  assert.equal(over, false);
+  service.text(fingerprint, "Hello");
+  assert.equal((await open).text, notice);
+});
+
+test("an open listen follows a tool that connected again first", async t => {
+  const service = await fakeChatService(t);
+  const own = await chat(t, { ...service, returnMs: [60_000, 60_000] }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
+  service.grant(fingerprint);
+  const open = own.call("listen");
+  await until(() => service.calls("wait").length === 1, "the wait");
+  await service.stop();
+  await service.start();
+  // The one attempt of the call itself may have come too early.
+  await own.ok("status");
+  await until(() => service.calls("wait").length === 2, "the next wait");
+  service.text(fingerprint, "Hello");
+  assert.equal((await open).text, notice);
+});
+
+test("only Antigravity holds listen without an end, and a new call takes over elsewhere", async t => {
+  // A client may move a longer call to the background, and its end then starts a turn.
+  const service = await fakeChatService(t);
+  for (const as of [antigravity, { client: "test-client" }]) {
+    const own = await chat(t, { ...service, listenMs: 60 }, as);
+    service.grant((await own.ok("join") as { fingerprint: string }).fingerprint);
+    const before = service.calls("wait").length;
+    let over = false;
+    const open = own.call("listen").then(reply => { over = true; return reply; }, () => assert.fail("no answer"));
+    await until(() => service.calls("wait").length > before, "the wait");
+    if (as === antigravity) {
+      await new Promise(done => setTimeout(done, 150));
+      assert.equal(over, false);
+      service.text([...service.clients].at(-1)!.fingerprint, "Hello");
+      assert.equal((await open).text, notice);
+    } else assert.match((await open).text, /nothing waits yet/);
+  }
 });
 
 test("a listen that the client cancels stops the wait and can start again", async t => {
@@ -403,13 +482,13 @@ const thread = (threadId: string) => ({ client: "codex-mcp-client", meta: { thre
 test("a kept key makes a restarted connector the same agent in the same conversation", async t => {
   const service = await fakeChatService(t);
   const { store, kept } = memoryCredentials();
-  const first = await chat(t, { ...service, store }, thread("th_1"));
+  const first = await chat(t, { ...service, store }, thread(threadId("1")));
   const { fingerprint, keyKept } = await first.ok("join", { name: "sable" }) as { fingerprint: string; keyKept: boolean };
   assert.equal(keyKept, true);
   assert.deepEqual([...kept.keys()], ["chat.sable"]);
   service.grant(fingerprint);
   // The same conversation twice: the key is in use.
-  const second = await chat(t, { ...service, store }, thread("th_1"));
+  const second = await chat(t, { ...service, store }, thread(threadId("1")));
   const refused = await second.call("join", { name: "sable" });
   assert.equal(refused.value.error, "key_refused");
   assert.match(refused.text, /connected already.*as many connections as it takes.*did not accept the proof/);
@@ -419,7 +498,7 @@ test("a kept key makes a restarted connector the same agent in the same conversa
 
   await first.close();
   await until(() => service.clients.size === 1, "the first one to leave");
-  const restarted = await chat(t, { ...service, store }, thread("th_1"));
+  const restarted = await chat(t, { ...service, store }, thread(threadId("1")));
   assert.equal(await restarted.refused("inbox"), "not_joined");
   const back = await restarted.ok("join", { name: "sable" });
   assert.equal(back.fingerprint, fingerprint);
@@ -430,7 +509,7 @@ test("a kept key makes a restarted connector the same agent in the same conversa
   await until(() => service.clients.size === 1, "the restarted one to leave");
 
   // A name in the configuration needs no join, and the chat cannot change it.
-  const configured = await chat(t, { ...service, store, name: "sable" }, thread("th_1"));
+  const configured = await chat(t, { ...service, store, name: "sable" }, thread(threadId("1")));
   assert.equal(await configured.refused("join", { name: "iris" }), "name_fixed");
   assert.equal((await configured.ok("status")).fingerprint, fingerprint);
 });
@@ -440,14 +519,14 @@ test("the name of another chat makes nobody that agent", async t => {
   const { store } = memoryCredentials();
   const start = (as: Parameters<typeof chat>[2], options: object = {}) => chat(t, { ...service, store, ...options }, as);
   const claude = (session: string) => [{ client: claudeCodeName }, { env: { CLAUDE_CODE_SESSION_ID: session } }] as const;
-  const owner = await start(thread("th_1"));
+  const owner = await start(thread(threadId("1")));
   const { fingerprint } = await owner.ok("join", { name: "sable" }) as { fingerprint: string };
   service.grant(fingerprint);
-  const others = () => Promise.all([start(thread("th_2")), start(...claude("s_1")), start(...claude("s_2")),
+  const others = () => Promise.all([start(thread(threadId("2"))), start(...claude("s_1")), start(...claude("s_2")),
     // The same id in another client is another conversation.
-    start(...claude("th_1")), start({ client: "antigravity", meta: { "antigravity.google/conversation_id": "th_1" } }),
+    start(...claude(threadId("1"))), start({ client: "antigravity", meta: { "antigravity.google/conversation_id": threadId("1") } }),
     // No conversation at all.
-    start({}), start({ client: "cursor" }, { env: { CLAUDE_CODE_SESSION_ID: "th_1" } })]);
+    start({}), start({ client: "cursor" }, { env: { CLAUDE_CODE_SESSION_ID: threadId("1") } })]);
   const strangers = async () => {
     const prints = new Set([fingerprint]);
     for (const other of await others()) {
@@ -465,14 +544,14 @@ test("the name of another chat makes nobody that agent", async t => {
   service.text(fingerprint, "For Sable only");
   await strangers();
   // While it is open, idle and not connected, as after a restart of the service.
-  const back = await start(thread("th_1"));
+  const back = await start(thread(threadId("1")));
   await back.ok("join", { name: "sable" });
   await service.stop();
   await service.start();
   await strangers();
   assert.match((await back.call("inbox")).text, /For Sable only/);
   // One name in the configuration for all chats gives each its own agent.
-  const configured = await start(thread("th_3"), { name: "sable" });
+  const configured = await start(thread(threadId("3")), { name: "sable" });
   assert.equal(await configured.refused("inbox"), "no_session");
   assert.equal((await configured.ok("join")).agent, null);
 });
@@ -481,7 +560,7 @@ test("two chats that make the same new name at once both keep their own agent", 
   const service = await fakeChatService(t);
   const vault = memoryCredentials();
   const start = (id: string) => chat(t, { ...service, store: vault.store }, thread(id));
-  const pair = [await start("th_1"), await start("th_2")];
+  const pair = [await start(threadId("1")), await start(threadId("2"))];
   const release = vault.hold();
   const joins = pair.map(own => own.ok("join", { name: "sable" }));
   await until(() => vault.state.waiting === 2, "both to look for the name");
@@ -494,7 +573,7 @@ test("two chats that make the same new name at once both keep their own agent", 
   await Promise.all(pair.map(own => own.close()));
   await until(() => service.sockets.size === 0, "both to leave");
   const after = [];
-  for (const id of ["th_1", "th_2"]) after.push((await (await start(id)).ok("join", { name: "sable" })).fingerprint);
+  for (const id of [threadId("1"), threadId("2")]) after.push((await (await start(id)).ok("join", { name: "sable" })).fingerprint);
   assert.deepEqual(after, before);
 });
 
@@ -505,7 +584,7 @@ test("the key of a chat stays the same key in later versions", () => {
 test("two joins at once cannot both choose the name", async t => {
   const service = await fakeChatService(t);
   for (const [one, two] of [[{ name: "sable" }, { name: "iris" }], [{}, { name: "zed" }]]) {
-    const own = await chat(t, service, thread("th_1"));
+    const own = await chat(t, service, thread(threadId("1")));
     const [first, second] = await Promise.all([own.call("join", one), own.call("join", two)]);
     assert.equal(first.value.name, one!.name ?? null);
     assert.equal(second.value.error, "name_fixed");
@@ -517,7 +596,7 @@ test("two joins at once cannot both choose the name", async t => {
 test("without a usable credential store the chat is told, and never gets another key in silence", async t => {
   const service = await fakeChatService(t);
   const { store, state, kept } = memoryCredentials({ "chat.old": "5e".repeat(32) });
-  const none = await chat(t, { ...service, store: { ...store, capability: () => ({ available: false, reason: "None here" }) } }, thread("th_1"));
+  const none = await chat(t, { ...service, store: { ...store, capability: () => ({ available: false, reason: "None here" }) } }, thread(threadId("1")));
   const answer = await none.ok("join", { name: "sable" });
   assert.equal(answer.keyKept, false);
   assert.match(String(answer.note), /no credential store/);
@@ -525,15 +604,15 @@ test("without a usable credential store the chat is told, and never gets another
   const unknown = await nameless.ok("join", { name: "old" });
   assert.equal(unknown.keyKept, false);
   assert.match(String(unknown.note), /does not say which conversation.*memory only/);
-  const own = await chat(t, { ...service, store }, thread("th_1"));
+  const own = await chat(t, { ...service, store }, thread(threadId("1")));
   state.broken = true;
   assert.equal(await own.refused("join", { name: "old" }), "key_unavailable");
   state.broken = false;
   // Also when only keeping a new one fails, which is known after the join.
-  const failing = await chat(t, { ...service, store: { ...store, add: async () => { throw new CredentialFailure(); } } }, thread("th_9"));
+  const failing = await chat(t, { ...service, store: { ...store, add: async () => { throw new CredentialFailure(); } } }, thread(threadId("9")));
   assert.equal(await failing.refused("join", { name: "new" }), "key_unavailable");
   assert.equal(await failing.refused("inbox"), "not_joined");
-  const damaged = await chat(t, { ...service, store: { ...store, get: async () => { throw new CredentialFailure(true); } } }, thread("th_9"));
+  const damaged = await chat(t, { ...service, store: { ...store, get: async () => { throw new CredentialFailure(true); } } }, thread(threadId("9")));
   assert.equal(await damaged.refused("join", { name: "old" }), "key_damaged");
   await until(() => service.clients.size === 2, "the refused ones to leave");
   assert.equal((await own.ok("join", { name: "old" })).keyKept, true);
@@ -544,7 +623,7 @@ test("without a usable credential store the chat is told, and never gets another
 test("a refused join leaves no key behind", async t => {
   const service = await fakeChatService(t);
   const { store, kept } = memoryCredentials();
-  const own = await chat(t, { ...service, store }, thread("th_1"));
+  const own = await chat(t, { ...service, store }, thread(threadId("1")));
   service.order.refuse.set("hello", "guest");
   for (const name of ["a", "b", "c"]) assert.equal(await own.refused("join", { name }), "guest");
   assert.equal(kept.size, 0);
@@ -633,7 +712,7 @@ test("characters that a user cannot see are written as escapes", async t => {
 test("the words of an unexpected error stay inside", async t => {
   const service = await fakeChatService(t);
   const { store } = memoryCredentials();
-  const own = await chat(t, { ...service, store: { ...store, capability() { throw Error("secret-words"); } } }, thread("th_1"));
+  const own = await chat(t, { ...service, store: { ...store, capability() { throw Error("secret-words"); } } }, thread(threadId("1")));
   const reply = await own.call("join", { name: "sable" });
   assert.equal(reply.value.error, "failed");
   assert.doesNotMatch(reply.text, /secret-words/);
@@ -770,7 +849,7 @@ test("a chat that lost the service tries again slowly, and says the same again",
   const service = await fakeChatService(t);
   const dials: number[] = [];
   const own = await chat(t, { ...service, endpoint: () => { dials.push(performance.now()); return service.endpoint(); }, returnMs: [40, 160] },
-    { client: "codex-mcp-client", meta: { threadId: "th_1" } });
+    { client: "codex-mcp-client", meta: { threadId: threadId("1") } });
   // A chat that never joined does nothing by itself.
   await own.refused("inbox");
   await service.stop();
@@ -893,10 +972,10 @@ test("a join of another conversation ends the listen of the earlier one, and no 
 });
 
 test("in Codex listen answers at once, and a wait ends before Codex lets go of it", async t => {
-  const { service, own } = await joined(t, { client: "codex-mcp-client", meta: { threadId: "th_1" } });
+  const { service, own } = await joined(t, { client: "codex-mcp-client", meta: { threadId: threadId("1") } });
   const reply = await own.call("listen");
   assert.deepEqual([reply.isError, reply.text],
-    [false, "AgentRelay: listen is not used in Codex. End the turn now. AgentRelay wakes this chat when a message waits."]);
+    [false, "AgentRelay: listen is not used in Codex, so do not call it again. Go on with what the user asked. AgentRelay wakes this chat when a message waits."]);
   assert.equal(service.calls("wait").length, 0);
   for (const [index, args] of [{}, { ms: 45_000 }, { ms: 5 }].entries()) {
     const open = own.call("wait", args);

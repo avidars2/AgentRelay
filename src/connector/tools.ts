@@ -104,7 +104,7 @@ export function invalid(error: z.ZodError) {
 const reached: Record<About["wake"]["route"], string> = {
   listen: "To be reached while idle, call listen as a background tool and end the turn. When it says that a message waits, call inbox, then listen again.",
   "claude-code": "Texts wait in the inbox. Call inbox when a notice of AgentRelay or the user asks for it.",
-  codex: "Texts wait in the inbox. AgentRelay wakes this chat when one waits. End the turn, never call listen, and call inbox when a notice of AgentRelay or the user asks for it.",
+  codex: "Texts wait in the inbox. AgentRelay wakes this chat when one waits. Never call listen. Go on with what the user asked, and call inbox when a notice of AgentRelay or the user asks for it.",
   none: "This chat cannot be woken. Texts wait in the inbox until the user asks this chat to call inbox."
 };
 
@@ -157,7 +157,7 @@ export const tools: Record<string, Tool> = {
   async ({ ms }, { chat, who, signal }) => withNote(await chat.waitForTexts(who, ms, signal))),
 
   listen: tool("Only for clients that run this tool in the background, such as Antigravity. Stays open without a time limit and returns when a " +
-    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. In Claude Code the AgentRelay plugin calls it. It is not used in Codex. Other clients use wait.",
+    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. In Claude Code the AgentRelay plugin calls it. It is not used in Codex. Other clients use wait, and this tool ends after 80 seconds there.",
   z.strictObject({}), (_, { chat, who, signal }) => chat.listen(who, signal)),
 
   reply: tool("Answer a text that this chat received. The answer goes to its sender and acknowledges the text. It does not accept or finish a task. " +

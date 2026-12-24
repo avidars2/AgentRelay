@@ -11,6 +11,9 @@ export const textBytes = 30_000;
 const id = z.int().min(1).max(2_147_483_647);
 // Begins with a letter or digit, so nothing can read it as an option.
 const token = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+// The id of a Codex thread. A thread can also have a name that a person chose,
+// and Codex takes that in the same place. Two threads can have one name.
+export const codexThread = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const opId = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
 const base = { op: z.literal("text"), id };
 // Half of a surrogate pair is no character, and would come back as another one.
@@ -26,7 +29,7 @@ const claims = {
     z.strictObject({ route: z.literal("none") }),
     z.strictObject({ route: z.literal("listen") }),
     z.strictObject({ route: z.literal("claude-code"), session: token }),
-    z.strictObject({ route: z.literal("codex"), thread: token })
+    z.strictObject({ route: z.literal("codex"), thread: z.string().regex(codexThread) })
   ]).default({ route: "none" })
 };
 const claimed = z.strictObject(claims);

@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import ts from "typescript";
-import { notice } from "../src/connector/chat.js";
+import { listenMs, notice } from "../src/connector/chat.js";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
@@ -229,6 +229,11 @@ test("mod, connector and service together wake a chat, and only its own look pro
   await until(() => c.seen.submits.length === 2, "the second notice");
 });
 
+test("a call of listen is over before the plugin gives it up, also when the service does not answer", () => {
+  const limit = Number(/const LIMIT = (\d+)$/m.exec(readFileSync(join(plugin, "hooks/register.js"), "utf8"))![1]) * 1000;
+  assert.ok(listenMs + 10_000 <= 90_000 && 90_000 < limit && limit < 100_000);
+});
+
 test("a listen of Claude Code takes over from one that was cut off, and ends by itself", async t => {
   const service = await fakeChatService(t);
   const own = await connector(t, { ...service, ...claude("s-1") }, { client: "claude-code" });
@@ -248,7 +253,7 @@ test("a listen of Claude Code takes over from one that was cut off, and ends by 
   service.order.waitMs = 15;
   await brief.ok("status");
   const reply = await brief.call("listen");
-  assert.deepEqual([reply.isError, reply.text], [false, "AgentRelay: nothing waits yet. The plugin listens again by itself."]);
+  assert.deepEqual([reply.isError, reply.text], [false, "AgentRelay: nothing waits yet. In Claude Code the plugin listens again by itself."]);
 });
 
 test("the plugin holds the connector under its name and nothing of this computer", () => {
