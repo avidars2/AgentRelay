@@ -82,6 +82,11 @@ test("a fault in the mod holds back no prompt and no compaction", async () => {
     assert.equal(passed.length, 1);
     assert.equal(passed[0], event);
   }
+  // The line that a fault kept back goes with the next prompt, and only once.
+  await c.compact();
+  await c.submitted(broken("context"), () => {});
+  assert.match(JSON.stringify(await c.prompt()), /this conversation was shortened/);
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
   // What refuses further on is no fault of the mod, and it is not asked again.
   await c.compact();
   let asked = 0;

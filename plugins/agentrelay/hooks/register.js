@@ -124,8 +124,8 @@ export function register(on) {
     try {
       if (e.origin?.kind !== 'plugin') held = false
       if (shortened) {
-        shortened = false
         passed = { ...e, context: [...(e.context ?? []), SHORTENED] }
+        shortened = false
       }
     } catch { /* It goes on as it came. */ }
     return next(passed)

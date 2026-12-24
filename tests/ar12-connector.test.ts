@@ -312,6 +312,17 @@ test("a chat gets its role prompt from join and status, and one of an older serv
   assert.equal(service.calls("role").every(frame => Object.keys(frame).sort().join() === "call,id,op"), true);
 });
 
+test("status asks for the role prompt last, because the service then counts it as told", async t => {
+  const { service, own } = await joined(t);
+  service.order.hang = "agents";
+  const status = own.call("status").catch(() => {});
+  await until(() => service.calls("agents").length === 1 && service.commands.length === 1, "the other two calls");
+  await new Promise(done => setTimeout(done, 50));
+  assert.equal(service.calls("role").length, 0);
+  await own.close();
+  await status;
+});
+
 test("the task tools send every command that a client has today", async t => {
   const { service, own } = await joined(t);
   await own.ok("status");

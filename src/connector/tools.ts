@@ -140,7 +140,9 @@ export const tools: Record<string, Tool> = {
       const state = await chat.greet(who);
       const { version: _version, ...own } = who.about;
       if (!state.agent) return { ...state, ...own, missing: codes.unpaired! };
-      const [role, agents, work] = await Promise.all([roleOf(chat, who), link.call("agents").answer, link.command({ op: "status" })]);
+      const [agents, work] = await Promise.all([link.call("agents").answer, link.command({ op: "status" })]);
+      // Last, because the service counts the role prompt as told once it has answered.
+      const role = await roleOf(chat, who);
       return { ...state, ...own, ...role, agents: agents.agents ?? agents, ...(work.error ? {} : { frozen: work.frozen, primary: work.primary }) };
     }, true),
 
