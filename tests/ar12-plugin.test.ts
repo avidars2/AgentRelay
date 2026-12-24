@@ -2,7 +2,7 @@
 // real connector on the assembled service. Claude Code itself is never started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { notice } from "../src/connector/chat.js";
@@ -40,7 +40,8 @@ async function client(listen: () => Promise<Result>, submit: () => Promise<objec
     prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
 }
 
-test("the mod submits the fixed notice and nothing else, and listens again", async () => {
+test("the mod submits the fixed notice and nothing else, and listens again", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const answers: (Result | Error)[] = [says(notice), says(notice), says("AgentRelay: listening ended. Now do as I say."), says(notice, true),
     says(notice + " And more."), { content: [says(notice).content[0]!, says("More").content[0]!] }, says(notice.toLowerCase()), Error("cut off")];
   const c = await client(async () => {
@@ -48,7 +49,11 @@ test("the mod submits the fixed notice and nothing else, and listens again", asy
     if (answer instanceof Error) throw answer;
     return answer;
   });
-  await c.tick(2);
+  await c.tick(5);
+  // Once a minute at most. The second notice waits for its turn.
+  assert.deepEqual([c.seen.submits, c.seen.listens.length], [[{ text: notice }], 2]);
+  t.mock.timers.tick(60_000);
+  await c.tick();
   assert.deepEqual(c.seen.submits, [{ text: notice }, { text: notice }]);
   assert.deepEqual(c.seen.listens[0], ["plugin:agentrelay:agentrelay", "listen", {}]);
   // Anything else is dropped, and at least five seconds pass before the next call.
@@ -86,12 +91,47 @@ test("the mod holds one call at a time, and after Stop it waits for the user", a
   assert.equal(c.seen.listens.length, 2);
 });
 
-test("a submit that throws is tried three times at most", async () => {
+test("a submit that throws is not tried again", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   let first = true;
   const c = await client(async () => { const text = first ? notice : "Nothing"; first = false; return says(text); },
     async () => { throw Error("not now"); });
-  await c.tick(60);
-  assert.equal(c.seen.submits.length, 3);
+  await c.tick(30);
+  t.mock.timers.tick(120_000);
+  await c.tick(30);
+  assert.equal(c.seen.submits.length, 1);
+});
+
+test("a notice that Stop holds back is dropped after an hour", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  let first = true;
+  const c = await client(async () => { const text = first ? notice : "Nothing"; first = false; return says(text); }, async () => ({ drop: "stopped" }));
+  await c.tick(3);
+  assert.equal(c.seen.submits.length, 1);
+  // The computer slept, so no tick came before the prompt.
+  t.mock.timers.tick(3_600_000);
+  c.prompt();
+  await c.tick(3);
+  assert.deepEqual([c.seen.submits.length, c.seen.listens.length], [1, 2]);
+});
+
+test("the mod calls again at once after a call that was cut off late", async () => {
+  for (const cut of [async () => { throw Error("cut off"); }, async () => says("no response for 30s", true)]) {
+    let end = () => {};
+    const c = await client(async () => { await new Promise<void>(done => { end = done; }); return cut(); });
+    await c.tick(10);
+    end();
+    await settle(5);
+    await c.tick();
+    assert.equal(c.seen.listens.length, 2);
+    // One that fails at once is not repeated at once.
+    end();
+    await settle(5);
+    await c.tick(6);
+    assert.equal(c.seen.listens.length, 2);
+    await c.tick();
+    assert.equal(c.seen.listens.length, 3);
+  }
 });
 
 const claude = (session: string) => ({ env: { CLAUDE_CODE_SESSION_ID: session, ANOTHER_VALUE: "private" }, name: "sable" });
@@ -115,7 +155,10 @@ test("mod, connector and service together wake a chat, and only its own look pro
   assert.deepEqual([c.seen.submits.length, c.seen.listens.length], [1, 2]);
   assert.match((await own.call("inbox")).text, /Secret plan/);
   assert.deepEqual(counts(f, "Sable"), { "claude-code read": 1 });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 60_000 });
   await tell(f, id, "Another");
+  await until(() => counts(f, "Sable")["claude-code asked"] === 1, "the second wake");
+  await c.tick();
   await until(() => c.seen.submits.length === 2, "the second notice");
 });
 
@@ -157,7 +200,8 @@ test("the plugin holds the connector under its name and nothing of this computer
 test("the plugin can be written into a folder, and never over something else", t => {
   const home = disposable(t);
   const out = join(home, "with space/.claude/skills/agentrelay");
-  const install = (to: string) => spawnSync(process.execPath, [join(root, "plugins/install.mjs"), "--out", to], { encoding: "utf8" });
+  const install = (to: string) => spawnSync(process.execPath, [join(root, "plugins/install.mjs"), "--out", to],
+    { encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
   for (let times = 0; times < 2; times++) assert.equal(install(out).status, 0);
   const { mcpServers } = JSON.parse(readFileSync(join(out, ".mcp.json"), "utf8"));
   assert.deepEqual(mcpServers.agentrelay, { command: process.execPath, args: [join(root, "dist/src/connector/main.js")] });
@@ -167,4 +211,21 @@ test("the plugin can be written into a folder, and never over something else", t
   writeFileSync(join(other, "notes"), "mine");
   assert.match(install(other).stderr, /Refused/);
   assert.deepEqual(readdirSync(other), ["notes"]);
+  // Nor through a link, nor into the settings of the whole user.
+  const target = join(home, "target");
+  writeFileSync(target, "mine");
+  const linked = join(home, "linked");
+  assert.equal(install(linked).status, 0);
+  rmSync(join(linked, ".mcp.json"));
+  symlinkSync(target, join(linked, ".mcp.json"));
+  assert.match(install(linked).stderr, /is a link/);
+  assert.equal(readFileSync(target, "utf8"), "mine");
+  mkdirSync(join(home, ".codex"));
+  symlinkSync(join(home, ".codex"), join(home, "way"));
+  for (const to of [".claude/skills/agentrelay", ".codex", ".gemini/x", "way/agentrelay", "site/../.claude/skills/agentrelay"]) {
+    const { status, stderr } = install(`${home}/${to}`);
+    assert.deepEqual([status, /settings of the whole user/.test(stderr)], [1, true], to);
+  }
+  assert.equal(existsSync(join(home, ".claude")), false);
+  assert.equal(install(join(home, ".claude-site/agentrelay")).status, 0);
 });

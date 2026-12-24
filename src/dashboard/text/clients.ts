@@ -57,6 +57,9 @@ type Connection = {
   // break between two of them does not end that.
   listening: boolean;
   pause?: unknown;
+  // When the chat last used a tool, or a wait that hands text over ended. Null
+  // before that. A hello is not one, because the connector may say it alone.
+  calledAt: number | null;
 };
 // What waking needs to know about the chat of an agent, connected now.
 export type ChatNow = {
@@ -70,6 +73,7 @@ export type ChatNow = {
   contested: boolean;
   // Some agent with a running session has not said hello since the start.
   unsettled: boolean;
+  calledAt: number | null;
 };
 // Longer than the pause that a program makes before it renews its wait.
 const listenBreakMs = 10_000;
@@ -145,6 +149,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   const known = new Set<string>();
   const owners = new Map<string, string>();
   const contested = new Set<string>();
+  // The first Codex chat of each key. A connector serves one chat with one key,
+  // so a key that names a second one may name a chat that is not its own.
+  const threads = new Map<string, string>();
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
@@ -153,6 +160,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (target === null) return;
     if (!owners.has(target)) owners.set(target, fingerprint);
     else if (owners.get(target) !== fingerprint) contested.add(target);
+    if (claims.wake.route !== "codex") return;
+    if (!threads.has(fingerprint)) threads.set(fingerprint, target);
+    else if (threads.get(fingerprint) !== target) contested.add(target);
   }
   // The first end of a session whose agent has not said hello since the start of
   // the service, or null. Such an agent could name a chat that another one names.
@@ -364,7 +374,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     // Only once the store has recorded that the text left.
     const open = collect(agent, () => { if (!first && open.texts.length === 1) queueMicrotask(() => finishSafely(entry, "texts")); });
     entry.finish = end => {
-      if (over()) open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts) }));
+      if (!over()) return;
+      connection.calledAt = clock();
+      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts) }));
     };
     try {
       open.offer();
@@ -429,6 +441,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (call.call === "hello") return hello(caller, connection, call);
     if (!connection.claims) refuse("hello_first");
     if (call.call === "stop") return stop(connection, call);
+    connection.calledAt = clock();
     const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     follow(connection, grant);
     switch (call.call) {
@@ -478,7 +491,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { fingerprint: caller.fingerprint, claims: null, agent: null, waits: [], listening: false };
+        connection = { fingerprint: caller.fingerprint, claims: null, agent: null, waits: [], listening: false, calledAt: null };
         connections.set(caller, connection);
       }
       let result: Result | void;
@@ -535,15 +548,15 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     anyToWake: () => [...connections.values()].some(({ claims, listening }) => listening || (claims !== null && claims.wake.route !== "none")),
     // The chats of all connected agents with a stored session, also an ended one.
     chats(): ReadonlyMap<string, ChatNow> {
-      const all = [...connections.values()].flatMap(({ fingerprint, claims, listening }) => {
+      const all = [...connections.values()].flatMap(({ fingerprint, claims, listening, calledAt }) => {
         const grant = claims && rules.grantOfKey(fingerprint);
-        return grant ? [{ grant, claims, listening, target: targetOf(claims) }] : [];
+        return grant ? [{ grant, claims, listening, calledAt, target: targetOf(claims) }] : [];
       });
       // The rule of claimsOf(), with one look at the store for each connection.
       const named = [...all.flatMap(({ grant, target }) => running(grant) && target !== null ? [[grant.session, target] as const] : []), ...awayNow()];
       const unsettled = unsettledUntil() !== null;
-      return new Map(all.map(({ grant, claims, listening, target }): [string, ChatNow] => [grant.session, {
-        route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled,
+      return new Map(all.map(({ grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
+        route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
         shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
         contested: target !== null && contested.has(target)
       }]));

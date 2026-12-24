@@ -13,8 +13,9 @@ export const wakeLimits = { first: 30, most: 60 } as const;
 const daysShown = 7;
 
 // asked: a wake was asked for this text. looked: the chat has called its inbox
-// since. refused: a wake was counted as refused, and it may still get one.
-type TextState = "asked" | "looked" | "refused";
+// since. twice: a second wake covered it, and it never gets a third. refused: a
+// wake was counted as refused, and it may still get one.
+type TextState = "asked" | "looked" | "twice" | "refused";
 
 const ways: Record<WakeRoute, string> = {
   "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
@@ -51,7 +52,7 @@ export function openWakeStore(db: DatabaseSync) {
   const setAll = db.prepare("INSERT INTO dash_wake_all VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
-    "ON CONFLICT(agent, message) DO UPDATE SET state=excluded.state, wake=excluded.wake, at=excluded.at");
+    "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
   // A text waits for two hours at most.
   const forget = db.prepare("DELETE FROM dash_wake_texts WHERE at<?");
   const statesOf = db.prepare("SELECT message, state FROM dash_wake_texts WHERE agent=? AND message IN (SELECT value FROM json_each(?))");

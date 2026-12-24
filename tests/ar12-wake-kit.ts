@@ -12,6 +12,9 @@ import { chat, settle, type Chat, type Service } from "./ar12-text-kit.js";
 
 export type Run = { args: string[]; env: Record<string, string> };
 
+// The program may be in the middle of writing the last one.
+const wholeLines = (file: string) => existsSync(file) ? readFileSync(file, "utf8").split("\n").slice(0, -1) : [];
+
 // Notes how it was called, then ends as body says.
 export function fakeCodex(t: TestContext, body = "") {
   const folder = mkdtempSync(join(tmpdir(), "ar-codex-"));
@@ -19,7 +22,7 @@ export function fakeCodex(t: TestContext, body = "") {
   const [program, log] = [join(folder, "codex"), join(folder, "runs")];
   writeFileSync(program, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, ` +
     `JSON.stringify({ args: process.argv.slice(2), env: process.env }) + "\\n");\n${body}\n`, { mode: 0o700 });
-  const runs = () => existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as Run) : [];
+  const runs = () => wholeLines(log).map(line => JSON.parse(line) as Run);
   return { program, runs, threads: () => runs().map(run => run.args[2]!),
     // Exactly this many, also a moment later.
     async ran(count: number) {
@@ -35,6 +38,8 @@ export const claudeHello = (session: string) => ({ client: "claude-code", wake: 
 export const listenHello = { client: "antigravity", wake: { route: "listen" } };
 
 export const reported = (f: Service, name: string) => f.agent(name) as unknown as Report;
+// Until no call of a chat is recent any more. A Codex chat is not woken before.
+export const quiet = (f: Service) => f.time.advance(20_000);
 // Outcomes with their counts, for the one day of a test.
 export const counts = (f: Service, name: string) =>
   Object.fromEntries(reported(f, name).wakes!.days.map(({ route, outcome, count }) => [`${route} ${outcome}`, count]));
@@ -43,12 +48,32 @@ export const wayOf = (f: Service, name: string) => reported(f, name).reach!;
 // The program of a chat that listens for it, as the connector does.
 export function watch(who: Chat, fields: object = {}) { return who.start("wait", { handover: false, ...fields }); }
 
-export async function desk(t: TestContext, body?: string) {
-  const codex = fakeCodex(t, body);
+export async function desk(t: TestContext, body?: string, codex = fakeCodex(t, body)) {
   const f = await assembled(t, { codex: codex.program });
   const join = async (name: string, hello: object, role = "builder", extra: object = {}) => {
     const who = await chat(f, new Identity(), hello);
     return { who, id: await f.start(who, name, role, extra) };
   };
   return { f, codex, join };
+}
+
+export function alive(pid: number) { try { process.kill(pid, 0); return true; } catch { return false; } }
+// A launcher like that of the npm package: the real program is its child. Both
+// hang, and note their numbers.
+export function launcher(t: TestContext) {
+  const folder = mkdtempSync(join(tmpdir(), "ar-launcher-"));
+  const log = join(folder, "pids");
+  const note = `require("node:fs").appendFileSync(${JSON.stringify(log)}, process.pid + "\\n"); setInterval(() => {}, 1000);`;
+  const codex = fakeCodex(t, `if (process.argv[3]) {
+    require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(note)}], { stdio: "ignore" });
+    ${note}
+  }`);
+  const pids = () => wholeLines(log).map(Number);
+  t.after(() => {
+    for (const pid of pids()) if (alive(pid)) process.kill(pid, "SIGKILL");
+    rmSync(folder, { recursive: true, force: true });
+  });
+  return { codex, pids, living: () => pids().filter(alive),
+    async both(wakes: number) { await until(() => pids().length === wakes * 2, "the launcher and its program"); },
+    async gone() { await until(() => pids().every(pid => !alive(pid)), "the end of the launcher and its program"); } };
 }

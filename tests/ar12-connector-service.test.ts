@@ -184,3 +184,20 @@ test("the limits of the service reach the chat, and an operator text lifts them"
   await speak();
   assert.equal((await write()).isError, false);
 });
+
+test("old texts again are no look at what waits, so a chat that listens is told once", async t => {
+  const desk = await assembled(t);
+  const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store: memoryCredentials().store };
+  const own = await chat(t, options, { client: "antigravity-client", meta: { "antigravity.google/conversation_id": "one" } });
+  const id = await desk.start({ fingerprint: String((await own.ok("join")).fingerprint) }, "Sable", "builder");
+  confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "One", taskId: null, replyTo: null, ackRequested: false }));
+  assert.equal((await own.call("listen")).text, notice);
+  await own.ok("inbox", { repeat: true });
+  let over = false;
+  const next = own.call("listen").then(reply => { over = true; return reply; });
+  await own.ok("status");
+  assert.equal(over, false);
+  assert.equal((await own.ok("inbox") as Texts).texts.length, 1);
+  await own.close();
+  await next.catch(() => {});
+});

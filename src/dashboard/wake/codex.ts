@@ -15,16 +15,33 @@ const passed = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "
 // when it never ran, so nothing was asked.
 export type AskCodex = (id: string, notStarted: () => void) => () => void;
 
-export function codexQueue(program: string, env: NodeJS.ProcessEnv = process.env): AskCodex {
+export function codexQueue(program: string, env: NodeJS.ProcessEnv = process.env, limitMs = timeLimitMs): AskCodex {
   return (id, notStarted) => {
     // Checked when the chat named it, and again where it becomes an argument.
     if (!thread.test(id)) throw Error("Not a thread id");
+    // An installed "codex" can be a launcher with the real program as its child,
+    // so it gets a process group of its own that ends as a whole.
+    const group = process.platform !== "win32";
     const child = spawn(program, ["queue", "--thread", id, "--message", notice], {
-      shell: false, stdio: "ignore", windowsHide: true, cwd: homedir(), timeout: timeLimitMs, killSignal: "SIGKILL",
+      shell: false, stdio: "ignore", windowsHide: true, cwd: homedir(), detached: group,
       env: Object.fromEntries(passed.flatMap(name => env[name] === undefined ? [] : [[name, env[name]]]))
     });
-    child.on("error", () => { if (child.pid === undefined) notStarted(); });
+    let over = child.pid === undefined;
+    function end() {
+      // Once it has ended, its number may belong to another program.
+      if (over) return;
+      over = true;
+      clearTimeout(limit);
+      try {
+        if (group) process.kill(-child.pid!, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch { /* It ended just now. */ }
+    }
+    const limit = setTimeout(end, limitMs);
+    limit.unref();
+    child.on("exit", () => { over = true; clearTimeout(limit); });
+    child.on("error", () => { if (child.pid === undefined) { clearTimeout(limit); notStarted(); } });
     child.unref();
-    return () => { child.kill("SIGKILL"); };
+    return end;
   };
 }

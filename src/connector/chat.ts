@@ -165,7 +165,9 @@ export class Chat {
 
   async read(who: Chatter, repeat: boolean, after?: string) {
     const link = await this.joined(who);
-    return this.looked(await link.call("inbox", { repeat, ...(after === undefined ? {} : { after }) }).answer);
+    const answer = await link.call("inbox", { repeat, ...(after === undefined ? {} : { after }) }).answer;
+    // Old texts again are no look at what waits.
+    return repeat ? answer : this.looked(answer);
   }
 
   async waitForTexts(who: Chatter, ms: number | undefined, signal: AbortSignal) {

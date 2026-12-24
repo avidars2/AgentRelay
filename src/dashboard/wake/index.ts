@@ -24,17 +24,21 @@ type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;
 
 // A program that could not be started is not tried again before this.
 const tryAgainMs = 10 * 60_000;
+// A Codex chat whose connector called this recently is in a turn. A notice would
+// queue behind that turn, although the chat reads its texts within it.
+const quietMs = 20_000;
 const stops: Record<StopCode, string> = {
   expired: "The working session of this agent has ended.", frozen: "Everything is frozen, or the machine of this agent.",
   paused: "This agent is paused.", usage: "This agent has used up its usage.",
   untrusted: "The machine of this agent is not trusted now."
 };
 const reasons = {
-  away: "This chat is not connected.",
+  away: "This chat is not connected. After a restart of the service it connects again when it next calls a tool of AgentRelay.",
   all: "You turned waking off for the whole workspace.",
   agent: "You turned waking off for this agent.",
   shared: "Another agent named the same chat, so nobody knows whose it is.",
-  contested: "Two agents have named this chat since the service started. Restart the service once only one of them is left.",
+  contested: "It is not clear whose chat this is. Two agents have named it, or this agent named another chat before, " +
+    "since the service started. Restart the service once only one of them is left.",
   unsettled: "After its start, the service wakes no Codex chat before every agent with a running session has connected again.",
   program: "The Codex program could not be started on this computer.",
   none: "Its connector named no way to wake it.",
@@ -61,6 +65,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   // The Codex programs that still run, by agent.
   const running = new Map<string, () => void>();
   let brokenUntil = 0;
+  // When the first Codex chat in a turn, with a text that waits, may be woken.
+  let quietAt: number | null = null;
   let timer: unknown;
   let queued = false;
   let closed = false;
@@ -102,6 +108,9 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
 
   function wakeCodex(agent: string, thread: string, texts: string[]) {
     const seq = ask(agent, "codex", texts);
+    // At most one program for each agent.
+    running.get(agent)?.();
+    running.delete(agent);
     const notStarted = () => {
       if (closed) return;
       brokenUntil = clock() + tryAgainMs;
@@ -126,16 +135,22 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       running.delete(agent);
       end();
     }
+    quietAt = null;
     for (const agent of messages.waiting().keys()) {
       const chat = now.get(agent);
-      // An open wait is asked itself. See tell().
-      if (kinds.of(agent) !== "client" || !chat || calls.prod(agent) || chat.route === "none") continue;
+      if (kinds.of(agent) !== "client" || !chat) continue;
+      // An open wait is asked itself. See tell(). Its end starts no turn in Codex.
+      if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") continue;
       const texts = messages.waitingFor(agent);
       if (!store.fresh(agent, texts, ["refused"]).length) continue;
       const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(chat) : null);
       if (reason) refuse(agent, chat.route, texts, reason);
       // A second notice would only queue behind the first one.
-      else if (chat.thread !== null && !chat.unsettled && !store.isOpen(agent, clock())) wakeCodex(agent, chat.thread, texts);
+      else if (chat.thread !== null && !chat.unsettled && !store.isOpen(agent, clock())) {
+        const free = chat.calledAt === null ? 0 : chat.calledAt + quietMs;
+        if (free > clock()) quietAt = Math.min(quietAt ?? free, free);
+        else wakeCodex(agent, chat.thread, texts);
+      }
     }
     plan();
   }
@@ -152,7 +167,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     timer = undefined;
     if (closed) return;
     const now = clock();
-    const due = [store.nextEnd(now), chats()?.unsettledUntil() ?? null, brokenUntil > now ? brokenUntil : null]
+    const due = [store.nextEnd(now), chats()?.unsettledUntil() ?? null, brokenUntil > now ? brokenUntil : null, quietAt]
       .filter(at => at !== null);
     if (due.length) timer = timers.set(tick, Math.max(1, Math.min(...due) - now));
   }
@@ -177,7 +192,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     // Claude Code starts by itself, so there a look at the inbox must lie between.
     tell(agent: string, again: boolean): boolean {
       const chat = chats()?.chats().get(agent);
-      if (closed || !chat) return false;
+      // Codex starts no turn when a tool call ends. It has its own way.
+      if (closed || !chat || chat.route === "codex") return false;
       const route = chat.route === "claude-code" ? chat.route : "listen";
       const texts = messages.waitingFor(agent);
       if (!store.fresh(agent, texts, !again ? ["refused"] : route === "listen" ? ["refused", "looked", "asked"] : ["refused", "looked"]).length) {

@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { assemble } from "./dashboard/assembly.js";
@@ -49,7 +49,9 @@ function readOptions() {
       help: { type: "boolean", default: false }, port: { type: "string" }, lan: { type: "string" }, codex: { type: "string" }
     } });
     const { demo, link, port, lan, codex } = values;
-    if ((demo && (link || lan !== undefined || codex !== undefined)) || codex === "" ||
+    // Another path would be looked up from the home folder, where it runs.
+    if (codex !== undefined && !isAbsolute(codex) && !/^[^/\\]+$/.test(codex)) return null;
+    if ((demo && (link || lan !== undefined || codex !== undefined)) ||
       (link && (port !== undefined || lan !== undefined || codex !== undefined))) return null;
     return { ...values, port: Number(port ?? 0) };
   } catch { return null; }

@@ -465,8 +465,8 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
     rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, active: () => [], others: () => [], denial: () => null,
       judge: () => null, standing: () => { throw Error("not asked here"); } },
     timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
-    wakes: { tell: () => true, read() {} }, nameOf: () => null, lastOf: () => null });
-  let open = true;
+    wakes: { tell: () => true, read() { looks++; } }, nameOf: () => null, lastOf: () => null });
+  let open = true, looks = 0;
   const frames: Answer[] = [];
   const caller = { fingerprint: "key", end() {}, send(frame: Answer) { frames.push(frame); return open; } };
   const state = (id: string) => messages.list(9).find(item => item.id === id)!.deliveries[0]!.state;
@@ -477,6 +477,8 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   open = false;
   calls.receive(caller, { op: "text", call: "inbox", id: 2 });
   assert.equal(state("m-1"), "unknown");
+  // And the chat has not looked, so no wake counts as read.
+  assert.equal(looks, 0);
   // Nor does a repeat that did not leave settle it.
   calls.receive(caller, { op: "text", call: "inbox", id: 3, repeat: true });
   assert.equal(state("m-1"), "unknown");
@@ -486,6 +488,35 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   tellIris();
   calls.receive(caller, { op: "text", call: "inbox", id: 5 });
   assert.equal(state("m-2"), "delivered");
+  assert.equal(looks, 1);
+  calls.close();
+  messages.close();
+  db.close();
+});
+
+test("an open wait ends with its session by its own timer, with that reason", () => {
+  const db = new DatabaseSync(":memory:");
+  let now = 1, due = { run: () => {}, ms: 0 };
+  const stopOf = () => now < 1_000 ? null : { code: "expired" as const, reason: "over" };
+  const transport = createClientTransport({ stopOf, barrierOf: () => null });
+  const messages = createMessageProvider({ db, transport: transport.transport, frozen: false, primary: () => null });
+  const grant = { session: "iris", role: "reviewer", tier: "B", expires: 1_000 } as const;
+  const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => now, stopOf,
+    rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, active: () => [], others: () => [], denial: () => null,
+      judge: () => null, standing: () => { throw Error("not asked here"); } },
+    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
+    wakes: { tell: () => false, read() {} }, nameOf: () => null, lastOf: () => null });
+  const ends: unknown[] = [];
+  const caller = { fingerprint: "key", end() {}, send(frame: Answer) { if ("end" in frame) ends.push(frame.end); return true; } };
+  calls.receive(caller, { op: "text", call: "hello", id: 1, client: "other" });
+  for (const handover of [true, false]) {
+    now = 1;
+    calls.receive(caller, { op: "text", call: "wait", id: 2, handover });
+    assert.equal(due.ms, 999);
+    now = 1_000;
+    due.run();
+  }
+  assert.deepEqual(ends, ["expired", "expired"]);
   calls.close();
   messages.close();
   db.close();

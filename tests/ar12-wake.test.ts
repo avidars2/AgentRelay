@@ -7,9 +7,11 @@ import { test } from "node:test";
 import { notice } from "../src/connector/chat.js";
 import { codexQueue } from "../src/dashboard/wake/codex.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
-import { hour, minute } from "./ar4-assembly-fixture.js";
+import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
+import { until } from "./ar4-devices-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
-import { claudeHello, codexHello, counts, desk, fakeCodex, listenHello, reported, watch, wayOf } from "./ar12-wake-kit.js";
+import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
+import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const act = async (f: Service, body: { kind: string; [field: string]: unknown }) => confirmed(await f.submit(body));
@@ -57,6 +59,7 @@ test("one wake for each text, and no second notice behind one that nobody has re
   await codex.ran(1);
   // Read, and what came meanwhile was read with it.
   assert.equal((await who.reads()).length, 3);
+  quiet(f);
   await tell(f, id, "Four");
   await codex.ran(2);
   await tell(f, id, "Five");
@@ -88,7 +91,7 @@ test("a chat that two agents name is never woken, also after one of them has gon
   await codex.ran(0);
   await act(f, { kind: "revoke", agentId: iris.id });
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /Two agents have named this chat/);
+  assert.match(wayOf(f, "Sable").reason!, /Two agents have named it/);
   f.settled("a contested chat");
   // The next service knows only what is said to it.
   await sable.who.leave();
@@ -186,6 +189,7 @@ for (const [route, hello] of [["codex", codexHello("th_x")], ["claude-code", cla
     await act(f, { kind: "freeze", enabled: false });
     await woken(1);
     await who.reads();
+    quiet(f);
     await act(f, { kind: "pause", agentId: id, paused: true });
     await tell(f, id, "While paused");
     await woken(1);
@@ -222,12 +226,14 @@ test("counts, outcomes and what was asked for survive a restart", slow, async t 
   await who.leave();
   await f.restart();
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
-  assert.deepEqual(wayOf(f, "Sable"), { way: "on request", reason: "This chat is not connected." });
+  assert.deepEqual(wayOf(f, "Sable"), { way: "on request",
+    reason: "This chat is not connected. After a restart of the service it connects again when it next calls a tool of AgentRelay." });
   const back = await chat(f, who.identity, codexHello("th_sable"));
   await codex.ran(1);
   await back.reads();
   assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
   // One that went unread while no service ran.
+  quiet(f);
   await tell(f, id, "Two");
   await codex.ran(2);
   await back.leave();
@@ -418,4 +424,111 @@ test("the record that copies had no place goes with the access of the sender", s
   assert.deepEqual(rows(), [id]);
   await act(f, { kind: "revoke", agentId: id });
   assert.deepEqual(rows(), []);
+});
+
+test("the launcher of Codex and its program both end at a freeze, a pause, a second wake and the end of the service", slow, async t => {
+  const hanging = launcher(t);
+  const { f, join } = await desk(t, "", hanging.codex);
+  const { who, id } = await join("Sable", codexHello("th_sable"));
+  for (const [wake, end] of [
+    [1, () => act(f, { kind: "freeze", enabled: true })],
+    [2, () => act(f, { kind: "pause", agentId: id, paused: true })]
+  ] as const) {
+    await tell(f, id, `Text ${wake}`);
+    await hanging.both(wake);
+    assert.equal(hanging.living().length, 2);
+    await end();
+    await hanging.gone();
+    await act(f, wake === 1 ? { kind: "freeze", enabled: false } : { kind: "pause", agentId: id, paused: false });
+    await who.reads();
+    quiet(f);
+  }
+  // Each of these is read while its program hangs.
+  for (const wake of [3, 4, 5]) {
+    await tell(f, id, `Text ${wake}`);
+    await hanging.both(wake);
+    await until(() => hanging.living().length === 2, "the end of the program before");
+    await who.reads();
+    quiet(f);
+  }
+  await f.restart();
+  await hanging.gone();
+});
+
+test("a Codex program that hangs ends at its own time limit, with its child", slow, async t => {
+  const hanging = launcher(t);
+  const ask = codexQueue(hanging.codex.program, process.env, 2_000);
+  const end = ask("th_1", () => assert.fail("it did start"));
+  await hanging.both(1);
+  assert.equal(hanging.living().length, 2);
+  await hanging.gone();
+  end();
+});
+
+test("a Codex chat is woken through Codex also while it listens or waits without a handover", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("th_sable"));
+  const open = watch(who, { again: true });
+  await settle();
+  quiet(f);
+  await tell(f, id, "One");
+  await codex.ran(1);
+  assert.deepEqual([open.done, counts(f, "Sable")], [false, { "codex asked": 1 }]);
+});
+
+test("a Codex chat in a turn collects no notices", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("th_sable"));
+  await tell(f, id, "First");
+  await codex.ran(1);
+  for (let count = 0; count < 35; count++) {
+    await who.reads();
+    await tell(f, id, `Text ${count}`);
+    f.time.advance(1_500);
+  }
+  await codex.ran(1);
+  f.time.advance(18_499);
+  await codex.ran(1);
+  // Nothing else happens. The service looks again by itself.
+  f.time.advance(1);
+  await codex.ran(2);
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1 });
+});
+
+test("a key that names a second Codex chat does not have that one woken", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("th_own"));
+  await who.leave();
+  const back = await chat(f, who.identity, codexHello("th_private"));
+  await tell(f, id, "One");
+  await codex.ran(0);
+  assert.match(wayOf(f, "Sable").reason!, /named another chat before/);
+  assert.deepEqual(counts(f, "Sable"), { "codex refused": 1 });
+  await back.leave();
+  await chat(f, who.identity, codexHello("th_own"));
+  await codex.ran(1);
+  assert.deepEqual(codex.threads(), ["th_own"]);
+});
+
+test("a chat that listens hears of one text twice at most", slow, async t => {
+  const { f, join } = await desk(t);
+  const { who, id } = await join("Sable", listenHello);
+  await tell(f, id, "One");
+  for (let count = 0; count < 2; count++) assert.equal((await watch(who, { again: true }).answer()).end, "waiting");
+  const open = watch(who, { again: true });
+  await settle();
+  assert.equal(open.done, false);
+  assert.deepEqual(counts(f, "Sable"), { "listen asked": 2 });
+  // A new text is news.
+  await tell(f, id, "Two");
+  assert.equal((await open.answer()).end, "waiting");
+});
+
+test("the waking of a managed guest cannot be set", slow, async t => {
+  const f = await assembled(t);
+  const running = await guest(t, f, fakeProvider(t).binary);
+  const agentId = await grant(f, await running.registered());
+  const { message } = refused(await f.submit({ kind: "wake", agentId, enabled: true, perHour: 5 }), "invalid") as { message?: string };
+  if (message !== undefined) assert.match(message, /managed guest/);
+  assert.deepEqual([reported(f, "Neon").wake, reported(f, "Neon").reach], [null, null]);
 });

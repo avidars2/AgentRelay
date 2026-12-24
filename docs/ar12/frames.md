@@ -182,7 +182,7 @@ named last, until its session ends or it says something else. A restart of the
 service forgets that, so after a start it wakes no Codex chat before every agent
 with a running session has said `hello` again or its session has ended. A Codex
 chat that two keys with a session have named since the start is not woken any more
-until the next start. See [wake.md](wake.md).
+until the next start, nor is the second one that one key named. See [wake.md](wake.md).
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier
@@ -351,10 +351,13 @@ It tells about each waiting text once, also over a new connection and a restart 
 the service, so a watcher can renew it at once without being told of the same unread
 text over and over. The next answer with `"waiting"` means that another text
 came. With `"again":true` it also ends at once for texts that it told about
-before. Use that when the chat itself starts to listen, and not when a watcher
-renews its wait. For a chat with the route `claude-code`, whose plugin starts by
+before, but no text is told of more than twice. Use that when the chat itself starts
+to listen, and not when a watcher renews its wait. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for texts that waited when the chat last called
 `inbox`.
+
+For a chat with the route `codex` this wait never ends with `"waiting"`, because
+the end of a tool call starts no turn there. The service wakes it through Codex.
 
 If a wait that hands over is open too, a new text goes to that one, and this one
 stays open.
