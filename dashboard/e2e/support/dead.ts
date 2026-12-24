@@ -13,7 +13,9 @@ export type Control = {
   frame: boolean;
 };
 export type Dead = { path: string[]; why: string };
-export type Crawl = { tried: number; off: number; chosen: number; outside: string[];
+export type Crawl = { tried: number; off: number;
+  // Controls that no way of the given depth made available, so they were never used.
+  never: string[]; chosen: number; outside: string[];
   // Controls that lay under the result of an earlier action, also after a scroll. Used after that result was
   // dismissed. A confirmation leaves by itself. Any other notice stays, and must leave room to scroll.
   confirmed: string[]; stuck: string[]; dead: Dead[] };
@@ -33,7 +35,10 @@ const list = (page: Page): Promise<Control[]> => page.evaluate(selector => {
     const type = item instanceof HTMLInputElement ? item.type : "";
     // The label of a field without the text in the field.
     const label = item.matches("select, textarea") ? item.closest("label")?.querySelector("span") : item.closest("label");
-    const name = item.getAttribute("aria-label") ?? (text(label ?? item) || type);
+    // Without the reason in a menu entry, which goes when the entry becomes available.
+    const plain = (label ?? item).cloneNode(true) as Element;
+    if (item.matches("[role=menuitem]")) plain.querySelector("small")?.remove();
+    const name = item.getAttribute("aria-label") ?? (text(plain) || type);
     const off = item.getAttribute("aria-disabled") === "true" || item.matches(":disabled");
     const reason = [text(document.getElementById(item.getAttribute("aria-describedby") ?? "")), item.title, text(item.querySelector("small"))];
     const place = item.closest("[role=dialog], [role=menu], header, nav, main, aside, .notices");
@@ -106,11 +111,15 @@ const underNotice = (page: Page, index: number) => page.evaluate(index => {
   return over()?.dataset.tone ?? null;
 }, index);
 
-// Uses every control of a section once, then everything that this opened, up to the given depth.
+// A control that was unavailable or already chosen has to be used when another step changes that.
+const state = (item: Control) => `${item.key} ${item.off === null ? "on" : "off"} ${item.chosen}`;
+
+// Uses the controls of a section once, then everything that this opened, up to the given depth.
+// Controls with the same name, tag and place in a section count as one.
 // Each path starts from the untouched scenario.
 export async function crawl(page: Page, design: Variation, section: Section, scenario: Scenario,
   { depth, frame, done }: { depth: number; frame: boolean; done: Set<string> }): Promise<Crawl> {
-  const result: Crawl = { tried: 0, off: 0, chosen: 0, outside: [], confirmed: [], stuck: [], dead: [] };
+  const result: Crawl = { tried: 0, off: 0, never: [], chosen: 0, outside: [], confirmed: [], stuck: [], dead: [] };
   const elsewhere: Section = section === "Settings" ? "Machines" : "Settings";
   const start = async () => {
     // Leaving the section and the design drops what only the view remembers. Reset restores the scenario.
@@ -129,20 +138,23 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
     // Otherwise the skip link, which only moves the focus, would seem to do nothing.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   };
+  const off = new Map<string, string>(), available = new Set<string>();
   await start();
   const queue = (await list(page)).filter(item => frame || !item.frame).map(item => [item]);
   while (queue.length) {
     const path = queue.shift()!, control = path.at(-1)!;
     // The frame is the same everywhere. Anything else is tried again in each section.
-    const mark = control.frame ? control.key : `${section} ${control.key}`;
+    const mark = control.frame ? state(control) : `${section} ${state(control)}`;
     if (done.has(mark)) continue;
     done.add(mark);
     const names = path.map(item => item.name);
     if (control.off !== null) {
       result.off++;
+      off.set(control.key, names.join(" > "));
       if (!control.off) result.dead.push({ path: names, why: "unavailable without a reason" });
       continue;
     }
+    available.add(control.key);
     if (control.chosen) { result.chosen++; continue; }
     // Following it would leave the preview. The operator has to choose that.
     if (control.kind === "outside") { result.outside.push(control.name); continue; }
@@ -182,10 +194,10 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
       }
       if (same(before!, after)) result.dead.push({ path: names, why: "nothing changed" });
       else if (path.length < depth && !change) {
-        const known = new Set(shown.map(item => item.key));
+        const known = new Set(shown.map(state));
         // Another section or design is a cell of its own.
         if (await page.evaluate(() => location.hash) === address(design, section, scenario).slice(1)) {
-          queue.push(...(await list(page)).filter(item => !known.has(item.key) && (frame || !item.frame))
+          queue.push(...(await list(page)).filter(item => !known.has(state(item)) && (frame || !item.frame))
             .map(item => [...path, item]));
         }
       }
@@ -193,5 +205,6 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
       result.dead.push({ path: names, why: `could not be used: ${(error as Error).message.split("\n").slice(0, 1)}` });
     }
   }
+  result.never = [...off].filter(([key]) => !available.has(key)).map(([, name]) => name);
   return result;
 }

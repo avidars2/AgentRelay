@@ -4,7 +4,7 @@ import { open, watch } from "./support/cells";
 import { crawl } from "./support/dead";
 
 // The other files are only worth something if their checks can fail. This puts one fault of each kind in a page.
-test("the page checks find faults put in on purpose", async ({ page }) => {
+test("the page checks find faults put in on purpose", { tag: "@smoke" }, async ({ page }) => {
   await page.route("https://example.invalid/**", route => route.abort());
   const seen = watch(page);
   await open(page, "B", "Settings", "Normal day");
@@ -27,7 +27,7 @@ test("the page checks find faults put in on purpose", async ({ page }) => {
   expect(walked.unmarked).toEqual([expect.stringContaining("Unmarked")]);
 });
 
-test("the control check finds a dead control, also outside the window", async ({ page }) => {
+test("the control check finds a dead control, also outside the window", { tag: "@smoke" }, async ({ page }) => {
   await open(page, "B", "Settings", "Normal day");
   // The view is drawn anew for each control, so the faults are put back each time.
   await page.evaluate(() => new MutationObserver(() => {
@@ -38,4 +38,20 @@ test("the control check finds a dead control, also outside the window", async ({
   }).observe(document.body, { childList: true, subtree: true }));
   const { dead } = await crawl(page, "B", "Settings", "Normal day", { depth: 1, frame: false, done: new Set() });
   expect(dead).toEqual([{ path: ["Dead one"], why: "nothing changed" }, { path: ["Mute"], why: "unavailable without a reason" }]);
+});
+
+test("the control check comes back to a control that another step makes available", { tag: "@smoke" }, async ({ page }) => {
+  await open(page, "B", "Settings", "Normal day");
+  await page.evaluate(() => new MutationObserver(() => {
+    const main = document.querySelector("main[aria-label=Settings]");
+    if (!main || document.getElementById("opens")) return;
+    main.insertAdjacentHTML("beforeend", `<button id="opens">Opens the others</button>
+      <button id="later" aria-disabled="true" title="Open it first.">Later</button><button id="picked" aria-pressed="true">Picked</button>`);
+    document.getElementById("opens")!.onclick = () => {
+      document.getElementById("later")!.removeAttribute("aria-disabled");
+      document.getElementById("picked")!.setAttribute("aria-pressed", "false");
+    };
+  }).observe(document.body, { childList: true, subtree: true }));
+  const { dead } = await crawl(page, "B", "Settings", "Normal day", { depth: 2, frame: false, done: new Set() });
+  expect(dead).toEqual(["Later", "Picked"].map(name => ({ path: ["Opens the others", name], why: "nothing changed" })));
 });
