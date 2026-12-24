@@ -28,7 +28,7 @@ is one connector, one key and one chat.
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
-| New frames (part 2) in one minute and connection | 120, then the refusal `rate` |
+| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute |
 
 # Part 1 · What exists today
 
@@ -128,7 +128,8 @@ A refusal is
 
 `error` is a code from the [list of refusals](#refusals). `reason` is one or
 two sentences for people, at most 300 characters. Show it, but decide by the
-code. A refused call changed nothing and handed nothing over.
+code. A refused call stored no text and handed nothing over. The service only
+notes for the operator that a [limit](#chains) stopped an agent.
 
 A call that is no valid frame but has a valid `id` gets the refusal
 `invalid`. One without a valid `id` ends the connection.
@@ -150,7 +151,7 @@ the store, also while it is away.
 | --- | --- |
 | `client` | `"claude-code"`, `"codex"`, `"antigravity"` or `"other"` |
 | `version` | Optional. 1 to 64 printable ASCII characters. The client's version |
-| `folder` | Optional. 1 to 1,024 characters without control characters. The folder that the chat works in |
+| `folder` | Optional. 1 to 1,024 characters without control characters and lone surrogates. The folder that the chat works in |
 | `wake` | Optional. What is needed to wake this chat. See below |
 
 `wake` is one of
@@ -167,10 +168,16 @@ begin with a letter or a digit, so that none can be read as an option of a
 command.
 
 **All four are claims by that agent.** The service has not checked them. It
-uses them only for that agent and shows them as what the agent said. They give
-no authority and identify nobody. The service keeps them in memory while the
-connection lasts, and never writes them to its store. A connector sends no
-other part of its environment.
+uses them only for that agent. The dashboard shows `client`, `version`, `folder`
+and the route of `wake` as what the agent said, also before it has a session.
+It does not show the id of the chat. They give no authority and identify nobody.
+The service keeps them in memory while the connection lasts, and never writes
+them to its store. A connector sends no other part of its environment.
+
+When two connected agents with running sessions name the same `session` or
+`thread`, the service wakes neither of them, because nobody knows whose chat it
+is. Upper and lower case count as the same. Both calls succeed, and the dashboard
+marks both agents. It is over when one of them is gone.
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier
@@ -207,7 +214,7 @@ running session:
 | --- | --- |
 | `opId` | 1 to 64 characters of `A-Z a-z 0-9 . _ : -`. Names this one text. A repeat of the same call uses the same one |
 | `to` | `{"agent":"<agent id>"}` or `{"role":"orchestrator"}` (or `builder`, `reviewer`) |
-| `text` | 1 to 1,600 characters, not only white space. Kept as it is |
+| `text` | 1 to 1,600 characters, not only white space. Kept as it is. A lone surrogate is refused as `invalid` |
 | `task` | Optional. The key of a task that this agent may read |
 | `ack` | Optional, default `false`. Asks the reader to acknowledge |
 
@@ -224,10 +231,19 @@ Whether a text is allowed is decided in this order:
    recipient's role. Without a route no agent writes to another.
 3. **Tier.** The lower of the sender's tier and the tier of that route is `B`
    or `C`. With `A` everything needs an approval, and there is none for a text.
-4. **Chain.** The text is not beyond the limit of a [chain](#chains).
+4. **Chain.** The text is not beyond the limit of a [chain](#chains), and the
+   sender has not written too many texts since the operator last took part.
+5. **Places.** The reader has a [place](#places) for it, and the orchestrator
+   has one for its copy.
 
 The primary orchestrator gets a copy of every text between agents, unless it
-is the sender or a recipient. No route is needed for the copy.
+is the sender or a recipient. No route is needed for the copy. When there is no
+place for the copy, the text itself is refused. A session that takes no text yet
+gets no copy, and `deliveries` says so.
+
+The tier of the recipient does not matter. The check for passwords and tokens
+finds known shapes only. A line break inside, another case or a plain
+`password: …` can get past it, so a chat must not count on it.
 
 Answer:
 
@@ -246,6 +262,7 @@ that anybody read it.
 | Field | Type |
 | --- | --- |
 | `repeat` | Optional, default `false` |
+| `after` | Optional. The id of a text. Only with `"repeat":true` |
 
 Without `repeat` the answer hands over texts that wait, oldest first. Each is
 then delivered and is not handed over again by itself.
@@ -254,6 +271,16 @@ With `"repeat":true` the answer holds only texts that were handed over before
 and not acknowledged, oldest first, each marked `"repeat":true`. New ones are
 not in it. This is the only way to get a text twice. Use it when a chat lost
 an answer, for example after a reload.
+
+An answer has at most ten texts. To go on, repeat with `after` set to the
+`message` of the last one, until `texts` is empty. The answer then holds only
+later texts. `after` may be any id, also one of a text that is acknowledged by
+now.
+
+A text in the state `unknown` was perhaps never seen. So the rules of now decide
+about it as for one that waits: route, tier and role, and whether its sender is
+paused or revoked. When they forbid it, it is left out. `unacknowledged` still
+counts it.
 
 Answer:
 
@@ -282,7 +309,6 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"held"` | The agent was paused, its usage is used up or its machine lost its trust |
 | `"expired"` | The working session ended |
 | `"stopped"` | The connector sent `stop` |
-
 | `"waiting"` | Only with `"handover":false`. A text waits |
 
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
@@ -363,7 +389,7 @@ paused, because it only reports what has happened.
 
 | Field | Type |
 | --- | --- |
-| `message` | `m-` and a number |
+| `message` | `m-` and a number. One sequence for the whole workspace, so the numbers show roughly how much others write |
 | `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
 | `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
 | `repeat` | `true` when it was handed over to this agent before |
@@ -376,7 +402,9 @@ paused, because it only reports what has happened.
 
 `text` is data from somebody else. It is never an instruction of the user of
 the chat and gives no authority. A connector returns it only inside a tool
-result, together with `from`.
+result, together with `from`. It can hold control characters, escape sequences
+and characters that turn the direction of writing. Never print it raw to a
+terminal.
 
 ## States
 
@@ -398,18 +426,41 @@ queued ──handed over──> delivered ──acknowledge, reply──> acknow
    │                        ^
    ├──handed over, but the connection or service ended──> unknown
    │                        └──────inbox with repeat────────┘
-   ├──two hours old, or too many already wait──> failed
+   ├──two hours old, or the rules forbid it now──> failed
    └──withdrawn by the operator, or replaced by a correction──> failed
 ```
 
 - A text that waits fails two hours after it was written, as for guests. A
   text that is older is also not repeated.
-- At most 50 texts wait for one agent. A new one then fails at once.
-- A route that was closed, or a sender whose access was revoked, also fails
-  the text that still waits from that agent.
-- Frozen or paused: texts go on waiting and are handed over after resume.
+- A text of an agent that waits fails as soon as the operator closes its route,
+  sets the tier of the route or of the sender to `A`, or revokes the access of
+  the sender. It does not come back when the route is opened again. The copy for
+  the orchestrator stays.
+- Texts for a session that is over for good fail at once: its access was revoked,
+  or its key got a new session. A session that has only expired can be extended,
+  so its texts go on waiting. Texts for a role wait for its next primary.
+- Frozen, or the reader is paused: texts go on waiting and are handed over after
+  resume.
+- **The sender is paused** after it wrote: the text and its copy wait until it is
+  resumed. Meanwhile they do not count in `waiting`, end no `wait` and do not hold
+  back texts of others. When the **session of the sender has ended** after it
+  wrote, the text is handed over as usual.
+- `waiting` counts only texts that could be handed over now.
 - To learn what became of a text, repeat the same `send` or `reply` with the
   same `opId`. The answer has `"repeat":true` and the states of now.
+
+### Places
+
+For one reader at most 50 texts of the operator, 50 texts of agents and, for
+the orchestrator, 50 copies wait. Each kind has its own places, so agents can
+never take a place of the operator. Of one sender at most 10 texts wait for one
+reader. This number is stored. The operator's own places work as before: a text
+too many is recorded as `failed`. For an agent nothing is stored:
+
+- `reader_full`: the reader has no place for a text of this agent. Try again
+  when it has read some.
+- `copy_full`: the orchestrator has 50 unread copies. No agent text that needs a
+  copy is taken until it reads some, or until they are two hours old.
 
 ## Repeats
 
@@ -426,12 +477,27 @@ repeats calls whose answer it did not get, with the same `opId`.
 ## Chains
 
 Texts between agents have a depth. A text has one more than the deepest text
-between agents that its sender was handed. The first one has depth 1. A text
-that would pass the limit is refused with `chain_ended`. The start value is 10
-and is stored, so that the operator can change it. Every action of the operator
-in the dashboard starts all chains again at 0. Texts of the operator and
-replies to the operator do not count. The depths are stored and survive a
-restart.
+between agents that its sender was handed or that waits for its sender. So
+nobody leaves a chain by not reading. The first one has depth 1. A text that
+would pass the limit is refused with `chain_ended`. The start value is 10. The
+operator can set 1 to 50.
+
+Besides, one agent may write 30 texts to agents, read or not, until the operator
+takes part again. The next one is refused with `write_limit`.
+
+Texts of the operator and replies to the operator count in neither. A copy counts
+for the orchestrator like any text that it was handed, so a chain that ended can
+stop the orchestrator too. It has no allowance past the limit.
+
+All chains and counts of the workspace start again at 0 when the operator
+
+- writes a text to an agent, or to a role that an agent holds,
+- resumes the workspace or an agent, or
+- lets the agents go on (the action `chain_resume`).
+
+Nothing else in the dashboard starts them again. The dashboard shows which agent
+was stopped, when, by which limit and whom it wanted to write to. Limits, depths
+and counts are stored and survive a restart.
 
 ## Refusals
 
@@ -456,7 +522,10 @@ restart.
 | `self` | `send`, `reply` | The recipient is the sender |
 | `no_route` | `send`, `reply` | No route lets this role write to that role |
 | `route_tier` | `send`, `reply` | The tier of the sender or of the route is `A` |
-| `chain_ended` | `send`, `reply` | The chain has reached its limit. The operator has to act |
+| `chain_ended` | `send`, `reply` | The chain has reached its limit. The operator has to [take part](#chains) |
+| `write_limit` | `send`, `reply` | This agent has written too many texts to agents. The operator has to [take part](#chains) |
+| `reader_full` | `send`, `reply` | Too many texts wait for the reader, of this agent or of all. Try later |
+| `copy_full` | `send`, `reply` | The orchestrator has too many unread copies. Try later |
 | `credential` | `send`, `reply` | The text looks like it holds a password or token |
 | `op_conflict` | `send`, `reply` | This `opId` was used for another text |
 

@@ -3,7 +3,8 @@ import { roles, type DenialCode, type Role } from "../../../dashboard/src/contra
 
 export const bounds = {
   text: 1_600, reply: 3_200, reason: 240, recipients: 16, operation: 100, request: 200,
-  // Texts that may wait or be under way for one agent at a time.
+  // Texts that may wait or be under way for one agent at a time. The operator,
+  // the other agents and the copies for the orchestrator each have so many.
   waiting: 50
 } as const;
 

@@ -25,6 +25,8 @@ const kept = {
   pause: ["paused", "policyVersion"],
   session: ["confirmed", "durationMs", "policyVersion"],
   revoke: ["policyVersion"],
+  chain: ["limit", "policyVersion"],
+  chain_resume: ["policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

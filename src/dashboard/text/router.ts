@@ -37,6 +37,12 @@ export function routeText({ kindOf, guests, clients }: {
     // While nobody holds a role there is no way to ask yet. It is asked when
     // the text leaves.
     senderRefusal: (sender, agent) => of(agent)?.senderRefusal(sender, agent) ?? null,
+    // A text for a role that nobody holds waits under the rules of clients. A
+    // guest gets no text of an agent, so nothing can stand in its way.
+    barrier(route) {
+      const kind = kindOf(route.agent);
+      return kind === "client" || (kind === null && route.role !== null) ? clients.barrier!(route) : null;
+    },
     submit(text) { const way = of(text.agent); return way ? way.submit(text) : neither; },
     freeze(enabled) {
       guests.freeze(enabled);

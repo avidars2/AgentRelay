@@ -221,7 +221,8 @@ test("only a route at tier B or C lets an agent write, in that direction and at 
     [{ id: irisId, name: "Iris", role: "reviewer", primary: true, mayWrite: true }]);
   assert.equal((await iris.call("agents")).agents![0]!.mayWrite, false);
 
-  // A reply is a text between agents too.
+  // A reply is a text between agents too. The first text failed at tier A.
+  assert.equal(await attempt(), undefined);
   const [first] = (await iris.call("inbox")).texts!;
   assert.equal((await iris.call("reply", { opId: opId(), message: first!.message, text: "Hi" })).error, "no_route");
   // A route that is closed holds back what still waits.
@@ -289,6 +290,7 @@ test("texts have the limits of the operator, and one that looks like a credentia
     assert.equal(waiting, 5 - read);
   }
   assert.ok(iris.frames.every(({ bytes }) => bytes <= 32_768));
+  f.app.messages.setTextLimit("unread", 12);
   for (let count = 0; count < 12; count++) await write(sable, to, `Short ${count}`);
   assert.deepEqual([(await iris.reads()).length, (await iris.reads()).length], [10, 2]);
 });
@@ -353,8 +355,8 @@ test("a text of an agent whose access was revoked is not handed over any more", 
 
 test("a chain between agents ends at the stored limit, also after a restart, until the operator acts", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
-  assert.equal(f.app.messages.chainLimit(), 10);
-  f.app.messages.setChainLimit(4);
+  assert.equal(f.app.messages.chains().limit, 10);
+  f.app.messages.setTextLimit("chain", 4);
   let sides = [{ who: sable, to: irisId }, { who: iris, to: sableId }];
   // New texts, not replies, so nobody can leave the chain by writing anew.
   async function volley(count: number) {
@@ -379,11 +381,12 @@ test("a chain between agents ends at the stored limit, also after a restart, unt
   const [word] = (await a.call("inbox")).texts!;
   assert.equal((await a.call("reply", { opId: opId(), message: word!.message, text: "Thanks" })).error, undefined);
   assert.deepEqual(await volley(9), [4, "chain_ended"]);
-  // Any action of the operator starts it again.
-  await pause(f, irisId, true);
-  await pause(f, irisId, false);
+  // A resume of an agent starts it again.
+  await pause(f, sableId, true);
+  assert.equal((await write(b, { agent: sableId }, "Too early")).error, "chain_ended");
+  await pause(f, sableId, false);
   assert.deepEqual(await volley(9), [4, "chain_ended"]);
-  assert.throws(() => f.app.messages.setChainLimit(0));
+  for (const limit of [0, 51, 1.5]) assert.throws(() => f.app.messages.setTextLimit("chain", limit));
 });
 
 test("the primary orchestrator gets a marked copy, without a route", slow, async t => {
@@ -456,7 +459,7 @@ test("a guest cannot use the calls, and agents reach no guest", slow, async t =>
   await f.restart();
   const back = await chat(f, raw.identity, null);
   assert.equal((await back.call("hello", { client: "other" })).error, "guest");
-  assert.equal((await back.call("send", { opId: "g2", to: { agent: neon }, text: "To a guest" })).error, "hello_first");
+  assert.equal((await back.call("send", { opId: "g2", to: { agent: neon }, text: "To a guest" })).error, "guest");
   assert.ok(!f.view().messages.some(item => item.text.includes("a guest")));
   // And a client does not become a guest.
   const iris = await chat(f);

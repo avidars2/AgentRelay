@@ -19,8 +19,10 @@ export type DeliveryRow = {
   moved_from: string | null;
 };
 // With when its text was written and the role whose primary it is for, if any.
-export type Addressed = DeliveryRow & { at: number; role: Role | null };
-export type Waiting = Addressed & { sender: string; body: string };
+export type Addressed = DeliveryRow & { at: number; sender: string; role: Role | null };
+export type Waiting = Addressed & { body: string };
+// Who wrote a waiting text and whom it is for, without its body.
+export type WaitingRoute = Pick<DeliveryRow, "message" | "agent" | "copy"> & { sender: string; role: Role | null };
 export type Filter = { before: number | null; task: string | null; search: string | null;
   important: boolean; limit: number };
 
@@ -58,7 +60,11 @@ const schema = `
     WHERE state IN ('queued', 'sent');
   CREATE INDEX IF NOT EXISTS dash_deliveries_unread ON dash_deliveries (agent, message)
     WHERE state IN ('delivered', 'unknown');
+  CREATE INDEX IF NOT EXISTS dash_deliveries_failed ON dash_deliveries (agent, reason) WHERE state = 'failed';
 `;
+// Why a text that nobody took in two hours failed. Stored rows are counted by
+// these words, so do not change them.
+export const lapsed = "Not sent. It waited longer than two hours. Send it again if it still applies.";
 const problem = "('failed', 'unsupported', 'unknown')";
 // Waiting text for a role: addressed to the role, or the orchestrator's copy.
 const forRole = `message IN (SELECT seq FROM dash_messages
@@ -97,13 +103,17 @@ export function openStore(db: DatabaseSync) {
       AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
         WHERE d.message = m.seq AND d.state IN ${problem}))
     ORDER BY m.seq DESC LIMIT ?5`);
-  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, ${roleOf} AS role FROM dash_deliveries d
+  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, m.sender, ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
-  const open = prepare<{ total: number }>(
-    "SELECT COUNT(*) AS total FROM dash_deliveries WHERE agent = ? AND state IN ('queued', 'sent')");
+  const open = prepare<{ operator: number; agents: number; copies: number; sender: number }>(`SELECT
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator') AS operator,
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender <> 'operator') AS agents,
+      COUNT(*) FILTER (WHERE d.copy = 1) AS copies,
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender
+    FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ?1 AND d.state IN ('queued', 'sent')`);
   const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
   const waitingRoles = prepare<{ role: Role }>(`SELECT DISTINCT ${roleOf} AS role FROM dash_deliveries d
@@ -112,13 +122,17 @@ export function openStore(db: DatabaseSync) {
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued}`);
   const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
     WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
-  const waitingCounts = prepare<{ agent: string; total: number }>(
-    "SELECT agent, COUNT(*) AS total FROM dash_deliveries d " + `WHERE ${queued} GROUP BY agent`);
+  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, ${roleOf} AS role FROM dash_deliveries d
+    JOIN dash_messages m ON m.seq = d.message WHERE ${queued} ORDER BY d.message, d.position`);
   // Handed over and not confirmed, by age. A replaced text is not worth reading twice.
   const unread = "FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? " +
     "AND d.state IN ('delivered', 'unknown') AND m.at >= ? AND m.superseded_by IS NULL";
-  const unconfirmed = prepare<DeliveryRow>(`SELECT d.* ${unread} ORDER BY d.message LIMIT ?`);
+  const unconfirmed = prepare<WaitingRoute & { state: State }>(
+    `SELECT d.message, d.agent, d.copy, d.state, m.sender, ${roleOf} AS role ${unread} AND d.message > ? ORDER BY d.message LIMIT ?`);
   const unconfirmedCount = prepare<{ total: number }>(`SELECT COUNT(*) AS total ${unread}`);
+  const lapsedTexts = prepare<{ agent: string; total: number }>(`SELECT d.agent, COUNT(*) AS total
+    FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message
+    WHERE d.state = 'failed' AND d.reason = ? AND m.sender <> 'operator' GROUP BY d.agent`);
   const waitingAgents = prepare<{ agent: string }>(
     "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
   const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
@@ -172,7 +186,8 @@ export function openStore(db: DatabaseSync) {
     deliveriesIn: (messages: number[]) => deliveriesIn.all(JSON.stringify(messages)),
     delivery: (message: number, agent: string) => delivery.get(message, agent),
     byRequest: (request: string) => byRequest.get(request),
-    open: (agent: string) => open.get(agent)!.total,
+    // The texts that wait or are under way for this agent, by who fills the place.
+    open: (agent: string, sender: string) => open.get(agent, sender)!,
     waiting: (agent: string) => waiting.all(agent),
     // The roles that any text waits for.
     waitingRoles: () => waitingRoles.all().map(row => row.role),
@@ -180,9 +195,11 @@ export function openStore(db: DatabaseSync) {
     oldest: () => oldest.get()!.at,
     // Fails waiting texts written before a time. Returns how many.
     expire: (before: number, reason: string, at: number) => Number(expire.run(reason, at, before).changes),
-    // How many texts wait, for each agent that any waits for.
-    waitingCounts: () => waitingCounts.all(),
-    unconfirmed: (agent: string, since: number, limit: number) => unconfirmed.all(agent, since, limit),
+    // Every waiting text of the workspace, without its body.
+    waitingRoutes: () => waitingRoutes.all(),
+    // How many texts of agents each agent did not take in time, copies too.
+    lapsed: () => lapsedTexts.all(lapsed),
+    unconfirmed: (agent: string, since: number, after: number, limit: number) => unconfirmed.all(agent, since, after, limit),
     unconfirmedCount: (agent: string, since: number) => unconfirmedCount.get(agent, since)!.total,
     waitingAgents: () => waitingAgents.all().map(row => row.agent),
     move(row: Pick<DeliveryRow, "message" | "agent">, state: State, reason: string | null,

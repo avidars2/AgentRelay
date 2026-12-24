@@ -116,6 +116,8 @@ function perform(state: State, body: IntentBody): string {
     case "pause": return people.pause(state, body);
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
+    case "chain": return people.chain(state, body);
+    case "chain_resume": return people.chainResume(state);
     case "device": return people.device(state, body);
     default: return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",

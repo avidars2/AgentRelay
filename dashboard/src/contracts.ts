@@ -39,6 +39,31 @@ export type WorkSession = {
   paused: boolean;
 };
 
+// Chats that joined through a connector (AR12). Every field of this part is
+// optional where it is used: a service that does not send it reports nothing.
+export type WakeRoute = "claude-code" | "codex" | "listen";
+// What the connector of a client says about itself. Nobody has checked it, so
+// it is shown as "says it is", never as a fact. It gives no authority.
+export type Claims = {
+  client: "claude-code" | "codex" | "antigravity" | "other";
+  version: string | null;
+  folder: string | null;
+  // How it says that it can be woken.
+  wake: WakeRoute | "none";
+};
+// A chain of texts between agents that reached the limit. It leaves the list
+// when the operator starts all chains again.
+export type EndedChain = {
+  at: number;
+  // The agent whose text was refused, and whom it was for.
+  sender: string;
+  to: Address;
+  // The text that it answered, if it answered one.
+  replyTo: string | null;
+  // Which limit of chains it reached. Absent: that of a chain.
+  limit?: "chain" | "perAgent";
+};
+
 export type Agent = {
   id: string;
   name: string;
@@ -62,6 +87,15 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
+  // How many texts of other agents this session did not take within two hours.
+  // They failed. Counted since the session began.
+  textsLapsed?: number;
+  // Null: nothing is known now, because it is no chat that joined, or its
+  // connection ended and the service forgot what it said.
+  claims?: Claims | null;
+  // Another connected agent names the same chat for waking. The service wakes
+  // neither of them. Absent: nobody does, or it is not reported.
+  wakeShared?: true;
 };
 
 // A connected client that has no working session yet. It has no role, tier
@@ -71,6 +105,8 @@ export type Client = {
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;
+  // Null: it is connected, but said nothing about itself.
+  claims?: Claims | null;
 };
 
 export type Machine = {
@@ -191,6 +227,10 @@ export type WorkspaceView = {
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
+  // How many texts agents may write to each other in a row without an action
+  // of the operator, the highest limit accepted, and what ended there. perAgent:
+  // how many texts one agent may write to agents without it, read or not.
+  chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -246,6 +286,10 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // The limit of a chain, and the step that lets ended chains go on. An operator
+  // text to an agent and a resume of an agent or of everything do that too.
+  | ({ kind: "chain"; limit: number } & PolicyTarget)
+  | ({ kind: "chain_resume" } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

@@ -30,6 +30,8 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "role", agentId: spareId, role: "builder", primary: false });
   await agree({ kind: "pause", agentId: spareId, paused: true });
   await agree({ kind: "pause", agentId: spareId, paused: false });
+  await agree({ kind: "chain", limit: 12 });
+  await agree({ kind: "chain_resume" });
   await agree({ kind: "session", agentId: spareId, confirmed: false, durationMs: 30 * minute });
   await agree({ kind: "message", to: { kind: "role", role: "reviewer" }, text: "Later", taskId: null, replyTo: null, ackRequested: false });
 
