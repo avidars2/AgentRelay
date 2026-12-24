@@ -173,6 +173,7 @@ starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
   not the test's. Resuming can start model turns that nobody asked for, in
   chats that never joined.
 - **Turned down.** A shared server as the way to reach Antigravity chats.
+  It also offers no documented command that submits a prompt.
 
 ### 15. The operator's role prompt says what a chat does with a message
 
@@ -199,7 +200,6 @@ far as its tier allows, and to answer questions of others.
   the damage.
 - **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
   first version. Taking a role prompt from a message or from another computer.
-  It also offers no documented command that submits a prompt.
 
 ## Ways to reach a chat that were turned down
 

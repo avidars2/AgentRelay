@@ -108,7 +108,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, nameOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -130,12 +130,14 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
     keepFolder(agent: string, folder: string): void };
   prompts: Pick<RolePrompts, "of">;
-  nameOf(agent: string): string | null;
+  // Its name, and whether the operator paused it.
+  factsOf(agent: string): { name: string | null; paused: boolean };
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
   timers: Timers;
 }) {
+  const nameOf = (agent: string) => factsOf(agent).name;
   const senders = createSenders({ kinds, clock });
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
@@ -264,8 +266,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
     const grant = sender === "operator" ? null : rules.grantOf(sender);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
-    return { message: id, from: { agent: sender, name: sender === "operator" ? null : nameOf(sender),
-      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+    const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
+    return { message: id, from: { agent: sender, name,
+      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant, paused) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.

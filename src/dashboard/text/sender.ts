@@ -25,9 +25,9 @@ export function createSenders({ kinds, clock }: { kinds: Pick<Kinds, "of">; cloc
   const mayDirect = (sender: string) => kinds.of(sender) === "client";
 
   return {
-    // grant: its session of now, or null once its access was revoked. That decides, also
-    // for an old message.
-    of(sender: string, grant: Grant | null): Sender {
+    // grant: its session of now, or null once its access was revoked. paused: the operator
+    // paused it. Both decide as they are now, also for an old message.
+    of(sender: string, grant: Grant | null, paused: boolean): Sender {
       // Only the signed-in page writes under this name. An agent writes under the id of
       // its session, which the service chose.
       if (sender === "operator") {
@@ -44,6 +44,7 @@ export function createSenders({ kinds, clock }: { kinds: Pick<Kinds, "of">; cloc
       const where = "A chat on this computer";
       if (!grant) return said(`${where}. The operator revoked its access. It is not the orchestrator.`);
       if (grant.expires <= clock()) return said(`${where}. Its working session has ended. It is not the orchestrator now.`);
+      if (paused) return said(`${where}. The operator has paused it. It is not the orchestrator now.`);
       if (!mayDirect(sender)) return said(`${where}. It is not the orchestrator.`);
       return grant.role === "orchestrator" ? said("The orchestrator of this workspace, a chat on this computer.", true)
         : said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`);
