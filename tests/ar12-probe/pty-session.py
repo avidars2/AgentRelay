@@ -10,7 +10,7 @@ Every typed byte is recorded with its time in typed.jsonl, so that a wake can
 be shown to have happened without typing. Only for clients started here.
 One running session for each state folder.
 """
-import fcntl, json, os, pty, re, select, signal, stat, struct, sys, termios, time
+import fcntl, json, os, pty, re, select, shutil, signal, stat, struct, sys, termios, time
 from datetime import datetime, timezone
 
 KEYS = {"enter": "\r", "esc": "\x1b", "ctrl-c": "\x03"}
@@ -36,9 +36,11 @@ def screen():
 
 def check(command):
     """Guards against mistakes. A wrapper script can still get past it."""
-    words = [os.path.basename(word) for word in command]
-    if "agy" in words:
-        options = [word.split("=")[0] for word in command[words.index("agy") + 1:]]
+    def is_agy(word):  # by its own name, or by that of the program behind a link
+        return "agy" in [os.path.basename(path).lower() for path in (word, os.path.realpath(shutil.which(word) or word))]
+    at = next((n for n, word in enumerate(command) if is_agy(word)), None)
+    if at is not None:
+        options = [word.split("=")[0] for word in command[at + 1:]]
         if "--no-server" not in command or any(o in ("server", "agentview", "--server") or o.startswith("--hub") for o in options) \
                 or any(word.startswith("--no-server=") for word in command):
             sys.exit("Refused. agy runs here only with --no-server: a shared server resumes the user's own conversations.")

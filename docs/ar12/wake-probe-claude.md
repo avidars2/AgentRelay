@@ -25,8 +25,8 @@ day, and **the panel chat woke**: see
   more options than these, so this is close to the panel and not the panel.
 - Sign-in: the subscription login the client already had. No API key.
 - Model: Claude Haiku 5.5. Turns with a model call: **37** of about 40.
-  The panel run came later and is not counted: at least two more, the join
-  and the wake.
+  The panel run came later and is not counted: at least three more, the
+  join and two wakes.
 - A wake counts only as an `inbox` call in `calls.jsonl` that returned the
   message. The drivers recorded what they typed.
 
@@ -109,7 +109,7 @@ user's permissions, which the install guide has to say.
 
 ## In the VS Code panel
 
-**Run once, see [below](#first-run-in-the-real-panel).** The folder
+**Run, two wakes so far, see [below](#first-run-in-the-real-panel).** The folder
 `<repository>/ignored/ar12/ws-claude` holds the mod variant in
 `.claude/skills/agentrelay-probe/`, written by `make.mjs`. Nothing under
 `~/.claude` is changed, no marketplace is added and mods need no opt-in.

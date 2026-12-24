@@ -5,7 +5,7 @@
 // The result is complete: the server is copied into it. <folder> must be inside this
 // checkout, because the server finds the MCP package in a node_modules above it.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -23,9 +23,16 @@ const json = (name, value) => writeFileSync(join(out, name), JSON.stringify(valu
 
 console.log(`target folder: ${out}`);
 if (existsSync(out) && readdirSync(out).length) {
+  const own = [".claude-plugin/plugin.json", "hooks/register.js", "hooks/config.js", "hooks/hooks.json", "scripts/watch.mjs",
+    "monitors/monitors.json", "server.mjs", ".mcp.json", "probe.json"];
+  const other = readdirSync(out, { recursive: true, withFileTypes: true })
+    .filter(entry => !entry.isDirectory() && !(entry.isFile() && own.includes(relative(out, join(entry.parentPath, entry.name)))));
   let name = null;
   try { name = JSON.parse(readFileSync(join(out, ".claude-plugin/plugin.json"), "utf8")).name; } catch { /* not a plugin */ }
   if (name !== "agentrelay-probe") { console.error("Refused. The folder is not empty and is not a probe plugin."); process.exit(1); }
+  // The kit's own source folder has no probe.json.
+  if (!existsSync(join(out, "probe.json"))) { console.error("Refused. This plugin was not written by make.mjs: it has no probe.json."); process.exit(1); }
+  if (other.length) { console.error(`Refused. The folder holds a file that is not the kit's: ${relative(out, join(other[0].parentPath, other[0].name))}`); process.exit(1); }
   if (!values.force) { console.error("Refused. A probe plugin is there. Give --force to replace it."); process.exit(1); }
 }
 for (const name of ["hooks", "scripts", "monitors", "server.mjs", ".mcp.json", "probe.json"]) rmSync(join(out, name), { recursive: true, force: true });

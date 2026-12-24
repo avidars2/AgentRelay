@@ -44,7 +44,7 @@ at the queue every 10 seconds. The 1.3 seconds of #9 need `--remote` to the
 server that holds the thread, here one that the tester had started.
 
 **Turns spent:** 17 model turns, one of them stopped. The panel run came
-later and is not counted: at least two more, the join and the wake.
+later and is not counted: at least three more, the join and two wakes.
 
 **Thread id.** `_meta.threadId` and `_meta["x-codex-turn-metadata"].thread_id`
 were both present and equal. `CODEX_THREAD_ID` was not in the MCP server's
@@ -75,7 +75,8 @@ much of a plan one turn uses is unknown.
 - **After Stop** the notice waits in the queue and starts only after the
   user's next turn. Waiting notices then run one after the other, so never
   queue a second notice for a chat that has not read its inbox. `wake.mjs`
-  refuses to.
+  refuses while a message waits. That does not cover `--empty`, which leaves
+  no message: do not repeat it before the chat has answered.
 - **The thread must be loaded.** The
   [app server](https://learn.chatgpt.com/docs/app-server) unloads a thread
   once its last client has left and it was idle for 60 seconds

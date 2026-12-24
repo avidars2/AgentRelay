@@ -62,7 +62,7 @@ nothing." No run here reached that. It would probably have cost a turn and
 left the chat deaf, so the limit was removed afterwards.
 
 **Turns spent:** about 23 in our conversations. The panel run came later and
-is not counted: at least two more, the join and the wake.
+is not counted: at least three more, the join and two wakes.
 
 ### What the shared server did
 
@@ -105,7 +105,7 @@ context to a turn that happens anyway. Kind (c) runs on a timer.
 
 | Mechanism | Kind | Where | Folder scope | Evidence |
 | --- | --- | --- | --- | --- |
-| Background MCP tool call (`background: "always"`) | a | MCP page lists the App, CLI, IDE and the VS Code extension | yes, `.agents/mcp_config.json` | **run** in the CLI and once in the VS Code panel |
+| Background MCP tool call (`background: "always"`) | a | MCP page lists the App, CLI, IDE and the VS Code extension | yes, `.agents/mcp_config.json` | **run** in the CLI and twice in the VS Code panel |
 | Background shell command that ends (`run_command`) | a | App and CLI changelogs speak of background-task wakeups | the chat starts it | read. Commands were denied here |
 | `/schedule`, tool `schedule` | c. Cron, so at least 1 minute. A one-shot timer takes seconds | App, CLI, VS Code extension | in the chat | **run** in the CLI |
 | [Hooks](https://antigravity.google/docs/hooks) `PreInvocation`, `PostInvocation` | b, `injectSteps` with a `systemMessage` | App, CLI, IDE and the VS Code extension | yes, `.agents/hooks.json` | read |
@@ -229,8 +229,8 @@ The chat had the user's other MCP servers available, and the deny rules of
 `session-settings.json` did not apply: they belong to `agy --settings`, which
 only the terminal sessions get.
 
-Two wakes so far, the longer after almost fourteen idle minutes. Hours of idling, Stop and
-a window reload are not yet run in the panel.
+Two wakes so far, the longer after almost fourteen idle minutes. Hours of
+idling, Stop and a window reload are not yet run in the panel.
 
 ## Not established
 

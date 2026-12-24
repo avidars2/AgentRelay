@@ -11,7 +11,7 @@ Results and the VS Code panel steps:
 | `server.sh <socket>` | Our own app server on a Unix socket, given as an absolute path. Then `start.sh <state-dir> --remote unix://<socket>` |
 | `panel-config.mjs [server.mjs] [--force]` | Writes `ws-codex/.codex/config.toml`, the project file for the panel phase. Refuses to change an existing one without `--force` |
 | `panel-like.mjs [minutes]` | A private app server on stdio with one thread, as the extension runs it |
-| `wake.mjs <chat id>` | Leaves a message, runs `codex queue`, times the chat's own `inbox` call. Takes `--empty`, `--timeout <seconds>` and `--remote unix://<socket>` and refuses the rest. Refuses while a message already waits |
+| `wake.mjs <chat id>` | Leaves a message, runs `codex queue`, times the chat's own `inbox` call. Takes `--empty`, `--timeout <seconds>` and `--remote unix://<socket>` and refuses the rest. Refuses while a message already waits, but cannot see an unanswered `--empty` |
 | `usage.mjs <chat id>` | Tokens per turn, from the session file of that chat only |
 
 ```sh
