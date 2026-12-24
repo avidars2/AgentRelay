@@ -406,10 +406,12 @@ test("a session from before the rule for names keeps its name, and its next one 
 test("no agent gets a name that reads as the operator", slow, async t => {
   const { host } = await own(t);
   const moss = await chat(host);
-  for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator", "\u00f8perat\u00f8r", "\u1d0f\u1d18\u1d07\u0280\u1d00\u1d1b\u1d0f\u0280"]) {
+  for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator", "\u00f8perat\u00f8r", "\u1d0f\u1d18\u1d07\u0280\u1d00\u1d1b\u1d0f\u0280",
+    "you", "You, on Laptop", "\u0443ou", "y\u200bou", "\u201cYou\u201d (Studio)"]) {
     refused(await host.submit({ kind: "grant", clientId: moss.fingerprint, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }), "invalid");
   }
   await host.start(moss, "Opera fan", "builder");
+  await host.start(await chat(host), "Youri", "builder");
 });
 
 test("one route is enough for a text that crosses, two are the stricter, and neither changes the rules between local chats", slow, async t => {

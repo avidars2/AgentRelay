@@ -841,13 +841,15 @@ the box is ticked already, and an action that does not say anything about it kee
 chat as well. The box without its tick ends that for this one key only, because any
 chat can say the name of another. A choice for the own key wins over one for the name.
 
-**Names.** No agent gets a name that contains "operator", whoever starts its session.
-Capitals, accents, spaces, signs, small capitals and the Cyrillic and Greek letters
-and digits that look like those letters do not hide the word. A session that starts here with such a
-name is refused. A chat of the other computer with such a name works here without a
-name, and the history says so. A session from before this rule keeps its name and can
-be extended. Its next session needs another one. This is only the second line: what makes a text one of
-the operator is `from.agent`, see [A text](#a-text).
+**Names.** No agent gets a name that contains "operator" or starts with the word
+"you", whoever starts its session. The page calls the operator "You" and "You, on"
+another computer. Capitals, accents, spaces, signs, small capitals and the Cyrillic
+and Greek letters and digits that look like those letters do not hide the word. A
+session that starts here with such a name is refused. A chat of the other computer
+with such a name works here without a name, and the history says so. A session from
+before this rule keeps its name and can be extended. Its next session needs another
+one. This is only the second line: what makes a text one of the operator is
+`from.agent`, see [A text](#a-text).
 
 ### Its frames
 

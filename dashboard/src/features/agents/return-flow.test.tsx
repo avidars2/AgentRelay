@@ -125,7 +125,7 @@ test("an old name that reads as the operator is not used again", async () => {
   await user.click(list.getByRole("button", { name: `Give it the session of Operator, client ${client.fingerprint}` }));
   const dialog = within(screen.getByRole("dialog"));
   const start = () => dialog.getByRole("button", { name: "Start working session" });
-  expect(dialog.getByText(/An agent could read this one as the operator/)).toBeVisible();
+  expect(dialog.getByText(/This one could be read as you, the operator/)).toBeVisible();
   await user.click(dialog.getByRole("checkbox", { name: `The chat shows the fingerprint ${client.fingerprint}.` }));
   expect(start()).toHaveAttribute("aria-disabled", "true");
 });

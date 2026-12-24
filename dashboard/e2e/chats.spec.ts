@@ -465,7 +465,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(dialog.getByRole("checkbox", { name: "Keep this chat on this computer only" })).toBeChecked();
     await expect(dialog).toContainText("It is ticked because you kept this chat");
     await dialog.getByLabel("Name").fill("The operator");
-    await expect(dialog).toContainText("An agent could read this one as the operator.");
+    await expect(dialog).toContainText("This one could be read as you, the operator.");
     await sound(page);
     await look(page, `${design}-own-kept`, true);
   });

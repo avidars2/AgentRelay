@@ -41,7 +41,7 @@ export const tierThere = (home: NonNullable<Agent["home"]>, place: string) =>
   `It has tier ${home.tier} on ${place}, so it cannot have more here. Raise it there first.`;
 
 // Why a name that readsAsOperator is refused.
-export const operatorName = "Choose another name. An agent could read this one as the operator.";
+export const operatorName = "Choose another name. This one could be read as you, the operator.";
 
 // The operator at another computer of his, as the reader of an answer.
 const at = "operator@";

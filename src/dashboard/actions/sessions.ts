@@ -64,7 +64,7 @@ function checkReplaced(db: DatabaseSync, before: string[]) {
 export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSessions, db: DatabaseSync): Done {
   const { clientId, name, role, tier, durationMs } = intent;
   checkPolicy(tx, intent.policyVersion);
-  need(!readsAsOperator(name), "invalid", "Choose another name. An agent could read this one as the operator.");
+  need(!readsAsOperator(name), "invalid", "Choose another name. This one could be read as you, the operator.");
   need(tier !== "C" || intent.confirmed, "confirmation_required",
     "Confirm that this agent may work with few questions.");
   const from = tx.holder(role);

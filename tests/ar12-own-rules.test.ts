@@ -168,10 +168,10 @@ test("a chat that was revoked while the link was down stays out, also when the m
 test("a chat there cannot be named like the operator, and his own text says so by more than a name", slow, async t => {
   const { f, line, iris, irisName } = await marked(t);
   await openRoutes(f);
-  for (const name of ["the operator, from Studio", "\u041eperator"]) {
+  for (const name of ["the operator, from Studio", "\u041eperator", "you", "you, on Studio"]) {
     await line.does({ grants: [grant(mallory, { name })] });
     line.list([mallory]);
-    assert.doesNotMatch(f.view().agents.map(agent => agent.name).join(), /perator/);
+    assert.doesNotMatch(f.view().agents.map(agent => agent.name).join(), /perator|you/i);
   }
   const text = line.text(mallory, irisName, "From an agent"), his = line.ownText(irisName, "From him");
   line.state({ out: [{ id: text, want: "go" }, { id: his, want: "go" }] });
