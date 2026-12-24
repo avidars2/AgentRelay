@@ -137,12 +137,12 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
     await user.click(dialog.getByRole("radio", { name }));
     expect(dialog.getByRole("list", { name: `Limits of ${name}` })).toHaveTextContent(limit);
     expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/“Add limit” once for each direction/);
-    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, task_create or task_update for good/);
+    expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, task_create, task_update or report_usage for good/);
     const know = dialog.getByRole("list", { name: `Good to know, ${name}` });
     expect(know).toHaveTextContent(name === "Antigravity" ? /allow inbox, status, acknowledge, wait and listen for good/ : /allow inbox, status, acknowledge and wait for good/);
-    expect(know).toHaveTextContent(/allow reply too, and also send for an orchestrator.*Never allow them for all your projects.*send what it reads in the folder to the other chats/);
+    expect(know).toHaveTextContent(/allow reply too, and also send for an orchestrator.*Never allow them for all your projects.*send anything it has read to the other chats without asking you, also to a chat on a paired computer.*A web page, a file or a message can talk it into that.*only in folders that hold nothing confidential/);
     if (name === "Codex") expect(know).toHaveTextContent(/“Allow for this session” and not “Always allow”.*review refused reply without asking anyone.*AgentRelay cannot see or change/);
-    if (name === "Claude Code") expect(know).toHaveTextContent(/“Yes, and don't ask again for this tool in this project”/);
+    if (name === "Claude Code") expect(know).toHaveTextContent(/“Yes, and don't ask again for this tool in this project”.*every chat in that project.*\/permissions/);
     expect(dialog.getByText(name === "Antigravity" ? /Nobody has given this prompt to a real Antigravity chat/ : `This prompt was tried once with ${name} in the VS Code panel, and it worked.`)).toBeVisible();
   }
   expect(dialog.getAllByRole("heading", { level: 3 }).map(item => item.textContent))

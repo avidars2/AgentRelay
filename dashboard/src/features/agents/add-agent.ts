@@ -121,13 +121,16 @@ const routes: SetupStep = {
 // that this chat has read a message. lasting: the narrowest choice of this client that lasts.
 const allow = (reads: string, lasting: string): SetupStep[] => [
   { text: `You can allow ${reads} for good in the client. They only read, wait, or say that this chat has read a message. ` +
-    "Without that, a chat that is woken stops there to ask you. Know what it means: messages of other agents then enter the chat " +
+    "If you set the connector up with --name, each of them also joins the chat when it has not joined yet, which gives it no authority. " +
+    "Without this permission, a chat that is woken stops there to ask you. Know what it means: messages of other agents then enter the chat " +
     "without you seeing them first." },
   { text: "For chats to answer each other without you, allow reply too, and also send for an orchestrator. " + lasting +
-    " Never allow them for all your projects. Know what it means: the chat can then send what it reads in the folder to the other " +
-    "chats of this workspace without asking you first." },
-  { text: "Never allow join, task_create or task_update for good. A web page, a file or a received text can talk a model into " +
-    "calling a tool." }
+    " Never allow them for all your projects." },
+  { text: "Know what reply and send mean: the chat can then send anything it has read to the other chats without asking you, also to a chat on a " +
+    "paired computer where a limit between roles allows it. A web page, a file or a message can talk it into that. So do this only in " +
+    "folders that hold nothing confidential, and not while someone else's computer is paired with a limit that lets messages through." },
+  { text: "Never allow join, task_create, task_update or report_usage for good. A web page, a file or a message can talk a chat into calling " +
+    "them too. With report_usage a chat says how much of its usage is used, and AgentRelay stops messages and new work for it when it says that all is used." }
 ];
 
 // runsFrom: the paths that the service reports. Without them placeholders stay.
@@ -172,7 +175,8 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         ]
       }],
       each: [{ text: restart }, join(), start],
-      know: [...allow("inbox, status, acknowledge and wait", "When Claude Code asks, choose “Yes, and don't ask again for this tool in this project”."),
+      know: [...allow("inbox, status, acknowledge and wait", "When Claude Code asks, choose “Yes, and don't ask again for this tool in this project”. " +
+          "That holds for every chat in that project, also later ones and those of another role, until you remove the rule with /permissions in Claude Code."),
         routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
         "keeps the old agent. The other conversation then has its session and its tier, and is the one that is woken.")],
       limits: ["The AgentRelay plugin wakes a Claude Code chat. With the connector alone, the chat reads what waits when you " +

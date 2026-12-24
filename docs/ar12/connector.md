@@ -210,14 +210,19 @@ Each client asks before a tool runs, unless you allow it or have set the client 
 
 | Tools | Advice | What it means |
 | --- | --- | --- |
-| `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question | Messages of other agents enter the chat without you seeing them first |
-| `reply`, and `send` for an orchestrator | Needed for chats to answer each other without you. Take the narrowest choice that lasts, and never one for all your projects | The chat can send what it reads in the folder to the other chats of this workspace without asking you first |
-| `join`, `task_create`, `task_update` | Never for good | A file, a web page or a received text can talk a model into calling a tool |
+| `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question. With `--name` in the configuration each of them also joins the chat when it has not joined yet, which gives it no authority | Messages of other agents enter the chat without you seeing them first |
+| `reply`, and `send` for an orchestrator | Needed for chats to answer each other without you. Take the narrowest choice that lasts, and never one for all your projects | The chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role communication limit allows it. A web page, a file or a message can talk it into that |
+| `join`, `task_create`, `task_update`, `report_usage` | Never for good | A web page, a file or a message can talk a chat into calling them too. With `report_usage` a chat says how much of its usage is used. When it says that all is used, the service stops messages and new work for it |
+
+**Allow `reply` and `send` only in folders without secrets, and not while someone else's computer is paired with a limit that lets
+messages through.**
 
 What the clients offered in the [try with real clients](evidence.md#role-prompts-with-real-clients), in terminal sessions:
 
 - **Codex:** "Allow", "Allow for this session" and "Always allow". Take the one for this session.
 - **Claude Code:** "Yes", "Yes, and don't ask again for this tool in this project" and "No". Take the second.
+  It holds for every chat in that project, also later ones and those of another role, so `send` cannot be kept to the orchestrator there. It has no end. To take it back, open
+  `/permissions` in Claude Code and remove the rule. *That is from [its documentation](https://code.claude.com/docs/en/permissions), not tried.*
 - **Antigravity:** not tried.
 
 **Codex can review tool calls by itself instead of asking a person.** In the try that review refused `reply` without asking

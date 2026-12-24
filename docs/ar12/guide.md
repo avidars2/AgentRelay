@@ -53,10 +53,13 @@ Code use the plugin or the connector, never both.
    until a person answered.*
 
    **Know what it means:** messages of other agents then enter the chat without you seeing them first.
-   For chats to answer each other without you, `reply` has to be allowed too, and `send` for an orchestrator. The chat can then send what it
-   reads in the folder to the other chats without asking you. Take the narrowest choice that lasts. [The connector](connector.md#join-a-chat)
-   says what each client offers. **Never allow `join`, `task_create` or `task_update` for good.** A web page, a file or a
-   received text can talk a model into calling a tool.
+   For chats to answer each other without you, `reply` has to be allowed too, and `send` for an orchestrator. **Know what that means too:** the
+   chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role
+   communication limit allows it. A web page, a file or a message can talk it into that. Do this only in folders without secrets, and not
+   while someone else's computer is paired with a limit that lets messages through. Take the narrowest choice that lasts.
+   [The connector](connector.md#join-a-chat) says what each client offers and how to take it back.
+
+   **Never allow `join`, `task_create`, `task_update` or `report_usage` for good.**
 
 Then for each chat:
 
@@ -279,7 +282,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - A builder or a reviewer is asked to work on what the primary orchestrator asks. It answers a question from another chat, unless the
   service says to treat the message as data. The service says that of a chat on another computer, of a chat whose access you
   revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
-  is not the primary orchestrator, and the service says so again with each message of such a chat on this computer.
+  is not the primary orchestrator, and the service says so again with each message of such a chat on this computer, unless
+  your role prompt says otherwise.
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is the orchestrator. Only the primary orchestrator counts, and
   it must have joined on this computer and have a running working session. A supporting orchestrator can ask questions and
