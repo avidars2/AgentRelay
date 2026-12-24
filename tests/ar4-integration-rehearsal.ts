@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { gitIn, rehearse } from "./ar4-integration-rehearse.js";
-import { disposable } from "./helpers.js";
+import { disposable, installedPackages } from "./helpers.js";
 
 const revision = "a98988b07a3959491ce7b5f9aba22a9651d57ee1";
 const sibling = realpathSync(resolve(process.env.AGENTRELAY_TEST_REPO ?? "../AgentRelayTest"));
@@ -40,7 +40,7 @@ test("fixtures-v1 of the sibling, copied: verification, the offline probe and a 
   mkdirSync(here);
   cpSync("dist", join(here, "dist"), { recursive: true });
   writeFileSync(join(here, "package.json"), '{"type":"module"}');
-  symlinkSync(resolve("node_modules"), join(here, "node_modules"), "junction");
+  symlinkSync(installedPackages(), join(here, "node_modules"), "junction");
   const probe = execFileSync(process.execPath, ["dist/tests/managed-probe.js", "--offline", "--ar3"],
     { cwd: here, encoding: "utf8", env: { PATH: process.env.PATH, HOME: parent }, timeout: 120_000 });
   for (const part of [/live: false/, /replayDenied: true/, /recovered: 1/, /contentVerified: true/]) assert.match(probe, part);

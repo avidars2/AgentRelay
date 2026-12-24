@@ -3,12 +3,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { eventsProtocol, paths } from "../dashboard/src/live/contracts/wire.js";
 import { createHost } from "../src/dashboard/host/index.js";
 import { createPlaceholderProviders } from "../src/dashboard/host/placeholders.js";
-import { cleanupChild } from "./helpers.js";
+import { cleanupChild, installedPackages } from "./helpers.js";
 import { call, fakeTime, json, place, signIn, tab, within } from "./ar4-host-support.js";
 
 const launch = (...args: string[]) =>
@@ -39,7 +39,7 @@ test("a second Ctrl+C during the stop changes nothing and the lock is removed", 
   cpSync("dist/dashboard", join(root, "dist", "dashboard"), { recursive: true });
   mkdirSync(join(root, "dashboard"));
   cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   // Only the terminal is pretended. It is what lets the link be printed.
   const child = spawn(process.execPath, ["--import", "data:text/javascript,process.stdout.isTTY=true",

@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, connect, type AddressInfo } from "node:net";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
@@ -15,7 +15,7 @@ import { lockName } from "../src/dashboard/host/lock.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback } from "./ar4-devices-kit.js";
 import { call, json, place, signIn, tokenOf, within } from "./ar4-host-support.js";
-import { cleanupChild } from "./helpers.js";
+import { cleanupChild, installedPackages } from "./helpers.js";
 
 const left = (directory: string) => readdirSync(directory, { recursive: true }).map(String)
   .filter(name => name.endsWith(".sock") || name.endsWith(".lock") || name.endsWith(".takeover")).sort();
@@ -168,7 +168,7 @@ test("the real command serves an empty workspace, prints a new link when asked a
   cpSync("dist/dashboard", join(root, "dist", "dashboard"), { recursive: true });
   mkdirSync(join(root, "dashboard"));
   cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   function run(terminal: boolean, ...args: string[]) {
     // Only the terminal is pretended. It is what lets the link be printed.
