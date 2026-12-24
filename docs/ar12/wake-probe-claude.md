@@ -25,8 +25,8 @@ day, and **the panel chat woke**: see
   more options than these, so this is close to the panel and not the panel.
 - Sign-in: the subscription login the client already had. No API key.
 - Model: Claude Haiku 5.5. Turns with a model call: **37** of about 40.
-  The panel run came later and is not counted: at least three more, the
-  join and two wakes.
+  The panel run came later and is not counted: at least five more, the
+  join and four wakes.
 - A wake counts only as an `inbox` call in `calls.jsonl` that returned the
   message. The drivers recorded what they typed.
 
@@ -109,7 +109,7 @@ user's permissions, which the install guide has to say.
 
 ## In the VS Code panel
 
-**Run, two wakes so far, see [below](#first-run-in-the-real-panel).** The folder
+**Run, four wakes, see [below](#first-run-in-the-real-panel).** The folder
 `<repository>/ignored/ar12/ws-claude` holds the mod variant in
 `.claude/skills/agentrelay-probe/`, written by `make.mjs`. Nothing under
 `~/.claude` is changed, no marketplace is added and mods need no opt-in.
@@ -183,11 +183,13 @@ the panel with `CLAUDE_CODE_ENTRYPOINT=claude-vscode`.
 | --- | --- |
 | 52 s | 2.4 |
 | 10 min 30 s | 1.2 |
+| about 80 min | 3.3 |
+| about 3.5 hours, about 5 hours after joining | 1.6 |
 
 The chat had the user's other MCP servers available.
 
-Two wakes so far, the longer after ten idle minutes. Hours of idling, Stop and
-a window reload are not yet run in the panel.
+All four worked. This is the test kit in the real VS Code panel, not the built plugin and service.
+Stop, a window reload and `/clear` in the panel are still not proven.
 
 ## Seen on the way
 
@@ -209,7 +211,7 @@ a window reload are not yet run in the panel.
 
 ## Not established
 
-In the panel: idle for hours, Stop, a window reload and a second chat.
-Anywhere: idle for hours or past the one-hour cache, sleep of the computer, a
+In the panel: Stop, a window reload, `/clear` and a second chat. In a terminal: idle
+for hours or past the one-hour cache. Anywhere: sleep of the computer, a
 resumed chat, a chat that was open before the install, other models, Windows,
 and how often a model ignores a notice. Each cell above is one run.

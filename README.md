@@ -34,8 +34,9 @@ that client. Wakes and texts between agents have limits, and "Freeze all" stops 
 
 Chats on two paired computers can write to each other too, when both operators allow it.
 
-It is tested with simulated clients. In terminal sessions on one Mac, idle Claude Code, Codex
-and Antigravity chats were woken by a text, and none spent a turn without one. **Nobody has tried any of it
+It is tested with simulated clients. In the last run, in terminal sessions on one Mac, idle
+Claude Code, Codex and Antigravity chats were woken by a text, and none spent a turn without one.
+An earlier run found faults that are fixed. **Nobody has tried any of it
 in the VS Code panel**, on Windows, on Linux or with two real computers.
 
 [Install, recovery and rollback](docs/ar12/guide.md) ·

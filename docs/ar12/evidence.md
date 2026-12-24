@@ -53,7 +53,7 @@ build, one at a time: no route needed, Codex never started, the listening chat n
 a mod that submits nothing or adds a word, no chain limit, no limit for one agent, "Let
 them go on" without effect, no hourly limit, a freeze that does not stop, a look that proves
 nothing, a wrong client, a missing sender and a missing folder. The rehearsal failed for
-all 14.
+all 14, on the code of `fc35e62`.
 
 **It did not notice that real Claude Code refused the plugin**, because its stand-in
 for that client loads the mod without the client's own check. That is still so. Two other checks cover it now:
@@ -70,7 +70,7 @@ Both services run on loopback in one process, with simulated credential stores.
 3. The sender is paused, and then everything is frozen, on the sender's side. The other
    service hands over nothing and wakes nobody until that ends.
 
-It failed for each of 6 single faults: a hold that is not said or not obeyed, a freeze there that
+On the code of `fc35e62` it failed for each of 6 single faults: a hold that is not said or not obeyed, a freeze there that
 is not obeyed, own rules that are not asked, a result that is not told, chats that are never named.
 
 ## Threats
@@ -167,7 +167,8 @@ costs.
 
 **Not covered.** An agent that knows the id of a private Codex chat which nobody else named
 can have that chat woken. Ten minutes after a start the service no longer waits for an agent that is away, so
-until that one is back, another agent that names the same chat can have it woken. The chat gets the fixed notice and nothing else, see
+until that one is back, another agent that names the same chat can have it woken. **The page does not show
+that:** the false agent has a plain "wakes" until the true one is back. The chat gets the fixed notice and nothing else, see
 [wake.md](wake.md#whose-chat-it-is).
 
 ### Authority
@@ -400,7 +401,7 @@ test. They have one now.
 
 ### Left open by the reviews
 
-Known and written down in [wake.md](wake.md) and [connector.md](connector.md):
+Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [frames.md](frames.md), the others only here:
 
 - A private Codex chat that no agent named can be woken by an agent that knows its id.
 - In Claude Code, after a call that the client cut off, a text that arrives in the next
@@ -479,15 +480,18 @@ and two tabs are connected.
 
   | One chat that listens, for each hour | Claude Code with the plugin | Antigravity |
   | --- | --- | --- |
-  | Answers of the service to its connector | 80 | 80 |
+  | Answers of the service to its connector | about 90 | 80 |
   | New calls of `listen` by the client | about 45 | 0 |
-  | SQL | about 2,400 | about 2,400 |
-  | Bytes from and to the connector | 6,100 and 3,700 | the same |
+  | SQL | about 2,700 | about 2,400 |
+  | Bytes from and to the connector | about 6,900 and 4,200 | 6,100 and 3,700 |
   | CPU of the service, and of the connector | 1.2 s, and 0.5 s | 0.6 s, and 0.1 s |
   | Bytes and frames to the page | 0 | 0 |
   | Model turns | 0 | 0 |
 
-  Measured for six minutes each and multiplied by ten, with the built connector and a stand-in for the client.
+  Measured for six minutes each, with the built connector and a stand-in for the client. The values of
+  Antigravity and the CPU are those times ten. For Claude Code the rest follows from the 80 seconds of each call: 45
+  calls in an hour, each with one wait of 45 and one of 35 seconds, so 90 answers. SQL and bytes are in proportion
+  to the answers. Six minutes held 8 answers for both clients, so they alone do not show the difference.
 
 ### Text to another machine
 
@@ -568,20 +572,28 @@ stopped, the reason after a revoke, and tests. **They have only tests.**
 | Turns | 11 | 3 | 8 |
 | Of these with no text | **0** | **0** | **0** |
 
-`listen` in Codex answered at once, and the chat went on with its request. No new fault was found.
+`listen` in Codex answered at once, and the chat went on with its request. No new fault was found. No chat
+wrote to another one in this run.
+
+### Claude Code and Codex, each woken by the other
+
+<!-- gate pair run -->
+The pair of the gate, in terminal sessions with the built wake at `fc35e62` and the page open in a browser. **No result yet.**
 
 ### The routes for waking, in the VS Code panel
 
-**With a test kit**, and not with the built service, connector or plugin. Three wakes for each client:
+**With a test kit**, and not with the built service, connector or plugin. Four wakes for each client, and all
+worked. The time is from the trigger to the chat's own `inbox` call:
 
-| Client | Version | Idle for | Turn started after |
+| Client | Version | Idle for | Seconds to `inbox` |
 | --- | --- | --- | --- |
-| Claude Code extension | 2.1.357 | 52 s, 10.5 min, about 80 min | 2.4 s, 1.2 s, 3.3 s |
-| Codex extension | 26.1218 | 35 s, 10 min 26 s, about 90 min | 11.6 s, 11.7 s, 12.2 s |
-| Antigravity extension, `agy` 1.6.4 | 1.6.4 | 41 s, 13 min 50 s, about 90 min | 3.5 s, 5.1 s, 3.5 s |
+| Claude Code extension | 2.1.357 | 52 s, 10.5 min, about 80 min, about 3.5 hours | 2.4, 1.2, 3.3, 1.6 |
+| Codex extension | 26.1218 | 35 s, 10 min 26 s, about 90 min, about 3 h 50 min | 11.6, 11.7, 12.2, 12.0 |
+| Antigravity extension, `agy` 1.6.4 | 1.6.4 | 41 s, 13 min 50 s, about 90 min, about 3 h 50 min | 3.5, 5.1, 3.5, 3.7 |
 
 The records of the test for [Claude Code](wake-probe-claude.md), [Codex](wake-probe-codex.md) and
-[Antigravity](wake-probe-antigravity.md) describe the first two. A wake cost two or three model calls in
+[Antigravity](wake-probe-antigravity.md) have the details. **Stop, a window reload and `/clear` in the panel are
+still not proven**, also not with the kit. A wake cost two or three model calls in
 the terminal tests of the kit. After Esc no route woke a chat there until its user wrote again.
 
 What is left to try is in [wake.md](wake.md#to-be-tried) and [connector.md](connector.md#to-be-tried).
@@ -612,6 +624,11 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 - the built connector, wake and plugin in the VS Code panel of any client,
 - a join with a name, and so the Keychain or Windows data protection,
 - a second chat with the same name, and the same agent after quit and resume,
+- quit and resume in Claude Code after `/clear`. The key belongs to the conversation that the connector started with, and
+  the resumed one has another id. So it should be a new agent, also with a name. That is concluded from the code
+  and the first record,
+- an Antigravity chat whose session ran out and was extended. Its listening has ended by then, and the chat must be
+  asked to listen again. That follows from the code,
 - the install for one user, the task tools and `report_usage`,
 - the limits of chains and "Let them go on", and the hourly limit of wakes,
 - a window reload and a resume, and the question before `inbox` when it is not allowed,
@@ -637,8 +654,8 @@ with a real chat of another computer.
 **Versions:** only those above. Codex was an alpha. The plugin uses `$.prompt.submit` and
 `$.mcp`, and the wake uses `codex queue`. An update of a client can change them.
 
-**Time:** the longest idle time before a wake was about 90 minutes in the panel, with the test
-kit, and about twelve minutes with the built wake. More hours, a night and a sleeping computer were not tried. A text fails after two
+**Time:** the longest idle time before a wake was almost four hours in the panel, with the test
+kit, and about twelve minutes with the built wake. Hours with the built wake, a night and a sleeping computer were not tried. A text fails after two
 hours, so one that is written in the evening is gone in the morning.
 
 **Length of use:** no store was used for days. `dash_wakes` is never shortened.
@@ -646,13 +663,16 @@ hours, so one that is written in the evening is gone in the morning.
 ## What only the owner can check
 
 1. A Claude Code chat and a Codex chat in the VS Code panel join, and each is woken by a
-   text of the other while idle. This spends turns of both subscriptions. In terminal
-   sessions it worked.
+   text of the other while idle. Both texts are seen in the dashboard, and "Freeze all" stops a new one.
+   This spends turns of both subscriptions. In terminal sessions a text of Codex woke Claude Code, with
+   the patched plugin and before the fixes. A text of Claude Code to an idle Codex chat was never tried with
+   the built wake.
 2. In the panel: a window reload, Stop and then a text, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
-4. The wake after hours of idle time, with the built parts.
+4. The wake after hours of idle time, with the built parts. Only the test kit was tried for that long.
 5. Text between two real computers, with a person at each of them.
-6. Whether these stay as they are: Claude Code after `/clear` is the same agent, no limit of
+6. AR12 on Windows, and what Linux needs, or acceptance without them.
+7. Whether these stay as they are: Claude Code after `/clear` is the same agent, no limit of
    wakes for the workspace, one closed agent holds back all Codex wakes for ten minutes after a
    restart, and two hours until a text fails.
 
@@ -664,7 +684,7 @@ From the [brief](../milestones/AR12.md#proposed-checklist).
 | --- | --- |
 | A Claude Code chat and a Codex chat in VS Code join | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. Only the owner can do it |
 | The owner gives each a session | **Not met.** The same |
-| He sends from one to the other while both are idle | **Not met.** The same |
-| He sees both texts in the dashboard | **Not met.** The same |
-| He stops it with freeze | **Not met.** The same |
+| He sends from one to the other while both are idle | **Not met.** Both directions are shown with simulated clients only. In terminal sessions a text of Codex woke an idle Claude Code chat, with the patched plugin and before the fixes. A text of Claude Code to an idle Codex chat was not tried with the built wake. Codex was woken by a text of Antigravity |
+| He sees both texts in the dashboard | **Not met.** The service showed real chats in terminal sessions. No record says that the page was open in a browser |
+| He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. Texts and wakes stopped there, but not between this pair |
 | He records acceptance | Only the owner |

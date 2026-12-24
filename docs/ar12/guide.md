@@ -59,8 +59,8 @@ Then for each chat:
 For a chat on another computer, go on with [two computers](#chats-on-two-computers).
 
 To undo the install, see the end of each client's part in
-[connector.md](connector.md#before). For one folder that was *seen* in all three
-clients.
+[connector.md](connector.md#before). For the connector in one folder that was *seen* in all
+three clients. For the plugin it was *not tried*.
 
 ## When something does not work
 
@@ -149,13 +149,15 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
 
 ### After `/clear`
 
-Each client does something else. *Seen* in terminal sessions, but for the line marked with a star.
+Each client does something else. *Seen* in terminal sessions, but for what is marked with stars.
 
 | Client | What happens | What to do |
 | --- | --- | --- |
-| Claude Code | The cleared chat **is still the same agent**, with its session and tier, and it is the one that is woken | Nothing. If the new conversation should not have these rights, revoke the agent |
+| Claude Code | The cleared chat **is still the same agent**, with its session and tier, and it is the one that is woken | Nothing, while the window stays open. After quit and resume it is a new agent, also with a name \*\*. Revoke the old one. If the new conversation should not have these rights, revoke the agent at once |
 | Codex | It is a new agent. The old one goes about a minute later | Join again. Revoke the old agent and start a session for the new one |
 | Antigravity | The connector refuses the new conversation. The earlier one goes on being woken, and you do not see it. Asking the new one to join ends that listening | Ask it to join, so that the listening ends. Then restart the client and join \*. Revoke the old agent |
+
+\*\* Concluded from the code and the first run with real clients, and *not tried*.
 
 `/resume` in Claude Code to another chat in the same window, and `/new` in Codex, do
 the same as `/clear` there.
@@ -286,11 +288,18 @@ version accepted the kept key of a chat, with its session, role and tier.
    ```
 
    On Windows it is the folder `%LOCALAPPDATA%\AgentRelay\ar3`. *Not tried.*
+
+   **The copy holds the running sessions of all chats, and all texts.** Who puts it back later gives these sessions back,
+   and a key with a name that is still in the store of the computer is accepted again. So revoke again after
+   restoring it. Delete the copy when you no longer need it. *This follows from the code and was not tried.*
 2. Let the chats finish. Read what still waits. The older version cannot deliver it.
 3. **Revoke every joined chat**, under Machines in the list of working sessions. Their tasks stay. Hand them over first if somebody
    should go on with them.
    **Chats of another computer too**, and on that computer the chats of this one. The older version has no text
    for them, and their sessions would stay.
+   **The pairing stays too**, with the trust and its key. The older version can pair as well, so with `--lan` the
+   two computers link again. To end that, first remove the trust in the other machine and forget it, under Machines, as in step 1 of the
+   [AR4 rollback](../ar4/handoff.md#rollback).
 4. Remove the routes that you added only for text. In the older version a route is a
    rule for tasks alone, and it stays in force there.
 5. Freeze, then stop the service with Ctrl+C.
@@ -319,7 +328,8 @@ see [connector.md](connector.md#the-name-and-the-key). *Not tried with a real st
 
 ### Start the older version
 
-1. Check out the older commit, or revert the merge if AR12 was merged. Run `npm ci`,
+1. Check out the older commit, or revert the merge if AR12 was merged. **Delete the folder `dist`**, because a
+   build deletes nothing, and a connector that you did not remove would still start from it. Run `npm ci`,
    `npm run build` and the two steps for the page again.
 2. Start it with `npm run dashboard`. It is still frozen.
 3. Look at the open tasks, then resume.
