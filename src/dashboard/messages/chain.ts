@@ -3,7 +3,9 @@
 // - The depth of a chain. A text is one deeper than the deepest one that its
 //   sender was handed or that waits for it, so two agents that answer each other
 //   reach the limit, whether they read, reply or write anew.
-// - How many texts one agent has written to agents, read or not.
+// - How many texts one agent has written to agents, read or not. Its texts to the
+//   operator have a count of their own with the same limit, so that an agent
+//   that may not write to agents any more can still answer the operator.
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Address, EndedChain, WorkspaceView } from "../../../dashboard/src/contracts.js";
@@ -11,8 +13,9 @@ import { bounds, MessageRefused, type Posted } from "./input.js";
 
 // The start values of AR12 and the highest ones accepted. What counts are the
 // stored ones.
-// chain: depth. perAgent: texts of one agent to agents since the operator took part.
-// unread: texts of one agent that may wait for one reader at a time.
+// chain: depth. perAgent: texts of one agent to agents since the operator took
+// part, and as many to the operator. unread: texts of one agent that may wait
+// for one reader at a time, and copies of its texts for the orchestrator.
 export const textLimits = {
   chain: { first: 10, most: 50 }, perAgent: { first: 30, most: 200 }, unread: { first: 10, most: bounds.waiting }
 } as const;
@@ -33,6 +36,10 @@ export function openChains(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS dash_chain_texts (message INTEGER PRIMARY KEY, depth INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_chain_agents (agent TEXT PRIMARY KEY, depth INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_chain_written (agent TEXT PRIMARY KEY, texts INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_chain_answers (agent TEXT PRIMARY KEY, texts INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_copies_full (
+      sender TEXT PRIMARY KEY, at INTEGER NOT NULL, address TEXT NOT NULL, reply_to TEXT
+    ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_chain_ended (
       at INTEGER NOT NULL, sender TEXT NOT NULL, address TEXT NOT NULL, reply_to TEXT, name TEXT NOT NULL,
       PRIMARY KEY (sender, address, name)
@@ -59,6 +66,12 @@ export function openChains(db: DatabaseSync) {
     (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
   const addText = db.prepare("INSERT INTO dash_chain_texts VALUES (?, ?)");
   const count = db.prepare("INSERT INTO dash_chain_written VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
+  const answersOf = db.prepare(`SELECT COALESCE((SELECT texts FROM dash_chain_answers WHERE agent = ?), 0) AS texts,
+    (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
+  const countAnswer = db.prepare("INSERT INTO dash_chain_answers VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
+  const addFull = db.prepare("INSERT OR IGNORE INTO dash_copies_full VALUES (?, ?, ?, ?)");
+  const forgetFull = db.prepare("DELETE FROM dash_copies_full WHERE sender = ?");
+  const full = db.prepare("SELECT * FROM dash_copies_full ORDER BY at, sender");
   const hear = db.prepare("INSERT INTO dash_chain_agents SELECT ?, depth FROM dash_chain_texts WHERE message = ? " +
     "ON CONFLICT(agent) DO UPDATE SET depth = max(depth, excluded.depth)");
   const addEnded = db.prepare(`INSERT OR IGNORE INTO dash_chain_ended SELECT ?, ?, ?, ?, ?
@@ -67,9 +80,11 @@ export function openChains(db: DatabaseSync) {
   const forgetEnded = db.prepare("DELETE FROM dash_chain_ended WHERE name = ?");
   // What a crash in between leaves is gone after the next reset. The counts go
   // last, because they say below that there is something to reset.
-  const forget = ["ended", "agents", "texts", "written"].map(table => db.prepare(`DELETE FROM dash_chain_${table}`));
+  const forget = ["ended", "agents", "texts", "written", "answers"].map(table => db.prepare(`DELETE FROM dash_chain_${table}`));
   // Nothing was written since, so an action of the operator costs nothing.
-  let empty = !db.prepare("SELECT 1 FROM dash_chain_written LIMIT 1").get();
+  let empty = !db.prepare("SELECT 1 FROM dash_chain_written UNION ALL SELECT 1 FROM dash_chain_answers LIMIT 1").get();
+  const stoppedRow = (row: Record<string, unknown>): EndedChain => ({ at: Number(row.at), sender: String(row.sender),
+    to: JSON.parse(String(row.address)) as Address, replyTo: row.reply_to === null ? null : String(row.reply_to) });
 
   return {
     limit,
@@ -92,6 +107,23 @@ export function openChains(db: DatabaseSync) {
           ? new TextRefused("chain_ended", `Agents have written ${chain} texts in a row without the operator. ${untilThen}`)
           : new TextRefused("write_limit", `This agent has written ${perAgent} texts to agents without the operator. ${untilThen}`) };
     },
+    // The same for a text whose only reader is the operator. Null: it may go.
+    nextAnswer({ sender, to, replyTo }: Posted, at: number): { refused: TextRefused; news: boolean } | null {
+      const { texts, perAgent } = answersOf.get(sender) as Record<"texts" | "perAgent", number>;
+      if (texts < perAgent) return null;
+      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, "perAgent").changes > 0,
+        refused: new TextRefused("write_limit", `This agent has written ${perAgent} texts to the operator without an answer. ${untilThen}`) };
+    },
+    // Inside the transaction that stores that text.
+    addAnswer(sender: string) {
+      countAnswer.run(sender);
+      empty = false;
+    },
+    // A text was refused because the orchestrator has no place for its copy. True
+    // when that is news. It is over once a copy of this sender was stored.
+    copyRefused: ({ sender, to, replyTo }: Posted, at: number) => addFull.run(sender, at, JSON.stringify(to), replyTo).changes > 0,
+    copyStored(sender: string) { forgetFull.run(sender); },
+    copiesFull: () => full.all().map(stoppedRow),
     // Inside the transaction that stores the text.
     add(message: number, sender: string, depth: number) {
       addText.run(message, depth);
@@ -101,11 +133,9 @@ export function openChains(db: DatabaseSync) {
     // This agent was handed this text.
     heard(agent: string, message: number) { hear.run(agent, message); },
     // For the view: the limits, and whom one has stopped since the last reset.
-    report: (): NonNullable<WorkspaceView["chains"]> => ({
+    report: (): Omit<NonNullable<WorkspaceView["chains"]>, "copiesFull"> => ({
       ...limitsShown.get() as { limit: number; perAgent: number }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
-      ended: ended.all().map((row): EndedChain => ({ at: Number(row.at), sender: String(row.sender),
-        to: JSON.parse(String(row.address)) as Address, replyTo: row.reply_to === null ? null : String(row.reply_to),
-        limit: row.name as NonNullable<EndedChain["limit"]> }))
+      ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]> }))
     }),
     // Every chain and count starts again. A text that still waits counts as a new
     // start. False when there was nothing to reset. Outside a transaction.

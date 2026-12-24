@@ -53,17 +53,74 @@ test("a text whose copy has no place at the orchestrator is refused, and the ope
   const { f, sable, iris, irisId } = await pair(t);
   const lead = await chat(f);
   const leadId = await f.start(lead, "Fable", "orchestrator");
-  f.app.messages.setTextLimit("perAgent", 200);
+  const moss = await chat(f);
+  await f.start(moss, "Moss", "builder");
+  f.app.messages.setTextLimit("unread", 25);
   for (let count = 0; count < 50; count++) {
-    assert.equal((await write(sable, { agent: irisId }, `Text ${count}`)).error, undefined);
+    assert.equal((await write(count % 2 ? moss : sable, { agent: irisId }, `Text ${count}`)).error, undefined);
     if (count % 10 === 9) await iris.reads();
   }
+  f.app.messages.setTextLimit("unread", 50);
   assert.equal((await write(sable, { agent: irisId }, "Unseen")).error, "copy_full");
   assert.ok(!texts(f).includes("Unseen"));
   await tell(f, leadId, "Look at your copies");
   assert.equal(stateOf(f, "Look at your copies").state, "queued");
   await lead.reads();
   assert.equal((await write(sable, { agent: irisId }, "Seen")).error, undefined);
+});
+
+test("unread copies stop only the agent that wrote them, and the view shows it while it lasts", slow, async t => {
+  const { f, sable, iris, sableId, irisId } = await pair(t);
+  const [lead, moss] = [await chat(f), await chat(f)];
+  await f.start(lead, "Fable", "orchestrator");
+  await f.start(moss, "Moss", "builder");
+  for (let count = 0; count < 10; count++) assert.equal((await write(sable, { agent: irisId }, `Text ${count}`)).error, undefined);
+  await iris.reads();
+  assert.deepEqual(f.view().chains!.copiesFull, []);
+  for (let times = 0; times < 2; times++) assert.equal((await write(sable, { agent: irisId }, "Unseen")).error, "copy_full");
+  f.settled("a copy without a place");
+  const shown = () => f.view().chains!.copiesFull!.map(({ at: _, ...row }) => row);
+  const row = { sender: sableId, to: { kind: "agent", id: irisId }, replyTo: null };
+  assert.deepEqual([shown(), f.view().chains!.ended], [[row], []]);
+  assert.equal((await write(moss, { agent: irisId }, "From Moss")).error, undefined);
+  // The operator lets the agents go on, but only reading makes room for copies.
+  await act(f, { kind: "chain_resume" });
+  assert.deepEqual(shown(), [row]);
+  await lead.reads();
+  f.settled("copies that were read");
+  assert.deepEqual(shown(), []);
+  assert.equal((await write(sable, { agent: irisId }, "Seen")).error, undefined);
+});
+
+test("an agent answers the operator only so often until the operator writes again, apart from its texts to agents", slow, async t => {
+  const { f, sable, iris, sableId, irisId } = await pair(t);
+  await tell(f, irisId, "Look at the hall");
+  const [first] = (await iris.call("inbox")).texts!;
+  const answer = async (who = iris) => (await who.call("reply", { opId: opId(), message: first!.message, text: "Looking" })).error;
+  for (let count = 0; count < 30; count++) assert.equal(await answer(), undefined);
+  for (let times = 0; times < 2; times++) assert.equal(await answer(), "write_limit");
+  assert.equal(f.view().messages.length, 31);
+  assert.ok(texts(f).includes("Look at the hall"));
+  f.settled("the last answer");
+  assert.deepEqual(f.view().chains!.ended.map(({ at: _, ...row }) => row),
+    [{ sender: irisId, to: { kind: "agent", id: "operator" }, replyTo: first!.message, limit: "perAgent" }]);
+  // Its texts to agents are counted apart, in both directions.
+  assert.equal((await write(iris, { agent: sableId }, "To Sable")).error, undefined);
+  // Nothing was written to an agent when the service starts again, and still the operator resets it.
+  await edit(f, "DELETE FROM dash_chain_written");
+  const back = await chat(f, iris.identity);
+  assert.equal(await answer(back), "write_limit");
+  await tell(f, irisId, "Go on");
+  assert.deepEqual(f.view().chains!.ended, []);
+  assert.equal(await answer(back), undefined);
+  f.app.messages.setTextLimit("perAgent", 1);
+  assert.equal(await answer(back), "write_limit");
+  assert.equal((await write(back, { agent: sableId }, "Still")).error, undefined);
+  assert.equal((await write(back, { agent: sableId }, "Too many")).error, "write_limit");
+  await act(f, { kind: "chain_resume" });
+  assert.equal((await write(back, { agent: sableId }, "Again")).error, undefined);
+  assert.equal(await answer(back), undefined);
+  void sable;
 });
 
 test("the calls in a minute are counted for the key, also over new connections", slow, async t => {
@@ -93,7 +150,7 @@ test("one agent can write only so many texts until the operator takes part, howe
   assert.equal(f.view().messages.length, 30);
   f.settled("a count that ended");
   const { ended, ...limits } = f.view().chains!;
-  assert.deepEqual(limits, { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200 });
+  assert.deepEqual(limits, { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [] });
   assert.deepEqual(ended.map(({ at: _, ...row }) => row),
     [{ sender: f.agent("Sable").id, to: { kind: "role", role: "reviewer" }, replyTo: null, limit: "perAgent" }]);
   // Across a restart, and until the operator writes to any agent.
@@ -240,11 +297,24 @@ test("two agents that name one chat for waking get no wake, and the view marks b
   const sableId = await f.start(sable, "Sable", "builder");
   assert.deepEqual([f.app.claimsOf(irisId), f.app.claimsOf(sableId)], [null, null]);
   assert.deepEqual([f.agent("Iris").wakeShared, f.agent("Sable").wakeShared], [true, true]);
+  // One that is away still counts, so the other claim never stands alone.
   await sable.leave();
-  await until(() => !f.agent("Iris").wakeShared, "the end of the second claim");
-  f.settled("a claim that is gone");
-  assert.deepEqual(f.app.claimsOf(irisId)!.wake, wake);
-  assert.equal(f.agent("Sable").claims, null);
+  await until(() => f.agent("Sable").claims === null, "the end of the second connection");
+  f.settled("a chat that is away");
+  assert.deepEqual([f.app.claimsOf(irisId), f.agent("Iris").wakeShared, f.agent("Sable").wakeShared], [null, true, true]);
+  // It is over when it says something else, or its session ends.
+  const back = await chat(f, sable.identity, null);
+  assert.equal(f.app.claimsOf(irisId), null);
+  await back.call("hello", { client: "codex", wake: { ...wake, thread: "th_sable" } });
+  assert.deepEqual([f.app.claimsOf(irisId)!.wake, f.agent("Iris").wakeShared], [wake, undefined]);
+  await back.leave();
+  const third = await chat(f, sable.identity, null);
+  await third.call("hello", { client: "codex", wake });
+  await third.leave();
+  assert.equal(f.app.claimsOf(irisId), null);
+  await revoke(f, sableId);
+  f.settled("a revoked claim");
+  assert.deepEqual([f.app.claimsOf(irisId)!.wake, f.agent("Iris").wakeShared], [wake, undefined]);
   assert.ok(!JSON.stringify(f.view()).includes("th_iris"));
 });
 

@@ -177,7 +177,9 @@ them to its store. A connector sends no other part of its environment.
 When two connected agents with running sessions name the same `session` or
 `thread`, the service wakes neither of them, because nobody knows whose chat it
 is. Upper and lower case count as the same. Both calls succeed, and the dashboard
-marks both agents. It is over when one of them is gone.
+marks both agents. An agent whose connection ended still counts with what it
+named last, until its session ends or it says something else. A restart of the
+service forgets that.
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier
@@ -433,8 +435,9 @@ queued ──handed over──> delivered ──acknowledge, reply──> acknow
 - A text that waits fails two hours after it was written, as for guests. A
   text that is older is also not repeated.
 - A text of an agent that waits fails as soon as the operator closes its route,
-  sets the tier of the route or of the sender to `A`, or revokes the access of
-  the sender. It does not come back when the route is opened again. The copy for
+  sets the tier of the route or of the sender to `A`, changes the role of the
+  sender or of the reader so that no route allows it any more, or revokes the
+  access of the sender. It does not come back when the route is opened again. The copy for
   the orchestrator stays.
 - Texts for a session that is over for good fail at once: its access was revoked,
   or its key got a new session. A session that has only expired can be extended,
@@ -454,13 +457,14 @@ queued ──handed over──> delivered ──acknowledge, reply──> acknow
 For one reader at most 50 texts of the operator, 50 texts of agents and, for
 the orchestrator, 50 copies wait. Each kind has its own places, so agents can
 never take a place of the operator. Of one sender at most 10 texts wait for one
-reader. This number is stored. The operator's own places work as before: a text
+reader, and at most 10 copies for the orchestrator. This number is stored. The operator's own places work as before: a text
 too many is recorded as `failed`. For an agent nothing is stored:
 
 - `reader_full`: the reader has no place for a text of this agent. Try again
   when it has read some.
-- `copy_full`: the orchestrator has 50 unread copies. No agent text that needs a
-  copy is taken until it reads some, or until they are two hours old.
+- `copy_full`: the orchestrator has 10 unread copies of texts of this agent, or 50
+  of all. This agent's texts to agents are refused until the orchestrator reads
+  some, or until they are two hours old. The dashboard shows it while it lasts.
 
 ## Repeats
 
@@ -485,7 +489,11 @@ operator can set 1 to 50.
 Besides, one agent may write 30 texts to agents, read or not, until the operator
 takes part again. The next one is refused with `write_limit`.
 
-Texts of the operator and replies to the operator count in neither. A copy counts
+Replies to the operator have a count of their own: 30 of one agent until the
+operator takes part again, then `write_limit`. They do not use up the 30 texts to
+agents, nor the other way round, and they have no depth.
+
+Texts of the operator count in none of these. A copy counts
 for the orchestrator like any text that it was handed, so a chain that ended can
 stop the orchestrator too. It has no allowance past the limit.
 
@@ -523,9 +531,9 @@ and counts are stored and survive a restart.
 | `no_route` | `send`, `reply` | No route lets this role write to that role |
 | `route_tier` | `send`, `reply` | The tier of the sender or of the route is `A` |
 | `chain_ended` | `send`, `reply` | The chain has reached its limit. The operator has to [take part](#chains) |
-| `write_limit` | `send`, `reply` | This agent has written too many texts to agents. The operator has to [take part](#chains) |
+| `write_limit` | `send`, `reply` | This agent has written too many texts to agents, or too many to the operator. The operator has to [take part](#chains) |
 | `reader_full` | `send`, `reply` | Too many texts wait for the reader, of this agent or of all. Try later |
-| `copy_full` | `send`, `reply` | The orchestrator has too many unread copies. Try later |
+| `copy_full` | `send`, `reply` | The orchestrator has too many unread copies, of this agent's texts or of all. Try later |
 | `credential` | `send`, `reply` | The text looks like it holds a password or token |
 | `op_conflict` | `send`, `reply` | This `opId` was used for another text |
 

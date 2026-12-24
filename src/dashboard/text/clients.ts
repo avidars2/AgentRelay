@@ -115,10 +115,25 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // For the operator, by key. No id of a chat, because the page needs none.
   const shown = (): ReadonlyMap<string, ShownClaims> => new Map([...connections].flatMap(([{ fingerprint }, { claims }]) => claims
     ? [[fingerprint, { client: claims.client, version: claims.version ?? null, folder: claims.folder ?? null, wake: claims.wake.route }] as const] : []));
-  // Agents that name the same chat as another connected agent. Nobody knows
-  // to which of them it belongs.
+  // The chat that an agent named before its connection ended, in memory only. It
+  // still counts while the session runs. Otherwise a false claim would stand
+  // alone as soon as the true chat is away.
+  const away = new Map<string, string>();
+  function awayNow() {
+    const now: [agent: string, target: string][] = [];
+    for (const [agent, target] of away) {
+      const grant = rules.grantOf(agent);
+      if (!grant) away.delete(agent);
+      else if (running(grant)) now.push([agent, target]);
+    }
+    return now;
+  }
+
+  // Agents that name the same chat as another agent. Nobody knows to which of
+  // them it belongs.
   function shared(): ReadonlySet<string> {
     const owners = new Map<string, string[]>();
+    for (const [agent, target] of awayNow()) owners.set(target, [...owners.get(target) ?? [], agent]);
     for (const { claims, agent } of connections.values()) {
       const target = targetOf(claims);
       if (target !== null && agent !== null) owners.set(target, [...owners.get(target) ?? [], agent]);
@@ -164,6 +179,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
     connection.claims = claims;
     follow(connection, rules.grantOfKey(caller.fingerprint));
+    // What it says now replaces what it said before.
+    if (connection.agent !== null) away.delete(connection.agent);
     announce();
     const { agent } = connection;
     const grant = agent === null ? null : rules.grantOf(agent);
@@ -405,6 +422,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     left(caller: Caller) {
       const connection = connections.get(caller);
       connections.delete(caller);
+      const target = targetOf(connection?.claims ?? null);
+      if (connection?.agent && target !== null) away.set(connection.agent, target);
       for (const entry of [...connection?.waits ?? []]) finishSafely(entry, "stopped");
       announce();
     },
@@ -428,11 +447,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
     // SEAM for #62. What a connected agent with a running session says about
     // itself, or null. Claims of that agent. Use them for this agent only. Null
-    // also while another such agent names the same chat: a wake for one could
-    // then start a turn of the other.
+    // also while another agent with a running session names the same chat, or did
+    // when its connection ended: a wake for one could then start a turn of the
+    // other. A restart of the service forgets who is away.
     claimsOf(agent: string): Claims | null {
       let own: Claims | null = null;
-      const others = new Set<string>();
+      const others = new Set(awayNow().filter(([session]) => session !== agent).map(([, target]) => target));
       for (const [caller, { claims }] of connections) {
         const session = claims && running(rules.grantOfKey(caller.fingerprint))?.session;
         if (!session) continue;

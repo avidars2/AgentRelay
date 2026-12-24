@@ -115,7 +115,7 @@ const reasons = {
   // Otherwise two agents would keep giving each other turns nobody asked for.
   recorded: "Recorded only. An answer to an answer is not sent on.",
   crowded: "Too many texts already wait for this agent. Send again when some have left.",
-  crowdedCopy: "The orchestrator has too many unread copies of texts between agents. " +
+  crowdedCopy: "The orchestrator has too many unread copies of texts of this agent, or of all agents. " +
     "Nothing was sent. Send again when it has read some."
 };
 // A confirmation only moves forward. Other states never confirm anything.
@@ -359,10 +359,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The operator, the agents and the copies for the orchestrator have places of
   // their own, so nobody can take the last place of another. One agent gets only
-  // a part of those for agents.
+  // a part of those for agents and for copies.
   function isFull(agent: string, sender: string, copy: number) {
     const open = store.open(agent, sender);
-    if (copy) return open.copies >= bounds.waiting;
+    if (copy) return open.copies >= bounds.waiting || open.senderCopies >= chains.limit("unread");
     if (sender === "operator") return open.operator >= bounds.waiting;
     return open.agents >= bounds.waiting || open.sender >= chains.limit("unread");
   }
@@ -402,7 +402,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       reply_to: message.replyTo === null ? null : seqOf(message.replyTo),
       ack: Number(message.ackRequested) });
     targets.forEach((target, position) => store.insertDelivery({ ...target, message: seq, position, changed: at }));
-    if (depth) chains.add(seq, message.sender, depth);
+    if (depth) {
+      chains.add(seq, message.sender, depth);
+      if (targets.some(target => target.copy)) chains.copyStored(message.sender);
+    }
     if (message.kind === "correction" && store.supersede(seq, message.taskId!, message.sender, leads)) {
       store.withdraw(seq, `Not sent. Correction ${idOf(seq)} replaced this text.`, at);
     }
@@ -451,9 +454,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     // Only a text that another agent may read can keep a chain going.
     const readers = recipients.filter(agent => agent !== "operator");
     const depth = sender !== "operator" && readers.length ? nextDepth(message) : 0;
+    const toOperator = sender !== "operator" && !readers.length;
+    if (toOperator) stopAt(chains.nextAnswer(message, clock()));
     const prepared = prepare(message, operation, digest, recipients, false, depth);
     if (depth) refuseFull(prepared);
-    const seq = store.atomic(() => write(prepared));
+    const seq = store.atomic(() => {
+      if (toOperator) chains.addAnswer(sender);
+      return write(prepared);
+    });
     // The operator takes part again. A role that nobody holds is no agent yet.
     if (sender === "operator" && readers.some(agent => !isNextPrimary(agent))) letGoOn();
     dispatch(prepared);
@@ -463,14 +471,22 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function nextDepth(message: Posted) {
     const next = chains.next(message, clock());
     if ("depth" in next) return next.depth;
-    if (next.news) dirty = true;
-    throw next.refused;
+    return stopAt(next);
+  }
+  function stopAt(end: { refused: TextRefused; news: boolean }): never;
+  function stopAt(end: { refused: TextRefused; news: boolean } | null): void;
+  function stopAt(end: { refused: TextRefused; news: boolean } | null) {
+    if (!end) return;
+    if (end.news) dirty = true;
+    throw end.refused;
   }
 
   // Stores nothing for a text that no reader has a place for. Without its copy
   // the orchestrator would not know what the agents write, so then neither.
-  function refuseFull({ targets }: ReturnType<typeof prepare>) {
-    if (targets.some(target => target.reason === reasons.crowdedCopy)) throw new TextRefused("copy_full", reasons.crowdedCopy);
+  function refuseFull({ message, targets }: ReturnType<typeof prepare>) {
+    if (targets.some(target => target.reason === reasons.crowdedCopy)) {
+      stopAt({ refused: new TextRefused("copy_full", reasons.crowdedCopy), news: chains.copyRefused(message, clock()) });
+    }
     if (targets.every(target => target.copy || target.reason === reasons.crowded)) throw new TextRefused("reader_full", reasons.crowded);
   }
 
@@ -619,7 +635,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
 
     letGoOn: () => { unit(letGoOn); },
-    chains: () => chains.report(),
+    chains() {
+      // Only while it lasts. The orchestrator ends it by reading.
+      const refused = chains.copiesFull();
+      const lead = refused.length ? primary("orchestrator") : null;
+      const copiesFull = lead === null ? [] : refused.filter(({ sender }) => isFull(lead, sender, 1));
+      return { ...chains.report(), copiesFull };
+    },
     setTextLimit: (name: LimitName, value: number) => chains.setLimit(name, value),
     lapsed: () => new Map(store.lapsed().map(row => [row.agent, row.total])),
 

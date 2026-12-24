@@ -60,7 +60,8 @@ export type EndedChain = {
   to: Address;
   // The text that it answered, if it answered one.
   replyTo: string | null;
-  // Which limit of chains it reached. Absent: that of a chain.
+  // Which limit of chains it reached. Absent: that of a chain. With perAgent
+  // and the operator as reader it is the count of its texts to the operator.
   limit?: "chain" | "perAgent";
 };
 
@@ -93,8 +94,8 @@ export type Agent = {
   // Null: nothing is known now, because it is no chat that joined, or its
   // connection ended and the service forgot what it said.
   claims?: Claims | null;
-  // Another connected agent names the same chat for waking. The service wakes
-  // neither of them. Absent: nobody does, or it is not reported.
+  // Another agent with a running session names the same chat for waking, or did
+  // before its connection ended. The service wakes neither of them. Absent: nobody does, or it is not reported.
   wakeShared?: true;
 };
 
@@ -229,8 +230,11 @@ export type WorkspaceView = {
   routes: RouteRule[];
   // How many texts agents may write to each other in a row without an action
   // of the operator, the highest limit accepted, and what ended there. perAgent:
-  // how many texts one agent may write to agents without it, read or not.
-  chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[] };
+  // how many texts one agent may write to agents without it, read or not, and as
+  // many to the operator. copiesFull: agents that cannot write now, because the
+  // orchestrator has too many unread copies. That ends when it reads them.
+  chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
+    copiesFull?: Omit<EndedChain, "limit">[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };

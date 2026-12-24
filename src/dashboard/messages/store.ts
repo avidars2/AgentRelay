@@ -108,11 +108,12 @@ export function openStore(db: DatabaseSync) {
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
-  const open = prepare<{ operator: number; agents: number; copies: number; sender: number }>(`SELECT
+  const open = prepare<{ operator: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator') AS operator,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender <> 'operator') AS agents,
       COUNT(*) FILTER (WHERE d.copy = 1) AS copies,
-      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender,
+      COUNT(*) FILTER (WHERE d.copy = 1 AND m.sender = ?2) AS senderCopies
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ?1 AND d.state IN ('queued', 'sent')`);
   const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
