@@ -247,7 +247,7 @@ test("every refusal of the contract reaches the chat with its reason", async t =
     ...["no_session", "expired"].map((code): [string, string[]] => [code, [...text, "acknowledge"]]),
     ...["frozen", "paused", "usage", "untrusted"].map((code): [string, string[]] => [code, text]),
     ["busy", ["wait"]], ["unknown_task", ["send"]], ["unknown_message", ["reply", "acknowledge"]],
-    ...["unknown_agent", "self", "no_route", "route_tier", "chain_ended", "write_limit", "reader_full", "copy_full", "credential", "op_conflict"].map((code): [string, string[]] => [code, ["send", "reply"]])
+    ...["unknown_agent", "self", "no_route", "route_tier", "chain_ended", "write_limit", "reader_full", "copy_full", "copy_elsewhere", "credential", "op_conflict"].map((code): [string, string[]] => [code, ["send", "reply"]])
   ];
   for (const [code, calls] of codes) {
     for (const name of calls) {
@@ -256,7 +256,8 @@ test("every refusal of the contract reaches the chat with its reason", async t =
       assert.deepEqual([reply.isError, reply.value.error], [true, code], name);
       assert.match(String(reply.value.reason), new RegExp(`Refused by the fake service: ${code}`));
       const next = { chain_ended: /Only the operator can lift this.*do not send or reply/, write_limit: /Only the operator can lift this.*do not send or reply/,
-        reader_full: /reader has read.*do not try again/, copy_full: /orchestrator has read.*do not try again/, rate: /for a minute/ }[code];
+        reader_full: /reader has read.*do not try again/, copy_full: /orchestrator has read.*do not try again/,
+        copy_elsewhere: /Only the operator can lift this.*do not try again/, rate: /for a minute/ }[code];
       if (next && name !== "acknowledge") assert.match(String(reply.value.next), next);
       else assert.equal(reply.value.next, undefined);
       // Only then may the text be there already.

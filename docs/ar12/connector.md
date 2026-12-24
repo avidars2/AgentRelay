@@ -153,6 +153,7 @@ you and not to try again by itself.
 | `write_limit` | This agent wrote 30 texts to agents | The same |
 | `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are two hours old |
 | `copy_full` | The orchestrator has 50 unread copies | The orchestrator reads its inbox, or the copies are two hours old |
+| `copy_elsewhere` | The primary orchestrator is a chat on another computer, and copies do not cross | The operator makes an agent of this computer the primary orchestrator |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
 Each client asks before a tool runs, unless you allow it. A chat that is woken

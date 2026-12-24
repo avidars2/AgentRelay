@@ -35,6 +35,8 @@ const reasons = {
   operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a route allows it.",
   relay: "Only a chat that joined on this machine can write to a chat on another one.",
   copy: "A copy never leaves this machine. The orchestrator is a chat on another one.",
+  noCopy: "The primary orchestrator is a chat on another computer, and copies do not cross. Without its copy no text between agents " +
+    "is sent. The operator can make an agent of this computer the primary orchestrator.",
   away: "The machine of this chat is not connected now. The text is sent when it is, at most two hours after it was written.",
   silent: "The machine of this chat has not said that it takes text for chats. It may be starting, or have an older AgentRelay.",
   crowded: "Too many texts are open on that machine. This one is sent when some have been read.",
@@ -61,6 +63,8 @@ const refused: Record<CarriedCode, string> = {
   write_limit: "the sender has written too many texts without the operator there, who has to take part.",
   reader_full: "too many texts already wait for this chat there.",
   copy_full: "the orchestrator there has too many unread copies.",
+  copy_elsewhere: "the primary orchestrator there is a chat on another computer, and copies do not cross. The operator there can make an " +
+    "agent of that computer the primary orchestrator.",
   credential: "the text looks like it holds a password or token.",
   invalid: "that machine does not accept this text.",
   recalled: "it was taken back.",
@@ -257,8 +261,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     return grants.all().filter(row => isOwn(String(row.session))).map(row => {
       const connected = Number(row.expires) > now && isConnected(String(row.fingerprint));
       const said = connected ? claims.get(String(row.fingerprint)) : undefined;
-      // The end of a path says most. A cut must not leave half a character.
-      const folder = said?.folder && said.folder.slice(-folderLength).replace(/^[\uDC00-\uDFFF]/, "");
+      // Only the last name of the path. The others can name a person or a
+      // customer. A cut must not leave half a character.
+      const folder = said?.folder?.split(/[\\/]/).filter(Boolean).at(-1)?.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "");
       return { chat: chatName(String(row.session), machine), connected,
         claims: said ? { client: said.client, version: said.version, folder: folder || null } : null };
     }).sort((a, b) => Number(b.connected) - Number(a.connected)).slice(0, maxChats);
@@ -302,6 +307,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       const stop = stopOf(agent);
       return stop?.code === "expired" ? { state: "unsupported", reason: stop.reason } : null;
     },
+    copyRefusal: () => reasons.noCopy,
     // Whether it would be a copy is not known here. barrier() decides that.
     senderRefusal(sender) {
       const reason = never(sender, false);
@@ -505,6 +511,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
         addRemote.run(grant.session, machine, chat);
         remotes.set(grant.session, { machine, chat });
         kinds.settle(grant.session, "remote");
+        // Text for its role may have waited until this was known.
+        emit({ type: "route", agent: grant.session });
       }
       if (!entry.connected) {
         entry.disconnect?.();

@@ -30,7 +30,7 @@ const claims = z.strictObject({
 });
 // Codes only. A machine never chooses words that the other one shows.
 export const carriedCodes = ["no_session", "expired", "paused", "usage", "untrusted", "unknown_agent", "no_route", "route_tier",
-  "chain_ended", "write_limit", "reader_full", "copy_full", "credential", "invalid", "recalled", "old", "withdrawn", "closed"] as const;
+  "chain_ended", "write_limit", "reader_full", "copy_full", "copy_elsewhere", "credential", "invalid", "recalled", "old", "withdrawn", "closed"] as const;
 export type CarriedCode = typeof carriedCodes[number];
 
 const text = z.string().max(callLimits.text).refine(body => body.trim().length > 0 && !/\p{Cs}/u.test(body));

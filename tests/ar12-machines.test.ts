@@ -16,7 +16,7 @@ const slow = { timeout: 60_000 };
 test("a chat of a paired machine is listed, writes, is answered and sees what became of its text", slow, async t => {
   const { host, away, hostId, awayId, sable, iris, irisThere, sableThere } = await across(t);
   const shown = host.agent("Iris");
-  assert.deepEqual([shown.machine, shown.state, shown.claims], [awayId, "waiting", { client: "codex", version: "1.2", folder: "/work/Iris", wake: "none" }]);
+  assert.deepEqual([shown.machine, shown.state, shown.claims], [awayId, "waiting", { client: "codex", version: "1.2", folder: "Iris", wake: "none" }]);
   // No id of a session, a thread or a key of the chat crosses the link.
   const key = away.view().agents.find(item => item.id === iris.id)!;
   assert.equal(chatKey(awayId, host.machine(awayId)!.fingerprint!, chatName(iris.id, hostId)),
@@ -308,14 +308,17 @@ test("each orchestrator gets the copy of its own machine, and a copy never cross
     assert.deepEqual(texts!.map(({ text, copy, from }) => [text, copy, from.name]), [["Seen by both", true, "Sable"]]);
   }
   assert.deepEqual(await iris.reads(), ["Seen by both"]);
-  // A chat of the other machine leads here. It gets no copy, and the view says so.
+  // A chat of the other machine leads here from now on. A copy that waits goes
+  // to it like any text of its role, and fails, because it does not cross.
+  await write(sable, irisThere, "Written before");
+  await waits(away, "Written before");
   confirmed(await host.submit({ kind: "revoke", agentId: fable.id }));
   const mossThere = await admits(host, "Moss", "orchestrator");
-  const { deliveries } = await write(sable, irisThere, "No copy");
-  assert.equal(deliveries!.length, 2);
-  assert.equal(stateOf(host, "No copy", mossThere).state, "failed");
-  assert.match(stateOf(host, "No copy", mossThere).reason!, /never leaves this machine/);
-  await waits(away, "No copy");
+  assert.equal(stateOf(host, "Written before", mossThere).state, "failed");
+  assert.match(stateOf(host, "Written before", mossThere).reason!, /never leaves this machine/);
+  // Without a copy there is no new text.
+  assert.equal((await write(sable, irisThere, "No copy")).error, "copy_elsewhere");
+  assert.deepEqual(await iris.reads(), ["Written before"]);
 });
 
 test("the operator of one machine cannot write to a chat of the other, and tasks stay where they are", slow, async t => {

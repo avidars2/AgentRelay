@@ -47,6 +47,9 @@ export interface TextTransport {
   refusal(agent: string): RouteRefusal | null;
   // Why no text of this sender can ever be carried to this agent, or null.
   senderRefusal(sender: string, agent: string): RouteRefusal | null;
+  // Why this agent can never get the copy that an orchestrator gets of text
+  // between agents, or null. Then such a text is not taken either.
+  copyRefusal?(agent: string): string | null;
   // What stands between a stored text and its reader at this moment, or null.
   // Asked before each submit(). Such a text counts nowhere as waiting.
   barrier?(route: Route): Barrier | null;

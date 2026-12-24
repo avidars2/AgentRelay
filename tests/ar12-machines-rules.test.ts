@@ -13,7 +13,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, admits, becomes, freeze, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
-import { chat, settle, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 90_000 };
 const bodies = (f: Service) => f.view().messages.map(item => item.text);
@@ -76,7 +76,7 @@ test("claims that change all the time do not delay a pause or a closed route, an
   assert.deepEqual(await iris.reads(), []);
   assert.ok(sent.chat_list! <= paces.list.atOnce, `${sent.chat_list} lists`);
   for (const f of [host, away]) f.time.advance(paces.list.everyMs);
-  await until(() => away.agent("Sable").claims?.folder?.endsWith("117"), "the newest claims");
+  await until(() => away.agent("Sable").claims?.folder === "117", "the newest claims");
 });
 
 test("busy and honest chats do not keep a pause from the other machine", slow, async t => {
@@ -374,7 +374,7 @@ test("a machine with more than 16 chats names 16, those that are connected first
     if (at < 16) await client.leave();
   }
   f.time.advance(minute);
-  await until(() => line.last("chat_list")!.chats.some(item => item.claims?.folder === "/work/Many16"), "the newest chat");
+  await until(() => line.last("chat_list")!.chats.some(item => item.claims?.folder === "Many16"), "the newest chat");
   assert.equal(line.last("chat_list")!.chats.length, 16);
   assert.deepEqual(line.last("chat_list")!.chats.map(item => item.connected), [true, ...Array(15).fill(false)]);
   assert.ok(line.frames.every(frame => chatFrame.safeParse(frame).success));
@@ -439,4 +439,70 @@ test("a chat is listed only while its machine is trusted with the key that the l
     assert.equal(here, 0);
   }
   chats.close();
+});
+
+test("only the last name of a folder crosses the link", slow, async t => {
+  const { f, line, iris } = await lied(t);
+  const heard = async (folder: string) => {
+    await iris.call("hello", { client: "codex", folder, wake: { route: "codex", thread: "th_Iris" } });
+    f.time.advance(paces.list.everyMs);
+    await settle();
+    return line.last("chat_list")!.chats[0]!.claims!.folder;
+  };
+  for (const [folder, name] of [["/Users/someone/Customer/site", "site"], ["/Users/someone/Customer/site//", "site"], ["C:\\Users\\someone\\Lights", "Lights"],
+    ["/", null], [`/a/${"x".repeat(300)}`, "x".repeat(200)], [`/a/${"x".repeat(199)}\u{1f512}y`, "x".repeat(199)]] as const) {
+    assert.equal(await heard(folder), name);
+    assert.equal(f.agent("Iris").claims!.folder, folder);
+  }
+  assert.doesNotMatch(JSON.stringify(line.frames), /someone|Customer/);
+});
+
+test("without a primary orchestrator on this machine that can get the copy, no text between other agents is taken", slow, async t => {
+  const { host, away, sable, iris, irisThere, sableThere } = await across(t);
+  const wren = await joins(host, "Wren", "reviewer");
+  const moss = await joins(away, "Moss", "orchestrator");
+  const mossThere = await admits(host, "Moss", "orchestrator");
+  assert.equal(host.agent("Moss").primary, true);
+  for (const to of [irisThere, wren.id]) {
+    const refusal = await write(sable, to, "Unseen");
+    assert.equal(refusal.error, "copy_elsewhere");
+    assert.match(refusal.reason!, /on another computer, and copies do not cross.*make an agent of this computer the primary orchestrator/);
+  }
+  assert.deepEqual(bodies(host), []);
+  // One that comes from the other machine is refused in the same way.
+  await write(iris, sableThere, "From there");
+  await becomes(away, "From there", "failed", /primary orchestrator there is a chat on another computer/);
+  assert.deepEqual(bodies(host), []);
+  // To that orchestrator, from it, and between a chat and the operator no copy is needed.
+  await route(host, "builder", "orchestrator");
+  await route(host, "orchestrator", "builder");
+  await route(away, "builder", "orchestrator");
+  await route(away, "orchestrator", "builder");
+  await write(sable, mossThere, "To the lead");
+  await waits(away, "To the lead");
+  const { texts } = await moss.call("inbox");
+  assert.deepEqual(texts!.filter(item => !item.copy).map(item => item.text), ["To the lead"]);
+  await write(moss, sableThere, "From the lead");
+  await waits(host, "From the lead");
+  assert.deepEqual(await sable.reads(), ["From the lead"]);
+  await tell(host, wren.id, "From the operator");
+  assert.deepEqual(await wren.reads(), ["From the operator"]);
+  await wren.call("reply", { opId: opId(), message: host.view().messages.find(item => item.text === "From the operator")!.id, text: "To the operator" });
+  assert.equal(stateOf(host, "To the operator").state, "delivered");
+  // What the reason says helps.
+  const fable = await joins(host, "Fable", "orchestrator");
+  confirmed(await host.submit({ kind: "role", agentId: fable.id, role: "orchestrator", primary: true }));
+  await write(sable, irisThere, "Seen again");
+  await waits(away, "Seen again");
+  assert.deepEqual(await fable.reads(), ["Seen again"]);
+});
+
+test("a text for a role that nobody holds leaves when a chat of another machine gets the role", slow, async t => {
+  const { host, away, sable, iris } = await across(t);
+  confirmed(await host.submit({ kind: "revoke", agentId: host.agent("Iris").id }));
+  await sable.call("send", { opId: opId(), to: { role: "reviewer" }, text: "Whoever reviews" });
+  assert.match(stateOf(host, "Whoever reviews").reason!, /No agent is the primary reviewer/);
+  await admits(host, "Iris", "reviewer");
+  await waits(away, "Whoever reviews");
+  assert.deepEqual(await iris.reads(), ["Whoever reviews"]);
 });

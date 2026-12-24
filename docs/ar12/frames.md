@@ -536,6 +536,7 @@ and counts are stored and survive a restart.
 | `write_limit` | `send`, `reply` | This agent has written too many texts to agents, or too many to the operator. The operator has to [take part](#chains) |
 | `reader_full` | `send`, `reply` | Too many texts wait for the reader, of this agent or of all. Try later |
 | `copy_full` | `send`, `reply` | The orchestrator has too many unread copies, of this agent's texts or of all. Try later |
+| `copy_elsewhere` | `send`, `reply` | The primary orchestrator is a chat on another computer, and [copies do not cross](#for-the-chat). The operator has to make an agent of this computer the primary orchestrator |
 | `credential` | `send`, `reply` | The text looks like it holds a password or token |
 | `op_conflict` | `send`, `reply` | This `opId` was used for another text |
 
@@ -622,8 +623,8 @@ same. What differs is in [For the chat](#for-the-chat).
 - A name on the link belongs to one working session at home. A chat that gets a
   new session at home is somebody else on the other machine, and its operator
   starts a session again. Extending a session changes nothing.
-- Client, version and the last 200 characters of the folder cross the link, as
-  claims. The id of a session, a thread, a conversation, a key, a task or a
+- Client, version and the name of the folder cross the link, as claims. Of the
+  path only the last name does, cut to 200 characters. The id of a session, a thread, a conversation, a key, a task or a
   message never does. The route of a wake does not either.
 - The other machine proves which machine it is. Which of its chats wrote is its
   own word. It can speak for each of its chats, and for no other.
@@ -740,7 +741,11 @@ It chooses no words that a person or a chat reads as those of the service.
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
   for 24 hours. Otherwise it is `null`.
-- A copy never crosses. When a chat of another machine is the primary
-  orchestrator, the copy is recorded as `failed` and the text goes on.
+- A copy never crosses, and no copy means no text. While a chat of another
+  machine is the primary orchestrator, a text between two other agents is refused
+  with `copy_elsewhere`, also between two agents of this machine. Texts to that
+  orchestrator and from it need no copy and go on. So do those of the operator and
+  to him. A text that was written before goes on, and its copy is recorded as
+  `failed`. Each machine needs a primary orchestrator of its own, or none.
 - An operator writes only to chats of his own machine. His text to another one is
   `unsupported`.

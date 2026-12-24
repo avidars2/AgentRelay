@@ -21,7 +21,7 @@ export async function joins(f: Service, name: string, role: string, extra: objec
   const client = await chat(f, undefined, { client: "codex", version: "1.2", folder: `/work/${name}`, wake: { route: "codex", thread: `th_${name}` } });
   return Object.assign(client, { id: await f.start(client, name, role, extra), name });
 }
-export const listed = (f: Service, name: string) => f.view().clients.find(item => item.machine !== null && item.claims?.folder === `/work/${name}` &&
+export const listed = (f: Service, name: string) => f.view().clients.find(item => item.machine !== null && item.claims?.folder === name &&
   !f.view().machines.find(machine => machine.id === item.machine)?.host);
 // The session that the other operator gives that chat on his machine.
 export async function admits(f: Service, name: string, role: string, shown = name) {
