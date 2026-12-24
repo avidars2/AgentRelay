@@ -370,7 +370,7 @@ test("a text of an agent whose access was revoked is not handed over any more", 
 
 test("a chain between agents ends at the stored limit, also after a restart, until the operator acts", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
-  assert.equal(f.app.messages.chains().limit, 10);
+  assert.equal(f.app.messages.chains().limit, 50);
   f.app.messages.setTextLimit("chain", 4);
   let sides = [{ who: sable, to: irisId }, { who: iris, to: sableId }];
   // New texts, not replies, so nobody can leave the chain by writing anew.
@@ -401,7 +401,7 @@ test("a chain between agents ends at the stored limit, also after a restart, unt
   assert.equal((await write(b, { agent: sableId }, "Too early")).error, "chain_ended");
   await pause(f, sableId, false);
   assert.deepEqual(await volley(9), [4, "chain_ended"]);
-  for (const limit of [0, 51, 1.5]) assert.throws(() => f.app.messages.setTextLimit("chain", limit));
+  for (const limit of [0, 501, 1.5]) assert.throws(() => f.app.messages.setTextLimit("chain", limit));
 });
 
 test("the primary orchestrator gets a marked copy, without a route", slow, async t => {

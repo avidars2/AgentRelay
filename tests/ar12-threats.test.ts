@@ -200,6 +200,8 @@ test("two paired services with joined chats say nothing and ask their stores not
 
 test("the limit of a chain and the freeze hold for texts to a role and for those that nobody reads", slow, async t => {
   const { f, sable, iris } = await pair(t);
+  // Lower than the start value, and than the places for unread texts.
+  confirmed(await f.submit({ kind: "chain", limit: 10 }));
   // Both only write to the role of the other and never read.
   let error: string | undefined, sent = 0;
   for (; !error && sent < 60; sent++) {

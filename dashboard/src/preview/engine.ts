@@ -104,6 +104,7 @@ function perform(state: State, body: IntentBody): string {
   switch (body.kind) {
     case "freeze": {
       const summary = people.freeze(state, body);
+      if (body.enabled) chats.endWindow(state);
       if (!body.enabled) chats.letGoOn(state);
       return summary;
     }
@@ -144,6 +145,9 @@ function perform(state: State, body: IntentBody): string {
     case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
+    case "unattended": return chats.setUnattended(state, body);
+    case "write_limit": return chats.setWriteLimit(state, body);
+    case "text_wait": return chats.setTextWait(state, body);
     case "role_prompt": return setRolePrompt(state, body);
     case "role_reminder": return setRoleReminder(state, body);
     case "device": return people.device(state, body);
@@ -180,6 +184,7 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   }
   const state = structuredClone(before);
   state.view.now += actionTime;
+  chats.closeWindow(state);
   expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
@@ -241,6 +246,7 @@ function nextMove({ view }: State, id: string): [string | null | undefined, Op, 
 export function step(before: State): { state: State; kind: "message" | "work" } | null {
   const state = structuredClone(before);
   state.view.now += stepTime;
+  chats.closeWindow(state);
   if (moveMessage(state)) return { state, kind: "message" };
   for (const id of state.following) {
     const [actor, op, text] = nextMove(state, id) ?? [];

@@ -96,6 +96,8 @@ test("unread copies stop only the agent that wrote them, and the view shows it w
 
 test("an agent answers the operator only so often until the operator writes again, apart from its texts to agents", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
+  // Lower than the start values, so that this test stays short.
+  await act(f, { kind: "write_limit", limit: 30 });
   await tell(f, irisId, "Look at the hall");
   const [first] = (await iris.call("inbox")).texts!;
   const answer = async (who = iris) => (await who.call("reply", { opId: opId(), message: first!.message, text: "Looking" })).error;
@@ -143,16 +145,18 @@ test("the calls in a minute are counted for the key, also over new connections",
 
 test("one agent can write only so many texts until the operator takes part, however they are read", slow, async t => {
   const { f, sable, iris, irisId } = await pair(t);
-  for (let count = 0; count < 30; count++) {
+  for (let count = 0; count < 200; count++) {
+    // No limit of frames in a minute is meant here.
+    if (count % 50 === 0) f.time.advance(minute);
     assert.equal((await write(sable, { agent: irisId }, `Text ${count}`)).error, undefined);
     if (count % 10 === 9) await iris.reads();
   }
-  const call = { opId: "over", to: { role: "reviewer" }, text: "Text 30" };
+  const call = { opId: "over", to: { role: "reviewer" }, text: "Text 200" };
   for (let times = 0; times < 2; times++) assert.equal((await sable.call("send", call)).error, "write_limit");
-  assert.equal(f.view().messages.length, 30);
+  assert.equal(f.app.messages.count(), 200);
   f.settled("a count that ended");
   const { ended, ...limits } = f.view().chains!;
-  assert.deepEqual(limits, { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [] });
+  assert.deepEqual(limits, { limit: 50, mostLimit: 500, perAgent: 200, mostPerAgent: 2_000, copiesFull: [], unattended: { until: null, mostHours: 24 } });
   assert.deepEqual(ended.map(({ at: _, ...row }) => row),
     [{ sender: f.agent("Sable").id, to: { kind: "role", role: "reviewer" }, replyTo: null, limit: "perAgent" }]);
   // Across a restart, and until the operator writes to any agent.
@@ -168,6 +172,8 @@ test("one agent can write only so many texts until the operator takes part, howe
 
 test("an agent that only hears of the answers and never reads them does not leave the chain", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
+  // Lower than the start value, and than the places for unread texts.
+  await act(f, { kind: "chain", limit: 10 });
   let sent = 0;
   for (; sent < 40; sent++) {
     if ((await write(sable, { agent: irisId }, `Ask ${sent}`)).error) break;
@@ -224,7 +230,7 @@ test("only the operator's own part starts chains again, and the limit is an acti
   // Refused from an old view, and recorded once like every action.
   refused(await f.submit({ kind: "chain_resume", policyVersion: 1 }), "stale");
   refused(await f.submit({ kind: "chain", limit: 3, policyVersion: 1 }), "stale");
-  refused(await f.submit({ kind: "chain", limit: 51 }), "invalid");
+  refused(await f.submit({ kind: "chain", limit: 501 }), "invalid");
   await act(f, { kind: "chain", limit: 3 });
   assert.equal(f.view().chains!.limit, 3);
   await f.restart();
@@ -259,7 +265,7 @@ test("a repeat gives a text of unknown outcome only while the rules still allow 
   assert.deepEqual(await both(), [["Cut off", "Was seen"], ["Cut off", "Was seen"]]);
   // It counts in the chain although the crash came before that was stored.
   await edit(f, "UPDATE dash_deliveries SET state='sent' WHERE message=1; DELETE FROM dash_chain_agents; " +
-    "INSERT OR REPLACE INTO dash_chain_texts (message, depth) VALUES (1, 10)");
+    "INSERT OR REPLACE INTO dash_chain_texts (message, depth) VALUES (1, 50)");
   const again = await chat(f, iris.identity);
   assert.equal((await write(again, { agent: sableId }, "On")).error, "chain_ended");
   await again.reads({ repeat: true });

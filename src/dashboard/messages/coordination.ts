@@ -56,8 +56,8 @@ const reasons = {
   busy: "The session is answering an earlier text. This one waits its turn.",
   refused: "The text session refused this text.",
   dropped: "The connection ended before the answer arrived. The same request is repeated if the machine " +
-    "reconnects within two hours of when the text was written. It is not sent as a new text.",
-  expired: "The machine could take this text again only more than two hours after it was written, so it was " +
+    "reconnects before the text is too old. It is not sent as a new text.",
+  expired: "The machine could take this text again only when it was too old, so it was " +
     "not repeated. It is not known whether the text was read.",
   ended: "The text session of this agent ended because its last text became too old to repeat. " +
     "Start a new session, then send again.",

@@ -294,8 +294,8 @@ test("a text waits two hours over both machines together", slow, async t => {
   await waits(away, "Old already");
   // It spent an hour and a half where it was written.
   away.time.advance(31 * minute);
-  await becomes(away, "Old already", "failed", /longer than two hours/);
-  await becomes(host, "Old already", "failed", /longer than two hours/);
+  await becomes(away, "Old already", "failed", /longer than a text may wait/);
+  await becomes(host, "Old already", "failed", /longer than the limit of that machine allows/);
   assert.deepEqual(await iris.reads(), []);
 });
 

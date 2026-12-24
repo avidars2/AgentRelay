@@ -4,9 +4,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { Outcome } from "../dashboard/src/contracts.js";
-import { createMessageProvider, maxHoldMs, MessageRefused, type Posted } from "../src/dashboard/messages/index.js";
+import { createMessageProvider, MessageRefused, type Posted, textLimits } from "../src/dashboard/messages/index.js";
 import { Authority } from "../src/task-authority.js";
 import { fakeTime, fakeTransport, intent, setup } from "./ar4-messages-doubles.js";
+
+// The start value of how long a text may wait.
+const maxHoldMs = textLimits.wait.first * 3_600_000;
 
 const frozen = "Everything is frozen. It is sent after you resume.";
 const offline = { state: "deferred" as const, reason: "The machine is not connected." };
@@ -136,7 +139,7 @@ test("text held longer than two hours fails when dispatch resumes, also after a 
   f.provider.freeze(false);
   assert.deepEqual(f.taken.map(item => item.text), ["Just in time."]);
   assert.deepEqual(rows(f.db).map(row => row.slice(1)), [
-    ["sable", "failed", "Not sent. It waited longer than two hours. Send it again if it still applies."],
+    ["sable", "failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies."],
     ["sable", "sent", "Sent. No answer has arrived yet."]]);
   assert.equal(f.provider.history({}).entries[1]!.important, true);
   f.emit({ type: "route", agent: "sable" });
@@ -367,7 +370,7 @@ test("the primary comes from the grants of the task service: revoked or expired 
   assert.deepEqual(left(double), [[wren, "One."]]);
 });
 
-const old = "Not sent. It waited longer than two hours. Send it again if it still applies.";
+const old = "Not sent. It waited longer than a text may wait. Send it again if it still applies.";
 test("texts too old to leave do not block new ones for an offline agent", async t => {
   const f = setup(t);
   f.plan("rowan", offline);

@@ -28,6 +28,8 @@ export const sharedNote = "Another agent names the same Codex chat, so neither o
   "connector twice, set it up only once.";
 export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
   ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
+// Beside the limits on wakes, wherever they are named as what still caps the work.
+export const takenText = "Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too.";
 export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
 
 const outcomes: Record<WakeCount["outcome"], string> = {
@@ -64,11 +66,15 @@ export const waitingTexts = (view: WorkspaceView, agentId: string): Message[] =>
 export const waitingCount = (view: WorkspaceView, agent: Agent) =>
   Math.max(agent.textsWaiting ?? 0, waitingTexts(view, agent.id).length);
 
-// Null while it is no whole number above zero. The service sets the highest.
-export function wholeNumber(text: string) {
-  const value = Number(text);
-  return text.trim() && Number.isInteger(value) && value > 0 ? value : null;
+// Until when no chain is stopped, or null. A view that is old may still name a
+// time that is over.
+export function workUntil({ chains, now }: WorkspaceView) {
+  const until = chains?.unattended?.until ?? null;
+  return until !== null && until > now ? until : null;
 }
+
+// Digits only. Null while it is no whole number above zero. The service sets the highest.
+export const wholeNumber = (text: string) => /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : null;
 
 // Why the service took a text of an agent or not, in plain words. The service
 // stores nothing for a refused text. It reports only the first two and copy_full.
