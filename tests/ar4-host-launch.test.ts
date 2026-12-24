@@ -26,6 +26,9 @@ test("the launch refuses to start away from a terminal", () => {
   const unknown = launch("--demo", "--open");
   assert.equal(unknown.status, 1);
   assert.match(unknown.stderr, /^Usage: /);
+  // The program for Codex: a name or an absolute path.
+  for (const program of ["", "./codex", "tools/codex", "../codex", "tools\\codex"]) assert.match(launch("--codex", program).stderr, /^Usage: /, program);
+  for (const program of ["codex", "/no/such/codex"]) assert.match(launch("--codex", program).stderr, /Run this in a terminal/);
   for (const run of [plain, piped, unknown]) assert.equal(run.stdout, "");
 });
 

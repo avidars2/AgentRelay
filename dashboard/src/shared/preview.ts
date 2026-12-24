@@ -11,7 +11,7 @@ export interface PreviewSource extends WorkspaceSource {
   presentOtherKey?(machineId: string): void;
   // Events of chats that joined. Absent when a source has none.
   textBetween?(from: string, to: string): void;
-  refuseWake?(agentId: string): void;
+  spendWakes?(agentId: string): void;
   readWaiting?(agentId: string): void;
   writeToOperator?(agentId: string): void;
   fillCopies?(agentId: string): void;

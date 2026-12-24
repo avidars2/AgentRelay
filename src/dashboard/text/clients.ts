@@ -48,15 +48,38 @@ const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "froze
 
 type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void };
 type Connection = {
+  fingerprint: string;
   claims: Claims | null;
   // Its agent, as last seen. Only for text that waits. Each call asks again.
   agent: string | null;
   waits: Wait[];
-  // Waiting texts that a wait without handover has already told of.
-  told: Set<string>;
+  // Something watches for this chat with waits that hand nothing over. A short
+  // break between two of them does not end that.
+  listening: boolean;
+  pause?: unknown;
+  // When the chat last used a tool, or a wait that hands text over ended. Null
+  // before that. A hello is not one, because the connector may say it alone.
+  calledAt: number | null;
 };
+// What waking needs to know about the chat of an agent, connected now.
+export type ChatNow = {
+  route: Claims["wake"]["route"];
+  // Of a Codex chat. Only for a wake of this agent.
+  thread: string | null;
+  listening: boolean;
+  // See claimsOf(). Only a Codex chat can be, as with contested.
+  shared: boolean;
+  // Another key with access named this chat first since the service started, or
+  // its own key named another one first.
+  contested: boolean;
+  // Some agent with a running session has not said hello since the start.
+  unsettled: boolean;
+  calledAt: number | null;
+};
+// Longer than the pause that a program makes before it renews its wait.
+const listenBreakMs = 10_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, nameOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, nameOf, lastOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -69,6 +92,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   mayRead(key: string, task: string): boolean;
   // An agent takes text from now on, or shown() or shared() have changed.
   changed(): void;
+  // Decides whether a wait may say that a text waits, and hears of each inbox
+  // call that was answered.
+  wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void };
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -100,17 +126,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const agent = running(grant)?.session ?? null;
     if (agent === connection.agent) return;
     connection.agent = agent;
-    connection.told.clear();
     if (agent === null) return;
+    if (connection.claims) heard(connection.fingerprint, agent, connection.claims);
     const isNew = kinds.of(agent) === null;
     if (kinds.settle(agent, "client")) transport.open(agent);
     if (isNew) changed();
   }
 
-  // The chat that a claim names for waking, or null. A client may not tell upper
-  // case from lower case in these ids, so neither does this.
-  const targetOf = (claims: Claims | null) => claims?.wake.route === "claude-code" ? `claude-code ${claims.wake.session.toLowerCase()}`
-    : claims?.wake.route === "codex" ? `codex ${claims.wake.thread.toLowerCase()}` : null;
+  // The Codex thread that a claim names for waking, or null. The other routes are
+  // woken over the connection of the agent itself, so what they name moves no
+  // wake. A client may not tell upper case from lower case, so neither does this.
+  const targetOf = (claims: Claims | null) => claims?.wake.route === "codex" ? claims.wake.thread.toLowerCase() : null;
 
   // For the operator, by key. No id of a chat, because the page needs none.
   const shown = (): ReadonlyMap<string, ShownClaims> => new Map([...connections].flatMap(([{ fingerprint }, { claims }]) => claims
@@ -119,6 +145,38 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // still counts while the session runs. Otherwise a false claim would stand
   // alone as soon as the true chat is away.
   const away = new Map<string, string>();
+  // Agents that said hello since the start of the service, and the first Codex
+  // chat that each key named. A connector serves one chat with one key, so a key
+  // that names a later one may name a chat that is not its own. That one is in
+  // doubt for this key alone, or a false claim could keep its owner from waking.
+  const known = new Set<string>();
+  const threads = new Map<string, string>();
+  function heard(fingerprint: string, agent: string, claims: Claims) {
+    // What it says now replaces what it said before.
+    away.delete(agent);
+    known.add(agent);
+    const target = targetOf(claims);
+    if (target !== null && !threads.has(fingerprint)) threads.set(fingerprint, target);
+  }
+  // Chats that two keys named first. A key counts while its access exists, so the
+  // operator settles this by revoking the false or the old one.
+  function contested(): ReadonlySet<string> {
+    const seen = new Set<string>(), found = new Set<string>();
+    for (const [key, target] of threads) {
+      if (!rules.grantOfKey(key)) threads.delete(key);
+      else if (seen.has(target)) found.add(target);
+      else seen.add(target);
+    }
+    return found;
+  }
+  // The first end of a session whose agent has not said hello since the start of
+  // the service, or null. Such an agent could name a chat that another one names.
+  // Only Codex is woken by an id, so without a Codex chat nobody asks.
+  function unsettledUntil(): number | null {
+    if (![...connections.values()].some(({ claims }) => claims?.wake.route === "codex")) return null;
+    const ends = rules.active(clock()).filter(({ session }) => !known.has(session) && kinds.of(session) === "client").map(item => item.expires);
+    return ends.length ? Math.min(...ends) : null;
+  }
   function awayNow() {
     const now: [agent: string, target: string][] = [];
     for (const [agent, target] of away) {
@@ -140,9 +198,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     }
     return new Set([...owners.values()].filter(agents => agents.length > 1).flat());
   }
-  let announced = "[[],[]]";
+  const listeners = () => [...connections.values()].flatMap(({ listening, agent }) => listening && agent !== null ? [agent] : []);
+  let announced = "[[],[],[]]";
   function announce() {
-    const now = JSON.stringify([[...shown()], [...shared()]]);
+    const now = JSON.stringify([[...shown()], [...shared()], listeners()]);
     if (now === announced) return;
     announced = now;
     changed();
@@ -179,8 +238,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
     connection.claims = claims;
     follow(connection, rules.grantOfKey(caller.fingerprint));
-    // What it says now replaces what it said before.
-    if (connection.agent !== null) away.delete(connection.agent);
+    if (connection.agent !== null) heard(caller.fingerprint, connection.agent, claims);
     announce();
     const { agent } = connection;
     const grant = agent === null ? null : rules.grantOf(agent);
@@ -280,13 +338,14 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       return;
     }
     const open = collect(agent);
-    let looked = false;
+    let looked = false, sent = false;
     try {
       open.offer();
       looked = true;
     } finally {
-      open.close(() => looked && answer(caller, id, answered(agent, open.texts)));
+      open.close(() => sent = looked && answer(caller, id, answered(agent, open.texts)));
     }
+    if (sent) storeAfter(true, () => wakes.read(agent));
   }
 
   function wait(caller: Caller, connection: Connection, self: Grant, { id, ms, handover, again }: CallOf<"wait">) {
@@ -303,15 +362,26 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     };
     connection.waits.push(entry);
     if (!handover) {
-      entry.finish = end => { if (over()) answer(caller, id, { end, waiting: waitingCount(agent) }); };
-      if (again) connection.told.clear();
-      return look(connection, entry) || arm(entry);
+      entry.finish = end => {
+        if (!over()) return;
+        try { answer(caller, id, { end, waiting: waitingCount(agent) }); }
+        finally { listens(connection, end === "time" || end === "waiting" ? "break" : "no"); }
+      };
+      listens(connection, "yes");
+      try { if (look(entry, again)) return; } catch (error) {
+        // One answer: the refusal. A wait that has ended has given its own.
+        if (over()) throw error;
+        return;
+      }
+      return arm(entry);
     }
     let first = true;
     // Only once the store has recorded that the text left.
     const open = collect(agent, () => { if (!first && open.texts.length === 1) queueMicrotask(() => finishSafely(entry, "texts")); });
     entry.finish = end => {
-      if (over()) open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts) }));
+      if (!over()) return;
+      connection.calledAt = clock();
+      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts) }));
     };
     try {
       open.offer();
@@ -324,13 +394,24 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     else arm(entry);
   }
 
-  // Ends a wait without handover when a text waits that it has not told of.
-  function look(connection: Connection, entry: Wait) {
-    const waiting = messages.waitingFor(entry.agent);
-    if (waiting.every(id => connection.told.has(id))) return false;
-    connection.told = new Set(waiting);
+  // Ends a wait without handover when a text waits that a wake may tell of now.
+  function look(entry: Wait, again = false) {
+    if (!wakes.tell(entry.agent, again)) return false;
     entry.finish("waiting");
     return true;
+  }
+  // Lets the open wait of this agent look. False when there is none.
+  function prod(agent: string) {
+    const open = [...connections.values()].filter(connection => connection.agent === agent)
+      .flatMap(({ waits }) => waits.filter(entry => !entry.handover));
+    for (const entry of open) look(entry);
+    return open.length > 0;
+  }
+  function listens(connection: Connection, state: "yes" | "break" | "no") {
+    if (connection.pause !== undefined) timers.clear(connection.pause);
+    connection.pause = state === "break" ? timers.set(() => listens(connection, "no"), listenBreakMs) : undefined;
+    connection.listening = state !== "no";
+    try { announce(); } catch { /* The view is rebuilt later. A wait still gets its one answer. */ }
   }
 
   // Nobody asked for these, so nobody hears of a fault. The wait is over in
@@ -365,6 +446,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (call.call === "hello") return hello(caller, connection, call);
     if (!connection.claims) refuse("hello_first");
     if (call.call === "stop") return stop(connection, call);
+    connection.calledAt = clock();
     const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     follow(connection, grant);
     switch (call.call) {
@@ -386,13 +468,26 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     return { error: "failed", reason: reasons.failed };
   }
 
-  const stopListening = transport.onWaiting(agent => {
-    for (const connection of connections.values()) {
-      if (connection.agent !== agent) continue;
-      const entry = connection.waits.find(open => !open.handover);
-      if (entry) look(connection, entry);
+  const stopListening = transport.onWaiting(prod);
+
+  // SEAM for #62. What a connected agent with a running session says about
+  // itself, or null. Claims of that agent. Use them for this agent only. Null
+  // also while another agent with a running session names the same Codex chat, or did
+  // when its connection ended: a wake for one could then start a turn of the
+  // other. A restart of the service forgets who is away. See unsettledUntil().
+  function claimsOf(agent: string): Claims | null {
+    let own: Claims | null = null;
+    const others = new Set(awayNow().filter(([session]) => session !== agent).map(([, target]) => target));
+    for (const [caller, { claims }] of connections) {
+      const session = claims && running(rules.grantOfKey(caller.fingerprint))?.session;
+      if (!session) continue;
+      const target = targetOf(claims);
+      if (session === agent) own = claims;
+      else if (target !== null) others.add(target);
     }
-  });
+    const target = targetOf(own);
+    return target !== null && others.has(target) ? null : own;
+  }
 
   return {
     // One call of an authenticated client. Throws for one that cannot be
@@ -401,7 +496,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { claims: null, agent: null, waits: [], told: new Set() };
+        connection = { fingerprint: caller.fingerprint, claims: null, agent: null, waits: [], listening: false, calledAt: null };
         connections.set(caller, connection);
       }
       let result: Result | void;
@@ -422,9 +517,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     left(caller: Caller) {
       const connection = connections.get(caller);
       connections.delete(caller);
-      const target = targetOf(connection?.claims ?? null);
-      if (connection?.agent && target !== null) away.set(connection.agent, target);
-      for (const entry of [...connection?.waits ?? []]) finishSafely(entry, "stopped");
+      if (!connection) return;
+      const { claims } = connection;
+      // Also when its session has ended. The operator can extend it.
+      const agent = claims && rules.grantOfKey(caller.fingerprint)?.session;
+      if (agent) {
+        heard(caller.fingerprint, agent, claims);
+        const target = targetOf(claims);
+        if (target !== null) away.set(agent, target);
+      }
+      for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
+      if (connection.pause !== undefined) timers.clear(connection.pause);
       announce();
     },
 
@@ -441,34 +544,38 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       }
       announce();
       // Texts that the rules of now forbid fail before anybody is told of them.
-      try { messages.review(); } catch { /* Each handover asks the rules again. */ }
+      try { messages.review(sender => !rules.grantOf(sender)); } catch { /* Each handover asks the rules again. */ }
       transport.sweep();
     },
 
-    // SEAM for #62. What a connected agent with a running session says about
-    // itself, or null. Claims of that agent. Use them for this agent only. Null
-    // also while another agent with a running session names the same chat, or did
-    // when its connection ended: a wake for one could then start a turn of the
-    // other. A restart of the service forgets who is away.
-    claimsOf(agent: string): Claims | null {
-      let own: Claims | null = null;
-      const others = new Set(awayNow().filter(([session]) => session !== agent).map(([, target]) => target));
-      for (const [caller, { claims }] of connections) {
-        const session = claims && running(rules.grantOfKey(caller.fingerprint))?.session;
-        if (!session) continue;
-        const target = targetOf(claims);
-        if (session === agent) own = claims;
-        else if (target !== null) others.add(target);
-      }
-      const target = targetOf(own);
-      return target !== null && others.has(target) ? null : own;
+    claimsOf, unsettledUntil, prod,
+    // Whether a wake could reach any connected chat. Costs no look at the store.
+    anyToWake: () => [...connections.values()].some(({ claims, listening }) => listening || (claims !== null && claims.wake.route !== "none")),
+    // The chats of all connected agents with a stored session, also an ended one.
+    chats(): ReadonlyMap<string, ChatNow> {
+      const all = [...connections.values()].flatMap(({ fingerprint, claims, listening, calledAt }) => {
+        const grant = claims && rules.grantOfKey(fingerprint);
+        return grant ? [{ fingerprint, grant, claims, listening, calledAt, target: targetOf(claims) }] : [];
+      });
+      // The rule of claimsOf(), with one look at the store for each connection.
+      const named = [...all.flatMap(({ grant, target }) => running(grant) && target !== null ? [[grant.session, target] as const] : []), ...awayNow()];
+      const unsettled = unsettledUntil() !== null;
+      const doubtful = contested();
+      return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
+        route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
+        shared: target !== null && named.some(([agent, other]) => other === target && agent !== grant.session),
+        contested: target !== null && (doubtful.has(target) || (threads.get(fingerprint) ?? target) !== target)
+      }]));
     },
     // For the view.
     shown, shared,
 
     close() {
       stopListening();
-      for (const { waits } of connections.values()) for (const entry of [...waits]) finishSafely(entry, "stopped");
+      for (const connection of connections.values()) {
+        for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
+        if (connection.pause !== undefined) timers.clear(connection.pause);
+      }
       connections.clear();
     }
   };

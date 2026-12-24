@@ -160,7 +160,7 @@ the store, also while it is away.
 | --- | --- |
 | `{"route":"none"}` | Nothing can wake it. The same as leaving `wake` out |
 | `{"route":"listen"}` | It is reached only while it holds a `wait` open (Antigravity) |
-| `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat |
+| `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat. It is never used to wake: that goes over the connection of the agent |
 | `{"route":"codex","thread":"…"}` | The thread id of a Codex chat |
 
 `session` and `thread` are 1 to 128 characters of `A-Z a-z 0-9 . _ : -` and
@@ -174,12 +174,17 @@ It does not show the id of the chat. They give no authority and identify nobody.
 The service keeps them in memory while the connection lasts, and never writes
 them to its store. A connector sends no other part of its environment.
 
-When two connected agents with running sessions name the same `session` or
-`thread`, the service wakes neither of them, because nobody knows whose chat it
-is. Upper and lower case count as the same. Both calls succeed, and the dashboard
+When two connected agents with running sessions name the same `thread`, the
+service wakes neither of them, because nobody knows whose chat it
+is. This is only so for Codex. A chat with another route is woken over its own connection,
+so what it names cannot move a wake. Upper and lower case count as the same. Both calls succeed, and the dashboard
 marks both agents. An agent whose connection ended still counts with what it
 named last, until its session ends or it says something else. A restart of the
-service forgets that.
+service forgets that, so after a start it wakes no Codex chat before every agent
+with a running session has said `hello` again or its session has ended. A Codex
+chat that two keys with a session have named first since the start is not woken while
+both keys have access. Revoking one key settles it. A later chat of one key is not
+woken for that key, and this holds back nobody else. See [wake.md](wake.md).
 
 `hello` may be sent again on the same connection, for example when the thread
 id becomes known with the first tool call. The new one replaces the earlier
@@ -340,11 +345,21 @@ and `waiting`, the number of texts that wait, and nothing else: no text, no
 sender, no id of a text. The chat then reads with `inbox`. Only texts for the
 agent of this connection count.
 
-It tells about each waiting text once in a connection, so a watcher can renew
-it at once without being told of the same unread text over and over. The next
-answer with `"waiting"` means that another text came. With `"again":true` it
-also ends at once for texts that it told about before. Use that when the chat
-itself starts to listen, and not when a watcher renews its wait.
+Each such answer counts as a wake. While the operator has turned waking off, or
+the agent has reached its limit for the hour, a text does not end the wait. It
+ends when a wake is allowed again. See [wake.md](wake.md).
+
+It tells about each waiting text once, also over a new connection and a restart of
+the service, so a watcher can renew it at once without being told of the same unread
+text over and over. The next answer with `"waiting"` means that another text
+came. With `"again":true` it also ends at once for texts that it told about
+before, but no text is told of more than twice. Use that when the chat itself starts
+to listen, and not when a watcher renews its wait. For a chat with the route `claude-code`, whose plugin starts by
+itself, `again` counts only for texts that waited when the chat last called
+`inbox`.
+
+For a chat with the route `codex` this wait never ends with `"waiting"`, because
+the end of a tool call starts no turn there. The service wakes it through Codex.
 
 If a wait that hands over is open too, a new text goes to that one, and this one
 stays open.

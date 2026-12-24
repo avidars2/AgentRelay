@@ -16,6 +16,7 @@ export type Event =
   | [ago: number, actor: "operator", op: "primary", agent: string, role: Role]
   | [ago: number, actor: "operator", op: "tier", agent: string, tier: Tier]
   | [ago: number, actor: "operator", op: "freeze" | "resume"]
+  | [ago: number, actor: "service", op: "wake", agent: string, outcome: "read" | "unread"]
   | [ago: number, actor: "service", op: "offline", machine: string];
 
 export type Story = {
@@ -33,12 +34,14 @@ export type Story = {
   claims?: Claims;
   // Set when chats have joined through a connector.
   joined?: Required<Pick<WorkspaceView, "waking" | "chains">>;
+  // What the chats that joined say about themselves, and which thread of Codex.
+  chats?: Record<string, Claims & { perHour?: number; thread?: string }>;
   // Added to the routes that every scenario has.
   routes?: RouteRule[];
   unavailable?: Partial<Record<IntentKind, Capability>>;
 };
 
-const sameChat: Claims = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex" };
+const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
 export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
 
@@ -350,31 +353,33 @@ export const stories: Record<Scenario, Story> = {
         { ack: true, got: { flint: "accepted", sable: "acknowledged", moss: "acknowledged" } }]
     ]
   },
-  // The normal day, with four chats that joined. Iris is woken, Sable is not.
-  // Rowan and Moss name the same chat, so neither of them is.
+  // The normal day, with five chats that joined. Iris is woken and reads. Flint
+  // has had its two wakes of this hour. Sable is a Codex chat that left two wakes
+  // unread. Rowan and Moss name one Codex thread, so neither of them is woken.
   "Joined chats": {
-    ...normalDay, client: "client-juniper",
+    ...normalDay, client: "client-juniper", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
     joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
-    agents: {
-      iris: { claims: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
-        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 2, days: [
-          { day: "2026-09-14", route: "claude-code", outcome: "read", count: 4 },
-          { day: "2026-09-14", route: "claude-code", outcome: "refused", count: 1 },
-          { day: "2026-09-13", route: "claude-code", outcome: "read", count: 9 },
-          { day: "2026-09-13", route: "claude-code", outcome: "unread", count: 1 }] } },
-      sable: { claims: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "none" },
-        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] }, textsLapsed: 2 },
-      rowan: { claims: sameChat, wakeShared: true, wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } },
-      moss: { provider: "Codex", model: "gpt-6.3", claims: sameChat, wakeShared: true, wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } }
+    chats: {
+      iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
+      flint: { client: "antigravity", version: "1.6.4", folder: "/work/example-game", wake: "listen", perHour: 2 },
+      sable: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "codex", thread: "game" },
+      rowan: sameChat, moss: sameChat
     },
+    agents: { sable: { textsLapsed: 2 }, moss: { provider: "Codex", model: "gpt-6.3" } },
     events: [
-      ...normalDay.events,
+      // Sable has not looked since its wakes, so it cannot have read that text.
+      ...normalDay.events.filter(event => event[2] !== "say" || event[4] !== "sable"),
       [14, "sable", "say", "message", "iris", "The lighting is baked. The river has no dark seams.",
-        { task: "canyon-lights", answers: "iris", got: { iris: "acknowledged" } }],
-      [12, "iris", "say", "message", "sable", "Good. Which files did you change?", { task: "canyon-lights", answers: "sable" }]
+        { task: "canyon-lights", got: { iris: "acknowledged" } }],
+      ...[840, 14].map((ago): Event => [ago, "service", "wake", "iris", "read"]),
+      [700, "service", "wake", "iris", "unread"],
+      ...[50, 35].map((ago): Event => [ago, "service", "wake", "flint", "read"]),
+      ...[290, 175].map((ago): Event => [ago, "service", "wake", "sable", "unread"]),
+      [12, "iris", "say", "message", "sable", "Good. Which files did you change?", { task: "canyon-lights", answers: "sable" }],
+      [6, "iris", "say", "message", "flint", "How long will the package still take?", { task: "demo-1" }]
     ]
   }
 };

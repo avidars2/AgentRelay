@@ -9,6 +9,8 @@ export const held = {
   // No view says that another machine is frozen. Only a result can.
   frozenThere: "The machine of this agent is frozen. It is sent after its operator resumes.",
   offline: "The machine of this agent is not connected. It is sent after it reconnects.",
+  // For a chat that joined through a connector, whether it can be woken or not.
+  looks: "It waits until this agent looks for its texts.",
   // What a text says that has left and still waits for its answer.
   sent: "Sent. No answer has arrived yet.",
   busy: "The session is answering an earlier text. This one waits its turn.",

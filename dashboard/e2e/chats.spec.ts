@@ -87,19 +87,32 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(text).toContainText("to Iris");
     await expect(text).toContainText("Delivered");
 
-    await simulate(page, /^Refuse a wake of Iris/);
+    await simulate(page, /^Use up the wakes of Iris/);
     await expect(page.getByRole("article").last()).toContainText("Waiting to be sent");
-    await expect(page.getByRole("article").last()).toContainText("Its client did not allow the last wake.");
+    await expect(page.getByRole("article").last()).toContainText("It waits until this agent looks for its texts.");
     await sound(page);
     await look(page, `${design}-messages`);
     await goTo(page, "Agents");
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText("On request");
-    await expect(detail).toContainText("Cannot be woken: Its client did not allow the last wake.");
-    await expect(detail.getByRole("list", { name: "Wakes of Iris by day" })).toContainText("14 Sept 7 wakes: 5 read, 2 refused");
+    await expect(detail).toContainText("Cannot be woken: It had 30 wakes in the last hour, which is its limit.");
+    await expect(detail.getByRole("list", { name: "Wakes of Iris by day" })).toContainText("14 Sept 30 wakes: 30 read, 1 refused");
     await sound(page);
     await look(page, `${design}-refused`, true);
+    // One that is not read twice in a row, and one that reached a low limit.
+    for (const [name, why] of [["Sable", "This chat did not read its last two wakes."], ["Flint", "It had 2 wakes in the last hour"]] as const) {
+      await page.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
+      await expect(page.getByRole("region", { name: `Details of ${name}` })).toContainText(`Cannot be woken: ${why}`);
+      await expect(page.getByRole("list", { name: `Wakes of ${name} by day` })).toContainText(/2 wakes: 2 (not read within an hour|read), 1 refused/);
+      await sound(page);
+      await look(page, `${design}-${name.toLowerCase()}`, true);
+    }
+    await goTo(page, "History");
+    await expect(page.getByText(/Wake refused$/).first()).toBeVisible();
+    await expect(page.getByText(/^Iris: Asked for a turn through the Claude Code plugin\./).first()).toBeVisible();
+    await sound(page);
+    await look(page, `${design}-history`, true);
   });
 
   test("changes waking and the limit of a chain, and shows a chain that ended", async ({ page }) => {
@@ -111,7 +124,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await waking.getByLabel(/Most wakes in one hour/).fill("900");
     await waking.getByRole("button", { name: "Save waking" }).click();
     // The service decides, the page only shows its answer.
-    await expect(waking.getByRole("alert")).toContainText("Choose between 1 and 60 wakes an hour.");
+    await expect(waking.getByRole("alert")).toContainText("Choose at most 60 wakes an hour.");
     // Off depends on no number, so the refused one does not matter any more.
     await waking.getByRole("checkbox").uncheck();
     await look(page, `${design}-waking`);
@@ -166,7 +179,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Sable/ }).first().click();
     await expect(page.getByRole("region", { name: "Details of Sable" })).toContainText("2 texts of other agents failed");
     await page.getByRole("button", { name: /^Moss/ }).first().click();
-    await expect(page.getByRole("region", { name: "Details of Moss" })).toContainText("Another agent names the same chat for waking");
+    await expect(page.getByRole("region", { name: "Details of Moss" })).toContainText("Another agent names the same Codex chat");
+    await sound(page);
     await look(page, `${design}-shared`, true);
   });
 
