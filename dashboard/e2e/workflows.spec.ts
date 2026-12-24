@@ -23,7 +23,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
   });
   // The larger size is checked in the same way, but not pictured.
   const picture = async (page: Page, name: string) => {
-    if (size.width === 1280 || design === "B" && name === "denial") await shot(page, `workflow-${design}-${name}-${sizeName(size)}`);
+    if (size.width === 1280) await shot(page, `workflow-${design}-${name}-${sizeName(size)}`);
   };
 
   test("normal: create a task, approve a request and send a message", async ({ page }) => {

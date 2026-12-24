@@ -41,6 +41,8 @@ async function revoke(page: Page) {
   await page.getByRole("button", { name: "Revoke the session of Iris" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
 }
+// The larger size is checked in the same way, but not pictured.
+const pictured = (design: string, width: number) => design === "B" && width === 1280;
 const end = (page: Page) => page.getByRole("main").evaluate(item => item.scrollTo(0, item.scrollHeight));
 
 for (const size of sizes) for (const design of variations) test.describe(`${design} at ${sizeName(size)}`, () => {
@@ -54,7 +56,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
     await expect(page.locator(".notice")).toContainText("No answer. It may have happened.");
     await end(page);
-    if (design === "B") await shot(page, `fixed-R3-B-staying-${sizeName(size)}`);
+    if (pictured(design, size.width)) await shot(page, `fixed-R3-B-staying-${sizeName(size)}`);
     for (const section of sections) {
       await goTo(page, section);
       expect.soft(await covered(page), section).toEqual([]);
@@ -68,7 +70,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     await revoke(page);
     await expect(page.locator(".notice[data-tone=ok]")).toBeVisible();
     await end(page);
-    if (design === "B") await shot(page, `fixed-R3-B-confirmation-${sizeName(size)}`);
+    if (pictured(design, size.width)) await shot(page, `fixed-R3-B-confirmation-${sizeName(size)}`);
     // It takes no room on purpose, so until then it can lie over the last controls.
     const under = await covered(page);
     await expect(page.locator(".notice")).toHaveCount(0, { timeout: 7000 });
