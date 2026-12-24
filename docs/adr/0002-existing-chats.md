@@ -8,7 +8,9 @@ The brief has the parts, the threats and the checklist.
 
 **Status.** Avi answered decisions 1 to 14 on 24 December 2026. His review
 of this written record is **pending**. Nothing described here is built by
-this record. The wake test covers [terminal sessions only](#wake-test-result-terminal-sessions-only).
+this record. The [wake test](#wake-test-result) covers
+terminal sessions of all three clients. In the VS Code panel it covers one wake
+each of Claude Code and Antigravity. Codex in the panel is not tested yet.
 
 ## In short
 
@@ -183,13 +185,26 @@ its tests and its guides. It covers `agy server run`, `agy server start` and
 | A Claude Code plugin monitor | Plugins in a project folder do not get one. During a running turn the model saw the notice and left it |
 | Antigravity `agentapi send-message` | Documented only for sidecars of the desktop app. From outside, it was refused |
 
-## Wake test result, terminal sessions only
+## Wake test result
 
-**Terminal sessions only; VS Code panels not yet tested.** Item 12.1, issue
-#58, ran on 24 December 2026 on the project's Mac, with each client's own
-subscription sign-in. A wake counts only when the idle chat read its inbox
-with nothing typed. The details are in the AR12.1 reports under
-`docs/ar12/`, added by issue #58.
+Item 12.1, issue #58, started on 24 December 2026 on the project's Mac, with
+each client's own subscription sign-in, and is still running. A wake counts
+only when the idle chat read its inbox with nothing typed. The details of the
+terminal tests are in the AR12.1 reports under `docs/ar12/`, added by issue
+#58.
+
+### In the VS Code panel
+
+**One wake for each of two clients so far, after a short idle time.** Longer
+idle times are still being tried.
+
+| Client | Result |
+| --- | --- |
+| Claude Code, extension 2.1.357 | Woken by the plugin mod. A chat that was idle for 52 seconds read its message 2.4 seconds after the trigger. The plugin was loaded from the folder |
+| Antigravity, extension with `agy` 1.6.4 | Woken by the background listen tool. The chat read its message 3.5 seconds after the trigger and then called the tool again by itself. The extension loaded the MCP servers from the folder's `.agents/mcp_config.json`, with no change to user settings. Its exact idle time is not given here |
+| Codex | Not tested yet |
+
+### In terminal sessions
 
 | Client | Route that worked | Seconds to the inbox | After the user presses Esc |
 | --- | --- | --- | --- |
@@ -209,18 +224,28 @@ What follows for the build:
   The command reports success even when nothing wakes, so only the chat's
   own inbox call is proof. A second notice is not queued for a chat that
   has not read its inbox.
-- **Antigravity.** One listen gives one wake. The chat must call the tool
-  again each time. No model runs while it waits.
+- **Antigravity.** It counts as "wakes", with the condition "while the chat
+  listens". No model runs while the tool waits, and the client starts the
+  turn. One listen gives one wake, so the chat must call the tool again each
+  time. A restart of the chat ends the call, and then nothing can wake it
+  until someone asks it to listen again. The dashboard label is "wakes while it
+  listens".
+- **Two time limits.** The service's `wait` frame ends after at most 45
+  seconds. The connector's listen tool stays open without a limit and renews
+  that wait by itself, without a model turn. This point and the Antigravity
+  label were settled by the orchestrator while building, not by the owner. They
+  are part of what his review covers.
 - **Secrets.** The environment that Claude Code gives the connector also
   holds a messaging token. The connector never logs its environment.
 - **Cost.** A wake is two to three model calls that read the conversation
   again. A look that finds nothing costs about the same. No model is polled
   on a timer.
 
-**Not established.** The VS Code panel of any client. Idle for hours, sleep
-of the computer, a window reload, a chat that was open before the install,
-and Windows. Most results are single runs. If a panel test fails, the scope
-of item 12.5 and decision 10 are looked at again.
+**Not established.** Codex in the VS Code panel. In the panel of any client:
+idle for longer than a short time, after Stop, after a window reload, and a
+chat that was open before the install. Sleep of the computer, and Windows.
+Most results are single runs. If a panel test fails, the scope of item 12.5
+and decision 10 are looked at again.
 
 ## Consequences
 

@@ -118,9 +118,12 @@ What each is trusted with:
   wait call, never by the exit code of a command.
 
 Claude Code is woken by a mod in a plugin and Codex by `codex queue`.
-Antigravity is woken only while its chat keeps calling a background listen
-tool. These routes worked in terminal sessions. The VS Code panels are not
-tested yet.
+Antigravity is woken only while its chat listens: the connector's background
+listen tool stays open, and the chat must call it again after each wake. The
+service's `wait` frame ends after at most 45 seconds, and the connector renews
+it without a model turn. All three routes worked in terminal sessions. In the
+VS Code panel, Claude Code and Antigravity were each woken once after a short
+idle time. Codex is not tested there yet.
 
 **AgentRelay never starts a shared Antigravity server** (`agy server run`,
 `agy server start`, `agy agentview`). Such a server resumes saved
