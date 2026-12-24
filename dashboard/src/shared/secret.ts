@@ -37,9 +37,9 @@ export const secretNeedsReader = (role: Role) => `No agent with a working sessio
   `named who would read this message. It looks like it holds a secret. Choose a primary ${role} first, or write to one agent.`;
 export const secretMoved = "Not sent. This message looks like it holds a secret, and its role went to another agent than the one you " +
   "confirmed it for. Send it again if the new one should read it.";
-// While it waits. The service calls a role free also when the session of its primary has ended.
-export const secretWaits = (role: Role) => `No agent with a working session is the primary ${role} now. This message looks like it ` +
-  "holds a secret. It is sent only if the agent you confirmed it for has the role again, and fails if another one gets it.";
+// While it waits. A revoked agent never comes back: its chat joins as a new one. The service calls a role free also when the session of its primary has ended.
+export const secretWaits = (role: Role) => `No agent with a working session is the primary ${role} now. This message waits for the agent ` +
+  "you confirmed it for and goes to no other. It fails if another one gets the role. If you revoked that agent, write it again.";
 // Exactly these, in any order.
 export const sameReaders = (named: readonly string[], readers: readonly string[]) =>
   named.length === readers.length && new Set(named).size === named.length && named.every(id => readers.includes(id));
