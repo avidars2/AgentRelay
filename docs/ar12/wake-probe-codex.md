@@ -171,11 +171,15 @@ The chat joined and was left idle for 35 seconds. `codex queue` stored the
 notice for its thread, and the chat called `inbox` 11.6 seconds later. Codex
 recorded the turn's trigger as `queue`.
 
+A second notice was queued after the chat had been idle for 10 minutes and
+26 seconds. The chat called `inbox` 11.7 seconds later, again with the trigger
+`queue`.
+
 The chat had the user's other MCP servers available. The project file only
 adds the probe, and `AR12_DENY_MCP` has no effect on the panel.
 
-One wake so far, after less than a minute idle. Hours of idling, Stop and a
-window reload are not yet run in the panel.
+Two wakes so far, the longer after ten idle minutes. Hours of idling, Stop and
+a window reload are not yet run in the panel.
 
 ## Not established
 

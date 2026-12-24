@@ -182,11 +182,12 @@ the panel with `CLAUDE_CODE_ENTRYPOINT=claude-vscode`.
 | Idle before the trigger | Seconds to the inbox call |
 | --- | --- |
 | 52 s | 2.4 |
+| 10 min 30 s | 1.2 |
 
 The chat had the user's other MCP servers available.
 
-One wake so far, after less than a minute idle. Hours of idling, Stop and a
-window reload are not yet run in the panel.
+Two wakes so far, the longer after ten idle minutes. Hours of idling, Stop and
+a window reload are not yet run in the panel.
 
 ## Seen on the way
 

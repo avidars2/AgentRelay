@@ -221,12 +221,16 @@ The chat joined, called `inbox` once, called `listen`, and its turn ended.
 started a turn, and the chat called `inbox` 3.5 seconds after the trigger.
 It then called `listen` again by itself.
 
+That second `listen` had waited for 13 minutes and 50 seconds when the next
+message was set to wait. The chat called `inbox` 5.1 seconds after the
+trigger, and listened again.
+
 The chat had the user's other MCP servers available, and the deny rules of
 `session-settings.json` did not apply: they belong to `agy --settings`, which
 only the terminal sessions get.
 
-One wake so far, after less than a minute idle. Hours of idling, Stop and a
-window reload are not yet run in the panel.
+Two wakes so far, the longer after almost fourteen idle minutes. Hours of idling, Stop and
+a window reload are not yet run in the panel.
 
 ## Not established
 
