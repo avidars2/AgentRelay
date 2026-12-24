@@ -9,21 +9,34 @@ The evidence shows the code of the epic at `ffb79be`. The commit in `results.md`
 
 ![The four designs in the same two scenarios](contact-sheet.png)
 
-## Renew it
+## Run it
 
 From `dashboard/`, with Node 24.19.0 and the Chromium of Playwright 1.66.1 installed:
 
-```sh
-DASHBOARD_EVIDENCE=1 npm run e2e
-```
+| Command | Runs | Time on an 18-core Mac |
+| --- | --- | --- |
+| `npm run e2e` | The smoke set, 45 tests | About 34 seconds with 2 workers |
+| `npm run e2e:full` | Every check, 183 tests | 29 minutes with 2 workers, about 10 with 9 |
+| `DASHBOARD_EVIDENCE=1 npm run e2e:full` | The same and the contact sheet, 184 tests. It replaces every picture here and writes `results.md` | As above |
 
-This runs all checks, replaces every picture here and writes `results.md`. It takes
-about eight minutes. Without the variable, `npm run e2e` runs the same checks and changes no tracked file.
-Always run it whole: a run with a filter removes the pictures of the tests it leaves out.
+**CI runs only the smoke set.** The whole matrix does not fit in the 10 minutes of the CI job, so a person starts it.
+It last passed at the commit in [results.md](results.md). A change after that commit has only the smoke set behind it until someone runs the matrix again.
+
+The smoke set is every test with the tag `@smoke`:
+
+- all sections of each design in Normal day at 1280x800, with contrast, keyboard, overflow, console and requests;
+- the five workflows of each design at 1280x800;
+- the four findings below. The confirmation of R3 only at 1280x800;
+- the self-tests and `preview.spec.ts`.
+
+It leaves to the full run: the other seven scenarios of the matrix, the larger size of the matrix and the workflows, the search for dead controls in the application,
+the focus after every dialog and menu, and the state across designs.
+
+The first two commands change no tracked file. An evidence run refuses a filter, because the pictures of the tests that it leaves out would be lost.
 
 | Variable | Effect |
 | --- | --- |
-| `DASHBOARD_EVIDENCE=1` | Also write the files in this folder |
+| `DASHBOARD_EVIDENCE=1` | Also write the files in this folder. Only with `e2e:full` |
 | `DASHBOARD_E2E_PORT=4197` | Another loopback port than 4173 |
 | `PLAYWRIGHT_BROWSERS_PATH` | Where the browser is installed |
 
@@ -40,8 +53,8 @@ Chromium crashed on the Mac used here. Pages use UTC and British English, so tha
 | Contrast | `matrix.spec.ts` | No text is excused. Every drawn text against the colours painted behind it. Limit 4.5:1, and 3:1 from 24 px or from 18.66 px bold (WCAG 2.2 AA, 1.4.3). In a pattern the worst colour counts. Unavailable controls are exempt |
 | Keyboard | `matrix.spec.ts` | Tab from the top to the end, then the arrow keys in lists and on the map. Every control is reached, in the window, with a visible mark of at least 2 px |
 | Focus after dialogs and menus | `focus.spec.ts` | Every dialog button and menu of all sections in two scenarios, at both sizes. Focus enters, a dialog keeps it, Escape returns it |
-| No dead controls | `controls.spec.ts` | Uses every control of every section in each design and scenario, and what it opens, three steps deep. The page, a field, the address, storage or focus must change. Scrolling alone does not count. An unavailable control must give its reason |
-| The checks themselves | `selftest.spec.ts` | Faults put into a page on purpose, among them a dead button outside the window, a request to another origin and faint text. Each must be found |
+| No dead controls | `controls.spec.ts` | Uses the controls of every section in each design and scenario, and what they open, three steps deep. Controls with the same name, tag and place in a section count as one and are used once. A control that another step makes available, or no longer chosen, is used then. The page, a field, the address, storage or focus must change. Scrolling alone does not count. An unavailable control must give its reason. Some never become available in three steps, mostly the last button of a dialog with several fields. They are not used, and `results.md` lists them |
+| The checks themselves | `selftest.spec.ts` | Faults put into a page on purpose, among them a dead button outside the window, one that is unavailable at first, a request to another origin and faint text. Each must be found |
 | The four findings below | `findings.spec.ts`, and `workflows.spec.ts` for R4 | Each is measured again, and fails when it comes back |
 | State | `state.spec.ts` | Section and scenario survive every switch of design and a reload. Selection, filter and unfinished text survive a round through all designs. Reset restores the scenario |
 | Workflows | `workflows.spec.ts` | Normal, failure, refresh, denial and reconnect in each design at both sizes |
@@ -56,7 +69,7 @@ The workflows:
 
 ## Files
 
-All are PNG in the size that their name ends with. `A` to `D` is the design.
+All are PNG in the size that their name ends with. The contact sheet is 2640x1043. `A` to `D` is the design. The `fixed-R1` and `fixed-R2` files are parts of a page at 1280x800.
 
 | Files | Show |
 | --- | --- |
@@ -67,7 +80,7 @@ All are PNG in the size that their name ends with. `A` to `D` is the design.
 | `tasks-B-quota-exhausted-1280x800.png` and `-1600x1000.png` | Blocked work in B |
 | `workflow-<design>-normal-1280x800.png` | After the message was sent |
 | `workflow-<design>-failure-1280x800.png` | The failed task, and the notice of the lost answer |
-| `workflow-<design>-denial-1280x800.png` | The refused decision in its dialog. |
+| `workflow-<design>-denial-1280x800.png` | The refused decision in its dialog |
 | `workflow-<design>-offline-1280x800.png` | The Overview while the service is offline |
 | `fixed-R1-<design>-` | The search field of Tasks with its hint |
 | `fixed-R2-C-` | The credit at the edge of the map |
@@ -110,9 +123,9 @@ and `workflow-B-denial`. The merge `ffb79be` fixed R1, R2 and R4, and R3 for eve
 
 | | Found | Now |
 | --- | --- | --- |
-| R1 | The hint in the search field of Tasks had a contrast of 3.06:1 (B), 3.14:1 (C) and 3.15:1 (D). It needs 4.5:1 | Fixed. A 6.98:1, B 6.19:1, C 6.74:1, D 7.4:1. [B](fixed-R1-B-normal-day-1280x800.png) |
-| R2 | The credit "React Flow" on the map of C had 2.72:1 | Fixed. 6.74:1. [C](fixed-R2-C-normal-day-1280x800.png) |
-| R3 | The notice with the result of an action lay over controls in the lower right corner, also with the page scrolled to its end. All designs at 1280x800, B also at 1600x1000 | Fixed for a refusal and a lost answer, which stay until they are answered: the page scrolls on until every control is free, in all sections, designs and sizes. [Picture](fixed-R3-B-staying-1280x800.png). A confirmation takes no room on purpose, so that nothing moves. It can still lie over the last controls of a page until it leaves after 6 seconds or is dismissed. [Picture](fixed-R3-B-confirmation-1280x800.png). It also keeps its place when one below it has left, and then lies higher, for example [over the message field](workflow-B-normal-1280x800.png). `results.md` counts them |
+| R1 | The hint in the search field of Tasks had a contrast of 3.06:1 (B), 3.14:1 (C) and 3.15:1 (D). It needs 4.5:1 | Fixed. A 6.98:1, B 6.19:1, C 6.74:1, D 7.4:1. [B](fixed-R1-B-normal-day-1200x99.png) |
+| R2 | The credit "React Flow" on the map of C had 2.72:1 | Fixed. 6.74:1. [C](fixed-R2-C-normal-day-296x119.png) |
+| R3 | The notice with the result of an action lay over controls in the lower right corner, also with the page scrolled to its end. All designs at 1280x800, B also at 1600x1000 | Fixed for a refusal and a lost answer, which stay until they are answered: the page scrolls on until every control is free, in all sections, designs and sizes. [Picture](fixed-R3-B-staying-1280x800.png). A confirmation takes no room on purpose, so that nothing moves. It can still cover something until it leaves after 6 seconds or is dismissed. In Machines, scrolled to the end, it lies over the two "Grant a session in Agents" buttons: in all designs at 1280x800 and in A and B at 1600x1000. These buttons open no dialog, they go to Agents. A click on the covered middle of one does nothing, because the notice takes the click. In A at 1600x1000 the middle is free. [Picture](fixed-R3-B-confirmation-1280x800.png). A confirmation also keeps its place when one below it has left. After a message is sent, it can so lie [over the message field](workflow-B-normal-1280x800.png), and in B and D also over the task field. `results.md` lists both for each design and size |
 | R4 | In B at 1280x800, the approval dialog with a refusal in it was 28 px too high, and "Approve" was cut | Fixed. The dialog and its buttons are in sight as a whole in every design and size. Only its text scrolls. [Picture](workflow-B-denial-1280x800.png) |
 
 Seen and accepted in earlier reviews: at 1280x800 the task board scrolls sideways inside its own area, and in B at 1600x1000
