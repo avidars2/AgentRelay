@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, expect, test } from "vitest";
-import type { Intent, IntentBody, Outcome, Scenario, Tier, WorkspaceView } from "../../contracts";
+import type { Intent, IntentBody, Outcome, Role, Scenario, Tier, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
@@ -229,6 +229,29 @@ test("only the limit from orchestrator to builder says what it does to tasks, an
   // Without that direction nothing changes for tasks.
   await pick("Orchestrators");
   expect(list()).not.toHaveTextContent("Tasks from");
+});
+
+test("the note about tasks also stands when only the direction from orchestrator to builder is new", async () => {
+  const only = (from: Role, to: Role) => (view: WorkspaceView) => {
+    atTierC("iris", "sable")(view);
+    view.routes = [{ from, to, tier: "B" }];
+  };
+  const first = await start({ change: only("builder", "orchestrator") });
+  await first.pick("Orchestrators");
+  const [there, back, ...more] = lines(first.list()!);
+  expect(more).toEqual([]);
+  expect(there).toMatch(/^There is already a limit from builder to orchestrator with tier B\./);
+  expect(there).not.toContain("Tasks from");
+  expect(back).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
+  expect(back).toContain("Tasks from orchestrators to builders then ask you before push, merge, upload and spend too. " +
+    "Now they do not where both agents are at tier C: Iris, Sable.");
+  cleanup();
+  source.close();
+  // The other direction alone changes nothing for tasks.
+  const second = await start({ change: only("orchestrator", "builder") });
+  await second.pick("Orchestrators");
+  expect(lines(second.list()!)).toHaveLength(2);
+  expect(second.list()).not.toHaveTextContent("Tasks from");
 });
 
 test("agents that are at tier C already are named too, and an existing limit takes nothing away", async () => {

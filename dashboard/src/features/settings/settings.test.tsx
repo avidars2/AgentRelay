@@ -115,7 +115,7 @@ test("a step that cannot be done now is marked in the copied text and explained 
 
   const { source } = await open("Overnight", <Settings />);
   const steps = panel("Add a machine or an agent");
-  expect(steps.getByText("Unavailable now: The credential store of the Studio Mac is locked. Unlock that computer to change trust."))
+  expect(steps.getByText("Unavailable now: The credential store of this computer did not answer. Unlock this computer, then restart AgentRelay to change trust."))
     .toBeVisible();
   act(() => source.setService(false));
   expect(steps.getAllByText(/^Unavailable now: Not connected to the workspace service/)).toHaveLength(3);

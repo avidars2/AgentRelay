@@ -239,7 +239,7 @@ test("removing trust says how many waiting clients it drops", async () => {
 test("an unavailable device action stays reachable and says why", async () => {
   const user = userEvent.setup();
   const { sent } = await open("Overnight", <Machines />);
-  expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of the Studio Mac is locked/)).toBeVisible();
+  expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of this computer did not answer/)).toBeVisible();
   // Keeping the identity approves nothing and needs no credential store.
   expect(pick("Keep current identity")).not.toHaveAttribute("aria-disabled", "true");
   for (const name of ["Review the new identity of Render box", "Remove trust in Render box", "Forget Render box"]) {
