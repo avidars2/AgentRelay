@@ -10,6 +10,11 @@ labels: proposal
 
 ## Scope and exclusions
 
+## Architecture
+
+Copy the diagram from the [system map](../blob/main/docs/architecture-map.md)
+and mark the parts this work would add, change or remove. Keep the part names.
+
 ## Risk and dependency gate
 
 ## Definition of done
