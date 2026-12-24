@@ -72,6 +72,13 @@ test("the mark names the approved fingerprint and needs trust", slow, async t =>
   refused(await unmark(host, awayId), "unavailable");
   confirmed(await mark(host, awayId));
   refused(await mark(host, awayId), "unavailable");
+  // To take it back needs no credential store.
+  const { devices } = host.app, { capability } = devices;
+  devices.capability = () => ({ available: false, reason: "The credential store is locked." });
+  confirmed(await unmark(host, awayId));
+  refused(await mark(host, awayId), "unavailable");
+  devices.capability = capability;
+  confirmed(await mark(host, awayId));
   confirmed(await host.submit({ kind: "device", machineId: awayId, action: "revoke", fingerprint: null }));
   assert.equal(ownOf(host, awayId).here, false);
   refused(await mark(host, awayId), "unavailable");

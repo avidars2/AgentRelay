@@ -283,8 +283,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
     const able = capabilities()[intent.kind];
     // An answer to an identity warning goes to the provider in any case. To
-    // keep the current key needs no credential store. It refuses the rest.
-    const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
+    // keep the current key needs no credential store. It refuses the rest. To take
+    // back the mark of an own computer needs none either.
+    const answers = intent.kind === "device" && !!devices &&
+      (intent.action === "disown" || (intent.action === "accept_change" && !!intent.warning));
     if (!answers && !able.available) return denied("unavailable", able.reason);
     if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
