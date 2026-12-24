@@ -136,12 +136,19 @@ test("states leave with a pause between them, the newest one always does, and no
   await becomes(f, "Mine", "failed", /took this text back/);
 
   // Each question is worth a state. In no time only the first ones leave.
-  for (let times = 0; times < 2; times++) { line.state(); await settle(); }
+  // One after the other, so that none is still on its way when the time moves.
+  for (let done = false; !done;) {
+    const rev = token();
+    line.state({ rev });
+    await until(() => { f.time.advance(paces.state.everyMs); return line.last("chat_state")!.seen === rev; }, "an answer");
+    done = !line.last("chat_state")!.ask;
+  }
   f.time.advance(2 * minute);
   await settle();
   const states = () => line.frames.filter(frame => frame.op === "chat_state").length;
   const before = states();
   for (let times = 0; times < 200; times++) line.state();
+  await until(() => states() - before >= paces.state.atOnce, "the first ones");
   await settle(100);
   assert.equal(states() - before, paces.state.atOnce);
   f.time.advance(paces.state.everyMs);
@@ -222,7 +229,9 @@ test("a new link that replaces the old one unnoticed gets the list of chats agai
 });
 
 test("a service that starts again speaks first to a machine whose chats had a session here", slow, async t => {
-  const { f, other, line } = await lied(t);
+  const { f, other, line, iris } = await lied(t);
+  // This machine has no chat and no text of its own to name.
+  confirmed(await f.submit({ kind: "revoke", agentId: iris.id }));
   await f.restart();
   await until(() => line.socket.destroyed, "the end of the old link");
   const second = await other.open();

@@ -379,6 +379,7 @@ test("an answer to a state asks for no answer, so two machines never keep each o
   const rev = token();
   // It never confirms anything, as while its confirmations are still on their way.
   for (let times = 0; times < 10; times++) line.state({ rev, seen: null, listed: null });
+  await until(() => line.frames.slice(before).filter(frame => frame.op === "chat_state").length >= 10, "the answers");
   await settle();
   const answers = line.frames.slice(before).filter(frame => frame.op === "chat_state");
   assert.equal(answers.length, 10);
