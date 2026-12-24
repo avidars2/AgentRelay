@@ -5,9 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
 import type { WorkspaceView } from "../../contracts";
 import { fixture, seed } from "../../fixtures";
+import { textBetween } from "../../preview/chats";
 import { apply } from "../../preview/engine";
-import { textTier } from "../../preview/own";
-import { operatorName, ownStatus } from "../../shared/own";
+import { reportOwn, textTier } from "../../preview/own";
+import { setConnected } from "../../preview/people";
+import { onOwn, operatorName, ownStatus } from "../../shared/own";
 import { sections as agents } from "./index";
 import { PermissionsPanel } from "../approvals";
 import { HistoryView } from "../history";
@@ -189,6 +191,110 @@ test("limits of the other computer are listed, and removing one here says that t
   expect(dialog().getByText(/^Build laptop has a limit of its own for this route, tier B\. It still lets text pass/)).toBeVisible();
 });
 
+test("a stricter limit of the other computer is named when one here is raised or added", async () => {
+  const user = userEvent.setup();
+  const there = (from: "builder" | "reviewer", to: "orchestrator" | "builder", tier: "A" | "B" | "C") =>
+    viewWith(view => { view.own!.routes = [{ machine: "mobile", from, to, tier }]; });
+  // Raised here from B to C.
+  const raise = async (tier: "A" | "B" | "C") => {
+    await open(there("builder", "orchestrator", tier), <PermissionsPanel />);
+    await user.click(within(screen.getByRole("group", { name: "Limit from builder to orchestrator" })).getByRole("button", { name: "Tier C" }));
+    return screen.getByRole("dialog").textContent!;
+  };
+  expect(await raise("A")).toMatch(/Build laptop has a stricter limit for this route, tier A\. .*the stricter one counts, so none pass until you change it there/);
+  cleanup();
+  expect(await raise("B")).toMatch(/Build laptop has a stricter limit for this route, tier B\. .*so they pass with tier B until/);
+  cleanup();
+  expect(await raise("C")).not.toContain("stricter limit");
+  cleanup();
+  // Added here with B.
+  await open(there("reviewer", "builder", "A"), <PermissionsPanel />);
+  await user.selectOptions(screen.getByLabelText("From role"), "reviewer");
+  await user.selectOptions(screen.getByLabelText("To role"), "builder");
+  await user.selectOptions(screen.getByLabelText("Limit"), "B");
+  await user.click(screen.getByRole("button", { name: "Add limit" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Build laptop has a stricter limit for this route, tier A.");
+});
+
+test("no name of an agent looks like the operator, also not one from before that rule", async () => {
+  const names = ["you", "you, on Build laptop"];
+  const state = seed(own);
+  for (const name of names) {
+    const { outcome } = apply(state, { kind: "grant", operationId: "x", expectedVersion: 1, policyVersion: state.view.policyVersion, clientId: state.view.clients[0]!.id,
+      name, role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000 } as never);
+    expect(outcome).toMatchObject({ status: "denied", message: operatorName });
+    const old = (view: WorkspaceView) => {
+      agentOf(view, "heron").name = name;
+      const text = view.messages.find(item => item.writtenOn)!;
+      view.messages = [{ ...text, id: "m-his", text: "Of him" }, { ...text, id: "m-old", sender: "heron", writtenOn: undefined, kind: "message", text: "Of an agent" }]
+        .map(item => ({ ...item, deliveries: [{ agent: "iris", state: "queued", reason: null }] })) as WorkspaceView["messages"];
+    };
+    const { workspace } = await open(viewWith(old), <Agents />);
+    act(() => workspace().select({ agent: "iris" }));
+    const waiting = within(screen.getByRole("list", { name: "Texts that wait for Iris" }));
+    expect(waiting.getByText("Of him").closest("li")).toHaveTextContent(/^From you, on Build laptop,/);
+    expect(waiting.getByText("Of an agent").closest("li")).toHaveTextContent(`From Agent “${name}”,`);
+    cleanup();
+    const page = await open(viewWith(old), <Messages />);
+    act(() => page.workspace().select({ message: "m-old" }));
+    expect(screen.getByRole("article", { name: `Message from Agent “${name}”` })).toBeVisible();
+    expect(page.workspace().nameOf("heron")).toBe(`Agent “${name}”`);
+    cleanup();
+  }
+});
+
+test("whose computer a chat is on follows the mark, for agents and waiting chats alike", () => {
+  const view = viewWith(next => { next.clients[0]!.machine = "mobile"; Object.assign(next.clients[0]!, { kind: "remote" }); });
+  const heron = agentOf(view, "heron"), client = view.clients[0]!, machine = machineOf(view, "mobile");
+  const both = () => [onOwn(view, heron), onOwn(view, client)];
+  expect(both()).toEqual([true, true]);
+  // Started by hand, and it has ended, so he cannot write to it now.
+  delete heron.home;
+  heron.messaging = { available: false, reason: "Its working session has ended." };
+  expect(both()).toEqual([true, true]);
+  // Not connected: its own mark is not known.
+  Object.assign(machine, { connected: false, own: { here: true, there: null, counts: false } });
+  expect(both()).toEqual([true, true]);
+  // It says that it has none, or nothing at all, as an older AgentRelay.
+  Object.assign(machine, { connected: true, own: { here: true, there: false, counts: false } });
+  expect(both()).toEqual([false, false]);
+  machine.own!.there = null;
+  expect(both()).toEqual([false, false]);
+  machine.own = { here: false, there: true, counts: false };
+  expect(both()).toEqual([false, false]);
+});
+
+test("the preview gives and takes with the marks what the service does", () => {
+  let state = seed(own);
+  const act = (body: object) => {
+    const done = apply(state, { operationId: crypto.randomUUID(), expectedVersion: state.view.version, policyVersion: state.view.policyVersion, ...body } as never);
+    state = done.state;
+    return done.outcome.status;
+  };
+  // A text between chats of two other computers follows no limit of one of them.
+  const [heron, flint] = ["heron", "flint"].map(id => agentOf(state.view, id));
+  expect(textTier(state.view, heron!, { ...flint!, kind: "remote", machine: "remote" })).toBeNull();
+  // Nor does one from there reach a chat that is kept here, whatever the limits.
+  state.view.routes.push({ from: "reviewer", to: "reviewer", tier: "B" });
+  const before = state.view.messages.length;
+  textBetween(state, "heron", "wren");
+  expect(state.view.messages).toHaveLength(before);
+  agentOf(state.view, "wren").keptHere = undefined;
+  textBetween(state, "heron", "wren");
+  expect(state.view.messages).toHaveLength(before + 1);
+  // Nothing comes from a computer that is not connected, until it is.
+  setConnected(state, "remote", false);
+  expect(act({ kind: "device", machineId: "remote", action: "own", fingerprint: machineOf(state.view, "remote").fingerprint })).toBe("confirmed");
+  expect(agentOf(state.view, "linden")).toBeUndefined();
+  setConnected(state, "remote", true);
+  reportOwn(state);
+  expect(agentOf(state.view, "linden")).toMatchObject({ home: { tier: "B" } });
+  // Its limits go with the mark.
+  expect(state.view.own!.routes).toHaveLength(1);
+  expect(act({ kind: "device", machineId: "mobile", action: "disown", fingerprint: null })).toBe("confirmed");
+  expect(state.view.own!.routes).toEqual([]);
+});
+
 test("the preview refuses what the service refuses", () => {
   const state = seed(own);
   const code = (body: object) => {
@@ -212,6 +318,18 @@ test("limits offered with a session for a chat of an own computer do not ask for
   await user.click(dialog().getByRole("checkbox", { name: "Reviewers" }));
   expect(dialog().getByText("These limits are enough for text between Build laptop and this computer.")).toBeVisible();
   expect(dialog().queryByText(/has to add them/)).toBeNull();
+});
+
+test("of two computers with one name, only the own one needs no second limit", async () => {
+  const user = userEvent.setup();
+  await open(viewWith(view => {
+    Object.assign(view.clients[0]!, { kind: "remote", machine: "remote" });
+    machineOf(view, "remote").name = machineOf(view, "mobile").name;
+  }), <Agents />);
+  await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+  await user.click(dialog().getByRole("checkbox", { name: "Reviewers" }));
+  expect(dialog().getByText("These limits count on this computer only.")).toBeVisible();
+  expect(dialog().queryByText(/^These limits are enough/)).toBeNull();
 });
 
 test("a chat that was kept before starts with the tick, and the page says so in both cases", async () => {
@@ -263,7 +381,13 @@ test("the revoke of a chat of an own computer says that a new session there brin
   const user = userEvent.setup();
   // Also for a session that he started here himself.
   for (const byHand of [false, true]) {
-    const view = viewWith(next => { if (byHand) delete agentOf(next, "heron").home; });
+    const view = viewWith(next => {
+      const heron = agentOf(next, "heron");
+      if (!byHand) return;
+      delete heron.home;
+      heron.session!.expires = next.now - 1;
+      heron.messaging = { available: false, reason: "Its working session has ended." };
+    });
     await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
     await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");

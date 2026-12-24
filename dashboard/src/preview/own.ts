@@ -11,18 +11,23 @@ export const agreed = ({ view, marked }: State, id: string | null) =>
   !!view.machines.find(item => item.id === id)?.own?.here && marked.includes(id!);
 
 // What each computer says about its mark is known only while it is connected.
-export function reportOwn({ view, marked }: State) {
+export function reportOwn(state: State) {
+  const { view, marked } = state;
   for (const machine of view.machines) {
     if (machine.host) continue;
     const here = !!machine.own?.here;
+    const before = machine.own?.counts;
     const there = machine.connected && machine.trust === "paired" ? marked.includes(machine.id) : null;
     machine.own = { here, there, counts: here && there === true };
+    if (!before && machine.own.counts) join(state, machine);
   }
 }
 
 export function clearMark(state: State, machine: Machine) {
   if (machine.own) machine.own.here = false;
   state.marked = state.marked.filter(id => id !== machine.id);
+  const { own } = state.view;
+  if (own) own.routes = own.routes.filter(rule => rule.machine !== machine.id);
 }
 
 export function mark(state: State, machine: Machine, fingerprint: string | null) {
@@ -33,7 +38,6 @@ export function mark(state: State, machine: Machine, fingerprint: string | null)
   need(fingerprint === machine.fingerprint, "conflict", `The fingerprint does not match the approved one of ${name}. Nothing changed.`);
   need(!machine.own?.here, "unavailable", `${name} is already marked as your own computer.`);
   machine.own = { here: true, there: null, counts: false };
-  if (agreed(state, machine.id)) join(state, machine);
   return `Marked ${name} as your own computer. It counts once ${name} has the same mark for this one.`;
 }
 
@@ -48,6 +52,7 @@ function join(state: State, machine: Machine) {
       tier: tier === "A" ? "A" : "B", state: "waiting", provider: null, model: null, usage: null, reportsTo: null,
       session: { expires: view.now + leftMs, paused: false }, messaging: { available: true } });
     state.away[id] = client.claims!;
+    delete state.homes[client.id];
     view.clients = view.clients.filter(item => item !== client);
     view.policyVersion++;
   }
@@ -77,7 +82,7 @@ export function checkHome(view: WorkspaceView, agent: Agent | undefined, body: B
 export function textTier(view: WorkspaceView, from: Agent, to: Agent) {
   const fits = (rule: { from: string; to: string }) => rule.from === from.role && rule.to === to.role;
   const here = view.routes.find(fits)?.tier;
-  const there = view.own?.routes.find(rule => fits(rule) && from.machine !== to.machine &&
-    [from, to].some(agent => agent.kind === "remote" && agent.machine === rule.machine))?.tier;
+  const away = [from, to].filter(agent => agent.kind === "remote");
+  const there = away.length === 1 ? view.own?.routes.find(rule => fits(rule) && rule.machine === away[0]!.machine)?.tier : undefined;
   return here && there ? (here < there ? here : there) : here ?? there ?? null;
 }

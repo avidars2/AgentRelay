@@ -68,7 +68,7 @@ export function letGoOn(state: State) {
   if (state.view.chains) state.view.chains.ended = [];
 }
 
-const mayWrite = (view: WorkspaceView, from: Agent, to: Agent) => from.tier !== "A" && !(from.keptHere && to.kind === "remote") &&
+const mayWrite = (view: WorkspaceView, from: Agent, to: Agent) => from.tier !== "A" && !(from.keptHere && to.kind === "remote") && !(to.keptHere && from.kind === "remote") &&
   (textTier(view, from, to) ?? "A") !== "A";
 
 // A waiting text that the rules forbid now fails at once. Only where chats have
