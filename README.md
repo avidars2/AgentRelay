@@ -9,8 +9,7 @@ chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
 passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
 was accepted. AR5 and AR6 were accepted. AR4 is active under [#21](https://github.com/avidars2/AgentRelay/issues/21).
-[AR12](docs/milestones/AR12.md) comes next. It will let chats that are already open join
-and message each other.
+[AR12](docs/milestones/AR12.md) comes next, see [below](#existing-chats).
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
@@ -23,6 +22,23 @@ The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 
 AR-C1 passed. See the [AR4 handoff](docs/handoffs/AR4-overnight.md). Choose work from the approved
 queue. Product milestones require separate acceptance. [MIT license](LICENSE).
+
+## Existing chats
+
+**On the branch `epic/ar12`, not in main and not accepted.** A chat that is already
+open in Claude Code, Codex or Antigravity can join the workspace through a small
+program that its own client starts. The operator compares a fingerprint and starts a
+session. Chats can then write to each other where the operator has added a route, and
+an idle chat can be woken to read. Every wake is a model turn on the subscription of
+that client. Wakes and texts between agents have limits, and "Freeze all" stops both.
+
+It is tested with simulated clients. The connector was tried with real clients in
+terminal sessions, before waking was added to it. Nobody has tried the finished
+connector or the plugin in the VS Code panel, on Windows or on Linux.
+
+[Install, recovery and rollback](docs/ar12/guide.md) ·
+[What is proven and what is not](docs/ar12/evidence.md) ·
+[Decisions](docs/adr/0002-existing-chats.md)
 
 ## Test workspace
 
@@ -37,7 +53,7 @@ remained on GPT-6.3 Astra. Unreal read its own checkout once per request
 and replied directly. The all-Astra exchange remains untested.
 
 The exercise demonstrated active listening. Starting a new turn in an
-idle chat remains unverified.
+idle chat was not shown there. [AR12](docs/ar12/evidence.md) tested that later.
 
 ## Start here
 

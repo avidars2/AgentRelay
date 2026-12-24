@@ -1,5 +1,8 @@
 # AR12 · The connector and how to install it
 
+**New here? Start with the [guide](guide.md).** It has the order of the steps, what to do
+when something fails, and the way back. This page has the details.
+
 The connector joins one open chat to the AgentRelay workspace on this
 computer. The chat's client starts it as an MCP server over stdio, one
 process for each chat. In Claude Code and Antigravity that process stays when the

@@ -1,5 +1,7 @@
 # AR12 · Waking an idle chat
 
+For the install and for a chat that is not woken, start with the [guide](guide.md).
+
 How AgentRelay starts a turn in a chat when a text waits for it. Issue
 [#62](https://github.com/avidars2/AgentRelay/issues/62),
 [AR12 brief](../milestones/AR12.md). The code is in `src/dashboard/wake/`
