@@ -25,15 +25,17 @@ const left = (f: Service, name: string) => Object.entries(counts(f, name))
 
 // A chat that listens again after each end, as the plugin does, and reads.
 function listener(who: Chat) {
-  // opens: how often the service has taken an open wait of it.
-  const seen = { wakes: 0, opens: 0, stop: () => { over = true; } };
+  // opens: how often the service has taken an open wait of it. open: it holds one now.
+  const seen = { wakes: 0, opens: 0, open: false, stop: () => { over = true; } };
   let over = false;
   void (async () => {
     while (!over && !who.closed()) {
       const open = watch(who);
       await who.call("agents").catch(() => null);
       seen.opens++;
+      seen.open = !open.done;
       const reply = await open.answer().catch(() => null);
+      seen.open = false;
       if (reply?.end === "waiting") {
         seen.wakes++;
         await who.reads().catch(() => []);
@@ -100,17 +102,21 @@ test("room goes to the agent with the fewest wakes, then to the older text, one 
   t.after(() => { plugin.stop(); listening.stop(); });
   await settle();
   await limit(f, 3);
+  // Room goes to a chat only while it listens, so both have to before anything goes on.
+  const both = () => until(() => plugin.open && listening.open, "both to listen");
   // Exactly these, also a moment later. ran() waits for that.
-  const woken = async (runs: number, ...expected: number[]) => {
+  const woken = async (runs: number, ...expected: [number, number]) => {
+    await until(() => plugin.wakes >= expected[0] && listening.wakes >= expected[1], "the wakes of both that listen");
     await codex.ran(runs);
+    await both();
     assert.deepEqual([plugin.wakes, listening.wakes], expected);
   };
-  // An open wait ends after 45 seconds. Both have to listen again when the time comes,
-  // or room goes to the one that does.
+  // An open wait ends after 45 seconds. Both have to listen again when the time comes.
   const pass = async (minutes: number) => {
     const before = [plugin.opens, listening.opens];
     f.time.advance(minutes * minute - 20_000);
     await until(() => plugin.opens > before[0]! && listening.opens > before[1]!, "both to listen again");
+    await both();
     f.time.advance(20_000);
   };
   // Iris at 0 and 10 minutes, Moss at 20.
