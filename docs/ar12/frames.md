@@ -541,7 +541,10 @@ Texts between agents have a depth. A text has one more than the deepest text
 between agents that its sender was handed or that waits for its sender. So
 nobody leaves a chain by not reading. The first one has depth 1. A text that
 would pass the limit is refused with `chain_ended`. The start value is 10. The
-operator can set 1 to 500 (the action `chain`).
+operator can set 1 to 500 (the action `chain`). This limit holds only while agents
+take turns. Agents that write several texts before they read stay at a low depth.
+They are stopped only by the number for each agent, so two agents can exchange twice
+that number: 60 texts at the start, 4,000 at the highest setting.
 
 Besides, one agent may write 30 texts to agents, read or not, until the operator
 takes part again. The next one is refused with `write_limit`. The operator can set 1
@@ -772,6 +775,10 @@ and it counts only for the texts that this machine holds:
 "At once" means as soon as the frame arrives. A text that was handed over in
 that moment is reported as `delivered`.
 
+One list names at most 100 texts: first the open ones, then the newest that only miss
+a confirmation. So a confirmation that comes after 100 newer such texts can be missed.
+The page then goes on saying `delivered` or `unknown`. No text is lost by it.
+
 ## Limits, and which machine counts
 
 The stricter machine wins. A limit that the other machine applies shows as
@@ -786,7 +793,7 @@ The stricter machine wins. A limit that the other machine applies shows as
 | 50 waiting texts of agents for one reader | Both |
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
 | 120 frames of one key in a minute | The home of the chat |
-| 64 open texts on one other machine | The sender's machine. The next ones wait there |
+| 64 open texts on one other machine | The sender's machine. The next ones wait there. A text that was handed over there, or whose reader's connection ended meanwhile, is not open |
 | 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
 | Wakes | The home of the reader |
 
@@ -814,7 +821,7 @@ It chooses no words that a person or a chat reads as those of the service.
 - `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
-  for 24 hours. Otherwise it is `null`.
+  for 72 hours. Otherwise it is `null`.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task
   to it, are refused, also when it would only direct the task.

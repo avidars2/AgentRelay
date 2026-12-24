@@ -191,7 +191,8 @@ function ChainLimit() {
     <ActionDialog kind="chain" title="Change the limit of a chain" confirm="Save the limit" trigger="Change the limit" triggerTone="quiet"
       impact={seen => <>
         <p>Agents may write this many texts to each other in a row. Then they stop until you write to an agent, resume
-          one, or let them go on. Now it is {seen.chains?.limit}.</p>
+          one, or let them go on. Now it is {seen.chains?.limit}. This holds only while they take turns. Agents that write several
+          texts before they read are stopped only by the number for each agent, so two agents can exchange twice that number.</p>
         <Field label="Most texts in a row" hint={`The service accepts up to ${seen.chains?.mostLimit}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
@@ -227,7 +228,8 @@ function AgentTexts() {
           : `The service accepts up to ${seen.chains.mostPerAgent}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>
-        {limit !== null && limit > 200 && <ManyTurns>Each agent can then write {limit} texts without you.</ManyTurns>}
+        {limit !== null && limit > 200 && <ManyTurns>Each agent can then write {limit} texts and two agents can exchange {limit * 2},
+          without you.</ManyTurns>}
         <p>A higher number also lets the agents go on that the old one had stopped. The limit of a chain stays as it is.</p>
         <Outdated seen={seen} />
       </>}

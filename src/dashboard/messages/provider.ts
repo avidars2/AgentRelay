@@ -124,7 +124,7 @@ const hourMs = 60 * 60_000;
 export const maxHoldMs = textLimits.wait.first * hourMs;
 export const longestHoldMs = textLimits.wait.most * hourMs;
 // More waiting texts than this are not told apart by their age.
-const mostSince = 500;
+export const mostSince = 500;
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",

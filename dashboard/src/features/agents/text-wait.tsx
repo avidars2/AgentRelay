@@ -8,6 +8,9 @@ import { count } from "./model";
 import { Outdated } from "./parts";
 import { wholeNumber } from "./reach";
 
+// The service names no more waiting texts than this.
+const mostNamed = 500;
+
 // How many waiting texts are too old for this limit at the time of this view.
 export const tooOldFor = ({ textWait, now }: WorkspaceView, hours: number) =>
   textWait?.waitingSince.filter(at => now - at > hours * 3_600_000).length ?? 0;
@@ -33,7 +36,7 @@ export function TextWait() {
           <Field label="Hours that a text may wait" hint={`A whole number from 1 to ${mostHours}.`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>
-          {old > 0 && <p className="callout" data-tone="warn" role="status"><strong>{count(old, "waiting text")} {old === 1 ? "fails" : "fail"} when
+          {old > 0 && <p className="callout" data-tone="warn" role="status"><strong>{old >= mostNamed ? `${old} or more waiting texts` : count(old, "waiting text")} {old === 1 ? "fails" : "fail"} when
             you save this.</strong> {old === 1 ? "It has" : "They have"} waited longer than {count(hours!, "hour")}. A text to
             several agents counts once for each, and so does a copy for the orchestrator.</p>}
           {hours !== null && hours < now && old === 0 && <p>No waiting text is that old, so none fails now.</p>}

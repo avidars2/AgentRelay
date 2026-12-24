@@ -352,6 +352,45 @@ test("a text whose machine says for hours that it waits ends as unknown", slow, 
   assert.equal(stateOf(f, "Never settled").state, "unknown");
 });
 
+test("texts that ended as unknown there take no place, however many a machine reports", slow, async t => {
+  const { f, line } = await lied(t);
+  const names = Array.from({ length: 13 }, (_, at) => String(at + 10).repeat(16));
+  line.list(names);
+  await until(() => f.view().clients.length === 13, "the chats");
+  const readers: string[] = [];
+  for (const [at, client] of f.view().clients.entries()) readers.push(await f.start(client, `Reader ${at}`, "builder"));
+  confirmed(await f.submit({ kind: "write_limit", limit: 2_000 }));
+  const from = await joins(f, "Writer", "reviewer");
+  const last = readers.pop()!;
+  const quiet = readers.pop()!;
+  await write(from, quiet, "Still open");
+  await until(() => line.asked().length === 1, "the first text");
+  // More than one list names: 110 texts that nobody will learn more about.
+  for (let round = 0; round < 11; round++) {
+    const before = line.asked().length;
+    for (let at = 0; at < 10; at++) assert.equal((await write(from, readers[round]!, `${round} ${at}`)).error, undefined);
+    await until(() => line.asked().length === before + 10, `round ${round} of the texts`);
+    // It says something about each text that the last list names, as every machine does.
+    const newest = line.asked().at(-1)!.id;
+    await until(() => line.last("chat_state")!.out.some(item => item.id === newest), "the list with them");
+    line.state({ in: line.last("chat_state")!.out.map(({ id }) => ({ id, state: id === line.asked()[0]!.id ? "waiting" : "unknown", code: null })) });
+    for (let at = 0; at < 10; at++) await becomes(f, `${round} ${at}`, "unknown", /connection of this chat ended/);
+    // The frames of a minute are limited.
+    f.time.advance(minute);
+  }
+  assert.equal((await write(from, last, "For another chat")).error, undefined);
+  await until(() => line.asked().some(({ text }) => text === "For another chat"), "the text for another chat");
+  // The open ones are still named first, so they can be held or taken back.
+  const id = (text: string) => line.asked().find(item => item.text === text)!.id;
+  await until(() => line.last("chat_state")!.out.some(item => item.id === id("For another chat")), "the list");
+  const { out } = line.last("chat_state")!;
+  assert.equal(out.length, 100);
+  assert.deepEqual(out.slice(0, 2).map(item => item.id), [id("Still open"), id("For another chat")]);
+  // A late confirmation of the newest still counts.
+  line.state({ seen: null, in: [{ id: id("10 9"), state: "delivered", code: null }] });
+  await becomes(f, "10 9", "delivered");
+});
+
 test("at most 64 texts are open on one machine, and the next ones wait here", slow, async t => {
   const { f, line } = await lied(t);
   const names = Array.from({ length: 7 }, (_, at) => String(at + 10).repeat(16));

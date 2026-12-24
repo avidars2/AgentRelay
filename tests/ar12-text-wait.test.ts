@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test } from "node:test";
+import { createMessageProvider, mostSince, type TransportEvent } from "../src/dashboard/messages/index.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { across, becomes, freeze, lied, token, waits, write } from "./ar12-machines-kit.js";
@@ -136,7 +137,10 @@ test("a text that was handed over and not confirmed is repeated as long as one m
   assert.equal((await iris.call("inbox")).texts!.length, 1);
   f.time.advance(4 * hour);
   assert.equal((await iris.call("inbox", { repeat: true })).texts!.length, 1);
+  const unconfirmed = () => f.app.messages.unconfirmedCount(irisId);
+  assert.equal(unconfirmed(), 1);
   confirmed(await set(f, 3));
+  assert.equal(unconfirmed(), 0);
   assert.equal((await iris.call("inbox", { repeat: true })).texts!.length, 0);
   // It arrived, so a shorter time does not call it failed.
   assert.deepEqual(states(f, "Answer lost"), ["delivered"]);
@@ -183,6 +187,56 @@ test("the limit of the machine that holds a text counts, and the other one learn
   for (const f of [host, away]) f.time.advance(hour + minute);
   await becomes(host, "Held here", "failed", /longer than a text may wait/);
   assert.equal(away.view().messages.some(item => item.text === "Held here"), false);
+});
+
+test("a text that waits on the other machine for more than a day still gets its outcome", slow, async t => {
+  const { host, away, sable, iris, irisThere, sableThere } = await across(t);
+  await long(host, sable.id, irisThere);
+  await long(away, iris.id, sableThere);
+  confirmed(await set(away, 48));
+  await write(sable, irisThere, "Away for long");
+  await waits(host, "Away for long");
+  // Forgetting the names of old texts comes with a new one.
+  for (const f of [host, away]) f.time.advance(40 * hour);
+  await settle();
+  await write(sable, irisThere, "Next");
+  await waits(host, "Next");
+  await waits(host, "Away for long");
+  assert.deepEqual(await iris.reads(), ["Away for long", "Next"]);
+  await becomes(host, "Away for long", "delivered");
+});
+
+test("a text for a guest leaves with the time that the setting gives it", () => {
+  let now = 1_000;
+  let ready = false;
+  let tellOf: (event: TransportEvent) => void = () => {};
+  const left: { expires: number; text: string }[] = [];
+  const messages = createMessageProvider({ db: new DatabaseSync(":memory:"), frozen: false, primary: () => null, clock: () => now,
+    timers: { set: () => 0, clear() {} }, transport: { refusal: () => null, senderRefusal: () => null, freeze() {},
+      subscribe(listener) { tellOf = listener; return () => {}; },
+      submit({ expires, text }) {
+        if (!ready) return { state: "deferred", reason: "Busy" };
+        left.push({ expires, text });
+        return { state: "submitted", request: `r${left.length}` };
+      } } });
+  messages.setTextLimit("wait", 6);
+  messages.followTextWait();
+  messages.write({ operationId: "o1", sender: "operator", kind: "message", to: { kind: "agent", id: "guest" }, text: "Later",
+    taskId: null, replyTo: null, ackRequested: false }, () => ["guest"]);
+  now += 3 * hour;
+  ready = true;
+  tellOf({ type: "route", agent: "guest" });
+  assert.deepEqual(left, [{ expires: 1_000 + 6 * hour, text: "Later" }]);
+  messages.close();
+});
+
+test("a shorter time that fails very many texts says that there may be more", slow, async t => {
+  const { f, irisId, sableId } = await pair(t);
+  await long(f, irisId, sableId);
+  const { messages } = f.app;
+  messages.tooOldAfter = () => mostSince;
+  assert.match(refused(await set(f, 1, 499), "stale").message, /would fail 500 or more waiting texts now/);
+  assert.match(confirmed(await set(f, 1, 500)).summary, /500 or more waiting texts failed/);
 });
 
 test("a text that arrives older than the other machine allows fails there, and both say so", slow, async t => {

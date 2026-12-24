@@ -474,6 +474,7 @@ test("a limit above the old ceiling says what it can cost, and what still caps a
     ["Change the number", /^Most texts of one agent/, 200, 2_000, "write_limit", "Save the number"]] as const) {
     const dialog = await openText(user, open);
     const field = dialog.getByLabelText(label);
+    if (kind === "chain") expect(dialog.getByText(/only while they take turns\..* so two agents can exchange twice that number\./)).toBeVisible();
     expect(dialog.getByText(`The service accepts up to ${most}.`)).toBeVisible();
     await user.type(field, String(old));
     expect(dialog.queryByRole("status")).toBeNull();

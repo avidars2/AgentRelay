@@ -1,6 +1,6 @@
 // How far agents may write to each other without the operator. The message
 // provider keeps the numbers and the counts.
-import { textLimits, type MessageService } from "../messages/index.js";
+import { mostSince, textLimits, type MessageService } from "../messages/index.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, need } from "./refusal.js";
 import type { Body, Step } from "./tasks.js";
@@ -33,7 +33,7 @@ export function textWait({ tx }: Step, { hours, failing, policyVersion }: Body<"
   const { most } = textLimits.wait;
   need(hours <= most, "invalid", `Choose at most ${most} hours.`);
   const old = messages.tooOldAfter(hours);
-  const texts = `${old} waiting ${old === 1 ? "text" : "texts"}`;
+  const texts = `${old}${old === mostSince ? " or more" : ""} waiting ${old === 1 ? "text" : "texts"}`;
   need(old <= failing, "stale", `This limit would fail ${texts} now. Look at the latest state and decide again.`);
   messages.setTextLimit("wait", hours);
   return { target: null, result: { hours, failed: old },

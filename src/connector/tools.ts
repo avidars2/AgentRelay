@@ -39,8 +39,8 @@ const advice: Record<string, string> = {
   write_limit: operatorOnly,
   reader_full: "No text was stored. There is a place again when the reader has read some texts, or when they are too old to wait. Tell the user, and do " +
     "not try again until the user asks.",
-  copy_full: "No text was stored. There is a place again when the primary orchestrator has read some of its copies with inbox, or when they are two " +
-    "hours old. Tell the user, and do not try again until the user asks.",
+  copy_full: "No text was stored. There is a place again when the primary orchestrator has read some of its copies with inbox, or when they are too " +
+    "old to wait. Tell the user, and do not try again until the user asks.",
   rate: "Do not call again for a minute."
 };
 const advised = (answer: Answer): Answer => typeof answer.error === "string" && Object.hasOwn(advice, answer.error)

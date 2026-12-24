@@ -154,6 +154,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     WHERE m.at >= ? AND m.operation LIKE 'post:' || m.sender || ':link:%'
       AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
   const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?`));
+  // The other machine is done with these: only a late confirmation can still come.
+  // They take no place there, whatever it says how many of them.
+  const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason = '${reasons.cutOff}'))`;
   // Texts of this machine whose outcome can still change. Open ones come first, then
   // the newest of those that only a confirmation is missing for.
   const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
@@ -161,9 +164,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message AND d.agent = l.agent AND d.request = 'chat:' || l.id
       JOIN dash_messages m ON m.seq = l.message
     WHERE l.machine = ? AND l.peer = ? AND d.state IN ('sent', 'unknown', 'delivered') AND m.at >= ?
-    ORDER BY d.state = 'delivered', CASE d.state WHEN 'delivered' THEN -l.message ELSE l.message END LIMIT ${maxListed}`);
+    ORDER BY ${over}, CASE WHEN ${over} THEN -l.message ELSE l.message END LIMIT ${maxListed}`);
   const countOpen = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message
-    AND d.agent = l.agent AND d.request = 'chat:' || l.id WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND l.at >= ?`);
+    AND d.agent = l.agent AND d.request = 'chat:' || l.id WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND NOT ${over} AND l.at >= ?`);
   const known = db.prepare("SELECT 1 FROM dash_link_in WHERE machine = ? AND id = ?");
   // Texts of that machine here: all that it named, or those that wait.
   const arrived = `SELECT l.id, l.message, l.reader, d.state, d.reason, m.sender FROM dash_link_in l
