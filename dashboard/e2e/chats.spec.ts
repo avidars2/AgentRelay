@@ -528,13 +528,13 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-own-agent`, true);
     await page.getByRole("button", { name: "Change how often" }).click();
-    const often = page.getByRole("dialog", { name: "Your texts from your other computers" });
+    const often = page.getByRole("dialog", { name: "Your messages from your other computers" });
     await often.getByRole("checkbox", { name: "No limit" }).check();
     await expect(often).toContainText("Without a limit");
     await sound(page);
     await look(page, `${design}-own-restarts`);
     await often.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("let stopped chains go on every time, without a limit")).toBeVisible();
+    await expect(page.getByText("let stopped chains go on and wake chats past the limits on wakes every time, without a limit")).toBeVisible();
 
     await goTo(page, "Messages");
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();

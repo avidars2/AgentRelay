@@ -206,7 +206,7 @@ const normalDay: Story = {
   ]
 };
 
-const startLimit = { restarts: 15, mostRestarts: 120, routes: [] };
+const startLimit = { restarts: 15, mostRestarts: 120, roomAt: null, routes: [] };
 const pairedComputers: Story = {
   ...normalDay, client: "client-linden", own: { settings: startLimit, here: [], marked: [], kept: [] }, without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
   claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },

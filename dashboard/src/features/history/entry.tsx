@@ -22,7 +22,7 @@ const actions: Record<string, string> = {
   inbox_hold: "Looks at a limit changed", forget_folder: "Folder of a chat removed",
   "wake asked": "Wake asked for", "wake read": "Wake read", "wake unread": "Wake not read", "wake refused": "Wake refused",
   own: "Marked as your own computer", disown: "Mark removed", own_computer: "Your other computer",
-  own_restarts: "Restarts from your other computers changed", chain: "Chain limit changed", chain_resume: "Chains started again", trust: "Trusted", accept_change: "Identity decided",
+  own_restarts: "Limit for your other computers changed", chain: "Chain limit changed", chain_resume: "Chains started again", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
   forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
   message: "Message", coordination: "Coordination", correction: "Correction",

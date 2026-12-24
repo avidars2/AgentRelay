@@ -395,12 +395,13 @@ export type WorkspaceView = {
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
     copiesFull?: Omit<EndedChain, "limit">[] };
   // Other computers of the operator. Sent on once it was sent, like chains.
-  // restarts: how often in an hour his texts from there may let the chains here
-  // start again. Null: always. routes: the limits between roles that each of those
+  // restarts: how often in an hour his messages from there may lift a limit here: let
+  // the chains start again, or wake a chat past the limits on wakes. One message counts
+  // once. Null: always. roomAt: when the next one can, or null while one can now. routes: the limits between roles that each of those
   // computers has. They count here only for texts between a chat of it and one of
   // this machine, together with the route here: one is enough, and of two the
   // stricter. Removing a route here does not close what one of these opens.
-  own?: { restarts: number | null; mostRestarts: number; routes: (RouteRule & { machine: string })[] };
+  own?: { restarts: number | null; mostRestarts: number; roomAt: number | null; routes: (RouteRule & { machine: string })[] };
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };

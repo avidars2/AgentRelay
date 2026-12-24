@@ -500,8 +500,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
           replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) },
         // One that cannot reach its reader now restarts nothing and uses nothing up.
-        () => stopOf(reader) === null && arrival({ sender: "operator", agent: reader, copy: false, role: null, origin: machine }) === null &&
-          own.mayRestart());
+        message => stopOf(reader) === null && arrival({ sender: "operator", agent: reader, copy: false, role: null, origin: machine }) === null &&
+          own.lift(message, "restart"));
         return { message, reader };
       }
       const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, from!))?.session;

@@ -46,7 +46,7 @@ export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
 export type Carried = { ageMs: number; heard: Depth; reported: number };
 // What only some of the ways to store a text have. named: the readers that the operator
 // confirmed a text for that looks like it holds a secret.
-type Extra = { carried?: Carried; named?: string[]; mayRestart?: () => boolean };
+type Extra = { carried?: Carried; named?: string[]; mayRestart?: (message: string) => boolean };
 // A stored text, for the transport that hands it over. As in the view, so only one
 // that the operator confirmed is not masked.
 export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn">;
@@ -64,9 +64,9 @@ export type MessageService = MessageProvider & {
   // carried: for a text that another machine brought.
   write(message: Posted, admit: () => string[], carried?: Carried): Written;
   // The operator's text from another computer of his. It is recorded as his, with
-  // that computer. mayRestart: whether it lets the chains here start again, asked
-  // only when there is one.
-  writeOwn(text: OwnMessage, mayRestart: () => boolean): Written;
+  // that computer. mayRestart: whether this message lets the chains here start again,
+  // asked only when there is one.
+  writeOwn(text: OwnMessage, mayRestart: (message: string) => boolean): Written;
   // Fails a text that still waits for this agent, because its sender's machine
   // took it back. The copy for the orchestrator stays. False when it had left.
   recall(messageId: string, agent: string, reason: string): boolean;
@@ -90,6 +90,8 @@ export type MessageService = MessageProvider & {
   // Those of them that the operator wrote on the signed-in page. No text that came
   // over any other way is one, whatever name its sender has.
   waitingFromOperator(agent: string): string[];
+  // Those of them that he wrote on another computer of his.
+  waitingFromOwn(agent: string): string[];
   // How many those are, for each agent that has any.
   waiting(): ReadonlyMap<string, number>;
   // Call after a commit that may have changed a session, a route, a tier or a
@@ -545,7 +547,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     });
     if (kept) store.remember(seq);
     // The operator takes part again. A role that nobody holds is no agent yet.
-    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) && !chains.isEmpty() && mayRestart()) letGoOn();
+    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) && !chains.isEmpty() && mayRestart(idOf(seq))) letGoOn();
     dispatch(prepared);
     return seq;
   }
@@ -669,7 +671,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return take(message, admit, `post:${message.sender}:${message.operationId}`, { carried });
     },
 
-    writeOwn({ machine, id, reader, text, replyTo, ackRequested, ageMs }: OwnMessage, mayRestart: () => boolean) {
+    writeOwn({ machine, id, reader, text, replyTo, ackRequested, ageMs }: OwnMessage, mayRestart: (message: string) => boolean) {
       const message = parse(posted, { operationId: id, sender: "operator", kind: "instruction", to: { kind: "agent", id: reader }, text,
         taskId: null, replyTo, ackRequested }, "The message");
       return take(message, () => {
@@ -718,6 +720,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
     waitingFromOperator: (agent: string) => openFor(agent)
       .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix)).map(row => idOf(row.message)),
+    waitingFromOwn: (agent: string) => openFor(agent).filter(row => row.sender === "operator" && row.origin !== null).map(row => idOf(row.message)),
     waiting() {
       const barrier = barriers();
       const counts = new Map<string, number>();

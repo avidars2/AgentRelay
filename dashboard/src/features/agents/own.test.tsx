@@ -9,6 +9,8 @@ import { textBetween } from "../../preview/chats";
 import { apply } from "../../preview/engine";
 import { reportOwn, textTier } from "../../preview/own";
 import { setConnected } from "../../preview/people";
+import { seedTime } from "../../preview/seeds";
+import { clockFrom } from "../../shared/format";
 import { onOwn, operatorName, ownStatus } from "../../shared/own";
 import { sections as agents } from "./index";
 import { PermissionsPanel } from "../approvals";
@@ -146,7 +148,7 @@ test("a waiting chat of an own computer is not said to need a yes of another ope
 test("how often his texts from there start chains again is a number up to the highest, or no limit with a warning", async () => {
   const user = userEvent.setup();
   const { sent, workspace } = await open(own, <Agents />);
-  expect(screen.getByText("Your texts from there let stopped chains go on up to 15 times an hour")).toBeVisible();
+  expect(screen.getByText("Your messages from there let stopped chains go on and wake chats past the limits on wakes up to 15 times an hour together")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Change how often" }));
   const field = () => dialog().getByRole("textbox"), save = () => dialog().getByRole("button", { name: "Save" });
   for (const wrong of ["0", "121", "1.5", "x"]) {
@@ -156,11 +158,11 @@ test("how often his texts from there start chains again is a number up to the hi
   }
   expect(sent).toHaveLength(0);
   await user.click(dialog().getByRole("checkbox", { name: "No limit" }));
-  expect(dialog().getByText(/^Without a limit, whoever takes over your other computer can keep the agents/)).toBeVisible();
+  expect(dialog().getByText(/^Without a limit, whoever takes over your other computer can keep the agents.*wake your chats without end/)).toBeVisible();
   await user.click(save());
   expect(sent[0]).toMatchObject({ kind: "own_restarts", perHour: null });
   expect(workspace().view.own!.restarts).toBeNull();
-  expect(screen.getByText("Your texts from there let stopped chains go on every time, without a limit")).toBeVisible();
+  expect(screen.getByText("Your messages from there let stopped chains go on and wake chats past the limits on wakes every time, without a limit")).toBeVisible();
 });
 
 test("a text from the other computer and the answer that goes there name it", async () => {
@@ -407,6 +409,36 @@ test("the revoke of a chat of an own computer says that a new session there brin
     await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
     await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");
+    cleanup();
+  }
+});
+
+test("one that he wrote on his other computer says why it wakes nobody at a limit, and his own from this page does not", async () => {
+  const why = "It had 30 wakes in the last hour, which is its limit.";
+  const at = seedTime + 60_000 * 20;
+  const spent = `Your messages from your other computers have lifted limits here as often as you allow in one hour, and that is 15. The next one can at ${clockFrom(at)}.`;
+  for (const full of [true, false]) {
+    const change = (view: WorkspaceView) => {
+      view.own!.roomAt = full ? at : null;
+      view.agents.find(item => item.id === "iris")!.reach = { way: "on request", reason: why, yours: { way: "wakes", reason: null } };
+      const text = view.messages.find(item => item.writtenOn)!;
+      view.messages = [{ ...text, deliveries: [{ agent: "iris", state: "queued", reason: null }] },
+        { ...text, id: "m-here", writtenOn: undefined, text: "From here", deliveries: [{ agent: "iris", state: "queued", reason: null }] }];
+    };
+    const { workspace } = await open(viewWith(change), <Messages />);
+    act(() => workspace().select({ message: workspace().view.messages[0]!.id }));
+    const [there, here] = [screen.getByRole("article", { name: "Human instruction from You, on Build laptop" }), screen.getByRole("article", { name: /^Human instruction from You(?!, on)/ })];
+    if (full) expect(there).toHaveTextContent(`Your message wakes nobody now: ${why} ${spent}`);
+    else expect(there).not.toHaveTextContent("wakes nobody");
+    expect(here).not.toHaveTextContent("wakes nobody");
+    cleanup();
+    await open(viewWith(change), <Agents />);
+    expect(screen.queryAllByText(/^That is used up now\. The next one can at/)).toHaveLength(full ? 1 : 0);
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: /^Iris/ })[0]!);
+    const details = within(screen.getByRole("region", { name: "Details of Iris" }));
+    expect(details.getByText(`Not woken for texts of agents: ${why} ${full ? `Your own text from this page still wakes it. ${spent}` : "Your own text still wakes it."}`)).toBeVisible();
+    expect(details.queryAllByText(`Your message wakes nobody now: ${why} ${spent}`)).toHaveLength(full ? 1 : 0);
     cleanup();
   }
 });

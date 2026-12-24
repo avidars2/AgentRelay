@@ -16,10 +16,13 @@ import { limiter, pacer } from "./frames.js";
 import { nameLength, ownFrame, ownFramesPerMinute, ownPace, type OwnFrame, type OwnState } from "./own-frames.js";
 import type { TextRules } from "./rules.js";
 
-// How often in an hour texts of the operator from another computer of his may let
-// chains of agents here start again. null: without a limit.
+// How often in an hour messages of the operator from another computer of his may lift a
+// limit here: let the chains of agents start again, or wake a chat past the limits on
+// wakes. null: without a limit.
 export const restartLimits = { first: 15, most: 120 } as const;
 const hourMs = 60 * 60_000;
+// A message waits for two hours at most. After that nobody asks what it lifted.
+const keepLiftsMs = 4 * hourMs;
 // Waits before a state is sent again that nobody confirmed. A computer that never
 // answers has an older AgentRelay, so then it ends. Otherwise the last one repeats.
 const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
@@ -90,12 +93,13 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // that it told last. chats: sessions here that home keeps. tier: what was set here
   // last. choice: what the operator set here instead. refused: he revoked it here.
   // kept: chats of this computer that no other one is told of, by their keys, so that
-  // the choice is still known when such a chat gets a new session.
+  // the choice is still known when such a chat gets a new session. lifts: messages from
+  // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_own_peers (machine TEXT PRIMARY KEY, mine TEXT NOT NULL, theirs TEXT NOT NULL, routes TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS dash_own_restarts (at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
   db.prepare("INSERT OR IGNORE INTO dash_own_settings VALUES (1, ?)").run(restartLimits.first);
   const allPeers = db.prepare("SELECT * FROM dash_own_peers ORDER BY machine");
@@ -113,9 +117,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const keyOf = db.prepare("SELECT fingerprint, tier FROM task_grants WHERE session = ?");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
-  const forgetRestarts = db.prepare("DELETE FROM dash_own_restarts WHERE at <= ?");
-  const countRestarts = db.prepare("SELECT COUNT(*) AS total FROM dash_own_restarts");
-  const addRestart = db.prepare("INSERT INTO dash_own_restarts VALUES (?)");
+  const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
+  const liftsSince = db.prepare("SELECT at FROM dash_own_lifts WHERE at > ? ORDER BY at");
+  const liftOf = db.prepare("SELECT at, woke FROM dash_own_lifts WHERE message = ?");
+  const addLift = db.prepare("INSERT INTO dash_own_lifts VALUES (?, ?, ?) ON CONFLICT(message) DO UPDATE SET at = excluded.at, woke = max(woke, excluded.woke)");
+  const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
   // In the order in which the sessions began, so a new one never displaces another.
   const grants = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, s.name, s.paused FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session)
     ORDER BY g.expires <= ?, g.rowid`);
@@ -148,6 +154,32 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   }
   function stored<T>(work: (tx: OperatorConsole) => T): T {
     try { return tasks.batch(work); } finally { read = null; }
+  }
+
+  // When a message that lifted nothing in this hour may lift a limit again. null: now.
+  function roomAt() {
+    const most = facts().restarts;
+    if (most === null) return null;
+    const times = liftsSince.all(clock() - hourMs).map(row => Number(row.at));
+    return times.length < most ? null : times[times.length - most]! + hourMs;
+  }
+  // Tells everybody when there is room again: messages may wait for that.
+  let roomTimer: unknown;
+  function watchRoom() {
+    if (roomTimer !== undefined) timers.clear(roomTimer);
+    roomTimer = undefined;
+    const at = closed ? null : roomAt();
+    if (at !== null) roomTimer = timers.set(() => {
+      roomTimer = undefined;
+      watchRoom();
+      changed();
+    }, Math.max(1, at - clock()));
+  }
+  // One message is counted once in an hour, whatever it lifts.
+  function mayLift(message: string, wakes: boolean) {
+    const before = liftOf.get(message);
+    if (wakes && before?.woke === 1) return false;
+    return (before !== undefined && Number(before.at) > clock() - hourMs) || roomAt() === null;
   }
 
   const links = new Map<string, Link>();
@@ -417,6 +449,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         stored(() => save({ ...row, session: null, choice: null, refused: 1 }));
       }
       adoptAll();
+      watchRoom();
     },
 
     // The limit that another computer of the operator has for a text between these
@@ -455,21 +488,27 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       links.delete(machine);
     },
 
-    // Whether a text of the operator from another computer may let the chains here
-    // start again now. It is counted when it may.
-    mayRestart() {
-      const most = facts().restarts;
-      if (most === null) return true;
-      forgetRestarts.run(clock() - hourMs);
-      if (Number(countRestarts.get()!.total) >= most) return false;
-      addRestart.run(clock());
+    // The first of these messages of the operator from another computer that may wake a
+    // chat past a limit now, or null. Each one does so once.
+    mayWake: (messages: readonly string[]) => messages.find(message => mayLift(message, true)) ?? null,
+    // Lets this message lift a limit, and counts it. False when it may not. A later use
+    // moves its time, so no hour ever has more uses than the limit.
+    lift(message: string, by: "restart" | "wake") {
+      if (!mayLift(message, by === "wake")) return false;
+      forgetLifts.run(clock() - keepLiftsMs);
+      addLift.run(message, clock(), Number(by === "wake"));
+      watchRoom();
       return true;
     },
+    // The program for that wake could not be started, so the message may wake once more.
+    notWoken(message: string) { forgetWoke.run(message); },
+    roomAt,
 
     // For the operator's actions, inside their transaction.
     setRestarts(perHour: number | null) {
       setSetting.run(perHour);
       unsettled();
+      queueMicrotask(watchRoom);
     },
     // A new session of a chat that joined here. Without a choice the last one goes on.
     // Returns whether the chat is kept on this computer.
@@ -512,11 +551,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     },
     client: (key: string, joined: string | undefined): Pick<Client, "keptBefore"> =>
       wasKept(key, joined) ? { keptBefore: true } : {},
-    view: (): NonNullable<WorkspaceView["own"]> => ({ restarts: facts().restarts, mostRestarts: restartLimits.most,
+    view: (): NonNullable<WorkspaceView["own"]> => ({ restarts: facts().restarts, mostRestarts: restartLimits.most, roomAt: roomAt(),
       routes: [...facts().peers.keys()].flatMap(machine => (agreed(machine)?.rules ?? []).map(route => ({ machine, ...route }))) }),
 
     close() {
       closed = true;
+      watchRoom();
       for (const { sent } of links.values()) if (sent.timer !== undefined) timers.clear(sent.timer);
       links.clear();
     }

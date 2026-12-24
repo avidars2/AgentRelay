@@ -44,8 +44,8 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
           <li>You can write from this page to the chats of {name}, and from there to the chats here. A chat sees from which computer
             you wrote.</li>
           <li>A limit between two roles on either computer is enough for a text between the two. Where both have one, the stricter counts.</li>
-          {restarts !== undefined && <li>Your texts from {name} let chats go on here that the loop limit stopped, {restarts === null ? "every time"
-            : restarts === 1 ? "once an hour at most" : `${restarts} times an hour at most`}. You can change that in Agents.</li>}
+          {restarts !== undefined && <li>Your messages from {name} let chats go on here that the loop limit stopped, and wake chats past the limits on wakes, {restarts === null ? "every time"
+            : restarts === 1 ? "once an hour at most" : `${restarts} times an hour at most together`}. You can change that in Agents.</li>}
           <li>Tasks, approvals, settings and trust in other computers stay on each computer. So do its freeze and its limits.</li>
         </ul>
       </>;

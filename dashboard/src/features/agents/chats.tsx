@@ -27,11 +27,12 @@ export const hereOnly = (place: string) => `Only texts of this computer. What el
 
 // How a waiting text reaches this agent now, and why nothing can wake it.
 export function ReachFacts({ agent }: { agent: Agent }) {
+  const { view } = useWorkspace();
   const { reach, claims } = agent;
   return <span className="agent-stack">
     <WayChip agent={agent} />
     {reach && <span className="text-muted">{wayText[reach.way]}</span>}
-    {reach?.reason && !agent.wakeShared && <span className="agent-why">{reach.yours ? "Not woken for texts of agents" : "Cannot be woken"}: {reach.reason} {yoursAtLimit(agent)}</span>}
+    {reach?.reason && !agent.wakeShared && <span className="agent-why">{reach.yours ? "Not woken for texts of agents" : "Cannot be woken"}: {reach.reason} {yoursAtLimit(view, agent)}</span>}
     {reach && claims?.wake === "codex" && !agent.wakeShared && <span className="text-muted">{codexNote}</span>}
     <WakeProgram agent={agent} />
     {agent.wakeShared && <span className="agent-why">{sharedNote}</span>}
@@ -86,7 +87,8 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
   </ul>{ofAgents && view.waking && view.waking.total.roomAt !== null && agent.reach?.reason && <span className="agent-why">No wake for {
     ofAgents === 1 ? "a text of an agent" : "texts of agents"} now: {agent.reach.reason}</span>}
-    {yours > 0 && whyYoursWaits(agent) && <span className="agent-why">{whyYoursWaits(agent)}</span>}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
+    {[...new Set(texts.flatMap(({ sender, writtenOn }) => sender === "operator" ? whyYoursWaits(view, agent, writtenOn) ?? [] : []))].map(why =>
+      <span key={why} className="agent-why">{why}</span>)}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
 }
 
 export type WakeDraft = { enabled: boolean; perHour: string };
@@ -374,7 +376,7 @@ export function AgentChats() {
           : "Only that computer can wake it."}</span>}
         {!!agent.textsLapsed && <span className="agent-why">{lapsedText(agent.textsLapsed)}</span>}
         {agent.wakeShared ? <span className="agent-why">Another agent names the same Codex chat, so neither is woken</span>
-          : agent.reach?.reason && <span className="text-muted">{agent.reach.reason} {yoursAtLimit(agent)}</span>}
+          : agent.reach?.reason && <span className="text-muted">{agent.reach.reason} {yoursAtLimit(view, agent)}</span>}
       </li>;
     })}</ul>
   </section>;

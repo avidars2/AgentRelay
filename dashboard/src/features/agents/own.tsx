@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { Agent, Client, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Field } from "../../components/ui";
+import { clockFrom } from "../../shared/format";
 import { ownComputers } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { count } from "./model";
@@ -30,7 +31,7 @@ export function KeepHere({ seen, client, keep, change }: { seen: WorkspaceView; 
   </div>;
 }
 
-const often = (perHour: number | null) => `Your texts from there let stopped chains go on ${perHour === null ? "every time, without a limit" : `up to ${count(perHour, "time")} an hour`}`;
+const often = (perHour: number | null) => `Your messages from there let stopped chains go on and wake chats past the limits on wakes ${perHour === null ? "every time, without a limit" : `up to ${count(perHour, "time")} an hour together`}`;
 
 export function OwnRestarts() {
   const { view, can } = useWorkspace();
@@ -43,20 +44,23 @@ export function OwnRestarts() {
   const ready = always || (perHour !== null && perHour <= own.mostRestarts);
   return <span className="agent-stack">
     <span>{often(own.restarts)}</span>
+    {own.roomAt !== null && <span className="agent-why">That is used up now. The next one can at {clockFrom(own.roomAt)}. Until then your messages from there wait at a limit like any other.</span>}
     <Button tone="quiet" gate={can("own_restarts")} aria-haspopup="dialog" onClick={() => {
       setAlways(own.restarts === null);
       setText(own.restarts === null ? "" : String(own.restarts));
       setOpen(true);
     }}>Change how often</Button>
-    <ActionDialog kind="own_restarts" title="Your texts from your other computers" confirm="Save" open={open} onOpenChange={setOpen}
+    <ActionDialog kind="own_restarts" title="Your messages from your other computers" confirm="Save" open={open} onOpenChange={setOpen}
       impact={seen => <>
-        <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "text") : "some texts"} in a row until you take part. A text
-          that you write on this page lets them go on every time. A text that you write on another computer of yours does so
-          only this often. Your text itself always arrives.</p>
+        <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "text") : "some texts"} in a row until you take part, and
+          chats are not woken any more when the wakes of an hour are used up. A message that you write on this page lifts both every
+          time. One that you write on another computer of yours does so only this often. A message that does both counts once. Above
+          that it still arrives, but it restarts no chain, and at a limit on wakes it waits.</p>
         <label className="check"><input type="checkbox" checked={always} onChange={event => setAlways(event.target.checked)} />
           No limit</label>
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents
-          here running in a loop. Then only the limits on waking, a pause, or Freeze stop them.</p>
+          here running in a loop and wake your chats without end, whatever the limits on wakes say. Each wake uses up turns of your
+          subscription. Then only a pause, turning waking off, removing the mark, or Freeze stop that.</p>
           : <Field label="Most times in one hour" hint={`From 1 to ${own.mostRestarts}. A new workspace starts with 15.`}>
             <input inputMode="numeric" value={text} maxLength={4} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>}

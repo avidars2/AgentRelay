@@ -64,8 +64,8 @@ export function setRestarts(state: State, { perHour }: Body<"own_restarts">) {
   need(perHour === null || (Number.isInteger(perHour) && perHour >= 1 && perHour <= own.mostRestarts), "invalid",
     `Choose at most ${own.mostRestarts} an hour, or no limit.`);
   own.restarts = perHour;
-  return perHour === null ? "Your texts from another computer of yours let stopped chains here go on every time."
-    : `Your texts from another computer of yours let stopped chains here go on ${perHour === 1 ? "once" : `${perHour} times`} an hour at most.`;
+  return perHour === null ? "Your messages from another computer of yours let stopped chains here go on, and wake chats past the limits on wakes, every time."
+    : `Your messages from another computer of yours let stopped chains here go on, or wake chats past the limits on wakes, ${perHour === 1 ? "once" : `${perHour} times`} an hour at most.`;
 }
 
 // Home decides about these. The service refuses them here.

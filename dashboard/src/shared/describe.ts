@@ -28,8 +28,8 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
-    case "own_restarts": return intent.perHour === null ? "Let your texts from your other computers always start stopped chains again"
-      : `Let your texts from your other computers start stopped chains again up to ${intent.perHour} times an hour`;
+    case "own_restarts": return intent.perHour === null ? "Let your messages from your other computers always lift a limit here"
+      : `Let your messages from your other computers lift a limit here up to ${intent.perHour} ${intent.perHour === 1 ? "time" : "times"} an hour`;
     case "device": return `${{ own: "Mark as your own computer:", disown: "Remove the mark as your own computer of", trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;
