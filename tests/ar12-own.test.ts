@@ -567,7 +567,8 @@ test("a chat can answer his text also days later, and an answer without its text
   }
   const [first, second] = (await iris.call("inbox")).texts!;
   await becomes(host, "Second", "delivered");
-  for (const f of [host, away]) f.time.advance(25 * hour);
+  // Longer than the names of other texts are kept.
+  for (const f of [host, away]) f.time.advance(80 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   // Each text that crosses clears what is old, on both computers.
   assert.equal((await write(sable, irisThere, "Of a chat")).error, undefined);
@@ -584,6 +585,47 @@ test("a chat can answer his text also days later, and an answer without its text
   await until(() => cut().state === "unsupported", "the end of it");
   assert.match(cut().reason!, /You can read it here/);
   assert.equal(host.view().messages.some(item => item.text === "Without its text"), false);
+});
+
+test("his text waits as long as the computer of its reader allows, up to 48 hours", slow, async t => {
+  const { host, away, sable, iris, irisThere, awayId } = await own(t);
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 604_800_000, confirmed: false }));
+  confirmed(await host.submit({ kind: "session", agentId: sable.id, durationMs: 604_800_000, confirmed: false }));
+  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longer session");
+  confirmed(await away.submit({ kind: "text_wait", hours: 48, failing: 0 }));
+  await tell(host, irisThere, "For two days");
+  await waits(away, "For two days");
+  for (const f of [host, away]) f.time.advance(40 * hour);
+  await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
+  assert.equal(host.view().textWait!.hours, 2);
+  await meanwhile([host, away], () => stateOf(host, "For two days").state === "queued", "what became of it");
+  const [text] = (await iris.call("inbox")).texts!;
+  assert.equal(text!.text, "For two days");
+  await becomes(host, "For two days", "delivered");
+  await iris.call("reply", { opId: opId(), message: text!.message, text: "After two days" });
+  await until(() => host.view().messages.some(item => item.text === "After two days"), "the answer");
+});
+
+test("his text that is too old for the computer of its reader fails there at once, and restarts nothing", slow, async t => {
+  const { host, away, iris, irisThere, awayId } = await own(t);
+  const moss = await joins(away, "Moss", "builder");
+  await openRoutes(away);
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 7 * hour, "the longer session");
+  confirmed(await away.submit({ kind: "text_wait", hours: 3, failing: 0 }));
+  confirmed(await host.submit({ kind: "text_wait", hours: 48, failing: 0 }));
+  confirmed(await away.submit({ kind: "chain", limit: 1 }));
+  confirmed(await away.submit({ kind: "own_restarts", perHour: 1 }));
+  assert.equal((await write(moss, iris.id, "Question")).error, undefined);
+  await iris.call("inbox");
+  assert.equal((await write(iris, moss.id, "Answer")).error, "chain_ended");
+  await cut(host, away, awayId);
+  await tell(host, irisThere, "Too old there");
+  for (const f of [host, away]) f.time.advance(4 * hour);
+  await meanwhile([host, away], () => stateOf(host, "Too old there").state === "failed", "the end of it");
+  assert.match(stateOf(host, "Too old there").reason!, /longer than the limit of that machine/);
+  assert.equal(stateOf(away, "Too old there").state, "failed");
+  assert.deepEqual([away.view().chains!.ended.length, away.view().own!.roomAt], [1, null]);
 });
 
 test("freeze and pause on either computer hold his text, and one that looks like a password never leaves", slow, async t => {

@@ -10,7 +10,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, sessionPresets, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import type { DeviceService } from "../devices/index.js";
-import type { Timers } from "../messages/index.js";
+import { longestHoldMs, type Timers } from "../messages/index.js";
 import { chatKey, chatName, maxChats } from "./chat-frames.js";
 import { limiter, pacer } from "./frames.js";
 import { nameLength, ownFrame, ownFramesPerMinute, ownPace, type OwnFrame, type OwnState } from "./own-frames.js";
@@ -21,8 +21,10 @@ import type { TextRules } from "./rules.js";
 // wakes. null: without a limit.
 export const restartLimits = { first: 15, most: 120 } as const;
 const hourMs = 60 * 60_000;
-// A message waits for two hours at most. After that nobody asks what it lifted.
-const keepLiftsMs = 4 * hourMs;
+// Nobody asks what a message lifted once it cannot wait any more. That is the longest
+// time that the operator can set, and not the one of now: he can make it longer while
+// the message waits, and what was forgotten by then would lift a limit again.
+const keepLiftsMs = longestHoldMs + hourMs;
 // Waits before a state is sent again that nobody confirmed. A computer that never
 // answers has an older AgentRelay, so then it ends. Otherwise the last one repeats.
 const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];

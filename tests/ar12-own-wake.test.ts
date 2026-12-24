@@ -247,6 +247,67 @@ test("one message of his pays for one call only, also when others stand before i
   assert.match(reason!, /the wakes of this hour are used up/);
 });
 
+test("a message that woke past a limit does not do it again as long as it can wait, which is up to 48 hours", slow, async t => {
+  const { f, other, line: first, iris, who, id, says, go } = await atLimit(t);
+  for (const agentId of [id, iris.id]) await act(f, { kind: "session", agentId, durationMs: 168 * hour, confirmed: false });
+  await act(f, { kind: "text_wait", hours: 48, failing: 0 });
+  // It wakes, and the chat does not read it.
+  let at = watch(who);
+  await settle();
+  says(first, "His");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.equal(spent(f), 2);
+  f.time.advance(48 * hour - 10 * minute);
+  assert.equal(roomAt(f), null);
+  const line = await open(f, other);
+  await line.inTime({ mark: first.mark });
+  line.state({ out: [...go].map(id => ({ id, want: "go" })) });
+  await line.inTime({ mark: first.mark });
+  await until(() => f.app.messages.waitingFromOwn(id).length === 1, "his message to be open");
+  // An agent below the limit, then a message past it, which clears what is old.
+  at = watch(who);
+  await settle();
+  assert.equal((await write(iris, id, "Below")).error, undefined);
+  assert.equal((await at.answer()).end, "waiting");
+  at = watch(who);
+  await settle();
+  says(line, "Past");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.deepEqual([spent(f), roomAt(f)], [2, null]);
+  const wait = who.start("wait", { ms: 1_000 });
+  await settle(100);
+  assert.equal(wait.done, false);
+  f.time.advance(1_001);
+  assert.deepEqual([(await wait.answer()).texts, spent(f)], [[], 2]);
+  assert.equal(stateOf(f, "His").state, "queued");
+});
+
+test("while agents work without the operator, his messages from there get no more wakes than the number", slow, async t => {
+  const { f, line, who, says } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: 1 });
+  await act(f, { kind: "unattended", hours: 24 });
+  const until24 = f.view().chains!.unattended!.until;
+  let at = watch(who);
+  await settle();
+  says(line, "One");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.deepEqual(await who.reads(), ["One"]);
+  const used = roomAt(f);
+  assert.notEqual(used, null);
+  at = watch(who);
+  await settle();
+  says(line, "Two");
+  await waits(f, "Two");
+  await settle(150);
+  assert.deepEqual([at.done, spent(f), f.view().chains!.unattended!.until], [false, 2, until24]);
+  // Neither a new window nor its end gives another one.
+  for (const hours of [12, null]) {
+    await act(f, { kind: "unattended", hours });
+    await settle(100);
+    assert.deepEqual([at.done, spent(f), roomAt(f)], [false, 2, used]);
+  }
+});
+
 test("a Codex program that could not be started leaves his message its one use, and takes no second", withCodex, async t => {
   const codex = fakeCodex(t);
   const program = join(dirname(codex.program), "later");
