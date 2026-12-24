@@ -89,23 +89,52 @@ export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null 
   if (machine && !machine.host && machine.trust !== "paired") return waits(held.untrusted);
   if (!machine || machine.connected === null) return waits("It is not known whether this agent is connected.");
   if (!machine.connected) return waits(held.offline);
-  return agent.reach?.reason ? waits(`${agent.reach.reason} It waits until the chat looks.`) : null;
+  return agent.reach?.reason ? waits(held.looks) : null;
 }
 
-// How a waiting text reaches a chat that joined, and why it cannot be woken.
-// The stops of the operator come first, because only they can be lifted here.
-function reachOf({ view, refusedWakes }: State, agent: Agent): Agent["reach"] {
+// The words of src/dashboard/wake. chats.test.ts compares them.
+export const wakeReasons = {
+  expired: "The working session of this agent has ended.",
+  frozen: "Everything is frozen, or the machine of this agent.",
+  paused: "This agent is paused.",
+  usage: "This agent has used up its usage.",
+  untrusted: "The machine of this agent is not trusted now.",
+  away: "This chat is not connected. After a restart of the service it connects again by itself within a few minutes, while its client runs.",
+  all: "You turned waking off for the whole workspace.",
+  agent: "You turned waking off for this agent.",
+  shared: "Another agent named the same chat, so nobody knows whose it is.",
+  contested: "It is not clear whose chat this is. Another agent has named it too, or this agent named another chat before. " +
+    "Revoke the access of the agent that is false or old.",
+  ignored: "This chat did not read its last two wakes. It gets no further notice before it looks at its inbox itself.",
+  none: "Its connector named no way to wake it."
+};
+export const hourMs = 3_600_000;
+
+// Agents that name the Codex thread of this one and still have access.
+const rivals = ({ view, threads }: State, { id }: Agent) => threads[id] === undefined ? []
+  : view.agents.filter(other => other.id !== id && other.session && threads[other.id] === threads[id]);
+
+// How a waiting text reaches a chat that joined, and why it cannot be woken, in
+// the order of the service. Other reasons of the service do not come up here.
+function reachOf(state: State, agent: Agent): Agent["reach"] {
+  const { view } = state;
   const { claims, wake, wakes } = agent;
-  if (!claims || !isActive(view, agent)) return null;
-  const reason = claims.wake === "none" ? "Its connector named no way to wake it."
-    : view.frozen ? "Everything is frozen, so nothing is woken."
-    : agent.session!.paused ? "It is paused, so it is not woken."
-    : !view.waking?.enabled ? "You turned waking off for the whole workspace."
-    : !wake?.enabled ? "You turned waking off for this agent."
-    : !isReachable(view, agent) ? "It is not connected."
-    : agent.wakeShared ? "Another agent names the same chat."
-    : refusedWakes.includes(agent.id) ? "Its client did not allow the last wake."
-    : (wakes?.lastHour ?? 0) >= wake.perHour ? `It reached its limit of ${wake.perHour} wakes an hour.` : null;
+  if (!claims || !wake || !agent.session) return null;
+  const { perHour } = wake;
+  const machine = view.machines.find(item => item.id === agent.machine);
+  const reason = !isReachable(view, agent) ? wakeReasons.away
+    : claims.wake === "none" ? wakeReasons.none
+    : !isActive(view, agent) ? wakeReasons.expired
+    : view.frozen ? wakeReasons.frozen
+    : agent.session.paused ? wakeReasons.paused
+    : isOutOfUsage(agent) ? wakeReasons.usage
+    : machine && !machine.host && machine.trust !== "paired" ? wakeReasons.untrusted
+    : !view.waking?.enabled ? wakeReasons.all
+    : !wake.enabled ? wakeReasons.agent
+    : agent.wakeShared ? wakeReasons.shared
+    : (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`
+    : rivals(state, agent).length ? wakeReasons.contested
+    : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null;
   return { way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason };
 }
 
@@ -113,6 +142,9 @@ export function reportReach(state: State) {
   const { view } = state;
   for (const agent of view.agents) {
     if (!agent.claims) continue;
+    if (agent.wakes) agent.wakes.lastHour = (state.woken[agent.id] ?? []).filter(at => at > view.now - hourMs).length;
+    if (isActive(view, agent) && rivals(state, agent).some(other => isActive(view, other))) agent.wakeShared = true;
+    else delete agent.wakeShared;
     agent.reach = reachOf(state, agent)!;
     // A copy counts as a text that waits. This preview keeps only its number.
     agent.textsWaiting = (state.copies[agent.id] ?? 0) + view.messages.filter(message =>

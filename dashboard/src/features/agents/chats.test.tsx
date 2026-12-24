@@ -124,9 +124,14 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   await user.click(screen.getByRole("button", { name: "Add an agent" }));
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
-  expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/)).toBeVisible();
-  for (const [name, limit] of [["Claude Code", /not built yet.*plugin/], ["Codex", /not built yet.*Do not let a Codex chat call listen.*as if you had typed it/],
-    ["Antigravity", /never starts a shared Antigravity server/]] as const) {
+  expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/).parentElement)
+    .toHaveTextContent(/Waking was tried with simulated clients only\..*with a test kit, not with this plugin and this service\./);
+  expect(dialog.getByRole("list", { name: "Once on this computer, Claude Code" })).toHaveTextContent(/Use this or the plugin, not both/);
+  await user.click(dialog.getByRole("button", { name: "Copy: Plugin for one folder" }));
+  expect(await navigator.clipboard.readText()).toBe('node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
+  for (const [name, limit] of [["Claude Code", /plugin wakes a Claude Code chat/],
+    ["Codex", /codex queue.*You set up nothing.*as if you had typed it.*should not call listen/],
+    ["Antigravity", /only while it keeps listening.*never starts a shared Antigravity server/]] as const) {
     await user.click(dialog.getByRole("radio", { name }));
     expect(dialog.getByRole("list", { name: `Limits of ${name}` })).toHaveTextContent(limit);
     expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/“Add limit” once for each direction/);
@@ -148,8 +153,10 @@ test("no text to copy holds a path of a home folder or a key", () => {
 test("wakes are one line for each day and route, newest first", () => {
   expect(wakeLines([{ day: "2026-12-23", route: "codex", outcome: "read", count: 1 },
     { day: "2026-12-24", route: "codex", outcome: "read", count: 2 },
-    { day: "2026-12-24", route: "codex", outcome: "asked", count: 1 }]))
-    .toMatchObject([{ total: "3 wakes", detail: "2 read, 1 not answered yet" }, { total: "1 wake" }]);
+    { day: "2026-12-24", route: "codex", outcome: "asked", count: 1 },
+    { day: "2026-12-24", route: "codex", outcome: "refused", count: 4 }, { day: "2026-12-22", route: "codex", outcome: "refused", count: 1 }]))
+    // A refused one never left, so it is no wake.
+    .toMatchObject([{ total: "3 wakes", detail: "2 read, 1 not read yet, 4 refused" }, { total: "1 wake" }, { total: "No wake", detail: "1 refused" }]);
   expect(["5", " 5 ", "0", "-1", "1.5", "", "x"].map(wholeNumber)).toEqual([5, 5, null, null, null, null, null]);
 });
 
@@ -234,8 +241,7 @@ test("the controls for waking say why they are unavailable", async () => {
   const dialog = await openText(user, "Add an agent");
   expect(dialog.getByText("Waking is not available here now. Not here.")).toBeVisible();
   await user.click(dialog.getByRole("radio", { name: "Antigravity" }));
-  expect(dialog.queryByText(/Waking is not available/)).toBeNull();
-  expect(dialog.getByText(/^This chat can start turns by itself while it listens.*freeze the workspace or pause the agent\.$/)).toBeVisible();
+  expect(dialog.getByText("Waking is not available here now. Not here.")).toBeVisible();
 });
 
 test("a copy that the browser refused is not called copied", async () => {
@@ -288,16 +294,17 @@ test("the overview lists each chat with what waits, what failed and why nothing 
   expect(chat("Iris")).toHaveTextContent("Wakes");
   expect(chat("Sable")).toHaveTextContent("1 text waits, the oldest from 12 min ago");
   expect(chat("Sable")).toHaveTextContent("2 texts of other agents failed");
-  expect(chat("Sable")).toHaveTextContent("Its connector named no way to wake it.");
-  expect(chat("Moss")).toHaveTextContent("Another agent names the same chat");
+  expect(chat("Sable")).toHaveTextContent("This chat did not read its last two wakes.");
+  expect(chat("Flint")).toHaveTextContent("It had 2 wakes in the last hour, which is its limit.");
+  expect(chat("Moss")).toHaveTextContent("Another agent names the same Codex chat, so neither is woken");
 });
 
 test("the detail says why a chat cannot be woken, also without a reported way", async () => {
   const { user } = show(view => { for (const agent of view.agents) if (agent.id !== "sable") delete agent.reach; });
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
-  expect(details("Sable").getByText("Cannot be woken: Its connector named no way to wake it.")).toBeVisible();
+  expect(details("Sable").getByText(/^Cannot be woken: This chat did not read its last two wakes\./)).toBeVisible();
   await user.click(screen.getAllByRole("button", { name: /^Rowan/ })[0]!);
-  expect(details("Rowan").getByText(/Another agent names the same chat for waking, so neither/)).toBeVisible();
+  expect(details("Rowan").getByText(/Another agent names the same Codex chat, so neither.*Revoke the access of the one that is false or old/)).toBeVisible();
 });
 
 test("the way decides what Messages says about a text that waits", () => {

@@ -1,6 +1,6 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
 import { seed } from "../fixtures";
-import { fillCopies, readWaiting, refuseWake, textBetween, writeToOperator } from "./chats";
+import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
 import { presentOtherKey, setConnected } from "./people";
@@ -69,7 +69,7 @@ export function previewSource(first: Scenario): PreviewSource {
     setMachineConnected: (machineId, connected) => happen(next => setConnected(next, machineId, connected)),
     presentOtherKey: machineId => happen(next => presentOtherKey(next, machineId)),
     textBetween: (from, to) => happen(next => textBetween(next, from, to)),
-    refuseWake: agentId => happen(next => refuseWake(next, agentId)),
+    spendWakes: agentId => happen(next => spendWakes(next, agentId)),
     readWaiting: agentId => happen(next => readWaiting(next, agentId)),
     writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
