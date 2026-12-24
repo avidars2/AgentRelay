@@ -40,6 +40,22 @@ The [interview](docs/design-interview.md) records Avi's decisions.
   build log. Keep the glossary free of implementation details. Update
   estimates when measured costs differ. Stop at the milestone boundary.
 
+## Writing
+
+- Before committing new or changed prose, check it against the
+  [humanizer skill](.claude/skills/humanizer/SKILL.md) and rewrite what it
+  flags. This covers documents, dashboard wording, PR descriptions and
+  reports to Avi. Claude Code loads the file as a skill. Any other chat
+  reads it as a checklist.
+- Change prose only. Keep code, commands, paths, quoted text, recorded
+  decisions and fixed formats such as glossary entries as they are. Never
+  add a fact while rewriting.
+- A reviewer applies the same check to the prose in a diff. Text written
+  before this rule is rewritten only when it is edited for another reason.
+- The skill is a copy of version 3.1.0 of
+  [blader/humanizer](https://github.com/blader/humanizer) under its MIT
+  licence. Replace both files together when updating it.
+
 ## Contributor entry point
 
 Use the [decision and escalation rules](CONTRIBUTING.md#work-without-routine-check-ins).
