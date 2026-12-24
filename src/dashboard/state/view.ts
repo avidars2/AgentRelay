@@ -3,7 +3,7 @@
 import { isTerminal } from "../../task-lifecycle.js";
 import type { TaskService } from "../../task-service.js";
 import type {
-  Agent, Approval, Capability, Client, Role, RouteRule, TaskView, Tier, Work
+  Agent, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
 
 type Overview = ReturnType<TaskService["overview"]>;
@@ -106,7 +106,10 @@ const label = (role: Role, session: string) =>
 export function people(
   sessions: Overview["sessions"], tasks: TaskView[], connected: Connected[], now: number,
   messaging: (agentId: string) => Capability,
-  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>
+  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
+  // Each part is absent when nobody reports it.
+  { waiting, lapsed, claims, shared }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string> } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -127,6 +130,9 @@ export function people(
   const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
   const facts = known([...granted, ...ended.map(([session]) => session)]);
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
+  const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 },
+    ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
+  const said = (fingerprint: string) => claims ? { claims: claims.get(fingerprint) ?? null } : {};
   // Not reported by any client yet.
   const unknown = { provider: null, model: null } as const;
   const agents = sessions.map((grant): Agent => {
@@ -141,7 +147,8 @@ export function people(
       state: !link ? "offline" : grant.expires <= now ? "expired"
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session)
+      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
+      ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }
     };
   });
   for (const [session, guess] of ended) {
@@ -151,12 +158,13 @@ export function people(
     agents.push({
       id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
       state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
-      session: null, messaging: messaging(session)
+      session: null, messaging: messaging(session), ...texts(session)
     });
   }
   const keys = new Set(sessions.map(grant => grant.fingerprint));
   const clients = connected.filter(link => !keys.has(link.fingerprint)).map((link): Client => ({
-    id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt
+    id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt,
+    ...said(link.fingerprint)
   }));
   return { agents, clients };
 }

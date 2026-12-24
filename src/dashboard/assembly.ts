@@ -2,6 +2,7 @@
 // Nothing here decides a rule. It only fixes who is given what, and the order
 // in which the parts start and stop.
 import type { Machine } from "../../dashboard/src/contracts.js";
+import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
@@ -11,7 +12,12 @@ import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider } from "./messages/index.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
+import type { Stop } from "./text/client-frames.js";
+import { createClientTransport } from "./text/client-transport.js";
+import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
+import { createKinds, routeText } from "./text/router.js";
+import { createTextRules } from "./text/rules.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -32,6 +38,12 @@ export type Assembly = Awaited<ReturnType<typeof assemble>>;
 
 const loopback = "127.0.0.1";
 const pairingOff = "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on.";
+const over = "The working session of this agent has ended. Extend it or start a new one.";
+const everythingFrozen = "Everything is frozen. It is sent after you resume.";
+const senderGone = "Not sent. The access of its sender was revoked.";
+const readerGone = "Not sent. The working session of its reader is over for good. Send it to the new one if it still applies.";
+const senderPaused = "Its sender is paused. It is sent after you resume that agent.";
+const routeClosed = "Not sent. The access rules no longer let its sender write to this agent.";
 const held = {
   paused: "This agent is paused. It is sent after you resume the agent.",
   usage: "This agent has used up its usage. It is sent after its client reports that there is some again.",
@@ -70,6 +82,7 @@ export async function assemble(options: AssemblyOptions) {
     let self: string | null = null;
     let proven = (_machine: string) => false;
     let channel: ReturnType<typeof createTextChannel> | undefined;
+    let calls: ReturnType<typeof createClientCalls> | undefined;
     const service = await serveTasks(stateDirectory, {
       clock: options.clock, timers, machine: () => self, trusted: id => id === self || proven(id),
       // A guest that comes before everything is ready tries again.
@@ -99,20 +112,44 @@ export async function assemble(options: AssemblyOptions) {
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
       "WHERE p.role=? AND g.role=p.role AND g.expires>?");
     const endOf = db.prepare("SELECT expires FROM task_grants WHERE session=? AND expires>?");
+    const policy = db.prepare("SELECT frozen FROM task_policy");
+    const isFrozen = () => policy.get()!.frozen !== 0;
+    const isActive = (agent: string) => endOf.get(agent, clock()) !== undefined;
+    // The same rule as for new work, and the freeze of another machine for its
+    // own guests. Only the reason is worked out here.
+    function holdOf(agent: string): keyof typeof held | null {
+      const { session, usage, machine } = sessions.facts([agent]).get(agent)!;
+      if (sessions.mayTakeWork(agent)) return machine !== null && channel?.isFrozen(machine) ? "frozen" : null;
+      return session?.paused ? "paused" : usage && usage.limit !== null && usage.used >= usage.limit ? "usage" : "untrusted";
+    }
+    // Why a client gets no text and can send none. Read from the store each time.
+    function stopOf(agent: string): Stop | null {
+      if (!isActive(agent)) return { code: "expired", reason: over };
+      if (isFrozen()) return { code: "frozen", reason: everythingFrozen };
+      const code = holdOf(agent);
+      return code && { code, reason: held[code] };
+    }
+    const kinds = createKinds(db);
+    const rules = createTextRules(db);
+    const clients = createClientTransport({ stopOf, barrierOf({ sender, agent, copy, role }) {
+      // A text for a role goes on waiting for the next session that holds it.
+      const { from, to, route, pausedSender } = rules.standing(sender, agent, role);
+      if (!to) return { state: "failed", reason: readerGone };
+      if (sender === "operator") return null;
+      // The copy goes to the orchestrator whatever the routes say.
+      if (!copy) {
+        if (!from) return { state: "failed", reason: senderGone };
+        if (rules.judge(from, to, route)) return { state: "failed", reason: routeClosed };
+      }
+      return pausedSender ? { state: "held", reason: senderPaused } : null;
+    } });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
       endOf(agent) { const row = endOf.get(agent, clock()); return row ? Number(row.expires) : null; },
-      // The same rule as for new work, and the freeze of another machine for its
-      // own guests. Only the reason is worked out here.
-      holdOf(agent) {
-        const { session, usage, machine } = sessions.facts([agent]).get(agent)!;
-        if (sessions.mayTakeWork(agent)) return machine !== null && channel?.isFrozen(machine) ? held.frozen : null;
-        return session?.paused ? held.paused
-          : usage && usage.limit !== null && usage.used >= usage.limit ? held.usage : held.untrusted;
-      }
+      holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
     const messages = createMessageProvider({
-      db, transport: text.transport, clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
+      db, transport: routeText({ kindOf: kinds.of, guests: text.transport, clients: clients.transport }), clock, timers, frozen: tasks.batch(tx => tx.policy().frozen),
       primary(role: Role) { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; }
     });
     started.push(() => messages.close(), () => text.close());
@@ -120,6 +157,7 @@ export async function assemble(options: AssemblyOptions) {
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages,
       viewVersion: () => state.snapshot().version,
+      // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
     });
     function followSessions() {
@@ -145,6 +183,8 @@ export async function assemble(options: AssemblyOptions) {
       workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
       clients: { list: sessions.connected, onChange: sessions.onChange },
       sessionFacts, capabilities: actions.capabilities,
+      // Nobody is connected before there are calls.
+      claims: () => calls?.shown() ?? new Map(), sharedClaims: () => calls?.shared() ?? new Set(),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query) }
     });
     started.push(() => state.close());
@@ -153,6 +193,8 @@ export async function assemble(options: AssemblyOptions) {
     text.transport.subscribe(event => { if (event.type === "route") state.invalidate(); });
 
     function attachText(agent: string, send: (packet: object) => boolean, closed?: () => void) {
+      // Asked first, so an agent without a session is refused as before.
+      if (isActive(agent) && !kinds.settle(agent, "guest")) throw Error("This agent takes text as a client");
       const link = text.attach(agent, send, closed);
       // The agent can get text now, before its guest has said a word.
       state.invalidate();
@@ -160,14 +202,30 @@ export async function assemble(options: AssemblyOptions) {
     }
     const activeOf = db.prepare("SELECT fingerprint, session FROM task_grants WHERE expires>? AND " +
       "fingerprint IN (SELECT value FROM json_each(?))");
-    const policy = db.prepare("SELECT frozen FROM task_policy");
+    calls = createClientCalls({
+      messages, transport: clients, rules, kinds, stopOf, clock, timers,
+      isGuest: client => channel!.isGuest(client),
+      mayRead(key, id) {
+        try { tasks.request(key, { op: "read", id }); return true; } catch (error) {
+          if (error instanceof Denied) return false;
+          throw error;
+        }
+      },
+      changed: () => state.invalidate(),
+      nameOf: agent => sessions.facts([agent]).get(agent)!.name,
+      lastOf: agent => sessions.past([agent]).get(agent) ?? null
+    });
     // Guests are programs of their own. Nothing here starts one.
     channel = createTextChannel({
-      devices, clock, timers, connect: sessions.connect, attach: attachText,
-      frozen: () => policy.get()!.frozen !== 0, freezeChanged: text.sweep,
+      devices, calls, clock, timers, connect: sessions.connect, attach: attachText,
+      frozen: isFrozen, freezeChanged: text.sweep,
       agentsOf: keys => new Map(activeOf.all(clock(), JSON.stringify(keys)).map(row => [String(row.fingerprint), String(row.session)]))
     });
     started.push(channel.close);
+    // What the last service could not finish: texts that the rules forbid now,
+    // and the reasons of those that wait.
+    messages.review();
+    for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
 
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
@@ -189,6 +247,8 @@ export async function assemble(options: AssemblyOptions) {
       // The same parts for the channels to agents, which are no operator input.
       state, actions, tasks, sessions, devices, messages,
       attachText,
+      // For #62: when a text waits for a client, and what that client said about itself.
+      onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };

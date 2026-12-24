@@ -1,0 +1,61 @@
+// Who may write to whom. Only the stored grants and routes decide, both when a
+// text is taken and again when it is handed over.
+import type { DatabaseSync } from "node:sqlite";
+import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import type { RefusalCode } from "./client-frames.js";
+
+export type Grant = { session: string; role: Role; tier: Tier; expires: number };
+export type Denial = { code: Extract<RefusalCode, "no_route" | "route_tier">; reason: string };
+
+// What the store says about a waiting text, in one statement. from: null once the
+// access of its sender was revoked. to: the role that it is for, or null when its
+// reader's was. pausedSender: the operator paused the sender.
+export type Standing = { from: Pick<Grant, "role" | "tier"> | null; to: Role | null; route: Tier | null; pausedSender: boolean };
+
+const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
+
+export function createTextRules(db: DatabaseSync) {
+  const byKey = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE fingerprint=?");
+  const bySession = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE session=?");
+  const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
+  const holderOf = db.prepare("SELECT session FROM task_primaries WHERE role=?");
+  const others = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
+    FROM task_grants AS g LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
+    WHERE g.expires>? AND g.session<>? ORDER BY g.role, g.session LIMIT 50`);
+
+  const standing = db.prepare(`WITH reader AS (SELECT COALESCE(?3, (SELECT role FROM task_grants WHERE session=?2)) AS role)
+    SELECT reader.role AS toRole, g.role, g.tier, r.tier AS route, s.paused FROM reader
+      LEFT JOIN task_grants AS g ON g.session=?1
+      LEFT JOIN task_routes AS r ON r.sender=g.role AND r.recipient=reader.role
+      LEFT JOIN dash_sessions AS s ON s.session=g.session`);
+
+  function judge(from: Pick<Grant, "role" | "tier">, to: Role, route: Tier | null): Denial | null {
+    const pair = `${article(from.role)} write to ${article(to)}`;
+    if (!route) return { code: "no_route", reason: `No route lets ${pair}. The operator can add one under Approvals.` };
+    if ([from.tier, route].every(tier => tier === "B" || tier === "C")) return null;
+    return { code: "route_tier", reason: `Tier A does not let ${pair}. The operator can raise the tier of the ${
+      from.tier === "A" ? "agent" : "route"} under Approvals.` };
+  }
+
+  return {
+    // Stored grants, also after they ended. Null once access was revoked.
+    grantOfKey: (key: string) => byKey.get(key) as Grant | undefined ?? null,
+    grantOf: (session: string) => bySession.get(session) as Grant | undefined ?? null,
+    holder: (role: Role) => { const row = holderOf.get(role); return row ? String(row.session) : null; },
+    others: (session: string, now: number) => others.all(now, session) as (Grant & { leads: number })[],
+
+    // Null when a route lets this agent write to that role. Without a route
+    // nobody may. Tier A asks the operator about everything, and nobody can
+    // approve a text.
+    denial: (from: Pick<Grant, "role" | "tier">, to: Role): Denial | null =>
+      judge(from, to, (routeOf.get(from.role, to)?.tier ?? null) as Tier | null),
+    // The same rule for a stored text. role: the role that it is for, if any.
+    standing(sender: string, agent: string, role: Role | null): Standing {
+      const row = standing.get(sender, agent, role)!;
+      return { from: row.role === null ? null : { role: row.role as Role, tier: row.tier as Tier }, to: row.toRole as Role | null,
+        route: row.route as Tier | null, pausedSender: row.paused === 1 };
+    },
+    judge
+  };
+}
+export type TextRules = ReturnType<typeof createTextRules>;

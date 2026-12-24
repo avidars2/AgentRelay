@@ -8,4 +8,6 @@ export { createCoordinationTransport, type CoordinationTransport, type SessionLi
 // code is a DenialCode and its message is for the operator, so a caller answers
 // { status: "denied", code: error.code, message: error.message }.
 export { MessageRefused, type Posted } from "./input.js";
-export type { Outbound, RouteRefusal, Submission, TextTransport, TransportEvent } from "./transport.js";
+export { textLimits, TextRefused, type LimitName } from "./chain.js";
+export type { Stored, Written } from "./provider.js";
+export type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "./transport.js";

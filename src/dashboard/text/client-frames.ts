@@ -1,0 +1,84 @@
+// The calls of a connector and their answers. docs/ar12/frames.md is the
+// contract. Change both together.
+import { z } from "zod";
+import { roles, type Delivery, type Message, type Role, type Tier } from "../../../dashboard/src/contracts.js";
+import { bounds, messageId } from "../messages/input.js";
+
+export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
+// The JSON of the texts in one answer. The frame around them fits in 32,768 bytes.
+export const textBytes = 30_000;
+
+const id = z.int().min(1).max(2_147_483_647);
+// Begins with a letter or digit, so nothing can read it as an option.
+const token = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/);
+const opId = z.string().regex(/^[A-Za-z0-9._:-]{1,64}$/);
+const base = { op: z.literal("text"), id };
+// Half of a surrogate pair is no character, and would come back as another one.
+const written = { opId, text: z.string().max(callLimits.text).refine(text => text.trim().length > 0 && !/\p{Cs}/u.test(text)),
+  ack: z.boolean().default(false) };
+const message = z.string().regex(messageId);
+
+const claims = {
+  client: z.enum(["claude-code", "codex", "antigravity", "other"]),
+  version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(),
+  folder: z.string().regex(/^[^\p{Cc}\p{Cs}]+$/u).max(1_024).optional(),
+  wake: z.discriminatedUnion("route", [
+    z.strictObject({ route: z.literal("none") }),
+    z.strictObject({ route: z.literal("listen") }),
+    z.strictObject({ route: z.literal("claude-code"), session: token }),
+    z.strictObject({ route: z.literal("codex"), thread: token })
+  ]).default({ route: "none" })
+};
+const claimed = z.strictObject(claims);
+// What an agent says about itself. Nobody has checked any of it. It may be used
+// for this agent only, and gives no authority.
+export type Claims = z.infer<typeof claimed>;
+
+export const callFrame = z.discriminatedUnion("call", [
+  z.strictObject({ ...base, call: z.literal("hello"), ...claims }),
+  z.strictObject({ ...base, call: z.literal("agents") }),
+  z.strictObject({ ...base, call: z.literal("send"), ...written,
+    to: z.union([z.strictObject({ agent: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u) }), z.strictObject({ role: z.enum(roles) })]),
+    task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional() }),
+  z.strictObject({ ...base, call: z.literal("inbox"), repeat: z.boolean().default(false), after: message.optional() })
+    .refine(call => call.after === undefined || call.repeat),
+  z.strictObject({ ...base, call: z.literal("wait"), ms: z.int().min(1).max(callLimits.waitMs).default(callLimits.waitMs),
+    handover: z.boolean().default(true), again: z.boolean().default(false) })
+    .refine(call => !call.again || !call.handover),
+  z.strictObject({ ...base, call: z.literal("stop"), wait: id.optional() }),
+  z.strictObject({ ...base, call: z.literal("reply"), ...written, message }),
+  z.strictObject({ ...base, call: z.literal("acknowledge"), message })
+]);
+export type Call = z.infer<typeof callFrame>;
+export type CallOf<K extends Call["call"]> = Extract<Call, { call: K }>;
+
+// Whether a frame is meant as a call. A guest never sends this field.
+export const isCall = (input: unknown): input is { call: unknown } => !!input && typeof input === "object" && "call" in input;
+// The id to answer a call that is not valid otherwise.
+export const idOfCall = (input: object) => id.parse((input as { id?: unknown }).id);
+
+export type RefusalCode = "invalid" | "hello_first" | "guest" | "rate" | "failed" | "claim_fixed" | "no_session"
+  | StopCode | "busy" | "unknown_agent" | "unknown_task" | "unknown_message" | "self" | "no_route" | "route_tier"
+  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict";
+// What keeps an agent from text in both directions.
+export type StopCode = "expired" | "frozen" | "paused" | "usage" | "untrusted";
+export type Stop = { code: StopCode; reason: string };
+
+export type HandedText = {
+  message: string;
+  from: { agent: string; name: string | null; role: Role | null; tier: Tier | null };
+  copy: boolean; repeat: boolean; kind: Message["kind"]; text: string; at: number;
+  task: string | null; replyTo: string | null; ack: boolean;
+};
+export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expired" | "stopped";
+type Texts = { texts: HandedText[]; waiting: number; unacknowledged: number };
+export type Result =
+  | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;
+      limits: typeof callLimits }
+  | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
+  | { message: string; repeat: boolean; deliveries: Delivery[] }
+  | Texts | ({ end: WaitEnd } & Texts) | { end: WaitEnd; waiting: number }
+  | { stopped: boolean }
+  | { message: string; state: Delivery["state"] }
+  | { error: RefusalCode; reason: string };
+export type Answer = { op: "text"; id: number } & Result;

@@ -5,7 +5,7 @@ import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./
 
 const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
-  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "device"
+  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "device"
 ];
 
 function messageDouble() {
@@ -38,7 +38,7 @@ test("every intent has a capability and each unavailable one says why", t => {
   const bare = workspace(t).actions.capabilities();
   assert.deepEqual(Object.keys(bare).sort(), [...kinds].sort());
   const off = kinds.filter(kind => !bare[kind]?.available);
-  assert.deepEqual(off, ["message", "grant", "pause", "session", "device"]);
+  assert.deepEqual(off, ["message", "grant", "pause", "session", "chain", "chain_resume", "device"]);
   for (const kind of off) {
     const item = bare[kind]!;
     assert.match(item.available ? "" : item.reason, /not connected/);

@@ -115,7 +115,7 @@ const page = `<!doctype html><html><head><meta charset="UTF-8" />
 
 // A built dashboard, a private state directory and one file that must
 // never be served, reachable from the built directory only through a link.
-export function place(t: TestContext) {
+export function place(t: Pick<TestContext, "after">) {
   const root = disposable(t);
   const assets = join(root, "dist");
   const stateDirectory = join(root, "state");

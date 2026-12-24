@@ -187,6 +187,21 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
     ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
 }
 
+// No scenario has text between agents yet, so only the limit can change. Like
+// the service, this leaves the policy version as it is.
+const firstChains = { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [] };
+export function chain(state: State, { limit }: Body<"chain">) {
+  const chains = state.view.chains ?? firstChains;
+  need(Number.isInteger(limit) && limit >= 1 && limit <= chains.mostLimit, "invalid", `Choose at most ${chains.mostLimit} texts for a chain.`);
+  state.view.chains = { ...chains, limit };
+  return recordAuthority(state, "chain", `Agents may write ${limit} ${limit === 1 ? "text" : "texts"} in a row without you.`, null);
+}
+
+export function chainResume(state: State) {
+  state.view.chains = { ...state.view.chains ?? firstChains, ended: [] };
+  return recordAuthority(state, "chain_resume", "Agents may go on writing to each other. All chains start again.", null);
+}
+
 export function extend(state: State, { agentId, durationMs, confirmed }: Body<"session">) {
   checkDuration(durationMs);
   const target = session(state, agentId);

@@ -1,7 +1,7 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
 import type { TaskService } from "../../task-service.js";
-import type { Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
@@ -29,7 +29,16 @@ export type StateOptions = {
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
-  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number };
+  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
+    // How many texts wait, for each agent that any waits for.
+    waiting?(): ReadonlyMap<string, number>;
+    // How many texts of agents each agent did not take in time.
+    lapsed?(): ReadonlyMap<string, number>;
+    chains?(): NonNullable<WorkspaceView["chains"]> };
+  // What connected clients say about themselves, by key, and the agents that
+  // name the same chat for waking as another one.
+  claims?(): ReadonlyMap<string, Claims>;
+  sharedClaims?(): ReadonlySet<string>;
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
@@ -86,11 +95,13 @@ export function createStateProvider(options: StateOptions): StateProvider {
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
-      agentId => structuredClone(messages.capability(agentId)), sessionFacts);
+      agentId => structuredClone(messages.capability(agentId)), sessionFacts,
+      { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.() });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
+    const chains = messages.chains?.();
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
       mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
@@ -98,7 +109,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
-      routes: facts.routes, capabilities: structuredClone(capabilities())
+      routes: facts.routes, ...chains && { chains }, capabilities: structuredClone(capabilities())
     }, viewBytes);
   }
 

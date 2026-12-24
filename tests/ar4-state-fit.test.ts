@@ -63,7 +63,7 @@ test("text that no row can make room for is cut with a marker, and past that the
     evidence: "short", repository: null, milestone: null, requires: ["x".repeat(48)], resources: ["y".repeat(48)]
   });
   const full = { ...view([open("one", 1), open("two", 2), row("closed", "failed", 1)], [message("m", 1)]),
-    machines: [], agents: [], approvals: [] } as WorkspaceView;
+    machines: [], clients: [], agents: [], approvals: [] } as WorkspaceView;
   const fitted = fit(full, 5_000);
   assert.ok(bytes(fitted) <= 5_000);
   assert.deepEqual([fitted.tasks.map(task => task.id), fitted.messages, fitted.omitted],

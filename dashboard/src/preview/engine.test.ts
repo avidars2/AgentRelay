@@ -86,6 +86,10 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ ...extend(s, "sable"), durationMs: 5 as 7_200_000 }), code: "invalid" },
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
+  chain: { from: "Normal day", allow: s => ({ kind: "chain", limit: 3, ...rules(s) }),
+    deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
+  chain_resume: { from: "Normal day", allow: s => ({ kind: "chain_resume", ...rules(s) }),
+    deny: () => ({ kind: "chain_resume", policyVersion: 1 }), code: "stale" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
