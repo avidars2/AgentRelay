@@ -58,6 +58,7 @@ export default class EvidenceReporter implements Reporter {
     writeFileSync(evidenceFolder + "results.md", `# Results of the browser matrix
 
 Written by the evidence run. Do not edit. [README.md](README.md) explains it.
+This is the full run, which a person starts. CI runs only the smoke set.
 
 - Run: ${result.status}. Tests: ${counts}. It took ${Math.round(result.duration / 6000) / 10} minutes with ${this.workers} workers.
 - Not passed, and therefore without a row below: ${this.failed.join("; ") || "nothing"}.

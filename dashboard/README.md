@@ -20,7 +20,13 @@ npm run e2e
 ```
 
 Stop any preview first. Keep the Playwright browser cache outside tracked
-files. The smoke test starts an isolated loopback preview on port 4173.
+files. The tests start an isolated loopback preview on port 4173. Set
+`DASHBOARD_E2E_PORT` for another port.
+
+`npm run e2e` is a smoke set of about half a minute, and the only browser test
+in CI. `npm run e2e:full` checks every design, scenario and size. Start it by
+hand after a change to the page. [The evidence](../docs/ar4/evidence/README.md)
+says what each covers, how long the full run takes and when it last passed.
 
 ## Live page
 
