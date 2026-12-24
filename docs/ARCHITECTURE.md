@@ -109,21 +109,24 @@ What each is trusted with:
   as the user's own words.
 - **The connector** is trusted to hold the chat's key and to serve only the
   first conversation that uses it. What it reports about its client, folder and
-  thread is a claim, used only to reach that same agent. It never logs its
-  environment, which can hold a client's secrets.
+  thread is a claim, shown as what the agent said and used only for that same
+  agent. It never logs its environment, which can hold a client's secrets.
 - **The service** alone decides who may write to whom, names the sender from
   the proven key, and counts and limits wakes. A wake says only that a message
   waits. In Codex that notice appears as if the user typed it, so it holds
-  nothing that a sender chose. A wake is proven by the chat's next inbox or
-  wait call, never by the exit code of a command.
+  nothing that a sender chose. A wake is proven only by the chat's own next
+  inbox call, never by the exit code of a command or by a wait that the
+  connector renews.
 
 Claude Code is woken by a mod in a plugin and Codex by `codex queue`.
 Antigravity is woken only while its chat listens: the connector's background
 listen tool stays open, and the chat must call it again after each wake. The
 service's `wait` frame ends after at most 45 seconds, and the connector renews
-it without a model turn. All three routes worked in terminal sessions. In the
-VS Code panel, Claude Code and Antigravity were each woken once after a short
-idle time. Codex is not tested there yet.
+it without a model turn. It asks with `"handover":false`, so the answer says
+only that a text waits, and nothing counts as delivered until the chat calls
+`inbox`. All three routes worked in terminal sessions and similar hosts. In the
+VS Code panel each of the three was woken once, after less than a minute of
+idling. Longer idle times, Stop and a reload are not tested there yet.
 
 **AgentRelay never starts a shared Antigravity server** (`agy server run`,
 `agy server start`, `agy agentview`). Such a server resumes saved

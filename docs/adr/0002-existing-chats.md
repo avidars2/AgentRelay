@@ -8,9 +8,10 @@ The brief has the parts, the threats and the checklist.
 
 **Status.** Avi answered decisions 1 to 14 on 24 December 2026. His review
 of this written record is **pending**. Nothing described here is built by
-this record. The [wake test](#wake-test-result) covers
-terminal sessions of all three clients. In the VS Code panel it covers one wake
-each of Claude Code and Antigravity. Codex in the panel is not tested yet.
+this record. The [wake test](#wake-test-result) covers all three clients in
+terminal sessions and similar hosts. In the VS Code panel it covers one wake of
+each client, after less than a minute of idling. Longer idle times, Stop and a
+window reload are not tested there yet.
 
 ## In short
 
@@ -131,11 +132,12 @@ VS Code panel fails.
 *Answered by the owner, 24 December 2026.* In Codex the fixed notice arrives
 in the chat as if the user typed it. An Antigravity chat is woken only while
 it keeps calling a background listen tool. A restart of the chat ends that,
-and someone must then ask it to listen again.
+and someone must then ask it to listen again. The owner accepts both limits
+for now. He wants to look at them again later and investigate them.
 
 - **Reason.** They are the supported routes that worked. The fixed notice
-  of decision 2 keeps the first limit harmless, and the dashboard shows how
-  each agent is reached.
+  of decision 2 means that no sender's words arrive as the user's, and the
+  dashboard shows how each agent is reached.
 - **Turned down.** Unsupported ways without these limits, listed
   [below](#ways-to-reach-a-chat-that-were-turned-down).
 
@@ -156,14 +158,13 @@ and Antigravity subscriptions, in terminal sessions that the tester starts
 itself, with cheap models and low effort. No paid API and no credits.
 
 - **Reason.** Simulated clients cannot show what a real one does with a
-  notice. Sessions of the tester's own keep the owner's chats out of it.
-- **Turned down.** Simulated clients only, and tests in the owner's chats.
+  notice. Sessions of the tester's own do not disturb the owner's chats.
+- **Turned down.** Simulated clients only.
 
 ### 14. AgentRelay never starts a shared Antigravity server
 
-*Answered by the owner, 24 December 2026.* This is a rule for the product,
-its tests and its guides. It covers `agy server run`, `agy server start` and
-`agy agentview`.
+*Answered by the owner, 24 December 2026.* The rule is that AgentRelay never
+starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
 
 - **Reason.** Such a server resumes saved conversations that were
   interrupted. In the test a shared server resumed conversations that were
@@ -189,28 +190,31 @@ its tests and its guides. It covers `agy server run`, `agy server start` and
 
 Item 12.1, issue #58, started on 24 December 2026 on the project's Mac, with
 each client's own subscription sign-in, and is still running. A wake counts
-only when the idle chat read its inbox with nothing typed. The details of the
-terminal tests are in the AR12.1 reports under `docs/ar12/`, added by issue
-#58.
+only when the idle chat read its inbox with nothing typed. The details are in
+the AR12.1 reports under `docs/ar12/`, added by issue #58.
 
 ### In the VS Code panel
 
-**One wake for each of two clients so far, after a short idle time.** Longer
-idle times are still being tried.
+**One wake for each of the three clients so far, each after less than a minute
+of idling.** Wakes after longer idle times are still being tried.
 
 | Client | Result |
 | --- | --- |
 | Claude Code, extension 2.1.357 | Woken by the plugin mod. A chat that was idle for 52 seconds read its message 2.4 seconds after the trigger. The plugin was loaded from the folder |
-| Antigravity, extension with `agy` 1.6.4 | Woken by the background listen tool. The chat read its message 3.5 seconds after the trigger and then called the tool again by itself. The extension loaded the MCP servers from the folder's `.agents/mcp_config.json`, with no change to user settings. Its exact idle time is not given here |
-| Codex | Not tested yet |
+| Antigravity, extension with `agy` 1.6.4 | Woken by the background listen tool. The chat had listened for 41 seconds when the message was set to wait. It read it 3.5 seconds after the trigger and then called the tool again by itself. The extension loaded the MCP servers from the folder's `.agents/mcp_config.json`, with no change to user settings. |
+| Codex, extension 26.1218 with its own app server | Woken by `codex queue`. A chat that was idle for 35 seconds read its message 11.6 seconds after the notice was stored. Codex recorded the turn's trigger as `queue`. The extension loaded the MCP server from the folder's `.codex/config.toml`, with no change to user settings |
 
-### In terminal sessions
+### Outside the VS Code panel
+
+Most runs were in a terminal. Some drove the extension's bundled program over a
+JSON stream or its private app server. That is close to the panel and is not
+the panel. The longest idle time was about 11 minutes.
 
 | Client | Route that worked | Seconds to the inbox | After the user presses Esc |
 | --- | --- | --- | --- |
-| Claude Code, CLI 2.1.345 and the extension's bundled 2.1.357 | A mod in a plugin calls `$.prompt.submit` | 1 to 2.5 | The client refuses. The mod tries again after the user writes |
-| The same | Second choice: a command hook with `asyncRewake` | 1 to 2.5 | A turn starts and does not read the inbox |
-| Codex, the extension's bundled 0.180.0-alpha.5.1 and CLI 0.179.0 | `codex queue --thread <id> --message <notice>`, without `--resume` | 1.3 to 11.5 | Not woken. The notice runs after the user's next turn |
+| Claude Code, CLI 2.1.345 and the extension's bundled 2.1.357 | A mod in a plugin calls `$.prompt.submit` | 0.8 to 2.5 | The client refuses. The mod tries again after the user writes |
+| Claude Code, CLI 2.1.345 in a terminal, and the bundled 2.1.357 in a panel-like host | Second choice: a command hook with `asyncRewake` | 0.9 to 1.8 | A turn starts and does not read the inbox |
+| Codex, the extension's bundled 0.180.0-alpha.5.1 and CLI 0.179.0 | `codex queue --thread <id> --message <notice>`, without `--resume` | 2.4 to 11.5 | Not woken. The notice runs after the user's next turn |
 | Antigravity, `agy` 1.6.4 | The chat calls a `listen` tool set to `background: "always"`. Its turn ends. The client starts a turn when the tool returns | 3.4 to 4.8 | Not woken. The chat reads after the user's next text |
 
 What follows for the build:
@@ -232,18 +236,29 @@ What follows for the build:
   listens".
 - **Two time limits.** The service's `wait` frame ends after at most 45
   seconds. The connector's listen tool stays open without a limit and renews
-  that wait by itself, without a model turn. This point and the Antigravity
-  label were settled by the orchestrator while building, not by the owner. They
-  are part of what his review covers.
+  that wait by itself, without a model turn. It uses the form of `wait` with
+  `"handover":false`, which ends with `"waiting"` and says only that a text
+  waits. Nothing counts as delivered until the chat calls `inbox`.
+- **Settled while building.** The orchestrator, not the owner, settled three
+  points: the Antigravity label, the two time limits, and that item 12.5
+  includes the Antigravity route. They are part of what the owner's review
+  covers.
 - **Secrets.** The environment that Claude Code gives the connector also
   holds a messaging token. The connector never logs its environment.
 - **Cost.** A wake is two to three model calls that read the conversation
   again. A look that finds nothing costs about the same. No model is polled
   on a timer.
 
-**Not established.** Codex in the VS Code panel. In the panel of any client:
-idle for longer than a short time, after Stop, after a window reload, and a
-chat that was open before the install. Sleep of the computer, and Windows.
+**Not established.**
+
+- In the panel of any client: idle for a minute or longer, after Stop, after a
+  window reload, and a chat that was open before the install.
+- Anywhere: idle for hours, a resumed chat, sleep of the computer, and Windows.
+- How often a model ignores the notice or forgets to listen again.
+- Whether a Codex chat stays loaded when the panel shows another chat. Codex
+  unloads a thread that has had no client and was idle for 60 seconds, and then
+  it cannot be woken.
+
 Most results are single runs. If a panel test fails, the scope of item 12.5
 and decision 10 are looked at again.
 
@@ -255,4 +270,4 @@ and decision 10 are looked at again.
 - AgentRelay can cause model turns in chats it did not start. Wakes are
   therefore counted, limited and shown, and freeze stops them.
 - The routes depend on features of three clients that can change. Each
-  route is tested again after a client update.
+  route should be tested again after a client update.
