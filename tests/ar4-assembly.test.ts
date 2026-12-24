@@ -27,9 +27,10 @@ test("the launch link works once and only its proof opens the workspace", async 
     ["Studio", "live", [], [], { tasks: 0, messages: 0 }]);
   assert.deepEqual(view.machines.map(item => [item.name, item.host, item.trust, item.identityWarning]),
     [["Studio desk", true, "paired", null]]);
-  // Everything is connected except pairing, which was not asked for.
+  // Everything is connected except pairing, which was not asked for, and
+  // waking, which issue #62 adds.
   const off = Object.entries(view.capabilities).filter(([, item]) => !item.available).map(([kind]) => kind);
-  assert.deepEqual(off, ["device"]);
+  assert.deepEqual(off, ["wake", "wake_all", "chain", "device"]);
   assert.equal(f.app.devices.port(), null);
   assert.equal(f.vault.seen.size, 0);
 });

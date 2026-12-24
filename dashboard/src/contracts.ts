@@ -5,7 +5,7 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -39,6 +39,57 @@ export type WorkSession = {
   paused: boolean;
 };
 
+// Chats that joined through a connector (AR12). Every field of this part is
+// optional where it is used: a service that does not send it reports nothing.
+export type WakeRoute = "claude-code" | "codex" | "listen";
+// What the connector of a client says about itself. Nobody has checked it, so
+// it is shown as "says it is", never as a fact. It gives no authority.
+export type Claims = {
+  client: "claude-code" | "codex" | "antigravity" | "other";
+  version: string | null;
+  folder: string | null;
+  // How it says that it can be woken.
+  wake: WakeRoute | "none";
+};
+// How a waiting text reaches this agent now. The service decides which way
+// applies. In the first two the chat's client starts a turn by itself.
+export const reachWays = ["wakes", "wakes while it listens", "at the next turn", "listens", "on request"] as const;
+export type Reach = {
+  way: typeof reachWays[number];
+  // Why nothing can wake this agent now. Null while something can.
+  reason: string | null;
+};
+export type WakeSetting = {
+  enabled: boolean;
+  // Most wakes in one hour. The service enforces it.
+  perHour: number;
+};
+export type WakeCount = {
+  // Day of the service's own calendar, as 2026-12-24.
+  day: string;
+  route: WakeRoute;
+  // read: the chat looked at its inbox afterwards, the only proof of a wake.
+  // asked: no look yet. unread: it did not look. refused: its client or the
+  // operator's stop in that chat did not allow it.
+  outcome: "read" | "asked" | "unread" | "refused";
+  count: number;
+};
+export type Wakes = {
+  lastHour: number;
+  // Newest day first, only days and outcomes with a count.
+  days: WakeCount[];
+};
+// A chain of texts between agents that reached the limit. It leaves the list
+// when an action of the operator starts all chains again.
+export type EndedChain = {
+  at: number;
+  // The agent whose text was refused, and whom it was for.
+  sender: string;
+  to: Address;
+  // The text that it answered, if it answered one.
+  replyTo: string | null;
+};
+
 export type Agent = {
   id: string;
   name: string;
@@ -62,6 +113,14 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
+  // Null: nothing is known now, because it is no chat that joined, or its
+  // connection ended and the service forgot what it said.
+  claims?: Claims | null;
+  // Absent or null: how text reaches it is not reported.
+  reach?: Reach | null;
+  // Null: waking does not apply to this agent, for example a managed guest.
+  wake?: WakeSetting | null;
+  wakes?: Wakes;
 };
 
 // A connected client that has no working session yet. It has no role, tier
@@ -71,6 +130,8 @@ export type Client = {
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;
+  // Null: it is connected, but said nothing about itself.
+  claims?: Claims | null;
 };
 
 export type Machine = {
@@ -191,6 +252,12 @@ export type WorkspaceView = {
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
+  // Waking in the whole workspace. perHour is the start value for a new
+  // session, mostPerHour the highest limit that the service accepts.
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number };
+  // How many texts agents may write to each other in a row without an action
+  // of the operator, the highest limit accepted, and what ended there.
+  chains?: { limit: number; mostLimit: number; ended: EndedChain[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -201,6 +268,7 @@ export type WorkspaceView = {
 // Task intents name the exact version that the operator saw. Authority intents
 // name the policy version. Turning freeze on, turning pause on and revoke are
 // protective. They only take authority away, so they are never refused as stale.
+// The same holds for turning waking off, for one agent and for all.
 type TaskTarget = { taskId: string; taskVersion: number };
 type PolicyTarget = { policyVersion: number };
 export type NewTask = {
@@ -230,8 +298,9 @@ export type IntentBody =
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
   | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
   // Starts a session for a listed client. confirmed is required for tier C.
+  // Without wake the service uses its start values.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+      durationMs: typeof sessionPresets[number]; wake?: WakeSetting } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -246,6 +315,10 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // Waking of one agent, of the whole workspace, and the limit of a chain.
+  | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
+  | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
+  | ({ kind: "chain"; limit: number } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

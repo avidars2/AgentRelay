@@ -1,6 +1,6 @@
 // The story of a fictional studio as data. fixtures.ts replays these events
 // through the preview rules, so versions, holds and approvals always agree.
-import type { Agent, Capability, Delivery, IntentKind, Machine, NewTask, Role, Scenario, Tier, Message } from "../contracts";
+import type { Agent, Capability, Claims, Delivery, IntentKind, Machine, NewTask, Role, Scenario, RouteRule, Tier, Message, WorkspaceView } from "../contracts";
 import { requiredCheck } from "./rules";
 import type { Op } from "./tasks";
 
@@ -29,8 +29,17 @@ export type Story = {
   machines?: Record<string, Partial<Machine>>;
   extraMachine: Machine;
   client: string;
+  // What the waiting client says about itself.
+  claims?: Claims;
+  // Set when chats have joined through a connector.
+  joined?: Required<Pick<WorkspaceView, "waking" | "chains">>;
+  // Added to the routes that every scenario has.
+  routes?: RouteRule[];
   unavailable?: Partial<Record<IntentKind, Capability>>;
 };
+
+const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
@@ -156,25 +165,27 @@ const seamFixed = (offset: number) => work("seam-fix", "flint",
 const checkMap = (ago: number): Event => [ago, "iris", "say", "instruction", "flint",
   "Package the merged revision, not your local copy.", { task: "demo-1", ack: true, got: { flint: "accepted" } }];
 
+const normalDay: Story = {
+  extraMachine: bench, client: "client-aspen", recent: ["save-review", "playtest-upload", "compass-icons"],
+  events: [
+    ...seamFixed(400),
+    ...work("seam-merge", "flint", { deliver: 90, accept: 88 }),
+    ...work("demo-1", "flint", { deliver: 82, accept: 80, start: 74, progress: 6 }, { progress: "Textures are compressed. Packing audio." }, 62),
+    ...work("canyon-lights", "sable", { start: 110, report: 16 }, { report: "Lighting is baked. No dark seams near the river." }),
+    ...work("load-stall", "flint", { deliver: 70, accept: 68 }),
+    [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "moss" }],
+    ...work("load-stall", "moss", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
+    ...work("export-guide", "flint", { deliver: 30 }),
+    [40, "operator", "cancel", "press-kit", "The old images are still good."],
+    checkMap(79),
+    [77, "flint", "say", "message", "iris", "Using the merged revision.", { task: "demo-1", answers: "iris", got: { iris: "acknowledged" } }],
+    [20, "iris", "say", "correction", "sable", "Use medium quality, not high.", { task: "canyon-lights", ack: true, got: { sable: "accepted" } }],
+    [4, "iris", "say", "coordination", "rowan", "The package should finish before noon.", { got: { rowan: "unknown" } }]
+  ]
+};
+
 export const stories: Record<Scenario, Story> = {
-  "Normal day": {
-    extraMachine: bench, client: "client-aspen", recent: ["save-review", "playtest-upload", "compass-icons"],
-    events: [
-      ...seamFixed(400),
-      ...work("seam-merge", "flint", { deliver: 90, accept: 88 }),
-      ...work("demo-1", "flint", { deliver: 82, accept: 80, start: 74, progress: 6 }, { progress: "Textures are compressed. Packing audio." }, 62),
-      ...work("canyon-lights", "sable", { start: 110, report: 16 }, { report: "Lighting is baked. No dark seams near the river." }),
-      ...work("load-stall", "flint", { deliver: 70, accept: 68 }),
-      [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "moss" }],
-      ...work("load-stall", "moss", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
-      ...work("export-guide", "flint", { deliver: 30 }),
-      [40, "operator", "cancel", "press-kit", "The old images are still good."],
-      checkMap(79),
-      [77, "flint", "say", "message", "iris", "Using the merged revision.", { task: "demo-1", answers: "iris", got: { iris: "acknowledged" } }],
-      [20, "iris", "say", "correction", "sable", "Use medium quality, not high.", { task: "canyon-lights", ack: true, got: { sable: "accepted" } }],
-      [4, "iris", "say", "coordination", "rowan", "The package should finish before noon.", { got: { rowan: "unknown" } }]
-    ]
-  },
+  "Normal day": normalDay,
   "Overnight": {
     extraMachine: renderBox, client: "client-birch", without: ["press-kit", "compass-icons", "export-guide"],
     unavailable: { device: { available: false, reason: "The credential store of the Studio Mac is locked. Unlock that computer to change trust." } },
@@ -336,6 +347,29 @@ export const stories: Record<Scenario, Story> = {
       [238, "iris", "say", "coordination", "rowan", "The canyon map is packaged and checked.", { got: { rowan: "acknowledged" } }],
       [55, "operator", "say", "instruction", "flint+sable+moss", "The canyon playtest is ready. Thank you. No new work today.",
         { ack: true, got: { flint: "accepted", sable: "acknowledged", moss: "acknowledged" } }]
+    ]
+  },
+  // The normal day, with two chats that joined: Iris is woken, Sable is not.
+  "Joined chats": {
+    ...normalDay, client: "client-juniper",
+    claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
+    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 }, chains: { limit: 10, mostLimit: 1_000, ended: [] } },
+    routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
+    agents: {
+      iris: { claims: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
+        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 2, days: [
+          { day: "2026-09-14", route: "claude-code", outcome: "read", count: 4 },
+          { day: "2026-09-14", route: "claude-code", outcome: "refused", count: 1 },
+          { day: "2026-09-13", route: "claude-code", outcome: "read", count: 9 },
+          { day: "2026-09-13", route: "claude-code", outcome: "unread", count: 1 }] } },
+      sable: { claims: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "none" },
+        wake: { enabled: true, perHour: 30 }, wakes: { lastHour: 0, days: [] } }
+    },
+    events: [
+      ...normalDay.events,
+      [14, "sable", "say", "message", "iris", "The lighting is baked. The river has no dark seams.",
+        { task: "canyon-lights", answers: "iris", got: { iris: "acknowledged" } }],
+      [12, "iris", "say", "message", "sable", "Good. Which files did you change?", { task: "canyon-lights", answers: "sable" }]
     ]
   }
 };

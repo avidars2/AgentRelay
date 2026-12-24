@@ -2,6 +2,7 @@
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
 import { capability, sessionPresets, type Agent, type IntentBody, type Machine } from "../contracts";
+import { checkLimit } from "./chats";
 import { followRole } from "./messages";
 import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
@@ -17,7 +18,7 @@ export function authority(state: State, action: string, summary: string, evidenc
   return recordAuthority(state, action, summary, evidence, actor);
 }
 
-function recordAuthority(state: State, action: string, summary: string, evidence: string | null, actor = "operator") {
+export function recordAuthority(state: State, action: string, summary: string, evidence: string | null, actor = "operator") {
   return record(state, { actor, category: "authority", action, summary, evidence, important: true });
 }
 
@@ -85,6 +86,7 @@ export function grant(state: State, body: Body<"grant">) {
   const client = view.clients.find(item => item.id === body.clientId);
   need(client, "unknown_target", "That client is not waiting any more.");
   checkDuration(body.durationMs);
+  if (body.wake) checkLimit(state, body.wake.perHour);
   const machine = view.machines.find(item => item.id === client.machine);
   need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a session on it.`);
   need(body.tier !== "C" || body.confirmed, "confirmation_required", "Confirm that this agent may work with few questions.");
@@ -96,7 +98,11 @@ export function grant(state: State, body: Body<"grant">) {
   const agent: Agent = {
     id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
     provider: null, model: null, usage: null, reportsTo: null,
-    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true }
+    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
+    // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
+    ...client.claims && { claims: client.claims },
+    ...client.claims && view.waking && { wake: body.wake ?? { enabled: true, perHour: view.waking.perHour },
+      wakes: { lastHour: 0, days: [] } }
   };
   const first = !primaryOf(view, body.role);
   view.agents.push(agent);
@@ -204,7 +210,8 @@ export function revoke(state: State, { agentId }: Body<"revoke">) {
   const machine = state.view.machines.find(item => item.id === agent.machine);
   // The program still runs. It is a client without a session again.
   if (machine?.connected) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
-    fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now });
+    fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now,
+    ...agent.claims && { claims: agent.claims } });
   return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.` +
     (lost ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now.` +
       " Settle it before the work is repeated." : "") + gap);

@@ -6,6 +6,8 @@ import { AgentChip, Chip } from "../../components/ui";
 import { usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
+import { WayChip } from "./chats";
+import { waitingCount } from "./reach";
 import { count, findAgent, ownedWork, roleName, sessionGate, touched } from "./model";
 
 // Marks a place that takes the dragged agent. The drop only opens the preview.
@@ -75,6 +77,8 @@ export function AgentCard({ agent, detail = false, note }: {
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
       items={menu} />
+    {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
+      {waitingCount(view, agent) > 0 && `${count(waitingCount(view, agent), "text")} waiting`}</p>}
     {detail && <p className="agent-meta">
       {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}
       {" · "}{agent.provider ?? "Provider not reported"}{" · "}{agent.model ?? "Model not reported"}

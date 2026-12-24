@@ -88,7 +88,34 @@ export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null 
   const machine = view.machines.find(item => item.id === agent.machine);
   if (machine && !machine.host && machine.trust !== "paired") return waits(held.untrusted);
   if (!machine || machine.connected === null) return waits("It is not known whether this agent is connected.");
-  return machine.connected ? null : waits(held.offline);
+  if (!machine.connected) return waits(held.offline);
+  return agent.reach?.reason ? waits(`${agent.reach.reason} It waits until the chat looks.`) : null;
+}
+
+// How a waiting text reaches a chat that joined, and why it cannot be woken.
+// The stops of the operator come first, because only they can be lifted here.
+function reachOf({ view, refusedWakes }: State, agent: Agent): Agent["reach"] {
+  const { claims, wake, wakes } = agent;
+  if (!claims || !isActive(view, agent)) return null;
+  const reason = claims.wake === "none" ? "Its connector named no way to wake it."
+    : view.frozen ? "Everything is frozen, so nothing is woken."
+    : agent.session!.paused ? "It is paused, so it is not woken."
+    : !view.waking?.enabled ? "You turned waking off for the whole workspace."
+    : !wake?.enabled ? "You turned waking off for this agent."
+    : !isReachable(view, agent) ? "It is not connected."
+    : refusedWakes.includes(agent.id) ? "Its client did not allow the last wake."
+    : (wakes?.lastHour ?? 0) >= wake.perHour ? `It reached its limit of ${wake.perHour} wakes an hour.` : null;
+  return { way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason };
+}
+
+export function reportReach(state: State) {
+  const { view } = state;
+  for (const agent of view.agents) {
+    if (!agent.claims) continue;
+    agent.reach = reachOf(state, agent)!;
+    agent.textsWaiting = view.messages.filter(message =>
+      message.deliveries.some(item => item.agent === agent.id && item.state === "queued")).length;
+  }
 }
 
 // Whether an agent can still answer a text that it already has. A pause and
@@ -211,4 +238,5 @@ export function derive(state: State) {
       : isOutOfUsage(agent) ? "usage limited"
       : view.tasks.some(task => task.owner === agent.id && task.phase === "running") ? "working" : "waiting";
   }
+  reportReach(state);
 }

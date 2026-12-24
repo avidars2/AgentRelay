@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { useId, useRef, type ReactNode, type RefObject } from "react";
 import type { HistoryEntry, Section, TaskView } from "../../contracts";
+import { AgentChats } from "../../features/agents";
 import { FrozenWork } from "../../features/approvals";
 import { useMachineChoice } from "../../features/machines/focus";
 import { columnOf, columns, waitingOn } from "../../features/tasks/model";
@@ -211,6 +212,7 @@ export function Overview() {
             : gap ? words.maybeGap : words.maybeLeftOut} {view.frozen && current && words.frozen}</>}>
           <Quiet tasks={rest} />
         </Bay>
+        <AgentChats />
       </div>
       <Bay title={current ? words.workspace : words.workspaceThen} hint={words.asReported}><Standing /></Bay>
     </div>

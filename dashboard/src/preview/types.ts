@@ -10,6 +10,11 @@ export interface PreviewSource extends WorkspaceSource {
   // Somebody else shows another key for this machine, as in a warning.
   presentOtherKey(machineId: string): void;
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
+  // What can happen to chats that joined: one writes to another, the client of
+  // one refuses to be woken, and one looks at what waits for it.
+  textBetween(from: string, to: string): void;
+  refuseWake(agentId: string): void;
+  readWaiting(agentId: string): void;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
   setService(online: boolean): void;
@@ -41,6 +46,12 @@ export type State = {
   revokedHolders: Partial<Record<Role, string>>;
   // Keys that an accepted new identity replaced, by machine. They never count again.
   replacedKeys: Record<string, string[]>;
+  // Chats that did not allow the last wake. They are not woken until they look.
+  refusedWakes: string[];
+  // How deep in a chain each text between agents is, and the deepest one that
+  // each agent was handed.
+  depths: Record<string, number>;
+  handed: Record<string, number>;
   // Messages whose simulated answers are still to come.
   moving: string[];
   // Tasks the operator touched. Only these move by themselves, so a seed is still.

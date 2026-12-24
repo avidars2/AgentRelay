@@ -18,6 +18,8 @@ const distinct = (items: string[]) => new Set(items).size === items.length;
 const keys = z.array(key).max(8).refine(distinct);
 const task = { taskId: key, taskVersion: version };
 const policy = { policyVersion: version };
+// The highest limits of AR12. The workspace can accept less.
+const perHour = z.int().min(1).max(1_000);
 
 const address = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("agent"), id: key }),
@@ -54,7 +56,8 @@ const schema = z.discriminatedUnion("kind", [
   intent("handoff", { target: key, evidence: note, ...task }),
   intent("retire", { outcome: z.enum(["failed", "superseded"]), evidence: note, ...task }),
   intent("grant", { clientId: token, name: z.string().trim().min(1).max(40), role, tier,
-    confirmed: z.boolean(), durationMs: duration, ...policy }),
+    confirmed: z.boolean(), durationMs: duration, ...policy,
+    wake: z.strictObject({ enabled: z.boolean(), perHour }).optional() }),
   intent("role", { agentId: key, role, primary: z.boolean(), ...policy }),
   intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
     tasks: z.array(z.strictObject(task)).max(50)
@@ -64,6 +67,9 @@ const schema = z.discriminatedUnion("kind", [
   intent("pause", { agentId: key, paused: z.boolean(), ...policy }),
   intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, ...policy }),
   intent("revoke", { agentId: key, ...policy }),
+  intent("wake", { agentId: key, enabled: z.boolean(), perHour, ...policy }),
+  intent("wake_all", { enabled: z.boolean(), ...policy }),
+  intent("chain", { limit: z.int().min(1).max(1_000), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     action: z.enum(["trust", "accept_change", "revoke", "forget"]) })

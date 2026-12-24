@@ -29,8 +29,8 @@ The bar at the top has the preview controls:
 | Control | What it does |
 | --- | --- |
 | Design | Switches between A Command Center, B Workspace, C Mission Control and D Catch-up. The section, filters and message drafts stay. |
-| Scenario | Loads one of eight situations: Normal day, Overnight, Build failure, Quota exhausted, Laptop offline, Approvals pending, Conflicting instructions, Completed. |
-| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. |
+| Scenario | Loads one of nine situations: Normal day, Overnight, Build failure, Quota exhausted, Laptop offline, Approvals pending, Conflicting instructions, Completed and Joined chats. |
+| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. In Joined chats also a text between the two chats, a refused wake and a chat that looks. |
 | Reset | Restores the scenario as it was at the start. |
 
 The address holds the design, section and scenario, for example

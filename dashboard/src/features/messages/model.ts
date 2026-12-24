@@ -87,6 +87,10 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const machine = view.machines.find(item => item.id === agent.machine);
   if (machine && !machine.host && machine.trust !== "paired") return waits("machine not trusted", held.untrusted);
   if (machine?.connected === false) return waits("not connected", held.offline);
+  if (agent.reach?.reason) {
+    return { never: false, short: "on request, a message waits",
+      text: `${agent.reach.reason} A message waits until you ask the chat to look.${holdLimit}` };
+  }
   // Texts leave in order, so what holds an earlier one holds the next one too.
   // Only its result says so: the view has no field for either case.
   const earlier = new Set(view.messages.flatMap(message => message.deliveries)

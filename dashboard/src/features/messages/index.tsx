@@ -18,6 +18,7 @@
 // from elsewhere with go("Messages", { message: id }).
 import "./messages.css";
 import type { FeatureModule } from "../../shared/registry";
+import { EndedChains } from "../agents";
 import { Composer } from "./composer";
 import { ConversationList } from "./list";
 import { Thread } from "./thread";
@@ -29,6 +30,7 @@ export { DeliveryList, OmittedNotice, Thread } from "./thread";
 function Messages() {
   return <div className="msg">
     <h1 className="msg-heading">Messages</h1>
+    <EndedChains open={false} />
     <div className="msg-columns">
       <ConversationList />
       <div className="msg-main"><Thread /><Composer /></div>

@@ -165,7 +165,7 @@ export const waitingFor = (view: WorkspaceView, role: Role, next: string | null)
 // Agents and clients named by an action. Used to mark an unconfirmed change.
 export function touched(view: WorkspaceView, intent: Intent): string[] {
   switch (intent.kind) {
-    case "role": case "pause": case "tier": case "session": case "revoke": return [intent.agentId];
+    case "role": case "pause": case "tier": case "session": case "revoke": case "wake": return [intent.agentId];
     case "replace": return [intent.agentId, intent.replacementId];
     case "handoff": {
       const owner = view.tasks.find(task => task.id === intent.taskId)?.owner;
@@ -183,6 +183,9 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "replace": return `Replace ${name(intent.agentId)} with ${name(intent.replacementId)}`;
     case "pause": return `${intent.paused ? "Pause" : "Resume"} ${name(intent.agentId)}`;
     case "handoff": return `Hand “${view.tasks.find(task => task.id === intent.taskId)?.title ?? intent.taskId}” to ${name(intent.target)}`;
+    case "wake": return `Turn waking ${intent.enabled ? "on" : "off"} for ${name(intent.agentId)}`;
+    case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} for the whole workspace`;
+    case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "grant": return `Start a working session for ${intent.name}`;
     default: return null;
   }

@@ -2,7 +2,7 @@ import { Bot, MessageSquare, PencilLine, UserRound, Waypoints } from "lucide-rea
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Delivery, Message, Section } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
-import { ago } from "../../shared/format";
+import { ago, span } from "../../shared/format";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
 import { useCompose } from "./compose";
 import {
@@ -60,6 +60,7 @@ function MessageItem({ message, jump, reply }: {
   const original = view.messages.find(item => item.id === message.replyTo);
   const answers = view.messages.filter(item => item.replyTo === message.id);
   const task = view.tasks.find(item => item.id === message.taskId);
+  const waits = Number.isFinite(message.at) && message.deliveries.some(item => item.state === "queued");
   return <article id={`message-${message.id}`} tabIndex={-1} className="msg-item" data-kind={message.kind}
     data-human={human || undefined} aria-label={`${kindText(message)} from ${name}`}>
     <header className="msg-head">
@@ -68,6 +69,8 @@ function MessageItem({ message, jump, reply }: {
         : !human && <Unknown>not in this workspace now</Unknown>}
       <span className="msg-kind"><Icon aria-hidden="true" size={14} />{kindText(message)}</span>
       <span className="text-muted">to {addressLabel(message.to, nameOf)}</span>
+      {/* An answer to the operator is addressed to that name. */}
+      {!human && !(message.to.kind === "agent" && message.to.id === "operator") && <Chip>Between agents</Chip>}
       {/* A time that is not a number must not break the whole section. */}
       {Number.isFinite(message.at)
         ? <time className="msg-time" dateTime={new Date(message.at).toISOString()}>{ago(view, message.at)}</time>
@@ -80,11 +83,12 @@ function MessageItem({ message, jump, reply }: {
     </p>}
     {/* Message text is data. Plain text only: nothing is parsed or linked. */}
     <p className="msg-text">{message.text}</p>
-    {(message.taskId !== null || message.ackRequested) && <p className="msg-facts">
+    {(message.taskId !== null || message.ackRequested || waits) && <p className="msg-facts">
       {message.taskId !== null && <span>About {task
         ? <SectionLink to="Tasks" selection={{ task: task.id }}>{task.title}</SectionLink>
         : <Unknown>a task that is not in this view</Unknown>}</span>}
       {message.ackRequested && <span>Acknowledgment requested</span>}
+      {waits && <span>Has waited for {span(view.now - message.at)}</span>}
     </p>}
     <DeliveryList deliveries={message.deliveries} to={message.to} ackRequested={message.ackRequested} />
     <div className="msg-actions">

@@ -41,6 +41,8 @@ const grant = (state: State): Extract<IntentBody, { kind: "grant" }> => ({ kind:
   name: "Juniper", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000, ...rules(state) });
 const extend = (state: State, agentId: string, confirmed = false): Extract<IntentBody, { kind: "session" }> =>
   ({ kind: "session", agentId, confirmed, durationMs: 7_200_000, ...rules(state) });
+const wake = (state: State, agentId: string, enabled: boolean, perHour: number): IntentBody =>
+  ({ kind: "wake", agentId, enabled, perHour, ...rules(state) });
 const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
@@ -86,6 +88,12 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ ...extend(s, "sable"), durationMs: 5 as 7_200_000 }), code: "invalid" },
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
+  wake: { from: "Joined chats", allow: s => wake(s, "iris", true, 5),
+    deny: s => wake(s, "iris", true, 61), code: "invalid" },
+  wake_all: { from: "Joined chats", allow: s => ({ kind: "wake_all", enabled: false, ...rules(s) }),
+    deny: () => ({ kind: "wake_all", enabled: true, policyVersion: 1 }), code: "stale" },
+  chain: { from: "Joined chats", allow: s => ({ kind: "chain", limit: 3, ...rules(s) }),
+    deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };

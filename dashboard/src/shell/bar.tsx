@@ -123,6 +123,8 @@ function Simulate() {
   const armed = preview.failure ?? null;
   const machines = view.machines.filter(machine => !machine.host &&
     (machine.trust === "paired" || machine.identityWarning !== null));
+  // Chats that joined and work.
+  const chats = view.agents.filter(agent => agent.claims && agent.reach);
   const failure = (kind: Failure) => <DropdownMenu.Item className="menu-item" onSelect={() => {
     preview.failNext(armed === kind ? null : kind);
     redraw();
@@ -139,6 +141,15 @@ function Simulate() {
             {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
           {preview.presentOtherKey && machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
             onSelect={() => preview.presentOtherKey?.(machine.id)}>Show another key for {machine.name}</DropdownMenu.Item>)}
+          {chats.length > 0 && <DropdownMenu.Separator className="menu-line" />}
+          {chats.flatMap(from => chats.filter(to => to !== from).map(to => <DropdownMenu.Item key={from.id + to.id}
+            className="menu-item" onSelect={() => preview.textBetween?.(from.id, to.id)}>
+            Send a text from {from.name} to {to.name}</DropdownMenu.Item>))}
+          {chats.filter(chat => chat.reach?.reason === null).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
+            onSelect={() => preview.refuseWake?.(chat.id)}>Refuse a wake of {chat.name}
+            <small>A text for it goes on waiting.</small></DropdownMenu.Item>)}
+          {chats.filter(chat => chat.textsWaiting).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
+            onSelect={() => preview.readWaiting?.(chat.id)}>Ask {chat.name} to look</DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

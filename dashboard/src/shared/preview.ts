@@ -9,6 +9,10 @@ export interface PreviewSource extends WorkspaceSource {
   setMachineConnected(machineId: string, connected: boolean): void;
   // Another device shows its own key for this machine. Absent when a source cannot.
   presentOtherKey?(machineId: string): void;
+  // Events of chats that joined. Absent when a source has none.
+  textBetween?(from: string, to: string): void;
+  refuseWake?(agentId: string): void;
+  readWaiting?(agentId: string): void;
   // Affects only the next submitted action.
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
   // The failure that still waits for an action. Absent when a source cannot say.

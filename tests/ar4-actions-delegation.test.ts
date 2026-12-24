@@ -5,7 +5,8 @@ import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./
 
 const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
-  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "device"
+  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "device",
+  "wake", "wake_all", "chain"
 ];
 
 function messageDouble() {
@@ -38,16 +39,29 @@ test("every intent has a capability and each unavailable one says why", t => {
   const bare = workspace(t).actions.capabilities();
   assert.deepEqual(Object.keys(bare).sort(), [...kinds].sort());
   const off = kinds.filter(kind => !bare[kind]?.available);
-  assert.deepEqual(off, ["message", "grant", "pause", "session", "device"]);
+  assert.deepEqual(off, ["message", "grant", "pause", "session", "device", "wake", "wake_all", "chain"]);
   for (const kind of off) {
     const item = bare[kind]!;
-    assert.match(item.available ? "" : item.reason, /not connected/);
+    assert.match(item.available ? "" : item.reason, /not connected|not part of this workspace service yet/);
   }
   const devices = { capability: () => ({ available: false as const, reason: "No secure key store on this machine." }),
     act: async (): Promise<Outcome> => ({ status: "unknown", message: "unused" }) };
   const wired = workspace(t, { devices, messages: messageDouble().messages }).actions.capabilities();
   assert.deepEqual([wired.message, wired.device],
     [{ available: true }, { available: false, reason: "No secure key store on this machine." }]);
+});
+
+test("a choice about waking is refused and never dropped while the service cannot wake", async t => {
+  const { sessions } = sessionDouble(() => f.db, { laptop: keys.second });
+  const f = workspace(t, { sessions });
+  const wake = { enabled: true, perHour: 10 };
+  const grant = { kind: "grant", clientId: "laptop", name: "Sable", role: "builder", tier: "B", confirmed: false,
+    durationMs: 7_200_000, policyVersion: f.policy(), wake };
+  refused(await f.submit(grant, "w-1"), "unavailable");
+  const { wake: _, ...plain } = grant;
+  confirmed(await f.submit(plain, "w-0"));
+  refused(await f.submit({ kind: "wake", agentId: f.builder, ...wake, policyVersion: 1 }, "w-2"), "unavailable");
+  refused(await f.submit({ kind: "chain", limit: 0, policyVersion: 1 }, "w-3"), "invalid");
 });
 
 test("a message goes to the resolved recipients once and its receipt stops a second send", async t => {

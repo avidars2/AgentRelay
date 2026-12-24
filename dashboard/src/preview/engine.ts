@@ -1,6 +1,7 @@
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
+import * as chats from "./chats";
 import { expireWaiting, moveMessage, send } from "./messages";
 import * as people from "./people";
 import { findAgent, isReachable, primaryOf } from "./rules";
@@ -90,7 +91,8 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
-  (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused);
+  (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled);
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
@@ -116,6 +118,9 @@ function perform(state: State, body: IntentBody): string {
     case "pause": return people.pause(state, body);
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
+    case "wake": return chats.setWake(state, body);
+    case "wake_all": return chats.setWakeAll(state, body);
+    case "chain": return chats.setChain(state, body);
     case "device": return people.device(state, body);
     default: return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",
@@ -154,6 +159,7 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
     // Keeping an identity needs no pairing. people.device refuses the rest.
     const answers = body.kind === "device" && body.action === "accept_change" && !!body.warning;
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
+    chats.restartChains(state);
     const summary = perform(state, validate(body as IntentBody));
     // Closing a task can also trim it out of the view. Then nothing is left to follow.
     for (const id of touched(body as IntentBody)) {
