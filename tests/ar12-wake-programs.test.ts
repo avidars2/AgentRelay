@@ -9,7 +9,7 @@ import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { codexNamed, findCodex, inOneOf, refusalOf, startOf, trail, type Found } from "../src/dashboard/wake/programs.js";
+import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type Found } from "../src/dashboard/wake/programs.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -277,7 +277,7 @@ test("what runs a script is checked like the program, whether the script names i
   assert.deepEqual(start(shim, ["shims", "work"], ["work"]), { agents: ["a0"] });
   // A line that says it in another way.
   put("one/env");
-  for (const line of ["/usr/bin/env -S env /tmp/node", "/usr/bin/env -S env PATH=/tmp node", "/usr/bin/env env", "/usr/bin/env -S A=1 node", "/usr/bin/env -S node --require /tmp/x",
+  for (const line of ["/usr/bin/env -S env /tmp/node", "/usr/bin/env -S env PATH=/tmp node", "/usr/bin/env env", "/usr/bin/env -S ENV", "/bin/bash -l", "/bin/bash -el", "/usr/bin/env -S bash -l", "/usr/bin/env -S A=1 node", "/usr/bin/env -S node --require /tmp/x",
     "/usr/bin/env -S -i node", "/usr/bin/env -S -P/tmp node", "/bin/sh /tmp/x", `${own} env node`, "node", "./node", "/usr/bin/env", "/usr/bin/env -i node", "/usr/bin/env A=1 node", "/usr/bin/env ./node", "/usr/bin/env node\r", `/${"x".repeat(300)}`]) {
     for (const named of [false, true]) assert.match(start(put("tools/odd", `#!${line}\n`), ["one"], [], [], named) as string, /cannot tell from its first line/, line);
   }
@@ -624,7 +624,7 @@ test("after a start of the service a folder is not removed while its chat may st
   await f.restart();
   const early = await forget(work);
   refused(early, "conflict");
-  assert.match(JSON.stringify(early), /may still work there\. Try again at \d\d:\d\d, or revoke its access/);
+  assert.match(JSON.stringify(early), /may still work there\. Try again at \d\d:\d\d, or close that chat and revoke its access/);
   f.time.advance(10 * minute);
   assert.equal(search(f)!.folders!.length, 1);
   confirmed(await forget(work));
@@ -672,7 +672,7 @@ test("all ways to write one folder are one row, and it is not removed while a ch
 });
 
 test("a folder that a chat named through a link stays blocked when the link is gone or leads elsewhere", slow, async t => {
-  const { home, work, f, join: joins, blocked } = await plantedOnly(t);
+  const { home, work, f, join: joins, blocked, forget } = await plantedOnly(t);
   const alias = join(home, "alias");
   symlinkSync(work, alias);
   const sable = await joins("Sable", says("sable", undefined, alias));
@@ -682,9 +682,66 @@ test("a folder that a chat named through a link stays blocked when the link is g
   mkdirSync(join(home, "empty"));
   symlinkSync(join(home, "empty"), alias);
   await blocked("Two");
+  // The chat still works there, also when it says the same name again.
+  const here = async () => {
+    assert.deepEqual(search(f)!.folders!.map(({ folder, here }) => [folder, here]), [[work, true]]);
+    refused(await forget(work), "conflict");
+  };
+  await here();
+  assert.equal((await sable.who.call("hello", says("sable", undefined, alias))).error, undefined);
+  await here();
   await sable.who.leave();
   await blocked("Three");
-  assert.deepEqual(search(f)!.folders!.map(item => item.folder), [work]);
+  assert.deepEqual(search(f)!.folders!.map(({ folder, here }) => [folder, here]), [[work, false]]);
+});
+
+test("the 33rd folder, named through a link, is blocked while the chat is connected, also when the link is gone", slow, async t => {
+  const { home, work, f, join: joins, blocked } = await plantedOnly(t);
+  const alias = join(home, "alias");
+  symlinkSync(work, alias);
+  const sable = await joins("Sable", says("sable", undefined, join(home, "f1")));
+  for (let count = 2; count <= 33; count++) {
+    f.time.advance(minute);
+    assert.equal((await sable.who.call("hello", says("sable", undefined, count < 33 ? join(home, `f${count}`) : alias))).error, undefined);
+  }
+  rmSync(alias);
+  await blocked("One");
+  assert.equal(search(f)!.folders![0]!.here, true);
+});
+
+test("a removal takes out all spellings of a folder that an earlier build stored, also of one that is not there", slow, async t => {
+  const { home, work, f, join: joins, forget } = await plantedOnly(t);
+  const { id, who } = await joins("Sable", says("sable"));
+  await who.leave();
+  confirmed(await f.submit({ kind: "revoke", agentId: id }));
+  const file = join(f.stateDirectory, "tasks.sqlite"), gone = join(home, "gone");
+  const spellings = [`${gone}/caf\u00e9`, `${gone}/cafe\u0301`, `${gone}/CAF\u00c9/`, `/System/Volumes/Data${gone}/caf\u00e9`];
+  await f.restart(() => {
+    const db = new DatabaseSync(file);
+    for (const folder of [...spellings, work, `${work}/`]) db.prepare("INSERT INTO dash_wake_folders VALUES (?,?)").run(id, folder);
+    db.close();
+  });
+  const rows = () => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    const found = db.prepare("SELECT folder FROM dash_wake_folders").all().map(row => String(row.folder));
+    db.close();
+    return found.sort();
+  };
+  assert.equal(rows().length, 6);
+  confirmed(await forget(spellings[1]!));
+  assert.deepEqual(rows(), [work, `${work}/`]);
+  confirmed(await forget(work));
+  assert.deepEqual(rows(), []);
+});
+
+test("a folder that is not there has a place, also through a link", slow, t => {
+  const { home } = place(t);
+  symlinkSync(join(home, "later"), join(home, "alias"));
+  assert.equal(placeOf(join(home, "alias/x")), join(home, "later/x"));
+  assert.equal(placeOf(join(home, "alias")), join(home, "later"));
+  assert.equal(placeOf("/System/Volumes/Data/none"), "/none");
+  assert.equal(placeOf("/System/Volumes/Data"), "/");
+  assert.equal(placeOf("relative"), null);
 });
 
 test("a folder that a link leads to when the chat leaves is blocked too", slow, async t => {

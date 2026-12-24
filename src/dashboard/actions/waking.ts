@@ -74,6 +74,6 @@ export function forgetFolder({ tx }: Step, { folder, policyVersion }: Body<"forg
   const kept = waking.dropFolder(folder);
   need(kept !== "here", "conflict", "A chat works in this folder now. Its folder counts until it has gone.");
   need(kept !== "unknown", "unknown_target", "No chat is remembered for this folder.");
-  if ("until" in kept) return refuse("conflict", `The service has just started, and a chat that worked in this folder may still work there. Try again at ${kept.until}, or revoke its access.`);
+  if ("until" in kept) return refuse("conflict", `The service has just started, and a chat that worked in this folder may still work there. Try again at ${kept.until}, or close that chat and revoke its access.`);
   return { target: kept.agent, result: {}, summary: "A folder where this chat worked no longer keeps Codex programs from being started." };
 }

@@ -236,8 +236,9 @@ ask it. What a chat says of itself only chooses among programs that passed the c
 - **What runs a script gets all of these checks too.** The first line of the script names it by its full path, or through `env` by a name
   such as `node` or `bun`. Then the first one of that name in the folders that are left counts, and a folder where that one is
   not safe is left out. When what runs it is a script itself, the same goes for that one, and a folder where it leads to something unsafe is
-  left out too. The line may hold nothing more than that name, but for the options `-e`, `-u` and `-x` of a shell: another
-  word could name a second program, for example `env -S env PATH=...`. When the line says more, is longer than 255 bytes or cannot be read,
+  left out too. After that name the line may hold only options made of the letters `e`, `u` and `x`, such as `-eu`. They
+  are accepted for every runner, because shell scripts often have them. Any other word is refused, since it could name a second program (`env -S env PATH=...`)
+  or load a file first (`bash -l`). When the line says more, is longer than 255 bytes or cannot be read,
   or when nothing safe is left, the program is not started, and the page says why.
   What the script then starts itself is not known, but it finds it in the same folders only.
 
@@ -258,9 +259,11 @@ from being used, for all Codex chats.
   most while a chat that worked there has access and has not connected again, because it may still work there.
 - **Up to 32 for each agent are stored,** and the first ones stay. The one where a connected chat works now always counts. A later one than the 32nd is
   forgotten when the chat has left it. That is a known limit. The connector names one folder and does not change it.
-- **It is stored where it is,** not as the chat wrote it. So a link that is removed or changed later ends nothing. It is looked up when the chat names it and when it leaves.
-- **One folder can be written in more than one way.** Upper and lower case, the two Unicode forms of a letter with an accent, links, and the second
-  name of the disk on macOS (`/System/Volumes/Data`) make no difference, for the check, for the page and for the removal. All of them are one entry. A disk that tells upper from lower case has them as one too.
+- **The place on the disk is stored.** When a chat names a link, the service stores the folder that the link leads to at that moment. That folder counts for as long as the
+  chat is connected and afterwards, also when the link is removed or changed. The folder that the link leads to when the chat leaves is stored too.
+- **One folder can be written in more than one way.** Upper and lower case, the two Unicode forms of a letter with an accent, and the second
+  name of the disk on macOS (`/System/Volumes/Data`) make no difference for the check, the page and the removal. All of them are one entry. A disk that tells upper from lower case has them as one too.
+  The page shows the place on the disk, and the removal takes that place. A link's own path removes nothing.
 - **What is not noticed:** a folder that was moved or renamed after the chat worked there.
 - **Chats from before this version:** a chat whose access was revoked before the update is not covered, because its folder was never stored. One that still has access is
   covered from its next connection.

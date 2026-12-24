@@ -12,6 +12,7 @@ import {
 import type { ClientTransport } from "./client-transport.js";
 import { limiter } from "./frames.js";
 import type { Look } from "../wake/index.js";
+import { placeOf } from "../wake/programs.js";
 import type { Kinds } from "./router.js";
 import type { Grant, TextRules } from "./rules.js";
 
@@ -64,6 +65,8 @@ type Wait = { id: number; handover: boolean; agent: string; until: number; timer
 type Connection = {
   fingerprint: string;
   claims: Claims | null;
+  // Where the folder that it named was at that moment. A link can change later.
+  place: string | null;
   // Its agent, as last seen. Only for text that waits. Each call asks again.
   agent: string | null;
   waits: Wait[];
@@ -155,7 +158,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     connection.agent = agent;
     if (agent === null) return;
     // Its session may have begun after it said hello.
-    remember(connection.fingerprint, connection.claims);
+    remember(connection);
     if (connection.claims) heard(connection.fingerprint, agent, connection.claims);
     const isNew = kinds.of(agent) === null;
     if (kinds.settle(agent, "client")) transport.open(agent);
@@ -181,16 +184,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // doubt for this key alone, or a false claim could keep its owner from waking.
   const known = new Set<string>();
   const threads = new Map<string, string>();
-  // The folder where a chat with access says that it works. The wake service keeps it.
-  function remember(fingerprint: string, claims: Claims | null) {
-    const agent = claims?.folder && rules.grantOfKey(fingerprint)?.session;
-    if (agent) wakes.keepFolder(agent, claims.folder!);
+  // Where a chat with access works: the place that it named, and where that name leads now.
+  function placesOf({ fingerprint, claims, place }: Connection) {
+    const agent = place !== null && rules.grantOfKey(fingerprint)?.session;
+    return agent ? [...new Set([place, placeOf(claims!.folder!)!])].map(folder => ({ agent, folder })) : [];
+  }
+  // The wake service keeps them.
+  function remember(connection: Connection) {
+    for (const { agent, folder } of placesOf(connection)) wakes.keepFolder(agent, folder);
   }
   // Where connected agents of this computer say that they work now.
-  const workplaces = () => [...connections.values()].flatMap(({ fingerprint, claims }) => {
-    const agent = claims?.folder && rules.grantOfKey(fingerprint)?.session;
-    return agent ? [{ agent, folder: claims.folder! }] : [];
-  });
+  const workplaces = () => [...connections.values()].flatMap(placesOf);
   function heard(fingerprint: string, agent: string, claims: Claims) {
     // What it says now replaces what it said before.
     away.delete(agent);
@@ -277,8 +281,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       : wake.route === "codex" ? `${wake.route} ${wake.thread}` : null;
     const fixed = connection.claims && target(connection.claims);
     if (fixed && fixed !== target(claims)) refuse("claim_fixed");
+    // The same name again says nothing new, also when it leads elsewhere by now.
+    if (connection.claims?.folder !== claims.folder) connection.place = claims.folder === undefined ? null : placeOf(claims.folder);
     connection.claims = claims;
-    remember(caller.fingerprint, claims);
+    remember(connection);
     follow(connection, rules.grantOfKey(caller.fingerprint));
     if (connection.agent !== null) heard(caller.fingerprint, connection.agent, claims);
     announce();
@@ -582,7 +588,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { fingerprint: caller.fingerprint, claims: null, agent: null, waits: [], listening: false, calledAt: null };
+        connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null };
         connections.set(caller, connection);
       }
       let result: Result | void;
@@ -612,7 +618,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         const target = targetOf(claims);
         if (target !== null) away.set(agent, target);
         // A link that it named may lead elsewhere by now.
-        try { remember(caller.fingerprint, claims); } catch { /* It was stored when the chat said it. */ }
+        try { remember(connection); } catch { /* It was stored when the chat said it. */ }
       }
       for (const entry of [...connection.waits]) finishSafely(entry, "stopped");
       if (connection.pause !== undefined) timers.clear(connection.pause);

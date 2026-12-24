@@ -15,7 +15,7 @@ import type { ClientTransport } from "../text/client-transport.js";
 import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
-import { placeOf, plain, startOf, type FindCodex, type Found, type Place } from "./programs.js";
+import { plain, startOf, type FindCodex, type Found, type Place } from "./programs.js";
 import { holdLimits, openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
 
 export { holdLimits, totalLimits, wakeLimits } from "./store.js";
@@ -144,10 +144,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   }
 
   // Where chats work now, and where they said before that they do.
-  const working = (): Place[] => (chats()?.workplaces() ?? []).flatMap(({ agent, folder }) => {
-    const place = placeOf(folder);
-    return place === null ? [] : [{ agent, folder: place }];
-  });
+  const working = (): Place[] => chats()?.workplaces() ?? [];
   const placesNow = () => [...working(), ...store.folders()];
   // Looks for the programs again. They can move with an update.
   function find() {
@@ -397,10 +394,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
         until: rest.size ? clockOf(until) : null
       };
     },
-    keepFolder(agent: string, folder: string) {
-      const place = placeOf(folder);
-      if (place !== null) store.keepFolder(agent, place);
-    },
+    keepFolder: store.keepFolder,
     // Whether a limit holds back what waits for this agent.
     limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
     // The chat called its inbox itself. The only proof that a wake worked.

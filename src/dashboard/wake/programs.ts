@@ -70,8 +70,13 @@ export function trail(path: string): string[] {
 // One name for a folder where a chat says that it works: where it is now, as the disk
 // writes it, so a link that is changed later hides nothing. Null: it names no place.
 // Two such names are one folder when they are equal in plain().
-export const placeOf = (folder: string) => isAbsolute(folder)
-  ? (exists(folder) ? real(folder) : trail(resolve(folder)).at(-1) ?? folder).replace(/^\/system\/volumes\/data(?=\/)/i, "") : null;
+export function placeOf(folder: string) {
+  if (!isAbsolute(folder)) return null;
+  let place = resolve(folder);
+  // One that is not there, or a link to such a one, still has a place.
+  try { place = realpathSync.native(folder); } catch { place = trail(place).at(-1) ?? place; }
+  return place.replace(/^\/system\/volumes\/data(?=\/|$)/i, "") || "/";
+}
 // Every place where something could be changed to make this path lead elsewhere. A
 // link in the middle shows in neither the path nor the real one.
 const placesOf = (path: string) => [path, real(path), ...trail(path)];
@@ -125,12 +130,12 @@ function runnerOf(program: string): Runner | null | "read" | "script" {
     const [line] = text.split("\n") as [string];
     const [, path, rest = ""] = Buffer.byteLength(line) > 255 || /[\r\0\ufffd]/.test(line) ? [] : /^#![ \t]*(\S+)(?:[ \t]+(.*))?$/.exec(line) ?? [];
     if (!path || !isAbsolute(path)) return "script";
-    // More words could name another program, or a file that is loaded first. These three
-    // options of a shell do not.
+    // More words could name another program, or a file that is loaded first. The letters
+    // e, u and x are let through for every runner, because shell scripts often have them.
     const words = rest.replace(/(^|[ \t])-[eux]+[ \t]*$/, "").trim();
     if (basename(path) !== "env") return words ? "script" : { path, name: null };
     const [, name] = /^(?:-S[ \t]*)?(\w[\w.+-]*)$/.exec(words) ?? [];
-    return name && name !== "env" && runnerOf(path) === null ? { path, name } : "script";
+    return name && name.toLowerCase() !== "env" && runnerOf(path) === null ? { path, name } : "script";
   } catch (error) {
     // One that is not there cannot be started either, and that is said then.
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : "read";
