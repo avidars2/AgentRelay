@@ -108,6 +108,7 @@ export function openChains(db: DatabaseSync) {
     WHERE (SELECT COUNT(*) FROM dash_chain_ended) < ${mostEnded}
       AND (?6 = 0 OR (SELECT COUNT(*) FROM dash_chain_ended WHERE reported = 1) < ${mostReported})`);
   const ended = db.prepare("SELECT * FROM dash_chain_ended ORDER BY at, sender, address, name");
+  const anyEnded = db.prepare("SELECT 1 FROM dash_chain_ended LIMIT 1");
   const forgetEnded = db.prepare("DELETE FROM dash_chain_ended WHERE name = ?");
   // What a crash in between leaves is gone after the next reset. The counts go
   // last, because they say below that there is something to reset.
@@ -220,6 +221,10 @@ export function openChains(db: DatabaseSync) {
       ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]>,
         ...row.reported === 1 && { reported: true as const } })) };
     },
+    // Whether reset() would do nothing.
+    isEmpty: () => empty,
+    // Whether a limit has stopped somebody since the last reset, so that one would help.
+    isStopped: () => !empty && anyEnded.get() !== undefined,
     // Every chain and count starts again. A text that still waits counts as a new
     // start. False when there was nothing to reset. Outside a transaction.
     reset() {

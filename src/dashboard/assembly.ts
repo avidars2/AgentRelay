@@ -13,7 +13,9 @@ import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
 import { createStateProvider, type SessionFacts } from "./state/index.js";
 import { createTextLinks } from "./text-links.js";
-import { createMachineChats } from "./text/chats.js";
+import { createMachineChats, type MachineChats } from "./text/chats.js";
+import { createOwnComputers } from "./text/own.js";
+import { machineOfOperator } from "./text/own-frames.js";
 import type { Stop } from "./text/client-frames.js";
 import { createClientTransport } from "./text/client-transport.js";
 import { createClientCalls } from "./text/clients.js";
@@ -115,7 +117,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices);
+    const guarded = sessions.guardDevices(tasks, devices, machine => chats.sessionsOf(machine));
     await devices.start();
     // Only once trust is known. Without it nobody there can work anyway.
     if (devices.capability().available) sessions.endUntrusted(tasks);
@@ -141,7 +143,11 @@ export async function assemble(options: AssemblyOptions) {
       return code && { code, reason: held[code] };
     }
     const kinds = createKinds(db);
-    const rules = createTextRules(db);
+    // The limits of another computer of the operator count for texts to and from it.
+    const rules = createTextRules(db, (sender, reader, from, to) => {
+      const machine = chats.machineOf(sender) ?? chats.machineOf(reader);
+      return machine === null ? null : own.routeOf(machine, from, to);
+    });
     const prompts = openRolePrompts(db);
     const primary = (role: Role) => { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; };
     // What the sessions, routes, tiers and pauses of this machine say about a stored text.
@@ -159,8 +165,13 @@ export async function assemble(options: AssemblyOptions) {
     }
     // Chats of paired machines. They have a session here as well, so every rule
     // above holds for them, and those of their own machine hold too.
-    const chats = createMachineChats({
-      db, devices, rules, kinds, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
+    const own = createOwnComputers({
+      db, devices, tasks, sessions: sessions.mirrored, rules, clock, timers,
+      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
+      chatOf: session => chats.chatOf(session), dropped: sessions.dropRevoked, changed: sessions.changed
+    });
+    const chats: MachineChats = createMachineChats({
+      db, devices, rules, kinds, own, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
       ownClaims: () => calls?.shown() ?? new Map(), isConnected: sessions.isConnected, connect: sessions.connect,
       // Its listeners below follow the sessions and build the view again.
       together: sessions.together, changed: sessions.changed
@@ -172,7 +183,7 @@ export async function assemble(options: AssemblyOptions) {
       holdOf(agent) { const code = holdOf(agent); return code && held[code]; }
     });
     const messages = createMessageProvider({
-      db, transport: routeText({ kindOf: kinds.of, guests: text.transport, clients: clients.transport,
+      db, transport: routeText({ kindOf: agent => machineOfOperator(agent) === null ? kinds.of(agent) : "remote", guests: text.transport, clients: clients.transport,
         remote: chats.transport }), clock, timers, primary, frozen: tasks.batch(tx => tx.policy().frozen),
       // A client joined on this computer. A guest can belong to a paired machine.
       isHere(agent) {
@@ -183,7 +194,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => messages.close(), () => text.close());
 
     const wakes = createWakes({
-      db, clock, timers, messages, transport: clients, kinds, stopOf, chats: () => calls ?? null,
+      db, clock, timers, messages, own, transport: clients, kinds, stopOf, chats: () => calls ?? null,
       ...options.codex === undefined ? {} : { codex: options.codex },
       nameOf: agent => sessions.facts([agent]).get(agent)?.name ?? null,
       // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
@@ -192,7 +203,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(wakes.close);
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, prompts,
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts,
       isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
@@ -225,7 +236,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
+      wakes, own, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -257,8 +268,11 @@ export async function assemble(options: AssemblyOptions) {
       changed() { chats.sync(); state.invalidate(); wakes.review(); },
       wakes, prompts, factsOf(agent) {
         const { name, session } = sessions.facts([agent]).get(agent)!;
-        return { name, paused: session?.paused ?? false };
+        // Paused on another computer of the operator counts like paused here.
+        return { name, paused: (session?.paused ?? false) || (own.agent(agent).home?.paused ?? false) };
       },
+      isOwn: own.agreed, machineOf: chats.machineOf,
+      machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
     // Guests are programs of their own. Nothing here starts one.

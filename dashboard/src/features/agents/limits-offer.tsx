@@ -10,7 +10,8 @@ import { capital, hasActiveSession } from "./model";
 
 const added = "B";
 // The session that starts. place: the other computer that its chat joined on, or null.
-export type Self = { name: string; role: Role; tier: Tier; place: string | null };
+// mine: that one is his own as well. Two computers can have one name.
+export type Self = { name: string; role: Role; tier: Tier; place: string | null; mine: boolean };
 const between = ({ from, to }: Direction) => `from ${from} to ${to}`;
 const missing = (seen: WorkspaceView, role: Role, others: readonly Role[]) =>
   directions(role, others).filter(way => limitOf(seen, way) === null);
@@ -18,7 +19,7 @@ const missing = (seen: WorkspaceView, role: Role, others: readonly Role[]) =>
 export function LimitsOffer({ seen, self, others, change }: {
   seen: WorkspaceView; self: Self; others: readonly Role[]; change: (next: Role[]) => void;
 }) {
-  const { role, tier, place } = self;
+  const { role, tier, place, mine } = self;
   const { can } = useWorkspace();
   const able = can("route");
   return <fieldset className="agent-limits-offer">
@@ -34,7 +35,9 @@ export function LimitsOffer({ seen, self, others, change }: {
           <PairLimits key={other} seen={seen} self={self} other={other} />)}</ul>
         {missing(seen, role, others).length > 0 && <p>A limit is for the roles and not for this chat alone. It counts for every
           agent of the two roles and stays after this session.</p>}
-        {place !== null && <p><strong>These limits count on this computer only.</strong> The operator of {place} has to add them
+        {place !== null && mine && <p><strong>These limits are enough for text between {place} and this computer.</strong> Where {place} has
+          a limit for the same roles, the stricter one counts.</p>}
+        {place !== null && !mine && <p><strong>These limits count on this computer only.</strong> The operator of {place} has to add them
           there as well.</p>}
         {tier === "A" && <p className="agent-why">This session starts at tier A, so it can hear from others but write no text itself.</p>}
       </>}

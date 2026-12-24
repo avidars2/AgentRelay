@@ -108,7 +108,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -130,15 +130,21 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
     keepFolder(agent: string, folder: string): void };
   prompts: Pick<RolePrompts, "of">;
-  // Its name, and whether the operator paused it.
+  // Its name, and whether the operator paused it, here or at its home.
   factsOf(agent: string): { name: string | null; paused: boolean };
+  // What a paired machine calls itself.
+  machineName?(id: string): string | null;
+  // Whether a paired machine is a computer of the operator now: both marks hold.
+  isOwn(machine: string): boolean;
+  // The paired machine of a chat that lives there, or null.
+  machineOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
   timers: Timers;
 }) {
   const nameOf = (agent: string) => factsOf(agent).name;
-  const senders = createSenders({ kinds, rules, clock });
+  const senders = createSenders({ kinds, rules, isOwn, machineOf, clock });
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
@@ -263,12 +269,16 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   }
 
   function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
-    const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
+    const { sender, kind, text, at, taskId, replyTo, ackRequested, writtenOn } = messages.read(id)!;
     const grant = sender === "operator" ? null : rules.grantOf(sender);
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
     return { message: id, from: { agent: sender, name,
-      role: who?.role ?? null, tier: who?.tier ?? null, ...copy ? senders.ofCopy(sender, grant, paused) : senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+      role: who?.role ?? null, tier: who?.tier ?? null,
+      // Only the operator has the agent "operator", and only his text has a computer. Its
+      // name comes from that computer, so it stays out of the fixed words.
+      ...sender === "operator" && writtenOn !== undefined && { computer: machineName?.(writtenOn) ?? "another computer" },
+      ...copy ? senders.ofCopy(sender, grant, paused, writtenOn) : senders.of(sender, grant, paused, () => rules.grantOf(reader), writtenOn) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
@@ -316,7 +326,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function agents(self: Grant): Result {
     return { agents: rules.others(self.session, clock()).map(({ session, role, leads }) => ({ id: session, name: nameOf(session),
-      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role) })) };
+      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role, session) })) };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
@@ -326,7 +336,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const grant = to.kind === "agent" ? rules.grantOf(to.id) ?? refuse("unknown_agent") : null;
     const recipient = to.kind === "role" ? rules.holder(to.role) ?? nextPrimary(to.role) : to.id;
     if (recipient === self.session) refuse("self");
-    const denied = rules.denial(self, to.kind === "role" ? to.role : grant!.role);
+    const denied = rules.denial(self, to.kind === "role" ? to.role : grant!.role, recipient);
     if (denied) throw new Refused(denied.code, denied.reason);
     return [recipient];
   }

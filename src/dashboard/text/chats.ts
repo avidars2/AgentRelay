@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contracts.js";
 import type { DeviceService } from "../devices/index.js";
-import { longestHoldMs, MessageRefused, TextRefused, type MessageService, type Timers } from "../messages/index.js";
+import { longestHoldMs, MessageRefused, none, TextRefused, type MessageService, type Timers } from "../messages/index.js";
 import { hasCredential } from "../messages/redact.js";
 import { createTables, lapsed } from "../messages/store.js";
 import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
@@ -19,6 +19,8 @@ import {
 } from "./chat-frames.js";
 import type { Stop } from "./client-frames.js";
 import { limiter, pacer } from "./frames.js";
+import type { OwnComputers } from "./own.js";
+import { isOwnFrame, machineOfOperator, operatorAt, ownFrame, type OwnText } from "./own-frames.js";
 import type { Kinds } from "./router.js";
 import type { TextRules } from "./rules.js";
 
@@ -47,7 +49,16 @@ const reasons = {
   linkHeld: "The machine of its sender is not connected now. It is handed over when it is.",
   frozenThere: "The machine of its sender is frozen. It is handed over after its operator resumes.",
   heldThere: "The machine of its sender holds this text back now.",
-  recalled: "Not handed over. The machine of its sender took this text back."
+  recalled: "Not handed over. The machine of its sender took this text back.",
+  // Between two computers of one operator. See own.ts.
+  kept: "The operator keeps this chat on its own computer. It cannot write to a chat on another one.",
+  unsaid: "The other computer has not said over this link that both are your own. The text is sent when it has.",
+  unsaidThere: "The computer of its sender has not said over this link that both are your own. It is handed over when it has.",
+  frozenBack: "This computer or the other one is frozen. The answer goes there after a resume.",
+  nameless: "Not sent. It is not known any more which text of yours from the other computer this answers. You can read it here.",
+  readerOver: "Not handed over. The working session of this chat has ended on its own computer.",
+  notOwn: "Not sent. That computer is not marked as your own any more.",
+  senderGone: "Not sent. The access of its sender was revoked."
 };
 // What this machine says for each code of the other one.
 const refused: Record<CarriedCode, string> = {
@@ -107,12 +118,14 @@ type OpenText = { id: string; message: number; agent: string; state: string; rea
 const token = () => randomUUID().replaceAll("-", "");
 const nothing = (): Sent => ({ content: "", rev: token(), tries: 0 });
 
-export function createMachineChats({ db, devices, rules, kinds, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, together,
+export function createMachineChats({ db, devices, rules, kinds, own, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, together,
   changed, clock, timers }: {
   db: DatabaseSync;
   devices: DeviceService;
   rules: TextRules;
   kinds: Kinds;
+  // Which machine is the operator's own as well, and what that changes.
+  own: OwnComputers;
   // Why an agent gets no text and can send none now, by the rules here.
   stopOf(agent: string): Stop | null;
   // What sessions, routes, tiers and pauses here say about a stored text.
@@ -153,7 +166,16 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     FROM dash_link_chats c JOIN dash_messages m ON m.sender = c.session JOIN dash_deliveries d ON d.message = m.seq AND d.copy = 0
     WHERE m.at >= ? AND m.operation LIKE 'post:' || m.sender || ':link:%'
       AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
-  const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?`));
+  // The same for texts of the operator from another computer of his.
+  const restoreOwn = db.prepare(`INSERT OR IGNORE INTO dash_link_in
+    SELECT substr(m.operation, 5, 32), substr(m.operation, 38), m.seq, d.agent, m.at
+    FROM dash_messages m JOIN dash_deliveries d ON d.message = m.seq
+    WHERE m.at >= ? AND m.operation LIKE 'own:%' AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
+  // Not those of his texts: a chat can answer one as long as it has a session, and
+  // the answer must name the text on both computers. One that failed was never read.
+  const prune = (["out", "in"] as const).map(way => db.prepare(`DELETE FROM dash_link_${way} AS l WHERE at < ?
+    AND NOT EXISTS (SELECT 1 FROM dash_messages m JOIN dash_deliveries d ON d.message = m.seq AND d.agent = l.${way === "out" ? "agent" : "reader"}
+      WHERE m.seq = l.message AND m.sender = 'operator' AND d.state NOT IN ('failed', 'unsupported', 'withdrawn'))`));
   // The other machine is done with these: only a late confirmation can still come.
   // They take no place there, whatever it says how many of them.
   const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason = '${reasons.cutOff}'))`;
@@ -267,7 +289,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     // A cut must not leave half a character.
     return last.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "") || null;
   }
-  const isOwn = (session: string) => kinds.of(session) === "client";
+  // One that the operator keeps here is not named to any machine.
+  const isOwn = (session: string) => kinds.of(session) === "client" && !own.isKept(session);
   function ownChats(machine: string) {
     const claims = ownClaims();
     const now = clock();
@@ -285,6 +308,25 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // ---- Texts of this machine
 
+  // A chat of another machine, or the operator there, as the reader of an answer.
+  function whereIs(agent: string): { machine: string; chat: string | null } | null {
+    const machine = machineOfOperator(agent);
+    return machine === null ? remotes.get(agent) ?? null : { machine, chat: null };
+  }
+  const stopAt = (agent: string): Pick<Stop, "reason"> | null => {
+    const machine = machineOfOperator(agent);
+    if (machine === null) return stopOf(agent);
+    return frozen() || isFrozen(machine) ? { reason: reasons.frozenBack } : null;
+  };
+  // What the rules say about a text that goes to another machine.
+  function barrierOf(route: Route): Barrier | null {
+    const reason = never(route.sender, route.agent, route.copy);
+    if (reason !== null) return { state: "failed", reason };
+    if (machineOfOperator(route.agent) === null) return standingOf(route);
+    // The operator needs no route, and the answer is on the page here already.
+    return rules.grantOf(route.sender) ? null : { state: "failed", reason: reasons.senderGone };
+  }
+
   const mine = (machine: string, peer: Peer) =>
     openTexts.all(machine, peer.fingerprint, clock() - openMs) as OpenText[];
 
@@ -294,61 +336,70 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     // The role has another holder, or none. The text goes on waiting for that one.
     if (role !== null && primary(role) !== agent) return { want: "recall", moved: true };
     if (clock() - at > longestHoldMs) return { want: "recall", reason: lapsed };
-    const barrier = standingOf({ sender, agent, copy: false, role });
+    const barrier = barrierOf({ sender, agent, copy: false, role });
     if (barrier?.state === "failed") return { want: "recall", reason: barrier.reason };
-    return { want: barrier || stopOf(agent) ? "hold" : "go" };
+    return { want: barrier || stopAt(agent) ? "hold" : "go" };
   }
 
-  function whyNot(agent: string): string | null {
-    const stop = stopOf(agent);
+  // sender: null when only the way to that machine is asked for.
+  function whyNot(agent: string, sender: string | null = null): string | null {
+    const stop = stopAt(agent);
     if (stop) return stop.reason;
-    const { machine } = remotes.get(agent)!;
+    const { machine } = whereIs(agent)!;
     const peer = peers.get(machine);
     if (!peer?.current) return peer ? reasons.silent : reasons.away;
+    // Its rules may be those of an own computer only while it says so. And it must
+    // know the session of the sender, or it would refuse the text for good.
+    if (own.agreed(machine) && (!own.counts(machine) || (sender !== null && sender !== "operator" && !own.told(machine, sender)))) return reasons.unsaid;
     return Number(countOpen.get(machine, clock() - openMs)!.total) >= maxOpen ? reasons.crowded : null;
   }
 
   // Why this text can never go to a chat of another machine, whatever the routes say.
-  function never(sender: string, copy: boolean) {
-    return sender === "operator" ? reasons.operator : copy ? reasons.copy : isOwn(sender) ? null : reasons.relay;
+  function never(sender: string, agent: string, copy: boolean) {
+    const isOwnComputer = own.agreed(whereIs(agent)?.machine ?? "");
+    if (machineOfOperator(agent) !== null && !isOwnComputer) return reasons.notOwn;
+    if (sender === "operator") return isOwnComputer ? null : reasons.operator;
+    return copy ? reasons.copy : own.isKept(sender) ? reasons.kept : isOwn(sender) ? null : reasons.relay;
   }
 
   const transport: TextTransport = {
     refusal(agent): RouteRefusal | null {
-      const stop = stopOf(agent);
+      const stop = machineOfOperator(agent) === null ? stopOf(agent) : null;
       return stop?.code === "expired" ? { state: "unsupported", reason: stop.reason } : null;
     },
     // Whether it would be a copy is not known here. barrier() decides that.
-    senderRefusal(sender) {
-      const reason = never(sender, false);
+    senderRefusal(sender, agent) {
+      const reason = never(sender, agent, false);
       return reason === null ? null : { state: "unsupported", reason };
     },
-    barrier(route) {
-      const reason = never(route.sender, route.copy);
-      return reason === null ? standingOf(route) : { state: "failed", reason };
-    },
+    barrier: barrierOf,
     submit({ delivery, agent, sender, copy, text }: Outbound): Submission {
-      const refusal = never(sender, copy);
+      const refusal = never(sender, agent, copy);
       if (refusal !== null) return { state: "unsupported", reason: refusal };
-      const why = whyNot(agent);
+      const why = whyNot(agent, sender);
       const wait = (reason: string): Submission => {
         blocked.set(agent, reason);
         return { state: "deferred", reason };
       };
       if (why !== null) return wait(why);
-      const { machine, chat } = remotes.get(agent)!;
+      const { machine, chat } = whereIs(agent)!;
       const peer = peers.get(machine)!;
       const name = delivery.split(":")[0]!;
       const message = Number(name.slice(2));
       const { ackRequested, replyTo, at } = messages!.read(name)!;
+      const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
+      // The other computer takes an answer only with the name of his text.
+      if (chat === null && !answered) return { state: "unsupported", reason: reasons.nameless };
       // The same text keeps its name, so the other machine knows it again.
       const id = String(idOf.get(message, agent, machine, peer.fingerprint)?.id ?? token());
       for (const old of prune) old.run(clock() - keepMs);
       addOut.run(id, machine, peer.fingerprint, message, agent, clock());
-      const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
-      const frame: ChatFrame = { op: "chat_text", id, from: chatName(sender, machine), to: chat, text,
-        ageMs: Math.max(0, clock() - at), depth: Math.min(deepest, Math.max(1, messages!.depthOf(name))),
-        ack: ackRequested, replyTo: answered ? String(answered.id) : null };
+      const rest = { id, text, ageMs: Math.max(0, clock() - at), ack: ackRequested,
+        replyTo: answered ? String(answered.id) : null };
+      const byOperator = sender === "operator";
+      const frame: ChatFrame | OwnText = byOperator || chat === null
+        ? { op: "own_text", v: 1, ...rest, from: byOperator ? null : chatName(sender, machine), to: chat }
+        : { op: "chat_text", ...rest, from: chatName(sender, machine), to: chat, depth: Math.min(deepest, Math.max(1, messages!.depthOf(name))) };
       if (!devices.send(machine, frame)) return wait(reasons.away);
       peer.due = true;
       plan(machine, peer);
@@ -384,7 +435,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       else {
         const { reason, moved } = code === "recalled" ? verdict(text) : {} as ReturnType<typeof verdict>;
         if (moved) back(text, true);
-        else outcome(id, { state: "failed", reason: reason ?? explain(code ?? "invalid") });
+        else outcome(id, { state: "failed", reason: reason ?? (code === "expired" && text.sender === "operator" ? reasons.readerOver : explain(code ?? "invalid")) });
       }
     }
     // It confirmed the list that names these, and does not have them.
@@ -404,6 +455,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // Why this machine takes no text of an agent now. null: ask again later.
   function admission(machine: string, peer: Peer, frame: FrameOf<"chat_text">): CarriedCode | null | { sender: string; reader: string } {
+    // Until it has said on this link whose computer it is, nobody knows which rules hold.
+    if (own.agreed(machine) && !own.hears(machine)) return null;
     const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, frame.from));
     if (!sender || kinds.of(sender.session) !== "remote") return "no_session";
     const stop = stopOf(sender.session);
@@ -411,31 +464,82 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     if (stop) return stop.code === "frozen" ? null : stop.code;
     const reader = ownSession(machine, frame.to);
     if (!reader) return "unknown_agent";
-    const denied = rules.denial(sender, reader.role);
+    const denied = rules.denial(sender, reader.role, reader.session);
     if (denied) return denied.code;
     return hasCredential(frame.text) ? "credential" : { sender: sender.session, reader: reader.session };
   }
 
   function take(machine: string, peer: Peer, frame: FrameOf<"chat_text">) {
-    const { id, text, ageMs, depth, ack } = frame;
+    const { text, ageMs, depth, ack } = frame;
+    admitText(machine, peer, frame.id, () => {
+      const admitted = admission(machine, peer, frame);
+      if (admitted === null || typeof admitted === "string") return admitted;
+      const { sender, reader } = admitted;
+      // Nobody can leave a chain by going through the other machine: a text is
+      // deeper than any that a chat there was sent from here, whatever it says.
+      const heard = messages!.heardBy(chatsOf(machine));
+      // One that is older than texts may be here is stored, and fails at once.
+      const { id } = messages!.write({ operationId: `link:${frame.id}`, sender, kind: "coordination", to: { kind: "agent", id: reader },
+        text, taskId: null, replyTo: answers(machine, peer, frame.replyTo, sender, reader), ackRequested: ack },
+        () => [reader], { ageMs: Math.min(ageMs, openMs), heard, reported: depth - 1 });
+      return { message: id, reader };
+    });
+  }
+  // The text of this machine that one of the other machine answers, if it is one
+  // that this reader wrote and that sender got.
+  function answers(machine: string, peer: Peer, name: string | null, sender: string, reader: string) {
+    const first = name === null ? undefined : outOf.get(name, machine, peer.fingerprint);
+    return first && first.agent === sender && first.sender === reader ? `m-${first.message}` : null;
+  }
+
+  // A text of the operator, from another computer of his to a chat here, or the
+  // answer of a chat there to a text that he wrote here. Nothing else gets his name.
+  function takeOwn(machine: string, peer: Peer, frame: OwnText) {
+    const { id, from, to, text, ack } = frame;
+    admitText(machine, peer, id, () => {
+      if (!own.hears(machine)) return null;
+      if (hasCredential(text)) return "credential";
+      const ageMs = Math.min(frame.ageMs, openMs);
+      if (to !== null) {
+        const session = ownSession(machine, to);
+        if (!session) return "unknown_agent";
+        // Stored, it would take none of the ten places, so nothing would limit them.
+        if (session.expires <= clock()) return "expired";
+        // Nor would one that fails at once because it is too old here.
+        if (ageMs >= messages!.textWait().hours * 3_600_000) return "old";
+        const reader = session.session;
+        // The answer of a chat here went to him there, under the name of the operator there.
+        const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
+          replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) },
+        // One that cannot reach its reader now restarts nothing and uses nothing up.
+        message => stopOf(reader) === null && arrival({ sender: "operator", agent: reader, copy: false, role: null, origin: machine }) === null &&
+          own.lift(message, "restart"));
+        return { message, reader };
+      }
+      const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, from!))?.session;
+      if (!sender || kinds.of(sender) !== "remote") return "no_session";
+      const stop = stopOf(sender);
+      if (stop) return stop.code === "frozen" ? null : stop.code;
+      const replyTo = answers(machine, peer, frame.replyTo, sender, "operator");
+      if (replyTo === null) return "invalid";
+      const { id: message } = messages!.write({ operationId: `link:${id}`, sender, kind: "message", to: { kind: "agent", id: "operator" },
+        text, taskId: null, replyTo, ackRequested: ack }, () => ["operator"], { ageMs, heard: none, reported: 0 });
+      return { message, reader: "operator" };
+    });
+  }
+
+  // Stores a text once under its name on the link, or why it was refused. null: ask
+  // again later.
+  function admitText(machine: string, peer: Peer, id: string, store: () => CarriedCode | null | { message: string; reader: string }) {
     if (peer.refused.has(id) || known.get(machine, id)) return;
     let code: CarriedCode;
     try {
-      const admitted = admission(machine, peer, frame);
-      if (admitted === null) return;
-      if (typeof admitted === "string") code = admitted;
+      const stored = store();
+      if (stored === null) return;
+      if (typeof stored === "string") code = stored;
       else {
-        const { sender, reader } = admitted;
-        const first = frame.replyTo === null ? undefined : outOf.get(frame.replyTo, machine, peer.fingerprint);
-        const replyTo = first && first.agent === sender && first.sender === reader ? `m-${first.message}` : null;
-        // Nobody can leave a chain by going through the other machine: a text is
-        // deeper than any that a chat there was sent from here, whatever it says.
-        const heard = messages!.heardBy(chatsOf(machine));
-        // One that is older than texts may be here is stored, and fails at once.
-        const { id: message } = messages!.write({ operationId: `link:${id}`, sender, kind: "coordination", to: { kind: "agent", id: reader },
-          text, taskId: null, replyTo, ackRequested: ack }, () => [reader], { ageMs: Math.min(ageMs, openMs), heard, reported: depth - 1 });
         for (const old of prune) old.run(clock() - keepMs);
-        addIn.run(machine, id, Number(message.slice(2)), reader, clock());
+        addIn.run(machine, id, Number(stored.message.slice(2)), stored.reader, clock());
         return;
       }
     } catch (error) {
@@ -460,11 +564,13 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // What keeps a text of a chat on another machine from its reader here, besides
   // the rules here. Null for a text that was written on this machine.
-  function arrival({ sender, agent, copy }: Route): Barrier | null {
-    const from = remotes.get(sender);
+  function arrival({ sender, agent, copy, origin }: Route): Barrier | null {
+    const from = origin ? { machine: origin } : remotes.get(sender);
     if (!from) return null;
+    if (origin && !own.agreed(origin)) return { state: "failed", reason: reasons.notOwn };
     const peer = peers.get(from.machine);
     const reason = !peer?.current ? reasons.linkHeld : isFrozen(from.machine) ? reasons.frozenThere
+      : own.agreed(from.machine) && !own.hears(from.machine) ? reasons.unsaidThere
       : peer.held.has(copy ? sender : `${sender} ${agent}`) ? reasons.heldThere : null;
     return reason === null ? null : { state: "held", reason };
   }
@@ -514,17 +620,20 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // ---- The chats of the other machine
 
+  // This session is of that chat of another machine from now on.
+  function adopt(session: string, machine: string, chat: string) {
+    addRemote.run(session, machine, chat);
+    remotes.set(session, { machine, chat });
+    kinds.settle(session, "remote");
+    // Text for its role may have waited until this was known.
+    emit({ type: "route", agent: session });
+  }
+
   function relist(machine: string, peer: Peer) {
     if (!devices.proven(machine) || devices.list().find(item => item.id === machine)?.fingerprint !== peer.fingerprint) return;
     for (const [chat, entry] of peer.chats) {
       const grant = rules.grantOfKey(entry.key);
-      if (grant && kinds.of(grant.session) === null) {
-        addRemote.run(grant.session, machine, chat);
-        remotes.set(grant.session, { machine, chat });
-        kinds.settle(grant.session, "remote");
-        // Text for its role may have waited until this was known.
-        emit({ type: "route", agent: grant.session });
-      }
+      if (grant && kinds.of(grant.session) === null) adopt(grant.session, machine, chat);
       if (!entry.connected) {
         entry.disconnect?.();
         entry.disconnect = undefined;
@@ -569,6 +678,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     if (closed || syncing || !messages) return;
     syncing = true;
     try {
+      own.sync();
       for (const [machine, peer] of [...peers]) {
         relist(machine, peer);
         plan(machine, peer);
@@ -584,7 +694,12 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
   }
 
   return {
-    transport, arrival, sync,
+    transport, arrival, sync, adopt,
+    // The machine of a chat that joined on another one, or null.
+    machineOf: (agent: string) => remotes.get(agent)?.machine ?? null,
+    chatOf: (agent: string) => remotes.get(agent) ?? null,
+    // The sessions of the chats of that machine here that still have access.
+    sessionsOf: (machine: string) => chatsOf(machine).filter(session => rules.grantOf(session)),
     // Whether the machine of this chat is linked and does not name it any more. A
     // full list may leave chats out, so then nobody knows.
     unlisted(agent: string) {
@@ -600,8 +715,12 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       // A crash can leave a text without its name, and then its machine could
       // not take it back.
       restore.run(clock() - openMs);
+      restoreOwn.run(clock() - openMs);
+      own.restore();
+      for (const agent of remotes.keys()) kinds.settle(agent, "remote");
       // Texts that waited when the last service ended.
       for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");
+      for (const { id } of devices.list()) if (own.agreed(id)) blocked.set(operatorAt(id), "");
     },
 
     // The link to a trusted machine works.
@@ -610,6 +729,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), told: [], current: false, spoke: false, seen: null, listed: null, out: new Map(),
         refused: new Map(), held: new Set(), list: nothing(), state: nothing(), named: new Set(), returns: new Map(), due: false, planned: false };
       peers.set(machine, peer);
+      // First, so that machine knows whose computer this is before it gets a text.
+      own.up(machine, peer.fingerprint);
       plan(machine, peer);
     },
 
@@ -618,6 +739,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       const peer = peers.get(machine);
       if (!peer) return;
       peers.delete(machine);
+      own.down(machine);
       for (const { timer } of [peer.list, peer.state]) if (timer !== undefined) timers.clear(timer);
       together(() => {
         for (const entry of peer.chats.values()) entry.disconnect?.();
@@ -631,6 +753,16 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     // One frame of a trusted machine. False when it is none of these. freeze()
     // takes what it says about its own freeze.
     receive(machine: string, body: unknown, freeze: (enabled: boolean) => void) {
+      if (isOwnFrame(body)) {
+        const from = peers.get(machine);
+        if (!from || !messages || closed || !own.admits(machine, body.op)) return true;
+        if (body.op === "own_state") own.receive(machine, body);
+        else {
+          const parsed = ownFrame.safeParse(body);
+          if (parsed.success && parsed.data.op === "own_text") takeOwn(machine, from, parsed.data);
+        }
+        return true;
+      }
       if (!isChatFrame(body)) return false;
       const peer = peers.get(machine);
       let admit = limits.get(machine);
@@ -687,6 +819,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
     close() {
       closed = true;
+      own.close();
       stopListening();
       for (const { list, state } of peers.values()) for (const { timer } of [list, state]) if (timer !== undefined) timers.clear(timer);
       peers.clear();

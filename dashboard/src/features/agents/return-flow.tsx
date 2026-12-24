@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { capability, defaultSession, sessionPresets, type Agent, type Capability, type Client, type WorkspaceView } from "../../contracts";
+import { capability, defaultSession, readsAsOperator, sessionPresets, type Agent, type Capability, type Client, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, Unknown } from "../../components/ui";
 import { useFollowUps, type After, type FollowUp } from "../../shared/follow-up";
 import { span, tierText } from "../../shared/format";
+import { operatorName } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { approvalsEnd } from "../approvals/parts";
 import { EndedWork } from "../machines/sessions";
@@ -139,6 +140,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
         <p><strong>The two fingerprints differ, and that is right.</strong> The key of a chat belongs to its name and its conversation. This
           is another conversation, so it has a new key. Any chat can say this name, so only the fingerprint tells you which chat
           this is.</p>
+        {readsAsOperator(old.name) && <p className="callout" data-tone="warn">{operatorName} Close this and start a working session with the form.</p>}
         {others.length > 0 && <p className="callout" data-tone="warn">{count(others.length, "other chat")}{" "}
           {others.length === 1 ? "waits and says" : "wait and say"} the same name. Compare the fingerprint with care.</p>}
         {!still && !acted && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
@@ -169,6 +171,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             {becomesPrimary && !old.primary && <li>The old {old.name} was {position(old.role, false)}. No {old.role} is primary with
               an active working session, so the new one becomes primary.{demoted && ` ${demoted.name} becomes supporting.`}</li>}
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
+            {(old.keptHere || client.keptBefore) && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
             {old.session?.paused && <li>The old {old.name} is paused, so the new one is paused as soon as it has started.</li>}
             <li>The session ends by itself after {span(durationMs)}. How long the old one was is not known.</li>
             <li>Nothing moves to the new chat. Tasks stay with the old {old.name}.{texts > 0 &&
@@ -185,10 +188,10 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
     }}
     body={seen => {
       const client = clientOf(seen, action.clientId), old = findAgent(seen, action.agentId);
-      if (!client || !old || !still || compared !== client.fingerprint) return null;
+      if (!client || !old || readsAsOperator(old.name) || !still || compared !== client.fingerprint) return null;
       if (old.tier === "C" && agreedTo !== choice(seen, old)) return null;
       const wake = wakeOf(seen, old);
       return { kind: "grant", clientId: client.id, name: old.name, role: old.role, tier: old.tier, durationMs,
-        confirmed: old.tier === "C", ...wake && { wake }, policyVersion: seen.policyVersion };
+        confirmed: old.tier === "C", ...wake && { wake }, ...(old.keptHere || client.keptBefore) && { keepHere: true }, policyVersion: seen.policyVersion };
     }} />;
 }

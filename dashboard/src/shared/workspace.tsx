@@ -2,11 +2,12 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode
 } from "react";
 import {
-  capability, scenarios, sections, variations,
+  capability, readsAsOperator, scenarios, sections, variations,
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
 import { clock } from "./format";
+import { operatorAt } from "./own";
 import { settleDrafts } from "./role-prompt-drafts";
 import { isPreview, type PreviewSource } from "./preview";
 
@@ -107,6 +108,9 @@ export function readHash(hash: string) {
 export function writeHash(variation: Variation, section: Section, scenario: Scenario | null) {
   return "#/" + [variation, slug(section), ...scenario ? [slug(scenario)] : []].join("/");
 }
+
+// A session from before the rule for names can still have one that reads like him.
+const agentName = (name: string | undefined) => name !== undefined && readsAsOperator(name) ? `Agent “${name}”` : name;
 
 export function WorkspaceProvider({ source, view, connection, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
@@ -241,7 +245,9 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
-      : view.agents.find(item => item.id === id)?.name
+      // Himself, at another computer of his.
+      : operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
+      : agentName(view.agents.find(item => item.id === id)?.name)
         ?? view.machines.find(item => item.id === id)?.name ?? id
   }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss, tell]);
   return <Context value={value}>{children}</Context>;

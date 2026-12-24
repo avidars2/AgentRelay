@@ -225,6 +225,8 @@ export const paired = [
     "does it appear here, under “Connected without a working session”, and you start a session for it here as well.",
   "In the same way your own chat appears there after it has a session here, and the operator there starts one for it.",
   "Text goes only where both computers allow it: each needs a limit for that direction with tier B or C.",
+  "If both computers are yours alone, open each one in Machines on the other’s dashboard and mark it as your own. Then a session " +
+    "on its own computer is enough for a chat, and a limit on either one.",
   "Tasks never go to such a chat, only its own computer wakes it, and it can be primary here only as reviewer."
 ];
 export const setupClients: SetupClient[] = ["claude-code", "codex", "antigravity"];

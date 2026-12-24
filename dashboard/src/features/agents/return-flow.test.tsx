@@ -102,6 +102,36 @@ test("the offer starts a normal session with what the old agent had, and revokes
   expect((await source.snapshot()).tasks.filter(task => task.owner === next!.id)).toEqual([]);
 });
 
+test("a chat that was kept on this computer stays kept when another conversation takes its session", async () => {
+  const kept = await open({ change: edit("sable", { keptHere: true }) });
+  expect(kept.dialog.getByText(/^You keep the old Sable on this computer only, and the new one as well/)).toBeVisible();
+  await kept.compare();
+  await kept.go();
+  await kept.closed();
+  expect(kept.sent[0]).toMatchObject({ kind: "grant", keepHere: true });
+  expect(await heir(kept.client.fingerprint)).toMatchObject({ name: "Sable", keptHere: true });
+  cleanup();
+  source.close();
+  const other = await open();
+  await other.compare();
+  await other.go();
+  await other.closed();
+  expect(other.sent[0]).not.toHaveProperty("keepHere");
+});
+
+test("an old name that reads as the operator is not used again", async () => {
+  const { user, client, list } = await page({ change: view => {
+    edit("sable", { name: "Operator" })(view);
+    for (const item of view.clients) if (item.claims?.name === "sable") item.claims.name = "operator";
+  } });
+  await user.click(list.getByRole("button", { name: `Give it the session of Operator, client ${client.fingerprint}` }));
+  const dialog = within(screen.getByRole("dialog"));
+  const start = () => dialog.getByRole("button", { name: "Start working session" });
+  expect(dialog.getByText(/This one could be read as you, the operator/)).toBeVisible();
+  await user.click(dialog.getByRole("checkbox", { name: `The chat shows the fingerprint ${client.fingerprint}.` }));
+  expect(start()).toHaveAttribute("aria-disabled", "true");
+});
+
 test("without the tick the old agent stays, and the page says that there are two then", async () => {
   const { user, dialog, sent, compare, revoke, go, closed } = await open();
   await user.click(revoke());

@@ -5,6 +5,7 @@ import { Menu } from "../../components/menu";
 import { AgentChip, Chip } from "../../components/ui";
 import { elsewhere, taskBar } from "../../shared/elsewhere";
 import { usageText } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { Elsewhere, hereOnly, WayChip } from "./chats";
@@ -83,9 +84,11 @@ export function AgentCard({ agent, detail = false, note }: {
       items={menu} />
     {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
       {waiting > 0 && `${count(waiting, "text")} waiting`}</p>}
-    {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} />
+    {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} mine={onOwn(view, agent)} />
+      {agent.home?.paused && <Chip tone="warn">Paused there</Chip>}
       {agent.unlisted && <Chip tone="warn">Not listed there any more</Chip>}
       {waiting > 0 && <span>{count(waiting, "text")} waiting. {hereOnly(place)}</span>}</div>}
+    {agent.keptHere && <p className="agent-meta agent-row"><Chip>Kept on this computer</Chip></p>}
     {detail && <p className="agent-meta">
       {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}
       {" · "}{agent.provider ?? "Provider not reported"}{" · "}{agent.model ?? "Model not reported"}

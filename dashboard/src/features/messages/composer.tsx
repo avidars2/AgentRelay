@@ -221,7 +221,7 @@ export function Composer() {
         if (outcome.status === "unknown") latest.current.write({ attempt: { text, key, had: had.current } });
       }}
       impact={seen => {
-        const before = seen.messages.findLast(message => message.sender === "operator" &&
+        const before = seen.messages.findLast(message => message.sender === "operator" && message.writtenOn === undefined &&
           message.text === text && addressKey(message.to) === key);
         return <>
           <Facts rows={[

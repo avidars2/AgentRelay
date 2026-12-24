@@ -5,7 +5,8 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers",
+  "Your own computers"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -153,6 +154,14 @@ export type Agent = {
   // back under this name, so the session here can be revoked. Absent: it is
   // listed, or nothing is known now.
   unlisted?: true;
+  // Only for a remote chat whose session here comes from its own computer, because
+  // the operator marked both as his. Its role and its end are decided there. Here it
+  // can be paused, lowered or revoked. tier: what it has there, the most that it
+  // can have here. paused: paused there.
+  home?: { tier: Tier; paused: boolean };
+  // Only for a chat of this machine: the operator keeps it here, so no other
+  // machine is told of it.
+  keptHere?: true;
   name: string;
   // Only of a chat that joined on this computer: the key that has the session.
   fingerprint?: string;
@@ -179,6 +188,8 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
+  // Those of them that the operator wrote on another computer of his. Only when there are any.
+  textsFromOwn?: number;
   // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;
@@ -211,6 +222,9 @@ export type Client = {
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;
+  // The operator kept the last session of this chat, or of one with its name, on this
+  // computer. A new session is kept as well unless he says otherwise.
+  keptBefore?: true;
   // Null: it is connected, but said nothing about itself.
   claims?: Claims | null;
 };
@@ -233,6 +247,13 @@ export type Machine = {
   // settled it yet. Kept while the trusted link works. Never blocks work.
   // fingerprint is the other key's, which a decision must name.
   identityWarning: { fingerprint: string; attempts: number; firstAt: number; lastAt: number } | null;
+  // Whether this paired machine is the operator's own computer as well. Absent for
+  // the machine of the service. here: he marked it here. there: it says over the
+  // link of now that he marked this one there. That alone allows nothing. Null: it
+  // said nothing, or it is not linked. counts: both hold now. Only then does
+  // anything cross that needs it. agreed: both were seen, and neither was taken back
+  // as far as this service knows. It stays so while that machine is not linked.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean };
 };
 
 export type TaskView = {
@@ -286,6 +307,8 @@ export type Address =
   | { kind: "role"; role: Role }
   | { kind: "group"; ids: string[] };
 export type Delivery = {
+  // "operator@" and the id of a machine: the operator at that other computer of
+  // his, for the answer to a text that he wrote there.
   agent: string;
   // Delivered means received. Only accepted means the recipient took it on.
   state: "queued" | "delivered" | "acknowledged" | "accepted" | "failed" | "unsupported" | "unknown";
@@ -303,10 +326,30 @@ export type Message = {
   replyTo: string | null;
   ackRequested: boolean;
   deliveries: Delivery[];
+  // Only for a text of the operator that he wrote on another computer of his: the
+  // id of that machine. This page did not send it.
+  writtenOn?: string;
   // Only on a text of the operator that looks like it holds a secret, and that he
   // confirmed. Its text is not masked.
   secretConfirmed?: true;
 };
+
+// Whether a name could be read as that of the operator. No agent gets such a name.
+// The page calls him “You” and “You, on” another computer, so no name starts with
+// that word either. Accents, capitals, digits, signs, the common letters that look like
+// Latin ones and characters that nobody sees do not hide it. The list is not complete.
+const looksLike: Record<string, string> = { "0": "o", "3": "e", "4": "a", "7": "t", "@": "a",
+  "\u043e": "o", "\u0440": "p", "\u0435": "e", "\u0430": "a", "\u0442": "t", "\u0433": "r",
+  "\u00f8": "o", "\u1d0f": "o", "\u1d18": "p", "\u1d07": "e", "\u0280": "r", "\u1d00": "a", "\u1d1b": "t",
+  "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b1": "a", "\u03c4": "t",
+  "\u0443": "y", "\u028f": "y", "\u03c5": "u", "\u1d1c": "u",
+  "\u03a5": "y", "\u03b3": "y", "\u0263": "y", "\u04af": "y", "\u04b1": "y", "\u057d": "u", "\u0585": "o" };
+export function readsAsOperator(name: string) {
+  // A capital can look like another letter than its small form, so it is asked first.
+  const plain = [...name.normalize("NFKD").replace(/[\p{M}\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")]
+    .map(letter => looksLike[letter] ?? looksLike[letter.toLowerCase()] ?? letter.toLowerCase()).join("");
+  return /^[^a-z]*y[^a-z]*o[^a-z]*u(?![a-z])/.test(plain) || plain.replace(/[^a-z]/g, "").includes("operator");
+}
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
 
@@ -384,6 +427,14 @@ export type WorkspaceView = {
   // waitingSince: when each text that waits on this machine was written, oldest
   // first, once for each reader, at most 500.
   textWait?: { hours: number; mostHours: number; waitingSince: number[] };
+  // Other computers of the operator. Sent on once it was sent, like chains.
+  // restarts: how often in an hour his messages from there may lift a limit here: let
+  // the chains start again, or wake a chat past the limits on wakes. One message counts
+  // once. Null: always. roomAt: when the next one can, or null while one can now. routes: the limits between roles that each of those
+  // computers has. They count here only for texts between a chat of it and one of
+  // this machine, together with the route here: one is enough, and of two the
+  // stricter. Removing a route here does not close what one of these opens.
+  own?: { restarts: number | null; mostRestarts: number; roomAt: number | null; routes: (RouteRule & { machine: string })[] };
   // One for each role, in the order of roles. Absent: this service has none. bounds: the
   // most characters of a prompt and of a reminder, and the highest value of every.
   rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
@@ -436,7 +487,9 @@ export type IntentBody =
   // Starts a session for a listed client. confirmed is required for tier C.
   // Without wake the service uses its start values.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number]; wake?: WakeSetting } & PolicyTarget)
+      durationMs: typeof sessionPresets[number]; wake?: WakeSetting;
+      // Only for a chat of this machine: no other machine is told of it.
+      keepHere?: boolean } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -464,6 +517,8 @@ export type IntentBody =
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
   | ({ kind: "chain_resume" } & PolicyTarget)
+  // See own of the view. Null: without a limit.
+  | ({ kind: "own_restarts"; perHour: number | null } & PolicyTarget)
   // Stops no chain for this many hours from now. null ends that at once.
   | ({ kind: "unattended"; hours: number | null } & PolicyTarget)
   // How many texts one agent may write to agents, and as many to the operator,
@@ -484,7 +539,10 @@ export type IntentBody =
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an
   // older display is then refused as stale.
-  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
+  // own marks a paired machine as the operator's own computer, and names the
+  // approved fingerprint too. disown takes that back, which is never refused as
+  // stale. The sessions of the chats of that machine end with it.
+  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget" | "own" | "disown";
       fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
@@ -522,6 +580,8 @@ export type HistoryEntry = {
   evidence: string | null;
   // Per-recipient results. Null for entries that are not messages.
   deliveries: Delivery[] | null;
+  // Only for a message. See Message.
+  writtenOn?: string;
   // Decisions, conflicts, failures and handoffs. Routine progress is false.
   important: boolean;
 };

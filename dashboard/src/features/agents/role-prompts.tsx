@@ -314,8 +314,9 @@ export function RolePrompts() {
         <li>It gives no permission. For a request of the primary orchestrator the lowest of three holds: its tier, the tier of the
           chat that reads it, and the role communication limit between them. Spending and uploads always need you, at every tier.
           The service names the limit with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.</li>
-        <li>It does not decide on every message. For one from a chat on another computer, or from a chat whose working session
-          ended or was revoked, the service tells the chat to show it to you and wait, whatever its role prompt says.</li>
+        <li>It does not decide on every message. For one from a chat on another computer that is not marked
+          as your own, or from a chat whose working session ended or was revoked, the service tells the chat to show it to you
+          and wait, whatever its role prompt says.</li>
         <li>A message stays what another chat wrote. The client of each chat still asks about edits and commands as you set
           it there.</li>
       </ul>

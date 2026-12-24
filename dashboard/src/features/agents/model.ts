@@ -204,6 +204,7 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
+    case "own_restarts": return "Change how often your messages from your other computers lift a limit here";
     case "unattended": return intent.hours === null ? "Stop chains at their limit again" : `Let agents work without you for ${count(intent.hours, "hour")}`;
     case "write_limit": return `Let one agent write up to ${count(intent.limit, "text")}`;
     case "text_wait": return `Let a text wait up to ${count(intent.hours, "hour")}`;

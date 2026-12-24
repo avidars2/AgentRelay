@@ -346,7 +346,7 @@ test("pairing and reconnecting never create a session, a grant or any task autho
   // Every statement of the device module names only its own tables.
   assert.ok(statements.length > 10);
   for (const sql of statements) {
-    assert.match(sql, /dash_device_(self|machines|receipts|warnings)|^(BEGIN IMMEDIATE|COMMIT|ROLLBACK)$/);
+    assert.match(sql, /dash_device_(self|machines|receipts|warnings|own)|^(BEGIN IMMEDIATE|COMMIT|ROLLBACK)$/);
     assert.doesNotMatch(sql, /\btask_|\bsessions\b|\bexchanges\b/);
   }
 });
@@ -478,8 +478,8 @@ test("idle costs no SQL and no timer, and each change has a small fixed cost", {
   a.shut();
   await measure("restart", () => a.open());
   assert.deepEqual(cost, {
-    create: 7, firstStart: 1, idle: 0, presentation: 0, trust: 7, duplicate: 1, refusal: 1,
+    create: 8, firstStart: 1, idle: 0, presentation: 0, trust: 7, duplicate: 1, refusal: 1,
     // The last one of revoke notes that the stored secret is gone too.
-    linkUp: 1, messages: 0, linkDown: 1, revoke: 8, forget: 7, restart: 7
+    linkUp: 1, messages: 0, linkDown: 1, revoke: 8, forget: 7, restart: 8
   });
 });

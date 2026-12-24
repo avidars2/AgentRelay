@@ -13,6 +13,7 @@ import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { Refusal } from "../actions/refusal.js";
 import type { WorkingSessions } from "../actions/sessions.js";
 import type { Commit } from "../devices/records.js";
+import type { MirroredSessions } from "../text/own.js";
 
 // An authenticated client connection. The owner of the channel reports it.
 export type Link = {
@@ -246,8 +247,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
 
   // Grants a session to a connected key. An ended session of the same key is
   // revoked first, so that work it left running is recorded as unknown.
-  function grant(tx: OperatorConsole, input: { fingerprint: string; [field: string]: unknown }, name: string | null) {
-    const link = links.get(input.fingerprint);
+  function grant(tx: OperatorConsole, input: { fingerprint: string; [field: string]: unknown }, name: string | null,
+    link: Pick<Link, "fingerprint" | "machine" | "remoteChat"> | undefined = links.get(input.fingerprint)) {
     if (!link) throw new Refusal("unknown_target", "That client is not waiting any more.");
     if (!allowed(link.machine)) {
       throw new Refusal("unavailable", "Trust the machine of this client before you start a session on it.");
@@ -255,7 +256,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
-    const supporting = link.remoteChat && input.role !== "reviewer";
+    const supporting = input.supporting || (link.remoteChat && input.role !== "reviewer");
     const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
       .run(String(result.session), name, link.machine);
@@ -297,6 +298,18 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
         WHERE s.machine=? OR g.fingerprint IN (SELECT value FROM json_each(?))`)
         .all(machineId, JSON.stringify(here)).map(row => String(row.session));
     }
+  };
+
+  // Sessions of chats that the operator's other computer keeps. See text/own.ts.
+  // They need no connection, because their home is the one that decides.
+  const mirrored: MirroredSessions = {
+    start: (tx, { fingerprint, machine, name, role, tier, ttlMs }) => String(grant(tx,
+      { fingerprint, role, tier, ttlMs, supporting: true }, name, { fingerprint, machine, remoteChat: true }).session),
+    setEnd(session, expires) {
+      endsMoved();
+      authority.extend(session, expires);
+    },
+    setName(session, name) { db.prepare("UPDATE dash_sessions SET name=? WHERE session=? AND name IS NOT ?").run(name, session, name); }
   };
 
   // Closes the open connections that lost their session. The authority itself
@@ -347,6 +360,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
 
   return {
     ...working,
+    mirrored,
     facts,
     past,
     clock,
@@ -357,7 +371,9 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // before the trust, so a crash or a late answer cannot leave one alive, and
     // trust that returns finds none to revive. Another key ends them in the
     // commit that accepts it, so a decision that is refused changes nothing.
-    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable):
+    // chatsOf: the sessions of the chats of that machine. They end with its mark as
+    // the operator's own computer, and those of its guests do not.
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => []):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
@@ -378,10 +394,16 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           let ended = 0;
           const approve: Commit = write => {
             const result = tasks.batch(tx => {
-              ended = revokeOn(tx, [machineId]);
+              if (action !== "disown") ended = revokeOn(tx, [machineId]);
+              else {
+                const chats = chatsOf(machineId);
+                for (const session of chats) tx.run({ op: "revoke", session });
+                ended = chats.length;
+              }
               return write();
             });
-            dropFrom(machineId);
+            if (action === "disown") dropRevoked();
+            else dropFrom(machineId);
             return result;
           };
           busy.push(machineId);
@@ -392,7 +414,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
             // Who arrived while the provider was still at work.
             if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
             // Nothing of a commit that failed has happened.
-            if (action === "accept_change" && outcome.status === "denied") return outcome;
+            if ((action === "accept_change" || action === "disown") && outcome.status === "denied") return outcome;
             if (!ended) return outcome;
             const note = ` ${ended} working ${ended === 1 ? "session" : "sessions"} ended.`;
             return outcome.status === "confirmed" ? { ...outcome, summary: outcome.summary + note }

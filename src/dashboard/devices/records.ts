@@ -42,6 +42,7 @@ const keptReceipts = 200;
 
 export class DeviceRecords {
   private readonly statements = new Map<string, StatementSync>();
+  private marks?: Map<string, { fingerprint: string; mark: string }>;
 
   constructor(private readonly db: DatabaseSync) {
     db.exec(`CREATE TABLE IF NOT EXISTS dash_device_self (
@@ -54,9 +55,14 @@ export class DeviceRecords {
       rejected TEXT, cleanup INTEGER NOT NULL DEFAULT 0,
       claimKey TEXT, claims INTEGER NOT NULL DEFAULT 0, claimedFirst INTEGER, claimedLast INTEGER,
       replaced TEXT NOT NULL DEFAULT '')`);
-    db.exec(`CREATE TABLE IF NOT EXISTS dash_device_receipts (
+    // Own: machines that the operator marked as his own, each with the key that it
+    // was marked with. mark is new each time, so an old one never counts again.
+    db.exec(`CREATE TABLE IF NOT EXISTS dash_device_own (
+      machine TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, mark TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS dash_device_receipts (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation TEXT UNIQUE NOT NULL,
       request TEXT NOT NULL, version INTEGER NOT NULL, summary TEXT NOT NULL, at INTEGER NOT NULL)`);
+    this.marks = this.readMarks();
     this.run("INSERT OR IGNORE INTO dash_device_self(slot, machine) VALUES(1, ?)", randomBytes(16).toString("hex"));
   }
 
@@ -96,6 +102,29 @@ export class DeviceRecords {
 
   remove(machine: string) {
     this.run("DELETE FROM dash_device_machines WHERE machine=?", machine);
+  }
+
+  private readMarks() {
+    return new Map(this.statement("SELECT machine, fingerprint, mark FROM dash_device_own").all()
+      .map(row => [String(row.machine), { fingerprint: String(row.fingerprint), mark: String(row.mark) }]));
+  }
+
+  // The mark of a machine for this key, or null. Asked for each text, so it is
+  // read again only after a change, which may have been undone with its transaction.
+  mark(machine: string, fingerprint: string) {
+    const found = (this.marks ??= this.readMarks()).get(machine);
+    return found?.fingerprint === fingerprint ? found.mark : null;
+  }
+
+  setMark(machine: string, fingerprint: string) {
+    this.marks = undefined;
+    this.run("INSERT OR REPLACE INTO dash_device_own VALUES(?,?,?)", machine, fingerprint, randomBytes(16).toString("hex"));
+  }
+
+  clearMark(machine: string) {
+    if (this.marks && !this.marks.has(machine)) return;
+    this.marks = undefined;
+    this.run("DELETE FROM dash_device_own WHERE machine=?", machine);
   }
 
   receipt(operation: string) {

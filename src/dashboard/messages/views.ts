@@ -4,7 +4,7 @@ import type { Address, Delivery, HistoryEntry, Message } from "../../../dashboar
 import { isNextPrimary, messageId, MessageRefused } from "./input.js";
 import { secretEvidence } from "../../../dashboard/src/shared/secret.js";
 import { redact } from "./redact.js";
-import type { DeliveryRow, MessageRow } from "./store.js";
+import { originOf, type DeliveryRow, type MessageRow } from "./store.js";
 
 export const idOf = (seq: number) => `m-${seq}`;
 
@@ -34,6 +34,12 @@ export function visible(row: DeliveryRow): Delivery {
   return { agent: row.agent, state, reason: notes.length ? notes.join(" ") : null };
 }
 
+// The operator wrote it on this other computer of his.
+function writtenOn({ operation }: MessageRow) {
+  const machine = originOf(operation);
+  return machine === null ? {} : { writtenOn: machine };
+}
+
 // Text is masked again when read, so a shape that is added later also covers older rows.
 // The one exception is a text that the operator confirmed.
 const textOf = (row: MessageRow) => row.confirmed ? row.body : redact(row.body);
@@ -43,7 +49,7 @@ export function toMessage(row: MessageRow, deliveries: DeliveryRow[]): Message {
     id: idOf(row.seq), sender: row.sender, kind: row.kind as Message["kind"],
     to: JSON.parse(row.address) as Address, text: textOf(row), at: row.at, taskId: row.task,
     replyTo: row.reply_to === null ? null : idOf(row.reply_to), ackRequested: !!row.ack,
-    deliveries: deliveries.map(visible), ...row.confirmed && { secretConfirmed: true as const }
+    deliveries: deliveries.map(visible), ...row.confirmed && { secretConfirmed: true as const }, ...writtenOn(row)
   };
 }
 
@@ -56,6 +62,7 @@ export function toEntry(row: MessageRow, deliveries: DeliveryRow[]): HistoryEntr
     evidence: evidence.length ? evidence.join(" ") : null,
     deliveries: deliveries.map(visible),
     // A text that a correction or a role change withdrew is no failure.
-    important: deliveries.some(item => ["failed", "unsupported", "unknown"].includes(item.state))
+    important: deliveries.some(item => ["failed", "unsupported", "unknown"].includes(item.state)),
+    ...writtenOn(row)
   };
 }
