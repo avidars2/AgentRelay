@@ -92,7 +92,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
         {(client.kind || client.claims) && <LimitsOffer seen={seen} others={others} change={setOthers}
-          self={{ name: name.trim() || "this chat", role, tier, place }} />}
+          self={{ name: name.trim() || "this chat", role, tier, place, mine }} />}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{shown} starts as {position(role, becomesPrimary)}.</strong>{" "}
             {becomesPrimary

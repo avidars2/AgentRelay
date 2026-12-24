@@ -3,7 +3,7 @@ import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from 
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
 import { elsewhere, noTasks, primaryBar, reviewerTexts } from "../../shared/elsewhere";
-import { onOwn, roleThere } from "../../shared/own";
+import { roleThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import {
@@ -79,7 +79,7 @@ function RolePreview({ seen, agent, role, primary }: {
       {primary && <TierLine agent={impact.lowered ? { ...agent, tier: "B" } : agent} />}
       {primary && <MessageLine seen={seen} role={role} next={agent.id} name={agent.name} />}
       {place !== null && <li>It joined on {place}. {noTasks}</li>}
-      {place !== null && primary && <li>{reviewerTexts(place, onOwn(seen, agent))}</li>}
+      {place !== null && primary && <li>{reviewerTexts(place, agent.messaging.available)}</li>}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -176,7 +176,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
     <ul>
       <TierLine agent={next} />
       {becomesPrimary && <MessageLine seen={seen} role={role} next={next.id} name={next.name} maybe={maybe} />}
-      {becomesPrimary && place !== null && <li>{reviewerTexts(place, onOwn(seen, next))}</li>}
+      {becomesPrimary && place !== null && <li>{reviewerTexts(place, next.messaging.available)}</li>}
     </ul>
     {work.length > 0
       ? <fieldset className="agent-tasks">

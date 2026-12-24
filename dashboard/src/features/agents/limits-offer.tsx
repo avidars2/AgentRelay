@@ -5,13 +5,13 @@ import { roles, type Role, type Tier, type WorkspaceView } from "../../contracts
 import { elsewhere } from "../../shared/elsewhere";
 import { useFollowUps, type After } from "../../shared/follow-up";
 import { directions, limitOf, textRule, type Direction } from "../../shared/limits";
-import { ownComputers } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { capital, hasActiveSession } from "./model";
 
 const added = "B";
 // The session that starts. place: the other computer that its chat joined on, or null.
-export type Self = { name: string; role: Role; tier: Tier; place: string | null };
+// mine: that one is his own as well. Two computers can have one name.
+export type Self = { name: string; role: Role; tier: Tier; place: string | null; mine: boolean };
 const between = ({ from, to }: Direction) => `from ${from} to ${to}`;
 const missing = (seen: WorkspaceView, role: Role, others: readonly Role[]) =>
   directions(role, others).filter(way => limitOf(seen, way) === null);
@@ -19,10 +19,9 @@ const missing = (seen: WorkspaceView, role: Role, others: readonly Role[]) =>
 export function LimitsOffer({ seen, self, others, change }: {
   seen: WorkspaceView; self: Self; others: readonly Role[]; change: (next: Role[]) => void;
 }) {
-  const { role, tier, place } = self;
+  const { role, tier, place, mine } = self;
   const { can } = useWorkspace();
   const able = can("route");
-  const mine = ownComputers(seen).some(machine => machine.name === place);
   return <fieldset className="agent-limits-offer">
     <legend>Let it write to and hear from (optional)</legend>
     <div className="agent-row">{roles.map(item => <label key={item} className="check">
