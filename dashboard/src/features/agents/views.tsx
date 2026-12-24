@@ -8,7 +8,7 @@ import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere } from "./chats";
 import { RolePromptLink } from "./role-prompts";
-import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, type Branch } from "./model";
+import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, whoDirects, type Branch } from "./model";
 
 // One position of a role. Dropping an agent here opens the role preview.
 function Position({ role, primary }: { role: Role; primary: boolean }) {
@@ -65,7 +65,7 @@ export const AgentHierarchy = standalone(function AgentHierarchy() {
   if (!view.agents.length) return <Empty>No agent has a working session in this workspace.</Empty>;
   return <section className="agent-panel" aria-label="Delegation hierarchy">
     <h2>Delegation hierarchy</h2>
-    <p className="agent-hint">Work is directed from each agent to the ones below it.</p>
+    <p className="agent-hint">Tasks go from each agent to the ones below it.{view.rolePrompts && ` ${whoDirects}`}</p>
     <Tree branches={hierarchy(view)} />
   </section>;
 });

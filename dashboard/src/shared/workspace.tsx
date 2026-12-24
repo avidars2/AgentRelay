@@ -7,6 +7,7 @@ import {
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
 import { clock } from "./format";
+import { settleDrafts } from "./role-prompt-drafts";
 import { isPreview, type PreviewSource } from "./preview";
 
 export type Selection = {
@@ -180,6 +181,7 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     }
     setBusy(count => count - 1);
     if (started !== generation.current) return outcome;
+    if (outcome.status === "confirmed") updateDrafts(all => settleDrafts(all, intent));
     if (outcome.status !== "unknown") {
       const answer = outcome;
       setSettled(all => [[intent.operationId, answer] as [string, Settled],

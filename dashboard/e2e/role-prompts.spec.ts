@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
+import { defaultPrompts } from "../src/shared/role-prompts";
 import { contrast, cut, sideways } from "./support/audit";
 import { goTo, open, variations, watch } from "./support/cells";
+
+const line = defaultPrompts.builder.split("\n").filter(Boolean)[3]!;
 
 // Set DASHBOARD_SHOTS to a folder to look at the pages. A normal run takes no picture.
 const folder = process.env.DASHBOARD_SHOTS;
@@ -29,7 +32,7 @@ for (const design of variations) test(`${design} finds, reads and changes a role
   const builder = panel.getByRole("listitem", { name: "Builder" });
   await expect(builder.getByText("Read the role prompt")).toBeFocused();
   await expect(builder.getByText("Read the role prompt")).toBeInViewport();
-  await expect(builder.locator("pre")).toContainText("You are a builder in this AgentRelay workspace.");
+  await expect(builder.locator("pre")).toHaveText(defaultPrompts.builder);
   await sound(page);
   await look(page, `${design}-2-read`);
   await panel.evaluate(element => element.scrollIntoView());
@@ -39,7 +42,7 @@ for (const design of variations) test(`${design} finds, reads and changes a role
   const edit = page.getByRole("dialog", { name: "Edit the role prompt of the builder" });
   const text = edit.getByRole("textbox", { name: "Role prompt" });
   await expect(text).toBeInViewport();
-  await text.fill((await text.inputValue()).replace("If a request is unclear, ask before you build.", "Ask the orchestrator when a request is unclear."));
+  await text.fill((await text.inputValue()).replace(line, "Ask the orchestrator when a request is unclear."));
   await expect(edit.getByRole("list", { name: "Changed lines" })).toContainText("Ask the orchestrator when a request is unclear.");
   await sound(page);
   await look(page, `${design}-4-edit`);

@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
-import type { IntentBody, Role, Scenario, WorkspaceView } from "../../contracts";
+import type { IntentBody, Outcome, Role, Scenario, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import { defaultPrompts, defaultReminder } from "../../shared/role-prompts";
 import { SectionView } from "../../shell/section";
@@ -21,6 +21,17 @@ async function show(start: Scenario | WorkspaceView = "Joined chats", section = 
       expect(outcome.status).toBe("confirmed");
       world.sent.pop();
     }),
+    // The next action waits. Call the result to let it go, or to answer it with this.
+    hold() {
+      const { submit } = world.source;
+      let go!: (answer?: Outcome) => void;
+      const gate = new Promise<Outcome | undefined>(done => { go = done; });
+      world.source.submit = async intent => {
+        world.source.submit = submit;
+        return await gate ?? submit(intent);
+      };
+      return (answer?: Outcome) => act(async () => { go(answer); await gate; await new Promise(done => setTimeout(done, 20)); });
+    },
     view: () => world.workspace().view };
 }
 const panel = () => within(screen.getByRole("region", { name: "Role prompts" }));
@@ -37,6 +48,8 @@ const openEditor = async (user: ReturnType<typeof userEvent.setup>, role: Role =
   user.click(row(role).getByRole("button", { name: `Edit the role prompt of the ${role}` }));
 const openReminder = async (user: ReturnType<typeof userEvent.setup>, role: Role = "builder") =>
   user.click(row(role).getByRole("button", { name: `Change the reminder of the ${role}` }));
+// A line of the default that is there once.
+const line = defaultPrompts.builder.split("\n").filter(Boolean)[3]!;
 const save = (name: string) => dialog().getByRole("button", { name });
 const blocked = (name: string) => expect(save(name)).toHaveAttribute("aria-disabled", "true");
 
@@ -50,8 +63,10 @@ test("the panel shows each role prompt in full, and what one can and cannot do",
     expect(row(role).getByText(`“${defaultReminder(role)}”`)).toBeVisible();
   }
   const said = screen.getByRole("region", { name: "Role prompts" });
-  expect(said).toHaveTextContent("The tier of the chat stays the ceiling. For a request in a message, the tier is an instruction to the chat that AgentRelay cannot enforce.");
-  expect(said).toHaveTextContent("For one from a chat on another computer, the service tells the chat to show it to you and wait, whatever its role prompt says.");
+  expect(said).toHaveTextContent("It gives no permission. For a request of the orchestrator the lowest of three holds: its tier, the tier of the chat that reads it, and the role communication limit between them. The service names it with the message. It is an instruction to the chat, and AgentRelay cannot enforce it.");
+  expect(said).toHaveTextContent("For one from a chat on another computer, or from a chat whose working session is over, the service tells the chat to show it to you and wait, whatever its role prompt says.");
+  expect(said).toHaveTextContent("It asks a chat to answer or start work without a word from you in that chat. Whether the chat does so is up to its model.");
+  expect(screen.getByRole("region", { name: "Delegation hierarchy" })).toHaveTextContent("Tasks go from each agent to the ones below it. In messages only the primary orchestrator directs work. A supporting one does not.");
   expect(said).toHaveTextContent("A message stays what another chat wrote.");
   expect(said).toHaveTextContent("The client of each chat still asks about edits and commands as you set it there.");
   expect(said).toHaveTextContent("from the computer where it joined");
@@ -62,9 +77,9 @@ test("an edit shows what changes and who hears of it, and is sent with the versi
   const before = view();
   await openEditor(user);
   blocked("Save the role prompt");
-  await write(user, editor(), defaultPrompts.builder.replace("If a request is unclear, ask before you build.", "Ask when a request is unclear."));
+  await write(user, editor(), defaultPrompts.builder.replace(line, "Ask when a request is unclear."));
   const lines = within(dialog().getByRole("list", { name: "Changed lines" })).getAllByRole("listitem");
-  expect(lines.map(line => line.textContent)).toEqual(["Removed If a request is unclear, ask before you build.", "Added Ask when a request is unclear."]);
+  expect(lines.map(item => item.textContent)).toEqual([`Removed ${line}`, "Added Ask when a request is unclear."]);
   const what = dialog().getByRole("region", { name: "What changes" });
   const names = before.agents.filter(agent => agent.role === "builder" && agent.kind === "client" && agent.session && agent.session.expires > before.now).map(agent => agent.name);
   expect(names.length).toBeGreaterThan(0);
@@ -158,7 +173,7 @@ test("a change in another tab is said at once, refused as stale, and the text is
   await user.click(save("Save the role prompt"));
   await user.click(await dialog().findByRole("button", { name: "Review the latest state" }));
   expect(editor()).toHaveValue("Mine.");
-  expect(dialog().getByText("The role prompt changed since you began this text.")).toBeVisible();
+  expect(dialog().getByText("The role prompt changed since you began.")).toBeVisible();
   expect(dialog().getByRole("list", { name: "Changed lines" })).toHaveTextContent("Removed Theirs.Added Mine.");
   await user.click(save("Save the role prompt"));
   await expect.poll(() => prompt(view(), "builder").prompt).toBe("Mine.");
@@ -341,4 +356,239 @@ test("a change without an answer is named in Agents, and one that was done is in
   // The notice of the action has the same words.
   await expect.poll(() => screen.getAllByText("Changed the role prompt of the reviewer.").map(item => item.closest(".history-entry")?.textContent).join())
     .toContain("Role prompt changed");
+});
+
+const refusal: Outcome = { status: "denied", code: "stale", message: "It changed." };
+
+test.each([["confirmed", undefined], ["refused", refusal]] as const)("a role prompt that is written on while its save waits is kept when it is %s", async (_, answer) => {
+  const { user, hold, view } = await show();
+  const go = hold();
+  await openEditor(user);
+  await write(user, editor(), "First.");
+  await user.click(save("Save the role prompt"));
+  await user.type(editor(), " More.");
+  await go(answer);
+  expect(prompt(view(), "builder").prompt).toBe(answer ? defaultPrompts.builder : "First.");
+  if (answer) await user.click(save("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
+  await openEditor(user);
+  expect(editor()).toHaveValue("First. More.");
+  // Its own save is no change by somebody else.
+  expect(dialog().queryByText(/changed since you began/)).toBeNull();
+});
+
+test.each([["confirmed", undefined], ["refused", refusal]] as const)("a reminder that is changed while its save waits is kept when it is %s", async (_, answer) => {
+  const { user, hold, view } = await show();
+  const go = hold();
+  const field = () => dialog().getByRole("textbox", { name: "Reminder" });
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^With every message/ }));
+  await write(user, field(), "First.");
+  await user.click(save("Save the reminder"));
+  await user.type(field(), " More.");
+  await go(answer);
+  expect(prompt(view(), "builder")).toMatchObject(answer ? { every: 25, reminderIsDefault: true } : { every: 1, reminder: "First." });
+  if (answer) await user.click(save("Close"));
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
+  await openReminder(user);
+  expect(field()).toHaveValue("First. More.");
+  expect(dialog().getByRole("radio", { name: /^With every message/ })).toBeChecked();
+  expect(dialog().queryByText(/changed since you began/)).toBeNull();
+});
+
+test("a newer text survives an answer that comes to a closed dialog, in another section too", async () => {
+  const { user, hold, workspace } = await show();
+  const go = hold();
+  await openEditor(user);
+  await write(user, editor(), "First.");
+  await user.click(save("Save the role prompt"));
+  await user.click(save("Close"));
+  await openEditor(user);
+  await write(user, editor(), "Newer text.");
+  await user.click(save("Close"));
+  act(() => workspace().go("Tasks"));
+  await go();
+  act(() => workspace().go("Agents"));
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
+  await openEditor(user);
+  expect(editor()).toHaveValue("Newer text.");
+});
+
+test("a reopened dialog is not emptied by the answer to the first save", async () => {
+  const { user, hold } = await show();
+  const go = hold();
+  await openEditor(user);
+  await write(user, editor(), "First.");
+  await user.click(save("Save the role prompt"));
+  await user.click(save("Close"));
+  await openEditor(user);
+  await go();
+  expect(editor()).toHaveValue("First.");
+  expect(dialog().getByText(/changed after you opened this/)).toBeVisible();
+  await user.click(save("Close"));
+  expect(row("builder").queryByText("Not saved yet")).toBeNull();
+});
+
+test("a new reminder text is saved with Off, and is there when it is on again", async () => {
+  const { user, sent, view } = await show();
+  await openReminder(user);
+  await write(user, dialog().getByRole("textbox", { name: "Reminder" }), "My new words.");
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  expect(dialog().getByRole("list", { name: "Changed lines" })).toHaveTextContent("Added My new words.");
+  expect(dialog().getByText("This text is kept for when you turn the reminder on again.")).toBeVisible();
+  await user.click(save("Save the reminder"));
+  expect(sent[0]).toMatchObject({ reminder: "My new words.", every: null });
+  await expect.poll(() => prompt(view(), "builder").every).toBeNull();
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^With every message/ }));
+  expect(dialog().getByRole("textbox", { name: "Reminder" })).toHaveValue("My new words.");
+});
+
+test("a reminder text that cannot be saved stays as a draft when the reminder is turned off", async () => {
+  const { user, sent, view } = await show();
+  await openReminder(user);
+  await write(user, dialog().getByRole("textbox", { name: "Reminder" }), "x".repeat(301));
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  expect(dialog().getByText(/^The text you wrote is not saved with this\. Shorten the reminder to 300 characters\. It has 301\. It stays here as a draft\.$/)).toBeVisible();
+  expect(dialog().getByText("The stored text is kept for when you turn the reminder on again.")).toBeVisible();
+  await user.click(save("Save the reminder"));
+  expect(sent[0]).toMatchObject({ reminder: null, every: null });
+  await expect.poll(() => prompt(view(), "builder").every).toBeNull();
+  await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
+  await openReminder(user);
+  blocked("Save the reminder");
+  await user.click(dialog().getByRole("radio", { name: /^With every message/ }));
+  expect(dialog().getByRole("textbox", { name: "Reminder" })).toHaveValue("x".repeat(301));
+});
+
+test("a reminder draft says that the reminder changed since, and takes over what was not touched", async () => {
+  const { user, elsewhere, sent, source } = await show();
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^With every message/ }));
+  await user.click(save("Close"));
+  await elsewhere(now => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: "Theirs.", every: 7, policyVersion: now.policyVersion }));
+  await openReminder(user);
+  expect(dialog().getByText("The reminder changed since you began.")).toBeVisible();
+  expect(dialog().getByRole("textbox", { name: "Reminder" })).toHaveValue("Theirs.");
+  await user.click(save("Save the reminder"));
+  expect(sent.at(-1)).toMatchObject({ reminder: "Theirs.", every: 1 });
+  // The preview refuses an old version, as the service does.
+  const now = await source.snapshot();
+  expect(await source.submit({ operationId: "late", expectedVersion: now.version, kind: "role_reminder", role: "builder", promptVersion: 1,
+    reminder: null, every: 3, policyVersion: now.policyVersion })).toMatchObject({ status: "denied", code: "stale" });
+});
+
+test("the reminder and the restore dialog say that the role changed after they were opened", async () => {
+  const { user, elsewhere } = await show();
+  const notice = "The role prompt or the reminder of the builder changed after you opened this.";
+  await openReminder(user);
+  expect(dialog().queryByText(notice)).toBeNull();
+  await elsewhere(now => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Theirs.", policyVersion: now.policyVersion }));
+  expect(dialog().getByText(notice)).toBeVisible();
+  await user.click(save("Close"));
+  await user.click(row("builder").getByRole("button", { name: "Restore the default role prompt of the builder" }));
+  expect(dialog().queryByText(notice)).toBeNull();
+  await elsewhere(now => ({ kind: "role_prompt", role: "builder", promptVersion: 2, prompt: "Theirs again.", policyVersion: now.policyVersion }));
+  expect(dialog().getByText(notice)).toBeVisible();
+});
+
+test("a text that a retry saved does not come back as a draft after a later change", async () => {
+  const { user, answers, elsewhere, workspace } = await show();
+  const again = async () => {
+    await dialog().findByText("No answer. It may have happened.");
+    await user.click(save("Close"));
+    // The answer comes while the section is gone.
+    act(() => workspace().go("Tasks"));
+    await act(async () => { await workspace().retry(workspace().notices.find(notice => notice.intent)!); });
+  };
+  answers.push({ status: "unknown", message: "No answer." });
+  await openEditor(user);
+  await write(user, editor(), "Mine.");
+  await user.click(save("Save the role prompt"));
+  await again();
+  await elsewhere(now => ({ kind: "role_prompt", role: "builder", promptVersion: 2, prompt: "Theirs.", policyVersion: now.policyVersion }));
+  act(() => workspace().go("Agents"));
+  answers.push({ status: "unknown", message: "No answer." });
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^With every message/ }));
+  await user.click(save("Save the reminder"));
+  await again();
+  await elsewhere(now => ({ kind: "role_reminder", role: "builder", promptVersion: 4, reminder: null, every: 9, policyVersion: now.policyVersion }));
+  act(() => workspace().go("Agents"));
+  expect(row("builder").queryByText("Not saved yet")).toBeNull();
+  await openEditor(user);
+  expect(editor()).toHaveValue("Theirs.");
+  await user.click(save("Close"));
+  await openReminder(user);
+  expect(dialog().getByRole("textbox", { name: /^Number of messages/ })).toHaveValue("9");
+});
+
+test("ended sessions and managed guests are not named, and a guest has no link", async () => {
+  const view = fixture("Joined chats");
+  const [ended, guest] = view.agents.filter(agent => agent.role === "builder" && agent.kind === "client");
+  ended!.session!.expires = view.now - 1;
+  guest!.kind = "guest";
+  const { user, workspace } = await show(view);
+  await openEditor(user);
+  const what = dialog().getByRole("region", { name: "What changes" });
+  expect(what).not.toHaveTextContent(ended!.name);
+  expect(what).not.toHaveTextContent(guest!.name);
+  await user.click(save("Close"));
+  act(() => workspace().select({ agent: guest!.id }));
+  expect(screen.getByRole("region", { name: `Details of ${guest!.name}` })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Read its role prompt" })).toBeNull();
+});
+
+test("a field names its length and its problem, and Discard leads back to it", async () => {
+  const { user } = await show();
+  await openEditor(user);
+  await write(user, editor(), "x".repeat(2_001));
+  expect(editor()).toHaveAccessibleDescription(/2,001 of 2,000 characters.*Shorten the role prompt/);
+  await user.click(save("Discard what I wrote"));
+  expect(editor()).toHaveFocus();
+  await user.type(editor(), "  ");
+  expect(dialog().getByText("The text stays as it is.")).toBeVisible();
+  await write(user, editor(), defaultPrompts.builder.replaceAll("\n\n", "\n"));
+  expect(dialog().getByText("Only spaces or empty lines change.")).toBeVisible();
+});
+
+test("the reminder that is stored cannot be saved again, and 1,000 may be written as the hint does", async () => {
+  const { user, sent } = await show();
+  await openReminder(user);
+  blocked("Save the reminder");
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  await user.click(dialog().getByRole("radio", { name: /^Once in/ }));
+  expect(dialog().getByText("Nothing yet.")).toBeVisible();
+  blocked("Save the reminder");
+  await user.click(save("Close"));
+  expect(row("builder").queryByText("Not saved yet")).toBeNull();
+  await openReminder(user);
+  await write(user, dialog().getByRole("textbox", { name: /^Number of messages/ }), "1,000");
+  await user.click(save("Save the reminder"));
+  expect(sent[0]).toMatchObject({ every: 1_000 });
+});
+
+test("a link is used once, a change of one's own is no warning, and History names a changed reminder", async () => {
+  const { user, workspace, view } = await show();
+  await user.click(within(screen.getByRole("region", { name: "Roles" })).getByRole("button", { name: "Role prompt of the reviewer" }));
+  act(() => workspace().go("Tasks"));
+  act(() => workspace().go("Agents"));
+  expect(row("reviewer").getByText(/^Read the role prompt/).closest("details")).not.toHaveAttribute("open");
+  // The view can bring the change before the answer comes.
+  const { submit } = workspace().source;
+  let go!: () => void;
+  const gate = new Promise<void>(done => { go = done; });
+  workspace().source.submit = async intent => { const answer = await submit(intent); await gate; return answer; };
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  await user.click(save("Save the reminder"));
+  await expect.poll(() => prompt(view(), "builder").every).toBeNull();
+  expect(dialog().queryByText(/changed after you opened this/)).toBeNull();
+  await act(async () => { go(); await gate; });
+  await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+  act(() => workspace().go("History"));
+  await expect.poll(() => screen.getAllByText("The builder gets no reminder of its role prompt.").map(item => item.closest(".history-entry")?.textContent).join())
+    .toContain("Reminder changed");
 });
