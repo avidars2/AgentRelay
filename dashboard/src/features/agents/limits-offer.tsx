@@ -30,14 +30,8 @@ export function LimitsOffer({ seen, self, others, change }: {
     {!able.available && <p className="agent-why">{able.reason}</p>}
     {others.length === 0 ? <p className="agent-hint">Nothing is added unless you choose a role. You can add limits later in Approvals.</p>
       : <>
-        <ul className="agent-plain" aria-label="Limits between roles">{directions(role, others).map(way => {
-          const now = limitOf(seen, way);
-          return <li key={way.from + way.to}>{now === null
-            ? <><strong>Adds a limit {between(way)} with tier {added}.</strong> {textRule(way.from, way.to, added)}
-              {way.from === "orchestrator" && way.to === "builder" && ` ${taskNote(heldBack(seen, self))}`}</>
-            : <><strong>There is already a limit {between(way)} with tier {now}. It stays as it is.</strong>{" "}
-              {textRule(way.from, way.to, now)}{now === "A" && " Tier A refuses text. You can change it in Approvals."}</>}</li>;
-        })}</ul>
+        <ul className="agent-plain" aria-label="Limits between roles">{others.map(other =>
+          <PairLimits key={other} seen={seen} self={self} other={other} />)}</ul>
         {missing(seen, role, others).length > 0 && <p>A limit is for the roles and not for this chat alone. It counts for every
           agent of the two roles and stays after this session.</p>}
         {place !== null && <p><strong>These limits count on this computer only.</strong> The operator of {place} has to add them
@@ -46,6 +40,31 @@ export function LimitsOffer({ seen, self, others, change }: {
       </>}
   </fieldset>;
 }
+
+// The two directions between the role of the session and another one. When both have a
+// limit or both get one, that is one line. Two would read like the same line twice.
+function PairLimits({ seen, self, other }: { seen: WorkspaceView; self: Self; other: Role }) {
+  const { role } = self;
+  const ways = directions(role, [other]).map(way => ({ ...way, now: limitOf(seen, way) }));
+  const tiers = new Set(ways.map(way => way.now));
+  const tasks = ways.some(way => way.now === null && way.from === "orchestrator" && way.to === "builder")
+    ? ` ${taskNote(heldBack(seen, self))}` : "";
+  const pair = `in both directions between ${role} and ${other}`;
+  if (ways.length === 1 || (tiers.size > 1 && tiers.has(null))) return ways.map(({ now, ...way }) => <li key={way.from}>{now === null
+    ? <><strong>Adds a limit {between(way)} with tier {added}.</strong> {textRule(way.from, way.to, added)}
+      {way.from === "orchestrator" && way.to === "builder" && tasks}</>
+    : <><strong>There is already a limit {between(way)} with tier {now}. It stays as it is.</strong>{" "}
+      {textRule(way.from, way.to, now)}{now === "A" && refusesText}</>}</li>);
+  if (tiers.size > 1) return <li><strong>There are already role communication limits {pair}. They stay as they are.</strong>
+    <ul className="agent-plain">{ways.map(({ now, from, to }) => <li key={from}>{capital(between({ from, to }))}, tier {now}:{" "}
+      {textRule(from, to, now)}{now === "A" && refusesText}</li>)}</ul></li>;
+  const [tier] = tiers;
+  return <li><strong>{tier === null ? `Adds role communication limits ${pair}, with tier ${added}.`
+    : `There are already role communication limits ${pair}, with tier ${tier}. They stay as they are.`}</strong>{" "}
+    {tier === "A" ? `No agent of one role may write a message to the other.${refusesText}`
+      : "An agent of either role may write messages to the other, unless its own tier is A."}{tasks}</li>;
+}
+const refusesText = " Tier A refuses text. You can change it in Approvals.";
 
 // Agents that a limit from orchestrator to builder holds back: without it a task
 // between two of tier C does not ask before a push. Empty while one side has none.
