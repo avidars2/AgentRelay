@@ -2,6 +2,7 @@
 // Nothing here decides a rule. It only fixes who is given what, and the order
 // in which the parts start and stop.
 import type { Machine, WorkspaceView } from "../../dashboard/src/contracts.js";
+import { rolePromptBounds } from "../../dashboard/src/shared/role-prompts.js";
 import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
@@ -17,6 +18,7 @@ import type { Stop } from "./text/client-frames.js";
 import { createClientTransport } from "./text/client-transport.js";
 import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
+import { openRolePrompts } from "./text/role-prompts.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
@@ -140,6 +142,7 @@ export async function assemble(options: AssemblyOptions) {
     }
     const kinds = createKinds(db);
     const rules = createTextRules(db);
+    const prompts = openRolePrompts(db);
     const primary = (role: Role) => { const row = primaryOf.get(role, clock()); return row ? String(row.session) : null; };
     // What the sessions, routes, tiers and pauses of this machine say about a stored text.
     function standingOf({ sender, agent, copy, role }: Route): Barrier | null {
@@ -189,7 +192,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(wakes.close);
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits },
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, prompts,
       isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
@@ -222,7 +225,7 @@ export async function assemble(options: AssemblyOptions) {
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),
       kindOf: kinds.of, isUnlisted: chats.unlisted,
-      wakes,
+      wakes, rolePrompts: () => ({ prompts: prompts.list(), bounds: rolePromptBounds }),
       history: { actions: query => actions.history(query, namesOf), identity: query => devices.history(query), wakes: wakes.history }
     });
     started.push(() => state.close());
@@ -252,7 +255,10 @@ export async function assemble(options: AssemblyOptions) {
       // Another chat may be the one that a wake waited for. Paired machines hear of
       // it too.
       changed() { chats.sync(); state.invalidate(); wakes.review(); },
-      wakes, nameOf: agent => sessions.facts([agent]).get(agent)!.name,
+      wakes, prompts, factsOf(agent) {
+        const { name, session } = sessions.facts([agent]).get(agent)!;
+        return { name, paused: session?.paused ?? false };
+      },
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });
     // Guests are programs of their own. Nothing here starts one.

@@ -12,6 +12,7 @@ import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.j
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
+import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
@@ -43,6 +44,7 @@ export type ActionOptions = {
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
   waking?: WakeControls;
+  prompts?: RolePromptControls;
   // Whether this agent is a chat on another machine. Such a one gets no task and
   // is never the primary orchestrator or builder. Without it no agent is one.
   isRemoteChat?(agentId: string): boolean;
@@ -83,7 +85,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -98,6 +100,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const textWaits = messages?.setTextLimit && messages.tooOldAfter && messages.followTextWait ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
+    const prompting: Capability = prompts ? yes : { available: false, reason: noPrompts };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -110,7 +113,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
-      device
+      role_prompt: prompting, role_reminder: prompting, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -175,6 +178,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "wake_total": return wakeTotal(step, intent, waking!);
       case "inbox_hold": return inboxHold(step, intent, waking!);
       case "forget_folder": return forgetFolder(step, intent, waking!);
+      case "role_prompt": return rolePrompt(step, intent, prompts!);
+      case "role_reminder": return roleReminder(step, intent, prompts!);
       default: return advance(step, intent, isRemoteChat);
     }
   }

@@ -35,9 +35,11 @@ test("a text for a client waits, and only its own call gets it, with sender, rol
   const inbox = await iris.call("inbox");
   assert.deepEqual([inbox.waiting, inbox.unacknowledged], [0, 2]);
   const [first, second] = inbox.texts!;
-  assert.deepEqual(first!.from, { agent: "operator", name: null, role: null, tier: null });
+  assert.deepEqual(first!.from, { agent: "operator", name: null, role: null, tier: null, place: "this computer", orchestrator: false,
+    statement: "The operator sent this message, from the AgentRelay page of this workspace.", limit: null });
   assert.deepEqual([first!.kind, first!.text, first!.repeat, first!.copy], ["instruction", "Look at the hall", false, false]);
-  assert.deepEqual(second!.from, { agent: sableId, name: "Sable", role: "builder", tier: "B" });
+  assert.deepEqual(second!.from, { agent: sableId, name: "Sable", role: "builder", tier: "B", place: "this computer", orchestrator: false,
+    statement: "A chat on this computer. It is a builder here and not the orchestrator.", limit: null });
   assert.deepEqual([second!.message, second!.kind, second!.ack], [sent.message, "coordination", true]);
   f.settled("a handover");
   assert.equal(stateOf(f, "Two lights are out").state, "delivered");
@@ -464,8 +466,11 @@ test("a guest cannot use the calls, and agents reach no guest", slow, async t =>
   await until(() => raw.frames.length === 2, "the refusal");
   assert.equal(last().error, "guest");
   await f.start(raw, "Moss", "reviewer");
-  call("send", { opId: "g1", to: { agent: sableId }, text: "From a guest" });
+  call("role", {});
   await until(() => raw.frames.length === 3, "the refusal");
+  assert.equal(last().error, "guest");
+  call("send", { opId: "g1", to: { agent: sableId }, text: "From a guest" });
+  await until(() => raw.frames.length === 4, "the refusal");
   assert.equal(last().error, "guest");
   // Also when the same key comes back after a restart and says it is a client.
   await running.stop();
@@ -593,7 +598,8 @@ test("statements, frames and bytes of a send, an empty wait and a wait that gets
   t.diagnostic(JSON.stringify({ send, "wait opened": start, "wait ends empty": empty, "send that ends a wait": got }));
   // Bounds, not exact figures: a change that doubles the cost must be seen. The last
   // one was 90 before such a wait counted like a wake: one row to store, one to show.
-  assert.ok(send.statements <= 60 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 92);
+  // One more since then: the answer asks for the role of its reader at that moment.
+  assert.ok(send.statements <= 60 && empty.statements <= 20 && start.statements <= 25 && got.statements <= 93);
   assert.deepEqual([send.frames, empty.frames, start.frames, got.frames], [1, 1, 0, 1]);
   assert.ok(empty.received < 120 && got.received < 700);
 });

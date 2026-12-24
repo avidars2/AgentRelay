@@ -1,11 +1,16 @@
 // Wakes this chat when a message waits for it. Holds the connector's own tool
 // `listen` open, which costs no model turn. When that says that a message
 // waits, submits the same fixed notice as a prompt of this plugin. Nothing else
-// is ever submitted, logged or kept, and the environment is never read.
+// is ever submitted, logged or kept, and the environment is never read. After the
+// client has shortened the conversation, one fixed line goes with the next prompt,
+// because the service cannot see that the chat may have lost its role prompt.
 //
 // Claude Code loads this file only when every function that is given `$` is
 // declared at the top of it. A file that it refuses shows the user nothing.
 const NOTICE = 'AgentRelay: a message waits. Call the inbox tool of agentrelay.'
+const SHORTENED = 'AgentRelay: this conversation was shortened. Call the status tool of agentrelay to read your role prompt again.'
+// How the answer begins when a call ends and no message came.
+const NOTHING = 'AgentRelay: nothing waits yet'
 const TICK_MS = 1000
 // Ticks without a call after one that ended sooner than this, so at least five
 // seconds. After a longer call the next one follows at once, because no text can
@@ -38,12 +43,18 @@ let last = -Infinity // when a notice last did
 // A prompt that the client makes itself, such as a notice from a background
 // task, ends this too. The client then refuses once more, which costs nothing.
 let held = false
+let joined = false // the connector has listened for this chat
+let shortened = 0 // how often the client has shortened the conversation of a joined chat
+let told = 0 // how many of those the line has reached the chat for
 
 const isNotice = result => !!result && !result.isError && result.content?.length === 1 &&
   result.content[0].type === 'text' && result.content[0].text === NOTICE
 
 // Every answer of the connector to `listen` begins like this.
 const isOurs = result => !!result?.content?.[0]?.text?.startsWith('AgentRelay:')
+
+// Only a chat that joined gets one of these two.
+const isListening = result => isNotice(result) || (isOurs(result) && result.content[0].text.startsWith(NOTHING))
 
 async function submit($) {
   const before = last
@@ -75,6 +86,7 @@ async function listen($) {
       if (!link.isConnected) return void (pause = PAUSE)
       let result = null
       try { result = await $.mcp.call(link.server, 'listen', {}) } catch { /* Cut off, or no such tool. */ }
+      if (isListening(result)) joined = true
       const overdue = current !== mine || mine.ticks >= LIMIT
       if (overdue && result && !isOurs(result)) pause = STUCK
       else if (!overdue) pause = 0
@@ -111,8 +123,31 @@ export function register(on) {
     $.clock.every(TICK_MS, () => { tick($) })
     return result
   })
-  on('prompt.submit', ($, e, next) => {
-    if (e.origin?.kind !== 'plugin') held = false
-    return next(e)
+  // A fault of this plugin holds back no prompt and no compaction. next is outside
+  // of the try, so that nothing is passed on twice.
+  on('prompt.submit', async ($, e, next) => {
+    let passed = e
+    let tells = told
+    try {
+      if (e.origin?.kind !== 'plugin') held = false
+      if (shortened > told) {
+        passed = { ...e, context: [...(e.context ?? []), SHORTENED] }
+        tells = shortened
+      }
+    } catch { /* It goes on as it came. */ }
+    // When this throws or drops the prompt, the line goes with the next one.
+    const result = await next(passed)
+    try {
+      if (!result?.drop) told = Math.max(told, tells)
+    } catch { /* The line comes once more. */ }
+    return result
+  })
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      // Not for a subagent, nor for a summary that is only made ahead of time.
+      if (joined && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened++
+    } catch { /* The chat can still call status. */ }
+    return result
   })
 }
