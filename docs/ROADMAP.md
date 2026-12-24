@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 active.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 accepted for macOS. AR12 active.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -96,7 +96,11 @@ Follow the [two-machine test](milestones/AR5.md). Both live routes passed.
 Avi accepted the [text-only coordination session](milestones/AR6.md).
 See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
-## AR4 · Operator dashboard · active
+## AR4 · Operator dashboard · accepted for macOS
+
+Avi accepted AR4 for macOS on 2026-12-24. The Windows checks, pairing two
+computers and a message between them are not run and follow separately.
+See the [build log](BUILD-LOG.md).
 
 [Brief](milestones/AR4.md) · [Epic #21](https://github.com/avidars2/AgentRelay/issues/21)
 · [Contributor handoff](handoffs/AR4-overnight.md). Claim eligible children only.
@@ -116,7 +120,7 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
 
 ## Later gates · planning only
 
-- [ ] **AR12 · Existing chats** Planned to follow AR4, before AR11.
+- [ ] **AR12 · Existing chats** Active on `epic/ar12`. Follows AR4, before AR11.
   See the [brief](milestones/AR12.md) and
   [epic #57](https://github.com/avidars2/AgentRelay/issues/57). A chat that is already open in
   VS Code joins the workspace, appears in the dashboard and exchanges text
