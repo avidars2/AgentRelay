@@ -47,6 +47,7 @@ export function seed(scenario: Scenario): State {
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
         ...story.routes ?? []],
       ...story.joined && structuredClone(story.joined),
+      runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },

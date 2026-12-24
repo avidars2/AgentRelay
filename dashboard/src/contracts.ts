@@ -294,6 +294,9 @@ export type WorkspaceView = {
   // orchestrator has too many unread copies. That ends when it reads them.
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
     copiesFull?: Omit<EndedChain, "limit">[] };
+  // The Node and the checkout that the service runs from, for the setup steps.
+  // Only this page gets them: no chat, no other machine, no history and no log.
+  runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };

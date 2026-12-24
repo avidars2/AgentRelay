@@ -27,6 +27,7 @@ const firstRetry = 1_000, longestRetry = 60_000;
 
 export type StateOptions = {
   workspace: { id: string; name: string };
+  runsFrom?: WorkspaceView["runsFrom"];
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
@@ -118,6 +119,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() },
+      ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);
   }

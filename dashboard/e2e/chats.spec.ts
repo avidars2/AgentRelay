@@ -59,13 +59,15 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(dialog).toContainText("AgentRelay starts no chat by itself.");
     for (const [client, part] of [["Claude Code", "claude mcp add"], ["Codex", "codex mcp add"], ["Antigravity", "background"]] as const) {
       await dialog.getByText(client, { exact: true }).click();
-      await expect(dialog.getByRole("list", { name: `Once on this computer, ${client}` })).toContainText(part);
+      await expect(dialog.getByRole("list", { name: `Or do it by hand, once on this computer, ${client}` })).toContainText(part);
       await sound(page);
       await look(page, `${design}-add-${client.toLowerCase().replace(" ", "-")}`, true);
     }
     await look(page, `${design}-add`);
+    await dialog.getByRole("button", { name: "Copy: Setup prompt" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Set up the connector of AgentRelay for this folder only\./);
     await dialog.getByRole("button", { name: "Copy: Join line" }).click();
-    await expect(dialog.getByText("Copied.")).toBeVisible();
+    await expect(dialog.getByText("Copied.")).toHaveCount(2);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Join AgentRelay with the name <name>.* call listen /);
   });
 
