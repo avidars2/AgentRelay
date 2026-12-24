@@ -7,11 +7,13 @@ to a managed guest. This record holds the decisions for
 The brief has the parts, the threats and the checklist.
 
 **Status.** Avi answered decisions 1 to 14 on 24 December 2026. His review
-of this written record is **pending**. Nothing described here is built by
-this record. The [wake test](#wake-test-result) covers all three clients in
-terminal sessions and similar hosts. In the VS Code panel it covers one wake of
-each client, after less than a minute of idling. Longer idle times, Stop and a
-window reload are not tested there yet.
+of this written record is **pending**. The text route, the connector, the wake and the
+dashboard are built on the branch `epic/ar12`, not in main and not accepted yet. The
+[wake test](#wake-test-result) with a test kit covers all three clients in
+terminal sessions and similar hosts, and in the VS Code panel two wakes of each
+client, the longer after more than ten minutes of idling. Hours of idling, Stop and a
+window reload are not tested there yet. [The built wake](#the-built-wake) was tried in
+terminal sessions only.
 
 ## In short
 
@@ -189,16 +191,18 @@ starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
 ## Wake test result
 
 Item 12.1, issue #58, started on 24 December 2026 on the project's Mac, with
-each client's own subscription sign-in, and is still running. A wake counts
+each client's own subscription sign-in. A wake counts
 only when the idle chat read its inbox with nothing typed. The details are in
 the AR12.1 reports under `docs/ar12/`, added by issue #58.
 
 ### In the VS Code panel
 
-**One wake for each of the three clients so far, each after less than a minute
-of idling.** Wakes after longer idle times are still being tried.
+**Two wakes for each of the three clients, with the test kit.** The second came after 10
+minutes and 30 seconds of idling in Claude Code (1.2 seconds to the inbox), 10 minutes and 26
+seconds in Codex (11.7 seconds) and almost 14 minutes in Antigravity (5.1 seconds). The
+table has the first.
 
-| Client | Result |
+| Client | First wake |
 | --- | --- |
 | Claude Code, extension 2.1.357 | Woken by the plugin mod. A chat that was idle for 52 seconds read its message 2.4 seconds after the trigger. The plugin was loaded from the folder |
 | Antigravity, extension with `agy` 1.6.4 | Woken by the background listen tool. The chat had listened for 41 seconds when the message was set to wait. It read it 3.5 seconds after the trigger and then called the tool again by itself. The extension loaded the MCP servers from the folder's `.agents/mcp_config.json`, with no change to user settings. |
@@ -216,6 +220,19 @@ the panel. The longest idle time was about 11 minutes.
 | Claude Code, CLI 2.1.345 in a terminal, and the bundled 2.1.357 in a panel-like host | Second choice: a command hook with `asyncRewake` | 0.9 to 1.8 | A turn starts and does not read the inbox |
 | Codex, the extension's bundled 0.180.0-alpha.5.1 and CLI 0.179.0 | `codex queue --thread <id> --message <notice>`, without `--resume` | 2.4 to 11.5 | Not woken. The notice runs after the user's next turn |
 | Antigravity, `agy` 1.6.4 | The chat calls a `listen` tool set to `background: "always"`. Its turn ends. The client starts a turn when the tool returns | 3.4 to 4.8 | Not woken. The chat reads after the user's next text |
+
+### The built wake
+
+What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
+own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
+
+- **Codex and Antigravity woke**, also after ten minutes of idling. In Antigravity a freeze,
+  a pause and a stop of the service each ended the listening and cost a turn.
+- **Claude Code did not load the plugin.** A patched copy of it woke the chat in about a second,
+  and also spent a turn about every two minutes with no text waiting, because the client moves
+  a tool call to the background after 120 seconds.
+- These faults are corrected and tested with simulated clients. **No real client has
+  tried the correction yet.**
 
 What follows for the build:
 
@@ -235,7 +252,8 @@ What follows for the build:
   until someone asks it to listen again. The dashboard label is "wakes while it
   listens".
 - **Two time limits.** The service's `wait` frame ends after at most 45
-  seconds. The connector's listen tool stays open without a limit and renews
+  seconds. The connector's listen tool stays open without a limit in Antigravity, and
+  for 80 seconds in Claude Code, where the plugin calls it again. It renews
   that wait by itself, without a model turn. It uses the form of `wait` with
   `"handover":false`, which ends with `"waiting"` and says only that a text
   waits. Nothing counts as delivered until the chat calls `inbox`.
@@ -251,7 +269,7 @@ What follows for the build:
 
 **Not established.**
 
-- In the panel of any client: idle for a minute or longer, after Stop, after a
+- In the panel of any client: the built wake, idle for hours, after Stop, after a
   window reload, and a chat that was open before the install.
 - Anywhere: idle for hours, a resumed chat, sleep of the computer, and Windows.
 - How often a model ignores the notice or forgets to listen again.

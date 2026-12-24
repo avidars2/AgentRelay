@@ -12,13 +12,13 @@ service are in `docs/ar12/frames.md` (issue #60).
 A result in a terminal says nothing about the panel. The versions were Claude Code
 2.1.345 and 2.1.358, Codex 0.180.0-alpha.5.1 (the program inside the VS Code
 extension, run in a terminal) and Antigravity 1.6.4 (`agy --no-server`). It
-was the connector before issue #62, so what #62 changed was not tried with a real
-client.
+was the connector before issue #62. What was seen of the wake later the same day is in
+[wake.md](wake.md#what-was-seen).
 
 | Tried | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | The steps for one folder. The chat sees 13 tools | Worked | Worked | Worked |
-| `join` shows the right fingerprint, client and folder | Worked | Worked | Worked, with a [wrong version](#what-separates-two-chats) |
+| `join` shows the right fingerprint, client and folder | Worked | Worked | Worked, with a wrong version, which is [no longer shown](#what-separates-two-chats) |
 | Texts of the operator, with `reply` and `acknowledge` | Worked | Worked | Worked |
 | Texts between clients with a route of tier B | With both others | With Claude Code | With Claude Code |
 | A `wait` of 45 seconds | Held | The call stayed open, but the model got control back after about 31 seconds | Held |
@@ -124,8 +124,8 @@ from its PATH. When only the one inside the VS Code extension is there, name it:
 because a `.cmd` file needs a shell and AgentRelay uses none.
 
 A `wait` lasts at most 25 seconds in Codex, because Codex gives control back to the
-model after about 31. `listen` is not used there and answers at once: the end of a tool
-call starts no turn. A small gap stays: when the model ends its turn during a `wait`, the call
+model after about 31. `listen` is not used there. It answers at once and lets the chat go on with
+its work: the end of a tool call starts no turn. A small gap stays: when the model ends its turn during a `wait`, the call
 stays open, and a text can go to it unseen until it ends. `inbox` with `repeat` shows
 that text.
 
@@ -284,8 +284,9 @@ another one, the chat is listed as "other", its key is not kept and it is not wo
 terminal of Claude Code has the variable too, and is never taken for the chat.
 
 The connector tells the service the client, its version, the folder, and the
-thread or session id. The version is the one that the client gives in the handshake, and
-it may be wrong: Antigravity 1.6.4 said `v1.0.0`. These are claims. The dashboard shows them as such,
+thread or session id. The version is the one that the client gives in the handshake. For
+Antigravity none is shown, because 1.6.4 said `v1.0.0` there. A Codex thread is named only when its id has
+the usual form, five groups of hex digits. These are claims. The dashboard shows them as such,
 without the id. When two connected agents name the same Codex chat, for example one
 chat with two connectors, neither is woken. So set the connector up once for
 each client, not for the user and for the folder as well. It reads two variables of its
@@ -312,18 +313,22 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 not known, the same call with that `opId` tells it and changes nothing twice.
 Nothing is queued in the connector.
 
-`listen` ends without a notice when the operator freezes or pauses, when the
-session ends, and when the service goes away. It says which, and that the chat
-should listen again only when the user asks. After a notice it does not tell
-of the same text again until the chat has called `inbox` or `wait`.
+**An open `listen` stays open through a freeze, a pause and a stop of the service.** It tells of
+nothing meanwhile, connects again by itself, and ends with one notice when a text waits after it.
+It ends without a notice only when the session is over, the agent was revoked, the key is that of a
+managed guest, another conversation of the window called `join`, or the client cancels. Then it
+says which, and that the chat should listen again only when the user asks. A chat that never
+reached the service, or has no session yet, is told so at once. After a notice `listen` does not
+tell of the same text again until the chat has called `inbox` or `wait`.
 
-In Claude Code the plugin calls `listen`, not the model. A call there ends after 20
-minutes and the plugin calls again. A new call takes over from an open one, because
-the client may have given that one up without saying so.
+In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
+seconds, because a longer one can [start a turn](wake.md#the-plugin), and the plugin calls again. A new
+call takes over from an open one, because the client may have given that one up without saying
+so. Both hold for every client but Antigravity, since nobody knows how long another one holds a call.
 
 When the service goes away, the connector of a chat that had joined connects again by itself, see
-[wake.md](wake.md#whose-chat-it-is). It says the same about itself as before. An
-Antigravity chat has to be asked to listen again.
+[wake.md](wake.md#whose-chat-it-is). It says the same about itself as before. A `listen` that was open
+goes on.
 
 **At most 16 chats and agents can be connected to the service at once.** Idle chats keep their
 place, also after a restart of the service. The next join is refused with
@@ -350,7 +355,8 @@ place, also after a restart of the service. The next join is refused with
 9. Codex: a `wait` ends after 25 seconds and before Codex lets go of it. `listen` answers
    at once. A folder without trust does not start the connector.
 10. Antigravity: `listen` for an hour. After `/clear`, `join` is refused with the advice to
-    restart, and the earlier conversation stops listening.
+    restart, and the earlier conversation stops listening. `listen` lasts through a freeze, a pause and a
+    restart of the service.
 11. Codex and Antigravity write to each other.
 12. The task tools and `report_usage`.
 
