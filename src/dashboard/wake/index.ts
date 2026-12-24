@@ -226,7 +226,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     review: soon,
 
     // For the operator's actions, inside their transaction.
-    applies: (agent: string) => kinds.of(agent) !== "guest",
+    // Only the machine where a chat joined can wake it.
+    applies: (agent: string) => !["guest", "remote"].includes(kinds.of(agent)!),
     set: store.set,
     setAll: store.setAll,
 

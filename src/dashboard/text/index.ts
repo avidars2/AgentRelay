@@ -1,7 +1,9 @@
 // Text of the live service on the private socket: managed guests (#39), whose
-// text, identity and limits stay with AR6, and clients that ask for theirs (#60).
+// text, identity and limits stay with AR6, and clients that ask for theirs (#60),
+// on this machine or on a paired one (#64).
 import type { DeviceService } from "../devices/index.js";
 import type { SessionLink, Timers } from "../messages/coordination.js";
+import type { MachineChats } from "./chats.js";
 import { isCall } from "./client-frames.js";
 import type { createClientCalls } from "./clients.js";
 import { guestFrame, limiter, type Pinned } from "./frames.js";
@@ -22,6 +24,8 @@ export function createTextChannel(options: {
   freezeChanged(): void;
   // The calls of clients that ask for their text.
   calls: Pick<ReturnType<typeof createClientCalls>, "receive" | "has" | "left" | "sweep" | "close">;
+  // Chats of paired machines, on the same links as their guests.
+  chats: Pick<MachineChats, "up" | "down" | "receive" | "sync" | "close">;
   clock: () => number;
   timers: Timers;
 }) {
@@ -38,6 +42,7 @@ export function createTextChannel(options: {
       machines.sync();
       guests.sync();
       options.calls.sweep();
+      options.chats.sync();
     },
     isFrozen: machines.isFrozen,
     // Whether this connection is a managed guest, of this machine or another.
@@ -81,6 +86,7 @@ export function createTextChannel(options: {
     close() {
       closed = true;
       options.calls.close();
+      options.chats.close();
       machines.close();
     }
   };

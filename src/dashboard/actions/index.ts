@@ -43,6 +43,9 @@ export type ActionOptions = {
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
   waking?: WakeControls;
+  // Whether this agent is a chat on another machine. Such a one is never the
+  // primary orchestrator here. Without it no agent is one.
+  isRemoteChat?(agentId: string): boolean;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
 };
@@ -80,7 +83,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, waking, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -142,8 +145,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "freeze": return freeze(step, intent);
       case "decide": return decide(step, intent);
       case "create": return create(step, intent, taskIdFor(intent.operationId));
-      case "role": return role(step, intent);
-      case "replace": return replace(step, intent);
+      case "role": return role(step, intent, isRemoteChat);
+      case "replace": return replace(step, intent, isRemoteChat);
       case "tier": return tier(step, intent);
       case "route": return route(step, intent);
       case "revoke": return revoke(step, intent);

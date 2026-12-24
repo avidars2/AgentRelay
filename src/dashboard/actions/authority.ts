@@ -43,8 +43,13 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
       : `There is no limit on work from ${from} to ${to} now.` };
 }
 
-export function role({ tx }: Step, intent: Body<"role">): Done {
+// The primary orchestrator gets a copy of the texts between agents, and a copy
+// never crosses to another machine.
+const onlySupporting = "A chat on another computer can only be a supporting orchestrator here.";
+
+export function role({ tx }: Step, intent: Body<"role">, isRemoteChat: (agentId: string) => boolean): Done {
   checkPolicy(tx, intent.policyVersion);
+  need(!intent.primary || intent.role !== "orchestrator" || !isRemoteChat(intent.agentId), "forbidden", onlySupporting);
   const from = intent.primary ? tx.holder(intent.role) : null;
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
@@ -70,7 +75,7 @@ export function revoke({ tx }: Step, intent: Body<"revoke">): Committed {
 }
 
 // All or nothing. The first refusal rolls every earlier step back.
-export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
+export function replace({ tx, name }: Step, intent: Body<"replace">, isRemoteChat: (agentId: string) => boolean): Done {
   const { agentId, replacementId, evidence, tasks } = intent;
   checkPolicy(tx, intent.policyVersion);
   need(agentId !== replacementId, "invalid", "Choose a different agent as the replacement.");
@@ -88,6 +93,7 @@ export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
     "There is nothing to move. That agent is not primary and no task is listed.");
   need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
   const directs = next.role === "orchestrator";
+  need(!takesRole || !directs || !isRemoteChat(replacementId), "forbidden", onlySupporting);
 
   tasks.forEach(({ taskId, taskVersion }, index) => {
     try {

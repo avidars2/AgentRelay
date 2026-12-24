@@ -35,7 +35,9 @@ export const operatorCommand = z.union([
   taskCommand,
   z.strictObject({ op: z.literal("freeze"), enabled: z.boolean() }),
   z.strictObject({ op: z.literal("grant"), fingerprint, role,
-    tier: tier.default("B"), ttlMs: z.int().min(1000).max(604_800_000).default(7_200_000) }),
+    tier: tier.default("B"), ttlMs: z.int().min(1000).max(604_800_000).default(7_200_000),
+    // Never takes the primary place of the role, also while nobody holds it.
+    supporting: z.literal(true).optional() }),
   z.strictObject({ op: z.literal("primary"), session: key }),
   z.strictObject({ op: z.literal("role"), session: key, role, primary: z.boolean() }),
   z.strictObject({ op: z.literal("revoke"), session: key }),

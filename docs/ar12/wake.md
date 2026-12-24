@@ -58,6 +58,11 @@ last route and follows the same rules, but the dashboard promises nothing for it
   stop of the service.** It is told of nothing meanwhile. When a text waits after it,
   it ends with one notice. See [connector.md](connector.md#tools).
 - **Never a chat that is in doubt.** See below.
+- **Only by the machine where the chat joined.** A text from a chat of a paired machine
+  wakes its reader like any other, within the reader's limit and switches there, and
+  not while the sender's machine holds it or has taken it back. The notice does not
+  say where the text comes from. A chat of another machine cannot be woken from here,
+  and a wake setting for it is refused. Its claims never name a target.
 - A refused wake leaves its text waiting, and the agent shows the reason. When it
   is allowed again and a text still waits, there is one wake for all of them.
 - A wake never lifts a limit on writing. `chain_ended` and `write_limit` stay.

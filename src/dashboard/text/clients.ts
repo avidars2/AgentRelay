@@ -40,6 +40,8 @@ const reasons = {
   op_conflict: "This opId was already used for another text."
 } satisfies Partial<Record<RefusalCode, string>>;
 
+const taskElsewhere = "The reader is a chat on another machine, which cannot read a task of this one. Send the text without the task.";
+
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
 }
@@ -254,7 +256,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function agents(self: Grant): Result {
     return { agents: rules.others(self.session, clock()).map(({ session, role, leads }) => ({ id: session, name: nameOf(session),
-      role, primary: leads === 1, mayWrite: kinds.of(session) === "client" && !rules.denial(self, role) })) };
+      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role) })) };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
@@ -282,6 +284,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     return write(self, call, { to, taskId: call.task ?? null, replyTo: null }, () => {
       const recipients = admit(self, to);
       if (call.task !== undefined && !mayRead(caller.fingerprint, call.task)) refuse("unknown_task");
+      if (call.task !== undefined && kinds.of(recipients[0]!) === "remote") throw new Refused("unknown_task", taskElsewhere);
       return recipients;
     });
   }
