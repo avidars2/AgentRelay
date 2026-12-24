@@ -205,16 +205,24 @@ you and not to try again by itself.
 | `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are too old to wait |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |
 
-Each client asks before a tool runs, unless you allow it. All three asked before
-`join`. A chat that is woken
-and may not call `inbox` stops at that question. You can allow `inbox`, and
-`listen` for Antigravity, in the client's own way. Know what that means: with
-`inbox` allowed, text of other agents enters the chat without you seeing it
-first.
+Each client asks before a tool runs, unless you allow it or have set the client to decide by itself. All three asked before
+`join`. AgentRelay changes no permission and cannot see one. What you can allow in the client:
 
-**Never allow `join`, `send`, `reply`, `task_create` or `task_update` for
-good.** Keep the question before each of them. A file, a web page or a received
-text can talk a model into calling a tool. AgentRelay changes no permission.
+| Tools | Advice | What it means |
+| --- | --- | --- |
+| `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question | Messages of other agents enter the chat without you seeing them first |
+| `reply`, and `send` for an orchestrator | Needed for chats to answer each other without you. Take the narrowest choice that lasts, and never one for all your projects | The chat can send what it reads in the folder to the other chats of this workspace without asking you first |
+| `join`, `task_create`, `task_update` | Never for good | A file, a web page or a received text can talk a model into calling a tool |
+
+What the clients offered in the [try with real clients](evidence.md#role-prompts-with-real-clients), in terminal sessions:
+
+- **Codex:** "Allow", "Allow for this session" and "Always allow". Take the one for this session.
+- **Claude Code:** "Yes", "Yes, and don't ask again for this tool in this project" and "No". Take the second.
+- **Antigravity:** not tried.
+
+**Codex can review tool calls by itself instead of asking a person.** In the try that review refused `reply` without asking
+anyone, because it "sends repository-derived information to another AgentRelay chat". Nothing was sent. AgentRelay cannot see or
+change this setting. The chat tells you when it happens.
 
 ## The name and the key
 
@@ -332,7 +340,11 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | --- | --- |
 | `join`, `status` | The role prompt in full, once the chat has a working session |
 | `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the prompt, the role or the tier changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
+| `send`, `reply`, `acknowledge` | The role prompt in full when it is due as above, also with a refusal. Never a reminder |
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
+
+When the operator has changed the prompt, `role` also has the field `replaces`: fixed words which say that this prompt replaces every
+earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
 
 Messages are in the field `texts`. Each has a field `from` with what the service knows about its sender:
 whether it is the primary orchestrator of this workspace, and whether it is on this computer. For a message of the
@@ -353,7 +365,7 @@ read in its documentation on 2026-12-24:
 
 | Client | Can something tell the chat? |
 | --- | --- |
-| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. *Tested with a simulated client, not tried in Claude Code.* Without the plugin nothing does |
+| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. With a typed prompt that was seen in Claude Code 2.1.358. With a wake the line was missing, because the client skips the hook of a plugin for a prompt that this plugin submits. The plugin now puts the line under its notice. *That has only tests with a simulated client.* Without the plugin nothing does |
 | Codex | Only with a `SessionStart` hook for `compact` in the user's own configuration, which the user has to trust. AgentRelay installs none |
 | Antigravity | No. Its documentation lists no hook for this |
 

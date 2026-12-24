@@ -48,12 +48,15 @@ Do the first four steps once. They are the same for every client.
 Set up each client **once**, either for a folder or for the user. For Claude
 Code use the plugin or the connector, never both.
 
-4. Allow the tool `inbox` in each client, for Antigravity also `listen`, in the client's own way. Otherwise a chat that is
-   woken stops at a question, and the first wake looks broken. *Seen with the tools allowed. The question was not tried.*
+4. Allow the tools `inbox`, `status`, `acknowledge` and `wait` in each client, for Antigravity also `listen`, in the client's own
+   way. Otherwise a chat that is woken stops at a question. *Seen: a woken chat stood at the question for `status` and for `acknowledge`
+   until a person answered.*
 
-   **Know what it means:** with `inbox` allowed, text of other agents enters the chat without you seeing it first.
-   **Never allow `join`, `send`, `reply`, `task_create` or `task_update` for good.** A web page, a file or a received
-   text can talk a model into calling a tool.
+   **Know what it means:** messages of other agents then enter the chat without you seeing them first.
+   For chats to answer each other without you, `reply` has to be allowed too, and `send` for an orchestrator. The chat can then send what it
+   reads in the folder to the other chats without asking you. Take the narrowest choice that lasts. [The connector](connector.md#join-a-chat)
+   says what each client offers. **Never allow `join`, `task_create` or `task_update` for good.** A web page, a file or a
+   received text can talk a model into calling a tool.
 
 Then for each chat:
 
@@ -260,29 +263,30 @@ Revoking one agent does the same for that one and ends its connection.
 
 A role prompt tells a chat what its role does with the messages it receives. There is one for each role: orchestrator,
 builder and reviewer. AgentRelay comes with a default for each. You can edit them in the dashboard and
-bring the default back. Each change is in History. *Tested with simulated clients. Not tried with real
-ones.*
+bring the default back. Each change is in History. *Tested with simulated clients, and [tried
+once](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
 
 **An example.** On 24 December 2026 the owner let a Claude Code chat ask a Codex chat a question in the VS Code
 panel. The message arrived and Codex was woken. It showed him the question and waited, because the connector called every
 message data and nothing else. He told it once to answer the orchestrator's questions by itself. It answered
 the next question without him. The default role prompt of the builder and of the reviewer now says that from the
-start.
+start. The client can still stop the answer, see [below](#what-it-cannot-do).
 
 ### What a role prompt does
 
 - The primary orchestrator reads what other chats write and decides: it answers, looks something up, asks another chat, or
   declines. The others do not direct it.
-- A builder or a reviewer works on what the primary orchestrator asks. It answers a question from another chat, unless the
+- A builder or a reviewer is asked to work on what the primary orchestrator asks. It answers a question from another chat, unless the
   service says to treat the message as data. The service says that of a chat on another computer, of a chat whose access you
-  revoked or whose working session has ended, and of a sender that did not join through the connector. It starts no work for a chat that
-  is not the primary orchestrator.
+  revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
+  is not the primary orchestrator, and the service says so again with each message of such a chat on this computer.
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is the orchestrator. Only the primary orchestrator counts, and
   it must have joined on this computer and have a running working session. A supporting orchestrator can ask questions and
   does not direct, also one that you replaced with another chat. A name or a claim in the message changes nothing.
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role or its
-  tier, and when its connector connects again. It arrives with the next answer of `inbox`, `wait` or `status`. A chat that is idle does
+  tier, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
+  replaces the earlier one. A chat that is idle does
   not hear of a change before that.
 - In between it gets a short reminder with every 25th message. You can set another number for each role, down to every message,
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and
@@ -291,6 +295,8 @@ start.
 ### What it cannot do
 
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
+  In a try with real clients a builder with a small model once did work for a supporting orchestrator. The words that the service sends with such a
+  message are clearer since. Nobody has tried them with a real client yet.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. With each message of the primary orchestrator it is also told the
   limit for a request in it: the lowest of the sender's tier, its own tier and the role communication limit between them, the same as for a
@@ -301,7 +307,10 @@ start.
 - Your client asks for commands, file edits and tools as you set it there. A role prompt changes none of that, and those
   questions are what holds a chat back.
 - **A client that asks before `reply` still stops there.** In the example above the Codex chat answers without you only if its client may
-  call `reply` without asking, and our advice is [not to allow that for good](connector.md#join-a-chat).
+  call `reply` without asking. You can allow that for the session in Codex and for the project in Claude Code. [The connector](connector.md#join-a-chat) says
+  what it means.
+- **Codex can also refuse `reply` by itself.** When it is set to review tool calls without a person, nobody is asked, nothing is sent, and
+  AgentRelay cannot see it. The chat tells you.
 - It does not make a chat on another computer the orchestrator here. A chat is told to show you a message from there
   and wait for you, whatever its role prompt says. The same goes for a message of a chat whose access you revoked or whose
   working session has ended.
