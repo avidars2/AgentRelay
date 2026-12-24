@@ -121,6 +121,9 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
   const program = `${checkout}/dist/src/connector/main.js`;
   const quoted = `"${node}" "${program}"`;
   const server = { command: node, args: [program] };
+  // For a command that a person pastes. PowerShell runs a line that starts with a
+  // quoted path only with & in front, and a path of Windows has a backslash.
+  const byHand = known && !node.includes("\\") ? `"${node}"` : "node";
   const forClaude = json({ mcpServers: { agentrelay: { type: "stdio", ...server } } });
   // A string of JSON is a string of TOML too, also with the backslashes of Windows.
   const forCodex = `[mcp_servers.agentrelay]\ncommand = ${JSON.stringify(node)}\nargs = [${JSON.stringify(program)}]`;
@@ -139,7 +142,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           "with the full path of that folder. Then reload the window and trust the folder. The plugin holds paths of your " +
           "computer, so do not commit it. After an update of AgentRelay, run the command again.",
         snippets: [{ label: "Plugin for one folder", into: "In a terminal",
-          text: `${known ? `"${node}"` : "node"} "${checkout}/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"` }]
+          text: `${byHand} "${checkout}/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"` }]
       }, {
         text: "Or add only the connector, for all your folders or for one folder. A chat that joins this way is not woken. " +
           "Use this or the plugin, not both: otherwise the chat has two connectors, and only an agent that joined through " +
