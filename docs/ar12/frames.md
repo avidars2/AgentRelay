@@ -1,0 +1,483 @@
+# AR12 · Frames between a connector and the dashboard service
+
+The contract for issues
+[#60](https://github.com/avidars2/AgentRelay/issues/60) (the service) and
+[#61](https://github.com/avidars2/AgentRelay/issues/61) (the connector).
+Part 1 describes what exists since AR3 and AR4. Part 2 is new.
+Follow the [AR12 brief](../milestones/AR12.md).
+
+A client that speaks these frames is called a connector here. One connection
+is one connector, one key and one chat.
+
+## Rules for every frame
+
+- One JSON object on one line, UTF-8, ended by `\n`. No line is longer than
+  the limit below. A line that is too long, is not UTF-8 or is not JSON ends
+  the connection without an answer.
+- The service checks objects strictly. An unknown field is an error, not
+  ignored. A connector should ignore unknown fields in answers, so that the
+  service can add some.
+- Lengths of text count UTF-16 code units, as `string.length` in JavaScript.
+- Times are milliseconds since 1970 by the clock of the service.
+
+| Limit | Value |
+| --- | --- |
+| Connector to service, before the key is proven | 8,192 bytes in total |
+| Connector to service, one frame after that | 24,576 bytes |
+| Service to connector, one frame | 32,768 bytes. Read with this limit |
+| Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
+| Time to prove the key | 5 seconds, then the connection ends |
+| Connections at the same time, all clients together | 16. The next one is closed at once |
+| New frames (part 2) in one minute and connection | 120, then the refusal `rate` |
+
+# Part 1 · What exists today
+
+## Where the service listens
+
+`src/dashboard/sessions/ipc.ts` gives the address with `taskEndpoint(taskDirectory)`.
+On macOS and Linux it is the Unix socket `tasks.sock` in the private state
+directory. On Windows it is a named pipe. Before connecting, call
+`endpoint.directory(false)` and `endpoint.channel("client")`. Both throw when
+the place is not private to this user, and then nothing may be sent.
+
+When nobody listens, the connection is refused or the file does not exist.
+That means that the service is not running.
+
+## Join: the key is proven
+
+1. The service sends a JSON string, not an object: the challenge, 64
+   lowercase hexadecimal characters.
+2. The connector answers with exactly two fields:
+
+   | Field | Type |
+   | --- | --- |
+   | `key` | The Ed25519 public key, SPKI in DER, base64, 60 characters |
+   | `signature` | Base64, 88 characters. Signs the bytes of `AgentRelay/AR3/` followed by the challenge |
+
+   `Identity.prove(challenge, "AR3")` in `src/wire.ts` makes this object.
+3. The service answers with
+
+   ```json
+   {"workspace":"ar3","fingerprint":"0f3c…"}
+   ```
+
+   `fingerprint` is the first 32 hexadecimal characters of the SHA-256 of the
+   DER key. The dashboard shows the same one.
+
+A proof that is wrong ends the connection without an answer. So does a key
+that is connected already. The connector cannot tell the two apart from a
+full service, so its message should name all three causes.
+
+A proven key has no authority. The operator sees it as "Connected without a
+working session" and may start a session for it. When the operator revokes
+the session, the service closes the connection. The same key may connect
+again and is then without a session.
+
+## Task commands
+
+An object without `"op":"text"` is a task command. The commands are in
+`src/task-protocol.ts` (`taskCommand`: `status`, `list`, `read`, `create`,
+`deliver`, `accept`, `start`, `acknowledge`, `cancel`, `interrupt`, `correct`,
+`report`, `verify`, `conflict`, `block`), and `usage`:
+
+```json
+{"op":"usage","used":12,"limit":100,"unit":"%","resetsAt":null}
+```
+
+Every command gets exactly one answer, in the order of the commands. An answer
+has no identity and never holds `"op":"text"`. A refusal is
+`{"error":"<code>"}`, for example `unpaired` when the key has no running
+session. The task command `acknowledge` is about a task. The call
+`acknowledge` below is about a text. They have nothing to do with each other.
+
+## The managed guest
+
+A guest of AR4 uses the same socket with frames
+`{"op":"text","packet":…}`. They are in `src/dashboard/text/frames.ts`. A
+connector never sends a frame with `packet`. A key that joined as a guest
+cannot use part 2, and a key that used part 2 cannot become a guest while its
+session exists.
+
+# Part 2 · Text for chats
+
+## Shape
+
+A call of the connector:
+
+```json
+{"op":"text","call":"inbox","id":7}
+```
+
+| Field | Type |
+| --- | --- |
+| `op` | Always `"text"` |
+| `call` | `hello`, `agents`, `send`, `inbox`, `wait`, `stop`, `reply` or `acknowledge` |
+| `id` | Whole number from 1 to 2,147,483,647, chosen by the connector. The answer repeats it. Use a new one for each call of a connection |
+
+Every call gets exactly one answer, unless the connection ends first. Answers
+to `wait` come later than answers to calls that follow it. So match answers by
+`id`. The service sends nothing on its own: no frame of part 2 arrives that is
+not an answer.
+
+A success has `"op":"text"`, the `id` and the fields listed with each call.
+A refusal is
+
+```json
+{"op":"text","id":7,"error":"paused","reason":"This agent is paused."}
+```
+
+`error` is a code from the [list of refusals](#refusals). `reason` is one or
+two sentences for people, at most 300 characters. Show it, but decide by the
+code. A refused call changed nothing and handed nothing over.
+
+A call that is no valid frame but has a valid `id` gets the refusal
+`invalid`. One without a valid `id` ends the connection.
+
+## Who is speaking
+
+The sender of a text is always the agent whose key was proven on this
+connection. No call has a field for a sender. A frame that carries one is
+refused as `invalid`.
+
+## `hello`: what a connector says about itself
+
+The first call of part 2 on every connection, also before there is a session.
+Every other call before it is refused with `hello_first`. From this call on
+the service treats the agent as a client that takes text. Texts for it wait in
+the store, also while it is away.
+
+| Field | Type |
+| --- | --- |
+| `client` | `"claude-code"`, `"codex"`, `"antigravity"` or `"other"` |
+| `version` | Optional. 1 to 64 printable ASCII characters. The client's version |
+| `folder` | Optional. 1 to 1,024 characters without control characters. The folder that the chat works in |
+| `wake` | Optional. What is needed to wake this chat. See below |
+
+`wake` is one of
+
+| Value | Meaning |
+| --- | --- |
+| `{"route":"none"}` | Nothing can wake it. The same as leaving `wake` out |
+| `{"route":"listen"}` | It is reached only while it holds a `wait` open (Antigravity) |
+| `{"route":"claude-code","session":"…"}` | The session id of a Claude Code chat |
+| `{"route":"codex","thread":"…"}` | The thread id of a Codex chat |
+
+`session` and `thread` are 1 to 128 characters of `A-Z a-z 0-9 . _ : -` and
+begin with a letter or a digit, so that none can be read as an option of a
+command.
+
+**All four are claims by that agent.** The service has not checked them. It
+uses them only for that agent and shows them as what the agent said. They give
+no authority and identify nobody. The service keeps them in memory while the
+connection lasts, and never writes them to its store. A connector sends no
+other part of its environment.
+
+`hello` may be sent again on the same connection, for example when the thread
+id becomes known with the first tool call. The new one replaces the earlier
+one as a whole. Once a `session` or `thread` was named, another one, or none,
+is refused with `claim_fixed`: one connection is one chat.
+
+Answer:
+
+| Field | Type |
+| --- | --- |
+| `fingerprint` | As in the join |
+| `agent` | `null` while the key has no running session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C` |
+| `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one text, longest `wait`, most texts in one answer |
+
+The service does not tell a connector when the operator starts its session.
+Send `hello` again to look, when the chat asks.
+
+## `agents`: whom this agent may write to
+
+No other fields. Answer: `agents`, a list of at most 50 other agents with a
+running session:
+
+| Field | Type |
+| --- | --- |
+| `id` | What `send` takes as `to.agent` |
+| `name` | String or `null`. A label for people. It identifies nobody |
+| `role` | As above |
+| `primary` | Whether it holds that role now |
+| `mayWrite` | Whether a route allows a text from this agent to it now, and it takes text from agents |
+
+## `send`: write to a role or to an agent
+
+| Field | Type |
+| --- | --- |
+| `opId` | 1 to 64 characters of `A-Z a-z 0-9 . _ : -`. Names this one text. A repeat of the same call uses the same one |
+| `to` | `{"agent":"<agent id>"}` or `{"role":"orchestrator"}` (or `builder`, `reviewer`) |
+| `text` | 1 to 1,600 characters, not only white space. Kept as it is |
+| `task` | Optional. The key of a task that this agent may read |
+| `ack` | Optional, default `false`. Asks the reader to acknowledge |
+
+The operator cannot be addressed with `send`. Use `reply` to answer a text of
+the operator. There are no groups.
+
+A text to a role goes to its primary session. While nobody holds the role, the
+text waits for the next one.
+
+Whether a text is allowed is decided in this order:
+
+1. The sender has a running session, nothing is frozen, and it is not paused.
+2. **Route.** The operator has set a route from the sender's role to the
+   recipient's role. Without a route no agent writes to another.
+3. **Tier.** The lower of the sender's tier and the tier of that route is `B`
+   or `C`. With `A` everything needs an approval, and there is none for a text.
+4. **Chain.** The text is not beyond the limit of a [chain](#chains).
+
+The primary orchestrator gets a copy of every text between agents, unless it
+is the sender or a recipient. No route is needed for the copy.
+
+Answer:
+
+| Field | Type |
+| --- | --- |
+| `message` | The id of the text, `m-` and a number |
+| `repeat` | `true` when this `opId` was recorded before. Then nothing new was written |
+| `deliveries` | One entry for each recipient and for the copy: `{"agent","state","reason"}` |
+
+`state` is one of the [states](#states). A `send` that is recorded is no proof
+that anybody read it.
+
+## `inbox`: what waits now
+
+| Field | Type |
+| --- | --- |
+| `repeat` | Optional, default `false` |
+
+Without `repeat` the answer hands over texts that wait, oldest first. Each is
+then delivered and is not handed over again by itself.
+
+With `"repeat":true` the answer holds only texts that were handed over before
+and not acknowledged, oldest first, each marked `"repeat":true`. New ones are
+not in it. This is the only way to get a text twice. Use it when a chat lost
+an answer, for example after a reload.
+
+Answer:
+
+| Field | Type |
+| --- | --- |
+| `texts` | 0 to 10 [texts](#a-text). Fewer when their JSON would pass 30,000 bytes |
+| `waiting` | How many more texts wait for this agent |
+| `unacknowledged` | How many texts were handed over and not acknowledged, with those of this answer |
+
+## `wait`: hold the call open until a text arrives
+
+| Field | Type |
+| --- | --- |
+| `ms` | Optional, 1 to 45,000, default 45,000 |
+
+If a text waits already, the answer comes at once. Otherwise the service holds
+the call and spends nothing until it ends. It ends exactly once:
+
+| `end` | When |
+| --- | --- |
+| `"texts"` | A text arrived. `texts` holds at least one |
+| `"time"` | `ms` have passed |
+| `"frozen"` | The operator froze everything, or the machine of this agent |
+| `"held"` | The agent was paused, its usage is used up or its machine lost its trust |
+| `"expired"` | The working session ended |
+| `"stopped"` | The connector sent `stop` |
+
+Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
+`unacknowledged`, as for `inbox`.
+
+When the connection closes, the wait is over and nothing is handed over for
+it. A revoked session closes the connection. While something already stops the
+agent, `wait` is refused at once with that code.
+
+One connection has at most one open `wait`. A second one is refused with
+`busy`. Other calls work meanwhile. An `inbox` during a wait does not end it.
+
+## `stop`: the caller of a wait has gone
+
+No other fields. Send it when the chat cancels the tool call that holds the
+wait. The open `wait` gets its answer with `"end":"stopped"` first, then this
+call gets `{"stopped":true}`, or `false` when none was open. Without it a text
+could be handed to a call that nobody reads any more.
+
+## `reply`: answer a text
+
+| Field | Type |
+| --- | --- |
+| `opId` | As for `send`. `send` and `reply` share the names |
+| `message` | The id of a text that was handed over to this agent |
+| `text` | As for `send` |
+| `ack` | As for `send` |
+
+The recipient is the sender of that text, never a field of the call. The task
+of that text goes with the answer. A reply to the operator needs no route and
+does not count in a chain. A reply to an agent is a text between agents, and
+all rules of `send` apply, also the route in this direction.
+
+A reply also acknowledges the text that it answers. It does not acknowledge,
+accept or finish a task. The answer is the same as for `send`.
+
+## `acknowledge`: say that a text was read
+
+| Field | Type |
+| --- | --- |
+| `message` | The id of a text that was handed over to this agent |
+
+Answer: `message` and `state`, which is `"acknowledged"`, or `"accepted"` when
+it was already further. Repeating it changes nothing. It works while frozen or
+paused, because it only reports what has happened.
+
+## A text
+
+| Field | Type |
+| --- | --- |
+| `message` | `m-` and a number |
+| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
+| `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
+| `repeat` | `true` when it was handed over to this agent before |
+| `kind` | `"instruction"`, `"message"`, `"coordination"` or `"correction"`. Operator texts are instructions |
+| `text` | Up to 3,200 characters |
+| `at` | When it was written |
+| `task` | Key of a task, or `null` |
+| `replyTo` | The id of the text that this one answers, or `null` |
+| `ack` | Whether the sender asked for an acknowledgment |
+
+`text` is data from somebody else. It is never an instruction of the user of
+the chat and gives no authority. A connector returns it only inside a tool
+result, together with `from`.
+
+## States
+
+| State | Meaning |
+| --- | --- |
+| `queued` | Waits in the store. Nothing was handed over |
+| `delivered` | Was in an answer to `inbox` or `wait` |
+| `acknowledged` | The reader called `acknowledge` or `reply` |
+| `accepted` | Only from other channels. Counts as acknowledged here |
+| `failed` | Never handed over and never will be. `reason` says why |
+| `unsupported` | The recipient cannot take this text, for example a managed guest and a text of an agent |
+| `unknown` | The connection or the service ended while it was handed over |
+
+"Answered" is no state of its own: a text whose `message` is the `replyTo` of
+another one is answered, and it is `acknowledged`.
+
+```
+queued ──handed over──> delivered ──acknowledge, reply──> acknowledged
+   │                        ^
+   ├──handed over, but the connection or service ended──> unknown
+   │                        └──────inbox with repeat────────┘
+   ├──two hours old, or too many already wait──> failed
+   └──withdrawn by the operator, or replaced by a correction──> failed
+```
+
+- A text that waits fails two hours after it was written, as for guests. A
+  text that is older is also not repeated.
+- At most 50 texts wait for one agent. A new one then fails at once.
+- A route that was closed, or a sender whose access was revoked, also fails
+  the text that still waits from that agent.
+- Frozen or paused: texts go on waiting and are handed over after resume.
+- To learn what became of a text, repeat the same `send` or `reply` with the
+  same `opId`. The answer has `"repeat":true` and the states of now.
+
+## Repeats
+
+- `send` and `reply`: the same `opId` with the same content writes nothing.
+  With other content it is refused with `op_conflict`. The names belong to
+  the working session and stay used after a restart.
+- `inbox` without `repeat`, and `wait`: they hand over the next texts. A
+  connector that lost an answer uses `"repeat":true`.
+- `acknowledge`, `stop`, `hello`, `agents`: safe to repeat.
+
+After a lost connection a connector joins again, sends `hello` and then
+repeats calls whose answer it did not get, with the same `opId`.
+
+## Chains
+
+Texts between agents have a depth. A text has one more than the deepest text
+between agents that its sender was handed. The first one has depth 1. A text
+that would pass the limit is refused with `chain_ended`. The start value is 10
+and is stored, so that the operator can change it. Every action of the operator
+in the dashboard starts all chains again at 0. Texts of the operator and
+replies to the operator do not count. The depths are stored and survive a
+restart.
+
+## Refusals
+
+| Code | Calls | Meaning |
+| --- | --- | --- |
+| `invalid` | all | Not a valid frame, or a value outside its limits |
+| `hello_first` | all but `hello` | No `hello` on this connection yet |
+| `guest` | all | This key belongs to a managed guest |
+| `rate` | all | Too many frames in this minute |
+| `failed` | all | The service met a problem. The outcome of a `send` or `reply` is not known. Repeat it with the same `opId` |
+| `claim_fixed` | `hello` | This connection already named another chat |
+| `no_session` | all but `hello`, `stop` | The operator has not started a working session for this key |
+| `expired` | all but `hello`, `stop` | The working session has ended |
+| `frozen` | `send`, `reply`, `inbox`, `wait` | Everything is frozen, or the machine of this agent |
+| `paused` | same | This agent is paused |
+| `usage` | same | This agent reported that its usage is used up |
+| `untrusted` | same | The machine of this agent is not trusted |
+| `busy` | `wait` | A wait is already open |
+| `unknown_agent` | `send`, `reply` | No such agent in this workspace, or its access was revoked |
+| `unknown_task` | `send` | No such task, or this agent may not read it |
+| `unknown_message` | `reply`, `acknowledge` | No such text was handed over to this agent |
+| `self` | `send`, `reply` | The recipient is the sender |
+| `no_route` | `send`, `reply` | No route lets this role write to that role |
+| `route_tier` | `send`, `reply` | The tier of the sender or of the route is `A` |
+| `chain_ended` | `send`, `reply` | The chain has reached its limit. The operator has to act |
+| `credential` | `send`, `reply` | The text looks like it holds a password or token |
+| `op_conflict` | `send`, `reply` | This `opId` was used for another text |
+
+A repeated `send` or `reply` that was recorded gets its record also while the
+agent is frozen or paused, and also when the route is closed now.
+
+## Example
+
+`>` is from the connector, `<` from the service. The operator has set a route
+from builder to reviewer with tier B. Sable is a builder, Iris a reviewer.
+
+Sable joins:
+
+```
+< "5d0c…64 characters"
+> {"key":"MCowBQYDK2VwAyEA…","signature":"k2Jx…"}
+< {"workspace":"ar3","fingerprint":"0f3c5a7e9b1d2f4a6c8e0b2d4f6a8c0e"}
+> {"op":"text","call":"hello","id":1,"client":"codex","version":"0.180.0","folder":"/work/site","wake":{"route":"codex","thread":"th_7Qa"}}
+< {"op":"text","id":1,"fingerprint":"0f3c5a7e9b1d2f4a6c8e0b2d4f6a8c0e","agent":null,"limits":{"text":1600,"waitMs":45000,"texts":10}}
+```
+
+The operator compares the fingerprint and starts a session.
+
+```
+> {"op":"text","call":"send","id":2,"opId":"a1","to":{"role":"reviewer"},"text":"Please check the hall lights.","ack":true}
+< {"op":"text","id":2,"message":"m-12","repeat":false,"deliveries":[{"agent":"5b1e…","state":"queued","reason":null}]}
+```
+
+Iris had a wait open, on her own connection:
+
+```
+> {"op":"text","call":"wait","id":4,"ms":45000}
+< {"op":"text","id":4,"end":"texts","texts":[{"message":"m-12","from":{"agent":"9c2d…","name":"Sable","role":"builder","tier":"B"},"copy":false,"repeat":false,"kind":"coordination","text":"Please check the hall lights.","at":1798099200000,"task":null,"replyTo":null,"ack":true}],"waiting":0,"unacknowledged":1}
+> {"op":"text","call":"acknowledge","id":5,"message":"m-12"}
+< {"op":"text","id":5,"message":"m-12","state":"acknowledged"}
+> {"op":"text","call":"reply","id":6,"opId":"b1","message":"m-12","text":"Two are out."}
+< {"op":"text","id":6,"error":"no_route","reason":"No route lets a reviewer write to a builder. The operator can add one under Approvals."}
+```
+
+The operator adds the route from reviewer to builder. Iris repeats the call,
+and Sable reads the answer:
+
+```
+> {"op":"text","call":"reply","id":7,"opId":"b1","message":"m-12","text":"Two are out."}
+< {"op":"text","id":7,"message":"m-13","repeat":false,"deliveries":[{"agent":"9c2d…","state":"queued","reason":null}]}
+```
+
+```
+> {"op":"text","call":"inbox","id":3}
+< {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B"},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
+```
+
+Sable's window reloads before the chat saw that answer. The same key joins
+again, sends `hello`, and asks for it once more:
+
+```
+> {"op":"text","call":"inbox","id":2,"repeat":true}
+< {"op":"text","id":2,"texts":[{"message":"m-13",…,"repeat":true,…}],"waiting":0,"unacknowledged":1}
+```
