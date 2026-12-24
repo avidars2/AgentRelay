@@ -225,13 +225,16 @@ what nobody confirmed stays apart from active work.
 
 ## Decisions to confirm
 
-These were made during the build. Confirm or overrule each one.
+These were made during the build. Confirm or overrule each one. Decisions 1,
+10, 26 and 27 are answered. The others are still open.
 
 **What the merge changes in AR3**
 
 1. The AR3 task service behaves differently after the merge, also when nobody
-   starts the dashboard. This is an item to confirm at acceptance. The
+   starts the dashboard. The
    [list is under Rollback](#what-the-merge-changes-without-the-dashboard).
+   The owner confirmed these changes on 24 December 2026, and the new
+   dependency `ws` named there.
 
 **Sign-in**
 
@@ -314,8 +317,8 @@ A guest is a model session that you start yourself with
     of 10. The owner asked on 23 December 2026 to leave out hosted work that
     repeats local work where the time limit is the problem, for the project's own
     branches only. The limit of 25 minutes for forks is the orchestrator's
-    addition, so that a contributor's check can finish. Confirm it or name
-    another limit.
+    addition, so that a contributor's check can finish. The owner confirmed it
+    on 24 December 2026.
 
 ## Unsupported and known limits
 
