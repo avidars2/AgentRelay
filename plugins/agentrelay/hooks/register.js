@@ -1,11 +1,14 @@
 // Wakes this chat when a message waits for it. Holds the connector's own tool
 // `listen` open, which costs no model turn. When that says that a message
 // waits, submits the same fixed notice as a prompt of this plugin. Nothing else
-// is ever submitted, logged or kept, and the environment is never read.
+// is ever submitted, logged or kept, and the environment is never read. After the
+// client has shortened the conversation, one fixed line goes with the next prompt,
+// because the service cannot see that the chat may have lost its role prompt.
 //
 // Claude Code loads this file only when every function that is given `$` is
 // declared at the top of it. A file that it refuses shows the user nothing.
 const NOTICE = 'AgentRelay: a message waits. Call the inbox tool of agentrelay.'
+const SHORTENED = 'AgentRelay: this conversation was shortened. Call the status tool of agentrelay to read your role prompt again.'
 const TICK_MS = 1000
 // Ticks without a call after one that ended sooner than this, so at least five
 // seconds. After a longer call the next one follows at once, because no text can
@@ -38,6 +41,8 @@ let last = -Infinity // when a notice last did
 // A prompt that the client makes itself, such as a notice from a background
 // task, ends this too. The client then refuses once more, which costs nothing.
 let held = false
+let joined = false // the connector has listened for this chat
+let shortened = false // the chat has not been told of it yet
 
 const isNotice = result => !!result && !result.isError && result.content?.length === 1 &&
   result.content[0].type === 'text' && result.content[0].text === NOTICE
@@ -75,6 +80,7 @@ async function listen($) {
       if (!link.isConnected) return void (pause = PAUSE)
       let result = null
       try { result = await $.mcp.call(link.server, 'listen', {}) } catch { /* Cut off, or no such tool. */ }
+      if (isOurs(result)) joined = true
       const overdue = current !== mine || mine.ticks >= LIMIT
       if (overdue && result && !isOurs(result)) pause = STUCK
       else if (!overdue) pause = 0
@@ -111,8 +117,25 @@ export function register(on) {
     $.clock.every(TICK_MS, () => { tick($) })
     return result
   })
+  // A fault of this plugin holds back no prompt and no compaction. next is outside
+  // of the try, so that nothing is passed on twice.
   on('prompt.submit', ($, e, next) => {
-    if (e.origin?.kind !== 'plugin') held = false
-    return next(e)
+    let passed = e
+    try {
+      if (e.origin?.kind !== 'plugin') held = false
+      if (shortened) {
+        shortened = false
+        passed = { ...e, context: [...(e.context ?? []), SHORTENED] }
+      }
+    } catch { /* It goes on as it came. */ }
+    return next(passed)
+  })
+  on('session.compact', async ($, e, next) => {
+    const result = await next(e)
+    try {
+      // Not for a subagent, nor for a summary that is only made ahead of time.
+      if (joined && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened = true
+    } catch { /* The chat can still call status. */ }
+    return result
   })
 }

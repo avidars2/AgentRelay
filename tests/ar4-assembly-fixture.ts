@@ -88,7 +88,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // Every kind of commit that this test made, to prove that none was left out.
   const committed = new Set<string>();
   const view = () => app.state.snapshot();
-  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder"];
+  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "role_prompt", "role_reminder"];
   // As the page sends it: over HTTP with the proof, for the view that it shows.
   async function submit(body: { kind: string; [field: string]: unknown }): Promise<Outcome> {
     const { version, policyVersion } = view();

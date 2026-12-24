@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import type { Answer, HandedText } from "../src/dashboard/text/client-frames.js";
+import type { Answer, HandedText, RolePart } from "../src/dashboard/text/client-frames.js";
 import { Identity, receive, send } from "../src/wire.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
@@ -13,13 +13,19 @@ import { until } from "./ar4-devices-kit.js";
 export type Service = Awaited<ReturnType<typeof assembled>>;
 // Every field that any answer may have.
 export type Reply = { op: string; id: number; error?: string; reason?: string; message?: string; repeat?: boolean;
-  deliveries?: { agent: string; state: string; reason: string | null }[]; texts?: HandedText[]; waiting?: number;
+  deliveries?: { agent: string; state: string; reason: string | null }[]; texts?: HandedText[]; role?: RolePart; waiting?: number;
   unacknowledged?: number; end?: string; stopped?: boolean; state?: string; fingerprint?: string;
   agent?: { id: string; name: string; role: string; tier: string; expires: number } | null;
   agents?: { id: string; name: string; role: string; primary: boolean; mayWrite: boolean }[] };
 export type Chat = Awaited<ReturnType<typeof chat>>;
 
-export const settle = (ms = 30) => new Promise(done => setTimeout(done, ms));
+// Until what is on its way has arrived, or nothing has for this long. Both ends run in
+// this process, so time alone proves little: on a busy machine it can be over before the
+// sockets were read. In each turn of the loop they are.
+export async function settle(ms = 30) {
+  await new Promise(done => setTimeout(done, ms));
+  for (let turn = 0; turn < 25; turn++) await new Promise(done => setImmediate(done));
+}
 
 export async function chat(f: Service, identity = new Identity(), hello: object | null = { client: "other" }) {
   const socket = connect(join(f.stateDirectory, "tasks.sock"));

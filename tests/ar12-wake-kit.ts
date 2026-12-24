@@ -19,6 +19,9 @@ export type Run = { args: string[]; env: Record<string, string> };
 // The program may be in the middle of writing the last one.
 const wholeLines = (file: string) => existsSync(file) ? readFileSync(file, "utf8").split("\n").slice(0, -1) : [];
 
+// Until programs have started or ended. On a busy machine that takes seconds.
+const started = (check: () => unknown, label: string) => until(check, label, 20_000);
+
 // Notes how it was called, then ends as body says.
 export function fakeCodex(t: TestContext, body = "") {
   const folder = mkdtempSync(join(tmpdir(), "ar-codex-"));
@@ -30,7 +33,7 @@ export function fakeCodex(t: TestContext, body = "") {
   return { program, runs, threads: () => runs().map(run => run.args[2]!),
     // Exactly this many, also a moment later.
     async ran(count: number) {
-      if (count) await until(() => runs().length >= count, `${count} runs of the Codex stand-in`);
+      if (count) await started(() => runs().length >= count, `${count} runs of the Codex stand-in`);
       await settle(150);
       const { length } = runs();
       if (length !== count) throw Error(`The Codex stand-in ran ${length} times, not ${count}`);
@@ -91,8 +94,8 @@ export function launcher(t: TestContext) {
     rmSync(folder, { recursive: true, force: true });
   });
   return { codex, pids, living: () => pids().filter(alive),
-    async both(wakes: number) { await until(() => pids().length === wakes * 2, "the launcher and its program"); },
-    async gone() { await until(() => pids().every(pid => !alive(pid)), "the end of the launcher and its program"); } };
+    async both(wakes: number) { await started(() => pids().length === wakes * 2, "the launcher and its program"); },
+    async gone() { await started(() => pids().every(pid => !alive(pid)), "the end of the launcher and its program"); } };
 }
 
 export type Result = { isError?: boolean; content: { type: string; text: string }[] };
@@ -123,5 +126,9 @@ export async function modClient(listen: () => Promise<Result>, submit: () => Pro
   const next = (e: object) => e;
   await hooks.get("session.start")!($, {}, next);
   return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
-    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
+    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next),
+    // The same hook with an event of the test's own.
+    submitted: async (e: object, then: Parameters<Hook>[2]) => hooks.get("prompt.submit")!($, e, then),
+    // The client shortens the conversation, or something keeps it from that.
+    compact: (e: object = { trigger: "auto" }, skip?: string) => hooks.get("session.compact")!($, e, async () => skip ? { skip } : { messages: [] }) };
 }

@@ -556,6 +556,7 @@ test("the feed keeps its request inside the limits and shows its own states", as
   const quiet = slow();
   render(<Host source={quiet.source}><ActivityFeed limit={-3} /></Host>);
   expect(await screen.findByRole("status")).toHaveTextContent("Loading activity");
+  await waitFor(() => expect(quiet.calls).toHaveLength(1));
   expect(quiet.calls[0]!.query).toEqual({ limit: 1 });
   await act(async () => quiet.calls[0]!.answer({ entries: [], next: null }));
   expect(screen.getByText("No activity is recorded yet.")).toBeVisible();

@@ -24,6 +24,7 @@ const frames = z.union([
     wake: z.discriminatedUnion("route", [z.strictObject({ route: z.literal("none") }), z.strictObject({ route: z.literal("listen") }),
       z.strictObject({ route: z.literal("claude-code"), session: label }), z.strictObject({ route: z.literal("codex"), thread: z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i) })]).optional() }),
   call("agents", {}),
+  call("role", {}),
   call("send", { opId, to: z.union([z.strictObject({ agent: z.string() }), z.strictObject({ role: z.enum(["orchestrator", "builder", "reviewer"]) })]),
     ...body, task: z.string().optional() }),
   call("inbox", { repeat: z.boolean().optional(), after: z.string().regex(/^m-[0-9]+$/).optional() })
@@ -36,6 +37,7 @@ const frames = z.union([
 ]);
 type Frame = { op: "text"; id: number; call: string; [field: string]: unknown };
 type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged" | "unknown"; repeat: boolean };
+export const rolePrompt = { name: "builder", tier: "B", tierMeans: "Ask before work.", prompt: "You are a builder here." };
 type Hold = { id: number; quiet: boolean; end(how: string): void };
 type Client = { fingerprint: string; socket: Socket; hello?: Frame; waits: Hold[]; told: Set<string> };
 
@@ -61,7 +63,8 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   const count = (fingerprint: string, state: string) => box(fingerprint).filter(text => text.state === state).length;
   const counts = (fingerprint: string) => ({ waiting: count(fingerprint, "queued"), // The rules of now hold back one in the state unknown. It counts all the same.
     unacknowledged: count(fingerprint, "delivered") + count(fingerprint, "unknown") });
-  const shown = ({ message, text, repeat }: Text) => ({ message, from: { agent: "a-lead", name: "The user", role: "orchestrator", tier: "B" },
+  const shown = ({ message, text, repeat }: Text) => ({ message, from: { agent: "a-lead", name: "The user", role: "orchestrator", tier: "B",
+      place: "this computer", orchestrator: true, statement: "The orchestrator of this workspace, a chat on this computer." },
     copy: false, repeat, kind: "coordination", text, at: 1_798_099_200_000, task: null, replyTo: null, ack: false });
   function take(fingerprint: string, repeat: boolean, after = "m-0") {
     const found = box(fingerprint).filter(text => text.state === (repeat ? "delivered" : "queued") &&
@@ -92,6 +95,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     if (!agents.has(fingerprint)) return refuse(expired.has(fingerprint) ? "expired" : "no_session");
     switch (frame.call) {
       case "agents": return say({ agents: [{ id: "a-lead", name: "Lead", role: "orchestrator", primary: true, mayWrite: true }] });
+      case "role": return say({ role: rolePrompt });
       case "inbox": return say({ texts: take(fingerprint, frame.repeat === true, frame.after as string | undefined), ...counts(fingerprint) });
       case "acknowledge": {
         const text = box(fingerprint).find(item => item.message === frame.message && item.state !== "queued");

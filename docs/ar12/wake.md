@@ -405,7 +405,8 @@ with `claude --debug`, or with `--debug-file <path>`, and look for a line such a
 > which is not a function declared at the top of this file
 
 `claude plugin validate <checkout>/plugins/agentrelay` finds the same without a session and
-without a model. It accepts the plugin as it is now, in 2.1.358, and refuses the one before.
+without a model. In 2.1.358 it accepted the plugin of issue #62 and refused the one before. **The plugin has since got a hook
+for a [shortened conversation](connector.md#the-role-prompt), and nobody has run this check on it yet.**
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
 own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.

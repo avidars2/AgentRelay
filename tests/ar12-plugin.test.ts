@@ -49,6 +49,46 @@ test("the mod submits the fixed notice and nothing else, and listens again", asy
   assert.equal(c.seen.listens.length, 8);
 });
 
+test("after a compaction the next prompt of a joined chat brings one fixed line", async () => {
+  const line = "AgentRelay: this conversation was shortened. Call the status tool of agentrelay to read your role prompt again.";
+  const stranger = await client(async () => says("This chat has not joined AgentRelay."));
+  await stranger.tick(2);
+  await stranger.compact();
+  assert.deepEqual(await stranger.prompt(), { text: "Hi" });
+  const c = await client(async () => says("AgentRelay: nothing waits yet."));
+  await c.tick(2);
+  // A subagent, a summary made ahead of time and one that something refused.
+  await c.compact({ trigger: "auto", agentId: "a1" });
+  await c.compact({ trigger: "precompute" });
+  assert.deepEqual(await c.compact({ trigger: "manual" }, "not now"), { skip: "not now" });
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  assert.deepEqual(await c.compact(), { messages: [] });
+  assert.deepEqual(await c.prompt({ kind: "plugin" }), { text: "Hi", origin: { kind: "plugin" }, context: [line] });
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  assert.deepEqual(c.seen.submits, []);
+});
+
+test("a fault in the mod holds back no prompt and no compaction", async () => {
+  const c = await client(async () => says("AgentRelay: nothing waits yet."));
+  await c.tick(2);
+  const broken = (field: string) => Object.defineProperty({ text: "Hi" }, field, { enumerable: true, get() { throw Error("broken"); } });
+  assert.deepEqual(await c.compact(broken("agentId")), { messages: [] });
+  await c.compact();
+  // Each event arrives once, and as it came.
+  for (const event of [broken("origin"), broken("context"), { text: "Hi", context: 7 }]) {
+    await c.compact();
+    const passed: object[] = [];
+    await c.submitted(event, e => passed.push(e));
+    assert.equal(passed.length, 1);
+    assert.equal(passed[0], event);
+  }
+  // What refuses further on is no fault of the mod, and it is not asked again.
+  await c.compact();
+  let asked = 0;
+  await assert.rejects(async () => c.submitted({ text: "Hi" }, () => { asked++; throw Error("further on"); }), /further on/);
+  assert.equal(asked, 1);
+});
+
 test("the mod holds one call at a time, and after Stop it waits for the user", async () => {
   let end = (_: Result) => {};
   let drop = true;

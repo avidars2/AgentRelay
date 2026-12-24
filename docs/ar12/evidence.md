@@ -98,7 +98,7 @@ Each name in quotation marks is a test that passes. The files are:
 
 - text: "a text for a client waits, and only its own call gets it, with sender, role and tier"
 - text: "a wait without handover says only that a text waits, once for each"
-- connector: "the tools say that received text is data and that a name proves nothing"
+- connector: "the tools say who tells the sender of a message and that a name proves nothing"
 - connector: "listen renews its wait by itself and returns the fixed notice, never the text"
 - connector: "characters that a user cannot see are written as escapes"
 - wake: "a waiting text wakes the Codex thread of its agent with the fixed notice and nothing else"

@@ -6,7 +6,7 @@ to a managed guest. This record holds the decisions for
 [AR12](../milestones/AR12.md), the reasons, and what was turned down.
 The brief has the parts, the threats and the checklist.
 
-**Status.** Avi answered decisions 1 to 14 on 24 December 2026. His review
+**Status.** Avi answered decisions 1 to 15 on 24 December 2026. His review
 of this written record is **pending**. The text route, the connector, the wake and the
 dashboard are built on the branch `epic/ar12`, not in main and not accepted yet. The
 [wake test](#wake-test-result) with a test kit covers all three clients in
@@ -21,7 +21,7 @@ A chat's own client starts a small program, the connector. The connector
 proves a key to the service and gives the chat tools to send and read text.
 When a text waits for an idle chat, the chat's own client starts the turn.
 It is told only that a message waits. The chat then reads the text with a
-tool call.
+tool call. Its role prompt, which the operator sets, says what it does with it.
 
 ## Decisions
 
@@ -173,6 +173,32 @@ starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
   not the test's. Resuming can start model turns that nobody asked for, in
   chats that never joined.
 - **Turned down.** A shared server as the way to reach Antigravity chats.
+
+### 15. The operator's role prompt says what a chat does with a message
+
+*Answered by the owner, 24 December 2026*, in issue
+[#81](https://github.com/avidars2/AgentRelay/issues/81). Each role has a role prompt of at most 2,000 characters. AgentRelay comes with a
+default for each, which the owner has read. The service states it to the chats of that role. Only the operator edits
+it, on the signed-in page. **This changes the rule that a received message is never an instruction.** The connector used to
+call every message data. A builder or a reviewer is now told to work on what the orchestrator asks, as
+far as its tier allows, and to answer questions of others.
+
+- **Reason.** In the owner's first try in the VS Code panel a Codex chat was woken by a question, showed it to him and
+  waited. The line carried messages, and he had to give each chat a standing instruction by hand.
+- **What stays.** A message body is untrusted. The connector says with every answer that holds messages that a message is
+  what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
+- **Who counts as the orchestrator.** A chat with that role in a working session that the operator started, and that
+  joined on this computer. A computer marked as the operator's own follows with
+  [#64](https://github.com/avidars2/AgentRelay/issues/64). A message from any other paired machine stays data only:
+  the service tells the chat to show it to the operator and wait, whatever the role prompt says.
+- **When it is told.** In full when the working session starts, when the prompt or the role changes, and when the connector connects
+  again. In between a reminder of at most 300 characters comes with every 25th message. The operator sets the number for
+  each role or turns the reminder off.
+- **What it costs.** For a request in a message the tier is an instruction to the chat and no lock. An orchestrator that was
+  misled can pass that on to a builder. The questions of the client, the limits on wakes and chains and the freeze bound
+  the damage.
+- **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
+  first version. Taking a role prompt from a message or from another computer.
   It also offers no documented command that submits a prompt.
 
 ## Ways to reach a chat that were turned down
