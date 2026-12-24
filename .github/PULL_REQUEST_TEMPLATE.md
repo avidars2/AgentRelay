@@ -19,6 +19,19 @@ What this changes and why, in two or three sentences.
 
 Out of scope:
 
+## Architecture
+
+Copy the diagram from the [system map](../blob/main/docs/architecture-map.md)
+and mark every part this PR adds, changes or removes, as that page shows.
+Keep the part names, so that one PR can be compared with the next. If a part
+or a connection is new or gone, update the map file in this PR too. Write
+"No part of the map changes" if that is the case.
+
+```mermaid
+flowchart LR
+  replace["Replace this with the marked copy of the system map"]
+```
+
 ## Decisions and tradeoffs
 
 Material choices, deviations from the issue or brief, remaining risks, and any
