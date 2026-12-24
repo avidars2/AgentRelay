@@ -94,7 +94,9 @@ client. The page then shows, for each chat,
 turn on the subscription of that client.
 
 The scenario "Joined chats" of the preview shows all of it with invented data. The
-live page was not tried with a real chat that is woken. See the
+live page was seen with real chats in terminal sessions. Waking does not work in Claude Code
+yet. <!-- wake rerun --> A chat of a paired machine is listed with the name of that machine, and needs a session
+and routes on both. Nobody has tried that with two real computers. See the
 [guide](../docs/ar12/guide.md) for install, recovery and rollback, and the
 [evidence](../docs/ar12/evidence.md) for what is proven.
 

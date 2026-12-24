@@ -127,9 +127,10 @@ before AR4 is accepted, on the branch `epic/ar12`. Nothing is merged into main
 without him. This does not open the milestone or accept AR4.
 
 - [ ] **12.1** #58 test each client's way to start a turn in an idle chat.
-  Tested in terminal sessions and similar hosts. In the VS Code panel each
-  client was woken once after less than a minute. Long idle times, Stop and a
-  reload there are open.
+  Tested in terminal sessions and similar hosts. In the VS Code panel a test
+  kit, not the built plugin and service, woke each client three times, the
+  last after about 90 idle minutes in Codex and Antigravity and about 80 in
+  Claude Code. Longer idle times, Stop and a reload there are open.
 - [ ] **12.2** #59 record the decisions and update the architecture text.
 - [ ] **12.3** #60 carry text for chats in the service, and between agents by
   route, with states, limits and freeze.

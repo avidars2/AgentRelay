@@ -52,7 +52,7 @@ flowchart LR
   actions -- "changes" --> core
   tasks -- "may it take work" --> sessions
   sessions -- "is its machine trusted" --> devices
-  text -- "text for other machines" --> devices
+  text -- "text and names of chats for other machines" --> devices
   chat -- "MCP tools over stdio" --> connector
   connector -- "private IPC, key proven: text" --> text
   connector -- "same connection: task commands" --> tasks
@@ -91,7 +91,7 @@ flowchart LR
 | Task service | `tasks` | `src/task-socket.ts`, `src/task-service.ts`, `src/dashboard/sessions/tasks.ts` | The AR3 rules inside the dashboard process, and the private socket for agents |
 | Working sessions | `sessions` | `src/dashboard/sessions/index.ts` | How long an agent may work, pause, reported usage, who is connected |
 | Machines | `devices` | `src/dashboard/devices/`, `src/lan-discovery.ts` | Pairs, trusts and revokes other computers and keeps the links to them |
-| Text to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers text to guests here and on paired machines. Hands text to joined chats when they ask, and applies routes and limits to text between agents |
+| Text to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers text to guests here and on paired machines. Hands text to joined chats when they ask, and applies routes and limits to text between agents. For chats of a paired machine both machines apply theirs |
 | Wake | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake |
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
@@ -108,8 +108,8 @@ flowchart LR
   The connector uses the store by itself, and only for a join with a name.
 - Antigravity has no part of its own here. Its chat holds `listen` open, and the
   end of that call starts a turn.
-- Text between joined chats on two paired machines is not in the map. Issue #64
-  adds it on another branch.
+- A text for a chat of another machine waits in the service there. That one hands it
+  over and wakes the chat. The code is `src/dashboard/text/chats.ts`.
 - Left out to keep the map small: the diagnostics CLI, the provider CLI as its
   own process, `--link`, `--demo`, the preview with synthetic data, the lock
   file for one host per workspace and mDNS address hints.

@@ -32,9 +32,12 @@ session. Chats can then write to each other where the operator has added a route
 an idle chat can be woken to read. Every wake is a model turn on the subscription of
 that client. Wakes and texts between agents have limits, and "Freeze all" stops both.
 
-It is tested with simulated clients. The connector was tried with real clients in
-terminal sessions, before waking was added to it. Nobody has tried the finished
-connector or the plugin in the VS Code panel, on Windows or on Linux.
+Chats on two paired computers can write to each other too, when both operators allow it.
+
+It is tested with simulated clients. In terminal sessions with real ones, idle Codex and
+Antigravity chats were woken. **In Claude Code the plugin did not load, so waking does not
+work there yet.** <!-- wake rerun --> Nobody has tried any of it in the VS Code panel, on Windows, on
+Linux or with two real computers.
 
 [Install, recovery and rollback](docs/ar12/guide.md) ·
 [What is proven and what is not](docs/ar12/evidence.md) ·
