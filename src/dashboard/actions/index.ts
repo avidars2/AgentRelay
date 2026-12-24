@@ -43,8 +43,8 @@ export type ActionOptions = {
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
   waking?: WakeControls;
-  // Whether this agent is a chat on another machine. Such a one is never the
-  // primary orchestrator here. Without it no agent is one.
+  // Whether this agent is a chat on another machine. Such a one gets no task and
+  // is never the primary orchestrator or builder. Without it no agent is one.
   isRemoteChat?(agentId: string): boolean;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
@@ -164,7 +164,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "chain_resume": return chainResume(step, intent);
       case "wake": return wake(step, intent, waking!);
       case "wake_all": return wakeAll(step, intent, waking!);
-      default: return advance(step, intent);
+      default: return advance(step, intent, isRemoteChat);
     }
   }
 

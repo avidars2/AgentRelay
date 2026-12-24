@@ -1,7 +1,7 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
 import type { TaskService } from "../../task-service.js";
-import type { Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
@@ -40,6 +40,10 @@ export type StateOptions = {
   // name the same chat for waking as another one.
   claims?(): ReadonlyMap<string, Claims>;
   sharedClaims?(): ReadonlySet<string>;
+  // How each agent takes text, or null while that is not known, and whether the
+  // machine of a chat has dropped it.
+  kindOf?(agent: string): AgentKind | null;
+  isUnlisted?(agent: string): boolean;
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
   // How each agent is woken. report() is asked once for each rebuild.
@@ -100,7 +104,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report() });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
