@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { root } from "../common.mjs";
 
-const dir = process.env.AR12_PROBE_DIR ?? join(root, "probe-codex");
+const dir = process.env.AR12_PROBE_DIR || join(root, "probe-codex");
 if (!/^[0-9a-f]{6}$/.test(process.argv[2] ?? "")) throw Error("Give the chat id from chats/<id>.json");
 const thread = JSON.parse(readFileSync(join(dir, "chats", process.argv[2] + ".json"), "utf8")).meta.threadId;
 if (!/^[0-9a-f-]{36}$/.test(thread)) throw Error("No thread id");

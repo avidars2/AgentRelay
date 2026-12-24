@@ -6,7 +6,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { root, writeConfigs } from "../common.mjs";
+import { denied, root, writeConfigs } from "../common.mjs";
 
 const folder = join(root, "ws-agy");
 const here = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ save(".agents/mcp_config.json", { mcpServers: {
 } });
 // Deny goes before allow, so mcp(*) cannot be denied here. Name each other
 // server of yours in AR12_DENY_MCP, comma separated. Default: none.
-const others = (process.env.AR12_DENY_MCP ?? "").split(",").filter(Boolean);
+const others = denied();
 save("session-settings.json", {
   useG1Credits: false, sharedServer: "off", trustedWorkspaces: [folder],
   statusLine: { command: `"${process.execPath}" "${join(here, "usage-line.mjs")}" "${join(root, "probe-agy")}"` },
@@ -34,4 +34,4 @@ save("session-settings.json", {
   }
 });
 writeConfigs(folder, files, process.argv.includes("--force"));
-mkdirSync(join(root, "probe-agy"), { recursive: true });
+mkdirSync(join(root, "probe-agy"), { recursive: true, mode: 0o700 });

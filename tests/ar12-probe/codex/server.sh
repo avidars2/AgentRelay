@@ -1,17 +1,18 @@
 #!/bin/sh
 # A Codex app server of our own in the foreground, on a Unix socket, for the
 # shared-server try. It is not the managed daemon of the user and leaves that
-# one alone. End it with ctrl-c or kill.   server.sh <socket path>
+# one alone. End it with ctrl-c or kill.
+#   server.sh <absolute socket path>     nothing else is accepted
 set -eu
-here=$(cd "$(dirname "$0")/.." && pwd)
-root=${AR12_ROOT:-$(cd "$here/../.." && pwd)/ignored/ar12}
-codex=${CODEX_BIN:-$HOME/.vscode/extensions/openai.chatgpt-26.1218.51550-darwin-arm64/bin/macos-aarch64/codex}
+fail() { echo "$1
+usage: server.sh <absolute socket path>" >&2; exit 2; }
+[ $# -eq 1 ] || fail "Give the socket path and nothing else."
+socket=$1
+case "$socket" in /?*) ;; *) fail "Refused socket: $socket" ;; esac
+case "$socket" in *[!A-Za-z0-9._/+-]*) fail "Refused socket: $socket" ;; esac
+. "$(dirname "$0")/common.sh"
 unset CODEX_COMPANION_SESSION_ID CODEX_THREAD_ID 2>/dev/null || true
-socket=$1; shift
 cd "$root/ws-codex"
-root=$(cd .. && pwd)
-# AR12_DENY_MCP names your own MCP servers to turn off, comma separated.
-for name in $(echo "${AR12_DENY_MCP:-}" | tr , ' '); do set -- "$@" -c "mcp_servers.$name.enabled=false"; done
 p=mcp_servers.agentrelay-probe
 # The trust entry covers the probe's own empty folder, for this process only.
 exec "$codex" app-server --listen "unix://$socket" --disable apps --disable plugins \

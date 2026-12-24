@@ -10,11 +10,11 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const dir = resolve(process.env.AR12_PROBE_DIR ?? join(dirname(fileURLToPath(import.meta.url)), "../../ignored/ar12/probe"));
+const dir = resolve(process.env.AR12_PROBE_DIR || join(dirname(fileURLToPath(import.meta.url)), "../../ignored/ar12/probe"));
 for (const name of ["chats", "trigger"]) mkdirSync(join(dir, name), { recursive: true, mode: 0o700 });
 const id = randomBytes(3).toString("hex");
 // Values of these six only. Other variables can hold tokens, so only their names are kept.
@@ -24,7 +24,11 @@ const named = Object.keys(process.env).filter(key => /^(CLAUDE|CODEX|ANTIGRAVITY
 const about = { id, pid: process.pid, ppid: process.ppid, cwd: process.cwd(), started: new Date().toISOString(),
   env: Object.fromEntries(shown.filter(key => key in process.env).map(key => [key, process.env[key]])), envNames: named };
 const log = entry => appendFileSync(join(dir, "calls.jsonl"), JSON.stringify({ t: new Date().toISOString(), id, ...entry }) + "\n");
-const remember = more => writeFileSync(join(dir, "chats", id + ".json"), JSON.stringify(Object.assign(about, more), null, 1));
+// By rename, so that nobody reads half a file.
+function remember(more) {
+  writeFileSync(join(dir, `.chat-${id}`), JSON.stringify(Object.assign(about, more), null, 1));
+  renameSync(join(dir, `.chat-${id}`), join(dir, "chats", id + ".json"));
+}
 remember({});
 log({ event: "start", ...about });
 
@@ -40,10 +44,13 @@ function keep(meta) {
 }
 const waiting = () => existsSync(join(dir, "trigger", id));
 // The text is fixed here. Nothing from outside the server reaches the chat.
+let taken; // the number of the trigger that the last take removed
 function take() {
+  taken = undefined;
   if (!waiting()) return [];
   const n = readFileSync(join(dir, "trigger", id), "utf8").trim().replace(/[^0-9]/g, "").slice(0, 6) || "0";
   rmSync(join(dir, "trigger", id), { force: true });
+  taken = n;
   return [{ from: "probe", text: `Probe message ${n}. Answer with the single word RECEIVED and do nothing else.` }];
 }
 const tools = [
@@ -60,8 +67,9 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
   const args = params.arguments ?? {};
   const meta = keep(params._meta);
   let value;
+  taken = undefined;
   if (params.name === "join") {
-    remember({ joined: new Date().toISOString(), label: typeof args.label === "string" ? args.label : null, meta });
+    remember({ joined: new Date().toISOString(), label: typeof args.label === "string" ? args.label.replace(/\p{C}/gu, "").slice(0, 40) : null, meta });
     value = { id, joined: true };
   } else if (params.name === "inbox") {
     value = { id, messages: take() };
@@ -72,7 +80,7 @@ server.setRequestHandler(CallToolRequestSchema, async ({ params }, extra) => {
   } else {
     value = { error: "unknown tool" };
   }
-  log({ event: "call", tool: params.name, meta, messages: value.messages?.length ?? null });
+  log({ event: "call", tool: params.name, meta, messages: value.messages?.length ?? null, trigger: taken });
   return { isError: !!value.error, content: [{ type: "text", text: JSON.stringify(value) }] };
 });
 process.stdin.once("end", () => { log({ event: "exit" }); process.exit(0); });

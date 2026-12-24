@@ -3,6 +3,7 @@
 // ~/.codex is written. Codex reads it only when the folder is trusted.
 //   node panel-config.mjs [server.mjs] [--force]
 // Without --force an existing config is not overwritten.
+// The file only adds the probe: the panel chat keeps the user's other MCP servers.
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { root, writeConfigs } from "../common.mjs";
@@ -17,3 +18,4 @@ default_tools_approval_mode = "approve"
 [mcp_servers.agentrelay-probe.env]
 AR12_PROBE_DIR = ${JSON.stringify(join(root, "probe-codex"))}
 ` }, args.includes("--force"));
+console.error("Note: the panel chat can also use your other MCP servers. AR12_DENY_MCP has no effect here.");

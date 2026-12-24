@@ -8,8 +8,9 @@
 
 Every typed byte is recorded with its time in typed.jsonl, so that a wake can
 be shown to have happened without typing. Only for clients started here.
+One running session for each state folder.
 """
-import fcntl, json, os, pty, re, select, signal, struct, sys, termios, time
+import fcntl, json, os, pty, re, select, signal, stat, struct, sys, termios, time
 from datetime import datetime, timezone
 
 KEYS = {"enter": "\r", "esc": "\x1b", "ctrl-c": "\x03"}
@@ -33,9 +34,32 @@ def screen():
     return "\n".join(line for line in lines if line.strip())
 
 
+def check(command):
+    """Guards against mistakes. A wrapper script can still get past it."""
+    words = [os.path.basename(word) for word in command]
+    if "agy" in words:
+        options = [word.split("=")[0] for word in command[words.index("agy") + 1:]]
+        if "--no-server" not in command or any(o in ("server", "agentview", "--server") or o.startswith("--hub") for o in options) \
+                or any(word.startswith("--no-server=") for word in command):
+            sys.exit("Refused. agy runs here only with --no-server: a shared server resumes the user's own conversations.")
+    pid = os.path.join(state, "pid")
+    if os.path.lexists(pid):
+        try:
+            os.kill(int(open(pid).read()), 0)
+        except ProcessLookupError:
+            pass  # that session ended
+        except (ValueError, OSError):
+            sys.exit(f"Refused. {pid} is not the file of an ended session.")
+        else:
+            sys.exit(f"Refused. The process in {pid} still runs. Use another state folder.")
+    if os.path.lexists(fifo) and not stat.S_ISFIFO(os.lstat(fifo).st_mode):
+        sys.exit(f"Refused. {fifo} is not a key channel of this program.")
+
+
 def run(command):
+    check(command)
     os.makedirs(state, mode=0o700, exist_ok=True)
-    if os.path.exists(fifo):
+    if os.path.lexists(fifo):
         os.remove(fifo)
     os.mkfifo(fifo, 0o600)
     # The client must not think that it runs inside another agent.
@@ -71,10 +95,11 @@ def run(command):
                 os.write(fd, b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\")
         if keys in ready:
             data = os.read(keys, 4096)
-            typed.write(json.dumps({"t": datetime.now(timezone.utc).isoformat(), "typed": data.decode()}) + "\n")
+            typed.write(json.dumps({"t": datetime.now(timezone.utc).isoformat(), "typed": data.decode("utf8", "replace")}) + "\n")
             os.write(fd, data)
     _, status = os.waitpid(pid, 0)
     os.remove(fifo)
+    os.remove(os.path.join(state, "pid"))
     print(f"exit {os.waitstatus_to_exitcode(status)}")
 
 

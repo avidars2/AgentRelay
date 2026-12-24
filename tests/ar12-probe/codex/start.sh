@@ -1,22 +1,32 @@
 #!/bin/sh
-# Starts one interactive Codex terminal session with the probe server, for this
-# run only. Nothing in ~/.codex is edited: every setting is a -c override.
-#   start.sh <state-dir> [extra codex options, e.g. --remote unix:///path]
+# Starts one new interactive Codex terminal session with the probe server, for
+# this run only. Nothing in ~/.codex is edited: every setting is a -c override.
+#   start.sh <state-dir>                                 always --no-daemon
+#   start.sh <state-dir> --remote unix:///<socket>       our own server (server.sh)
+# Every other argument is refused: resume, fork or queue would reach threads of
+# the user, and without --no-daemon the session joins the user's own daemon.
 set -eu
-here=$(cd "$(dirname "$0")/.." && pwd)
-root=${AR12_ROOT:-$(cd "$here/../.." && pwd)/ignored/ar12}
-codex=${CODEX_BIN:-$HOME/.vscode/extensions/openai.chatgpt-26.1218.51550-darwin-arm64/bin/macos-aarch64/codex}
-state=$1; shift
-mkdir -p "$root/ws-codex" "$root/probe-codex"
-root=$(cd "$root" && pwd)
+fail() { echo "$1
+usage: start.sh <state-dir> [--no-daemon | --remote unix:///<absolute socket>]" >&2; exit 2; }
+state=${1:-}
+case "$state" in ""|-*) fail "Give the state directory first." ;; esac
+shift
+case "$#:${1:-}" in
+  0:|1:--no-daemon) mode=--no-daemon; socket= ;;
+  2:--remote) mode=--remote; socket=$2
+    case "$socket" in unix:///?*) ;; *) fail "Refused --remote $socket" ;; esac
+    case "${socket#unix://}" in *[!A-Za-z0-9._/+-]*) fail "Refused --remote $socket" ;; esac ;;
+  *) fail "Refused arguments: $*" ;;
+esac
+model=${CODEX_MODEL:-gpt-6-luna}
+case "$model" in -*) fail "Refused CODEX_MODEL: $model" ;; esac
+. "$(dirname "$0")/common.sh"
 echo "target folder: $root/ws-codex"
-# AR12_DENY_MCP names your own MCP servers to turn off, comma separated.
-for name in $(echo "${AR12_DENY_MCP:-}" | tr , ' '); do set -- "$@" -c "mcp_servers.$name.enabled=false"; done
 p=mcp_servers.agentrelay-probe
-exec python3 "$here/pty-session.py" "$state" -- "$codex" "$@" --no-alt-screen \
-  -C "$root/ws-codex" -s read-only -a never -m "${CODEX_MODEL:-gpt-6-luna}" \
+exec python3 "$here/pty-session.py" "$state" -- "$codex" "$mode" ${socket:+"$socket"} --no-alt-screen \
+  -C "$root/ws-codex" -s read-only -a never -m "$model" \
   --disable apps --disable plugins \
   -c 'model_reasoning_effort="low"' -c 'notify=[]' \
   -c "$p.command=\"$(command -v node)\"" -c "$p.args=[\"$here/server.mjs\"]" \
   -c "$p.env={AR12_PROBE_DIR=\"$root/probe-codex\"}" \
-  -c "$p.default_tools_approval_mode=\"approve\""
+  -c "$p.default_tools_approval_mode=\"approve\"" "$@"

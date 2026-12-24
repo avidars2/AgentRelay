@@ -4,7 +4,7 @@
 //   watch.mjs monitor   started as a plugin monitor; the id is that of the joined chat
 //                       whose server has the same client process as this program
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +27,8 @@ if (kind === "rewake") {
   const other = existsSync(lock) ? Number(readFileSync(lock, "utf8")) : 0;
   if (other && alive(other)) process.exit(0);
   writeFileSync(lock, String(process.pid));
+  process.once("exit", () => rmSync(lock, { force: true }));
+  process.once("SIGTERM", () => process.exit(0));
   note("armed", id);
   while (!existsSync(trigger(id))) {
     if (!alive(chat(id)?.pid ?? -1)) { note("chat ended", id); process.exit(0); }

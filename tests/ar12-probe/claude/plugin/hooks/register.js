@@ -7,6 +7,7 @@ const PREFIX = 'mcp__plugin_agentrelay-probe_agentrelay-probe__'
 let id = null
 let busy = false // a submit is on its way
 let asked = false // the notice was submitted for the trigger that exists now
+let failed = 0 // submits that threw for this trigger
 let held = false // the user pressed Stop: wait for their next input
 let entries = []
 
@@ -22,10 +23,18 @@ async function tick($) {
     const waits = await $.fs.exists(config.dir + '/trigger/' + id)
     if (!waits) {
       asked = false
+      failed = 0
     } else if (!asked) {
       asked = true
       await note($, 'submit')
-      const result = await $.prompt.submit({ text: config.notice })
+      let result
+      try {
+        result = await $.prompt.submit({ text: config.notice })
+      } catch (error) {
+        // Three tries at most: a submit that threw may still have started a turn.
+        if (++failed < 3) asked = false
+        throw error
+      }
       if (result?.drop) {
         held = true
         asked = false
