@@ -43,6 +43,11 @@ A persistent responsibility and message address that can pass from one
 chat to another.
 _Avoid_: Chat ID, provider
 
+**Role prompt**:
+The operator's words on what a chat with a role does with the messages it
+receives. There is one for each role, and the service states it to the chat.
+_Avoid_: Instruction, system prompt, permission tier
+
 **Assignment**:
 The link between a role and a chat serving it as primary or support.
 _Avoid_: Task, permission
