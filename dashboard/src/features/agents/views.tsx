@@ -1,6 +1,7 @@
 import { roles, type Client, type Role } from "../../contracts";
 import { Button, Chip, Empty, Unknown } from "../../components/ui";
 import { elsewhere } from "../../shared/elsewhere";
+import { onOwn } from "../../shared/own";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
@@ -93,7 +94,7 @@ function Waiting({ client }: { client: Client }) {
       {client.connectedAt === null ? "Connection time not reported" : `Connected ${ago(view, client.connectedAt)}`}
     </span>
     {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} from={place} /></span>}
-    {place !== null && <Elsewhere place={place} />}
+    {place !== null && <Elsewhere place={place} mine={onOwn(view, client)} />}
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}

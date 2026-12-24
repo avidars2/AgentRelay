@@ -55,7 +55,8 @@ function MessageItem({ message, jump, reply }: {
   const { view, nameOf } = useWorkspace();
   const human = message.sender === "operator";
   const sender = view.agents.find(agent => agent.id === message.sender);
-  const name = human ? "You (operator)" : nameOf(message.sender);
+  const elsewhere = message.writtenOn === undefined ? null : nameOf(message.writtenOn);
+  const name = !human ? nameOf(message.sender) : elsewhere === null ? "You (operator)" : `You, on ${elsewhere}`;
   const Icon = human ? UserRound : icons[message.kind];
   const original = view.messages.find(item => item.id === message.replyTo);
   const answers = view.messages.filter(item => item.replyTo === message.id);
@@ -69,6 +70,7 @@ function MessageItem({ message, jump, reply }: {
         : !human && <Unknown>not in this workspace now</Unknown>}
       <span className="msg-kind"><Icon aria-hidden="true" size={14} />{kindText(message)}</span>
       <span className="text-muted">to {addressLabel(message.to, nameOf)}</span>
+      {elsewhere !== null && <Chip>Written on your other computer</Chip>}
       {/* An answer to the operator is addressed to that name. */}
       {!human && !(message.to.kind === "agent" && message.to.id === "operator") && <Chip>Between agents</Chip>}
       {/* A time that is not a number must not break the whole section. */}

@@ -8,7 +8,9 @@ export const seedTime = Date.UTC(2026, 8, 14, 8, 30);
 const minute = 60_000;
 
 type Extra = { target?: string; progress?: number; outcome?: "no_effect" | "effect_observed" | "partial" | "stopped" };
-type Sent = { task?: string; ack?: true; answers?: string; got?: Record<string, Delivery["state"]> };
+type Sent = { task?: string; ack?: true; answers?: string; got?: Record<string, Delivery["state"]>;
+  // The other computer of the operator that he wrote it on.
+  on?: string };
 // The first number is always minutes before the seeded time.
 export type Event =
   | [ago: number, actor: string, op: "create" | Op, task: string, text?: string, extra?: Extra]
@@ -34,6 +36,10 @@ export type Story = {
   clientOn?: string;
   // What the waiting client says about itself.
   claims?: Claims;
+  // Marks: here, and what other computers say. Sessions that waiting chats of
+  // others have at home. Agents here that no other computer is told of.
+  own?: { settings: NonNullable<WorkspaceView["own"]>; here: string[]; marked: string[]; kept: string[] };
+  homes?: Record<string, { name: string; role: Role; tier: Tier; leftMs: number }>;
   // Set when chats have joined through a connector.
   joined?: Required<Pick<WorkspaceView, "waking" | "chains">>;
   // What the chats that joined say about themselves, and which thread of Codex.
@@ -48,7 +54,8 @@ export type Story = {
 
 const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly,
+  own_restarts: { available: false, reason: "Other computers of yours are not connected to this workspace service." } as Capability };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
@@ -190,6 +197,37 @@ const normalDay: Story = {
     [77, "flint", "say", "message", "iris", "Using the merged revision.", { task: "demo-1", answers: "iris", got: { iris: "acknowledged" } }],
     [20, "iris", "say", "correction", "sable", "Use medium quality, not high.", { task: "canyon-lights", ack: true, got: { sable: "accepted" } }],
     [4, "iris", "say", "coordination", "rowan", "The package should finish before noon.", { got: { rowan: "unknown" } }]
+  ]
+};
+
+const startLimit = { restarts: 15, mostRestarts: 120, routes: [] };
+const pairedComputers: Story = {
+  ...normalDay, client: "client-linden", own: { settings: startLimit, here: [], marked: [], kept: [] }, without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
+  claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
+  joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
+    chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
+      sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
+  routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
+    { from: "reviewer", to: "orchestrator", tier: "B" }],
+  chats: {
+    iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
+    rowan: { client: "claude-code", version: "2.1.357", folder: "/work/website", wake: "claude-code" },
+    flint: { client: "antigravity", version: "1.6.4", folder: "/work/example-game", wake: "listen" },
+    sable: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "codex", thread: "game" },
+    wren: { client: "claude-code", version: "2.1.357", folder: "/work/map-tools", wake: "claude-code" }
+  },
+  away: { heron: { machine: "mobile", client: "claude-code", version: "2.1.357", folder: "map-tools", wake: "none" },
+    moss: { machine: "remote", client: "codex", version: "0.180.0", folder: "website", wake: "none", unlisted: true } },
+  agents: { moss: { provider: null, model: null, usage: null } },
+  events: [
+    // No task goes to Moss, so Flint hands the loading stall to Sable here.
+    ...normalDay.events.filter(event => event[3] !== "load-stall" || event[0] > 62),
+    [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "sable" }],
+    ...work("load-stall", "sable", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
+    [31, "iris", "say", "message", "heron", "Can you read the exporter notes on your computer?", { got: { heron: "delivered" } }],
+    [28, "heron", "say", "message", "iris", "I read them. The zoom levels are wrong in two places.",
+      { answers: "iris", got: { iris: "delivered" } }],
+    [28, "service", "wake", "iris", "read"]
   ]
 };
 
@@ -364,6 +402,7 @@ export const stories: Record<Scenario, Story> = {
   "Joined chats": {
     ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
+    own: { settings: startLimit, here: [], marked: [], kept: [] },
     joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
       chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
@@ -390,33 +429,22 @@ export const stories: Record<Scenario, Story> = {
   // The normal day, with chats on three paired computers. Heron joined on the
   // Build laptop and has a session here. Moss joined on the Design PC, where its
   // session is over. The chat got a new one there, so it waits as a new client.
-  "Paired computers": {
-    ...normalDay, client: "client-linden", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
-    claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
-    joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 },
-      chains: { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
-        sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
-    routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
-      { from: "reviewer", to: "orchestrator", tier: "B" }],
-    chats: {
-      iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
-      rowan: { client: "claude-code", version: "2.1.357", folder: "/work/website", wake: "claude-code" },
-      flint: { client: "antigravity", version: "1.6.4", folder: "/work/example-game", wake: "listen" },
-      sable: { client: "codex", version: "0.180.0", folder: "/work/example-game", wake: "codex", thread: "game" },
-      wren: { client: "claude-code", version: "2.1.357", folder: "/work/map-tools", wake: "claude-code" }
-    },
-    away: { heron: { machine: "mobile", client: "claude-code", version: "2.1.357", folder: "map-tools", wake: "none" },
-      moss: { machine: "remote", client: "codex", version: "0.180.0", folder: "website", wake: "none", unlisted: true } },
-    agents: { moss: { provider: null, model: null, usage: null } },
+  "Paired computers": pairedComputers,
+  // The same, but the Build laptop is the operator's own computer and both sides
+  // are marked. Heron has its session there, with tier C. The Design PC says that it
+  // is marked there, and this computer has no mark for it.
+  "Your own computers": {
+    ...pairedComputers, client: "client-maple",
+    own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
+      here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
+    homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
+    agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } } },
     events: [
-      // No task goes to Moss, so Flint hands the loading stall to Sable here.
-      ...normalDay.events.filter(event => event[3] !== "load-stall" || event[0] > 62),
-      [62, "operator", "handoff", "load-stall", "Flint is busy with the package.", { target: "sable" }],
-      ...work("load-stall", "sable", { acknowledge: 60, approve: 55, start: 53, progress: 9 }, { progress: "The stall happens while shaders load." }, 45),
-      [31, "iris", "say", "message", "heron", "Can you read the exporter notes on your computer?", { got: { heron: "delivered" } }],
-      [28, "heron", "say", "message", "iris", "I read them. The zoom levels are wrong in two places.",
-        { answers: "iris", got: { iris: "delivered" } }],
-      [28, "service", "wake", "iris", "read"]
+      ...pairedComputers.events,
+      [22, "operator", "say", "instruction", "heron", "Write down which two zoom levels are wrong.", { got: { heron: "delivered" } }],
+      [18, "operator", "say", "instruction", "iris", "Heron has the list of the zoom levels. Ask it for that.",
+        { on: "mobile", got: { iris: "delivered" } }],
+      [17, "service", "wake", "iris", "read"]
     ]
   }
 };

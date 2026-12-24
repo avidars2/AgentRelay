@@ -4,10 +4,12 @@ import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, noTasks, onlySupporting, reviewerTexts, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import { ClaimFacts, Elsewhere, settingOf, WakeFields, type WakeDraft } from "./chats";
 import { capital, position, startPosition } from "./model";
+import { KeepHere, mayKeep } from "./own";
 import { Expiring, Gone, MessageLine, Outdated } from "./parts";
 
 const tiers: Tier[] = ["A", "B", "C"];
@@ -32,6 +34,9 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   };
   const wakes = (from: WorkspaceView) => !!from.waking && capability(from, "wake").available &&
     !!waiting(from)?.claims && placeOf(from) === null && !unsure(from, waiting(from)!);
+  // A chat of this computer that no other one is told of.
+  const [keepHere, setKeepHere] = useState(false);
+  const keeps = (from: WorkspaceView) => mayKeep(from) && waiting(from)?.kind === "client";
   const cameLater = (seen: WorkspaceView) => wakes(view) && !wakes(seen);
   const [draft, setDraft] = useState<WakeDraft>({ enabled: true, perHour: String(view.waking?.perHour ?? "") });
   // The exact choice that the operator confirmed for tier C. Any other
@@ -47,11 +52,12 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
       const client = waiting(seen);
       if (!client) return <Gone what="client" />;
       const place = placeOf(seen);
+      const mine = onOwn(seen, client);
       const { becomesPrimary, demoted, stays } = startPosition(seen, role, place !== null);
       return <>
         <Facts rows={[
           ["Client", <code>{client.fingerprint}</code>],
-          ["Machine", place !== null ? <Elsewhere place={place} /> : client.machine === null ? <Unknown /> : nameOf(client.machine)],
+          ["Machine", place !== null ? <Elsewhere place={place} mine={mine} /> : client.machine === null ? <Unknown /> : nameOf(client.machine)],
           ...client.claims !== undefined ? [["Claims", <ClaimFacts claims={client.claims} from={place} />] as [string, ReactNode]] : []
         ]} />
         <div className="agent-fields">
@@ -77,6 +83,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             </select></Field>
         </div>
         {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} />}
+        {keeps(seen) && <KeepHere seen={seen} keep={keepHere} change={setKeepHere} />}
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
         <section className="agent-preview" aria-label="What changes">
@@ -92,7 +99,15 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
-            {place !== null && <>
+            {place !== null && mine && <>
+              <li><strong>{place} is your own computer.</strong> A chat with a working session there is an agent here by itself. Start one
+                here only if you want this chat here with a session of its own, for example after you revoked it.</li>
+              <li>You can write to it from this page. A limit between two roles on either computer is enough for a text between agents.</li>
+              <li>{noTasks}</li>
+              {becomesPrimary && <li>{reviewerTexts(place, true)}</li>}
+              <li>Only {place} can wake it, so there is nothing to choose here.</li>
+            </>}
+            {place !== null && !mine && <>
               <li><strong>Text needs a yes on both computers.</strong> Approvals here needs a limit from the role of
                 the writer to the role of the reader with tier B or C. The operator of {place} must also start a session
                 there for your own chat, and set the limits there.</li>
@@ -119,7 +134,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
       if (wake === null || cameLater(seen)) return null;
       return {
         kind: "grant", clientId: client.id, name: name.trim(), role, tier, durationMs,
-        confirmed: tier === "C", ...wake && { wake }, policyVersion: seen.policyVersion
+        confirmed: tier === "C", ...wake && { wake }, ...keepHere && { keepHere }, policyVersion: seen.policyVersion
       };
     }} />;
 }

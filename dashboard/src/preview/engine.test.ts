@@ -96,6 +96,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),
     deny: () => ({ kind: "chain_resume", policyVersion: 1 }), code: "stale" },
+  own_restarts: { from: "Your own computers", allow: s => ({ kind: "own_restarts", perHour: null, ...rules(s) }),
+    deny: s => ({ kind: "own_restarts", perHour: 121, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };

@@ -1,0 +1,206 @@
+// What the page says and sends about other computers of the operator (#64).
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, test } from "vitest";
+import type { WorkspaceView } from "../../contracts";
+import { fixture, seed } from "../../fixtures";
+import { apply } from "../../preview/engine";
+import { textTier } from "../../preview/own";
+import { ownStatus } from "../../shared/own";
+import { sections as agents } from "./index";
+import { PermissionsPanel } from "../approvals";
+import { HistoryView } from "../history";
+import { closeSources, open } from "../machines/harness.test-support";
+import { MachineDetail, MachineList, SessionList } from "../machines";
+import { sections as messages } from "../messages";
+
+afterEach(() => { cleanup(); closeSources(); location.hash = ""; });
+const Agents = agents!.Agents!, { Messages } = messages;
+const own = "Your own computers", paired = "Paired computers";
+const viewWith = (change: (view: WorkspaceView) => void, scenario: typeof own | typeof paired = own) => {
+  const view = fixture(scenario);
+  change(view);
+  return view;
+};
+const machineOf = (view: WorkspaceView, id: string) => view.machines.find(item => item.id === id)!;
+const agentOf = (view: WorkspaceView, id: string) => view.agents.find(item => item.id === id)!;
+const dialog = () => within(screen.getByRole("dialog"));
+
+test("each state of the two marks has its own words", () => {
+  const at = (here: boolean, there: boolean | null, counts = false, connected = true) =>
+    ownStatus({ ...machineOf(fixture(own), "mobile"), connected, own: { here, there, counts } });
+  expect(at(false, false)).toBeNull();
+  expect(at(false, null)).toBeNull();
+  expect(at(false, true)).toMatchObject({ label: "Marked there only", detail: expect.stringContaining("allows nothing here") });
+  expect(at(true, false)).toMatchObject({ label: "Marked here only", detail: expect.stringContaining("nothing has changed") });
+  expect(at(true, true)).toMatchObject({ label: "Marked on both", tone: "neutral" });
+  expect(at(true, true, true)).toMatchObject({ label: "Your own computer", tone: "ok" });
+  expect(at(true, null)!.detail).toContain("older AgentRelay");
+  expect(at(true, null, false, false)!.detail).toContain("not connected");
+  expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "revoked", own: { here: false, there: true, counts: false } })).toBeNull();
+});
+
+test("a mark says what a computer that was taken over can do, and sends the approved fingerprint after a tick", async () => {
+  const user = userEvent.setup();
+  const { sent, workspace } = await open(own, <><MachineList /><MachineDetail machineId="remote" /></>);
+  expect(screen.getAllByText("Marked there only").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Your own computer").length).toBeGreaterThan(0);
+  await user.click(screen.getByRole("button", { name: "Mark Design PC as my own computer" }));
+  const text = screen.getByRole("dialog").textContent!;
+  for (const part of ["Whoever takes over Design PC", "as if they were you", "use up turns of your subscription", "They cannot change settings or approve work here",
+    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
+  const confirm = dialog().getByRole("button", { name: "Mark as my own" });
+  await user.click(confirm);
+  expect(sent).toHaveLength(0);
+  await user.click(dialog().getByRole("checkbox"));
+  await user.click(confirm);
+  expect(sent[0]).toMatchObject({ kind: "device", action: "own", machineId: "remote", fingerprint: "2fa9-88c0-5b13" });
+  // Its chat has a session there, so it is an agent here now.
+  expect(agentOf(workspace().view, "linden")).toMatchObject({ kind: "remote", primary: false, tier: "B", home: { tier: "B" }, messaging: { available: true } });
+  await user.click(screen.getByRole("button", { name: "Remove the mark of Design PC as my own computer" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Linden");
+  await user.click(dialog().getByRole("button", { name: "Remove the mark" }));
+  expect(sent[1]).toMatchObject({ kind: "device", action: "disown", machineId: "remote", fingerprint: null });
+  expect(agentOf(workspace().view, "linden").session).toBeNull();
+  expect(machineOf(workspace().view, "remote").own).toEqual({ here: false, there: false, counts: false });
+});
+
+test("the mark can be removed while pairing is off, and none can be set", async () => {
+  const user = userEvent.setup();
+  const locked = { available: false, reason: "The credential store is locked." } as const;
+  const { sent } = await open(viewWith(view => { view.capabilities.device = locked; }), <><MachineDetail machineId="mobile" /><MachineDetail machineId="remote" /></>);
+  expect(screen.getByRole("button", { name: "Mark Design PC as my own computer" })).toHaveAccessibleDescription(locked.reason);
+  await user.click(screen.getByRole("button", { name: "Remove the mark of Build laptop as my own computer" }));
+  await user.click(dialog().getByRole("button", { name: "Remove the mark" }));
+  expect(sent).toHaveLength(1);
+});
+
+test("a chat of an own computer is shown as such, and its home decides about role, end and tier", async () => {
+  const user = userEvent.setup();
+  location.hash = "";
+  await open(own, <Agents />);
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  const heron = within(screen.getByRole("region", { name: "Details of Heron" }));
+  expect(heron.getByText("On your other computer")).toBeVisible();
+  expect(heron.getByText(/^It comes from Build laptop\. Its role and its end are decided there/)).toBeVisible();
+  expect(heron.getByText(/^It has tier C there\. For tier C here you confirm it here too/)).toBeVisible();
+  expect(heron.getByText(/You can write to it from this page/)).toBeVisible();
+  await user.click(heron.getByRole("button", { name: "Change role or position" }));
+  expect([...dialog().getByLabelText<HTMLSelectElement>(/^Role/).options].map(item => item.text)).toEqual(["Reviewer"]);
+  expect(dialog().getByText("The role of this chat comes from Build laptop. Change it there.")).toBeVisible();
+  cleanup();
+  const view = fixture(own);
+  await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
+  expect(screen.getByRole("button", { name: "Extend the session of Heron" })).toHaveAccessibleDescription("This session comes from Build laptop. Extend it there.");
+  expect(screen.getByText(/joined on your other computer/)).toBeVisible();
+  cleanup();
+  const low = await open(viewWith(next => { agentOf(next, "heron").home!.tier = "B"; }), <PermissionsPanel />);
+  await user.click(within(screen.getByRole("group", { name: "Tier of Heron" })).getByRole("button", { name: "Tier C" }));
+  expect(dialog().getByText("It has tier B on Build laptop, so it cannot have more here. Raise it there first.")).toBeVisible();
+  await user.click(dialog().getByRole("checkbox"));
+  await user.click(dialog().getByRole("button", { name: "Set tier C" }));
+  expect(low.sent).toHaveLength(0);
+});
+
+test("the session form keeps a chat of this computer here only when that is ticked", async () => {
+  const user = userEvent.setup();
+  const local = (view: WorkspaceView) => { Object.assign(view.clients[0]!, { kind: "client", machine: "studio" }); };
+  for (const keep of [false, true]) {
+    const { sent } = await open(viewWith(local), <Agents />);
+    await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+    await user.type(dialog().getByLabelText("Name"), "Maple");
+    const box = dialog().getByRole("checkbox", { name: "Keep this chat on this computer only" });
+    expect(box).not.toBeChecked();
+    expect(dialog().getByText(/^It becomes an agent on Build laptop too/)).toBeVisible();
+    if (keep) {
+      await user.click(box);
+      expect(dialog().getByText(/^No other computer is told of this chat/)).toBeVisible();
+    }
+    await user.click(dialog().getByRole("button", { name: "Start working session" }));
+    expect(sent[0]).toMatchObject({ kind: "grant", name: "Maple" });
+    expect((sent[0] as { keepHere?: boolean }).keepHere).toBe(keep || undefined);
+    cleanup();
+  }
+  // No choice for a chat of another computer, nor without one that is paired.
+  await open(own, <Agents />);
+  await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+  expect(dialog().queryByRole("checkbox", { name: /Keep this chat/ })).toBeNull();
+  cleanup();
+  await open(viewWith(view => { local(view); for (const item of view.machines) if (!item.host) item.trust = "unpaired"; }), <Agents />);
+  await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+  expect(dialog().queryByRole("checkbox", { name: /Keep this chat/ })).toBeNull();
+});
+
+test("a waiting chat of an own computer is not said to need a yes of another operator", async () => {
+  const user = userEvent.setup();
+  await open(viewWith(view => { view.clients[0]!.machine = "mobile"; }), <Agents />);
+  await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+  expect(dialog().getByText("Build laptop is your own computer.")).toBeVisible();
+  expect(dialog().queryByText("Text needs a yes on both computers.")).toBeNull();
+  expect(dialog().queryByText(/You cannot write to it yourself/)).toBeNull();
+});
+
+test("how often his texts from there start chains again is a number up to the highest, or no limit with a warning", async () => {
+  const user = userEvent.setup();
+  const { sent, workspace } = await open(own, <Agents />);
+  expect(screen.getByText("Your texts from there let stopped chains go on up to 15 times an hour")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Change how often" }));
+  const field = () => dialog().getByRole("textbox"), save = () => dialog().getByRole("button", { name: "Save" });
+  for (const wrong of ["0", "121", "1.5", "x"]) {
+    await user.clear(field());
+    await user.type(field(), wrong);
+    await user.click(save());
+  }
+  expect(sent).toHaveLength(0);
+  await user.click(dialog().getByRole("checkbox", { name: "No limit" }));
+  expect(dialog().getByText(/^Without a limit, whoever takes over your other computer can keep the agents/)).toBeVisible();
+  await user.click(save());
+  expect(sent[0]).toMatchObject({ kind: "own_restarts", perHour: null });
+  expect(workspace().view.own!.restarts).toBeNull();
+  expect(screen.getByText("Your texts from there let stopped chains go on every time, without a limit")).toBeVisible();
+});
+
+test("a text from the other computer and the answer that goes there name it", async () => {
+  const change = (view: WorkspaceView) => {
+    const text = view.messages.find(item => item.writtenOn)!;
+    view.messages = [text, { ...text, id: "m-answer", sender: "iris", writtenOn: undefined, kind: "message", text: "I asked it.", replyTo: text.id,
+      to: { kind: "agent", id: "operator" }, deliveries: [{ agent: "operator", state: "delivered", reason: null },
+        { agent: "operator@mobile", state: "queued", reason: null }] }] as WorkspaceView["messages"];
+  };
+  const { workspace } = await open(viewWith(change), <Messages />);
+  act(() => workspace().select({ message: workspace().view.messages[0]!.id }));
+  const text = screen.getByRole("article", { name: "Human instruction from You, on Build laptop" });
+  expect(text).toHaveTextContent("Written on your other computer");
+  expect(text).not.toHaveTextContent("You (operator)");
+  act(() => workspace().select({ message: "m-answer" }));
+  expect(within(screen.getByRole("article", { name: "Message from Iris" })).getByRole("list", { name: "Result for each recipient" }))
+    .toHaveTextContent("You, on Build laptop");
+  cleanup();
+  await open(own, <HistoryView />);
+  expect((await screen.findByText("Heron has the list of the zoom levels. Ask it for that.")).closest("li")).toHaveTextContent("You on Build laptop");
+});
+
+test("limits of the other computer are listed, and removing one here says that text still passes", async () => {
+  const user = userEvent.setup();
+  await open(viewWith(view => { view.own!.routes.push({ machine: "mobile", from: "builder", to: "orchestrator", tier: "B" }); }), <PermissionsPanel />);
+  expect(screen.getByText("Build laptop: reviewer to builder, tier B")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Remove the limit from builder to orchestrator" }));
+  expect(dialog().getByText(/^Build laptop has a limit of its own for this route, tier B\. It still lets text pass/)).toBeVisible();
+});
+
+test("the preview refuses what the service refuses", () => {
+  const state = seed(own);
+  const code = (body: object) => {
+    const { outcome } = apply(state, { operationId: "x", expectedVersion: 1, policyVersion: state.view.policyVersion, ...body } as never);
+    return outcome.status === "denied" ? outcome.code : outcome.status;
+  };
+  expect(code({ kind: "device", machineId: "remote", action: "own", fingerprint: null })).toBe("confirmation_required");
+  expect(code({ kind: "device", machineId: "remote", action: "own", fingerprint: "0" })).toBe("conflict");
+  expect(code({ kind: "device", machineId: "mobile", action: "own", fingerprint: machineOf(state.view, "mobile").fingerprint })).toBe("unavailable");
+  expect(code({ kind: "session", agentId: "heron", durationMs: 7_200_000, confirmed: false })).toBe("forbidden");
+  expect(code({ kind: "role", agentId: "heron", role: "builder", primary: false })).toBe("forbidden");
+  // The limit of the laptop counts only for text that crosses to it or from it.
+  const [heron, flint, wren] = ["heron", "flint", "wren"].map(id => agentOf(state.view, id));
+  expect([textTier(state.view, heron!, flint!), textTier(state.view, wren!, flint!)]).toEqual(["B", null]);
+});

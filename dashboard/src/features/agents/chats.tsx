@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from "react";
-import type { Agent, EndedChain, WakeSetting } from "../../contracts";
+import type { Agent, EndedChain, Message, WakeSetting } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
 import { ago } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
+import { OwnRestarts } from "./own";
 import { Gone, Outdated } from "./parts";
 import {
   codexNote, refusals, saysItIs, sharedNote, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber
@@ -17,8 +19,8 @@ export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
   : <Unknown>Way not reported</Unknown>;
 
 // Where a chat joined that another computer speaks for.
-export const Elsewhere = ({ place }: { place: string }) =>
-  <span className="agent-row"><Chip>On another computer</Chip><span>{place}</span></span>;
+export const Elsewhere = ({ place, mine }: { place: string; mine: boolean }) =>
+  <span className="agent-row"><Chip>{mine ? "On your other computer" : "On another computer"}</Chip><span>{place}</span></span>;
 export const hereOnly = (place: string) => `Only texts of this computer. What else waits on ${place} is not known here.`;
 
 // How a waiting text reaches this agent now, and why nothing can wake it.
@@ -57,6 +59,8 @@ const lapsedText = (total: number) => `${count(total, "text")} of other agents f
 export function WaitingTexts({ agent }: { agent: Agent }) {
   const { view, go, nameOf } = useWorkspace();
   const texts = waitingTexts(view, agent.id);
+  const writer = ({ sender, writtenOn }: Message) => sender !== "operator" ? nameOf(sender)
+    : writtenOn === undefined ? "you" : `you, on ${nameOf(writtenOn)}`;
   const total = waitingCount(view, agent);
   const lapsed = agent.textsLapsed ? <span className="agent-why">{lapsedText(agent.textsLapsed)}</span> : null;
   const place = elsewhere(view, agent);
@@ -65,9 +69,9 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
   const more = total - Math.min(texts.length, textsShown);
   return <span className="agent-stack"><ul className="agent-texts" aria-label={`Texts that wait for ${agent.name}`}>
     {texts.slice(0, textsShown).map(message => <li key={message.id}>
-      <span>From {message.sender === "operator" ? "you" : nameOf(message.sender)}, {ago(view, message.at)}</span>
+      <span>From {writer(message)}, {ago(view, message.at)}</span>
       <span className="agent-line-text">{visible(message.text)}</span>
-      <Button tone="quiet" aria-label={`Open the text from ${message.sender === "operator" ? "you" : nameOf(message.sender)} in Messages`}
+      <Button tone="quiet" aria-label={`Open the text from ${writer(message)} in Messages`}
         onClick={() => go("Messages", { message: message.id })}>Open in Messages</Button>
     </li>)}
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
@@ -233,6 +237,7 @@ export const AgentWaking = standalone(function AgentWaking() {
     <Facts rows={[
       ...waking ? [["Waking", <WakeAll />] as [string, ReactNode]] : [],
       ...chains ? [["Chain of texts", <ChainLimit />] as [string, ReactNode]] : [],
+      ...chains && view.own ? [["Your other computers", <OwnRestarts />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Texts of one agent", <span className="agent-stack">
         <span>{count(chains.perAgent, "text")} to agents, and as many to you, until you take part again</span>
         <span className="text-muted">{chains.mostPerAgent !== undefined && `The highest value is ${chains.mostPerAgent}. `}It
@@ -253,7 +258,7 @@ export function AgentChats() {
       const texts = waitingTexts(view, agent.id), total = waitingCount(view, agent), place = elsewhere(view, agent);
       return <li key={agent.id}>
         <span className="agent-row"><button type="button" className="agent-link"
-          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} />}</span>
+          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} mine={onOwn(view, agent)} />}</span>
         {total > 0 && <span>{count(total, "text")} {total === 1 ? "waits" : "wait"}
           {texts[0] && `, the oldest from ${ago(view, texts[0].at)}`}</span>}
         {place !== null && <span className="text-muted">{total > 0 && `${hereOnly(place)} `}{agent.unlisted ? `${unlistedText(place)} Open it to revoke its session here.`

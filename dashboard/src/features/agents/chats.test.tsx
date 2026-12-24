@@ -361,7 +361,7 @@ test("a choice about waking is never dropped without a word", async () => {
   const { user, submit, later } = show();
   const dialog = await openText(user, screen.getByRole("button", { name: /^Start a working session for client/ }).getAttribute("aria-label")!);
   await user.type(dialog.getByLabelText("Name"), "Juniper");
-  await user.click(dialog.getByRole("checkbox"));
+  await user.click(dialog.getByRole("checkbox", { name: /^Wake this chat/ }));
   later(view => { view.capabilities.wake = off; });
   await user.click(dialog.getByRole("button", { name: "Start working session" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "grant", wake: { enabled: false, perHour: 30 } });

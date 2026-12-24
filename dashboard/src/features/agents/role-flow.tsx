@@ -3,6 +3,7 @@ import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from 
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
 import { elsewhere, noTasks, primaryBar, reviewerTexts } from "../../shared/elsewhere";
+import { onOwn, roleThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import {
@@ -31,9 +32,9 @@ export function RoleFlow({ action, ...flow }: FlowOf<"role">) {
       if (!agent) return <Gone />;
       return <>
         <div className="agent-fields">
-          <Field label="Role">
+          <Field label="Role" hint={agent.home ? roleThere(elsewhere(seen, agent) ?? "another computer") : undefined}>
             <select value={role} onChange={event => setRole(event.target.value as Role)}>
-              {roles.map(item => <option key={item} value={item}>{capital(item)}</option>)}
+              {roles.filter(item => !agent.home || item === agent.role).map(item => <option key={item} value={item}>{capital(item)}</option>)}
             </select></Field>
           <Field label="Position" hint={bar ?? undefined}>
             <select value={primary ? "primary" : "supporting"}
@@ -78,7 +79,7 @@ function RolePreview({ seen, agent, role, primary }: {
       {primary && <TierLine agent={impact.lowered ? { ...agent, tier: "B" } : agent} />}
       {primary && <MessageLine seen={seen} role={role} next={agent.id} name={agent.name} />}
       {place !== null && <li>It joined on {place}. {noTasks}</li>}
-      {place !== null && primary && <li>{reviewerTexts(place)}</li>}
+      {place !== null && primary && <li>{reviewerTexts(place, onOwn(seen, agent))}</li>}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -175,7 +176,7 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
     <ul>
       <TierLine agent={next} />
       {becomesPrimary && <MessageLine seen={seen} role={role} next={next.id} name={next.name} maybe={maybe} />}
-      {becomesPrimary && place !== null && <li>{reviewerTexts(place)}</li>}
+      {becomesPrimary && place !== null && <li>{reviewerTexts(place, onOwn(seen, next))}</li>}
     </ul>
     {work.length > 0
       ? <fieldset className="agent-tasks">

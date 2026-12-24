@@ -2,6 +2,7 @@
 // chain of texts, and what the Simulate menu lets happen to them.
 import type { Agent, Delivery, EndedChain, IntentBody, WakeCount, WakeRoute, WakeSetting, WorkspaceView } from "../contracts";
 import { refreshWaiting, send, settle } from "./messages";
+import { textTier } from "./own";
 import { recordAuthority } from "./people";
 import { derive, findAgent, isActive, isReachable } from "./rules";
 import { record } from "./tasks";
@@ -67,8 +68,8 @@ export function letGoOn(state: State) {
   if (state.view.chains) state.view.chains.ended = [];
 }
 
-const mayWrite = ({ routes }: WorkspaceView, from: Agent, to: Agent) => from.tier !== "A" &&
-  routes.some(rule => rule.from === from.role && rule.to === to.role && rule.tier !== "A");
+const mayWrite = (view: WorkspaceView, from: Agent, to: Agent) => from.tier !== "A" && !(from.keptHere && to.kind === "remote") &&
+  (textTier(view, from, to) ?? "A") !== "A";
 
 // A waiting text that the rules forbid now fails at once. Only where chats have
 // joined: the other scenarios show guests, whose texts take another way.

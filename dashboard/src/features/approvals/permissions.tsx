@@ -6,6 +6,8 @@ import {
 import { ActionDialog } from "../../components/action-dialog";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { clockOn, left, tierText } from "../../shared/format";
+import { elsewhere } from "../../shared/elsewhere";
+import { tierThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
 import { approvalsEnd, Outdated, TierChoice } from "./parts";
@@ -37,6 +39,8 @@ function TierGuide() {
   </>;
 }
 
+// Its own computer sets the most for a session that comes from there.
+const above = ({ home }: Agent, tier: Tier) => !!home && tier > home.tier;
 type TierChange = { agentId: string; name: string; tier: Tier };
 
 function AgentTiers() {
@@ -94,7 +98,7 @@ function AgentTiers() {
       impact={seen => change && <TierImpact seen={seen} change={change} />}
       body={(seen, { confirmed }) => {
         const agent = seen.agents.find(item => item.id === change?.agentId);
-        return change && agent && agent.tier !== change.tier ? { kind: "tier", agentId: agent.id, tier: change.tier,
+        return change && agent && agent.tier !== change.tier && !above(agent, change.tier) ? { kind: "tier", agentId: agent.id, tier: change.tier,
           confirmed: toC && confirmed, policyVersion: seen.policyVersion } : null;
       }} />
   </section>;
@@ -105,6 +109,8 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
   if (!agent) return <p className="callout" data-tone="warn">{change.name} is no longer in this workspace.</p>;
   if (agent.tier === change.tier) return <p className="callout" data-tone="warn">
     {agent.name} already works at tier {change.tier}. There is nothing to change.</p>;
+  if (above(agent, change.tier)) return <p className="callout" data-tone="warn">
+    {tierThere(agent.home!, elsewhere(seen, agent) ?? "its own computer")}</p>;
   // A limit narrower than the new tier keeps deciding for that route.
   const limits = seen.routes.filter(rule =>
     (rule.from === agent.role || rule.to === agent.role) && rule.tier < change.tier);
@@ -177,6 +183,7 @@ function RouteLimits() {
             onClick={() => setChange({ from: rule.from, to: rule.to, tier: null })}>Remove</Button></td>
         </tr>)}</tbody>
       </table>}
+    <OwnLimits />
     <fieldset className="ap-add">
       <legend className="ap-label">Add a limit</legend>
       {roleField("From role", from, setFrom)}
@@ -204,6 +211,7 @@ function RouteLimits() {
 }
 
 function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChange }) {
+  const { nameOf } = useWorkspace();
   const now = seen.routes.find(sameRoute(change.from, change.to))?.tier ?? null;
   if (now === change.tier) return <p className="callout" data-tone="warn">
     {now ? `This route is already limited to tier ${now}.` : "There is no limit on this route."} There
@@ -220,10 +228,30 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
       <li><strong>Text:</strong> {textRule(change.from, change.to, change.tier)}{" "}
         {change.tier === null || change.tier === "A" ? "One that still waits there fails at once."
           : change.from !== change.to && "The way back needs a limit of its own."}</li>
+      {change.tier !== null && change.tier !== "A" ? null : theirs(seen, change).map(({ machine, tier }) => <li key={machine}>
+        {nameOf(machine)} has a limit of its own for this route, tier {tier}. {change.tier === null ? "It still lets text pass between its chats and the chats here."
+          : "Tier A here stops that text too, because the stricter one counts."}</li>)}
       <li>{approvalsEnd}</li>
     </ul>
     <Outdated seen={seen} />
   </>;
+}
+
+const theirs = (view: WorkspaceView, { from, to }: Pick<RouteRule, "from" | "to">) =>
+  view.own?.routes.filter(rule => rule.from === from && rule.to === to && rule.tier !== "A") ?? [];
+
+// What another computer of the operator lets pass. It is changed there.
+function OwnLimits() {
+  const { view, nameOf } = useWorkspace();
+  const routes = view.own?.routes ?? [];
+  if (!routes.length) return null;
+  return <div>
+    <h3 className="ap-label">Limits on your other computers</h3>
+    <p className="text-muted">They count for text between a chat there and a chat here. One limit is enough, on either computer. Where both
+      have one, the stricter counts. Change these on that computer.</p>
+    <ul>{routes.map(({ machine, from, to, tier }) => <li key={machine + from + to}>
+      {nameOf(machine)}: {from} to {to}, tier {tier}</li>)}</ul>
+  </div>;
 }
 
 // Each agent's tier with what it asks about, and the limits between roles.

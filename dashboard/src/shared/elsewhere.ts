@@ -49,8 +49,9 @@ export const leftOut = (view: WorkspaceView) =>
   [...new Set(view.agents.flatMap(agent => agent.role === "builder" && agent.session && taskBar(view, agent) || []))]
     .map(reason => ` ${reason}`).join("");
 
-export const reviewerTexts = (place: string) =>
-  `Texts that agents write to the role reviewer go to this chat on ${place}. Yours do not: you cannot write to it.`;
+// mine: that computer is the operator's own as well, see own.ts.
+export const reviewerTexts = (place: string, mine = false) => `Texts that agents write to the role reviewer go to this chat on ${place}. ` +
+  (mine ? "Yours go there too." : "Yours do not: you cannot write to it.");
 // For a chat that its own computer does not list any more.
 export const unlistedText = (place: string) =>
   `${place} does not list this chat any more, because its session there is over. It does not come back under this name.`;

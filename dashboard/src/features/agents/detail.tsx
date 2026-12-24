@@ -3,11 +3,13 @@ import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
 import { elsewhere, noTasks, unlistedText } from "../../shared/elsewhere";
 import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { RevokeSession } from "../machines/sessions";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
+import { HomeSession } from "./own";
 import { waitingCount } from "./reach";
 import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
 
@@ -30,6 +32,10 @@ const awayNotes: Partial<typeof stateNotes> = {
     "Then revoke this session in Machines.",
   paused: "You paused it here. Texts to it and from it wait.",
   expired: "It has no active working session here."
+};
+// The same where its own computer keeps the session.
+const homeNotes: Partial<typeof stateNotes> = {
+  offline: "The chat or its computer is not connected now. Its session here stays until its time is over there."
 };
 const checks: Record<TaskView["check"], string> = {
   self: "The owner checks its own result",
@@ -96,6 +102,7 @@ function Detail({ agent }: { agent: Agent }) {
   const actions = useAgentMenu(agent);
   const unconfirmed = useUnconfirmed().has(agent.id);
   const place = elsewhere(view, agent);
+  const mine = onOwn(view, agent);
   const machine = view.machines.find(item => item.id === agent.machine);
   const boss = findAgent(view, agent.reportsTo);
   const reports = view.agents.filter(other => other.reportsTo === agent.id);
@@ -105,7 +112,7 @@ function Detail({ agent }: { agent: Agent }) {
   const rows: Row[] = [
     ...agent.claims || place !== null ? [["Client", <ClaimFacts claims={agent.claims} from={place} />] as Row] : [],
     ["Machine", !machine ? <Unknown>Machine not reported</Unknown> : <span className="agent-stack">
-      {place !== null && <Elsewhere place={place} />}
+      {place !== null && <Elsewhere place={place} mine={mine} />}
       <span>{place === null && `${machine.name}, `}{machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
       {machine.connected === null ? <Unknown>Connection not known</Unknown>
         : <span>{machine.connected ? "Connected" : "Not connected"}</span>}
@@ -124,7 +131,7 @@ function Detail({ agent }: { agent: Agent }) {
     ["Provider", agent.provider ?? <Unknown />],
     ["Model", agent.model ?? <Unknown />],
     ["Availability", <span className="agent-stack">
-      <span>{agentStatus(agent).label}</span><span className="text-muted">{agent.unlisted ? "It is over on its own computer." : (place !== null && awayNotes[agent.state]) || stateNotes[agent.state]}</span></span>],
+      <span>{agentStatus(agent).label}</span><span className="text-muted">{agent.unlisted ? "It is over on its own computer." : (agent.home && homeNotes[agent.state]) || (place !== null && awayNotes[agent.state]) || stateNotes[agent.state]}</span></span>],
     ["Reported usage", <Usage agent={agent} />],
     ["Permission tier", <span className="agent-stack">
       <span><TierBadge tier={agent.tier} /> {tierText[agent.tier]}</span>
@@ -135,14 +142,17 @@ function Detail({ agent }: { agent: Agent }) {
         ? <span>{left(view, agent.session.expires)}, {agent.session.expires > view.now ? "ends" : "ended"} at{" "}
             {clockOn(view, agent.session.expires)}{agent.session.paused && ", paused"}</span>
         : <span>No working session</span>}
+      {agent.home && place !== null && <HomeSession agent={agent} place={place} />}
       <Button tone="quiet" onClick={() => go("Machines", { agent: agent.id })}>
-        Extend or revoke in Machines</Button>
+        {agent.home ? "Revoke in Machines" : "Extend or revoke in Machines"}</Button>
     </span>],
     ["Messages", !agent.messaging.available ? agent.messaging.reason
-      : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"],
+      : agent.session ? mine ? "Can receive messages. You can write to it from this page, and it sees from which computer you wrote." : "Can receive messages" : "Cannot receive messages without a working session"],
     // Said only where text can reach the agent at all.
-    ...agent.messaging.available && agent.session ? [["How text reaches it", <ReachFacts agent={agent} />] as Row] : [],
+    ...agent.messaging.available && agent.session && place === null ? [["How text reaches it", <ReachFacts agent={agent} />] as Row] : [],
     ...place !== null && agent.session && !agent.unlisted ? [["Waking", `Only ${place} can wake it, by the settings there. It is not known here whether it does.`] as Row] : [],
+    ...agent.keptHere ? [["Other computers", "You keep this chat on this computer only. No other one is told of it, and it cannot write to a chat there. " +
+      "Only a new session can change that."] as Row] : [],
     ...place === null && (agent.wake || agent.wakes) ? [["Waking", <WakeFacts agent={agent} />] as Row] : [],
     ...waitingCount(view, agent) || agent.textsWaiting !== undefined ? [["Texts that wait", <WaitingTexts agent={agent} />] as Row] : []
   ];

@@ -20,8 +20,9 @@ function play(state: State, event: Event) {
   switch (op) {
     case "say": {
       const [, , , kind, to, text, sent = {}] = event;
-      send(state, actor, { kind, to: address(to), text, taskId: sent.task ?? null, ackRequested: !!sent.ack,
+      const told = send(state, actor, { kind, to: address(to), text, taskId: sent.task ?? null, ackRequested: !!sent.ack,
         replyTo: view.messages.findLast(item => item.sender === sent.answers)?.id ?? null }, sent.got);
+      if (told && sent.on) view.messages.at(-1)!.writtenOn = state.history.at(-1)!.writtenOn = sent.on;
       break;
     }
     case "wake": addWake(state, findAgent(view, event[3])!, event[4]); break;
@@ -46,11 +47,11 @@ export function seed(scenario: Scenario): State {
       agents: structuredClone(agents), tasks: [], approvals: [], messages: [], omitted: { tasks: 0, messages: 0 },
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
         ...story.routes ?? []],
-      ...story.joined && structuredClone(story.joined),
+      ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], woken: {}, ignored: {},
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, away: {}, unlisted: [], marked: [...story.own?.marked ?? []], homes: { ...story.homes }, woken: {}, ignored: {},
     depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
   };
   // Every other agent is a guest. Only Heron has not said how it takes text.
@@ -65,6 +66,8 @@ export function seed(scenario: Scenario): State {
     if (unlisted) state.unlisted.push(id);
     state.away[id] = claims;
   }
+  for (const id of story.own?.here ?? []) state.view.machines.find(item => item.id === id)!.own = { here: true, there: true, counts: true };
+  for (const id of story.own?.kept ?? []) findAgent(state.view, id)!.keptHere = true;
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))
     // A text about a task never goes to another computer.

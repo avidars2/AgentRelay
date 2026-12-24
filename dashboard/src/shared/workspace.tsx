@@ -7,6 +7,7 @@ import {
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
 import { clock } from "./format";
+import { operatorAt } from "./own";
 import { isPreview, type PreviewSource } from "./preview";
 
 export type Selection = {
@@ -232,6 +233,8 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
+      // Himself, at another computer of his.
+      : operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
   }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);

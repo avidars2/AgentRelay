@@ -20,7 +20,8 @@ const actions: Record<string, string> = {
   replace: "Agent replaced", tier: "Tier changed", route: "Route changed", pause: "Paused", unpause: "Unpaused",
   session: "Session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all",
   "wake asked": "Wake asked for", "wake read": "Wake read", "wake unread": "Wake not read", "wake refused": "Wake refused",
-  chain: "Chain limit changed", chain_resume: "Chains started again", trust: "Trusted", accept_change: "Identity decided",
+  own: "Marked as your own computer", disown: "Mark removed", own_computer: "Your other computer",
+  own_restarts: "Restarts from your other computers changed", chain: "Chain limit changed", chain_resume: "Chains started again", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
   forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
   message: "Message", coordination: "Coordination", correction: "Correction",
@@ -98,6 +99,7 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
       {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()}>{moment(entry.at)}</time>
         : <Unknown>Time not known</Unknown>}{" "}
       <strong>{nameOf(entry.actor)}</strong>{" "}
+      {entry.writtenOn !== undefined && <span>on {nameOf(entry.writtenOn)}{" "}</span>}
       <span>{kindText(entry)}</span>{" "}
       {entry.important && <Chip tone="warn">Important</Chip>}
     </p>

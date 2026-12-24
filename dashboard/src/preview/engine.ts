@@ -4,6 +4,7 @@ import {
 } from "../contracts";
 import * as chats from "./chats";
 import { expireWaiting, moveMessage, send } from "./messages";
+import { setRestarts } from "./own";
 import * as people from "./people";
 import { findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
@@ -137,6 +138,7 @@ function perform(state: State, body: IntentBody): string {
     case "wake_all": return chats.setWakeAll(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
+    case "own_restarts": return people.recordAuthority(state, "own_restarts", setRestarts(state, body), null);
     case "device": return people.device(state, body);
     default:
       need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);
@@ -174,8 +176,8 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
-    // Keeping an identity needs no pairing. people.device refuses the rest.
-    const answers = body.kind === "device" && body.action === "accept_change" && !!body.warning;
+    // Keeping an identity or removing a mark needs no pairing. people.device refuses the rest.
+    const answers = body.kind === "device" && (body.action === "disown" || (body.action === "accept_change" && !!body.warning));
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
     // Closing a task can also trim it out of the view. Then nothing is left to follow.

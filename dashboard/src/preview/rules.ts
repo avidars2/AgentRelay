@@ -6,6 +6,7 @@ import type {
 import { limits } from "../live/contracts/wire";
 import { ownOperator } from "../shared/elsewhere";
 import { held } from "../shared/held";
+import { agreed, reportOwn } from "./own";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -141,12 +142,16 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
 
 export function reportReach(state: State) {
   const { view } = state;
+  reportOwn(state);
   // Chats of another computer: nothing here wakes them, and only their own
   // operator writes to them.
   for (const [id, claims] of Object.entries(state.away)) {
     const agent = findAgent(view, id)!;
+    // Marked on both sides, the operator writes to it from here as well.
+    const mine = agreed(state, agent.machine);
     Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
-      messaging: { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
+      messaging: isActive(view, agent) && mine ? { available: true }
+        : { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
   }
   for (const agent of view.agents) {
     if (!agent.claims || state.away[agent.id]) continue;

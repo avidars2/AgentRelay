@@ -6,6 +6,7 @@ import { noTasks, onlySupporting } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { wakeSetting } from "./chats";
 import { followRole } from "./messages";
+import { checkHome, clearMark, mark } from "./own";
 import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
@@ -58,6 +59,8 @@ function endSession(state: State, agent: Agent) {
   if (state.away[agent.id]) agent.messaging = { available: false, reason: held.ended };
   delete state.away[agent.id];
   delete agent.unlisted;
+  delete agent.home;
+  delete agent.keptHere;
   state.unlisted = state.unlisted.filter(id => id !== agent.id);
   if (agent.primary) state.revokedHolders[agent.role] = agent.id;
   agent.primary = false;
@@ -111,7 +114,8 @@ export function grant(state: State, body: Body<"grant">) {
     // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
     ...client.kind && { kind: client.kind }, ...client.claims && { claims: client.claims },
     ...client.claims && !remote && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
-      wakes: { lastHour: 0, days: [] } }
+      wakes: { lastHour: 0, days: [] } },
+    ...body.keepHere && { keptHere: true as const }
   };
   // Copies go to the primary orchestrator and tasks to the primary builder. Neither leaves this computer.
   const first = !primaryOf(view, body.role) && !(remote && onlySupporting[body.role]);
@@ -120,7 +124,8 @@ export function grant(state: State, body: Body<"grant">) {
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
   return withMessages(state, agent, authority(state, "grant",
-    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.`));
+    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.` +
+    (body.keepHere ? " No other computer is told of it." : "")));
 }
 
 function checkPrimary(state: State, role: Role, agent: Agent) {
@@ -130,6 +135,7 @@ function checkPrimary(state: State, role: Role, agent: Agent) {
 export function changeRole(state: State, body: Body<"role">) {
   const { view } = state;
   const agent = activeAgent(view, body.agentId);
+  checkHome(view, agent, body);
   if (body.primary) checkPrimary(state, body.role, agent);
   const before = agent.role;
   const wasPrimary = agent.primary;
@@ -189,6 +195,7 @@ export function replace(state: State, body: Body<"replace">) {
 
 export function changeTier(state: State, body: Body<"tier">) {
   const { agent } = session(state, body.agentId);
+  checkHome(state.view, agent, body);
   need(body.tier !== "C" || body.confirmed, "confirmation_required",
     `Confirm that ${agent.name} may work with few questions.`);
   agent.tier = body.tier;
@@ -213,7 +220,9 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
 
 // No scenario has text between agents yet, so only the limit can change. Like
 // the service, this leaves the policy version as it is.
-export function extend(state: State, { agentId, durationMs, confirmed }: Body<"session">) {
+export function extend(state: State, body: Body<"session">) {
+  const { agentId, durationMs, confirmed } = body;
+  checkHome(state.view, findAgent(state.view, agentId), body);
   checkDuration(durationMs);
   const target = session(state, agentId);
   // An ended session gave its authority back. Tier C returns only when asked for.
@@ -247,6 +256,14 @@ export function device(state: State, { machineId, action, fingerprint, warning }
   const agents = view.agents.filter(agent => agent.machine === machineId);
   const done = (summary: string) => record(state,
     { actor: "operator", category: "device", action, summary, important: true });
+  if (action === "own") return done(mark(state, machine, fingerprint));
+  if (action === "disown") {
+    need(machine.own?.here, "unavailable", `${machine.name} is not marked as your own computer.`);
+    clearMark(state, machine);
+    for (const agent of agents) if (agent.kind === "remote" && agent.session) endSession(state, agent);
+    view.policyVersion++;
+    return done(`${machine.name} is not marked as your own computer any more. The rules for any paired machine hold again.`);
+  }
   if (action === "trust" || action === "accept_change") {
     // The order and the words of src/dashboard/devices.
     const open = action === "accept_change" ? machine.identityWarning : null;
@@ -284,6 +301,7 @@ export function device(state: State, { machineId, action, fingerprint, warning }
     let ended = 0;
     if (action === "accept_change") {
       recordWarning(state, machine, "accepted");
+      clearMark(state, machine);
       ended = endSessionsOn(state, machineId);
       if (ended) view.policyVersion++;
       if (machine.connected) setConnected(state, machineId, false);
@@ -299,6 +317,7 @@ export function device(state: State, { machineId, action, fingerprint, warning }
   if (action === "revoke") {
     need(machine.trust === "paired" || machine.trust === "changed", "unavailable", `${machine.name} is not trusted.`);
     recordWarning(state, machine, "removed");
+    clearMark(state, machine);
     Object.assign(machine, { trust: "revoked", connected: false, presentedFingerprint: null, identityWarning: null });
     endSessionsOn(state, machineId);
     view.policyVersion++;

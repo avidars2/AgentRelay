@@ -81,6 +81,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   if (session.paused) {
     return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + holdLimit };
   }
+  if (agent.home?.paused) return waits("paused on its own computer", "This agent is paused on its own computer. It reads the text after you resume it there.");
   if (usedUp(agent)) {
     return { never: false, short: "usage used up, a message waits",
       text: "Its usage is used up, so a message waits until its client reports that there is some again." + holdLimit };
@@ -146,7 +147,7 @@ export function deliveryText({ state, reason }: Pick<Delivery, "state" | "reason
 
 // How often the operator sent exactly this text to this address in the view.
 export const countSent = (view: WorkspaceView, text: string, to: Address) => view.messages.filter(message =>
-  message.sender === "operator" && message.text === text && addressKey(message.to) === addressKey(to)).length;
+  message.sender === "operator" && message.writtenOn === undefined && message.text === text && addressKey(message.to) === addressKey(to)).length;
 
 export const attention = ["failed", "unknown", "unsupported", "queued"] as const;
 export const attentionText: Record<typeof attention[number], [label: string, tone: Tone]> = {

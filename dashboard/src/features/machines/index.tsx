@@ -9,6 +9,7 @@
 //   <SessionList agents/>       session rows with extend and revoke.
 //   <ClientList machineId?/>    connected clients without a session.
 //   <DeviceActions machine/>, <Fingerprints machine/>
+//   <OwnComputer machine/>      whether it is the operator's own computer too.
 //   useMachineFocus()           the machine that selection.agent or
 //                               selection.machine points at, latest wins.
 //   useMachineChoice()          show(id) chooses a machine in place, open(id)

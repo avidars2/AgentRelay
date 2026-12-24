@@ -307,4 +307,77 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await look(page, `${design}-paired-machines`, true);
     expect(seen).toEqual({ problems: [], outside: [] });
   });
+
+  test("shows a computer that is marked as the operator's own, and what the mark allows", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Overview", "Your own computers");
+    const chats = page.getByRole("region", { name: "Chats that joined" });
+    await expect(chats.getByRole("listitem").filter({ hasText: "Heron" }).filter({ hasText: "On your other computer" })).toContainText("Build laptop");
+    await chats.scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-own-overview`, true);
+
+    await goTo(page, "Machines");
+    await page.getByRole("button", { name: "Design PC", exact: true }).click();
+    await expect(page.getByText("Marked there only").first()).toBeVisible();
+    await sound(page);
+    await look(page, `${design}-own-machines`, true);
+    await page.getByRole("button", { name: "Mark Design PC as my own computer" }).click();
+    const mark = page.getByRole("dialog", { name: "Mark Design PC as your own computer" });
+    await expect(mark).toContainText("Whoever takes over Design PC can then do this here");
+    await sound(page);
+    await look(page, `${design}-own-mark`);
+    await mark.getByRole("checkbox").check();
+    await mark.getByRole("button", { name: "Mark as my own" }).click();
+    await expect(mark).toHaveCount(0);
+
+    await goTo(page, "Agents");
+    // The chat that waited has a session on the Design PC, so it is an agent here.
+    await page.getByRole("button", { name: /^Linden/ }).first().click();
+    const linden = page.getByRole("region", { name: "Details of Linden" });
+    await expect(linden).toContainText("It comes from Design PC.");
+    await expect(linden).toContainText("You can write to it from this page");
+    await sound(page);
+    await look(page, `${design}-own-agent`, true);
+    await page.getByRole("button", { name: "Change how often" }).click();
+    const often = page.getByRole("dialog", { name: "Your texts from your other computers" });
+    await often.getByRole("checkbox", { name: "No limit" }).check();
+    await expect(often).toContainText("Without a limit");
+    await sound(page);
+    await look(page, `${design}-own-restarts`);
+    await often.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("let stopped chains go on every time, without a limit")).toBeVisible();
+
+    await goTo(page, "Messages");
+    await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();
+    await expect(page.getByRole("article", { name: "Human instruction from You, on Build laptop" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Agent", exact: true }).selectOption("heron");
+    await page.getByRole("textbox", { name: "Message" }).fill("Which levels are they?");
+    await page.getByRole("button", { name: "Review and send" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Send to Heron" }).click();
+    await expect(page.getByText("Which levels are they?").first()).toBeVisible();
+    await sound(page);
+    await look(page, `${design}-own-messages`, true);
+
+    await goTo(page, "Machines");
+    await page.getByRole("button", { name: "Design PC", exact: true }).click();
+    await page.getByRole("button", { name: "Remove the mark of Design PC as my own computer" }).click();
+    const remove = page.getByRole("dialog", { name: "Design PC is not my own computer any more" });
+    await expect(remove).toContainText("Linden");
+    await sound(page);
+    await look(page, `${design}-own-remove`);
+    await remove.getByRole("button", { name: "Remove the mark" }).click();
+    await expect(page.getByText("Is this your own computer?").locator("..")).toContainText("Not marked.");
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+
+  test("asks whether a chat of this computer stays here only", async ({ page }) => {
+    await open(page, design, "Agents", "Joined chats");
+    await page.getByRole("button", { name: /^Start a working session for client/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Start a working session" });
+    await dialog.getByRole("checkbox", { name: "Keep this chat on this computer only" }).check();
+    await expect(dialog).toContainText("No other computer is told of this chat");
+    await sound(page);
+    await look(page, `${design}-own-keep`, true);
+  });
 });

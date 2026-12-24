@@ -5,7 +5,8 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers",
+  "Your own computers"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
