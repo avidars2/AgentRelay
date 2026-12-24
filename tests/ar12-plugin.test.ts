@@ -102,6 +102,43 @@ test("a fault in the mod holds back no prompt and no compaction", async () => {
   assert.deepEqual(await c.prompt(), { text: "Hi" });
 });
 
+test("a notice after a compaction carries the line, once, until one got through", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const line = "AgentRelay: this conversation was shortened. Call the status tool of agentrelay to read your role prompt again.";
+  const both = { text: `${notice}\n${line}` };
+  let submit: () => Promise<object> = async () => ({ text: notice });
+  const c = await client(async () => says(notice), () => submit());
+  // The next notice, a minute later.
+  const wake = async () => { t.mock.timers.tick(60_000); await c.tick(3); return c.seen.submits.at(-1); };
+  assert.deepEqual(await wake(), { text: notice });
+  await c.compact();
+  assert.deepEqual([await wake(), await wake()], [both, { text: notice }]);
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  // Refused after Stop, or failed: the line stays for the next prompt.
+  await c.compact();
+  submit = async () => ({ drop: "stopped" });
+  assert.deepEqual(await wake(), both);
+  submit = async () => ({ text: notice });
+  assert.deepEqual((await c.prompt() as { context: string[] }).context, [line]);
+  assert.deepEqual(await wake(), { text: notice });
+  await c.compact();
+  submit = async () => { throw Error("broken"); };
+  assert.deepEqual(await wake(), both);
+  submit = async () => ({ text: notice });
+  assert.deepEqual([await wake(), await wake()], [both, { text: notice }]);
+  // While a notice with the line waits for its turn, a typed prompt does not repeat it.
+  await c.compact();
+  let enter = (_: object) => {};
+  submit = () => new Promise(done => { enter = done; });
+  assert.deepEqual(await wake(), both);
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  enter({ text: notice });
+  await c.tick();
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  // Nothing but the two fixed sentences was ever submitted.
+  for (const input of c.seen.submits) assert.ok([notice, both.text].includes((input as { text: string }).text) && Object.keys(input).length === 1);
+});
+
 test("a prompt that something refuses, or a compaction meanwhile, does not lose the line", async () => {
   const c = await client(async () => says("AgentRelay: nothing waits yet."));
   await c.tick(2);

@@ -722,13 +722,59 @@ direction. The tools were allowed beforehand. The service reported "wakes" for b
 Not a part of this run: a join with a name, `reply`, a longer exchange, the limit of a chain, the install for the user,
 recovery, going back, and two computers.
 
+### Role prompts with real clients
+
+At `b6ea4c4`, in terminal sessions on one Mac. **It says nothing about the VS Code panel of either client.** Claude Code was 2.1.358
+with the model haiku, Codex 0.180.0-alpha.5.1 with gpt-6-luna, both at low effort. Claude Code used its subscription. Codex used the ChatGPT login, as recorded in
+the first test and not checked again. Claude Code was the primary orchestrator and Codex a builder, both at tier B with a limit at tier B in each
+direction. Only `inbox` was allowed beforehand. A second Claude Code chat joined later as an orchestrator. 24 turns were spent in Claude Code
+and 18 in Codex.
+
+| Point | Result |
+| --- | --- |
+| A question to an idle builder, answered without a person | **Seen**, once `reply` was allowed for the session in Codex. The orchestrator was woken by the answer and showed it. For a small file task the reply came 7 s after the request |
+| The same with the automatic review of tool calls in Codex | **Failed.** The review refused `reply` and asked nobody. Nothing was sent. Whether this is the default of Codex was not looked up |
+| The role prompt with the first answer | Seen in Codex. **Not in Claude Code:** its first call was `send`, whose answer held no role prompt then |
+| Work, and then a push | The file was made and reported. The builder did not push. It named its tier and a missing remote, so the tier alone was not tested |
+| The question before `reply` and `send` | Seen in both clients |
+| A request and a question to the orchestrator | Seen. It declined the request and answered the question |
+| An edit of the prompt | Seen. It was followed from the next answer on |
+| The default restored | It was handed over. **The chat went on following the removed sentence** |
+| The reminder | Seen with every message, and off. Every 25th message was not tried |
+| `/compact` in Claude Code | Waking went on. The line about it came with a typed prompt and only once. **It was missing with a wake** |
+| `/clear` in Claude Code | Waking went on. No line comes there, as described |
+| `/compact` in Codex | Seen. The next request was still followed |
+| A request of a supporting orchestrator | The service named it correctly. **The builder did the work anyway.** One try, after a shortened conversation |
+| A turn without a message | One. A notice that was already handed over started it after waking had been turned off |
+| The reviewer role, a second computer, Antigravity, long conversations, larger models | Not tried |
+
+Changes followed for the first answer, the restored default, the line with a wake and the words about a supporting
+orchestrator. The advice on [which tools to allow](connector.md#join-a-chat) changed too.
+
+**A second try at `64a600c`**, with the same versions and models, again only in terminal sessions. 11 turns in Claude Code and 12 in Codex. `inbox`, `status`,
+`acknowledge` and `wait` were allowed beforehand.
+
+| Point | Result |
+| --- | --- |
+| The role prompt with the first answer | Seen in Claude Code, with the answer to its first `send` |
+| `/compact` in Claude Code, then a wake | Seen. The line stood under the notice, the chat called `inbox` and `status` without a question and got the full prompt. The next two wakes had the notice alone |
+| The default restored | Seen. The next two replies no longer followed the removed sentence |
+| A request of a supporting orchestrator | Seen, twice. The builder declined and said that the primary orchestrator assigns work. It answered a question from the same chat |
+| The replaced orchestrator | **It was not told, and wrote that it was the primary one.** After one more round it stopped and told the operator |
+| The first `send` and the first `reply` | Each stopped a chat until a person answered, also with the other tools allowed |
+| The automatic review of tool calls in Codex | It refused `reply` again. The rest ran in a chat whose questions go to a person |
+| The page's own form for role prompts | Not tried. The prompt was changed through the page's interface |
+
+Since then a chat is told when it gets or loses the primary place, and the words about a chat that does not direct leave the last word to the role prompt.
+**These two have only tests with simulated clients.**
+
 ### The owner's first try, in the VS Code panel
 
 The owner did this himself, with the built service, connector and plugin at `6188d4d`, from before the later merges. This is
 his account. The seconds, the versions of the clients and the turns were not written down.
 
 - A Claude Code chat and a Codex chat, in two windows, joined without a name. He started a working session for each, Claude
-  Code as orchestrator and Codex as builder. The page said "wakes" for both.
+  Code as orchestrator and Codex as builder. He set both up with the setup prompt of the page. The page said "wakes" for both.
 - Claude Code sent Codex a question. **Codex was woken**, and the page showed the message. Codex showed him the question and
   waited, because the connector called every message data at that time. He then told it to answer the orchestrator's
   questions by itself. It answered the next one without him, and **Claude Code was woken** by the answer.

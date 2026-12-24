@@ -146,7 +146,8 @@ export const tools: Record<string, Tool> = {
       const [agents, work] = await Promise.all([link.call("agents").answer, link.command({ op: "status" })]);
       // Last, because the service counts the role prompt as told once it has answered.
       const role = await roleOf(chat, who);
-      return { ...state, ...own, ...role, agents: agents.agents ?? agents, ...(work.error ? {} : { frozen: work.frozen, primary: work.primary }) };
+      // The list of agents can bring it too, and then it may be the only answer that does.
+      return { ...state, ...own, ...agents.role !== undefined && { role: agents.role }, ...role, agents: agents.agents ?? agents, ...(work.error ? {} : { frozen: work.frozen, primary: work.primary }) };
     }, true),
 
   send: tool("Write a text to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +

@@ -81,17 +81,18 @@ export type HandedText = {
 };
 export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expired" | "stopped";
 // What the operator set for the role of the chat that asks. Never part of a text.
-export type RolePart = { name: Role; tier: Tier; tierMeans: string } & ({ prompt: string } | { reminder: string });
+// standing: whether it is the primary one of its role, in fixed words.
+export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: string } & ({ prompt: string; replaces?: string } | { reminder: string });
 type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;
       limits: typeof callLimits }
-  | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
+  | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[]; role?: RolePart }
   | { role: RolePart }
-  | { message: string; repeat: boolean; deliveries: Delivery[] }
+  | { message: string; repeat: boolean; deliveries: Delivery[]; role?: RolePart }
   // reason: texts wait, and a limit on wakes holds them back.
   | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
-  | { message: string; state: Delivery["state"] }
-  | { error: RefusalCode; reason: string };
+  | { message: string; state: Delivery["state"]; role?: RolePart }
+  | { error: RefusalCode; reason: string; role?: RolePart };
 export type Answer = { op: "text"; id: number } & Result;
