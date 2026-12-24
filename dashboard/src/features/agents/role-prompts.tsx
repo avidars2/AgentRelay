@@ -61,7 +61,7 @@ function Heard({ seen, role, reminder = false }: { seen: WorkspaceView; role: Ro
       : <><strong>{names}</strong> {chats.length === 1 ? "hears of it when it next checks its status, looks at its inbox or waits for messages"
         : "hear of it when they next check their status, look at their inbox or wait for messages"}. Until then the old one
         holds.</>}</li>
-    {seen.frozen && <li>Everything is frozen. You can change this now. No message is handed over until you resume.</li>}
+    {seen.frozen && <li>Everything is frozen. You can change this now. No message is handed over until you resume.{!reminder && " Until then a chat hears of it only when it checks its status."}</li>}
   </>;
 }
 
@@ -188,8 +188,8 @@ function EditReminder({ role }: { role: Role }) {
         <span>{label}<span className="agent-hint">{hint}</span></span></label>;
       const chosen = now.mode === "some" ? wholeNumber(now.every) : 1;
       return <div className="agent-prompt-edit">
-        <p>A chat hears its full role prompt when its working session starts, when the prompt or its role changes, and when its
-          connector connects again. The reminder is a short text in between.</p>
+        <p>A chat hears its full role prompt when its working session starts, when the prompt, its role or its tier changes, and
+          when its connector connects again. The reminder is a short text in between.</p>
         <fieldset className="agent-often">
           <legend>How often</legend>
           {choice("some", "Once in a number of messages", "Counted since the chat last heard the role prompt or the reminder.")}
@@ -280,6 +280,8 @@ export function RolePrompts() {
         <li>It can make a chat answer or start work without a word from you in that chat.</li>
         <li>It gives no permission. The tier of the chat stays the ceiling. For a request in a message, the tier is an
           instruction to the chat that AgentRelay cannot enforce.</li>
+        <li>It does not decide on every message. For one from a chat on another computer, or from a managed guest, the service
+          tells the chat to show it to you and wait, whatever its role prompt says.</li>
         <li>A message stays what another chat wrote. The client of each chat still asks about edits and commands as you set
           it there.</li>
       </ul>

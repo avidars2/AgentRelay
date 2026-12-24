@@ -158,8 +158,8 @@ function RouteLimits() {
       may write to another only when there is a limit from its role to the other role, with tier B or C. Without
       one no text goes, and a reply needs one in the other direction. Tier A refuses text, as the tier of the limit and
       as the tier of the writer.</p>
-    {view.rolePrompts && <p className="text-muted">What a chat does with a message it receives is in its role
-      prompt. <RolePromptLink role="orchestrator">Show the role prompts in Agents</RolePromptLink></p>}
+    {view.rolePrompts && <p className="text-muted">A role prompt tells the chats of a role what to do with
+      messages they receive. <RolePromptLink role="orchestrator">Show the role prompts in Agents</RolePromptLink></p>}
     {view.routes.length === 0 ? <Empty>No limits between roles. For tasks the tiers of the agents decide. No text passes
       between agents.</Empty>
       : <table className="ap-table">
