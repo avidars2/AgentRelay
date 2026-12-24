@@ -895,7 +895,8 @@ test("a chat that the service refuses, or whose access is gone, does not come ba
     assert.equal(service.clients.size, 0, how);
     if (how === "client gone") continue;
     // The plugin of Claude Code calls listen by itself. That opens nothing.
-    assert.match((await own.call("listen")).text, /^AgentRelay: listening ended\./);
+    assert.match((await own.call("listen")).text, how === "guest" ? /^AgentRelay: listening ended\. .* managed guest\./
+      : /^AgentRelay: listening ended\. The operator revoked this agent\./);
     assert.equal(dials, after, how);
   }
 });
