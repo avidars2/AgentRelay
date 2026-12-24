@@ -5,12 +5,12 @@ For the owner, who decides whether AR4 is accepted, and for later contributors.
 [Milestone](../milestones/AR4.md) · [How to run the dashboard](../../dashboard/README.md) ·
 [Verification](verification.md) · [Evidence](evidence/README.md)
 
-**State: ready to review. The hosted Linux check fails.** Described is the branch
-`epic/21-operator-dashboard` at `d76fb5e`, 23 December 2026. All parts are merged
-there. The draft pull request is
-[#55](https://github.com/avidars2/AgentRelay/pull/55). One or two root tests fail on Linux
-and the cause is [not known yet](#hosted-checks). Nothing has run on Windows. No
-real credential store, second computer or model was used.
+**State: ready to review.** Described is the branch
+`epic/21-operator-dashboard`, 23 December 2026. All parts are merged there. The
+draft pull request is [#55](https://github.com/avidars2/AgentRelay/pull/55). The
+[hosted checks](#hosted-checks) found one fault of the service and two tests that
+depended on timing. All three are corrected. Nothing has run on Windows. No real
+credential store, second computer or model was used.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
 Chromium. Everything else is marked **not run here**.
@@ -92,18 +92,31 @@ covers. The measured values are in [results](evidence/results.md).
 
 ### Hosted checks
 
-The first runs on #55:
+The runs on #55:
 
 | Check | Result |
 | --- | --- |
 | Secret scan, Gitleaks 8.30.1 over the history | Failed first, with four findings. All are test values. Passes with `.gitleaksignore`, see [decision 26](#decisions-to-confirm) |
-| Linux, `ubuntu-latest` | **Failed.** 469 of 471 root tests passed in the first run and 470 of 471 in the second. The browser tests did not start for that reason |
-| macOS | Not finished when this was written |
+| Linux, `ubuntu-latest` | Failed twice on root tests, 469 and 470 of 471. Passed at `99deee4` with the correction below: root tests, dashboard build and unit tests, and the smoke set in the browser, in 4 minutes |
+| macOS, `macos-26-intel` | Root tests failed once on a time limit, and the job then reached its limit of 10 minutes in the dashboard unit tests. See below and [decision 27](#decisions-to-confirm) |
 
-**Open: the Linux failure.** "a machine that did not notice a lost link is asked
-for its guests again" failed both times, and "a turn outlives a lost machine link
-and is answered once" once. Both are in `tests/ar4-assembly-text-machines.test.ts`.
-The cause is under investigation and not known.
+**The Linux failure, corrected in `d058948`.** Two tests in
+`tests/ar4-assembly-text-machines.test.ts` failed. One showed a fault of the
+service: each frame from a paired machine moved its "last contact" in the view,
+and nothing announced it, so the page kept the old time until another change. The
+last contact now moves at most once a second and is announced each time. The
+other was a race in the test, which counted an answer before it could arrive. A
+builder session reproduced both in a Linux container: 30 of 30 runs failed before
+and 0 of 30 after, also with one CPU. The orchestrator read the change. No
+independent session reviewed it.
+
+**The hosted Mac runner is slow.** It needs about 6 times as long for the root
+tests as the Mac of the project and more for the dashboard. "a client that never
+reads its answers is disconnected" took 15 s in one run and passed its limit of
+20 s in another. It takes 1 s on the Mac of the project. Its limit is 60 s since
+`87ce67f`. Two files of design D that try every text and every number in every
+scenario need more than 10 minutes there together. They take about 90 seconds on
+the Mac of the project and pass in the Linux job.
 
 Commit `77edc30` changes test files only. The check before a push runs the tests in
 a copy without `node_modules`, and three tests looked for it in the working
@@ -285,7 +298,20 @@ A guest is a model session that you start yourself with
 26. `.gitleaksignore` names four findings by commit, file and line: the sample
     WebSocket key of RFC 6455 in three host tests, and one invented fingerprint in
     the preview tests. The orchestrator added it in `2bc8eab`. It was not reviewed.
-    Confirm the file, or choose to rewrite the history instead.
+    The owner agreed to keep it on 23 December 2026. The other way was to rewrite
+    the history.
+
+**Hosted checks**
+
+27. `.github/workflows/verify.yml` changes. For a branch of this repository the
+    macOS job builds the dashboard and does not run its unit tests. The Linux job
+    runs them, and the project runs them on its own Mac. A pull request from a fork
+    still gets them on both runners, and its macOS job may take 25 minutes instead
+    of 10. The owner asked on 23 December 2026 to leave out hosted work that
+    repeats local work where the time limit is the problem, for the project's own
+    branches only. The limit of 25 minutes for forks is the orchestrator's
+    addition, so that a contributor's check can finish. Confirm it or name
+    another limit.
 
 ## Unsupported and known limits
 
@@ -324,8 +350,11 @@ A guest is a model session that you start yourself with
   [verification](verification.md#measurements).
 - *Tests.* Two deliberate faults were not caught by a test: the end of the slider
   in design D, and one check for changed tasks in `shared/workspace.tsx`.
-- *Linux.* One or two root tests fail in the hosted check, and the cause is not
-  known. See [hosted checks](#hosted-checks).
+- *Hosted checks.* The dashboard unit tests do not run on macOS in CI for a
+  branch of this repository. Nobody enforces the local run on a Mac: the check
+  before a push runs the root tests only. Under load, "texts around crossing
+  machine links give one turn each" passed its limits of 5 seconds in a Linux
+  container. A slow runner could do the same. See [hosted checks](#hosted-checks).
 - *Browser checks.* They cover the preview in headless Chromium on macOS. CI runs
   only the smoke set, so a later change has only that behind it until somebody runs
   the whole matrix. More limits are in the [evidence](evidence/README.md#limits):
