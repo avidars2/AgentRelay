@@ -154,6 +154,7 @@ the store, also while it is away.
 | `client` | `"claude-code"`, `"codex"`, `"antigravity"` or `"other"` |
 | `version` | Optional. 1 to 64 printable ASCII characters. The client's version |
 | `folder` | Optional. 1 to 1,024 characters without control characters and lone surrogates. The folder that the chat works in |
+| `name` | Optional. The name that the chat joined with: 1 to 40 characters of `a-z 0-9 .`, not beginning with a `.` |
 | `wake` | Optional. What is needed to wake this chat. See below |
 
 `wake` is one of
@@ -170,12 +171,18 @@ thread is refused as `invalid`. `session` is 1 to 128 characters of `A-Z a-z 0-9
 begin with a letter or a digit, so that none can be read as an option of a
 command.
 
-**All four are claims by that agent.** The service has not checked them. It
-uses them only for that agent. The dashboard shows `client`, `version`, `folder`
-and the route of `wake` as what the agent said, also before it has a session.
+**All five are claims by that agent.** The service has not checked them. It
+uses them only for that agent. The dashboard shows `client`, `version`, `folder`,
+`name` and the route of `wake` as what the agent said, also before it has a session.
 It does not show the id of the chat. They give no authority and identify nobody.
 The service keeps them in memory while the connection lasts, and never writes
 them to its store. A connector sends no other part of its environment.
+
+With `name` the page can see that a new chat says the name of an agent whose chat has
+not been connected for five minutes. The chat stays a stranger without a session. The
+page only offers to start a new one for it, which the operator confirms after a look at
+the fingerprint. The name does not go to a paired machine. A service from before this field refuses a `hello` that has
+it as `invalid`, so restart the dashboard after an update.
 
 When two connected agents with running sessions name the same `thread`, the
 service wakes neither of them, because nobody knows whose chat it
@@ -300,6 +307,13 @@ Answer:
 | `texts` | 0 to 10 [texts](#a-text). Fewer when their JSON would pass 30,000 bytes |
 | `waiting` | How many more texts wait for this agent |
 | `unacknowledged` | How many texts were handed over and not acknowledged, with those of this answer |
+| `reason` | Only when a limit on wakes held texts back: a sentence for the chat, with the time of day at which a look gets them |
+
+**A wake that ended an open `listen` or left a notice pays for the first `inbox` after it that hands texts over. A `wait` pays for none. Another `inbox` that hands over a text which no wake was asked for
+counts like a wake,** once for each call. When a limit is reached, texts for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Texts that the chat was
+woken for, all that waits at the first call after a wake, and all that waits together with a text of the operator, are handed over at any time. With `"repeat":true` nothing
+is counted or held back. `reason` names no number and does not say which limit it is. A chat that is held back should not
+call again before that time.
 
 ## `wait`: hold the call open until a text arrives
 
@@ -309,7 +323,7 @@ Answer:
 | `handover` | Optional, default `true`. With `false` the wait only says that a text waits. See [below](#a-wait-that-hands-nothing-over) |
 | `again` | Optional, default `false`. Only with `"handover":false` |
 
-If a text waits already, the answer comes at once. Otherwise the service holds
+If a text waits already, the answer comes at once, unless a limit on wakes is reached. Otherwise the service holds
 the call and spends nothing until it ends. It ends exactly once:
 
 | `end` | When |
@@ -325,6 +339,12 @@ the call and spends nothing until it ends. It ends exactly once:
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
 `unacknowledged`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
 the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
+
+**A `wait` that hands texts over counts like a wake** in the limit of the agent and in that of the
+workspace, once for each call, see [wake.md](wake.md#a-text-for-a-chat-that-waits). When one of them is reached and
+the operator wrote none of the texts that wait, the call stays open. It hands them over as soon as there is room.
+Otherwise it ends with `"time"` after its `ms`, and the answer has `reason` too, a sentence for the
+chat. It names no number and does not say which limit it is. The texts go on waiting.
 
 When the connection closes, the wait is over and nothing is handed over for
 it. A revoked session closes the connection. While something already stops the

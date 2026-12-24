@@ -1,7 +1,7 @@
 // #41. The one live service: every reviewed provider on one shared store.
 // Nothing here decides a rule. It only fixes who is given what, and the order
 // in which the parts start and stop.
-import type { Machine } from "../../dashboard/src/contracts.js";
+import type { Machine, WorkspaceView } from "../../dashboard/src/contracts.js";
 import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
@@ -19,8 +19,8 @@ import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
-import { codexQueue } from "./wake/codex.js";
-import { createWakes, wakeLimits } from "./wake/index.js";
+import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
+import type { FindCodex } from "./wake/programs.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -32,8 +32,11 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // store has no default here, so only a caller that names one can reach it.
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
   // The Codex program that wakes a chat of Codex, by name or absolute path. It
-  // has no default here, so only a caller that names one can start it.
-  codex?: string;
+  // has no default here, so only a caller that names one, or says how to find
+  // one, can start it.
+  codex?: string | FindCodex;
+  // For the setup steps on the page. Given to the view and to nothing else.
+  runsFrom?: WorkspaceView["runsFrom"];
   clock?: () => number;
   timers?: Timers;
   // Shows a new sign-in link to the operator, where the service was started.
@@ -173,14 +176,15 @@ export async function assemble(options: AssemblyOptions) {
 
     const wakes = createWakes({
       db, clock, timers, messages, transport: clients, kinds, stopOf, chats: () => calls ?? null,
-      ...options.codex === undefined ? {} : { askCodex: codexQueue(options.codex) },
+      ...options.codex === undefined ? {} : { codex: options.codex },
+      nameOf: agent => sessions.facts([agent]).get(agent)?.name ?? null,
       // A view that cannot be rebuilt now is rebuilt later, and must not undo a wake.
       changed() { try { state.invalidate(); } catch { /* It stays marked. */ } }
     });
     started.push(wakes.close);
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most },
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits },
       isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
@@ -207,8 +211,8 @@ export async function assemble(options: AssemblyOptions) {
     const namesOf = (ids: readonly string[]) => new Map([...sessions.facts(ids)]
       .flatMap(([id, { name }]) => name === null ? [] : [[id, name] as const]));
     const state = createStateProvider({
-      workspace: { id: "ar3", name: options.name }, tasks, devices, messages, clock, timers,
-      clients: { list: sessions.connected, onChange: sessions.onChange },
+      workspace: { id: "ar3", name: options.name }, runsFrom: options.runsFrom, tasks, devices, messages, clock, timers,
+      clients: { list: sessions.connected, onChange: sessions.onChange, awaySince: sessions.awaySince },
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),

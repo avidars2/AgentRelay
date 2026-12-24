@@ -20,6 +20,7 @@ const call = <Shape extends z.ZodRawShape>(name: string, shape: Shape) => z.stri
 const frames = z.union([
   call("hello", { client: z.enum(["claude-code", "codex", "antigravity", "other"]),
     version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(), folder: z.string().min(1).max(1024).regex(/^[^\p{Cc}\p{Cs}]+$/u).optional(),
+    name: z.string().regex(/^[a-z0-9][a-z0-9.]{0,39}$/).optional(),
     wake: z.discriminatedUnion("route", [z.strictObject({ route: z.literal("none") }), z.strictObject({ route: z.literal("listen") }),
       z.strictObject({ route: z.literal("claude-code"), session: label }), z.strictObject({ route: z.literal("codex"), thread: z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i) })]).optional() }),
   call("agents", {}),

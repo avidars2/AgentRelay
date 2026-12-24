@@ -136,6 +136,9 @@ function perform(state: State, body: IntentBody): string {
     case "revoke": return people.revoke(state, body);
     case "wake": return chats.setWake(state, body);
     case "wake_all": return chats.setWakeAll(state, body);
+    case "wake_total": return chats.setWakeTotal(state, body);
+    case "inbox_hold": return chats.setInboxHold(state, body);
+    case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
     case "unattended": return chats.setUnattended(state, body);

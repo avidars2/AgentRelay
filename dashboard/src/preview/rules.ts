@@ -1,11 +1,13 @@
 // The rules of src/task-policy.ts and task-authority.ts, without a database.
 // rules.test.ts compares the policy tables with the originals.
 import type {
-  Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
+  Agent, Approval, Delivery, Role, TaskView, Tier, WakeTotal, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
 import { ownOperator } from "../shared/elsewhere";
+import { clockFrom } from "../shared/format";
 import { held } from "../shared/held";
+import { reachOfYours } from "../shared/own-text";
 import { need, type Meta, type State } from "./types";
 
 const outward: Work[] = ["push", "merge", "upload", "spend", "deploy", "destructive"];
@@ -69,8 +71,10 @@ export function effectiveTier(view: WorkspaceView, origin: Party, owner: Party):
 export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
   effectiveTier(view, origin, { role: "builder", tier: "C" });
 
+// The conversation of a chat of this computer was closed. Nothing is known of it then.
+export const isAway = (agent: Agent) => agent.kind === "client" && agent.claims === null;
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
-  !agent.unlisted && view.machines.some(machine => machine.id === agent.machine && machine.connected);
+  !agent.unlisted && !isAway(agent) && view.machines.some(machine => machine.id === agent.machine && machine.connected);
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
@@ -79,7 +83,7 @@ const waits = (reason: string): Stop => ({ state: "queued", reason });
 
 // Why a new text to this agent cannot leave now, in the order of the service.
 // Null means it can.
-export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null {
+export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
   if (!isActive(view, agent)) return { state: "unsupported", reason: held.ended };
@@ -90,7 +94,7 @@ export function deliveryBarrier(view: WorkspaceView, agent: Agent): Stop | null 
   if (machine && !machine.host && machine.trust !== "paired") return waits(held.untrusted);
   if (!machine || machine.connected === null) return waits("It is not known whether this agent is connected.");
   if (!machine.connected) return waits(held.offline);
-  return agent.reach?.reason ? waits(held.looks) : null;
+  return (sender === "operator" ? reachOfYours(agent) : agent.reach)?.reason ? waits(held.looks) : null;
 }
 
 // The words of src/dashboard/wake. chats.test.ts compares them.
@@ -110,6 +114,17 @@ export const wakeReasons = {
   none: "Its connector named no way to wake it."
 };
 export const hourMs = 3_600_000;
+// The wakes of all agents in the last hour, also of those that are gone since.
+function totalOf({ view, woken }: State) {
+  const { total } = view.waking!;
+  const times = Object.values(woken).flat().filter(at => at > view.now - hourMs).sort((a, b) => a - b);
+  const over = times.length - total.perHour;
+  return { ...total, lastHour: times.length, roomAt: over < 0 ? null : times[over]! + hourMs };
+}
+function noRoom({ perHour, lastHour, roomAt }: WakeTotal) {
+  return roomAt === null ? null : `The whole workspace had ${lastHour} ${lastHour === 1 ? "wake" : "wakes"} in the last hour, and its limit is ${perHour}. ` +
+    `There is room again at ${clockFrom(roomAt)}.`;
+}
 
 // Agents that name the Codex thread of this one and still have access.
 const rivals = ({ view, threads }: State, { id }: Agent) => threads[id] === undefined ? []
@@ -120,11 +135,13 @@ const rivals = ({ view, threads }: State, { id }: Agent) => threads[id] === unde
 function reachOf(state: State, agent: Agent): Agent["reach"] {
   const { view } = state;
   const { claims, wake, wakes } = agent;
-  if (!claims || !wake || !agent.session) return null;
+  if (claims === undefined || !wake || !agent.session) return null;
   const { perHour } = wake;
   const machine = view.machines.find(item => item.id === agent.machine);
-  const reason = !isReachable(view, agent) ? wakeReasons.away
-    : claims.wake === "none" ? wakeReasons.none
+  const told = (reason: string | null): NonNullable<Agent["reach"]> =>
+    ({ way: reason ? "on request" : claims?.wake === "listen" ? "wakes while it listens" : "wakes", reason });
+  const stop = !isReachable(view, agent) ? wakeReasons.away
+    : !claims || claims.wake === "none" ? wakeReasons.none
     : !isActive(view, agent) ? wakeReasons.expired
     : view.frozen ? wakeReasons.frozen
     : agent.session.paused ? wakeReasons.paused
@@ -132,11 +149,14 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
     : machine && !machine.host && machine.trust !== "paired" ? wakeReasons.untrusted
     : !view.waking?.enabled ? wakeReasons.all
     : !wake.enabled ? wakeReasons.agent
-    : agent.wakeShared ? wakeReasons.shared
-    : (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`
-    : rivals(state, agent).length ? wakeReasons.contested
-    : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null;
-  return { way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason };
+    : agent.wakeShared ? wakeReasons.shared : null;
+  if (stop) return told(stop);
+  const limit = (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`
+    : noRoom(view.waking!.total);
+  const way = told(rivals(state, agent).length ? wakeReasons.contested
+    : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null);
+  // A limit holds back texts of agents only.
+  return limit ? { ...told(limit), yours: way } : way;
 }
 
 // Every text that waits, once for each reader. This preview keeps no time of a
@@ -154,12 +174,18 @@ export function reportReach(state: State) {
     Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
       messaging: { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
   }
+  if (view.waking) view.waking.total = totalOf(state);
   for (const agent of view.agents) {
-    if (!agent.claims || state.away[agent.id]) continue;
+    if ((!agent.claims && !isAway(agent)) || state.away[agent.id]) continue;
     if (agent.wakes) agent.wakes.lastHour = (state.woken[agent.id] ?? []).filter(at => at > view.now - hourMs).length;
     if (isActive(view, agent) && rivals(state, agent).some(other => isActive(view, other))) agent.wakeShared = true;
     else delete agent.wakeShared;
     agent.reach = reachOf(state, agent)!;
+    const programs = view.waking?.codex?.programs ?? [];
+    const same = programs.find(item => item.version === agent.claims?.version);
+    const wanted = same ?? programs[0], used = wanted?.blockedBy ? programs.find(item => !item.blockedBy) : wanted;
+    if (used && agent.claims?.wake === "codex" && isReachable(view, agent)) agent.wakeProgram = { program: used.program, from: used.from, fits: used === same, ...used !== wanted && { insteadOf: wanted!.program } };
+    else delete agent.wakeProgram;
     // A copy counts as a text that waits. This preview keeps only its number.
     agent.textsWaiting = (state.copies[agent.id] ?? 0) + view.messages.filter(message =>
       message.deliveries.some(item => item.agent === agent.id && item.state === "queued")).length;
@@ -283,7 +309,7 @@ export function derive(state: State) {
     else delete agent.unlisted;
     agent.state = !agent.session ? "expired"
       : !machine || machine.connected === null ? "unknown"
-      : !machine.connected || agent.unlisted ? "offline"
+      : !machine.connected || agent.unlisted || isAway(agent) ? "offline"
       : !isActive(view, agent) ? "expired"
       : agent.session.paused ? "paused"
       : isOutOfUsage(agent) ? "usage limited"

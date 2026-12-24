@@ -69,6 +69,9 @@ export type MessageService = MessageProvider & {
   received(messageId: string, agent: string): Delivery;
   // The texts that this agent could be handed now, oldest first. Nothing is offered.
   waitingFor(agent: string): string[];
+  // Those of them that the operator wrote on the signed-in page. No text that came
+  // over any other way is one, whatever name its sender has.
+  waitingFromOperator(agent: string): string[];
   // How many those are, for each agent that has any.
   waiting(): ReadonlyMap<string, number>;
   // The same, and when each text was written that waits for any reason, oldest
@@ -129,6 +132,8 @@ export const maxHoldMs = textLimits.wait.first * hourMs;
 export const longestHoldMs = textLimits.wait.most * hourMs;
 // More waiting texts than this are not told apart by their age.
 export const mostSince = 500;
+// How the record names what send() stored. What post() and write() store begins with "post:".
+const sentPrefix = "send:";
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",
@@ -576,6 +581,12 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return barred ? { ...row, reason: clean(barred.reason) } : row;
   }
 
+  // The texts that could be handed to this agent now, oldest first.
+  function openFor(agent: string) {
+    const barrier = barriers();
+    return store.waiting(agent).filter(row => clock() - row.at <= holdMs && isOpen(row, barrier));
+  }
+
   // One query for the deliveries of a whole page, never one per message.
   function withDeliveries<T>(rows: MessageRow[], build: (row: MessageRow, deliveries: DeliveryRow[]) => T) {
     const barrier = barriers();
@@ -624,7 +635,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
       const { kind: _, expectedVersion: __, ...body } = parse(intent, input, "The message");
       const to = parse(recipientList, recipients, "The list of recipients");
-      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, `send:${body.operationId}`).deliveries;
+      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, sentPrefix + body.operationId).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {
@@ -675,10 +686,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
     unconfirmedCount: (agent: string) => store.unconfirmedCount(agent, clock() - holdMs),
     received: (id: string, agent: string) => confirm(id, agent, "delivered"),
-    waitingFor(agent: string) {
-      const barrier = barriers();
-      return store.waiting(agent).filter(row => clock() - row.at <= holdMs && isOpen(row, barrier)).map(row => idOf(row.message));
-    },
+    waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
+    waitingFromOperator: (agent: string) => openFor(agent)
+      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix)).map(row => idOf(row.message)),
     waiting: () => waitingTexts().counts,
     waitingTexts,
 

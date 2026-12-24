@@ -48,6 +48,9 @@ export type Claims = {
   client: "claude-code" | "codex" | "antigravity" | "other";
   version: string | null;
   folder: string | null;
+  // The name that it joined with, for its key. Another chat can say the same
+  // one. Absent: it joined without a name, on another computer or did not say it.
+  name?: string;
   // How it says that it can be woken.
   wake: WakeRoute | "none";
 };
@@ -58,16 +61,54 @@ export type Reach = {
   way: typeof reachWays[number];
   // Why nothing can wake this agent now. Null while something can.
   reason: string | null;
+  // Only while a limit on wakes is reached. That holds back texts of agents, not
+  // one that the operator writes on this page: how that one reaches the agent.
+  yours?: Omit<Reach, "yours">;
 };
 export type WakeSetting = {
   enabled: boolean;
   // Most wakes in one hour. The service enforces it.
   perHour: number;
 };
+// The limit for all agents of this workspace together, and what is spent of it.
+// Wakes of another paired computer are not in it.
+export type WakeTotal = {
+  // Most wakes in one hour, and the highest value that the service accepts.
+  perHour: number;
+  most: number;
+  lastHour: number;
+  // When a wake is allowed again. Null while there is room.
+  roomAt: number | null;
+};
+// The Codex programs of this computer that can wake a Codex chat. named: the
+// operator named it when he started the dashboard, and then it is the only one.
+// The others were found, in the order in which they are used.
+export type CodexProgram = {
+  program: string;
+  from: "named" | "path" | "vscode" | "vscode-insiders";
+  // From the file beside it. Null: not known. It was not started to ask.
+  version: string | null;
+};
+export type CodexSearch = {
+  // blockedBy: folders where a chat works or has worked, with this program in them or
+  // the one that runs it. It is not started. See folders.
+  programs: (CodexProgram & { blockedBy?: string[] })[];
+  // Those folders, with their chats, also ones whose access was revoked. here: a chat
+  // works there now. Otherwise the operator can remove it. Absent: there is none.
+  // folder: where it is, not a link that the chat named.
+  folders?: { folder: string; here: boolean; chats: { id: string; name: string | null }[] }[];
+  // On Windows nobody can tell here who may change a program.
+  unchecked?: true;
+  // Found and never started, with the reason.
+  refused: (Pick<CodexProgram, "program" | "from"> & { why: string })[];
+};
 export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
   day: string;
-  route: WakeRoute;
+  // wait: no wake, but texts handed to a call that the chat held open. It counts
+  // like a wake, because it goes on using the turn that it is in. inbox: the same
+  // for a look at the inbox that got texts and that no notice had paid for.
+  route: WakeRoute | "wait" | "inbox";
   // read: the chat looked at its inbox afterwards, the only proof of a wake.
   // asked: no look yet. unread: it did not look within an hour. refused: a rule,
   // a switch or a limit forbade it, or the Codex program could not be started.
@@ -113,6 +154,11 @@ export type Agent = {
   // listed, or nothing is known now.
   unlisted?: true;
   name: string;
+  // Only of a chat that joined on this computer: the key that has the session.
+  fingerprint?: string;
+  // Only of such a chat while it is not connected: since when, at the latest. The
+  // service forgets it when it stops, and then counts from its next start.
+  awaySince?: number;
   machine: string | null;
   role: Role;
   primary: boolean;
@@ -144,6 +190,11 @@ export type Agent = {
   // Null: waking does not apply to this agent, for example a managed guest.
   wake?: WakeSetting | null;
   wakes?: Wakes;
+  // Only for a Codex chat of this computer that can be woken by a program now.
+  // fits: the chat says that it has the version of this program.
+  wakeProgram?: Omit<CodexProgram, "version"> & { fits: boolean;
+    // The one that would have come first for this chat, but is blocked.
+    insteadOf?: string };
   // Only for Codex, the one client that is woken by the id of its chat. Another
   // agent with a running session names the same thread, or did before its
   // connection ended. The service wakes neither of them until the operator
@@ -284,7 +335,12 @@ export type WorkspaceView = {
   routes: RouteRule[];
   // Waking in the whole workspace. perHour is the start value for a new
   // session, mostPerHour the highest limit that the service accepts.
-  waking?: { enabled: boolean; perHour: number; mostPerHour: number };
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal;
+    // While a limit is reached a chat still gets texts of agents when it looks at its
+    // inbox, but only once in so many minutes. least and most: what is accepted.
+    inboxHold: { minutes: number; least: number; most: number };
+    // Paths of this computer. Absent: this service never starts Codex.
+    codex?: CodexSearch };
   // Once a service has sent waking or chains it keeps sending them: a delta can
   // change a field of the view, but not take it away.
   // How many texts agents may write to each other in a row until the operator
@@ -302,6 +358,9 @@ export type WorkspaceView = {
   // waitingSince: when each text that waits on this machine was written, oldest
   // first, once for each reader, at most 500.
   textWait?: { hours: number; mostHours: number; waitingSince: number[] };
+  // The Node and the checkout that the service runs from, for the setup steps.
+  // Only this page gets them: no chat, no other machine, no history and no log.
+  runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -362,6 +421,12 @@ export type IntentBody =
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
+  // The most wakes in one hour for all agents of this workspace together.
+  | ({ kind: "wake_total"; perHour: number } & PolicyTarget)
+  // How long a chat at a limit waits between two looks that hand it texts.
+  | ({ kind: "inbox_hold"; minutes: number } & PolicyTarget)
+  // A folder where a chat worked keeps no Codex program from being started any more.
+  | ({ kind: "forget_folder"; folder: string } & PolicyTarget)
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)

@@ -27,6 +27,7 @@ const firstRetry = 1_000, longestRetry = 60_000;
 
 export type StateOptions = {
   workspace: { id: string; name: string };
+  runsFrom?: WorkspaceView["runsFrom"];
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
@@ -45,7 +46,9 @@ export type StateOptions = {
   // machine of a chat has dropped it.
   kindOf?(agent: string): AgentKind | null;
   isUnlisted?(agent: string): boolean;
-  clients: { list(): Connected[]; onChange(listener: () => void): () => void };
+  clients: { list(): Connected[]; onChange(listener: () => void): () => void;
+    // Since when a key has had no connection.
+    awaySince?(fingerprint: string): number | null };
   capabilities: ActionProvider["capabilities"];
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking };
@@ -106,7 +109,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: texts?.counts, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -123,6 +126,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() },
+      ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);
   }

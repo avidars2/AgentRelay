@@ -12,9 +12,11 @@ export interface PreviewSource extends WorkspaceSource {
   // Events of chats that joined. Absent when a source has none.
   textBetween?(from: string, to: string): void;
   spendWakes?(agentId: string): void;
+  spendTotal?(): void;
   readWaiting?(agentId: string): void;
   writeToOperator?(agentId: string): void;
   fillCopies?(agentId: string): void;
+  comeBack?(agentId: string): void;
   // Affects only the next submitted action.
   failNext(failure: "lost_reply" | "version_conflict" | null): void;
   // The failure that still waits for an action. Absent when a source cannot say.

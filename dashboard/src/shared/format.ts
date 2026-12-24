@@ -26,6 +26,9 @@ export const waitLimit = ({ textWait }: WorkspaceView) => {
 };
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Up to the full minute, for a time at which something is allowed again. The
+// service writes it like this too, so a page and its reasons name one time.
+export const clockFrom = (at: number) => clock(Math.ceil(at / 60_000) * 60_000);
 // Local time of day, with the date once that is not today.
 export function clockOn(view: WorkspaceView, at: number) {
   const day = (time: number) => new Date(time).toDateString();

@@ -14,11 +14,14 @@ export interface PreviewSource extends WorkspaceSource {
   // one refuses to be woken, and one looks at what waits for it.
   textBetween(from: string, to: string): void;
   spendWakes(agentId: string): void;
+  spendTotal(): void;
   readWaiting(agentId: string): void;
   // One writes to the operator until the service refuses, and the copies of
   // the orchestrator fill up while it does not look.
   writeToOperator(agentId: string): void;
   fillCopies(agentId: string): void;
+  // Its chat is closed, and another conversation joins with the same name.
+  comeBack(agentId: string): void;
   // What still waits for an action, so the shell can show that it is armed.
   readonly failure: "lost_reply" | "version_conflict" | null;
   setService(online: boolean): void;
@@ -60,6 +63,8 @@ export type State = {
   // When each wake of an agent left, and how many in a row a Codex chat left unread.
   woken: Record<string, number[]>;
   ignored: Record<string, number>;
+  // When a look of an agent last got texts although a limit was reached.
+  looked: Record<string, number>;
   // How deep in a chain each text between agents is, the deepest one that each
   // agent was handed, and how many texts each wrote to agents and to the
   // operator. All of them start again when the operator takes part.

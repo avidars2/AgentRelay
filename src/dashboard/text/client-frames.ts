@@ -25,6 +25,8 @@ const claims = {
   client: z.enum(["claude-code", "codex", "antigravity", "other"]),
   version: z.string().regex(/^[\x20-\x7e]{1,64}$/).optional(),
   folder: z.string().regex(/^[^\p{Cc}\p{Cs}]+$/u).max(1_024).optional(),
+  // The name of its key, as keyName in src/connector/key.ts.
+  name: z.string().regex(/^[a-z0-9][a-z0-9.]{0,39}$/).optional(),
   wake: z.discriminatedUnion("route", [
     z.strictObject({ route: z.literal("none") }),
     z.strictObject({ route: z.literal("listen") }),
@@ -80,7 +82,8 @@ export type Result =
       limits: typeof callLimits }
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
   | { message: string; repeat: boolean; deliveries: Delivery[] }
-  | Texts | ({ end: WaitEnd } & Texts) | { end: WaitEnd; waiting: number }
+  // reason: texts wait, and a limit on wakes holds them back.
+  | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { message: string; state: Delivery["state"] }
   | { error: RefusalCode; reason: string };

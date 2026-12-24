@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createMessageProvider, mostSince, type TransportEvent } from "../src/dashboard/messages/index.js";
+import { openWakeStore } from "../src/dashboard/wake/store.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { across, becomes, freeze, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
@@ -287,3 +288,29 @@ test("a text that waits for more than a day is not asked for again because other
     await codex.ran(2);
     assert.deepEqual(states(f, "Away for long"), ["queued"]);
   });
+
+test("what the wakes ask about waiting texts follows the setting, also for a text of the operator", slow, async t => {
+  const { f, irisId, sableId } = await pair(t);
+  await long(f, irisId, sableId);
+  confirmed(await set(f, 48));
+  await tell(f, irisId, "Mine");
+  f.time.advance(47 * hour);
+  assert.equal(f.app.messages.waitingFor(irisId).length, 1);
+  assert.equal(f.app.messages.waitingFromOperator(irisId).length, 1);
+});
+
+test("a text that a wake paid for stays paid as long as a text may wait", () => {
+  const db = new DatabaseSync(":memory:");
+  // Only its history asks for these.
+  db.exec("CREATE TABLE dash_sessions (session TEXT, name TEXT)");
+  db.function("dash_matches", { varargs: true }, () => 1);
+  const store = openWakeStore(db);
+  const look = (at: number, text: string, rest: string[]) =>
+    store.pay("sable", store.add({ agent: "sable", route: "listen", outcome: "asked", reason: null, at }, [text]), rest, at);
+  look(0, "m-1", ["m-2"]);
+  look(47 * hour, "m-3", []);
+  assert.deepEqual([...store.paid("sable", 47 * hour).rest], ["m-2"]);
+  look(49 * hour, "m-4", []);
+  assert.deepEqual([...store.paid("sable", 49 * hour).rest], []);
+  db.close();
+});

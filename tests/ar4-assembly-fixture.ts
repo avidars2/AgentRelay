@@ -41,11 +41,12 @@ export async function follow(open: Tab) {
   };
 }
 
-export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: string } = {}) {
+export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: AssemblyOptions["codex"]; asHome?: boolean;
+  runsFrom?: AssemblyOptions["runsFrom"] } = {}) {
   // The directory goes last. A service that still stops would write into a
   // store without its files, for example when a text becomes too old meanwhile.
   const removals: (() => unknown)[] = [];
-  const where = place({ after: remove => { removals.push(remove as () => unknown); } });
+  const where = place({ after: remove => { removals.push(remove as () => unknown); } }, options.asHome);
   let app!: Assembly;
   let begun = false;
   t.after(async () => {
@@ -59,6 +60,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
     stateDirectory: where.stateDirectory, assets: where.assets, name: "Studio",
     machine: { name: options.name ?? "Studio desk", platform: "macOS" }, clock: time.clock, timers: time.timers,
     showLink: link => { terminal.push(link); },
+    ...(options.runsFrom ? { runsFrom: options.runsFrom } : {}),
     // Without a stand-in no test can start the real program.
     ...(options.codex === undefined ? {} : { codex: options.codex }),
     ...(options.pairing ? { pairing: { address: loopback, credentials: vault.store } } : {})
@@ -86,7 +88,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // Every kind of commit that this test made, to prove that none was left out.
   const committed = new Set<string>();
   const view = () => app.state.snapshot();
-  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "unattended", "write_limit", "text_wait", "wake", "wake_all"];
+  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "unattended", "write_limit", "text_wait", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder"];
   // As the page sends it: over HTTP with the proof, for the view that it shows.
   async function submit(body: { kind: string; [field: string]: unknown }): Promise<Outcome> {
     const { version, policyVersion } = view();

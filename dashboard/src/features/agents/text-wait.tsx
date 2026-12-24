@@ -25,7 +25,7 @@ export function TextWait() {
   const fails = hours !== null && tooOldFor(view, hours) > 0;
   return <span className="agent-stack">
     <span>A text that still waits fails {waitLimit(view)} after it was written</span>
-    <ActionDialog kind="text_wait" title="Change how long texts may wait" trigger="Change the time" triggerTone="quiet"
+    <ActionDialog kind="text_wait" title="Change how long texts may wait" trigger="Change the waiting time" triggerTone="quiet"
       confirm={fails ? "Save, and let older texts fail" : "Save the time"} tone={fails ? "danger" : "primary"}
       impact={seen => {
         const { hours: now, mostHours } = seen.textWait!;

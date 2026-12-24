@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import { scenarios, type IntentBody } from "../contracts";
 import { fixture, seed } from "../fixtures";
+import { clockFrom } from "../shared/format";
 import { noTasks, onlySupporting, ownOperator } from "../shared/elsewhere";
-import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
+import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, step } from "./engine";
 import { setConnected } from "./people";
 import { derive, wakeReasons } from "./rules";
@@ -83,6 +84,11 @@ test("one wake covers all texts that wait, and a chat that is not woken reads wh
   expect(agent(state, "sable")).toMatchObject({ textsWaiting: 0, reach: { way: "wakes", reason: null } });
 });
 
+test("the sentences about a look at a limit are those of the service", () => {
+  const hold = (name: string) => [/`Choose \$\{least\}[^`]*`/, /`At a limit on wakes[^`]*`/].map(part => readFileSync(resolve(name), "utf8").match(part)![0]);
+  expect(hold("src/preview/chats.ts")).toEqual(hold("../src/dashboard/actions/waking.ts"));
+});
+
 test("a chat that used up its hour is refused once for each text, and woken when the limit is raised", () => {
   let state = seed("Joined chats");
   spendWakes(state, "iris");
@@ -94,6 +100,26 @@ test("a chat that used up its hour is refused once for each text, and woken when
   expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
   state = settled(done(state, { kind: "wake", agentId: "iris", enabled: true, perHour: 40, ...rules(state) }));
   expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 }, reach: { way: "wakes", reason: null } });
+});
+
+test("a look that nobody was woken for counts, and at a limit it gets texts once in the time that is set", () => {
+  let state = seed("Joined chats");
+  // Iris had its hour. The text that comes for it waits.
+  spendWakes(state, "iris");
+  readWaiting(state, "iris");
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 } });
+  expect(agent(state, "iris").wakes!.days).toContainEqual({ day: "2026-09-14", route: "inbox", outcome: "read", count: 1 });
+  expect(wakesIn(state).at(-1)!.summary).toBe("Iris: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake.");
+  textBetween(state, "sable", "iris");
+  readWaiting(state, "iris");
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 31 } });
+  state = done(state, { kind: "inbox_hold", minutes: 5, ...rules(state) });
+  state.view.now = state.looked.iris! + 5 * 60_000 - 1;
+  readWaiting(state, "iris");
+  expect(agent(state, "iris").textsWaiting).toBe(1);
+  state.view.now += 1;
+  readWaiting(state, "iris");
+  expect(agent(state, "iris").textsWaiting).toBe(0);
 });
 
 test("the switches and the limit of an hour stop a wake with their reason", () => {
@@ -108,9 +134,75 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
   expect(reason(done(few, { kind: "freeze", enabled: true, ...rules(few) }))).toMatch(/frozen/);
   // The number that goes with it never stops turning waking off.
   expect(agent(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 900, policyVersion: 1 }), "iris").wake)
-    .toEqual({ enabled: false, perHour: 60 });
+    .toEqual({ enabled: false, perHour: 120 });
   // Approvals given before stay good, because no authority changed.
   expect(few.view.policyVersion).toBe(start.view.policyVersion);
+});
+
+test("the total of the workspace stops every chat, and room goes to the one with the fewest wakes", () => {
+  let state = seed("Joined chats");
+  const total = (now: State) => now.view.waking!.total;
+  expect(total(state)).toEqual({ perHour: 100, most: 600, lastHour: 3, roomAt: null });
+  spendTotal(state);
+  expect(total(state)).toMatchObject({ lastHour: 100, roomAt: state.view.now + 10 * 60_000 });
+  textBetween(state, "sable", "iris");
+  state = settled(state);
+  expect(last(state).deliveries[0]!.state).toBe("queued");
+  expect(agent(state, "iris").reach!.reason)
+    .toBe(`The whole workspace had 100 wakes in the last hour, and its limit is 100. There is room again at ${clockFrom(total(state).roomAt!)}.`);
+  // Its own limit comes first, and a total never lifts it.
+  expect(agent(state, "flint").reach!.reason).toMatch(/^It had 2 wakes/);
+  state = settled(done(state, { kind: "wake", agentId: "flint", enabled: true, perHour: 30, ...rules(state) }));
+  expect(agent(state, "flint").textsWaiting).toBe(1);
+  // One place: Iris had one wake, Flint two, though the text for Flint is older.
+  state = settled(done(state, { kind: "wake_total", perHour: 101, ...rules(state) }));
+  expect([agent(state, "iris").textsWaiting, agent(state, "flint").textsWaiting, total(state).lastHour]).toEqual([0, 1, 101]);
+  state = settled(done(state, { kind: "wake_total", perHour: 200, ...rules(state) }));
+  expect([agent(state, "flint").textsWaiting, total(state).roomAt]).toEqual([0, null]);
+});
+
+test("a text of the operator wakes its chat at the limits, counts, and takes the others along", () => {
+  const mine = (id: string): IntentBody => ({ kind: "message", to: { kind: "agent", id }, text: "Look now", taskId: null, replyTo: null, ackRequested: false });
+  const total = (now: State) => now.view.waking!.total;
+  let state = settled(seed("Joined chats"));
+  // Flint had its two wakes of this hour, and the whole workspace all of its own.
+  spendTotal(state);
+  expect(agent(state, "flint").reach!.yours).toEqual({ way: "wakes while it listens", reason: null });
+  expect(agent(state, "flint").textsWaiting).toBe(1);
+  state = settled(done(state, mine("flint")));
+  expect(agent(state, "flint")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 3 } });
+  expect(total(state).lastHour).toBe(101);
+  // Sable left two notices unread. That rule holds for the operator too.
+  const { yours } = agent(state, "sable").reach!;
+  expect(yours).toEqual({ way: "on request", reason: wakeReasons.ignored });
+  state = settled(done(state, mine("sable")));
+  expect([last(state).deliveries[0]!.state, total(state).lastHour]).toEqual(["queued", 101]);
+  // Nor does his text get through a switch.
+  state = settled(done(done(state, { kind: "wake_all", enabled: false, ...rules(state) }), mine("iris")));
+  expect([last(state).deliveries[0]!.state, agent(state, "iris").reach]).toEqual(["queued", { way: "on request", reason: wakeReasons.all }]);
+});
+
+test("a Codex chat is shown with the program of its version", () => {
+  const state = seed("Joined chats");
+  const [path, code] = state.view.waking!.codex!.programs;
+  expect(agent(state, "sable").wakeProgram).toEqual({ program: code!.program, from: "vscode", fits: true });
+  expect(agent(state, "iris").wakeProgram).toBeUndefined();
+  agent(state, "sable").claims!.version = "0.1.0";
+  derive(state);
+  // The first one is in a folder where a chat worked, until that folder is removed.
+  expect(agent(state, "sable").wakeProgram).toEqual({ program: code!.program, from: "vscode", fits: false, insteadOf: path!.program });
+  const after = done(state, { kind: "forget_folder", folder: "/work/old-tools", ...rules(state) });
+  expect(agent(after, "sable").wakeProgram).toEqual({ program: path!.program, from: "path", fits: false });
+  expect(after.view.waking!.codex!.folders).toEqual([]);
+});
+
+test("the sentence about the total is the one of the service", () => {
+  const sentence = (name: string) => readFileSync(resolve(name), "utf8").match(/`The whole workspace had[\s\S]*?room again at/)![0]
+    .replace(/total\.|\s+/g, "");
+  expect(sentence("src/preview/rules.ts")).toBe(sentence("../src/dashboard/wake/index.ts"));
+  const refusal = /`Choose at most [^`]*whole workspace\.`/;
+  const words = (name: string) => readFileSync(resolve(name), "utf8").match(refusal)![0].replace(/\$\{[^}]*\}/, "N");
+  expect(words("src/preview/chats.ts")).toBe(words("../src/dashboard/actions/waking.ts"));
 });
 
 function round(state: State, from: string, to: string) {

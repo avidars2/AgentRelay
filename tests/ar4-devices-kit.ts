@@ -205,6 +205,8 @@ export async function scripted(port: number, options: { secret?: string; machine
   const secret = options.secret ?? newIdentitySecret();
   const identity = await deviceIdentity(secret);
   const machine = options.machine ?? "f".repeat(32);
+  // Every line of every connection as it came, also one that no test asked for.
+  const heard: string[] = [];
   async function open(target = port) {
     const socket: TLSSocket = connect({
       host: loopback, port: target, key: identity.key, cert: identity.cert, minVersion: "TLSv1.3",
@@ -213,7 +215,9 @@ export async function scripted(port: number, options: { secret?: string; machine
     socket.on("error", () => {});
     const closed = gone(socket);
     await once(socket, "secureConnect");
-    const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+    const input = createInterface({ input: socket });
+    input.on("line", line => heard.push(line));
+    const lines = input[Symbol.asyncIterator]();
     const say = (frame: object) => socket.write(JSON.stringify(frame) + "\n");
     const hear = async () => {
       const next = await lines.next();
@@ -223,5 +227,5 @@ export async function scripted(port: number, options: { secret?: string; machine
     const hello = await hear();
     return { socket, say, hear, hello, closed };
   }
-  return { secret, machine, fingerprint: shortFingerprint(identity.fingerprint), open };
+  return { secret, machine, heard, fingerprint: shortFingerprint(identity.fingerprint), open };
 }

@@ -20,7 +20,7 @@ export type DeliveryRow = {
 };
 // With when its text was written and the role whose primary it is for, if any.
 export type Addressed = DeliveryRow & { at: number; sender: string; role: Role | null };
-export type Waiting = Addressed & { body: string };
+export type Waiting = Addressed & { body: string; operation: string };
 // Who wrote a waiting text, when and whom it is for, without its body.
 export type WaitingRoute = Pick<DeliveryRow, "message" | "agent" | "copy"> & { at: number; sender: string; role: Role | null };
 export type Filter = { before: number | null; task: string | null; search: string | null;
@@ -120,7 +120,7 @@ export function openStore(db: DatabaseSync) {
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender,
       COUNT(*) FILTER (WHERE d.copy = 1 AND m.sender = ?2) AS senderCopies
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ?1 AND d.state IN ('queued', 'sent')`);
-  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
+  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.operation, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
   const waitingRoles = prepare<{ role: Role }>(`SELECT DISTINCT ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND role IS NOT NULL ORDER BY role`);
