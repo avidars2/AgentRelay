@@ -214,7 +214,7 @@ test("only the limit from orchestrator to builder says what it does to tasks, an
   const already = "Now they ask already, because no orchestrator and builder are both at tier C.";
   await pick("Orchestrators");
   await pick("Reviewers");
-  const tasks = "Tasks from orchestrators to builders then ask you before push, merge, upload and spend too.";
+  const tasks = "Tasks from orchestrators to builders then ask you before push and merge too.";
   // One side at tier C changes nothing, because the narrowest tier counts.
   const own = lines(list()!).filter(text => text!.includes("Tasks from"));
   expect(own).toHaveLength(1);
@@ -243,7 +243,7 @@ test("the note about tasks also stands when only the direction from orchestrator
   expect(there).toMatch(/^There is already a limit from builder to orchestrator with tier B\./);
   expect(there).not.toContain("Tasks from");
   expect(back).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
-  expect(back).toContain("Tasks from orchestrators to builders then ask you before push, merge, upload and spend too. " +
+  expect(back).toContain("Tasks from orchestrators to builders then ask you before push and merge too. " +
     "Now they do not where both agents are at tier C: Iris, Sable.");
   cleanup();
   source.close();

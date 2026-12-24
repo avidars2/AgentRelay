@@ -8,6 +8,7 @@ import {
 } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
+import { tierText } from "../../shared/format";
 import type { PreviewSource } from "../../shared/preview";
 import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
 import { App } from "../../shell/app";
@@ -411,6 +412,8 @@ test("tiers show what they ask, B is the default, and raising to C needs a secon
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm);
   expect(sent).toHaveLength(1);
+  // The words that explain tier C everywhere else.
+  expect(dialog().getByRole("checkbox", { name: /Flint may work at tier C/ })).toHaveAccessibleName(expect.stringContaining(tierText.C.slice("Ask ".length)));
   await user.click(dialog().getByRole("checkbox", { name: /Flint may work at tier C/ }));
   await user.click(confirm);
   expect(sent[1]).toMatchObject({ kind: "tier", agentId: "flint", tier: "C", confirmed: true, policyVersion: 12 });
@@ -574,4 +577,17 @@ test("resuming names the texts that wait, also when no task does", async () => {
   });
   expect(none.getByText("Texts go out again.").parentElement)
     .toHaveTextContent("This page knows of no text that waits. Waking stays off for the whole workspace.");
+});
+
+test("the table of the tiers says the same as the words of each tier", async () => {
+  const { user } = await open("Normal day");
+  await user.click(main().getByText("What each tier asks about"));
+  const table = within(main().getByText("What each tier asks about").closest("details")!);
+  const named = { "Push and merge": /push, merge/, "Upload to an approved destination": /upload/, "Spending within an approved budget": /spend/,
+    Deploy: /deploy/, "Destructive work": /destructive/ };
+  for (const [work, words] of Object.entries(named)) {
+    const cells = within(table.getByRole("row", { name: new RegExp(`^${work}`) })).getAllByRole("cell").map(cell => cell.textContent);
+    expect([work, cells]).toEqual([work, ["Asks you", ...(["B", "C"] as const).map(tier => words.test(tierText[tier]) ? "Asks you" : "Allowed")]]);
+  }
+  expect(table.getByText("A task to upload or spend does not start at any tier, because no profile for it can be set up yet.")).toBeVisible();
 });
