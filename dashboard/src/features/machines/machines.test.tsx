@@ -45,6 +45,9 @@ test("discovered, paired, connected and authorized are separate columns", async 
   expect(host.getByText("No approval needed")).toBeVisible();
   expect(host.queryByText("Paired")).toBeNull();
   expect(detail("Studio Mac")).toHaveTextContent("It runs this workspace, so nobody had to approve it.");
+  expect(host.getByText("This computer")).toBeVisible();
+  expect(detail("Studio Mac")).toHaveTextContent("It does not look for itself. Other computers can find it only while pairing is on.");
+  expect(detail("Studio Mac")).not.toHaveTextContent(/dvertise|iscovered/);
   expect(detail("Studio Mac")).toHaveTextContent("7c1e-40ab-95d2 is its own.");
   expect(detail("Studio Mac")).not.toHaveTextContent(/You approved this machine|you trusted it/);
   expect(within(detail("Studio Mac")).getByText(/runs this workspace, so its trust cannot change/)).toBeVisible();

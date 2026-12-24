@@ -8,7 +8,11 @@ export type Status = { label: string; tone: Tone; detail: string };
 export const presetLabel = (ms: number) =>
   ms < 3_600_000 ? `${ms / 60_000} minutes` : ms < 172_800_000 ? `${ms / 3_600_000} hours` : `${ms / 86_400_000} days`;
 
-export const discovery = (machine: Machine): Status => machine.discovered
+// The service answers searches on the network from its start with pairing on until it ends.
+// It never finds itself, and the page does not hear whether its answers get through.
+const self: Status = { label: "This computer", tone: "neutral",
+  detail: "It does not look for itself. Other computers can find it only while pairing is on." };
+export const discovery = (machine: Machine): Status => machine.host ? self : machine.discovered
   ? { label: "Discovered", tone: "neutral",
       detail: "Advertises AgentRelay on the local network. Discovery alone grants no access." }
   : { label: "Not discovered", tone: "neutral", detail: "Does not advertise on the local network now." };
