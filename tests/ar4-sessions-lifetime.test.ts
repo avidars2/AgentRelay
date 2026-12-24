@@ -393,7 +393,9 @@ test("the store stays open until every connection has closed", async t => {
   await f.restart(false);
 });
 
-test("a client that never reads its answers is disconnected", { timeout: 20_000 }, async t => {
+// The service answers until a megabyte is unread. That takes about a second on
+// a fast computer, and 15 to more than 20 seconds on the hosted Mac runner.
+test("a client that never reads its answers is disconnected", { timeout: 60_000 }, async t => {
   const f = await live(t);
   const client = await f.peer();
   client.socket.pause();

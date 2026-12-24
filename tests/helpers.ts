@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { temporaryHome } from "./temp-home.js";
 import { createInterface } from "node:readline";
 import type { TestContext } from "node:test";
@@ -13,6 +14,16 @@ export function disposable(t: TestContext) {
   const dir = temporaryHome();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+// The installed packages. The check before a push runs the tests in a copy
+// below the checkout, which has no folder of its own for them.
+export function installedPackages() {
+  for (let at = resolve("."); ; at = dirname(at)) {
+    const found = join(at, "node_modules");
+    if (existsSync(join(found, "zod"))) return found;
+    if (dirname(at) === at) throw new Error("The installed packages were not found.");
+  }
 }
 
 // Limit cleanup to the child this test spawned. An unresponsive service

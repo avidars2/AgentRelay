@@ -380,7 +380,8 @@ test("a machine that did not notice a lost link is asked for its guests again", 
   second.tell(list);
   await until(() => second.bodies.some(body => body.op === "text"), "the waiting text");
   f.settled("a guest that is back");
-  assert.equal(asked(), 3);
+  // The answer to the list leaves after the waiting text, so it can arrive later.
+  await until(() => asked() === 3, "the answer to its list");
   f.time.advance(5 * minute);
   await settle();
   assert.equal(asked(), 3);

@@ -1,9 +1,9 @@
 import { test, expect } from "@playwright/test";
 
-test("preview can show an uncertain outcome without external traffic", async ({ page }) => {
+test("preview can show an uncertain outcome without external traffic", { tag: "@smoke" }, async ({ page, baseURL }) => {
   const outside: string[] = [];
   page.on("request", request => {
-    if (new URL(request.url()).hostname !== "127.0.0.1") outside.push(request.resourceType());
+    if (new URL(request.url()).origin !== baseURL) outside.push(request.resourceType());
   });
   await page.goto("/#/A/tasks/laptop-offline");
   await expect(page.getByLabel("Scenario")).toHaveValue("Laptop offline");

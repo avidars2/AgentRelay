@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from "node:fs";
 import { connect } from "node:net";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -17,7 +17,7 @@ import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { delivery, fakeProvider, grant, guest, rawGuest, reaches, relay, settle, tell, text } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
 import { within } from "./ar4-host-support.js";
-import { cleanupChild, disposable } from "./helpers.js";
+import { cleanupChild, disposable, installedPackages } from "./helpers.js";
 
 const slow = { timeout: 60_000 };
 
@@ -523,7 +523,7 @@ test("join says so where it is not part of the kit", slow, async t => {
   const root = disposable(t);
   for (const name of ["coordinate", "coordination", "lan-peer", "neon", "wire"]) cpSync(`dist/src/${name}.js`, join(root, `${name}.js`));
   cpSync("package.json", join(root, "package.json"));
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
+  symlinkSync(installedPackages(), join(root, "node_modules"), "junction");
   const child = spawn(process.execPath, [join(root, "coordinate.js"), "join", "/provider"], { stdio: ["ignore", "ignore", "pipe"] });
   cleanupChild(t, child);
   let errors = "";

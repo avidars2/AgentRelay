@@ -1,9 +1,6 @@
-import { defineConfig } from "@playwright/test";
+import { config, evidence } from "./e2e/support/config";
 
-const url = "http://127.0.0.1:4173";
-export default defineConfig({
-  testDir: "e2e",
-  outputDir: "../ignored/ar4/browser",
-  use: { baseURL: url, viewport: { width: 1280, height: 800 } },
-  webServer: { command: "npm run preview", url, reuseExistingServer: false }
-});
+// npm run e2e, the small run for every change and for CI. It takes only the tests
+// with the tag @smoke. npm run e2e:full takes all of them, see e2e/full.config.ts.
+if (evidence) throw Error("Evidence needs every test. Use DASHBOARD_EVIDENCE=1 npm run e2e:full.");
+export default config({ projects: [{ name: "smoke", grep: /@smoke/ }] });
