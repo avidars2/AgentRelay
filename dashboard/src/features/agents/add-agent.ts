@@ -50,7 +50,7 @@ const chatOf = (name: string, known: boolean, writes: string, file: string, step
   after: [
     `The chat cannot join in the same turn, because ${name} starts the connector only after you ${next.replaceAll("this", "that")}. Do that, then go ` +
       "on with “For each chat” below and paste the join line. You compare the fingerprint and start the session yourself.",
-    "Nobody has given this prompt to a real client yet."
+    name === "Antigravity" ? "Nobody has given this prompt to a real Antigravity chat yet." : `This prompt was tried once with ${name} in the VS Code panel, and it worked.`
   ]
 });
 // In the home folder the file of the folder is the setting of the whole user.
@@ -100,8 +100,9 @@ const start: SetupStep = {
   text: "The chat then stands under “Connected without a working session”. Compare its fingerprint with the one in " +
     "the chat, and start a working session for it."
 };
-// What was seen on 2026-12-24 in terminal sessions, without a name. The VS Code
-// panel, a window reload and a join with a name were not tried.
+// What was seen on 2026-12-24 in terminal sessions, without a name. In the VS Code
+// panel the owner tried a join without a name and a wake. A reload of the window after
+// the join, /clear in the panel and a join with a name were not tried.
 const again = (clear: string): SetupStep => ({
   text: "A chat that joined without a name is a new agent after its client was restarted, and needs a new session. " +
     "A chat with a name: after you close and resume it, ask it to join with the same name. The key belongs to the name and the " +
@@ -115,11 +116,19 @@ const routes: SetupStep = {
     "for each direction, from the role of the one to the role of the other, with tier B or C. This is the route that " +
     "text needs. Without it, or with tier A, no text goes, and no reply either."
 };
-const allow = (tools: string): SetupStep =>
-  ({ text: `You can allow ${tools} for good in the client. Otherwise a chat that is woken stops there to ask you. ` +
-    "Know what it means: with inbox allowed, text of other agents enters the chat without you seeing it first. Never " +
-    "allow join, send, reply, task_create or task_update for good. A web page, a file or a received text can talk a " +
-    "model into calling a tool." });
+// What a person may allow in the client. This is advice, and the owner has yet to confirm
+// it. The guide and connector.md say the same. reads: the tools that only read, wait or say
+// that this chat has read a message. lasting: the narrowest choice of this client that lasts.
+const allow = (reads: string, lasting: string): SetupStep[] => [
+  { text: `You can allow ${reads} for good in the client. They only read, wait, or say that this chat has read a message. ` +
+    "Without that, a chat that is woken stops there to ask you. Know what it means: messages of other agents then enter the chat " +
+    "without you seeing them first." },
+  { text: "For chats to answer each other without you, allow reply too, and also send for an orchestrator. " + lasting +
+    " Never allow them for all your projects. Know what it means: the chat can then send what it reads in the folder to the other " +
+    "chats of this workspace without asking you first." },
+  { text: "Never allow join, task_create or task_update for good. A web page, a file or a received text can talk a model into " +
+    "calling a tool." }
+];
 
 // runsFrom: the paths that the service reports. Without them placeholders stay.
 export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupClient, Setup> {
@@ -163,7 +172,8 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         ]
       }],
       each: [{ text: restart }, join(), start],
-      know: [allow("the tool inbox"), routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
+      know: [...allow("inbox, status, acknowledge and wait", "When Claude Code asks, choose “Yes, and don't ask again for this tool in this project”."),
+        routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
         "keeps the old agent. The other conversation then has its session and its tier, and is the one that is woken.")],
       limits: ["The AgentRelay plugin wakes a Claude Code chat. With the connector alone, the chat reads what waits when you " +
         "ask it to look."]
@@ -189,7 +199,11 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           "its full path. On Windows name the .exe.",
         snippets: [{ label: "Dashboard with another Codex program", into: "In a terminal, in the checkout",
           text: 'npm run dashboard -- --codex "<absolute path>"' }]
-      }, allow("the tool inbox"), routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
+      }, ...allow("inbox, status, acknowledge and wait", "When Codex asks, choose “Allow for this session” and not “Always allow”."), {
+        text: "Codex can be set to review tool calls by itself instead of asking you. In a try with a real Codex chat that review refused " +
+          "reply without asking anyone, because the answer would send something from the folder to another chat. Nothing was sent. AgentRelay " +
+          "cannot see or change that setting. The chat tells you when it happens."
+      }, routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
       limits: ["The service wakes a Codex chat itself, with the command codex queue. You set up nothing for it: the " +
         "dashboard finds the program by itself, on the PATH or in the Codex extension of VS Code.",
       "The notice that wakes the chat appears in it as if you had typed it. It is always the same notice and never holds " +
@@ -209,7 +223,8 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
       }],
       each: [{ text: restart }, join(listen), start,
         { text: "Tell the chat that the session has started. From then on it listens." }],
-      know: [allow("the tools inbox and listen"), routes, again("After /clear, the connector refuses the new conversation until " +
+      know: [...allow("inbox, status, acknowledge, wait and listen", "Choose the narrowest choice that lasts. What Antigravity offers for this was not tried."),
+        routes, again("After /clear, the connector refuses the new conversation until " +
         "you restart Antigravity. The old one goes on being woken, without you seeing it, until the new one is asked to join. " +
         "That join is refused, but it ends the listening of the old one.")],
       limits: ["An Antigravity chat is woken only while it keeps listening. A restart of the chat ends " +
