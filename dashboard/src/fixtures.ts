@@ -2,7 +2,7 @@ import { intentKinds } from "./preview/kinds";
 import { refreshWaiting, send } from "./preview/messages";
 import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
 import { derive } from "./preview/rules";
-import { agents, machines, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
+import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
 import { advance, createTask, findTask } from "./preview/tasks";
 import type { State } from "./preview/types";
 import type { Address, Role, Scenario, WorkspaceView } from "./contracts";
@@ -39,12 +39,17 @@ export function seed(scenario: Scenario): State {
     view: {
       id: "studio-demo", name: "Example Game Studio", version: 1, policyVersion: 7, mode: "preview", now: seedTime,
       frozen: false, machines: structuredClone([...machines, story.extraMachine]),
-      clients: [{ id: story.client, machine: "remote", fingerprint: "c62e-0f94-ab71", connectedAt: seedTime - 11 * 60_000 }],
+      clients: [{ id: story.client, machine: "remote", fingerprint: "c62e-0f94-ab71", connectedAt: seedTime - 11 * 60_000,
+        ...story.claims && { claims: { ...story.claims } } }],
       agents: structuredClone(agents), tasks: [], approvals: [], messages: [], omitted: { tasks: 0, messages: 0 },
-      routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" }],
-      capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])), ...story.unavailable }
+      routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
+        ...story.routes ?? []],
+      ...story.joined && structuredClone(story.joined),
+      capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
+        ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, moving: [], following: []
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, refusedWakes: [], depths: {}, handed: {},
+    written: {}, answered: {}, copies: {}, moving: [], following: []
   };
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))

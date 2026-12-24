@@ -72,6 +72,9 @@ function sent(deliveries: Delivery[]) {
       `${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
+// Issue #62 connects these.
+const noWaking: Capability = { available: false, reason: "Waking chats is not part of this workspace service yet." };
+
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
 export function createActionProvider(options: ActionOptions): ActionProvider & {
@@ -99,6 +102,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
+      wake: noWaking, wake_all: noWaking,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
       device
     } satisfies Record<IntentKind, Capability>;
@@ -146,6 +150,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "grant": return grant(step, intent, sessions!, db);
       case "session": return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
+      // Refused before: this service does not wake chats yet.
+      case "wake": case "wake_all": throw Error("Not available");
       // The same holds for these two.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
       case "chain_resume": return chainResume(step, intent);
@@ -259,6 +265,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // keep the current key needs no credential store. It refuses the rest.
     const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
     if (!answers && !able.available) return denied("unavailable", able.reason);
+    // A choice that would be dropped must not look as if it was stored.
+    const wake = capabilities().wake;
+    if (intent.kind === "grant" && intent.wake && !wake.available) return denied("unavailable", wake.reason);
     if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
       return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }

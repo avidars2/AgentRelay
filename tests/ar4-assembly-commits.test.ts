@@ -90,7 +90,10 @@ test("every action and every agent command reaches the view without being asked"
   const kinds = Object.keys(f.app.actions.capabilities());
   const commands = ["create", "deliver", "accept", "start", "acknowledge", "correct", "cancel", "interrupt", "report", "verify",
     "conflict", "block", "usage"].map(name => `agent ${name}`);
-  assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)), []);
+  // Issue #62 connects these. As soon as one is available, it has to commit here too.
+  const off = Object.entries(f.app.actions.capabilities()).filter(([, item]) => !item?.available).map(([kind]) => kind);
+  assert.deepEqual([...kinds, ...commands].filter(kind => !f.committed.has(kind)),
+    ["wake", "wake_all"].filter(kind => off.includes(kind)));
 });
 
 test("access and machine actions are told in the history with the agent's name", async t => {

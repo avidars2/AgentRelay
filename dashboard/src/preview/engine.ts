@@ -1,6 +1,7 @@
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
+import * as chats from "./chats";
 import { expireWaiting, moveMessage, send } from "./messages";
 import * as people from "./people";
 import { findAgent, isReachable, primaryOf } from "./rules";
@@ -90,19 +91,27 @@ const direct = { deliver: "deliver", correct: "correct", cancel: "cancel", inter
 
 // These only take authority away, so old rules never stop them.
 const protective = (body: IntentBody) => body.kind === "revoke" ||
-  (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused);
+  (body.kind === "freeze" && body.enabled) || (body.kind === "pause" && body.paused) ||
+  ((body.kind === "wake" || body.kind === "wake_all") && !body.enabled);
 
 function perform(state: State, body: IntentBody): string {
   const { view } = state;
   // A decision checks its task first, so a closed task is called closed.
   if ("policyVersion" in body && body.kind !== "decide" && !protective(body)) checkPolicy(state, body.policyVersion);
   switch (body.kind) {
-    case "freeze": return people.freeze(state, body);
+    case "freeze": {
+      const summary = people.freeze(state, body);
+      if (!body.enabled) chats.letGoOn(state);
+      return summary;
+    }
     case "decide": return decide(state, body);
     case "message": {
       const { kind: _, ...message } = body;
       const summary = send(state, "operator", { ...message, kind: "instruction" });
-      state.moving.push(view.messages.at(-1)!.id);
+      const sent = view.messages.at(-1)!;
+      state.moving.push(sent.id);
+      // A role that nobody holds is no agent yet.
+      if (sent.deliveries.some(item => findAgent(view, item.agent))) chats.letGoOn(state);
       return summary;
     }
     case "create": return createTask(state, "operator", body.task);
@@ -111,13 +120,22 @@ function perform(state: State, body: IntentBody): string {
     case "grant": return people.grant(state, body);
     case "role": return people.changeRole(state, body);
     case "replace": return people.replace(state, body);
-    case "tier": return people.changeTier(state, body);
-    case "route": return people.changeRoute(state, body);
-    case "pause": return people.pause(state, body);
+    case "tier": case "route": {
+      const summary = body.kind === "tier" ? people.changeTier(state, body) : people.changeRoute(state, body);
+      chats.failClosed(state);
+      return summary;
+    }
+    case "pause": {
+      const summary = people.pause(state, body);
+      if (!body.paused) chats.letGoOn(state);
+      return summary;
+    }
     case "session": return people.extend(state, body);
     case "revoke": return people.revoke(state, body);
-    case "chain": return people.chain(state, body);
-    case "chain_resume": return people.chainResume(state);
+    case "wake": return chats.setWake(state, body);
+    case "wake_all": return chats.setWakeAll(state, body);
+    case "chain": return chats.setChain(state, body);
+    case "chain_resume": return chats.chainResume(state);
     case "device": return people.device(state, body);
     default: return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",

@@ -2,6 +2,7 @@ import { ArrowRight, type LucideIcon, MessageSquare, Monitor, UserRound } from "
 import { useId, useState, type ReactNode } from "react";
 import type { Section, TaskView } from "../../contracts";
 import { Button, Chip, Empty, Progress } from "../../components/ui";
+import { AgentChats } from "../../features/agents";
 import { useAlerts, type Alert } from "../../features/notifications";
 import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
@@ -184,7 +185,7 @@ export function Today() {
         <Waiting tasks={work.waiting} />
         <Results limit={idle ? resultsShown * 2 : resultsShown} />
       </div>
-      <aside className="b-side" aria-label="People and machines"><Team /></aside>
+      <aside className="b-side" aria-label="People and machines"><Team /><AgentChats /></aside>
     </div>
   </div>;
 }

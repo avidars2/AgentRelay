@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Section } from "../../contracts";
 import { Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge } from "../../components/ui";
-import { AgentDetail } from "../../features/agents";
+import { AgentChats, AgentDetail } from "../../features/agents";
 import { roleName } from "../../features/agents/model";
 import { ApprovalDetail, FrozenWork } from "../../features/approvals";
 import { MachineDetail, useMachineChoice } from "../../features/machines";
@@ -64,6 +64,7 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
             <Progress value={task.progress} label={`Progress of ${task.title}`} /></span>
         </button></li>)}</ul> : <p className="text-muted">No agent reports running work.</p>}
     </section>
+    <AgentChats />
     {!alerts.length && !running.length && done.length > 0 && <section className="c-group" aria-label="Finished">
       <h3>Finished</h3>
       <ul>{done.map(item => <li key={item.key}><button type="button" className="c-item" data-tone="ok"

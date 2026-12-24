@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState, type ComponentType, type 
 import type { Agent, Role } from "../../contracts";
 import type { MenuItem } from "../../components/menu";
 import { useWorkspace } from "../../shared/workspace";
+import { WakeFlow } from "./chats";
 import { GrantFlow } from "./grant-flow";
 import { findAgent, firstBlock, position, replacements, sessionGate, takeoverGate } from "./model";
 import { ReplaceFlow, RoleFlow } from "./role-flow";
@@ -15,7 +16,8 @@ export type AgentAction =
   | { kind: "pause"; agentId: string; paused: boolean }
   // One side is given, the other is chosen in the dialog.
   | { kind: "handoff"; taskId: string | null; targetId: string | null }
-  | { kind: "grant"; clientId: string };
+  | { kind: "grant"; clientId: string }
+  | { kind: "wake"; agentId: string };
 export type Flow = { open: boolean; onOpenChange: (open: boolean) => void };
 export type FlowOf<K extends AgentAction["kind"]> = { action: Extract<AgentAction, { kind: K }> } & Flow;
 
@@ -49,6 +51,7 @@ function ActionFlow({ action, ...flow }: { action: AgentAction } & Flow) {
     case "pause": return <PauseFlow action={action} {...flow} />;
     case "handoff": return <HandoffFlow action={action} {...flow} />;
     case "grant": return <GrantFlow action={action} {...flow} />;
+    case "wake": return <WakeFlow action={action} {...flow} />;
   }
 }
 

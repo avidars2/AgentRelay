@@ -1,6 +1,7 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
 import { held } from "../shared/held";
-import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive } from "./rules";
+import { handedOver } from "./chats";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -59,7 +60,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
-function settle(state: State, message: Message, deliveries: Delivery[]) {
+export function settle(state: State, message: Message, deliveries: Delivery[]) {
   message.deliveries = deliveries;
   const entry = state.history.find(item => item.id === message.id);
   if (entry) entry.deliveries = structuredClone(deliveries);
@@ -98,7 +99,10 @@ export function expireWaiting(state: State) {
     if (entry) entry.important = true;
     expired = true;
   }
-  if (expired) state.view.version++;
+  if (expired) {
+    reportReach(state);
+    state.view.version++;
+  }
   return expired;
 }
 
@@ -144,13 +148,16 @@ export function moveMessage(state: State): boolean {
       const agent = findAgent(view, item.agent);
       if (item.state === "queued") {
         const waits = barrier(view, message, agent);
-        return waits ? { ...item, ...waits } : { ...item, state: "delivered", reason: null };
+        if (waits) return { ...item, ...waits };
+        handedOver(state, message.id, agent!);
+        return { ...item, state: "delivered", reason: null };
       }
       const answers = item.state === "delivered" && message.ackRequested && state.moving.includes(message.id);
       return answers && agent && canAnswer(view, agent) ? { ...item, state: "acknowledged" } : item;
     });
     if (JSON.stringify(moved) === JSON.stringify(message.deliveries)) continue;
     settle(state, message, moved);
+    reportReach(state);
     view.version++;
     return true;
   }

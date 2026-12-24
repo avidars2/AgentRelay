@@ -5,7 +5,7 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -51,6 +51,34 @@ export type Claims = {
   // How it says that it can be woken.
   wake: WakeRoute | "none";
 };
+// How a waiting text reaches this agent now. The service decides which way
+// applies. In the first two the chat's client starts a turn by itself.
+export const reachWays = ["wakes", "wakes while it listens", "at the next turn", "listens", "on request"] as const;
+export type Reach = {
+  way: typeof reachWays[number];
+  // Why nothing can wake this agent now. Null while something can.
+  reason: string | null;
+};
+export type WakeSetting = {
+  enabled: boolean;
+  // Most wakes in one hour. The service enforces it.
+  perHour: number;
+};
+export type WakeCount = {
+  // Day of the service's own calendar, as 2026-12-24.
+  day: string;
+  route: WakeRoute;
+  // read: the chat looked at its inbox afterwards, the only proof of a wake.
+  // asked: no look yet. unread: it did not look. refused: its client or the
+  // operator's stop in that chat did not allow it.
+  outcome: "read" | "asked" | "unread" | "refused";
+  count: number;
+};
+export type Wakes = {
+  lastHour: number;
+  // Newest day first, only days and outcomes with a count.
+  days: WakeCount[];
+};
 // A chain of texts between agents that reached the limit. It leaves the list
 // when the operator starts all chains again.
 export type EndedChain = {
@@ -94,6 +122,11 @@ export type Agent = {
   // Null: nothing is known now, because it is no chat that joined, or its
   // connection ended and the service forgot what it said.
   claims?: Claims | null;
+  // Absent or null: how text reaches it is not reported.
+  reach?: Reach | null;
+  // Null: waking does not apply to this agent, for example a managed guest.
+  wake?: WakeSetting | null;
+  wakes?: Wakes;
   // Another agent with a running session names the same chat for waking, or did
   // before its connection ended. The service wakes neither of them. Absent: nobody does, or it is not reported.
   wakeShared?: true;
@@ -228,8 +261,13 @@ export type WorkspaceView = {
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
-  // How many texts agents may write to each other in a row without an action
-  // of the operator, the highest limit accepted, and what ended there. perAgent:
+  // Waking in the whole workspace. perHour is the start value for a new
+  // session, mostPerHour the highest limit that the service accepts.
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number };
+  // Once a service has sent waking or chains it keeps sending them: a delta can
+  // change a field of the view, but not take it away.
+  // How many texts agents may write to each other in a row until the operator
+  // takes part again, the highest limit accepted, and what ended there. perAgent:
   // how many texts one agent may write to agents without it, read or not, and as
   // many to the operator. copiesFull: agents that cannot write now, because the
   // orchestrator has too many unread copies. That ends when it reads them.
@@ -245,6 +283,7 @@ export type WorkspaceView = {
 // Task intents name the exact version that the operator saw. Authority intents
 // name the policy version. Turning freeze on, turning pause on and revoke are
 // protective. They only take authority away, so they are never refused as stale.
+// The same holds for turning waking off, for one agent and for all.
 type TaskTarget = { taskId: string; taskVersion: number };
 type PolicyTarget = { policyVersion: number };
 export type NewTask = {
@@ -274,8 +313,9 @@ export type IntentBody =
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
   | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
   // Starts a session for a listed client. confirmed is required for tier C.
+  // Without wake the service uses its start values.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+      durationMs: typeof sessionPresets[number]; wake?: WakeSetting } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -290,6 +330,9 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // Waking of one agent, and of the whole workspace.
+  | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
+  | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)

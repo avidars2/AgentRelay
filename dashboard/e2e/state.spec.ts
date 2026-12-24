@@ -6,7 +6,7 @@ for (const design of variations) test(`${design} keeps section and scenario on e
   const switchTo = (next: string) => page.getByRole("group", { name: "Design" }).locator("label").filter({ has: page.locator(`input[value=${next}]`) }).click();
   for (const [index, scenario] of scenarios.entries()) {
     // All sections come up once for each design, and all scenarios.
-    const section = sections[index]!;
+    const section = sections[index % sections.length]!;
     await open(page, design, section, scenario);
     for (const other of variations.filter(item => item !== design)) {
       await switchTo(other);

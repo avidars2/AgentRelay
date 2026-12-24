@@ -1,0 +1,78 @@
+// How text reaches an agent, in words. What a client says about itself is
+// always worded as its own claim. The service decides which way applies.
+import type { Agent, Claims, EndedChain, Message, Reach, WakeCount, WorkspaceView } from "../../contracts";
+import { count } from "./model";
+
+const clients: Record<Claims["client"], string> = {
+  "claude-code": "Claude Code", codex: "Codex", antigravity: "Antigravity", other: "another client"
+};
+export const saysItIs = ({ client, version }: Claims) =>
+  `Says it is ${clients[client]}${version === null ? "" : ` ${visible(version)}`}`;
+
+// Characters that show nothing or turn the direction of text around are drawn
+// as escapes, as the connector does, so a name cannot be shown reversed.
+export const visible = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu,
+  found => found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
+
+export const wayText: Record<Reach["way"], string> = {
+  "wakes": "When a text waits, its client starts a turn by itself.",
+  "wakes while it listens": "When a text waits, its client starts a turn by itself, but only while the chat keeps " +
+    "listening. A restart of the chat ends that, until you ask it to listen again.",
+  "at the next turn": "It reads what waits when its next turn starts.",
+  "listens": "It keeps a turn open and waits for text in it.",
+  "on request": "It reads what waits when you ask the chat to look."
+};
+export const sharedNote = "Another agent names the same chat for waking, so neither of the two is woken, also while one of " +
+  "them is away. Revoke the session that is not needed. If one chat has the connector twice, set it up only once.";
+export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
+  ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
+export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
+
+const outcomes: Record<WakeCount["outcome"], string> = {
+  read: "read", asked: "not answered yet", unread: "not read", refused: "refused"
+};
+const routes: Record<WakeCount["route"], string> = {
+  "claude-code": "the Claude Code plugin", codex: "the Codex queue", listen: "the listen tool"
+};
+// One line for each day and route, newest first.
+export function wakeLines(days: WakeCount[]) {
+  const lines = new Map<string, WakeCount[]>();
+  for (const row of days) {
+    const key = `${row.day} ${row.route}`;
+    lines.set(key, [...lines.get(key) ?? [], row]);
+  }
+  return [...lines].map(([key, rows]) => {
+    const { day, route } = rows[0]!;
+    const date = new Date(`${day}T00:00:00Z`);
+    return { key, total: count(rows.reduce((sum, row) => sum + row.count, 0), "wake"),
+      day: Number.isNaN(date.getTime()) ? day
+        : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
+      detail: rows.map(row => `${row.count} ${outcomes[row.outcome]}`).join(", "), route: routes[route] };
+  }).sort((a, b) => b.key.localeCompare(a.key));
+}
+
+export const waitingTexts = (view: WorkspaceView, agentId: string): Message[] => view.messages
+  .filter(message => message.deliveries.some(item => item.agent === agentId && item.state === "queued"))
+  .sort((a, b) => a.at - b.at);
+// The service can count texts that this view leaves out.
+export const waitingCount = (view: WorkspaceView, agent: Agent) =>
+  Math.max(agent.textsWaiting ?? 0, waitingTexts(view, agent.id).length);
+
+// Null while it is no whole number above zero. The service sets the highest.
+export function wholeNumber(text: string) {
+  const value = Number(text);
+  return text.trim() && Number.isInteger(value) && value > 0 ? value : null;
+}
+
+// Why the service took a text of an agent or not, in plain words. The service
+// stores nothing for a refused text. It reports only the first two and copy_full.
+export const refusals = {
+  chain_ended: (most: number) => `The chain reached its limit of ${count(most, "text")} in a row.`,
+  write_limit: (most: number | undefined, reader: "you" | "agents") =>
+    `It wrote ${most === undefined ? "too many texts" : count(most, "text")} to ${reader} since you last took part.`,
+  copy_full: (reader: string) => `Too many copies wait for ${reader}, who gets a copy of each text between other agents.`,
+  reader_full: "When too many texts wait for it, the service refuses more until it reads them."
+};
+export const whyEnded = ({ to, limit }: EndedChain, chains: NonNullable<WorkspaceView["chains"]>) => limit !== "perAgent"
+  ? refusals.chain_ended(chains.limit)
+  : refusals.write_limit(chains.perAgent, to.kind === "agent" && to.id === "operator" ? "you" : "agents");

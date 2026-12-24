@@ -4,6 +4,7 @@ import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
+import { ClaimFacts } from "./chats";
 import { byRank, capital, findAgent, firstBlock, hierarchy, position, type Branch } from "./model";
 
 // One position of a role. Dropping an agent here opens the role preview.
@@ -88,6 +89,7 @@ function Waiting({ client }: { client: Client }) {
     <span className="text-muted">
       {client.connectedAt === null ? "Connection time not reported" : `Connected ${ago(view, client.connectedAt)}`}
     </span>
+    {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} /></span>}
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}

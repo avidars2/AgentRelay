@@ -17,7 +17,7 @@ const kept = {
   reconcile: ["taskVersion", "outcome"],
   handoff: ["taskVersion", "target"],
   retire: ["taskVersion", "outcome"],
-  grant: ["role", "tier", "confirmed", "durationMs", "policyVersion"],
+  grant: ["role", "tier", "confirmed", "durationMs", "wake", "policyVersion"],
   role: ["role", "primary", "policyVersion"],
   replace: ["replacementId", "tasks", "policyVersion"],
   tier: ["tier", "confirmed", "policyVersion"],
@@ -25,6 +25,8 @@ const kept = {
   pause: ["paused", "policyVersion"],
   session: ["confirmed", "durationMs", "policyVersion"],
   revoke: ["policyVersion"],
+  wake: ["enabled", "perHour", "policyVersion"],
+  wake_all: ["enabled", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
   device: ["action"]
