@@ -576,6 +576,13 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   return {
     transport, arrival, sync,
+    // Whether the machine of this chat is linked and does not name it any more. A
+    // full list may leave chats out, so then nobody knows.
+    unlisted(agent: string) {
+      const chat = remotes.get(agent);
+      const peer = chat && peers.get(chat.machine);
+      return !!peer && peer.listed !== null && peer.told.length < maxChats && !peer.told.some(item => item.chat === chat!.chat);
+    },
     // The message service and the freeze of other machines exist later.
     begin(service: MessageService, freezeOf: (machine: string) => boolean) {
       messages = service;
@@ -606,6 +613,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       together(() => {
         for (const entry of peer.chats.values()) entry.disconnect?.();
         placeAll();
+        // What it listed is not known any more, also without a connected chat.
+        changed();
       });
       for (const { id, state } of mine(machine, peer)) if (state === "sent") outcome(id, { state: "unknown", reason: reasons.lost });
     },

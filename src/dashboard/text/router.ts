@@ -2,10 +2,11 @@
 // text. What an agent was first stays so while its session exists, so a guest
 // can never write by calling itself a client later.
 import type { DatabaseSync } from "node:sqlite";
+import type { AgentKind } from "../../../dashboard/src/contracts.js";
 import type { TextTransport } from "../messages/transport.js";
 
 // remote: a chat that joined the service of a paired machine (#64).
-export type Kind = "guest" | "client" | "remote";
+export type Kind = AgentKind;
 const neither = { state: "unsupported", reason: "This agent has not said that it takes text. " +
   "It does so when its chat joins through the AgentRelay connector." } as const;
 

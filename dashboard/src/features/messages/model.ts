@@ -1,5 +1,6 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
 import { usedUp, type Tone } from "../../shared/format";
+import { elsewhere } from "../../shared/elsewhere";
 import { held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 
@@ -108,9 +109,11 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
 export function roleWait(view: WorkspaceView, role: Role): string | null {
   const [primary] = reach(view, { kind: "role", role }).agents;
   if (primary && primary.session!.expires > view.now) return null;
+  // Such a chat never takes that place, so it does not end the wait.
+  const other = role !== "reviewer" && view.agents.some(agent => agent.role === role && agent.session && elsewhere(view, agent) !== null);
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
       `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
-    holdLimit;
+    (other ? ` A chat on another computer does not count: this computer needs a primary ${role} of its own.` : "") + holdLimit;
 }
 
 export function recipientLabel(view: WorkspaceView, to: Address, delivery: Delivery, nameOf: (id: string) => string) {

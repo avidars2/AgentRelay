@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import type { Agent, Role } from "../../contracts";
 import type { MenuItem } from "../../components/menu";
+import { primaryBar } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
 import { WakeFlow } from "./chats";
 import { GrantFlow } from "./grant-flow";
@@ -87,8 +88,11 @@ export function useAgentMenu(agent: Agent): (MenuItem | "separator")[] {
   const { start } = useAgentActions();
   const active = sessionGate(view, agent);
   const paused = !!agent.session?.paused;
+  const bar = primaryBar(view, agent, agent.role);
   return [
-    { label: `Make ${position(agent.role, !agent.primary)}`, gate: firstBlock(can("role"), active),
+    { label: `Make ${position(agent.role, !agent.primary)}`,
+      gate: firstBlock(can("role"), active, agent.primary || !bar ? { available: true }
+        : { available: false, reason: bar }),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: !agent.primary }) },
     { label: "Change role or position", gate: firstBlock(can("role"), active),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: agent.primary }) },

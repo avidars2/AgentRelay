@@ -766,16 +766,23 @@ It chooses no words that a person or a chat reads as those of the service.
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
   for 24 hours. Otherwise it is `null`.
-- **A chat of another machine is never the primary orchestrator here**, because a
-  copy never crosses. A session with that role makes it a supporting one, also
-  when nobody holds the role or the session of the holder has just ended. That
-  holder keeps the place and is primary again when its session is extended. The
-  operator cannot make the other chat primary with the role action or as a
-  replacement. Guests are not chats of this kind, and other roles have no such rule.
+- **No task goes to a chat of another machine, and none waits for one.** It can
+  run no task command. Handing a task to it, and a replacement that passes a task
+  to it, are refused, also when it would only direct the task.
+- **Such a chat is never the primary orchestrator or the primary builder here.**
+  A copy never crosses, and an offered task waits for the primary builder. A
+  session with one of these roles makes it a supporting one, also when nobody
+  holds the role or the session of the holder has just ended. That holder keeps
+  the place and is primary again when its session is extended. The operator cannot
+  make the other chat primary with the role action or as a replacement. Guests are
+  not chats of this kind.
+- It can be the primary reviewer. That place only decides where a text for the
+  role goes. A check by an independent reviewer is for each reviewer of this
+  machine, and waits while there is none.
 - Each machine has a primary orchestrator of its own, or none. Without one it is
   as on a single machine: there is no copy, and the text goes.
-- The cost: a text to the role `orchestrator` waits while this machine has no
-  primary one, also when a chat of another machine has the role. An agent can
-  still write to that chat by its id.
+- The cost: a text to the role `orchestrator` or `builder` waits while this machine
+  has no primary one, also when a chat of another machine has the role. An agent
+  can still write to that chat by its id.
 - An operator writes only to chats of his own machine. His text to another one is
   `unsupported`.

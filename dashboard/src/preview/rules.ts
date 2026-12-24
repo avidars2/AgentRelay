@@ -4,6 +4,7 @@ import type {
   Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
+import { ownOperator } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { need, type Meta, type State } from "./types";
 
@@ -69,7 +70,7 @@ export const assignmentTier = (view: WorkspaceView, origin: Agent) =>
   effectiveTier(view, origin, { role: "builder", tier: "C" });
 
 export const isReachable = (view: WorkspaceView, agent: Agent) =>
-  view.machines.some(machine => machine.id === agent.machine && machine.connected);
+  !agent.unlisted && view.machines.some(machine => machine.id === agent.machine && machine.connected);
 export const isOutOfUsage = ({ usage }: Agent) =>
   !!usage && usage.limit !== null && usage.used >= usage.limit;
 
@@ -140,8 +141,15 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
 
 export function reportReach(state: State) {
   const { view } = state;
+  // Chats of another computer: nothing here wakes them, and only their own
+  // operator writes to them.
+  for (const [id, claims] of Object.entries(state.away)) {
+    const agent = findAgent(view, id)!;
+    Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
+      messaging: { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
+  }
   for (const agent of view.agents) {
-    if (!agent.claims) continue;
+    if (!agent.claims || state.away[agent.id]) continue;
     if (agent.wakes) agent.wakes.lastHour = (state.woken[agent.id] ?? []).filter(at => at > view.now - hourMs).length;
     if (isActive(view, agent) && rivals(state, agent).some(other => isActive(view, other))) agent.wakeShared = true;
     else delete agent.wakeShared;
@@ -264,9 +272,12 @@ export function derive(state: State) {
   for (const agent of view.agents) {
     agent.reportsTo = boss(view, agent);
     const machine = view.machines.find(item => item.id === agent.machine);
+    // Nothing is known of it while its computer is away.
+    if (state.unlisted.includes(agent.id) && machine?.connected) agent.unlisted = true;
+    else delete agent.unlisted;
     agent.state = !agent.session ? "expired"
       : !machine || machine.connected === null ? "unknown"
-      : !machine.connected ? "offline"
+      : !machine.connected || agent.unlisted ? "offline"
       : !isActive(view, agent) ? "expired"
       : agent.session.paused ? "paused"
       : isOutOfUsage(agent) ? "usage limited"

@@ -20,12 +20,13 @@ export type Link = {
   fingerprint: string;
   machine: string | null;
   // A chat that another machine speaks for. It is never the primary
-  // orchestrator here, because copies do not cross. Not set for a guest.
+  // orchestrator here, because copies do not cross, and never the primary
+  // builder, because tasks do not either. Not set for a guest.
   remoteChat?: true;
   // Closes the connection. Called when its session is revoked.
   end(): void;
 };
-export type Connected = { fingerprint: string; machine: string | null; connectedAt: number };
+export type Connected = { fingerprint: string; machine: string | null; connectedAt: number; remoteChat?: true };
 
 export type SessionFacts = {
   // A label for people. It identifies nobody. Null when none was given.
@@ -252,7 +253,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
     if (prior && Number(prior.expires) <= tx.now) tx.run({ op: "revoke", session: prior.session });
-    const supporting = link.remoteChat && input.role === "orchestrator";
+    const supporting = link.remoteChat && input.role !== "reviewer";
     const result = tx.run({ ...input, op: "grant", ...supporting ? { supporting } : {} });
     db.prepare("INSERT INTO dash_sessions (session, name, machine) VALUES (?,?,?)")
       .run(String(result.session), name, link.machine);
@@ -447,7 +448,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // Every authenticated connection, with or without a session. This and
     // onChange are the clients option of the state provider.
     connected: (): Connected[] => [...links.values()]
-      .map(({ fingerprint, machine, connectedAt }) => ({ fingerprint, machine, connectedAt })),
+      .map(({ fingerprint, machine, connectedAt, remoteChat }) => ({ fingerprint, machine, connectedAt, ...remoteChat && { remoteChat } })),
 
     // The clients that wait for a first session. One whose session ended is
     // still that agent and is shown as expired, so it is not listed here.
