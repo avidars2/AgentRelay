@@ -69,7 +69,7 @@ export class Link {
         socket.destroy();
       };
       const timer = setTimeout(() => end("service_silent",
-        "The AgentRelay service took the connection and did not answer in time. It may be stuck. Nothing was sent."), place.answerMs);
+        "The AgentRelay service took the connection and did not answer in time. It may be stuck. No text was sent."), place.answerMs);
       socket.once("close", () => {
         clearTimeout(timer);
         // Settled already when the link is open.

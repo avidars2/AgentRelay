@@ -19,7 +19,9 @@ export type Caller = { meta: Meta; client: { name: string; version: string } | u
 // client: until then a chat of Claude Code may be listed as "other".
 export const claudeCodeName = "claude-code";
 const claim = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const named = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
+// A broken half of a character pair would make two ids give one key.
+const broken = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const named = (value: unknown) => typeof value === "string" && !broken.test(value) && value.trim() ? value : undefined;
 
 // Only these variables are read, each by its name. The environment of a client
 // can hold tokens, so it is never listed, logged or passed on as a whole.
