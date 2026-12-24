@@ -104,7 +104,8 @@ export const says = (text: string, isError = false): Result => ({ isError, conte
 
 // The parts of Claude Code that the mod of the plugin uses. Time passes only with
 // tick(). Every client loads the file afresh, because the mod keeps its state in
-// it. Never the client itself, and not its check whether it accepts the file.
+// it. Never the client itself, and not its check whether it accepts the file. As in the
+// client, a prompt that the mod submits does not pass through its own hook.
 let clients = 0;
 export async function modClient(listen: () => Promise<Result>, submit: () => Promise<object> = async () => ({ text: notice })) {
   const { register } = await import(`${resolve(import.meta.dirname, "../../plugins/agentrelay/hooks/register.js")}?${++clients}`) as
