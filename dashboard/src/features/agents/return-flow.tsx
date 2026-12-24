@@ -108,7 +108,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
   const still = now?.is === "offer" && now.agent.id === action.agentId;
   const pledge = (seen: WorkspaceView, old: Agent) => `I confirm tier C for ${old.name} as ` +
     `${position(old.role, startPosition(seen, old.role).becomesPrimary || takesOver(seen, old))}: ` +
-    "it asks only before deploy or destructive work.";
+    "it asks only before upload, spend, deploy or destructive work.";
   const choice = (seen: WorkspaceView, old: Agent) => [pledge(seen, old), durationMs, seen.policyVersion].join("|");
   const after: After = {
     pending: "If you close this, the rest is still done.",

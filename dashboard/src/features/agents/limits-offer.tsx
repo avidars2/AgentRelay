@@ -82,9 +82,9 @@ function heldBack(seen: WorkspaceView, self: Self) {
 
 // What the new limit does to tasks. It changes them only for those agents.
 const taskNote = (held: string[]) => held.length
-  ? "Tasks from orchestrators to builders then ask you before push, merge, upload and spend too. " +
+  ? "Tasks from orchestrators to builders then ask you before push and merge too. " +
     `Now they do not where both agents are at tier C: ${held.join(", ")}.`
-  : "Tasks from orchestrators to builders ask you before push, merge, upload and spend. Now they ask already, " +
+  : "Tasks from orchestrators to builders ask you before push and merge. Now they ask already, " +
     "because no orchestrator and builder are both at tier C.";
 
 // What is left to do once the session has started. Undefined when nothing was chosen.

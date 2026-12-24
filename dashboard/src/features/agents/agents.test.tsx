@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Connection, Intent, Scenario, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
+import { tierText } from "../../shared/format";
 import type { PreviewSource } from "../../shared/preview";
 import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
 import { App } from "../../shell/app";
@@ -576,6 +577,8 @@ test("the tier C confirmation belongs to the final choice and clears when that c
   const box = () => dialog.getByRole("checkbox", { name: /I confirm tier C/ });
   await user.type(dialog.getByLabelText("Name"), "Aspen");
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
+  // The words that explain tier C everywhere else.
+  expect(box()).toHaveAccessibleName(expect.stringContaining(tierText.C.slice("Ask ".length)));
   await user.click(box());
   expect(box()).toBeChecked();
   expect(confirm).not.toHaveAttribute("aria-disabled");

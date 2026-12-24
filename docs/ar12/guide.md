@@ -459,11 +459,12 @@ it again afterwards with the same agents, texts and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Twenty-five tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
-  `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake` and three
-  that begin with `dash_link_`. They hold settings, counts, times and ids of
-  agents, machines and messages, and no message and no key. Two hold more: `dash_role_prompts` the role prompts that you edited, and
-  `dash_wake_folders` the paths of the folders where chats said they work. Leave them. When you come back, the counts
+- **Thirty-one tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+  `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and five that begin with `dash_own_`. They hold settings, counts, times and ids of
+  agents, machines and messages, and no message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
+  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose session you
+  started with a choice about keeping them on this computer. Leave them. When you come back, the counts
   and switches are as they were.
 - **What the older version does not know:** the limits of chains and of wakes, the switches of
   waking, how long you let a message wait, and what a chat said about itself. It has no messages between agents, so

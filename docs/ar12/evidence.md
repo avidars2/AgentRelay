@@ -768,7 +768,7 @@ hold an older build.
 | Texts that waited | still shown as waiting, and cannot be delivered | not tried apart |
 | This branch opens the store again | yes, with everything | yes |
 
-The store then had 16 tables that the older version does not know. At `b6ea4c4` there are 25, counted in the code. The
+The store then had 16 tables that the older version does not know. At `b6ea4c4` there are 25, and with [two computers of one operator](frames.md#two-computers-of-one-operator) 31, counted in the code. The
 try was not repeated with them. What a reviewer tried since: a build of `fd3d9b4`, from before role prompts, opens a
 workspace with edited ones, and a build of `6188d4d` opens one with waiting confirmed messages. The [guide](guide.md#what-stays-in-the-store) says what each does. A store with chats of a paired
 machine, and a machine that stays on the new version beside one that went back, were not tried.

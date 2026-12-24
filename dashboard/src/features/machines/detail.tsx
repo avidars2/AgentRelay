@@ -55,7 +55,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
       ["Route", machine.route ?? <Unknown />],
       ["Last contact", machine.lastContact === null ? <Unknown /> : ago(view, machine.lastContact)],
       ["Fingerprint", <>
-        {machine.fingerprint && <><code>{machine.fingerprint}</code> stored when you trusted it. </>}
+        {machine.fingerprint && <><code>{machine.fingerprint}</code> {machine.host ? "is its own." : "stored when you trusted it."} </>}
         {machine.identityWarning && <><code>{machine.identityWarning.fingerprint}</code> is the other key that was shown. </>}
         {machine.presentedFingerprint && machine.presentedFingerprint !== machine.identityWarning?.fingerprint
           && <><code>{machine.presentedFingerprint}</code> presented now. </>}

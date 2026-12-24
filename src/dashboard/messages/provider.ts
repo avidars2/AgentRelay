@@ -12,7 +12,7 @@ import {
 } from "./input.js";
 import { mostWindowHours, none, openChains, textLimits, TextRefused, type Depth, type LimitName } from "./chain.js";
 import {
-  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere
+  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits
 } from "../../../dashboard/src/shared/secret.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, originOf, ownOperation, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
@@ -638,7 +638,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const end = strayed(row);
     if (end) return { ...row, state: "failed", reason: clean(end.reason) };
     const holder = row.role === null ? row.agent : primary(row.role);
-    if (holder !== row.agent) return { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
+    if (holder !== row.agent) return { ...row, reason: holder !== null ? reasons.moving : isKept(row) ? secretWaits(row.role!) : vacant(row.role!) };
     const barred = barrier(row);
     if (!barred) return row;
     return { ...row, state: barred.state === "failed" ? "failed" : row.state, reason: clean(barred.reason) };
