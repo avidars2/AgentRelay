@@ -123,5 +123,7 @@ export async function modClient(listen: () => Promise<Result>, submit: () => Pro
   const next = (e: object) => e;
   await hooks.get("session.start")!($, {}, next);
   return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
-    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
+    prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next),
+    // The client shortens the conversation, or something keeps it from that.
+    compact: (e: object = { trigger: "auto" }, skip?: string) => hooks.get("session.compact")!($, e, async () => skip ? { skip } : { messages: [] }) };
 }
