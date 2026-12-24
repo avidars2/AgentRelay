@@ -1,19 +1,13 @@
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
+import type { After } from "../shared/follow-up";
 import { useWorkspace } from "../shared/workspace";
 import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
 import { Button, Field } from "./ui";
 
 export type ActionValues = { note: string; confirmed: boolean };
-// More actions that belong to the confirmed one and follow it.
-export type After = {
-  // version: that of the view which shows the confirmed action. Returns what was not done, in sentences.
-  run(seen: WorkspaceView, version: number): Promise<string[]>;
-  // Said when no answer to the first one came, because then none of them is tried.
-  lost: string;
-};
 type Props = {
   kind: IntentKind;
   title: string;
@@ -74,7 +68,7 @@ export function ActionDialog(props: Props) {
 }
 
 function Form(props: Props & { close: () => void }) {
-  const { view, submit, can } = useWorkspace();
+  const { view, submit, can, tell } = useWorkspace();
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -104,7 +98,12 @@ function Form(props: Props & { close: () => void }) {
     const undone = result.status === "confirmed" && props.after ? await props.after.run(seen, result.version) : [];
     // Closed while waiting. The notice reports it, and a dialog opened since
     // then must stay.
-    if (!mounted.current) return;
+    if (!mounted.current) {
+      // Its notice knows nothing of what should have followed.
+      const missed = result.status === "unknown" && props.after ? [props.after.lost] : undone;
+      if (missed.length) tell("Not everything was done", missed.join(" "));
+      return;
+    }
     setSending(false);
     if (undone.length) setLeft(undone);
     else if (result.status === "confirmed") props.close();
@@ -132,9 +131,10 @@ function Form(props: Props & { close: () => void }) {
         <strong>Confirmed, but not everything after it was done.</strong>
         <ul>{left.map(text => <li key={text}>{text}</li>)}</ul>
       </div>}
+      {sending && props.after && <p role="status">{props.after.pending}</p>}
     </div>
     <div className="dialog-actions">
-      <Button tone="quiet" onClick={props.close}>{locked ? "Close" : props.leave ?? "Keep as is"}</Button>
+      <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
       {!locked && <Button type="submit" tone={props.tone ?? "primary"}
         gate={!gate.available ? gate : ready ? undefined
           : { available: false, reason: "Complete the required fields first." }}>

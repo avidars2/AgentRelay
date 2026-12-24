@@ -64,6 +64,8 @@ export type Workspace = {
   // The newest view, also inside something that waited. For actions that follow each other.
   latest(): WorkspaceView;
   retry(notice: Notice): Promise<Outcome>;
+  // A notice about something that is no answer to one action.
+  tell(title: string, text: string): void;
   busy: number;
   notices: Notice[];
   dismiss(id: string): void;
@@ -206,9 +208,11 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     return outcome;
   }, [source]);
 
+  const tell = useCallback((title: string, text: string) =>
+    setNotices(all => [{ id: crypto.randomUUID(), tone: "danger", title, text }, ...all]), []);
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss, tell,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -237,6 +241,6 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       : id === "service" ? "Service"
       : view.agents.find(item => item.id === id)?.name
         ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss, tell]);
   return <Context value={value}>{children}</Context>;
 }

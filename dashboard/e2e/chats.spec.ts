@@ -287,6 +287,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await dialog.getByLabel("Role").selectOption("orchestrator");
     await expect(dialog.getByRole("checkbox", { name: /Wake/ })).toHaveCount(0);
     await expect(dialog).toContainText("Linden starts as supporting orchestrator.");
+    await dialog.getByRole("checkbox", { name: "Builders" }).check();
+    await expect(dialog).toContainText("These limits count on this computer only.");
     await sound(page);
     await look(page, `${design}-paired-grant`, true);
     await dialog.getByRole("button", { name: "Start working session" }).click();

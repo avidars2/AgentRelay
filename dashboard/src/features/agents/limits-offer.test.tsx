@@ -3,11 +3,12 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, expect, test } from "vitest";
-import type { Intent, IntentBody, Outcome, WorkspaceView } from "../../contracts";
+import type { Intent, IntentBody, Outcome, Scenario, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
 import { WorkspaceProvider } from "../../shared/workspace";
+import { Notices } from "../../shell/notices";
 import { sections } from "./index";
 
 const Agents = sections!.Agents!;
@@ -16,24 +17,27 @@ afterEach(() => { cleanup(); source.close(); });
 
 // The preview engine behind the real section. lateBy: the view arrives this much
 // after the answer, as over the socket of the service.
-function World({ lateBy }: { lateBy: number }) {
+function World({ lateBy, change }: { lateBy: number; change: (view: WorkspaceView) => void }) {
   const [view, setView] = useState<WorkspaceView>();
   useEffect(() => {
-    void source.snapshot().then(setView);
+    void source.snapshot().then(first => { change(first); setView(first); });
     return source.subscribe(next => { if (lateBy) setTimeout(() => setView(next), lateBy); else setView(next); });
-  }, [lateBy]);
+  }, [lateBy, change]);
   return view && <WorkspaceProvider source={source} view={view} connection={{ state: "online" }}>
-    <OverlayRoot><main id="content" tabIndex={-1}><Agents /></main></OverlayRoot></WorkspaceProvider>;
+    <OverlayRoot><main id="content" tabIndex={-1}><Agents /></main><Notices /></OverlayRoot></WorkspaceProvider>;
 }
+const same = () => {};
 
 let others = 0;
-async function start({ lateBy = 0, answer }: { lateBy?: number; answer?: (intent: Intent, real: () => Promise<Outcome>) => Promise<Outcome> } = {}) {
+async function start({ lateBy = 0, answer, change = same, scenario = "Joined chats" }: { lateBy?: number; scenario?: Scenario;
+  // Only what the page shows first. The engine behind it stays as it is.
+  change?: (view: WorkspaceView) => void; answer?: (intent: Intent, real: () => Promise<Outcome>) => Promise<Outcome> } = {}) {
   location.hash = "#/A/agents";
-  source = previewSource("Joined chats");
+  source = previewSource(scenario);
   const sent: Intent[] = [];
   const real = source.submit;
   source.submit = intent => { sent.push(intent); return answer ? answer(intent, () => real(intent)) : real(intent); };
-  render(<World lateBy={lateBy} />);
+  render(<World lateBy={lateBy} change={change} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: /^Start a working session for client/ }));
   const dialog = within(screen.getByRole("dialog"));
@@ -76,7 +80,7 @@ test("the page names each limit before, adds the missing ones at tier B and leav
     "Adds a limit from orchestrator to orchestrator with tier B.",
     "Adds a limit from orchestrator to reviewer with tier B.",
     "Adds a limit from reviewer to orchestrator with tier B."]);
-  expect(dialog.getByText(/It counts for every agent of the two roles, stays after this session/)).toBeVisible();
+  expect(dialog.getByText(/It counts for every agent of the two roles and stays after this session/)).toBeVisible();
   expect(sent).toEqual([]);
   await go();
   await closed();
@@ -171,4 +175,91 @@ test("a service that takes no limits now says why, and nothing can be chosen", a
   const offer = within(screen.getByRole("group", { name: /^Let it write to and hear from/ }));
   expect(offer.getByRole("checkbox", { name: "Builders" })).toBeDisabled();
   expect(offer.getByText("Not here.")).toBeVisible();
+});
+
+const noLimits = (view: WorkspaceView) => { view.routes = []; };
+const atTierC = (...ids: string[]) => (view: WorkspaceView) => {
+  noLimits(view);
+  for (const agent of view.agents) agent.tier = ids.includes(agent.id) ? "C" : "B";
+};
+const lines = (list: HTMLElement) => within(list).getAllByRole("listitem").map(item => item.textContent);
+
+test("only the limit from orchestrator to builder says what it does to tasks, and whom it holds back", async () => {
+  const { user, dialog, pick, list } = await start({ change: atTierC("iris") });
+  await pick("Orchestrators");
+  await pick("Reviewers");
+  const tasks = "Tasks from orchestrators to builders then ask you before push, merge, upload and spend too.";
+  // One side at tier C changes nothing, because the narrowest tier counts.
+  const own = lines(list()!).filter(text => text!.includes("Tasks from"));
+  expect(own).toHaveLength(1);
+  expect(own[0]).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
+  expect(own[0]!.endsWith(tasks)).toBe(true);
+  // With the new session both sides have one.
+  await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
+  expect(list()).toHaveTextContent(`${tasks} Now they do not where both agents are at tier C: Iris, Juniper.`);
+  expect(dialog.queryByText(/caps the work/)).toBeNull();
+  // Without that direction nothing changes for tasks.
+  await pick("Orchestrators");
+  expect(list()).not.toHaveTextContent("Tasks from");
+});
+
+test("agents that are at tier C already are named too, and an existing limit takes nothing away", async () => {
+  const first = await start({ change: atTierC("iris", "sable") });
+  await first.pick("Orchestrators");
+  expect(first.list()).toHaveTextContent("Now they do not where both agents are at tier C: Iris, Sable.");
+  cleanup();
+  source.close();
+  const second = await start();
+  await second.pick("Orchestrators");
+  expect(second.list()).not.toHaveTextContent("Tasks from");
+});
+
+test("starting a session always says that approvals end", async () => {
+  const { dialog } = await start();
+  expect(dialog.getByRole("region", { name: "What changes" })).toHaveTextContent("Approvals you gave for work that has not started end.");
+});
+
+test("for a chat on another computer the offer says that its limits count here only", async () => {
+  const { dialog, pick } = await start({ scenario: "Paired computers" });
+  await pick("Reviewers");
+  const offer = dialog.getByRole("group", { name: /^Let it write to/ });
+  expect(offer).toHaveTextContent("These limits count on this computer only. The operator of Design PC has to add them there as well.");
+  cleanup();
+  source.close();
+  const here = await start();
+  await here.pick("Reviewers");
+  expect(here.dialog.queryByText(/count on this computer only/)).toBeNull();
+});
+
+const gate = () => { let open!: () => void; return { wait: new Promise<void>(done => { open = done; }), open: () => open() }; };
+test("while the limits are sent the button says Close, and a limit that was skipped after that is in a notice", async () => {
+  const { wait, open } = gate();
+  const { user, dialog, sent, pick, go } = await start({ answer: async (intent, real) => {
+    const outcome = await real();
+    if (intent.kind === "grant") {
+      await wait;
+      await source.submit(await elsewhere({ kind: "route", from: "reviewer", to: "builder", tier: "A", policyVersion: 0 }));
+      await new Promise(done => setTimeout(done, 60));
+    }
+    return outcome;
+  } });
+  await pick("Reviewers");
+  await go();
+  expect(dialog.getByText("If you close this, the limits are still added.")).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Keep as is" })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  open();
+  expect(await screen.findByText("The limit from reviewer to builder was not added. There is one with tier A now, and it stays as it is.")).toBeVisible();
+  // Only the one of the other window.
+  expect(sent.filter(intent => intent.kind === "route")).toHaveLength(1);
+});
+
+test("a session start without an answer tells a closed dialog's operator that no limit follows", async () => {
+  const { wait, open } = gate();
+  const { user, dialog, pick, go } = await start({ answer: async () => { await wait; return { status: "unknown", message: "Nothing came." }; } });
+  await pick("Reviewers");
+  await go();
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  open();
+  expect(await screen.findByText("No limit between roles was added. If the session has started, add them in Approvals.")).toBeVisible();
 });

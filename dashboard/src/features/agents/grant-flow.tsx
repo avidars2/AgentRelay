@@ -5,6 +5,7 @@ import { Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, noTasks, onlySupporting, reviewerTexts, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
+import { approvalsEnd } from "../approvals/parts";
 import type { FlowOf } from "./actions";
 import { ClaimFacts, Elsewhere, settingOf, WakeFields, type WakeDraft } from "./chats";
 import { LimitsOffer, useLimits } from "./limits-offer";
@@ -82,7 +83,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
         {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} />}
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
-        {(client.kind || client.claims) && <LimitsOffer seen={seen} role={role} others={others} change={setOthers} ownTierA={tier === "A"} />}
+        {(client.kind || client.claims) && <LimitsOffer seen={seen} others={others} change={setOthers}
+          self={{ name: name.trim() || "this chat", role, tier, place }} />}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{shown} starts as {position(role, becomesPrimary)}.</strong>{" "}
             {becomesPrimary
@@ -96,6 +98,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
+            <li>{approvalsEnd}</li>
             {place !== null && <>
               <li><strong>Text needs a yes on both computers.</strong> Approvals here needs a limit from the role of
                 the writer to the role of the reader with tier B or C. The operator of {place} must also start a session
