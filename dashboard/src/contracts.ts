@@ -287,17 +287,19 @@ export type Message = {
 
 // Whether a name could be read as that of the operator. No agent gets such a name.
 // The page calls him “You” and “You, on” another computer, so no name starts with
-// that word either. Accents, capitals, digits, letters that look like Latin ones and
-// characters that nobody sees do not hide it.
+// that word either. Accents, capitals, digits, signs, the common letters that look like
+// Latin ones and characters that nobody sees do not hide it. The list is not complete.
 const looksLike: Record<string, string> = { "0": "o", "3": "e", "4": "a", "7": "t", "@": "a",
   "\u043e": "o", "\u0440": "p", "\u0435": "e", "\u0430": "a", "\u0442": "t", "\u0433": "r",
   "\u00f8": "o", "\u1d0f": "o", "\u1d18": "p", "\u1d07": "e", "\u0280": "r", "\u1d00": "a", "\u1d1b": "t",
   "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b1": "a", "\u03c4": "t",
-  "\u0443": "y", "\u028f": "y", "\u03c5": "u", "\u1d1c": "u" };
+  "\u0443": "y", "\u028f": "y", "\u03c5": "u", "\u1d1c": "u",
+  "\u03a5": "y", "\u03b3": "y", "\u0263": "y", "\u04af": "y", "\u04b1": "y", "\u057d": "u", "\u0585": "o" };
 export function readsAsOperator(name: string) {
-  const plain = [...name.normalize("NFKD").toLowerCase().replace(/[\p{M}\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")]
-    .map(letter => looksLike[letter] ?? letter).join("");
-  return /^[^a-z]*you(?![a-z])/.test(plain) || plain.replace(/[^a-z]/g, "").includes("operator");
+  // A capital can look like another letter than its small form, so it is asked first.
+  const plain = [...name.normalize("NFKD").replace(/[\p{M}\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")]
+    .map(letter => looksLike[letter] ?? looksLike[letter.toLowerCase()] ?? letter.toLowerCase()).join("");
+  return /^[^a-z]*y[^a-z]*o[^a-z]*u(?![a-z])/.test(plain) || plain.replace(/[^a-z]/g, "").includes("operator");
 }
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
