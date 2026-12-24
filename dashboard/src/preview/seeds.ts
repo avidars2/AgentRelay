@@ -210,7 +210,8 @@ export const stories: Record<Scenario, Story> = {
       wren: { session: { expires: seedTime - 38 * minute, paused: false } },
       flint: { session: { expires: seedTime + 48 * minute, paused: false }, usage: share(83) }
     },
-    machines: { remote: { connected: null, lastContact: seedTime - 190 * minute } },
+    // A locked store hides the key of this computer too.
+    machines: { studio: { fingerprint: null }, remote: { connected: null, lastContact: seedTime - 190 * minute } },
     events: [
       ...seamFixed(720),
       ...work("seam-merge", "flint", { deliver: 660, accept: 658, approve: 650, start: 640, report: 610, verify: 600 },

@@ -6,7 +6,7 @@ import { defaultSession, sessionPresets, type WorkspaceView } from "../../contra
 import { fixture } from "../../fixtures";
 import { sectionComponent } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
-import { Machines } from "./index";
+import { MachineDetail, Machines } from "./index";
 import { connection, presetLabel, sessionClock } from "./status";
 import { closeSources, open } from "./harness.test-support";
 
@@ -251,6 +251,27 @@ test("an unavailable device action stays reachable and says why", async () => {
   }
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(sent).toEqual([]);
+});
+
+test("the details of this computer say why trust cannot change, also when no other machine is listed", async () => {
+  const view = fixture("Normal day");
+  view.machines = view.machines.filter(machine => machine.host);
+  view.machines[0]!.fingerprint = null;
+  const why = {
+    locked: "The credential store of this computer did not answer. Unlock this computer, then restart AgentRelay to change trust.",
+    off: "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on."
+  };
+  for (const reason of Object.values(why)) {
+    view.capabilities.device = { available: false, reason };
+    await open(view, <MachineDetail machineId="studio" />);
+    expect(detail("Studio Mac")).toHaveTextContent(`You cannot change trust in other machines now. ${reason}`);
+    expect(detail("Studio Mac")).toHaveTextContent(/The reason is below\./);
+    cleanup();
+  }
+  // Nothing is wrong, so there is nothing to explain.
+  view.capabilities.device = { available: true };
+  await open(view, <MachineDetail machineId="studio" />);
+  expect(detail("Studio Mac")).not.toHaveTextContent(/cannot change trust in other machines|The reason is below/);
 });
 
 test("removing trust previews the sessions it ends, and only then can the machine be forgotten", async () => {
