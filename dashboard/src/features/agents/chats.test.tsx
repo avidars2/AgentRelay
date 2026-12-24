@@ -355,8 +355,12 @@ test("without the paths the prompt keeps its placeholders and says so, and Windo
   const [, command] = windows.codex.chat.snippet.text.match(/^command = (.*)$/m)!;
   expect(JSON.parse(command!)).toBe(paths.node);
   // The installer writes the Node that runs it into the plugin.
-  expect(windows["claude-code"].once.flatMap(step => step.snippets ?? []).find(item => item.label === "Plugin for one folder")!.text)
-    .toBe('"C:\\Program Files\\nodejs\\node.exe" "C:\\work\\new relay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
+  const plugin = (setups: typeof windows) => setups["claude-code"].once.flatMap(step => step.snippets ?? [])
+    .find(item => item.label === "Plugin for one folder")!.text;
+  expect(plugin(setupsFor({ node: "/opt/node/bin/node", checkout: "/work/agentrelay" })))
+    .toBe('"/opt/node/bin/node" "/work/agentrelay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
+  // PowerShell does not run a line that starts with a quoted path.
+  expect(plugin(windows)).toBe('node "C:\\work\\new relay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
 });
 
 test("no text to copy holds a path of a home folder or a key", () => {
