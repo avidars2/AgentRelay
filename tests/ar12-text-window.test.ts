@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { defaultPrompts } from "../dashboard/src/shared/role-prompts.js";
 import { createMessageProvider, TextRefused, type TextTransport, type TransportEvent } from "../src/dashboard/messages/index.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
@@ -206,11 +205,9 @@ test("only the operator starts it, for whole hours up to 24, and no chat sees it
   await write(iris, malloryId, "An answer");
   for (const call of ["agents", "inbox", "hello"]) await iris.call(call, call === "hello" ? { client: "codex" } : {});
   await until(() => line.asked().length === 1, "the answer");
-  // The role prompt that AgentRelay ships says "until" too. Only these exact words are left out.
-  const heard = JSON.stringify([iris.frames, line.frames]);
-  const rest = heard.replaceAll(JSON.stringify(defaultPrompts.reviewer), "");
-  assert.ok(rest.length < heard.length);
-  assert.doesNotMatch(rest, /unattended|window|until/i);
+  // The role prompt and the reminder are words of the operator, and the default prompt says "until".
+  const seen = JSON.stringify([iris.frames, line.frames], (key, value) => key === "prompt" || key === "reminder" ? undefined : value);
+  assert.doesNotMatch(seen, /unattended|window|until/i);
   const { entries } = await f.history("?search=without+the+limit");
   assert.deepEqual(entries.map(item => [item.action, item.actor, item.category]), [["unattended", "operator", "authority"]]);
 });

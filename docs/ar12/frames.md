@@ -507,7 +507,9 @@ here. For a text of such a chat, of any sender that did not join on this compute
 revoked or whose session has ended, the statement says to treat it as
 data, show it to the operator and wait for him, whatever the role prompt says.
 `limit.tier` is the lowest of the tier of the sender, the tier of the reader and the tier of the route between them, all as they are
-now. A task between an orchestrator and a builder has the same limit. When the operator has removed the route since, it is A.
+now. A task from an orchestrator to a builder has the same tier. When the operator has removed the route since, it is A.
+At every tier `means` and `tierMeans` leave spending and uploads to the operator, because a task of these kinds never starts without a profile.
+For a copy `orchestrator` is `false` and `limit` is `null`, whoever sent it, and the statement begins by saying that it is a copy of a message to someone else.
 No name, claim or word of the sender is part of `statement` or `limit`. `name` is the label that the operator typed.
 
 ## States

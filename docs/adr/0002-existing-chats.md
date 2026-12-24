@@ -190,16 +190,19 @@ far as its tier allows, and to answer questions of others.
   what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
 - **Who counts as the orchestrator.** The primary orchestrator, in a working session that the operator started, when it
   joined on this computer. A supporting orchestrator does not direct, also one that was replaced, because two chats that
-  direct could ask for opposite things. *This is a ruling of the coordinator that the owner has yet to confirm.* A computer marked as the operator's own follows with
+  direct could ask for opposite things. A computer marked as the operator's own follows with
   [#64](https://github.com/avidars2/AgentRelay/issues/64). A message from any other paired machine stays data only:
   the service tells the chat to show it to the operator and wait, whatever the role prompt says.
+- **Open for after AR12.** How sub-orchestrators work. The owner thinks of some that answer to the primary orchestrator and
+  lead agents of their own. Until he decides, only the primary one directs.
 - **When it is told.** In full when the working session starts, when the prompt or the role changes, and when the connector connects
   again. In between a reminder of at most 300 characters comes with every 25th message. The operator sets the number for
   each role or turns the reminder off.
 - **What it costs.** For a request in a message the tier is an instruction to the chat and no lock. An orchestrator that was
   misled can pass that on to a builder. The service names with each message of the orchestrator the lowest tier of the two
-  chats and the route between them, as for a task, so that a request asks for no more than a task could. *The owner has yet to confirm this too.* The questions of the client, the limits on wakes and chains and the freeze bound
-  the damage.
+  chats and the route between them, as for a task to a builder. *Confirmed by the owner,
+  24 December 2026.* A task to spend or upload never starts without a profile, so the chat is also told that these two always
+  need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wakes and chains and the freeze bound the damage.
 - **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
   first version. Taking a role prompt from a message or from another computer.
 

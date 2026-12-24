@@ -13,10 +13,14 @@ import type { Grant } from "./rules.js";
 export type Told = { key: string | null; since: number };
 export const nothingTold = (): Told => ({ key: null, since: 0 });
 
+// A task to spend or upload never starts without a profile, at any tier. A request in a
+// message has no such check, so the words name the operator also where the tier does not.
+const always = "Spending and uploads always need the operator.";
+
 export function tierMeans(tier: Tier) {
   const asks = workKinds.filter(kind => needsApproval(tier, kind));
   return asks.length === workKinds.length ? "Ask the operator before any work."
-    : `Ask the operator before work of these kinds: ${asks.join(", ")}.`;
+    : `Ask the operator before work of these kinds: ${asks.join(", ")}.${asks.includes("spend") && asks.includes("upload") ? "" : ` ${always}`}`;
 }
 
 export function createTelling(prompts: Pick<RolePrompts, "of">) {

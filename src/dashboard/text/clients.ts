@@ -268,7 +268,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const who = sender === "operator" ? null : grant ?? lastOf(sender);
     const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
     return { message: id, from: { agent: sender, name,
-      role: who?.role ?? null, tier: who?.tier ?? null, ...senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+      role: who?.role ?? null, tier: who?.tier ?? null, ...copy ? senders.ofCopy(sender, grant, paused) : senders.of(sender, grant, paused, () => rules.grantOf(reader)) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
