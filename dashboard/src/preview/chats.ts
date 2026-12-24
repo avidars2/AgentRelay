@@ -98,8 +98,9 @@ export function failClosed(state: State) {
 }
 
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
-const ways: Record<WakeRoute, string> = {
-  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
+const ways: Record<WakeCount["route"], string> = {
+  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call",
+  wait: "its open wait call"
 };
 const looks = {
   asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
@@ -107,7 +108,7 @@ const looks = {
 };
 type Outcome = WakeCount["outcome"];
 
-function count(agent: Agent, day: string, route: WakeRoute, outcome: Outcome, by: number) {
+function count(agent: Agent, day: string, route: WakeCount["route"], outcome: Outcome, by: number) {
   const { days } = agent.wakes!;
   const row = days.find(item => item.day === day && item.route === route && item.outcome === outcome);
   if (row) row.count += by;

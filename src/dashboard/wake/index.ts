@@ -16,12 +16,12 @@ import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
 import { inOneOf, type FindCodex, type Found } from "./programs.js";
-import { openWakeStore, wakeLimits } from "./store.js";
+import { openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
 
 export { totalLimits, wakeLimits } from "./store.js";
 export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes; wakeProgram?: Agent["wakeProgram"] };
-type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "anyToWake" | "unsettledUntil">;
+type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "anyToWake" | "unsettledUntil">;
 type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;
 
 // A program that could not be started is not tried again before this.
@@ -154,7 +154,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   }
 
   // Counted once for each text, whatever the reason becomes later.
-  function refuse(agent: string, route: WakeRoute, texts: string[], reason: string) {
+  function refuse(agent: string, route: CountedRoute, texts: string[], reason: string) {
     const news = store.fresh(agent, texts, []);
     if (!news.length) return;
     store.add({ agent, route, outcome: "refused", reason, at: clock() }, news);
@@ -219,6 +219,9 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   function lookAt(agent: string, now: ReturnType<Chats["chats"]>, calls: Chats) {
     const chat = now.get(agent);
     if (kinds.of(agent) !== "client" || !chat) return;
+    // A chat in a turn that holds a wait open gets them there, as today also with
+    // waking turned off. Only the limits hold for it. See mayHand().
+    if (calls.hand(agent)) return;
     // An open wait is asked itself. See tell(). Its end starts no turn in Codex.
     if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") return;
     const texts = messages.waitingFor(agent);
@@ -297,6 +300,30 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       else ask(agent, route, texts);
       return !reason;
     },
+    // Whether an open wait of this agent may be handed what waits now. The two
+    // limits bound every way that starts or prolongs a turn without the user, so
+    // they hold here too, and here too not for a text of the operator. first: the
+    // chat calls it just now. Otherwise review() decides who gets the room.
+    mayHand(agent: string, first: boolean): boolean {
+      if (closed) return false;
+      if (!first && !inOrder) { soon(); return false; }
+      const texts = messages.waitingFor(agent);
+      if (!texts.length) return false;
+      const limit = overLimit(agent);
+      if (!limit || messages.waitingFromOperator(agent).length) return true;
+      refuse(agent, "wait", texts, limit);
+      return false;
+    },
+    // A text that comes while the wait is open. When not, review() decides.
+    hasRoom: (agent: string) => !closed && !db.isTransaction && overLimit(agent) === null,
+    // The wait hands texts over. Stored before the answer leaves. The change of its
+    // texts, which follows, is announced by the messages.
+    count(agent: string) {
+      store.handed(agent, clock());
+      plan();
+    },
+    // Whether a limit holds back what waits for this agent.
+    limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
     // The chat called its inbox itself. The only proof that a wake worked.
     read(agent: string) {
       if (!store.read(agent)) return;

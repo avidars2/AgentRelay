@@ -309,7 +309,7 @@ Answer:
 | `handover` | Optional, default `true`. With `false` the wait only says that a text waits. See [below](#a-wait-that-hands-nothing-over) |
 | `again` | Optional, default `false`. Only with `"handover":false` |
 
-If a text waits already, the answer comes at once. Otherwise the service holds
+If a text waits already, the answer comes at once, unless a limit on wakes is reached. Otherwise the service holds
 the call and spends nothing until it ends. It ends exactly once:
 
 | `end` | When |
@@ -325,6 +325,12 @@ the call and spends nothing until it ends. It ends exactly once:
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
 `unacknowledged`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
 the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
+
+**A `wait` that hands texts over counts like a wake** in the limit of the agent and in that of the
+workspace, once for each call, see [wake.md](wake.md#a-text-for-a-chat-that-waits). When one of them is reached and
+the operator wrote none of the texts that wait, the call stays open. It hands them over as soon as there is room.
+Otherwise it ends with `"time"` after its `ms`, and the answer has `reason` too, a sentence for the
+chat. It names no number and does not say which limit it is. The texts go on waiting.
 
 When the connection closes, the wait is over and nothing is handed over for
 it. A revoked session closes the connection. While something already stops the

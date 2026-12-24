@@ -94,7 +94,9 @@ export type CodexSearch = {
 export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
   day: string;
-  route: WakeRoute;
+  // wait: no wake, but texts handed to a call that the chat held open. It counts
+  // like a wake, because it goes on using the turn that it is in.
+  route: WakeRoute | "wait";
   // read: the chat looked at its inbox afterwards, the only proof of a wake.
   // asked: no look yet. unread: it did not look within an hour. refused: a rule,
   // a switch or a limit forbade it, or the Codex program could not be started.

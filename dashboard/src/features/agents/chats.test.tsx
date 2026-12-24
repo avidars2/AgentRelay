@@ -488,6 +488,16 @@ test("a total above the limits of all agents is called idle, and a limit above t
   expect(dialog.getByText("The whole workspace may have only 10 wakes an hour, so that limit comes first.")).toBeVisible();
 });
 
+test("texts that a waiting chat took are named beside its wakes, and both dialogs say that they count", async () => {
+  expect(wakeLines([{ day: "2026-09-14", route: "wait", outcome: "read", count: 2 }, { day: "2026-09-14", route: "wait", outcome: "refused", count: 1 }]))
+    .toMatchObject([{ total: "2 wakes", detail: "2 read, 1 refused", route: "the wait tool, in a turn that went on" }]);
+  for (const name of ["Change waking", "Change the total"]) {
+    const { user } = show();
+    expect((await openText(user, name)).getByText(/takes with the wait tool, without ending its turn, count as a wake too\./)).toBeVisible();
+    cleanup();
+  }
+});
+
 test("a limit that the Claude Code plugin cannot reach says so", async () => {
   const { user } = show();
   const dialog = await openText(user, "Change waking");

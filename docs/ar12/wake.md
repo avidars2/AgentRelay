@@ -56,6 +56,7 @@ last route and follows the same rules, but the dashboard promises nothing for it
   The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
 - **A text of the operator is not held back by the two limits.** See [below](#the-operators-own-text).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
+- **A `wait` that hands texts over counts like a wake.** See [below](#a-text-for-a-chat-that-waits).
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running session.
 - **An open `listen` lasts through all of that but the end of the session, and through a
@@ -79,7 +80,8 @@ sliding hour. So it survives a restart too.
 | Counts | Does not count |
 | --- | --- |
 | A notice that the service had Codex start | A refused wake, also one whose Codex program could not be started |
-| An open `listen` that ended because a text waits, of the plugin or of the chat itself, also when the chat has just called it | `inbox`, and a `wait` that hands texts over |
+| An open `listen` that ended because a text waits, of the plugin or of the chat itself, also when the chat has just called it | `inbox`, see [below](#what-is-still-in-neither-count) |
+| A `wait` that hands texts over, once for each call | A `wait` that ends without a text |
 | Wakes of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
 
 - **When it is reached** no wake starts for a text of an agent, and such texts wait as they do at the limit of an agent. The page
@@ -130,6 +132,35 @@ the agent or that of the workspace is reached. That is the owner's choice.
   is for all of them, and the chat reads all with `inbox`. So his text can bring in a text that a limit held back.
 - **It lifts a limit once.** After a wake was asked for it, it no longer counts, also while it is unread. A later text of an
   agent then waits for room, and so does a chat that only calls `listen` again.
+
+## A text for a chat that waits
+
+A chat that does not end its turn but calls `wait` again and again gets its texts without a notice. Each still
+costs its usage, so the owner chose that such a call counts like a wake.
+
+- **One `wait` call that hands texts over is one wake**, however many texts are in it, ten at most. It is in both counts and in the
+  same table, with the route `wait` and the outcome `read`. It says nothing about an earlier notice. That
+  one still needs a look at the inbox to count as read.
+- **When a limit is reached** the call hands nothing over and stays open for its full time, 45 seconds at most and 25 in
+  Codex. If room comes back meanwhile, it hands the texts over then, in the same order as other agents get
+  room. Otherwise it ends as if no text had come, with a reason that names no number and no other agent. The texts go on waiting.
+- **No busy loop.** Holding is what slows a chat that calls again at once: about 80 calls an hour, 144 in Codex. The
+  limit of 120 calls a minute alone would let it spend 120 model calls a minute. A chat can still ask for a shorter
+  `ms`. Then only those 120 hold it. Each such call costs its own usage and brings no text, as an empty `wait` always did.
+- **A text of the operator** goes to a `wait` also at a limit, takes the others along and is counted.
+- **Freeze and pause come first.** They end an open `wait` and refuse a new one, as before.
+- **Waking turned off,** for the agent or for all, does not stop a `wait`. It did not before either: the switch is about
+  starting a turn, and this chat is in one. What it takes is counted, and the limits hold.
+
+### What is still in neither count
+
+- **`inbox` without a wake.** A chat that calls `inbox` in a loop gets every text at once. Only the 120 calls a minute, ten texts
+  for each, and the limits on writing bound that. **So the two limits do not bound every way yet**: a chat whose `wait` was held
+  back can call `inbox` instead. The service cannot tell such a loop from a look that the user asked
+  for in the chat, and that look must work at a limit too. What to do is open for the owner.
+- **`inbox` with `repeat`** gives only texts that were handed over before.
+- **A managed guest** of AR3 gets its texts one turn at a time through its own program. It is no chat that joined and has no wake setting.
+- Tasks are read with the task tools and are no texts.
 
 ## The Codex program
 
@@ -186,7 +217,7 @@ Each wake is stored with its agent, day, route and outcome, and is in the histor
 | Outcome | Meaning |
 | --- | --- |
 | `asked` | The notice was sent, or handed to the open `listen`. This proves nothing |
-| `read` | The chat called `inbox` afterwards. A `wait`, a new `listen` and `inbox` with `repeat` do not count |
+| `read` | The chat called `inbox` afterwards, or a `wait` handed texts over, which is a row of its own. For an earlier notice a `wait`, a new `listen` and `inbox` with `repeat` do not count |
 | `unread` | It did not within an hour. A later look does not change that |
 | `refused` | A rule, a switch or a limit forbade it, or the Codex program could not be started. Counted once for each text. It spends nothing of either limit |
 
@@ -304,7 +335,7 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   Antigravity chat returns too, and that starts a turn. It happens once for each open
   `listen`. It is not counted as a wake.
 - `dash_wakes`, the table of all wakes, is never shortened. An agent can add at most
-  120 wakes an hour and one refusal for each text.
+  120 wakes an hour, one for each text of the operator, and one refusal for each text.
 - The plugin may submit a notice for a text that the chat has read meanwhile, for example
   while the notice waited for its minute. That costs one turn that finds nothing, and
   the wake counts as read.
@@ -312,7 +343,7 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   nothing.** The mod listens while its first notice waits for the end of the turn, so it hears of the second
   text and submits another notice a minute later, although one `inbox` call read both. That costs one
   turn. It could be avoided if `$.prompt.submit` resolves when the turn starts, which nobody has seen yet.
-- **Both limits count wakes, not turns.** Two kinds of turn are in neither count. The first is
+- **Both limits count wakes, not turns.** Two more kinds of turn are in neither count. The first is
   the `listen` of an Antigravity chat that ends for good, as in the first point above. By decision that is no wake.
   The second is a chat that goes on calling `listen` after it was told not to. Each call is answered at once
   with the same words. If its client starts a turn for each such answer, that is a loop which only the

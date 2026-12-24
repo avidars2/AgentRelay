@@ -48,7 +48,14 @@ class Refused extends Error {
 const refuse = (code: keyof typeof reasons): never => { throw new Refused(code, reasons[code]); };
 const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "frozen" ? code : "held";
 
-type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void };
+// What a wait says at its end when a limit on wakes held texts back. The same words
+// for both limits, so that nobody learns what other agents did.
+const limitedNow = "Texts wait, but the wakes of this hour are used up. Do not call wait again in this turn. The texts come when there is " +
+  "room again, or when the user asks this chat to look.";
+
+// hand: gives it what waits, if a limit allows that. first: the chat calls it just now.
+type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void;
+  hand(first: boolean): boolean };
 type Connection = {
   fingerprint: string;
   claims: Claims | null;
@@ -104,7 +111,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   changed(): void;
   // Decides whether a wait may say that a text waits, and hears of each inbox
   // call that was answered.
-  wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void };
+  // mayHand: whether a wait may hand over what waits now. hasRoom: whether it may take
+  // a text that comes just now. count: it does. limited: a limit is why it did not.
+  wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void; mayHand(agent: string, first: boolean): boolean;
+    hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean };
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -319,15 +329,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     try { store(); } catch (error) { if (!sent) throw error; }
   }
 
-  // Opens the way for texts of this agent into one answer. taken() is told of
-  // each text that comes after the first look.
-  function collect(agent: string, taken = () => {}) {
+  // Opens the way for texts of this agent into one answer. admits() may refuse one,
+  // which then goes on waiting.
+  function collect(agent: string, admits = () => true) {
     const { texts, add } = page();
-    const asked = transport.ask(agent, { add(text: Outbound) {
-      if (!add(handed(text.delivery.split(":")[0]!, text.copy, false))) return false;
-      taken();
-      return true;
-    } });
+    const asked = transport.ask(agent, { add: (text: Outbound) => admits() && add(handed(text.delivery.split(":")[0]!, text.copy, false)) });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
       // between leaves them unknown, never lost and never handed over twice.
@@ -367,7 +373,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     // told of nothing meanwhile. Its end could start a turn that finds nothing.
     if (handover) goesOn(agent);
     if (connection.waits.some(open => open.handover === handover)) refuse("busy");
-    const entry: Wait = { id, handover, agent, until: clock() + ms, finish: () => {} };
+    const entry: Wait = { id, handover, agent, until: clock() + ms, finish: () => {}, hand: () => false };
     const over = () => {
       if (entry.timer !== undefined) timers.clear(entry.timer);
       entry.timer = undefined;
@@ -392,25 +398,55 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       }
       return arm(entry);
     }
-    let first = true;
-    // Only once the store has recorded that the text left.
-    const open = collect(agent, () => { if (!first && open.texts.length === 1) queueMicrotask(() => finishSafely(entry, "texts")); });
+    // Set while review() or the call itself has decided. Otherwise a text that comes
+    // is taken only when no limit is reached, and the first one is counted.
+    let allowed = false, counted = false;
+    const open = collect(agent, () => {
+      if (counted) return true;
+      if (!allowed && !wakes.hasRoom(agent)) return false;
+      wakes.count(agent);
+      counted = true;
+      // Only once the store has recorded that the text left.
+      queueMicrotask(() => finishSafely(entry, "texts"));
+      return true;
+    });
     entry.finish = end => {
       if (!over()) return;
       connection.calledAt = clock();
       const stopped = end === "frozen" || end === "held" || end === "expired";
-      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts),
-        ...(stopped && { waiting: 0 }) }));
+      open.close(() => {
+        const now = answered(agent, open.texts);
+        return answer(caller, id, { end: open.texts.length ? "texts" : end, ...now, ...(stopped && { waiting: 0 }),
+          ...end === "time" && !open.texts.length && now.waiting > 0 && wakes.limited(agent) && { reason: limitedNow } });
+      });
     };
-    try {
-      open.offer();
-    } catch (error) {
-      if (over()) open.close(() => false);
-      throw error;
+    entry.hand = first => {
+      try {
+        if (!wakes.mayHand(agent, first)) return false;
+        allowed = true;
+        open.offer();
+      } catch (error) {
+        if (over()) open.close(() => false);
+        throw error;
+      } finally { allowed = false; }
+      if (!open.texts.length) return false;
+      entry.finish("texts");
+      return true;
+    };
+    if (!entry.hand(true)) arm(entry);
+  }
+  // Lets an open wait of this agent take what waits. Whether one did.
+  function hand(agent: string) {
+    for (const [caller, connection] of connections) if (connection.agent === agent) {
+      const entry = connection.waits.find(open => open.handover);
+      if (!entry || endNow(entry)) continue;
+      // Nobody asked now, but the wait still gets its one answer.
+      try { if (entry.hand(false)) return true; } catch (error) {
+        answer(caller, entry.id, explain(error));
+        return true;
+      }
     }
-    first = false;
-    if (open.texts.length) entry.finish("texts");
-    else arm(entry);
+    return false;
   }
 
   // Ends a wait without handover when a text waits that a wake may tell of now.
@@ -573,9 +609,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       transport.sweep();
     },
 
-    claimsOf, unsettledUntil, prod,
+    claimsOf, unsettledUntil, prod, hand,
     // Whether a wake could reach any connected chat. Costs no look at the store.
-    anyToWake: () => [...connections.values()].some(({ claims, listening }) => listening || (claims !== null && claims.wake.route !== "none")),
+    anyToWake: () => [...connections.values()].some(({ claims, listening, waits }) => listening || waits.length > 0 || (claims !== null && claims.wake.route !== "none")),
     // The chats of all connected agents with a stored session, also an ended one.
     chats(): ReadonlyMap<string, ChatNow> {
       const all = [...connections.values()].flatMap(({ fingerprint, claims, listening, calledAt }) => {

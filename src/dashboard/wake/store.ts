@@ -1,9 +1,10 @@
 // What is stored about waking: the switches, each wake with its outcome, and
 // which waiting texts a wake was already asked for. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
 
 type WakeOutcome = WakeCount["outcome"];
+export type CountedRoute = WakeCount["route"];
 const hour = 3_600_000;
 const day = 24 * hour;
 // first: the start value of AR12. most: the owner's choice, for example for an
@@ -20,8 +21,9 @@ const daysShown = 7;
 // wake was counted as refused, and it may still get one.
 type TextState = "asked" | "looked" | "twice" | "refused";
 
-const ways: Record<WakeRoute, string> = {
-  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
+const ways: Record<CountedRoute, string> = {
+  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call",
+  wait: "its open wait call"
 };
 const outcomes: Record<WakeOutcome, string> = {
   asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
@@ -162,7 +164,7 @@ export function openWakeStore(db: DatabaseSync) {
       return texts.filter(text => { const state = known.get(text); return !state || states.includes(state); });
     },
     // One wake for all of these texts. Returns its number.
-    add(wake: { agent: string; route: WakeRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
+    add(wake: { agent: string; route: CountedRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
       return unit(() => {
         const { agent, route, outcome, reason, at } = wake;
         forget.run(at - day);
@@ -171,6 +173,15 @@ export function openWakeStore(db: DatabaseSync) {
         cover.run(agent, outcome, seq, at, JSON.stringify(texts));
         return seq;
       });
+    },
+    // One wait call that hands texts over. It spends one wake, and proves nothing
+    // about an earlier one. A text on its way asks for it, so what is known already is
+    // corrected here and not read again.
+    handed(agent: string, at: number) {
+      addWake.run(agent, at, dayOf(at), "wait", "read", null);
+      left.get(agent)?.push(at);
+      leftAll?.push(at);
+      counted.delete(agent);
     },
     // A wake that never left after all.
     refuse(seq: number, reason: string) { unit(() => { if (refuseWake.run(reason, seq).changes) refuseTexts.run(seq); }); },
@@ -225,10 +236,11 @@ export function openWakeStore(db: DatabaseSync) {
       const shown = rows.slice(0, size);
       return {
         entries: shown.map((row): HistoryEntry => {
-          const [route, outcome] = [row.route as WakeRoute, row.outcome as WakeOutcome];
+          const [route, outcome] = [row.route as CountedRoute, row.outcome as WakeOutcome];
           return {
             id: `wake-${row.seq}`, at: Number(row.at), actor: "service", category: "authority", action: `wake ${outcome}`,
             summary: `${row.name ?? "An agent"}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${row.reason}`
+              : route === "wait" ? "Handed the texts that waited to its open wait call. This counts as a wake."
               : `Asked for a turn through ${ways[route]}. ${outcomes[outcome]}`}`,
             taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
             important: outcome === "refused" || outcome === "unread"

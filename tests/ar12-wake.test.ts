@@ -36,13 +36,13 @@ test("a waiting text wakes the Codex thread of its agent with the fixed notice a
   f.settled("a wake");
   // Neither does a wait. Only the chat's own look at its inbox does.
   assert.equal((await sable.who.call("wait")).texts!.length, 1);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "wait read": 1 });
   assert.equal((await sable.who.call("inbox")).texts!.length, 0);
-  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "wait read": 1 });
   f.settled("a proven wake");
   // An inbox call without a wake counts nothing.
   await sable.who.call("inbox");
-  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex read": 1 }, 1]);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex read": 1, "wait read": 1 }, 2]);
   await codex.ran(1);
 });
 
