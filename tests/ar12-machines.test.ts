@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatKey, chatName } from "../src/dashboard/text/chat-frames.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
@@ -21,7 +22,7 @@ test("a chat of a paired machine is listed, writes, is answered and sees what be
   const key = away.view().agents.find(item => item.id === iris.id)!;
   assert.equal(chatKey(awayId, host.machine(awayId)!.fingerprint!, chatName(iris.id, hostId)),
     String(host.app.sessions.connected().find(item => item.machine === awayId)!.fingerprint));
-  for (const secret of [iris.id, iris.fingerprint, "th_Iris"]) assert.doesNotMatch(JSON.stringify(host.view()), new RegExp(secret));
+  for (const secret of [iris.id, iris.fingerprint, threadId("Iris")]) assert.doesNotMatch(JSON.stringify(host.view()), new RegExp(secret));
   assert.ok(key);
   assert.deepEqual((await sable.call("agents")).agents!.map(({ id, mayWrite }) => [id, mayWrite]), [[irisThere, true]]);
 

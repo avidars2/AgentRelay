@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { notice } from "../src/connector/chat.js";
+import { threadId } from "./ar12-connector-kit.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -38,9 +39,9 @@ test("a text from the other machine wakes its reader there, with the fixed notic
     assert.deepEqual(await iris.reads(), [`Secret plan ${count}`]);
     quiet(away);
   }
-  assert.deepEqual(there.runs()[0]!.args, ["queue", "--thread", "th_Iris", "--message", notice]);
+  assert.deepEqual(there.runs()[0]!.args, ["queue", "--thread", threadId("Iris"), "--message", notice]);
   const said = JSON.stringify(there.runs());
-  for (const word of ["Secret", "Sable", "th_Sable", sable.id, sableThere, "Studio"]) assert.ok(!said.includes(word), word);
+  for (const word of ["Secret", "Sable", threadId("Sable"), sable.id, sableThere, "Studio"]) assert.ok(!said.includes(word), word);
   await write(sable, irisThere, "One more");
   await waits(away, "One more");
   await there.ran(2);
@@ -87,7 +88,7 @@ test("a wake of a chat on another machine cannot be set, and is not shown", slow
   }
   assert.deepEqual([reported(host, "Iris").wake, reported(host, "Iris").reach], [null, null]);
   // A dialog that sends a choice along still starts the session.
-  const back = await chat(away, undefined, { ...codexHello("th_wren"), folder: "/work/Wren" });
+  const back = await chat(away, undefined, { ...codexHello("wren"), folder: "/work/Wren" });
   await away.start(back, "Wren", "reviewer");
   await until(() => listed(host, "Wren"), "the chat");
   confirmed(await host.submit({ kind: "grant", clientId: listed(host, "Wren")!.id, name: "Wren", role: "reviewer", tier: "B", confirmed: false,
@@ -106,7 +107,7 @@ test("after a restart a chat of another machine does not keep the chats here fro
   await waits(away, "Over a restart");
   await waits(host, "Over a restart");
   await away.restart();
-  await chat(away, iris.identity, codexHello("th_Iris"));
+  await chat(away, iris.identity, codexHello("Iris"));
   await meanwhile([host, away], () => /waits until/.test(stateOf(away, "Over a restart").reason ?? ""), "the link");
   await there.ran(1);
 });
