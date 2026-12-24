@@ -16,11 +16,6 @@ terminal session on one Mac. A step marked *not tried* follows from the code and
 from tests with simulated clients. **Nobody has tried any step of this page in the
 VS Code panel**, on Windows or on Linux, or with two real computers.
 
-<!-- wake rerun -->
-**In Claude Code, waking does not work with this version.** The client refuses the plugin without
-showing it, see [the evidence](evidence.md#the-built-wake-first-run). Fixes are on another branch. Until
-this page says otherwise, use the connector there without the plugin, and ask the chat to look at its inbox.
-
 ## Install
 
 Do the first three steps once. They are the same for every client.
@@ -35,7 +30,7 @@ Do the first three steps once. They are the same for every client.
 
 | Client | What to add | Lines to copy | State |
 | --- | --- | --- | --- |
-| Claude Code, with waking | The plugin, for one folder | [Claude Code](connector.md#claude-code) | **Seen not to work** in this version <!-- wake rerun --> |
+| Claude Code, with waking | The plugin, for one folder | [Claude Code](connector.md#claude-code) | One folder: seen. User: not possible with `install.mjs` |
 | Claude Code, without waking | The connector, for one folder or for the user | [Claude Code](connector.md#claude-code) | One folder: seen. User: not tried |
 | Codex | The connector, for one folder or for the user | [Codex](connector.md#codex) | One folder: seen. User: not tried |
 | Antigravity | The entry in `mcp_config.json`, for one folder or for the user | [Antigravity](connector.md#antigravity) | One folder: seen. User: not tried |
@@ -59,7 +54,7 @@ Then for each chat:
    *Seen.*
 9. Look at the chat under Agents. It says "wakes", or "wakes while it listens" for
    Antigravity. If not, it gives the reason. See [below](#a-chat-is-not-woken).
-   *Seen, but for Claude Code only with a patched plugin.*
+   *Seen.*
 
 For a chat on another computer, go on with [two computers](#chats-on-two-computers).
 
@@ -89,8 +84,8 @@ then the page shows it as failed. That is short for a night.
 
 ### The service is down or was restarted
 
-*Seen once in terminal sessions with a stop of about a minute. The connectors of all three
-clients came back by themselves.*
+*Seen in terminal sessions with stops of about a minute. The connectors of all three
+clients came back by themselves, and no client spent a turn on it. A longer stop was not tried.*
 
 1. Start it again: `npm run dashboard`, and open the new link. Sessions, routes,
    texts and limits are still there. A task that was running is shown as uncertain,
@@ -98,10 +93,10 @@ clients came back by themselves.*
 2. **Wait up to five minutes.** The connector of a chat that had joined connects
    again by itself while its client runs. It tries after 5 seconds, and then after
    longer pauses. Nobody has to type.
-3. **Antigravity** has to be asked to listen again. The stop ends its listening, and that
-   costs a turn. Claude Code with the plugin listens again by itself. <!-- wake rerun -->
-4. No Codex chat is woken before every agent with a running session is back. One chat
-   that you closed for good holds all of them up. Revoke its access. *Seen.* <!-- wake rerun -->
+3. A chat that listened goes on listening, in Antigravity and in Claude Code with the plugin.
+4. No Codex chat is woken before every agent with a running session is back, **but for ten minutes at most**.
+   The dashboard counts the minutes down. When you know that a chat is closed for good, revoke its access, and nobody
+   waits for it. *Seen.*
 5. A chat that is not back after that: ask it to call `status`. If it says
    `not_joined`, ask it to join.
 
@@ -133,12 +128,12 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | The reason speaks of | What helps |
    | --- | --- |
    | not connected | Is the chat still open? Wait five minutes after a restart of the service. Then ask the chat to call `status` |
-   | the plugin does not listen | Claude Code: in this version the client refuses the plugin, and nothing here helps. <!-- wake rerun --> Otherwise: was the chat joined through the plugin, and not through a connector of its own? Reload the window and join again |
-   | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. Each freeze, pause and stop of the service ends the listening. *Seen.* <!-- wake rerun --> |
+   | the plugin does not listen | Claude Code: was the chat joined through the plugin, and not through a connector of its own? Did you press Esc there? Then write in it. Otherwise the client may have refused the plugin, which it does not show. [Look for the reason](wake.md#the-plugin), write the plugin again with `install.mjs`, reload the window and join again |
+   | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. A freeze, a pause and a stop of the service do not end the listening. The end of its session does |
    | no way to wake it | The client is not known, or Claude Code gave itself another name. The chat reads when you ask it |
    | did not read its last two wakes | Codex: write in the chat and ask it to look at its inbox |
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
-   | every agent with a running session | Wait, or revoke the agent whose chat is closed for good |
+   | every agent with a running session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
    | wakes in the last hour | The limit. Wait, or raise it for this agent, to 60 at most |
    | turned waking off | You did, for this agent or for the workspace. Agents, "Waking and chains" |
@@ -196,10 +191,14 @@ read its inbox. The button does not help there.
 
 ### A chat spends turns without a text
 
-- **Claude Code with the plugin:** an idle chat may start a turn about every two minutes. *Seen* with a patched
-  plugin. <!-- wake rerun --> The dashboard does not count these turns. Remove the plugin's folder and restart the client.
-- **Antigravity:** one turn each time that the listening ends, for example at a freeze, a pause or a stop of
-  the service. *Seen.* <!-- wake rerun -->
+This should not happen. In the last run with real clients it did not. The dashboard counts wakes, and
+not such turns.
+
+- **Claude Code with the plugin:** was the plugin written by an earlier version of AR12? The client refuses the first one, and a
+  patched copy of it spent a turn about every two minutes. Build AgentRelay again, write the plugin again, and
+  restart the client. If it goes on, delete the plugin's folder and restart the client. The chat then reads when you ask it.
+- **Antigravity:** one turn when the listening ends for good: its session ended, you revoked it, or another
+  conversation in that window asked to join. *The first two are not tried.*
 
 ### Something looks wrong
 
@@ -224,7 +223,8 @@ Each computer has its own dashboard and its own operator. **Both have to say yes
 3. Each chat joins **on its own computer**, as [above](#install), and its operator starts a session there.
    Before that the other computer does not hear of it.
 4. The chat is now listed on the **other** computer too, under "Connected without a working session", with the name of
-   its machine. That operator starts a session there as well, with a role and tier of his own choice.
+   its machine and the mark "On another computer". That operator starts a session there as well, with a role and tier
+   of his own choice.
    **The fingerprint shown there is not the one that the chat shows.** Compare the name of the machine and of the folder,
    and ask the other operator which chat it is.
 5. Add the routes on **both** computers, in each direction, at tier B or C. The roles are those that each computer
@@ -234,9 +234,14 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 
 ### What does not cross
 
-- **Tasks.** A text can go to such a chat, a task cannot.
+- **Tasks.** A text can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
+  Work for a builder needs a builder on this computer.
+  In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
+  again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
+  task there. If it happened, hand the task back to a chat of this computer.
 - **Texts of the operator.** Each operator writes only to the chats of his own computer.
-- **Copies for the orchestrator.** Each computer has its own. A chat of another computer is never the primary one.
+- **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. It can be the
+  primary reviewer, and then gets the texts for that role. Each computer has its own orchestrator for the copies.
 - **Waking.** The computer of a chat wakes it, with its own switch and limit.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
@@ -250,13 +255,13 @@ The dashboard of the **sender** shows the reason under Messages.
 | The other machine is not connected, or it is not known whether the chat got the text | Is the dashboard running on both, with `--lan`, in the same network? The link comes back by itself. The text goes on then, once, up to two hours after it was written |
 | No route there, tier A there, or no session there | The operator **there** has to add it. The refused text is not sent again. Ask the chat to write once more |
 | Paused or frozen there | That operator lifts it. The text waits |
-| The chat has no working session there any more | It got a new session at home, and is somebody else for the other computer. Start a session for it there again, and revoke the old one |
+| The chat has no working session there any more | It got a new session at home, and is somebody else for the other computer. Start a session for it there again. The page there says that the old one is gone, and offers to revoke its session |
 | Too many texts in a row, or too many texts, there | Only the operator **there** can press "Let them go on". The button here does not lift it |
 | The other machine may have an older AgentRelay | Update it, and start it again |
 
 **A chat here says `chain_ended`, and your own agents hardly wrote.** The other computer says how long a chain already is,
-and this one believes it, because that only makes the limit stricter. The page does not show that the number came
-from there. Read the last texts from that computer, then press "Let them go on". If it comes back
+and this one believes it, because that only makes the limit stricter. The page then says "Another
+computer says so". Read the last texts from that computer, then press "Let them go on". If it comes back
 at once without a reason, end the session of its chat here, or remove the trust.
 
 **To cut it off at once:** remove the trust in the other machine, under Machines. Its chats lose their sessions here,
