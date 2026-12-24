@@ -169,6 +169,8 @@ export function openChains(db: DatabaseSync) {
       ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]>,
         ...row.reported === 1 && { reported: true as const } }))
     }),
+    // Whether reset() would do nothing.
+    isEmpty: () => empty,
     // Every chain and count starts again. A text that still waits counts as a new
     // start. False when there was nothing to reset. Outside a transaction.
     reset() {

@@ -1,0 +1,390 @@
+// "My own computer" (#64): what one setup on two marked computers allows, and
+// that each operator page can still take everything back. The strict rules for any
+// other paired machine are in ar12-machines*.test.ts and do not change.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { confirmed, refused } from "./ar4-actions-fixture.js";
+import { hour, minute } from "./ar4-assembly-fixture.js";
+import { twoMachines } from "./ar4-assembly-text-kit.js";
+import { until } from "./ar4-devices-kit.js";
+import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
+import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
+import { chat, opId, route, settle, stateOf, tell } from "./ar12-text-kit.js";
+
+const slow = { timeout: 60_000 };
+
+test("one session and one route on one computer let two chats write to each other", slow, async t => {
+  const { host, away, awayId, sable, iris, irisThere, sableThere } = await own(t);
+  const shown = host.agent("Iris");
+  assert.deepEqual([shown.machine, shown.role, shown.primary, shown.tier, shown.home, shown.kind], [awayId, "reviewer", false, "B", { tier: "B", paused: false }, "remote"]);
+  // Laptop has no route of its own. The page says whose route opens the way.
+  assert.deepEqual(away.view().routes, []);
+  assert.deepEqual(away.view().own!.routes.map(({ from, to }) => `${from} ${to}`), ["builder reviewer", "reviewer builder"]);
+  assert.deepEqual((await iris.call("agents")).agents!.map(({ id, mayWrite }) => [id, mayWrite]), [[sableThere, true]]);
+  await write(sable, irisThere, "Please check");
+  await waits(away, "Please check");
+  const [text] = (await iris.call("inbox")).texts!;
+  assert.deepEqual([text!.text, text!.from.name, text!.kind], ["Please check", "Sable", "coordination"]);
+  await iris.call("reply", { opId: opId(), message: text!.message, text: "Checked" });
+  await waits(host, "Checked");
+  assert.deepEqual(await sable.reads(), ["Checked"]);
+  await becomes(away, "Checked", "delivered");
+  // No key, session or conversation crossed.
+  for (const secret of [iris.id, iris.fingerprint]) assert.doesNotMatch(JSON.stringify(host.view()), new RegExp(secret));
+  host.settled("an own computer");
+  away.settled("an own computer");
+  const { entries } = await host.history();
+  assert.ok(entries.some(item => item.action === "own_computer" && /Iris, from Laptop: it has a session here now/.test(item.summary)));
+  assert.ok(entries.some(item => item.action === "own" && item.actor === "operator"));
+});
+
+test("a mark on one side only changes nothing, on either computer", slow, async t => {
+  const pair = await twoMachines(t);
+  const { host, away, hostId, awayId } = pair;
+  await joins(host, "Sable", "builder");
+  await joins(away, "Iris", "reviewer");
+  await openRoutes(host);
+  assert.deepEqual(ownOf(host, awayId), { here: false, there: null, counts: false });
+  confirmed(await mark(host, awayId));
+  await until(() => ownOf(host, awayId).there === false && ownOf(away, hostId).there === true, "the claim");
+  await settle(100);
+  assert.deepEqual([ownOf(host, awayId), ownOf(away, hostId)],
+    [{ here: true, there: false, counts: false }, { here: false, there: true, counts: false }]);
+  for (const f of [host, away]) {
+    assert.equal(f.view().agents.length, 1);
+    assert.equal(f.view().clients.length, 1);
+    assert.deepEqual(f.view().own!.routes, []);
+  }
+  const irisThere = await host.start({ fingerprint: listed(host, "Iris")!.id }, "Iris", "reviewer");
+  assert.match((host.agent("Iris").messaging as { reason: string }).reason, /own operator writes/);
+  assert.match(confirmed(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: "Not his", taskId: null, replyTo: null,
+    ackRequested: false })).summary, /cannot reach/);
+  await settle();
+  assert.equal(away.view().messages.length, 0);
+});
+
+test("the mark names the approved fingerprint and needs trust", slow, async t => {
+  const { host, awayId } = await twoMachines(t);
+  const act = (extra: object) => host.submit({ kind: "device", machineId: awayId, action: "own", fingerprint: null, ...extra });
+  refused(await act({}), "confirmation_required");
+  refused(await act({ fingerprint: "0".repeat(32) }), "conflict");
+  refused(await act({ machineId: host.view().machines.find(item => item.host)!.id, fingerprint: host.machine(awayId)!.fingerprint }), "forbidden");
+  refused(await unmark(host, awayId), "unavailable");
+  confirmed(await mark(host, awayId));
+  refused(await mark(host, awayId), "unavailable");
+  confirmed(await host.submit({ kind: "device", machineId: awayId, action: "revoke", fingerprint: null }));
+  assert.equal(ownOf(host, awayId).here, false);
+  refused(await mark(host, awayId), "unavailable");
+});
+
+test("home decides about the end, the role, a pause and a lower tier, and the clocks may differ", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
+  assert.ok(Math.abs(host.agent("Iris").session!.expires - away.agent("Iris").session!.expires) < 30_000);
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 7 * hour, "the extension");
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
+  await until(() => host.agent("Iris").home!.paused, "the pause");
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
+  await until(() => !host.agent("Iris").home!.paused, "the end of the pause");
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "A", confirmed: false }));
+  await until(() => host.agent("Iris").tier === "A", "the lower tier");
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "B", confirmed: false }));
+  await until(() => host.agent("Iris").tier === "B", "the tier");
+  confirmed(await away.submit({ kind: "role", agentId: iris.id, role: "orchestrator", primary: true }));
+  await until(() => host.agent("Iris").role === "orchestrator", "the role");
+  assert.equal(host.agent("Iris").primary, false);
+  assert.equal(host.agent("Iris").id, irisThere);
+  // Home alone extends it and gives it a role.
+  refused(await host.submit({ kind: "session", agentId: irisThere, durationMs: 2 * hour, confirmed: false }), "forbidden");
+  refused(await host.submit({ kind: "role", agentId: irisThere, role: "builder", primary: false }), "forbidden");
+  confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
+  await until(() => !host.agent("Iris"), "the end of the session");
+  // The end comes also from the clock here, without the link.
+  const wren = await joins(away, "Wren", "reviewer");
+  await appears(host, "Wren");
+  away.app.devices.close();
+  host.time.advance(2 * hour + minute);
+  // An ended session of a chat that is away has no row. Extending it is up to its home.
+  await until(() => !host.agent("Wren"), "the end");
+  assert.ok(wren.id);
+});
+
+test("tier C arrives as B, is confirmed on each computer, and is asked for again after home took it", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
+  refused(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: true }), "forbidden");
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "C", confirmed: true }));
+  await until(() => host.agent("Iris").home!.tier === "C", "the tier at home");
+  assert.equal(host.agent("Iris").tier, "B");
+  refused(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: false }), "confirmation_required");
+  confirmed(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: true }));
+  // The next state from home leaves the choice of this operator.
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
+  await until(() => host.agent("Iris").home!.paused, "the pause");
+  assert.equal(host.agent("Iris").tier, "C");
+  for (const [tier, there] of [["B", "B"], ["C", "B"]] as const) {
+    confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier, confirmed: true }));
+    await until(() => host.agent("Iris").home!.tier === tier, "the tier at home");
+    assert.equal(host.agent("Iris").tier, there);
+  }
+  // A lower tier that was chosen here stays as well.
+  confirmed(await host.submit({ kind: "tier", agentId: irisThere, tier: "A", confirmed: false }));
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
+  await until(() => !host.agent("Iris").home!.paused, "the end of the pause");
+  assert.equal(host.agent("Iris").tier, "A");
+});
+
+test("a chat that this operator revoked does not come back, also after a restart, until he starts a session himself", slow, async t => {
+  const { host, away, awayId, iris, irisThere } = await own(t);
+  confirmed(await host.submit({ kind: "revoke", agentId: irisThere }));
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  await settle(100);
+  assert.equal(host.agent("Iris"), undefined);
+  await host.restart();
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  await settle(100);
+  assert.equal(host.agent("Iris"), undefined);
+  await until(() => listed(host, "Iris"), "the chat as a client");
+  await host.start({ fingerprint: listed(host, "Iris")!.id }, "Iris", "reviewer");
+  assert.equal(host.agent("Iris").home, undefined);
+});
+
+test("a session that this operator started himself stays his", slow, async t => {
+  const pair = await across(t);
+  const { host, away, iris, irisThere } = pair;
+  await markBoth(pair);
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  await settle(100);
+  assert.deepEqual([host.agent("Iris").id, host.agent("Iris").home], [irisThere, undefined]);
+  assert.equal(host.view().agents.length, 2);
+  await tell(host, irisThere, "By his own session");
+  await waits(away, "By his own session");
+});
+
+test("a chat that is kept at home is named to nobody and cannot write to the other computer", slow, async t => {
+  const { host, away, irisThere } = await own(t);
+  const wren = await joins(host, "Wren", "builder", { keepHere: true });
+  await settle(100);
+  assert.equal(host.agent("Wren").keptHere, true);
+  assert.equal(away.agent("Wren"), undefined);
+  assert.equal(listed(away, "Wren"), undefined);
+  await write(wren, irisThere, "From nobody");
+  assert.match(stateOf(host, "From nobody").reason!, /keeps this chat/);
+  await settle();
+  assert.equal(away.view().messages.length, 0);
+});
+
+test("one route is enough for a text that crosses, two are the stricter, and neither changes the rules between local chats", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await own(t);
+  const moss = await joins(away, "Moss", "builder");
+  // Only Studio has the route, so on Laptop it opens nothing between two local chats.
+  assert.equal((await write(moss, iris.id, "Local")).error, "no_route");
+  await route(away, "builder", "reviewer", "A");
+  await until(() => host.view().own!.routes.length === 1, "the route of Laptop");
+  assert.equal((await write(sable, irisThere, "Closed there")).error, "route_tier");
+  await route(away, "builder", "reviewer", "C");
+  await until(() => host.view().own!.routes[0]!.tier === "C", "the route of Laptop");
+  await write(sable, irisThere, "Open again");
+  await waits(away, "Open again");
+  // Removing the route here does not close it while Laptop has one.
+  await route(host, "builder", "reviewer", null);
+  await write(sable, irisThere, "By the route of Laptop");
+  await waits(away, "By the route of Laptop");
+  await route(away, "builder", "reviewer", null);
+  await becomes(host, "By the route of Laptop", "failed");
+  await becomes(away, "By the route of Laptop", "failed");
+  await until(() => !host.view().own!.routes.length, "the end of the route");
+  assert.equal((await write(sable, irisThere, "No route")).error, "no_route");
+  assert.deepEqual(await iris.reads(), []);
+});
+
+test("his text reaches a chat of the other computer under his name and that computer's, and the answer returns", slow, async t => {
+  const { host, away, hostId, sable, iris, irisThere } = await own(t);
+  await closeRoutes(host);
+  assert.deepEqual(host.agent("Iris").messaging, { available: true });
+  await tell(host, irisThere, "Are you there?", { ackRequested: true });
+  await waits(away, "Are you there?");
+  const there = away.view().messages[0]!;
+  assert.deepEqual([there.sender, there.writtenOn, there.kind], ["operator", hostId, "instruction"]);
+  assert.equal(host.view().messages[0]!.writtenOn, undefined);
+  const [text] = (await iris.call("inbox")).texts!;
+  assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: "the operator, from Studio", role: null, tier: null }, "instruction", true]);
+  await becomes(host, "Are you there?", "delivered");
+  await iris.call("reply", { opId: opId(), message: text!.message, text: "Yes" });
+  await until(() => host.view().messages.some(item => item.text === "Yes"), "the answer");
+  const [asked, answer] = host.view().messages;
+  assert.deepEqual([answer!.sender, answer!.to, answer!.replyTo, answer!.deliveries[0]!.state],
+    [irisThere, { kind: "agent", id: "operator" }, asked!.id, "delivered"]);
+  await until(() => away.view().messages[1]!.deliveries.every(item => item.state === "delivered"), "both deliveries");
+  assert.deepEqual(away.view().messages[1]!.deliveries.map(item => item.agent), ["operator", `operator@${hostId}`]);
+  await becomes(host, "Are you there?", "acknowledged");
+  // He goes on from the answer, and it is still one conversation there.
+  await tell(host, irisThere, "Good", { replyTo: answer!.id });
+  await waits(away, "Good");
+  assert.equal(away.view().messages[2]!.replyTo, away.view().messages[1]!.id);
+  // An answer goes only to who asked.
+  await tell(away, iris.id, "From Laptop itself");
+  const local = (await iris.call("inbox")).texts!.find(item => item.text === "From Laptop itself")!;
+  assert.equal(local.from.name, null);
+  await iris.call("reply", { opId: opId(), message: local.message, text: "Only for Laptop" });
+  await settle(100);
+  assert.equal(host.view().messages.some(item => item.text === "Only for Laptop"), false);
+  assert.ok(sable.id);
+  host.settled("an answer from the other computer");
+  away.settled("a text from the other computer");
+});
+
+test("freeze and pause on either computer hold his text, and one that looks like a password never leaves", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
+  refused(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null,
+    ackRequested: false }), "invalid");
+  await tell(host, irisThere, "Held");
+  await waits(away, "Held");
+  for (const f of [host, away]) {
+    await freeze(f, true);
+    await until(() => /frozen|resume/.test(stateOf(away, "Held").reason ?? ""), "the freeze");
+    if (f === host) assert.deepEqual(await iris.reads(), []);
+    else assert.equal((await iris.call("inbox")).error, "frozen");
+    await freeze(f, false);
+    await until(() => !/frozen|resume/.test(stateOf(away, "Held").reason ?? ""), "the resume");
+  }
+  confirmed(await host.submit({ kind: "pause", agentId: irisThere, paused: true }));
+  await becomes(away, "Held", "queued", /holds this text back/);
+  assert.deepEqual(await iris.reads(), []);
+  confirmed(await host.submit({ kind: "pause", agentId: irisThere, paused: false }));
+  await waits(away, "Held");
+  assert.deepEqual(await iris.reads(), ["Held"]);
+  // The answer waits for the end of a freeze as well.
+  const { id } = host.view().messages[0]!;
+  await tell(host, irisThere, "And now?", { replyTo: null });
+  await waits(away, "And now?");
+  const [text] = (await iris.call("inbox")).texts!;
+  await freeze(host, true);
+  await until(() => away.view().messages.length === 2, "the view");
+  await settle();
+  await iris.call("reply", { opId: opId(), message: text!.message, text: "Fine" });
+  await settle();
+  assert.equal(host.view().messages.some(item => item.text === "Fine"), false);
+  await freeze(host, false);
+  await until(() => host.view().messages.some(item => item.text === "Fine"), "the answer");
+  assert.ok(id);
+});
+
+test("his text has ten places of its own there and takes none of the local operator's", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
+  for (let n = 1; n <= 11; n++) await tell(host, irisThere, `Text ${n}`);
+  await becomes(host, "Text 11", "failed", /too many texts already wait/);
+  await waits(host, "Text 10");
+  for (let n = 1; n <= 50; n++) await tell(away, iris.id, `Local ${n}`);
+  assert.equal(stateOf(away, "Local 50").state, "queued");
+});
+
+test("his text lets stopped chains on both computers go on, on the other one only so often in an hour", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await own(t);
+  const moss = await joins(away, "Moss", "builder");
+  await openRoutes(away, "B");
+  confirmed(await away.submit({ kind: "chain", limit: 1 }));
+  confirmed(await away.submit({ kind: "own_restarts", perHour: 2 }));
+  // Ends the chain between two chats of Laptop, and says whether his text lifts it.
+  let round = 0;
+  async function lifted() {
+    round++;
+    const first = await write(moss, iris.id, `Question ${round}`);
+    if (first.error) return false;
+    await iris.call("inbox");
+    assert.equal((await write(iris, moss.id, `Answer ${round}`)).error, "chain_ended");
+    assert.equal(away.view().chains!.ended.length, 1);
+    await tell(host, irisThere, `Go on ${round}`);
+    await waits(away, `Go on ${round}`);
+    return !away.view().chains!.ended.length;
+  }
+  assert.deepEqual([await lifted(), await lifted(), await lifted()], [true, true, false]);
+  // His own page always may, and so does an hour that has passed.
+  confirmed(await away.submit({ kind: "chain_resume" }));
+  assert.equal(await lifted(), false);
+  away.time.advance(hour + minute);
+  confirmed(await away.submit({ kind: "chain_resume" }));
+  assert.equal(await lifted(), true);
+  confirmed(await away.submit({ kind: "own_restarts", perHour: null }));
+  assert.deepEqual([await lifted(), await lifted(), await lifted()], [true, true, true]);
+  refused(await away.submit({ kind: "own_restarts", perHour: 121 }), "invalid");
+  assert.ok(sable.id);
+});
+
+test("a new workspace lets his text from there lift chains fifteen times an hour", slow, async t => {
+  const { host } = await own(t);
+  assert.deepEqual([host.view().own!.restarts, host.view().own!.mostRestarts], [15, 120]);
+});
+
+for (const side of ["host", "away"] as const) {
+  test(`the mark taken back on ${side === "host" ? "the sender's" : "the reader's"} side ends it on both, with the link up`, slow, async t => {
+    const pair = await own(t);
+    const { host, away, hostId, awayId, sable, iris, irisThere, sableThere } = pair;
+    await write(sable, irisThere, "Between agents");
+    await tell(host, irisThere, "From him");
+    await waits(away, "Between agents");
+    await waits(away, "From him");
+    const [near, other] = side === "host" ? [host, awayId] : [away, hostId];
+    assert.match(confirmed(await unmark(near, other)).summary, /1 working session ended/);
+    await until(() => !host.agent("Iris") && !away.agent("Sable"), "the end of both sessions");
+    await until(() => !ownOf(host, awayId).here && !ownOf(away, hostId).here, "the end of both marks");
+    for (const text of ["Between agents", "From him"]) {
+      await until(() => !["queued"].includes(stateOf(host, text).state) && stateOf(away, text).state === "failed", text);
+    }
+    assert.deepEqual(await iris.reads(), []);
+    assert.equal((await write(sable, irisThere, "Later")).error, "unknown_agent");
+    assert.equal((await write(iris, sableThere, "Later")).error, "unknown_agent");
+    assert.deepEqual([host.view().own!.routes, away.view().own!.routes], [[], []]);
+    // Both chats are listed again, as those of any paired machine.
+    await until(() => listed(host, "Iris") && listed(away, "Sable"), "both clients");
+    const far = side === "host" ? away : host;
+    assert.ok((await far.history()).entries.some(item => item.action === "own_computer" && /the mark ended here too/.test(item.summary)));
+  });
+
+  test(`the mark taken back on ${side === "host" ? "the sender's" : "the reader's"} side while the link is down ends it on the other once it hears`, slow, async t => {
+    const pair = await own(t);
+    const { host, away, hostId, awayId, sable, iris, irisThere } = pair;
+    await tell(host, irisThere, "Waits there");
+    await waits(away, "Waits there");
+    await cut(host, away, awayId);
+    const [near, far, other, back] = side === "host" ? [host, away, awayId, hostId] as const : [away, host, hostId, awayId] as const;
+    confirmed(await unmark(near, other));
+    // Set again before the other one heard of it: that is another mark.
+    confirmed(await mark(near, other));
+    assert.equal(ownOf(far, back).here, true);
+    assert.equal(ownOf(far, back).counts, false);
+    // Nothing crosses meanwhile.
+    assert.deepEqual(await iris.reads(), []);
+    await meanwhile([host, away], () => !ownOf(far, back).here && !host.agent("Iris") && !away.agent("Sable"), "the end there");
+    assert.deepEqual([ownOf(near, other).here, ownOf(near, other).counts], [true, false]);
+    await meanwhile([host, away], () => stateOf(away, "Waits there").state === "failed", "the end of the text");
+    assert.deepEqual(await iris.reads(), []);
+    assert.ok(sable.id);
+    // Both marks again, and it works as before.
+    confirmed(await mark(far, back));
+    await until(() => ownOf(host, awayId).counts && ownOf(away, hostId).counts, "both marks");
+    await appears(host, "Iris");
+  });
+}
+
+test("trust that goes takes the mark along, and pairing again does not bring it back", slow, async t => {
+  const pair = await own(t);
+  const { host, awayId } = pair;
+  confirmed(await host.submit({ kind: "device", machineId: awayId, action: "revoke", fingerprint: null }));
+  assert.equal(host.agent("Iris"), undefined);
+  assert.deepEqual([ownOf(host, awayId).here, host.view().own!.routes], [false, []]);
+});
+
+test("a restart and a lost link keep the sessions, and nothing is handed over before both said it again", slow, async t => {
+  const { host, away, awayId, iris, sable, irisThere } = await own(t);
+  await write(sable, irisThere, "Agent text");
+  await tell(host, irisThere, "His text");
+  await waits(away, "Agent text");
+  await waits(away, "His text");
+  await away.restart();
+  const back = await chat(away, iris.identity);
+  assert.equal(host.agent("Iris").id, irisThere);
+  await meanwhile([host, away], () => ownOf(host, awayId).counts && /waits until/.test(stateOf(away, "His text").reason ?? ""), "the marks");
+  assert.deepEqual(await back.reads(), ["Agent text", "His text"]);
+  await becomes(host, "His text", "delivered");
+  assert.equal(away.view().messages.length, 2);
+});

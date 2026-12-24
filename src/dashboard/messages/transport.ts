@@ -34,7 +34,8 @@ export type TransportEvent =
 export type RouteRefusal = { state: "failed" | "unsupported"; reason: string };
 
 // One text and its reader. role: the role whose primary it is for, or null.
-export type Route = { sender: string; agent: string; copy: boolean; role: Role | null };
+// origin: the operator wrote it on that other computer of his.
+export type Route = { sender: string; agent: string; copy: boolean; role: Role | null; origin?: string | null };
 // failed: no such text can ever be handed to that reader now. held: it waits,
 // whatever the reader does, and does not hold back the texts behind it.
 export type Barrier = { state: "failed" | "held"; reason: string };

@@ -110,9 +110,10 @@ export function people(
   messaging: (agentId: string) => Capability,
   known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
   // Each part is absent when nobody reports it.
-  { waiting, lapsed, claims, shared, wakes, kindOf, isUnlisted }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+  { waiting, lapsed, claims, shared, wakes, kindOf, isUnlisted, own }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
     claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
-    kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean } = {}
+    kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
+    own?: (agent: string) => Pick<Agent, "home" | "keptHere"> } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -152,7 +153,7 @@ export function people(
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
       session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
-      ...kind(grant.session), ...isUnlisted?.(grant.session) && { unlisted: true as const },
+      ...kind(grant.session), ...isUnlisted?.(grant.session) && { unlisted: true as const }, ...own?.(grant.session),
       ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }, ...wakes?.(grant.session)
     };
   });

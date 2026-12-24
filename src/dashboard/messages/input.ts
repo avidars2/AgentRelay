@@ -5,7 +5,9 @@ export const bounds = {
   text: 1_600, reply: 3_200, reason: 240, recipients: 16, operation: 100, request: 200,
   // Texts that may wait or be under way for one agent at a time. The operator,
   // the other agents and the copies for the orchestrator each have so many.
-  waiting: 50
+  waiting: 50,
+  // The same for texts of the operator from other computers of his, all together.
+  own: 10
 } as const;
 
 // A refusal for the caller to report as { status: "denied", code, message }.

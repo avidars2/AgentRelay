@@ -12,8 +12,9 @@ import {
 } from "./input.js";
 import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
-import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
+import { lapsed, openStore, originOf, ownOperation, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
+import { operatorAt } from "../text/own-frames.js";
 import { cursorOf, cursorSeq, idOf, seqOf, toEntry, toMessage, visible } from "./views.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(timer: unknown): void };
@@ -37,7 +38,9 @@ export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
 // reached elsewhere. reported: the same by the word of its machine alone.
 export type Carried = { ageMs: number; heard: Depth; reported: number };
 // A stored text, for the transport that hands it over. Masked like in the view.
-export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested">;
+export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn">;
+// A text that the operator wrote on another computer of his, as that one brought it.
+export type OwnMessage = { machine: string; id: string; reader: string; text: string; replyTo: string | null; ackRequested: boolean; ageMs: number };
 
 export type MessageService = MessageProvider & {
   // Text written by an agent, or a correction. Only server code may call this:
@@ -49,6 +52,10 @@ export type MessageService = MessageProvider & {
   // for a text that is not recorded yet, so a repeat gets its record.
   // carried: for a text that another machine brought.
   write(message: Posted, admit: () => string[], carried?: Carried): Written;
+  // The operator's text from another computer of his. It is recorded as his, with
+  // that computer. mayRestart: whether it lets the chains here start again, asked
+  // only when there is one.
+  writeOwn(text: OwnMessage, mayRestart: () => boolean): Written;
   // Fails a text that still waits for this agent, because its sender's machine
   // took it back. The copy for the orchestrator stays. False when it had left.
   recall(messageId: string, agent: string, reason: string): boolean;
@@ -272,10 +279,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // reader share the answer, so ask for a new one whenever a rule may have changed.
   function barriers() {
     const known = new Map<string, Barrier | null>();
-    return ({ sender, agent, copy, role }: Omit<WaitingRoute, "message">) => {
+    return ({ sender, agent, copy, role, origin }: Omit<WaitingRoute, "message">) => {
       if (!transport.barrier) return null;
-      const key = JSON.stringify([sender, agent, copy, role]);
-      if (!known.has(key)) known.set(key, transport.barrier({ sender, agent, copy: !!copy, role }));
+      const key = JSON.stringify([sender, agent, copy, role, origin]);
+      if (!known.has(key)) known.set(key, transport.barrier({ sender, agent, copy: !!copy, role, ...origin === null ? {} : { origin } }));
       return known.get(key)!;
     };
   }
@@ -382,17 +389,18 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // The operator, the agents and the copies for the orchestrator have places of
   // their own, so nobody can take the last place of another. One agent gets only
   // a part of those for agents and for copies.
-  function isFull(agent: string, sender: string, copy: number) {
+  function isFull(agent: string, sender: string, copy: number, own = false) {
     const open = store.open(agent, sender);
+    if (own) return open.own >= bounds.own;
     if (copy) return open.copies >= bounds.waiting || open.senderCopies >= chains.limit("unread");
     if (sender === "operator") return open.operator >= bounds.waiting;
     return open.agents >= bounds.waiting || open.sender >= chains.limit("unread");
   }
 
-  function plan(agent: string, sender: string, role: Role | null, copy: number): Pick<DeliveryRow, "state" | "reason"> {
+  function plan(agent: string, sender: string, role: Role | null, copy: number, own: boolean): Pick<DeliveryRow, "state" | "reason"> {
     // The service itself is the inbox of the operator.
     if (agent === "operator") return { state: "delivered", reason: null };
-    if (isFull(agent, sender, copy)) return { state: "failed", reason: copy ? reasons.crowdedCopy : reasons.crowded };
+    if (isFull(agent, sender, copy, own)) return { state: "failed", reason: copy ? reasons.crowdedCopy : reasons.crowded };
     // A text for a role goes to its primary, so only the route of that one counts.
     const refusal = (role === null || primary(role) === agent ? transport.refusal(agent) : null)
       ?? transport.senderRefusal(sender, agent);
@@ -402,17 +410,19 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Asks the other modules before the transaction opens, because they may open
   // their own. With recordOnly no agent is given a turn for this message.
-  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0) {
+  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0, back: string | null = null) {
     const { sender } = message;
     const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
     const copied = lead !== null && lead !== sender && !recipients.includes(lead)
       && recipients.some(agent => agent !== "operator");
     const role = message.to.kind === "role" ? message.to.role : null;
-    const targets = [...recipients.map(agent => ({ agent, copy: 0 })), ...copied ? [{ agent: lead, copy: 1 }] : []]
+    const own = originOf(operation) !== null;
+    const targets = [...recipients.map(agent => ({ agent, copy: 0 })), ...copied ? [{ agent: lead, copy: 1 }] : [],
+      ...back === null ? [] : [{ agent: operatorAt(back), copy: 0 }]]
       .map(target => ({ ...target, ...recordOnly && target.agent !== "operator"
         ? { state: "withdrawn" as const, reason: reasons.recorded }
-        : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy) }));
+        : plan(target.agent, sender, target.copy ? "orchestrator" : role, target.copy, own) }));
     return { message, operation, digest, targets, leads: lead === sender, depth, ageMs };
   }
 
@@ -442,7 +452,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // The recorded operation is looked up before any other check. A repeat
   // returns what was recorded then and sends nothing.
-  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried): Written {
+  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried, mayRestart = () => true): Written {
     return unit(() => {
       outsideTransaction();
       const digest = digestOf(message);
@@ -450,12 +460,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried);
+      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried, mayRestart);
       return { id: idOf(seq), repeat: !!known, deliveries: store.deliveriesIn([seq]).map(row => visible(current(row))) };
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 }) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 },
+    mayRestart = () => true) {
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
       : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
@@ -470,7 +481,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     if ([message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {
       throw new MessageRefused("invalid", "This text looks like it holds a credential. Remove it, then send again.");
     }
-    if (message.replyTo !== null && !store.bySeq(seqOf(message.replyTo))) {
+    const first = message.replyTo === null ? undefined : store.bySeq(seqOf(message.replyTo));
+    if (message.replyTo !== null && !first) {
       throw new MessageRefused("unknown_target", "The message that you answer is not in this workspace.");
     }
     // Only a text that another agent may read can keep a chain going.
@@ -478,14 +490,16 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const depth = sender !== "operator" && readers.length ? nextDepth(message, heard, reported) : null;
     const toOperator = sender !== "operator" && !readers.length;
     if (toOperator) stopAt(chains.nextAnswer(message, clock()));
-    const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs);
+    // The answer to a text from another computer of the operator goes back there too.
+    const back = toOperator && first?.sender === "operator" ? originOf(first.operation) : null;
+    const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs, back);
     if (depth) refuseFull(prepared);
     const seq = store.atomic(() => {
       if (toOperator) chains.addAnswer(sender);
       return write(prepared);
     });
     // The operator takes part again. A role that nobody holds is no agent yet.
-    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent))) letGoOn();
+    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) && !chains.isEmpty() && mayRestart()) letGoOn();
     dispatch(prepared);
     return seq;
   }
@@ -598,6 +612,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     write(input: Posted, admit: () => string[], carried?: Carried) {
       const message = parse(posted, input, "The message");
       return take(message, admit, `post:${message.sender}:${message.operationId}`, carried);
+    },
+
+    writeOwn({ machine, id, reader, text, replyTo, ackRequested, ageMs }: OwnMessage, mayRestart: () => boolean) {
+      const message = parse(posted, { operationId: id, sender: "operator", kind: "instruction", to: { kind: "agent", id: reader }, text,
+        taskId: null, replyTo, ackRequested }, "The message");
+      return take(message, () => {
+        if (isFull(reader, "operator", 0, true)) throw new TextRefused("reader_full", reasons.crowded);
+        return [reader];
+      }, ownOperation(machine, id), { ageMs, heard: none, reported: 0 }, mayRestart);
     },
 
     recall(id: string, agent: string, reason: string) {

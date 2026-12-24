@@ -85,7 +85,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, nameOf, lastOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, nameOf, lastOf, machineName, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -102,6 +102,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // call that was answered.
   wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void };
   nameOf(agent: string): string | null;
+  // What a paired machine calls itself.
+  machineName?(id: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
@@ -216,9 +218,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   }
 
   function handed(id: string, copy: boolean, repeat: boolean): HandedText {
-    const { sender, kind, text, at, taskId, replyTo, ackRequested } = messages.read(id)!;
+    const { sender, kind, text, at, taskId, replyTo, ackRequested, writtenOn } = messages.read(id)!;
     const who = sender === "operator" ? null : rules.grantOf(sender) ?? lastOf(sender);
-    return { message: id, from: { agent: sender, name: sender === "operator" ? null : nameOf(sender),
+    return { message: id, from: { agent: sender, name: sender !== "operator" ? nameOf(sender)
+      : writtenOn === undefined ? null : `the operator, from ${machineName?.(writtenOn) ?? "another computer"}`,
       role: who?.role ?? null, tier: who?.tier ?? null }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
@@ -256,7 +259,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   function agents(self: Grant): Result {
     return { agents: rules.others(self.session, clock()).map(({ session, role, leads }) => ({ id: session, name: nameOf(session),
-      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role) })) };
+      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role, session) })) };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
@@ -266,7 +269,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const grant = to.kind === "agent" ? rules.grantOf(to.id) ?? refuse("unknown_agent") : null;
     const recipient = to.kind === "role" ? rules.holder(to.role) ?? nextPrimary(to.role) : to.id;
     if (recipient === self.session) refuse("self");
-    const denied = rules.denial(self, to.kind === "role" ? to.role : grant!.role);
+    const denied = rules.denial(self, to.kind === "role" ? to.role : grant!.role, recipient);
     if (denied) throw new Refused(denied.code, denied.reason);
     return [recipient];
   }

@@ -112,6 +112,14 @@ export type Agent = {
   // back under this name, so the session here can be revoked. Absent: it is
   // listed, or nothing is known now.
   unlisted?: true;
+  // Only for a remote chat whose session here comes from its own computer, because
+  // the operator marked both as his. Its role and its end are decided there. Here it
+  // can be paused, lowered or revoked. tier: what it has there, the most that it
+  // can have here. paused: paused there.
+  home?: { tier: Tier; paused: boolean };
+  // Only for a chat of this machine: the operator keeps it here, so no other
+  // machine is told of it.
+  keptHere?: true;
   name: string;
   machine: string | null;
   role: Role;
@@ -182,6 +190,12 @@ export type Machine = {
   // settled it yet. Kept while the trusted link works. Never blocks work.
   // fingerprint is the other key's, which a decision must name.
   identityWarning: { fingerprint: string; attempts: number; firstAt: number; lastAt: number } | null;
+  // Whether this paired machine is the operator's own computer as well. Absent for
+  // the machine of the service. here: he marked it here. there: it says over the
+  // link of now that he marked this one there. That alone allows nothing. Null: it
+  // said nothing, or it is not linked. counts: both hold now. Only then does
+  // anything cross that needs it.
+  own?: { here: boolean; there: boolean | null; counts: boolean };
 };
 
 export type TaskView = {
@@ -235,6 +249,8 @@ export type Address =
   | { kind: "role"; role: Role }
   | { kind: "group"; ids: string[] };
 export type Delivery = {
+  // "operator@" and the id of a machine: the operator at that other computer of
+  // his, for the answer to a text that he wrote there.
   agent: string;
   // Delivered means received. Only accepted means the recipient took it on.
   state: "queued" | "delivered" | "acknowledged" | "accepted" | "failed" | "unsupported" | "unknown";
@@ -252,6 +268,9 @@ export type Message = {
   replyTo: string | null;
   ackRequested: boolean;
   deliveries: Delivery[];
+  // Only for a text of the operator that he wrote on another computer of his: the
+  // id of that machine. This page did not send it.
+  writtenOn?: string;
 };
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
@@ -294,6 +313,13 @@ export type WorkspaceView = {
   // orchestrator has too many unread copies. That ends when it reads them.
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
     copiesFull?: Omit<EndedChain, "limit">[] };
+  // Other computers of the operator. Sent on once it was sent, like chains.
+  // restarts: how often in an hour his texts from there may let the chains here
+  // start again. Null: always. routes: the limits between roles that each of those
+  // computers has. They count here only for texts between a chat of it and one of
+  // this machine, together with the route here: one is enough, and of two the
+  // stricter. Removing a route here does not close what one of these opens.
+  own?: { restarts: number | null; mostRestarts: number; routes: (RouteRule & { machine: string })[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -336,7 +362,9 @@ export type IntentBody =
   // Starts a session for a listed client. confirmed is required for tier C.
   // Without wake the service uses its start values.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number]; wake?: WakeSetting } & PolicyTarget)
+      durationMs: typeof sessionPresets[number]; wake?: WakeSetting;
+      // Only for a chat of this machine: no other machine is told of it.
+      keepHere?: boolean } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -358,11 +386,16 @@ export type IntentBody =
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
   | ({ kind: "chain_resume" } & PolicyTarget)
+  // See own of the view. Null: without a limit.
+  | ({ kind: "own_restarts"; perHour: number | null } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an
   // older display is then refused as stale.
-  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
+  // own marks a paired machine as the operator's own computer, and names the
+  // approved fingerprint too. disown takes that back, which is never refused as
+  // stale. The sessions of the chats of that machine end with it.
+  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget" | "own" | "disown";
       fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
@@ -400,6 +433,8 @@ export type HistoryEntry = {
   evidence: string | null;
   // Per-recipient results. Null for entries that are not messages.
   deliveries: Delivery[] | null;
+  // Only for a message. See Message.
+  writtenOn?: string;
   // Decisions, conflicts, failures and handoffs. Routine progress is false.
   important: boolean;
 };

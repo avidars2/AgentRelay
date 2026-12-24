@@ -1,7 +1,7 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
 import type { TaskService } from "../../task-service.js";
-import type { AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Agent, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
@@ -46,6 +46,8 @@ export type StateOptions = {
   isUnlisted?(agent: string): boolean;
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
+  // Other computers of the operator. See text/own.ts.
+  own?: { machine(id: string): Machine["own"]; agent(id: string): Pick<Agent, "home" | "keptHere">; view(): NonNullable<WorkspaceView["own"]> };
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking };
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
@@ -104,7 +106,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, own: options.own?.agent });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -112,12 +114,12 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const chains = messages.chains?.();
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
-      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
+      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(row => ({ ...machine(row), ...options.own && !row.host && { own: options.own.machine(row.id) } })),
       clients: waiting, agents, tasks: rows,
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
-      routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() },
+      routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       capabilities: structuredClone(capabilities())
     }, viewBytes);
   }

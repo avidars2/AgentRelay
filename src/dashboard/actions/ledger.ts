@@ -17,7 +17,7 @@ const kept = {
   reconcile: ["taskVersion", "outcome"],
   handoff: ["taskVersion", "target"],
   retire: ["taskVersion", "outcome"],
-  grant: ["role", "tier", "confirmed", "durationMs", "wake", "policyVersion"],
+  grant: ["role", "tier", "confirmed", "durationMs", "wake", "keepHere", "policyVersion"],
   role: ["role", "primary", "policyVersion"],
   replace: ["replacementId", "tasks", "policyVersion"],
   tier: ["tier", "confirmed", "policyVersion"],
@@ -29,6 +29,7 @@ const kept = {
   wake_all: ["enabled", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
+  own_restarts: ["perHour", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

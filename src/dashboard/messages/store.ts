@@ -19,10 +19,11 @@ export type DeliveryRow = {
   moved_from: string | null;
 };
 // With when its text was written and the role whose primary it is for, if any.
-export type Addressed = DeliveryRow & { at: number; sender: string; role: Role | null };
+// origin: the other computer of the operator on which he wrote it, or null.
+export type Addressed = DeliveryRow & { at: number; sender: string; role: Role | null; origin: string | null };
 export type Waiting = Addressed & { body: string };
 // Who wrote a waiting text and whom it is for, without its body.
-export type WaitingRoute = Pick<DeliveryRow, "message" | "agent" | "copy"> & { sender: string; role: Role | null };
+export type WaitingRoute = Pick<DeliveryRow, "message" | "agent" | "copy"> & { sender: string; role: Role | null; origin: string | null };
 export type Filter = { before: number | null; task: string | null; search: string | null;
   important: boolean; limit: number };
 
@@ -74,6 +75,11 @@ const ofRole = `state = 'queued' AND agent = ?1 AND ${forRole}`;
 // The same rule for one row d of message m: the role, or null for any other text.
 const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
   WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END`;
+// The operation of a text that the operator wrote on another computer of his names
+// that one. No other operation begins like this.
+export const ownOperation = (machine: string, id: string) => `own:${machine}:${id}`;
+export const originOf = (operation: string) => /^own:([a-f0-9]{32}):/.exec(operation)?.[1] ?? null;
+const origin = "CASE WHEN m.operation LIKE 'own:%' THEN substr(m.operation, 5, 32) END AS origin";
 // The first term lets SQLite use the partial index, so settled rows cost nothing.
 const queued = "d.state IN ('queued', 'sent') AND d.state = 'queued'";
 
@@ -106,19 +112,20 @@ export function openStore(db: DatabaseSync) {
       AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
         WHERE d.message = m.seq AND d.state IN ${problem}))
     ORDER BY m.seq DESC LIMIT ?5`);
-  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, m.sender, ${roleOf} AS role FROM dash_deliveries d
+  const deliveriesIn = prepare<Addressed>(`SELECT d.*, m.at, m.sender, ${roleOf} AS role, ${origin} FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message
     WHERE d.message IN (SELECT value FROM json_each(?)) ORDER BY d.message, d.position`);
   const delivery = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE message = ? AND agent = ?");
   const byRequest = prepare<DeliveryRow>("SELECT * FROM dash_deliveries WHERE request = ?");
-  const open = prepare<{ operator: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
-      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator') AS operator,
+  const open = prepare<{ operator: number; own: number; agents: number; copies: number; sender: number; senderCopies: number }>(`SELECT
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation NOT LIKE 'own:%') AS operator,
+      COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = 'operator' AND m.operation LIKE 'own:%') AS own,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender <> 'operator') AS agents,
       COUNT(*) FILTER (WHERE d.copy = 1) AS copies,
       COUNT(*) FILTER (WHERE d.copy = 0 AND m.sender = ?2) AS sender,
       COUNT(*) FILTER (WHERE d.copy = 1 AND m.sender = ?2) AS senderCopies
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ?1 AND d.state IN ('queued', 'sent')`);
-  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role FROM dash_deliveries d
+  const waiting = prepare<Waiting>(`SELECT d.*, m.sender, m.body, m.at, ${roleOf} AS role, ${origin} FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? AND ${queued} ORDER BY d.message`);
   const waitingRoles = prepare<{ role: Role }>(`SELECT DISTINCT ${roleOf} AS role FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND role IS NOT NULL ORDER BY role`);
@@ -126,13 +133,13 @@ export function openStore(db: DatabaseSync) {
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued}`);
   const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
     WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
-  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, ${roleOf} AS role FROM dash_deliveries d
+  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, ${roleOf} AS role, ${origin} FROM dash_deliveries d
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} ORDER BY d.message, d.position`);
   // Handed over and not confirmed, by age. A replaced text is not worth reading twice.
   const unread = "FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? " +
     "AND d.state IN ('delivered', 'unknown') AND m.at >= ? AND m.superseded_by IS NULL";
   const unconfirmed = prepare<WaitingRoute & { state: State }>(
-    `SELECT d.message, d.agent, d.copy, d.state, m.sender, ${roleOf} AS role ${unread} AND d.message > ? ORDER BY d.message LIMIT ?`);
+    `SELECT d.message, d.agent, d.copy, d.state, m.sender, ${roleOf} AS role, ${origin} ${unread} AND d.message > ? ORDER BY d.message LIMIT ?`);
   const unconfirmedCount = prepare<{ total: number }>(`SELECT COUNT(*) AS total ${unread}`);
   const lapsedTexts = prepare<{ agent: string; total: number }>(`SELECT d.agent, COUNT(*) AS total
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message
