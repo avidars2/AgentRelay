@@ -97,14 +97,15 @@ A request for authorization to perform a specific action that cannot
 proceed under the current permissions alone.
 _Avoid_: Status update, task acceptance
 
-**Artifact**:
-A file or collection of files produced by a task for later use or
-verification. The same artifact may have copies on multiple machines.
-_Avoid_: Message attachment, local path
+**Item**:
+A file or collection of files that can be sent to another chat or machine,
+for example the output of a task kept for later use or verification. The
+same item may have copies on multiple machines.
+_Avoid_: Artifact, message attachment, local path
 
-**Protected artifact**:
-An artifact explicitly excluded from routine cleanup.
-_Avoid_: Latest build, permanent backup
+**Protected item**:
+An item explicitly excluded from routine cleanup.
+_Avoid_: Protected artifact, latest build, permanent backup
 
 **Paired machine**:
 A device Avi has approved to connect to AgentRelay. Its chats still

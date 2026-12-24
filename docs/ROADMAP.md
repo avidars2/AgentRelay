@@ -128,7 +128,7 @@ See the [live evidence](BUILD-LOG.md). No grant to run remote builds.
   dashboard through a relay that cannot read or act, keep an enrolled
   browser signed in and extend sessions from there.
 
-- [ ] **AR7 · Artifacts** Inventory copies, interrupt and resume a direct transfer,
+- [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
 - [ ] **AR8 · Claude** Verify supported delivery, budget enforcement, simulated
   exhaustion and a safe handoff. Spending needs separate approval.
