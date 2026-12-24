@@ -61,6 +61,8 @@ const reasons = {
 // The time of day on this computer, up to the full minute, so it is never too early.
 const clockOf = (at: number) => new Date(Math.ceil(at / minuteMs) * minuteMs)
   .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Texts are numbered in the order in which they were stored.
+const numberOf = (text: string) => Number(text.slice(2));
 const minutesTo = (at: number, now: number) => Math.ceil((at - now) / minuteMs);
 function unsettled(until: number, now: number) {
   const left = minutesTo(until, now);
@@ -348,13 +350,16 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       store.handed(agent, clock(), "wait");
       plan();
     },
-    // The chat looks at its inbox. Texts that a wake was asked for are always handed
-    // over, with those before them, and cost nothing more. A look that takes a text
-    // which nobody was woken for counts like a wake. At a limit such texts are
-    // handed over only once in a while, and always beside a text of the operator.
+    // The chat looks at its inbox. The first look that gets texts after a counted wake
+    // may have all that waits by then, and costs nothing more. So does what a wake was
+    // asked for, always, with the texts before it. Any other look that takes a text
+    // counts like a wake. At a limit such texts are handed over only once in a
+    // while, and always beside a text of the operator.
     look(agent: string): Look {
       const texts = messages.waitingFor(agent);
-      const alone = new Set(texts.length ? store.fresh(agent, texts, ["refused"]) : []);
+      const paid = texts.length ? store.paid(agent, clock()) : { wake: null, upto: 0 };
+      const alone = new Set(!texts.length || paid.wake !== null ? []
+        : store.fresh(agent, texts, ["refused"]).filter(text => numberOf(text) > paid.upto));
       const limit = alone.size && !messages.waitingFromOperator(agent).length ? overLimit(agent) : null;
       const until = limit ? store.extraAt(agent) : 0;
       const rest = until > clock() ? new Set(texts.slice(texts.findLastIndex(text => !alone.has(text)) + 1)) : new Set<string>();
@@ -362,6 +367,7 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       return {
         takes: text => !rest.has(text),
         count(taken) {
+          if (paid.wake !== null && taken.length) return store.pay(agent, paid.wake, Math.max(...texts.map(numberOf)));
           if (!taken.some(text => alone.has(text))) return;
           store.handed(agent, clock(), "inbox", limit !== null && until <= clock());
           plan();

@@ -100,7 +100,7 @@ export type WakeCount = {
   day: string;
   // wait: no wake, but texts handed to a call that the chat held open. It counts
   // like a wake, because it goes on using the turn that it is in. inbox: the same
-  // for a look at the inbox that took texts which no wake was asked for.
+  // for a look at the inbox that got texts and that no wake had paid for.
   route: WakeRoute | "wait" | "inbox";
   // read: the chat looked at its inbox afterwards, the only proof of a wake.
   // asked: no look yet. unread: it did not look within an hour. refused: a rule,

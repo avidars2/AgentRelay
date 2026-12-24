@@ -10,7 +10,7 @@ import type { WorkspaceView } from "../dashboard/src/contracts.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { chat, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
-import { codexHello, counts, desk, quiet, reported, writer } from "./ar12-wake-kit.js";
+import { claudeHello, codexHello, counts, desk, listenHello, quiet, reported, watch, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const long = { durationMs: 8 * hour };
@@ -41,7 +41,8 @@ test("a look counts once when it gets a text that nobody was woken for, and not 
   await codex.ran(1);
   assert.deepEqual(await look(), { texts: ["Woken"], ...none });
   assert.deepEqual([spent(f, "Sable"), counts(f, "Sable")], [[1, 1], { "codex read": 1 }]);
-  // It is still in its turn, so nobody wakes it. Two texts, one look.
+  // It is still in its turn, so nobody wakes it. Its wake has paid for one look, and
+  // this is the next. Two texts, one look.
   await quill.writes(id, "One");
   await quill.writes(id, "Two");
   assert.deepEqual(await look(), { texts: ["One", "Two"], ...none });
@@ -108,7 +109,7 @@ test("a chat that loops on its inbox gets six more an hour at a limit, and never
   assert.equal(got, 7);
 });
 
-test("at a limit a chat always gets the texts that it was woken for, and only those", slow, async t => {
+test("at a limit the first look after a wake gets all that waits by then, and the next one nothing", slow, async t => {
   const { f, codex, quill, id, look } = await one(t, codexHello("sable"));
   await act(f, { kind: "wake_total", perHour: 1 });
   quiet(f);
@@ -117,16 +118,18 @@ test("at a limit a chat always gets the texts that it was woken for, and only th
   assert.deepEqual((await look()).texts, ["Woken"]);
   await quill.writes(id, "Extra");
   assert.deepEqual((await look()).texts, ["Extra"]);
-  // Room for one wake more, for two texts. A third comes when it is spent.
+  // Room for one wake more. The second text comes when it is spent.
   quiet(f);
   await act(f, { kind: "wake_total", perHour: 3 });
   await quill.writes(id, "A");
   await codex.ran(2);
   await quill.writes(id, "B");
-  const { texts, waiting, reason } = await look();
-  assert.deepEqual([texts, waiting], [["A"], 1]);
-  assert.match(reason!, /^More texts wait/);
+  assert.deepEqual(await look(), { texts: ["A", "B"], ...none });
   assert.deepEqual(spent(f, "Sable"), [3, 3]);
+  await quill.writes(id, "C");
+  const { texts, waiting, reason } = await look();
+  assert.deepEqual([texts, waiting], [[], 1]);
+  assert.match(reason!, /^More texts wait/);
   // It looked, so that wake worked.
   assert.equal(counts(f, "Sable")["codex read"], 2);
   assert.equal(counts(f, "Sable")["codex asked"], undefined);
@@ -201,4 +204,87 @@ test("the operator alone sets the time between two looks, within its range, and 
     db.close();
   });
   assert.equal(waking(f).inboxHold.minutes, 10);
+});
+
+for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", claudeHello("session-sable")], ["listen", listenHello], ["wait", { client: "other" }]] as const) {
+  test(`one counted wake through ${way} pays for one look, also at the limit and after a restart, and not for a second`, slow, async t => {
+    const { f, codex, quill, who, id } = await one(t, hello);
+    await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 1 });
+    const open = way === "codex" ? null : way === "wait" ? who.start("wait") : watch(who);
+    await settle();
+    quiet(f);
+    await quill.writes(id, "Woken");
+    if (open) await open.answer(); else await codex.ran(1);
+    await quill.writes(id, "Later");
+    // Looks for old texts use nothing up, and neither does a restart.
+    await who.call("inbox", { repeat: true });
+    await who.leave();
+    await f.restart();
+    const writer = await chat(f, quill.who.identity);
+    const back = await chat(f, who.identity, hello);
+    assert.deepEqual(await back.reads(), way === "wait" ? ["Later"] : ["Woken", "Later"]);
+    f.settled("a look that a wake paid for");
+    assert.equal(spent(f, "Sable")[0], 1);
+    // The next one is the extra look at a limit and counts, and then there is none.
+    for (const [text, got, count] of [["Extra", ["Extra"], 2], ["Held", [], 2]] as const) {
+      assert.equal((await writer.call("send", { opId: `op-${text}`, to: { agent: id }, text })).error, undefined);
+      assert.deepEqual(await back.reads(), got);
+      assert.equal(spent(f, "Sable")[0], count);
+    }
+  });
+}
+
+test("a wake cannot be kept for later: not after an hour, not two for two looks, and a counted look pays for none", slow, async t => {
+  const { f, quill, who, id, look } = await one(t);
+  const taken = async (text: string) => { await quill.writes(id, text); assert.equal((await who.call("wait")).texts!.length, 1); };
+  // Two wakes, then one look that finds nothing and two that do.
+  await taken("W1");
+  await taken("W2");
+  assert.deepEqual((await look()).texts, []);
+  for (const [text, count] of [["Paid", 2], ["Not paid", 3], ["Nor this", 4]] as const) {
+    await quill.writes(id, text);
+    assert.deepEqual((await look()).texts, [text]);
+    assert.equal(spent(f, "Sable")[0], count, text);
+  }
+  // The same wake an hour later, one moment before and at the end.
+  for (const [age, count] of [[hour - 1, 1], [hour, 1]] as const) {
+    f.time.advance(hour);
+    await taken(`Again ${age}`);
+    f.time.advance(age);
+    await quill.writes(id, `After ${age}`);
+    assert.deepEqual((await look()).texts, [`After ${age}`]);
+    assert.equal(counts(f, "Sable")["inbox read"], age === hour ? 3 : 2);
+    assert.equal(spent(f, "Sable")[0], count);
+  }
+});
+
+test("a look that a wake paid for pays for the rest of what waited then, and for nothing that comes later", slow, async t => {
+  const { f, quill, who, id, look } = await one(t);
+  await act(f, { kind: "wake", agentId: id, enabled: true, perHour: 1 });
+  await quill.writes(id, "Woken");
+  await who.call("wait");
+  // Ten of one writer may wait, so the others come from a second one.
+  const iris = await chat(f);
+  await f.start(iris, "Iris", "orchestrator", long);
+  for (let count = 0; count < 9; count++) await quill.writes(id, `Q${count}`);
+  for (let count = 0; count < 4; count++) {
+    assert.equal((await iris.call("send", { opId: `i${count}`, to: { agent: id }, text: `I${count}` })).error, undefined);
+  }
+  assert.deepEqual([(await look()).texts.length, spent(f, "Sable")[0]], [10, 1]);
+  assert.deepEqual([(await look()).texts, spent(f, "Sable")[0]], [["I1", "I2", "I3"], 1]);
+  await quill.writes(id, "New");
+  assert.deepEqual((await look()).texts, ["New"]);
+  assert.equal(spent(f, "Sable")[0], 2);
+  await quill.writes(id, "Held");
+  assert.deepEqual((await look()).texts, []);
+});
+
+test("a text that a wake was asked for is free for a look also after the hour of that wake", slow, async t => {
+  const { f, codex, quill, id, look } = await one(t, codexHello("sable"));
+  quiet(f);
+  await quill.writes(id, "Woken");
+  await codex.ran(1);
+  f.time.advance(hour);
+  assert.deepEqual(await look(), { texts: ["Woken"], ...none });
+  assert.deepEqual([spent(f, "Sable"), counts(f, "Sable")], [[0, 0], { "codex unread": 1 }]);
 });

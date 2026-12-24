@@ -48,6 +48,7 @@ export function openWakeStore(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS dash_wake_total (singleton INTEGER PRIMARY KEY CHECK(singleton=1), per_hour INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_wake_hold (singleton INTEGER PRIMARY KEY CHECK(singleton=1), minutes INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_wake_extra (agent TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_wake_paid (agent TEXT PRIMARY KEY, wake INTEGER NOT NULL, upto INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wakes (
       seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, route TEXT NOT NULL,
       outcome TEXT NOT NULL, reason TEXT
@@ -71,6 +72,10 @@ export function openWakeStore(db: DatabaseSync) {
   // When a look last handed this agent texts although a limit was reached.
   const extraOf = db.prepare("SELECT at FROM dash_wake_extra WHERE agent=?");
   const setExtra = db.prepare("INSERT INTO dash_wake_extra VALUES (?,?) ON CONFLICT(agent) DO UPDATE SET at=excluded.at");
+  // The last wake that paid for a look, and the newest text that waited then.
+  const paidOf = db.prepare("SELECT wake, upto FROM dash_wake_paid WHERE agent=?");
+  const setPaid = db.prepare("INSERT INTO dash_wake_paid VALUES (?,?,?) ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake, upto=max(upto, excluded.upto)");
+  const lastWake = db.prepare("SELECT max(seq) AS seq FROM dash_wakes WHERE agent=? AND at>? AND outcome<>'refused' AND route<>'inbox'");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
@@ -201,6 +206,14 @@ export function openWakeStore(db: DatabaseSync) {
         return seq;
       });
     },
+    // What pays for a look of this agent. wake: the last counted wake of the last hour, if
+    // no look got texts since. A counted look is no such wake. upto: the newest text
+    // that waited at the last look that a wake paid for. The rest of those is paid too.
+    paid(agent: string, now: number) {
+      const row = paidOf.get(agent), seq = lastWake.get(agent, now - hour)!.seq;
+      return { wake: seq !== null && Number(seq) > Number(row?.wake ?? 0) ? Number(seq) : null, upto: Number(row?.upto ?? 0) };
+    },
+    pay(agent: string, wake: number, upto: number) { setPaid.run(agent, wake, upto); },
     // One wait or inbox call that hands texts over. It spends one wake, and proves nothing
     // about an earlier one. A text on its way asks for it, so what is known already is
     // corrected here and not read again. extra: only because the last one at a limit

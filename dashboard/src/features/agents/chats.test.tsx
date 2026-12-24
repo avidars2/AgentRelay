@@ -531,7 +531,7 @@ test("texts that a waiting chat took are named beside its wakes, and both dialog
     .toMatchObject([{ total: "2 wakes", detail: "2 read, 1 refused", route: "the wait tool, in a turn that went on" }]);
   for (const name of ["Change waking", "Change the total"]) {
     const { user } = show();
-    expect((await openText(user, name)).getByText(/takes without being woken for them, with the tools wait or inbox, count as a wake too\./)).toBeVisible();
+    expect((await openText(user, name)).getByText(/One wake also pays for the first look at the inbox after it\. .* or by looking without a wake, count as a wake too\./)).toBeVisible();
     cleanup();
   }
 });

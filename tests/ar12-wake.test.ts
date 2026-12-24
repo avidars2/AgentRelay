@@ -58,8 +58,7 @@ test("one wake for each text, and no second notice behind one that nobody has re
   await act(f, { kind: "freeze", enabled: true });
   await act(f, { kind: "freeze", enabled: false });
   await codex.ran(1);
-  // Read, and what came meanwhile was read with it. No wake was asked for that, so
-  // the look counts for itself.
+  // Read, and what came meanwhile was read with it, for the one wake.
   assert.equal((await who.reads()).length, 3);
   quiet(f);
   await tell(f, id, "Four");
@@ -70,10 +69,10 @@ test("one wake for each text, and no second notice behind one that nobody has re
   f.time.advance(hour);
   f.settled("a wake that nobody read");
   await codex.ran(3);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "codex refused": 1, "codex unread": 1, "inbox read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "codex refused": 1, "codex unread": 1 });
   f.time.advance(hour);
   await codex.ran(3);
-  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "codex refused": 1, "codex unread": 2, "inbox read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "codex refused": 1, "codex unread": 2 });
   assert.equal(reported(f, "Sable").wakes!.lastHour, 0);
 });
 

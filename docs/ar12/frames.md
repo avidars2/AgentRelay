@@ -302,9 +302,9 @@ Answer:
 | `unacknowledged` | How many texts were handed over and not acknowledged, with those of this answer |
 | `reason` | Only when a limit on wakes held texts back: a sentence for the chat, with the time of day at which a look gets them |
 
-**An `inbox` that hands over a text which no wake was asked for counts like a wake,** once for each call. When a limit
-is reached, such texts are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Texts that the chat was
-woken for, and all that waits together with a text of the operator, are handed over at any time. With `"repeat":true` nothing
+**One wake pays for the first `inbox` after it that hands texts over. Another one that hands over a text which no wake was asked for
+counts like a wake,** once for each call. When a limit is reached, texts for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Texts that the chat was
+woken for, all that waits at the first call after a wake, and all that waits together with a text of the operator, are handed over at any time. With `"repeat":true` nothing
 is counted or held back. `reason` names no number and does not say which limit it is. A chat that is held back should not
 call again before that time.
 
