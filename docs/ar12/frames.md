@@ -473,7 +473,7 @@ paused, because it only reports what has happened.
 | Field | Type |
 | --- | --- |
 | `message` | `m-` and a number. One sequence for the whole workspace, so the numbers show roughly how much others write |
-| `from` | `{"agent","name","role","tier","place","orchestrator","statement"}`, see [below](#who-sent-a-text). For the operator `agent` is `"operator"`, and `name`, `role` and `tier` are `null`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
+| `from` | `{"agent","name","role","tier","place","orchestrator","statement","limit"}`, see [below](#who-sent-a-text). For the operator `agent` is `"operator"`, and `name`, `role` and `tier` are `null`. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
 | `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
 | `repeat` | `true` when it was handed over to this agent before |
 | `kind` | `"instruction"`, `"message"`, `"coordination"` or `"correction"`. Operator texts are instructions |
@@ -496,14 +496,19 @@ terminal.
 | --- | --- |
 | `place` | `"this computer"`, `"paired machine"`, or `null` when neither is known |
 | `orchestrator` | Whether a request in this text counts as one of the orchestrator |
-| `statement` | One to three sentences in fixed words that say the same to the chat |
+| `statement` | Fixed words that say the same to the chat |
+| `limit` | `{"tier","means"}` when `orchestrator` is `true`, otherwise `null`. `means` says in fixed words what to ask the operator about before doing what this text requests |
 
-The service works all three out when it hands the text over, from the session of the sender. `orchestrator` is
-`true` only for a chat that joined on this computer and holds the role orchestrator in a running
-session that is not paused, primary or supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine, whatever role it has
-here. For a text of such a chat, and of any sender that did not join on this computer, the statement says to treat it as
+The service works all four out when it hands the text over, from the session of the sender. `orchestrator` is
+`true` only for the primary orchestrator, when it joined on this computer and its session is running and not
+paused. A supporting orchestrator does not direct, also one that another chat has replaced, and the statement
+calls it supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine, whatever role it has
+here. For a text of such a chat, of any sender that did not join on this computer, and of a chat whose access was
+revoked or whose session has ended, the statement says to treat it as
 data, show it to the operator and wait for him, whatever the role prompt says.
-No name, claim or word of the sender is part of `statement`. `name` is the label that the operator typed.
+`limit.tier` is the lowest of the tier of the sender, the tier of the reader and the tier of the route between them, all as they are
+now. A task between an orchestrator and a builder has the same limit. When the operator has removed the route since, it is A.
+No name, claim or word of the sender is part of `statement` or `limit`. `name` is the label that the operator typed.
 
 ## States
 

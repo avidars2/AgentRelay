@@ -474,7 +474,8 @@ export type IntentBody =
   | ({ kind: "text_wait"; hours: number; failing: number } & PolicyTarget)
   // The role prompt of one role. Null restores the default. promptVersion is version of
   // the row that the operator saw. With another one now it is refused as stale. Refused
-  // as invalid: too long, empty, a credential, or a character that cannot be seen.
+  // as invalid: too long, empty, a credential, or a control or format character, a mark
+  // that turns the direction of text, or one that Unicode lets a program leave out.
   | ({ kind: "role_prompt"; role: Role; promptVersion: number; prompt: string | null } & PolicyTarget)
   // The reminder of one role and how often it is repeated, always both. A null reminder
   // restores its default text. A null every turns the reminder off.
