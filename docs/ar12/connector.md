@@ -228,7 +228,7 @@ as an argument.
   fingerprint, no session and none of the texts or tasks, whether the first
   chat is open or not. So a name is no secret, and a chat that takes the name
   of another gains nothing. The connector tells the service the name. When the first
-  chat has not been connected for five minutes, the page offers "Give it the
+  chat has not been connected for six minutes, the page offers "Give it the
   session of Sable": a new session with the same role and tier, after you compare
   the fingerprint. Tasks and texts do not move. The first chat may still come back
   by itself. If you revoked it, it then needs a new session.

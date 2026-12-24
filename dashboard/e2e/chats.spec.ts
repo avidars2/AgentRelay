@@ -119,7 +119,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Set up the connector of AgentRelay for this folder only\./);
     await dialog.getByRole("button", { name: "Copy: Join line" }).click();
     await expect(dialog.getByText("Copied.")).toHaveCount(2);
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Join AgentRelay with the name <name>.* call listen /);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Join AgentRelay without a name .* call listen /);
   });
 
   test("one chat wakes, one waits, and a refused wake says why", async ({ page }) => {

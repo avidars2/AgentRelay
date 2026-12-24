@@ -282,3 +282,31 @@ test("a session start without an answer tells a closed dialog's operator that no
   open();
   expect(await screen.findByText("No limit between roles was added. If the session has started, add them in Approvals.")).toBeVisible();
 });
+
+test("the dialog does not call its own limits a change of somebody else, and still names a real one", async () => {
+  const said = () => screen.queryByText(/access rules changed after you opened this/);
+  let shownWhile: boolean[] = [];
+  const { dialog, pick, go } = await start({ answer: async (intent, real) => {
+    if (intent.kind === "route" && intent.to === "orchestrator") return { status: "denied", code: "failed", message: "Not this one." };
+    const outcome = await real();
+    // The page has drawn the new rules by then.
+    await new Promise(done => setTimeout(done, 60));
+    shownWhile.push(said() !== null);
+    return outcome;
+  } });
+  const user = userEvent.setup();
+  await user.selectOptions(dialog.getByLabelText("Role"), "reviewer");
+  await pick("Builders");
+  await pick("Orchestrators");
+  await go();
+  expect(await dialog.findByRole("alert", {}, { timeout: 4_000 })).toHaveTextContent("Not this one.");
+  expect((await source.snapshot()).routes).not.toHaveLength(Object.keys(before).length);
+  expect(shownWhile.length).toBeGreaterThan(1);
+  expect(shownWhile).not.toContain(true);
+  expect(said()).toBeNull();
+  cleanup();
+  source.close();
+  await start();
+  await source.submit(await elsewhere({ kind: "route", from: "reviewer", to: "builder", tier: "B", policyVersion: 0 }));
+  await waitFor(() => expect(said()).toBeVisible());
+});

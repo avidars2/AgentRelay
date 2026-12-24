@@ -37,7 +37,7 @@ export function ReturnOffer({ client }: { client: Client }) {
   const { name, awaySince } = found.agent;
   return <p className="agent-return">It says the name of <strong>{name}</strong>, whose chat is not connected now. It is another
     conversation, so it has no session yet.{found.is === "early" && ` The chat of ${name} may come back by itself. When it has been ` +
-      `away for five minutes${awaySince === undefined ? "" : `, about ${span(Math.max(60_000, awaySince + returnMs - view.now))} from now`}, ` +
+      `away for six minutes${awaySince === undefined ? "" : `, about ${span(Math.max(60_000, awaySince + returnMs - view.now))} from now`}, ` +
       "this page offers to give its session to this chat."}</p>;
 }
 export function ReturnButton({ client, gate }: { client: Client; gate: Capability }) {
@@ -119,7 +119,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
     }
   };
   return <ActionDialog kind="grant" title={`Give it the session of ${name}`} confirm="Start working session" after={after} {...flow}
-    impact={seen => {
+    impact={(seen, acted) => {
       const client = clientOf(seen, action.clientId), old = findAgent(seen, action.agentId);
       if (!client || !old) return <Gone what={client ? "agent" : "client"} />;
       const wake = wakeOf(seen, old);
@@ -127,8 +127,8 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
       const primary = becomesPrimary || takesOver(seen, old);
       const texts = waitingCount(seen, old);
       const others = namesakes(view, client);
-      // This dialog made that change itself. What was not done after it is said below.
-      const started = view.agents.some(agent => agent.session && agent.fingerprint === client.fingerprint);
+      // Another window or a terminal was faster.
+      const started = view.agents.find(agent => agent.session && agent.fingerprint === client.fingerprint);
       return <>
         <Facts rows={[
           ["This chat", <code>{client.fingerprint}</code>],
@@ -141,8 +141,9 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           this is.</p>
         {others.length > 0 && <p className="callout" data-tone="warn">{count(others.length, "other chat")}{" "}
           {others.length === 1 ? "waits and says" : "wait and say"} the same name. Compare the fingerprint with care.</p>}
-        {!still && !started && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
-          {now?.is === "taken" ? `The chat of ${now.agent.name} is connected again, so two chats say one name.`
+        {!still && !acted && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
+          {started ? `A working session was already started for this chat elsewhere, as ${started.name}.`
+            : now?.is === "taken" ? `The chat of ${now.agent.name} is connected again, so two chats say one name.`
             : now?.is === "early" ? `The old chat of ${now.agent.name} was connected again in between.`
             : `This chat or the old ${old.name} is not there any more, or another agent has that name.`} Close this and look again.</p>}
         <label className="check"><input type="checkbox" checked={compared === client.fingerprint}
@@ -179,7 +180,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           <input type="checkbox" checked={agreedTo === choice(seen, old)}
             onChange={event => setAgreedTo(event.target.checked ? choice(seen, old) : undefined)} />
           {pledge(seen, old)}</label>}
-        {!started && <Outdated seen={seen} />}
+        {!acted && <Outdated seen={seen} />}
       </>;
     }}
     body={seen => {
