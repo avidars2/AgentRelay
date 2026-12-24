@@ -6,6 +6,7 @@ import {
 import * as chats from "./chats";
 import { expireWaiting, moveMessage, send } from "./messages";
 import * as people from "./people";
+import { setRolePrompt, setRoleReminder } from "./role-prompts";
 import { findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
 import { need, Refused, type State } from "./types";
@@ -143,6 +144,8 @@ function perform(state: State, body: IntentBody): string {
     case "forget_folder": return chats.forgetFolder(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
+    case "role_prompt": return setRolePrompt(state, body);
+    case "role_reminder": return setRoleReminder(state, body);
     case "device": return people.device(state, body);
     default:
       need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);

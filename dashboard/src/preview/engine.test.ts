@@ -103,6 +103,10 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),
     deny: () => ({ kind: "chain_resume", policyVersion: 1 }), code: "stale" },
+  role_prompt: { from: "Normal day", allow: s => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Answer questions.", ...rules(s) }),
+    deny: s => ({ kind: "role_prompt", role: "builder", promptVersion: 2, prompt: null, ...rules(s) }), code: "stale" },
+  role_reminder: { from: "Normal day", allow: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: null, ...rules(s) }),
+    deny: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: 0, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };

@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   roles, sessionPresets, workKinds, type Intent
 } from "../../../dashboard/src/contracts.js";
+import { rolePromptBounds } from "../../../dashboard/src/shared/role-prompts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.
 const key = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/);
@@ -75,6 +76,10 @@ const schema = z.discriminatedUnion("kind", [
   intent("inbox_hold", { minutes: z.int().min(1).max(1_000), ...policy }),
   intent("chain", { limit: z.int().min(1).max(1_000), ...policy }),
   intent("chain_resume", policy),
+  // Only so long that the request stays small. The action names what is wrong with a text.
+  intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(6_000).nullable(), ...policy }),
+  intent("role_reminder", { role, promptVersion: version, reminder: z.string().max(6_000).nullable(),
+    every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     action: z.enum(["trust", "accept_change", "revoke", "forget"]) })

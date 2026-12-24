@@ -12,7 +12,7 @@ import { chain, chainResume } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
-import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
+import { command, explain, need, nothingChanged, refusalOf, refuse } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
@@ -55,6 +55,7 @@ type Local = Exclude<Intent, Delegated>;
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
+const noPrompts = "Role prompts are not connected to this workspace service.";
 const lookAgain = "Check what the current view shows, then retry this same action.";
 const reused = "This action was already used for something else. Start it again.";
 const denied = (code: Extract<Outcome, { status: "denied" }>["code"], message: string): Outcome =>
@@ -96,6 +97,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
     const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
+    const prompting: Capability = { available: false, reason: noPrompts };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -108,7 +110,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
       wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
-      device
+      role_prompt: prompting, role_reminder: prompting, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -167,6 +169,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "wake_total": return wakeTotal(step, intent, waking!);
       case "inbox_hold": return inboxHold(step, intent, waking!);
       case "forget_folder": return forgetFolder(step, intent, waking!);
+      // capabilities() refused these already.
+      case "role_prompt": case "role_reminder": return refuse("unavailable", noPrompts);
       default: return advance(step, intent, isRemoteChat);
     }
   }
