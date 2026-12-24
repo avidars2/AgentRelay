@@ -113,6 +113,10 @@ test("a chat is told its role prompt once for each session, connection and chang
   assert.equal(kindOf(await sable.call("inbox")), "-");
   // Whoever asks gets it, and nobody else's.
   assert.equal(promptOf(await sable.call("role")), defaultPrompts.builder);
+  // Also while a freeze refuses its messages, which tells it nothing.
+  confirmed(await f.submit({ kind: "freeze", enabled: true }));
+  assert.deepEqual([promptOf(await sable.call("role")), (await sable.call("inbox")).role], [defaultPrompts.builder, undefined]);
+  confirmed(await f.submit({ kind: "freeze", enabled: false }));
 
   confirmed(await setPrompt(f, "reviewer", "Not for a builder."));
   assert.equal(kindOf(await sable.call("inbox")), "-");
