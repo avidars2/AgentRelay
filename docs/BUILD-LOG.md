@@ -620,3 +620,31 @@ Long times left keep their hours, such as "6 d 23 h left", and an end on another
 day has its date. The dialog that raises an agent to C says when its session ends.
 Tests cover the limit at each entry point and tier, the single timer, restarts
 and a clock that is set back. No session ran for a real week.
+
+## 2026-12-24 · AR4 accepted for macOS
+
+Avi chose to run the two checks that need the real Keychain of this Mac and
+then to accept AR4 for macOS. He ran both in his own terminal and reported the
+results. No output was captured.
+
+- **Credential store.** `ar4-devices-probe.js store` and `argv`, each with
+  `--real-store`, from a build of main at `a45a322`. Both printed
+  `"verdict":"pass"`. Neither printed `inconclusive`.
+- **Locked Keychain.** With the login keychain locked he started the dashboard
+  with `--lan`. The page showed the fingerprint of this computer as not
+  reported, so no identity was read or made. After he unlocked the keychain and
+  started it again, the fingerprint showed. This ran the build of `epic/ar12`
+  at `6188d4d`, where `credentials.ts` differs from main by 38 lines. The same
+  check on a build of main was not run.
+
+Avi then said: "we can consider that it's passed and accepted."
+
+One part of the second check did not pass as the handoff words it. With the
+credential store locked and no other machine listed, the Machines page gives no
+reason. It shows the reason only in the trust controls of another machine. A
+fix is queued on the epic branch.
+
+Not run: the credential store, the service and the pipe on Windows, pairing a
+Mac with a Windows computer, a model turn through `coordinate.js join`, and a
+message between two machines. Avi has a Windows computer and does these as a
+follow-up that holds back neither AR4 nor AR12. #34 and #38 stay open until then.
