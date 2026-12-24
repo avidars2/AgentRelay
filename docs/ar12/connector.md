@@ -217,16 +217,19 @@ Each client asks before a tool runs, unless you allow it or have set the client 
 **Allow `reply` and `send` only in folders without secrets, and not while someone else's computer is paired with a limit that lets
 messages through.**
 
+**The first `send` and the first `reply` of a chat still stop it,** also when everything else is allowed. Let each chat do one of each while you are there, and
+make the lasting choice then.
+
 What the clients offered in the [try with real clients](evidence.md#role-prompts-with-real-clients), in terminal sessions:
 
-- **Codex:** "Allow", "Allow for this session" and "Always allow". Take the one for this session.
+- **Codex:** "Allow", "Allow for this session" and "Always allow". Take the one for this session. It ends with the session, so a new chat asks again.
 - **Claude Code:** "Yes", "Yes, and don't ask again for this tool in this project" and "No". Take the second.
-  It holds for every chat in that project, also later ones and those of another role, so `send` cannot be kept to the orchestrator there. It has no end. To take it back, open
-  `/permissions` in Claude Code and remove the rule. *That is from [its documentation](https://code.claude.com/docs/en/permissions), not tried.*
+  It is saved in `.claude/settings.local.json` of the project and holds for every chat there, also later ones and those of another role, so `send` cannot be kept to the orchestrator. It stays until you remove it. For that, open
+  `/permissions` in Claude Code and remove the rule. *The removal is from [its documentation](https://code.claude.com/docs/en/permissions), not tried.*
 - **Antigravity:** not tried.
 
-**Codex can review tool calls by itself instead of asking a person.** In the try that review refused `reply` without asking
-anyone, because it "sends repository-derived information to another AgentRelay chat". Nothing was sent. AgentRelay cannot see or
+**Codex can review tool calls by itself instead of asking a person.** In both tries that review refused `reply` without asking
+anyone, once because it "sends repository-derived information to another AgentRelay chat". Nothing was sent. AgentRelay cannot see or
 change this setting. The chat tells you when it happens.
 
 ## The name and the key
@@ -344,9 +347,13 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | Tool | What it says about the role |
 | --- | --- |
 | `join`, `status` | The role prompt in full, once the chat has a working session |
-| `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the prompt, the role or the tier changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
+| `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the prompt, the role, the tier or its place as the primary one changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
 | `send`, `reply`, `acknowledge` | The role prompt in full when it is due as above, also with a refusal. Never a reminder |
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
+
+`role` also says in fixed words whether the chat is the primary one of its role or a supporting one, in the field `standing`. When that changes, the chat gets the full
+prompt again. A supporting orchestrator is told that these words come before its role prompt, that it does not direct the work here, and that other chats are told not to start work it
+asks for. The field `primary` of `status` says the same.
 
 When the operator has changed the prompt, `role` also has the field `replaces`: fixed words which say that this prompt replaces every
 earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
@@ -370,7 +377,7 @@ read in its documentation on 2026-12-24:
 
 | Client | Can something tell the chat? |
 | --- | --- |
-| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. With a typed prompt that was seen in Claude Code 2.1.358. With a wake the line was missing, because the client skips the hook of a plugin for a prompt that this plugin submits. The plugin now puts the line under its notice. *That has only tests with a simulated client.* Without the plugin nothing does |
+| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. With a typed prompt and with a wake that was seen in Claude Code 2.1.358. For a wake the plugin puts the line under its notice, because the client skips the hook of a plugin for a prompt that this plugin submits. Without the plugin nothing does |
 | Codex | Only with a `SessionStart` hook for `compact` in the user's own configuration, which the user has to trust. AgentRelay installs none |
 | Antigravity | No. Its documentation lists no hook for this |
 
@@ -421,6 +428,6 @@ without a name and messages between the two there. Also:
 12. The task tools and `report_usage`.
 13. A question from one chat to another is answered with the default role prompts, and nobody types anything into the
     chat that receives it. Seen in terminal sessions, with `reply` allowed for the session.
-14. Claude Code with the plugin: after `/compact` a wake brings the line too, and the chat calls `status`. With a typed prompt that was seen.
+14. Claude Code with the plugin: after `/compact` a wake brings the line, and the chat calls `status`. Seen in a terminal session.
 
 What to try about waking is in [wake.md](wake.md#to-be-tried).

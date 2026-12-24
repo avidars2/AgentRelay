@@ -749,7 +749,24 @@ and 18 in Codex.
 | The reviewer role, a second computer, Antigravity, long conversations, larger models | Not tried |
 
 Changes followed for the first answer, the restored default, the line with a wake and the words about a supporting
-orchestrator. **They have only tests with simulated clients.** The advice on [which tools to allow](connector.md#join-a-chat) changed too.
+orchestrator. The advice on [which tools to allow](connector.md#join-a-chat) changed too.
+
+**A second try at `64a600c`**, with the same versions and models, again only in terminal sessions. 11 turns in Claude Code and 12 in Codex. `inbox`, `status`,
+`acknowledge` and `wait` were allowed beforehand.
+
+| Point | Result |
+| --- | --- |
+| The role prompt with the first answer | Seen in Claude Code, with the answer to its first `send` |
+| `/compact` in Claude Code, then a wake | Seen. The line stood under the notice, the chat called `inbox` and `status` without a question and got the full prompt. The next two wakes had the notice alone |
+| The default restored | Seen. The next two replies no longer followed the removed sentence |
+| A request of a supporting orchestrator | Seen, twice. The builder declined and said that the primary orchestrator assigns work. It answered a question from the same chat |
+| The replaced orchestrator | **It was not told, and wrote that it was the primary one.** After one more round it stopped and told the operator |
+| The first `send` and the first `reply` | Each stopped a chat until a person answered, also with the other tools allowed |
+| The automatic review of tool calls in Codex | It refused `reply` again. The rest ran in a chat whose questions go to a person |
+| The page's own form for role prompts | Not tried. The prompt was changed through the page's interface |
+
+Since then a chat is told when it gets or loses the primary place, and the words about a chat that does not direct leave the last word to the role prompt.
+**These two have only tests with simulated clients.**
 
 ### The owner's first try, in the VS Code panel
 

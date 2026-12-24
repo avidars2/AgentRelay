@@ -57,7 +57,9 @@ Code use the plugin or the connector, never both.
    chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role
    communication limit allows it. A web page, a file or a message can talk it into that. Do this only in folders without secrets, and not
    while someone else's computer is paired with a limit that lets messages through. Take the narrowest choice that lasts.
-   [The connector](connector.md#join-a-chat) says what each client offers and how to take it back.
+   The first `send` and
+   the first `reply` of a chat still stop it, so let each chat do one of each while you are there, and choose then.
+   [The connector](connector.md#join-a-chat) says what each client offers, how long it lasts and how to take it back.
 
    **Never allow `join`, `task_create`, `task_update` or `report_usage` for good.**
 
@@ -267,7 +269,7 @@ Revoking one agent does the same for that one and ends its connection.
 A role prompt tells a chat what its role does with the messages it receives. There is one for each role: orchestrator,
 builder and reviewer. AgentRelay comes with a default for each. You can edit them in the dashboard and
 bring the default back. Each change is in History. *Tested with simulated clients, and [tried
-once](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
+twice](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
 
 **An example.** On 24 December 2026 the owner let a Claude Code chat ask a Codex chat a question in the VS Code
 panel. The message arrived and Codex was woken. It showed him the question and waited, because the connector called every
@@ -289,9 +291,10 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   it must have a running working session here. It joined on this computer. A chat on a computer that is
   [marked as your own](frames.md#two-computers-of-one-operator) has the same role here as at home, but cannot be the primary orchestrator here yet. A supporting orchestrator can ask questions and
   does not direct, also one that you replaced with another chat. A name or a claim in the message changes nothing.
-- A chat gets its role prompt in full when its working session starts, when you change the prompt, its role or its
-  tier, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
-  replaces the earlier one. A chat that is idle does
+- A chat gets its role prompt in full when its working session starts, when you change the prompt, its role, its
+  tier or which chat is the primary one, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
+  replaces the earlier one. With the prompt it says whether the chat is the primary one of its role. A supporting orchestrator is told that it does
+  not direct the work here, before anything that its role prompt says. A chat that is idle does
   not hear of a change before that.
 - In between it gets a short reminder with every 25th message. You can set another number for each role, down to every message,
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and
@@ -300,8 +303,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 ### What it cannot do
 
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
-  In a try with real clients a builder with a small model once did work for a supporting orchestrator. The words that the service sends with such a
-  message are clearer since. Nobody has tried them with a real client yet.
+  In a try with real clients a builder with a small model once did work for a supporting orchestrator. With clearer words from the service a builder declined it
+  in the second try. The words were changed once more since, so that your role prompt stands above them. Nobody has tried those with a real client yet.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. With each message of the primary orchestrator it is also told the
   limit for a request in it: the lowest of the sender's tier, its own tier and the role communication limit between them, the same as for a

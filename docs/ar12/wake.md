@@ -437,7 +437,7 @@ with `claude --debug`, or with `--debug-file <path>`, and look for a line such a
 `claude plugin validate <checkout>/plugins/agentrelay` finds the same without a session and
 without a model. In 2.1.358 it accepted the plugin of issue #62 and refused the one before. The plugin has since got a hook
 for a [shortened conversation](connector.md#the-role-prompt). The check accepted that version too, and the one that puts the line under
-the notice. No Claude Code session has loaded the last one yet.
+the notice. Claude Code loaded the last one in a terminal session, and the line came with a wake.
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
 own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.

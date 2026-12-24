@@ -125,7 +125,8 @@ const allow = (reads: string, lasting: string): SetupStep[] => [
     "Without this permission, a chat that is woken stops there to ask you. Know what it means: messages of other agents then enter the chat " +
     "without you seeing them first." },
   { text: "For chats to answer each other without you, allow reply too, and also send for an orchestrator. " + lasting +
-    " Never allow them for all your projects." },
+    " Never allow them for all your projects. The first send and the first reply of a chat still stop it. So let each chat do one of each while you " +
+    "are there, and make that choice then." },
   { text: "Know what reply and send mean: the chat can then send anything it has read to the other chats without asking you, also to a chat on a " +
     "paired computer where a limit between roles allows it. A web page, a file or a message can talk it into that. So do this only in " +
     "folders that hold nothing confidential, and not while someone else's computer is paired with a limit that lets messages through." },
@@ -176,7 +177,8 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
       }],
       each: [{ text: restart }, join(), start],
       know: [...allow("inbox, status, acknowledge and wait", "When Claude Code asks, choose “Yes, and don't ask again for this tool in this project”. " +
-          "That holds for every chat in that project, also later ones and those of another role, until you remove the rule with /permissions in Claude Code."),
+          "It is saved in the file .claude/settings.local.json of the project and holds for every chat there, also later ones and those of another " +
+          "role, until you remove it, for example with /permissions in Claude Code."),
         routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
         "keeps the old agent. The other conversation then has its session and its tier, and is the one that is woken.")],
       limits: ["The AgentRelay plugin wakes a Claude Code chat. With the connector alone, the chat reads what waits when you " +
@@ -203,7 +205,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           "its full path. On Windows name the .exe.",
         snippets: [{ label: "Dashboard with another Codex program", into: "In a terminal, in the checkout",
           text: 'npm run dashboard -- --codex "<absolute path>"' }]
-      }, ...allow("inbox, status, acknowledge and wait", "When Codex asks, choose “Allow for this session” and not “Always allow”."), {
+      }, ...allow("inbox, status, acknowledge and wait", "When Codex asks, choose “Allow for this session” and not “Always allow”. That ends with the session, so a new chat asks again."), {
         text: "Codex can be set to review tool calls by itself instead of asking you. In a try with a real Codex chat that review refused " +
           "reply without asking anyone, because the answer would send something from the folder to another chat. Nothing was sent. AgentRelay " +
           "cannot see or change that setting. The chat tells you when it happens."
