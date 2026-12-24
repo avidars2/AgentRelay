@@ -157,7 +157,7 @@ export const tools: Record<string, Tool> = {
   async ({ ms }, { chat, who, signal }) => withNote(await chat.waitForTexts(who, ms, signal))),
 
   listen: tool("Only for clients that run this tool in the background, such as Antigravity. Stays open without a time limit and returns when a " +
-    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. Other clients use wait.",
+    "message waits. It returns a fixed notice, never the message. Then call inbox, call listen again, and end the turn. In Claude Code the AgentRelay plugin calls it. Other clients use wait.",
   z.strictObject({}), (_, { chat, who, signal }) => chat.listen(who, signal)),
 
   reply: tool("Answer a text that this chat received. The answer goes to its sender and acknowledges the text. It does not accept or finish a task. " +

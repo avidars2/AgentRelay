@@ -19,6 +19,7 @@ export function createTextRules(db: DatabaseSync) {
   const bySession = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE session=?");
   const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
   const holderOf = db.prepare("SELECT session FROM task_primaries WHERE role=?");
+  const active = db.prepare("SELECT session, expires FROM task_grants WHERE expires>?");
   const others = db.prepare(`SELECT g.session, g.role, g.tier, g.expires, p.session IS NOT NULL AS leads
     FROM task_grants AS g LEFT JOIN task_primaries AS p ON p.role=g.role AND p.session=g.session
     WHERE g.expires>? AND g.session<>? ORDER BY g.role, g.session LIMIT 50`);
@@ -42,6 +43,7 @@ export function createTextRules(db: DatabaseSync) {
     grantOfKey: (key: string) => byKey.get(key) as Grant | undefined ?? null,
     grantOf: (session: string) => bySession.get(session) as Grant | undefined ?? null,
     holder: (role: Role) => { const row = holderOf.get(role); return row ? String(row.session) : null; },
+    active: (now: number) => active.all(now) as Pick<Grant, "session" | "expires">[],
     others: (session: string, now: number) => others.all(now, session) as (Grant & { leads: number })[],
 
     // Null when a route lets this agent write to that role. Without a route

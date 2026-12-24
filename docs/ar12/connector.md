@@ -59,9 +59,27 @@ This writes to `~/.claude.json`. Undo:
 }
 ```
 
-Claude Code asks once whether to use the server. Undo: delete the entry. The
-plugin of issue #62 will bring the server and the wake together. Use one of
-the two, not both.
+Claude Code asks once whether to use the server. Undo: delete the entry. A chat
+that joins this way is not woken.
+
+**With the plugin, which also wakes the chat.** Use this or one of the two above,
+not both: two connectors of one chat name the same session, and then neither is
+woken. For one session in a terminal, with `node` in the PATH:
+
+```sh
+claude --plugin-dir "<checkout>/plugins/agentrelay"
+```
+
+For one folder, also in the VS Code panel:
+
+```sh
+node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"
+```
+
+This writes the plugin with the absolute paths of this computer into that folder.
+Do not commit it. Reload the window and trust the folder. After an update of AgentRelay,
+run it again. Undo: delete the folder `agentrelay` there. Installing it for the
+user, or from a marketplace, is not tried.
 
 ## Codex
 
@@ -82,6 +100,11 @@ when the folder is trusted:
 command = "<node>"
 args = ["<checkout>/dist/src/connector/main.js"]
 ```
+
+The dashboard service wakes a Codex chat itself. It starts the program `codex`
+from its PATH. When only the one inside the VS Code extension is there, name it:
+`npm run dashboard -- --codex "<absolute path>"`. On Windows name the `.exe`,
+because a `.cmd` file needs a shell and AgentRelay uses none.
 
 Leave `tool_timeout_sec` at 60 or more. A `wait` lasts up to 45 seconds.
 
@@ -254,6 +277,10 @@ session ends, and when the service goes away. It says which, and that the chat
 should listen again only when the user asks. After a notice it does not tell
 of the same text again until the chat has called `inbox` or `wait`.
 
+In Claude Code the plugin calls `listen`, not the model. A call there ends after 20
+minutes and the plugin calls again. A new call takes over from an open one, because
+the client may have given that one up without saying so.
+
 ## To be tried
 
 For each client, for one user and for one folder, in a terminal and in the VS
@@ -280,3 +307,5 @@ Code panel:
 9. After a window reload no old connector process is left.
 10. The Keychain shows no question when a client starts the connector.
 11. The undo steps remove the server.
+
+What to try about waking is in [wake.md](wake.md#to-be-tried).

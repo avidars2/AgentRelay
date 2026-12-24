@@ -462,9 +462,10 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   const messages = createMessageProvider({ db, transport: transport.transport, frozen: false, primary: () => null });
   const grant = { session: "iris", role: "reviewer", tier: "B", expires: Infinity } as const;
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => 1, stopOf: () => null,
-    rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, others: () => [], denial: () => null,
+    rules: { grantOfKey: () => grant, grantOf: () => grant, holder: () => null, active: () => [], others: () => [], denial: () => null,
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {}, nameOf: () => null, lastOf: () => null });
+    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, changed() {},
+    wakes: { tell: () => true, read() {} }, nameOf: () => null, lastOf: () => null });
   let open = true;
   const frames: Answer[] = [];
   const caller = { fingerprint: "key", end() {}, send(frame: Answer) { frames.push(frame); return open; } };

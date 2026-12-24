@@ -1,9 +1,11 @@
-import type { HistoryEntry, HistoryPage, HistoryQuery, IntentKind } from "../../../dashboard/src/contracts.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery } from "../../../dashboard/src/contracts.js";
+import type { IntentKind } from "../wake/contract.js";
 import type { AuditEntry, Ledger } from "./ledger.js";
 
 // Actions on access and machines. The task journal and the message record
 // tell all others themselves.
-const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "device"] as const satisfies
+const kinds = ["freeze", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "wake", "wake_all",
+  "chain", "chain_resume", "device"] as const satisfies
   readonly IntentKind[];
 const mostRows = 50;
 
@@ -11,7 +13,7 @@ const mostRows = 50;
 export type NamesOf = (agentIds: readonly string[]) => ReadonlyMap<string, string>;
 export type ActionHistory = (query: HistoryQuery, namesOf?: NamesOf) => HistoryPage;
 
-const aboutAgent = (kind: IntentKind) => !["freeze", "route", "chain", "chain_resume", "device"].includes(kind);
+const aboutAgent = (kind: IntentKind) => !["freeze", "route", "wake_all", "chain", "chain_resume", "device"].includes(kind);
 
 function actionOf({ kind, detail }: AuditEntry) {
   if (kind === "freeze") return detail.enabled ? "freeze" : "resume";

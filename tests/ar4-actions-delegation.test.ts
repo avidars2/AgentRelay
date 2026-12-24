@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Delivery, Intent, IntentKind, Outcome } from "../dashboard/src/contracts.js";
+import type { Capability, Delivery, Intent, Outcome } from "../dashboard/src/contracts.js";
+import type { IntentKind } from "../src/dashboard/wake/contract.js";
 import { confirmed, evidence, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 
 const kinds: IntentKind[] = [
   "freeze", "decide", "message", "create", "deliver", "correct", "cancel", "interrupt", "verify", "resolve",
-  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "device"
+  "reconcile", "handoff", "retire", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke",
+  "wake", "wake_all", "chain", "chain_resume", "device"
 ];
 
 function messageDouble() {
@@ -35,10 +37,10 @@ const message = (to: object, extra: object = {}) =>
   ({ kind: "message", to, text: "Please report", taskId: null, replyTo: null, ackRequested: false, ...extra });
 
 test("every intent has a capability and each unavailable one says why", t => {
-  const bare = workspace(t).actions.capabilities();
+  const bare: Partial<Record<IntentKind, Capability>> = workspace(t).actions.capabilities();
   assert.deepEqual(Object.keys(bare).sort(), [...kinds].sort());
   const off = kinds.filter(kind => !bare[kind]?.available);
-  assert.deepEqual(off, ["message", "grant", "pause", "session", "chain", "chain_resume", "device"]);
+  assert.deepEqual(off, ["message", "grant", "pause", "session", "wake", "wake_all", "chain", "chain_resume", "device"]);
   for (const kind of off) {
     const item = bare[kind]!;
     assert.match(item.available ? "" : item.reason, /not connected/);

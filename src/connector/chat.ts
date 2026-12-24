@@ -34,11 +34,16 @@ export type ChatOptions = {
   name?: string;
   // For tests.
   answerMs?: number;
+  listenMs?: number;
 };
-type Listening = { signal: AbortSignal; done: Promise<unknown> };
+type Listening = { signal: AbortSignal; end(): void; done: Promise<unknown> };
 // A program that renews its wait pauses this long when the service does not
 // hold it, see docs/ar12/frames.md.
 const brakeMs = 5_000;
+// Claude Code gives up a tool call after 30 minutes without an answer, and may
+// not say so. Its plugin calls again, so a call there ends well before that.
+const claudeListenMs = 20 * 60_000;
+const nothingYet = "AgentRelay: nothing waits yet. The plugin listens again by itself.";
 
 export class Chat {
   private key?: Key;
@@ -172,12 +177,18 @@ export class Chat {
   // It never learns the sender or the text, so it cannot pass them on.
   async listen(who: Chatter, signal: AbortSignal): Promise<string> {
     while (this.listening) {
-      if (!this.listening.signal.aborted) return "AgentRelay: this chat listens already. Do not call listen again now.";
+      if (!this.listening.signal.aborted) {
+        if (who.about.client !== "claude-code") return "AgentRelay: this chat listens already. Do not call listen again now.";
+        // The plugin calls again only after its last call was over for it.
+        this.listening.end();
+      }
       // The client gave that call up. Its wait ends in a moment.
       await this.listening.done;
     }
-    const call = this.listenOnce(who, signal);
-    const entry = this.listening = { signal, done: call.catch(() => {}) };
+    const newer = new AbortController();
+    const either = AbortSignal.any([signal, newer.signal]);
+    const call = this.listenOnce(who, either);
+    const entry = this.listening = { signal: either, end: () => newer.abort(), done: call.catch(() => {}) };
     try {
       return await call;
     } catch (error) {
@@ -192,7 +203,9 @@ export class Chat {
     const link = await this.joined(who);
     // A chat that was told and did not look is not told of the same text again.
     const fields = { handover: false, again: !this.told };
+    const until = who.about.client === "claude-code" ? performance.now() + (this.options.listenMs ?? claudeListenMs) : Infinity;
     while (!signal.aborted) {
+      if (performance.now() >= until) return nothingYet;
       const [ms, start] = [this.longestWait, performance.now()];
       const answer = await this.wait(link, ms, fields, signal);
       const end = String(answer.error ?? answer.end);

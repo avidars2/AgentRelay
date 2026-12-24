@@ -64,7 +64,9 @@ export type MessageService = MessageProvider & {
   // Call after a commit that may have changed a session, a route, a tier or a
   // pause. Fails waiting texts that can never be handed over now, and offers
   // those that nothing holds back any more.
-  review(): void;
+  // gone: the access of this agent was revoked. What it could not write is no
+  // news any more.
+  review(gone?: (sender: string) => boolean): void;
   // The operator lets the agents go on. Every chain and count of texts between
   // agents starts again, as after an operator text to an agent and after a
   // resume of the workspace.
@@ -615,9 +617,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return counts;
     },
 
-    review() {
+    review(gone = () => false) {
       unit(() => {
         outsideTransaction();
+        for (const { sender } of chains.copiesFull()) if (gone(sender)) {
+          chains.copyStored(sender);
+          dirty = true;
+        }
         const barrier = barriers();
         const free = new Set<string>();
         const held = new Map([...heldFor]);

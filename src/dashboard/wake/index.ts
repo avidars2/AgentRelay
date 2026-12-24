@@ -1,0 +1,240 @@
+// #62. Wakes an idle chat when a text waits for it, through its client's own
+// way. A wake is the fixed notice and nothing else. Two kinds of way:
+// - Codex: the service starts `codex queue` for the thread of that agent.
+// - Claude Code and Antigravity: the chat's side holds a wait open that hands
+//   nothing over, and the service ends it. It cannot reach a chat without one.
+// Rules for both: one wake for each text, a limit for each hour, the switches of
+// the operator, and none while something stops the agent. A wake that is refused
+// leaves its text waiting. When it is allowed again, one wake covers all of them.
+import type { DatabaseSync } from "node:sqlite";
+import type { MessageService, Timers } from "../messages/index.js";
+import type { Stop, StopCode } from "../text/client-frames.js";
+import type { ClientTransport } from "../text/client-transport.js";
+import type { createClientCalls } from "../text/clients.js";
+import type { Kinds } from "../text/router.js";
+import type { AskCodex } from "./codex.js";
+import type { Reach, Waking, WakeRoute, Wakes, WakeSetting } from "./contract.js";
+import { openWakeStore, wakeLimits } from "./store.js";
+
+export { wakeLimits } from "./store.js";
+export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes };
+type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "anyToWake" | "unsettledUntil">;
+type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;
+
+// A program that could not be started is not tried again before this.
+const tryAgainMs = 10 * 60_000;
+const stops: Record<StopCode, string> = {
+  expired: "The working session of this agent has ended.", frozen: "Everything is frozen, or the machine of this agent.",
+  paused: "This agent is paused.", usage: "This agent has used up its usage.",
+  untrusted: "The machine of this agent is not trusted now."
+};
+const reasons = {
+  away: "This chat is not connected.",
+  all: "You turned waking off for the whole workspace.",
+  agent: "You turned waking off for this agent.",
+  shared: "Another agent named the same chat, so nobody knows whose it is.",
+  contested: "Two agents have named this chat since the service started. Restart the service once only one of them is left.",
+  unsettled: "After its start, the service wakes no Codex chat before every agent with a running session has connected again.",
+  program: "The Codex program could not be started on this computer.",
+  none: "Its connector named no way to wake it.",
+  plugin: "The AgentRelay plugin does not listen in this chat now.",
+  listen: "This chat does not listen now."
+};
+
+export function createWakes({ db, clock, timers, messages, transport, kinds, stopOf, chats, askCodex, changed }: {
+  db: DatabaseSync;
+  clock: () => number;
+  timers: Timers;
+  messages: Pick<MessageService, "waiting" | "waitingFor" | "onChange">;
+  transport: Pick<ClientTransport, "onWaiting">;
+  kinds: Pick<Kinds, "of">;
+  stopOf(agent: string): Stop | null;
+  // The calls of connected chats. Null while the service still starts.
+  chats(): Chats | null;
+  // Absent: this service never starts Codex.
+  askCodex?: AskCodex;
+  // Something that report() or waking() tells has changed.
+  changed(): void;
+}) {
+  const store = openWakeStore(db);
+  // The Codex programs that still run, by agent.
+  const running = new Map<string, () => void>();
+  let brokenUntil = 0;
+  let timer: unknown;
+  let queued = false;
+  let closed = false;
+
+  // Why no wake of this agent may go on now, or null.
+  function stopped(agent: string, { shared }: Chat): string | null {
+    const stop = stopOf(agent);
+    if (stop) return stops[stop.code];
+    if (!store.all()) return reasons.all;
+    if (!store.setting(agent).enabled) return reasons.agent;
+    return shared ? reasons.shared : null;
+  }
+  // Why no new one may start.
+  function barred(agent: string, chat: Chat): string | null {
+    const reason = stopped(agent, chat);
+    if (reason) return reason;
+    const { perHour } = store.setting(agent);
+    return store.lastHour(agent, clock()) >= perHour
+      ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.` : null;
+  }
+  const codexBarred = ({ contested }: Chat) => contested ? reasons.contested
+    : !askCodex || clock() < brokenUntil ? reasons.program : null;
+
+  // Counted once for each text, whatever the reason becomes later.
+  function refuse(agent: string, route: WakeRoute, texts: string[], reason: string) {
+    const news = store.fresh(agent, texts, []);
+    if (!news.length) return;
+    store.add({ agent, route, outcome: "refused", reason, at: clock() }, news);
+    changed();
+  }
+
+  function ask(agent: string, route: WakeRoute, texts: string[]) {
+    // Stored first. After a crash in between the wake is missing, never doubled.
+    const seq = store.add({ agent, route, outcome: "asked", reason: null, at: clock() }, texts);
+    plan();
+    changed();
+    return seq;
+  }
+
+  function wakeCodex(agent: string, thread: string, texts: string[]) {
+    const seq = ask(agent, "codex", texts);
+    const notStarted = () => {
+      if (closed) return;
+      brokenUntil = clock() + tryAgainMs;
+      running.delete(agent);
+      store.refuse(seq, reasons.program);
+      plan();
+      changed();
+    };
+    try { running.set(agent, askCodex!(thread, notStarted)); } catch { notStarted(); }
+  }
+
+  // Looks at every text that waits. Called after anything that may have
+  // changed whether an agent may be woken. Outside a transaction.
+  function review() {
+    queued = false;
+    const calls = chats();
+    if (closed || !calls || (!running.size && !calls.anyToWake())) return;
+    const now = calls.chats();
+    for (const [agent, end] of running) {
+      const chat = now.get(agent);
+      if (chat && !stopped(agent, chat)) continue;
+      running.delete(agent);
+      end();
+    }
+    for (const agent of messages.waiting().keys()) {
+      const chat = now.get(agent);
+      // An open wait is asked itself. See tell().
+      if (kinds.of(agent) !== "client" || !chat || calls.prod(agent) || chat.route === "none") continue;
+      const texts = messages.waitingFor(agent);
+      if (!store.fresh(agent, texts, ["refused"]).length) continue;
+      const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(chat) : null);
+      if (reason) refuse(agent, chat.route, texts, reason);
+      // A second notice would only queue behind the first one.
+      else if (chat.thread !== null && !chat.unsettled && !store.isOpen(agent, clock())) wakeCodex(agent, chat.thread, texts);
+    }
+    plan();
+  }
+  // Several reasons at once need one look.
+  function soon() {
+    if (queued || closed) return;
+    queued = true;
+    queueMicrotask(() => { try { review(); } catch { /* The next change looks again. */ } });
+  }
+
+  // One timer, for the next moment that changes something without a commit.
+  function plan() {
+    if (timer !== undefined) timers.clear(timer);
+    timer = undefined;
+    if (closed) return;
+    const now = clock();
+    const due = [store.nextEnd(now), chats()?.unsettledUntil() ?? null, brokenUntil > now ? brokenUntil : null]
+      .filter(at => at !== null);
+    if (due.length) timer = timers.set(tick, Math.max(1, Math.min(...due) - now));
+  }
+  function tick() {
+    timer = undefined;
+    try {
+      store.lapse(clock());
+      review();
+    } catch { /* The next change looks again. */ }
+    plan();
+    changed();
+  }
+
+  // What the last service asked for and nobody read in time.
+  store.lapse(clock());
+  const listening = [messages.onChange(soon), transport.onWaiting(soon)];
+
+  return {
+    // Whether the open wait of this agent may say now that a text waits. If so
+    // that is a wake, and it is counted. again: the chat itself starts to
+    // listen, so it may hear once more of what it has not read. The plugin of
+    // Claude Code starts by itself, so there a look at the inbox must lie between.
+    tell(agent: string, again: boolean): boolean {
+      const chat = chats()?.chats().get(agent);
+      if (closed || !chat) return false;
+      const route = chat.route === "claude-code" ? chat.route : "listen";
+      const texts = messages.waitingFor(agent);
+      if (!store.fresh(agent, texts, !again ? ["refused"] : route === "listen" ? ["refused", "looked", "asked"] : ["refused", "looked"]).length) {
+        return false;
+      }
+      const reason = barred(agent, chat);
+      if (reason) refuse(agent, route, texts, reason);
+      else ask(agent, route, texts);
+      return !reason;
+    },
+    // The chat called its inbox itself. The only proof that a wake worked.
+    read(agent: string) {
+      if (!store.read(agent)) return;
+      changed();
+      soon();
+    },
+    review: soon,
+
+    // For the operator's actions, inside their transaction.
+    applies: (agent: string) => kinds.of(agent) !== "guest",
+    set: store.set,
+    setAll: store.setAll,
+
+    // For the view.
+    waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most }),
+    // One look at the connections for all agents of a view.
+    report(): (agent: string) => Report {
+      const now = chats()?.chats();
+      function reachOf(agent: string): Reach {
+        const chat = now?.get(agent);
+        const never = (reason: string): Reach => ({ way: "on request", reason });
+        if (!chat) return never(reasons.away);
+        // Whatever else stops it, that stays so.
+        if (chat.route === "none") return never(reasons.none);
+        const reason = barred(agent, chat);
+        if (reason) return never(reason);
+        switch (chat.route) {
+          case "codex": {
+            const why = codexBarred(chat) ?? (chat.unsettled ? reasons.unsettled : null);
+            return why ? never(why) : { way: "wakes", reason: null };
+          }
+          case "claude-code": return chat.listening ? { way: "wakes", reason: null } : never(reasons.plugin);
+          case "listen": return chat.listening ? { way: "wakes while it listens", reason: null }
+            : { way: "at the next turn", reason: reasons.listen };
+        }
+      }
+      return agent => kinds.of(agent) !== "client" ? { reach: null, wake: null }
+        : { reach: reachOf(agent), wake: store.setting(agent), wakes: { lastHour: store.lastHour(agent, clock()), days: store.days(agent) } };
+    },
+    history: store.history,
+
+    close() {
+      closed = true;
+      if (timer !== undefined) timers.clear(timer);
+      for (const stop of listening) stop();
+      for (const end of running.values()) end();
+      running.clear();
+    }
+  };
+}
+export type WakeService = ReturnType<typeof createWakes>;

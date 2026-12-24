@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type {
-  Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
+  Address, Capability, Delivery, Outcome, Role
 } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider
@@ -8,14 +8,16 @@ import type {
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
 import type { MessageService } from "../messages/index.js";
+import type { Intent, IntentKind } from "../wake/contract.js";
 import { chain, chainResume } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
-import { command, explain, nothingChanged, refusalOf } from "./refusal.js";
+import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+import { noWaking, setWake, wake, wakeAll, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
 export { approvalId } from "./tasks.js";
@@ -41,6 +43,7 @@ export type ActionOptions = {
   messages?: Messaging;
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
+  waking?: WakeControls;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
 };
@@ -77,7 +80,7 @@ function sent(deliveries: Delivery[]) {
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
@@ -89,6 +92,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const noMessages: Capability = { available: false, reason: "Messaging is not connected to this workspace service." };
     const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
+    const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -100,6 +104,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
+      wake: wakes, wake_all: wakes,
       device
     } satisfies Record<IntentKind, Capability>;
   }
@@ -143,12 +148,19 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "route": return route(step, intent);
       case "revoke": return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
-      case "grant": return grant(step, intent, sessions!, db);
+      case "grant": {
+        need(!intent.wake || waking, "unavailable", noWaking);
+        const done = grant(step, intent, sessions!, db);
+        if (intent.wake) setWake(done.target!, intent.wake, waking!);
+        return done;
+      }
       case "session": return extend(step, intent, sessions!);
       case "pause": return pause(step, intent, sessions!);
       // The same holds for these two.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
       case "chain_resume": return chainResume(step, intent);
+      case "wake": return wake(step, intent, waking!);
+      case "wake_all": return wakeAll(step, intent, waking!);
       default: return advance(step, intent);
     }
   }

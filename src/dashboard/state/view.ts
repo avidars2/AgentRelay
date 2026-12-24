@@ -5,7 +5,7 @@ import type { TaskService } from "../../task-service.js";
 import type {
   Agent, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
-
+import type { Report } from "../wake/index.js";
 type Overview = ReturnType<TaskService["overview"]>;
 type TaskRow = Overview["tasks"][number];
 
@@ -108,8 +108,8 @@ export function people(
   messaging: (agentId: string) => Capability,
   known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
   // Each part is absent when nobody reports it.
-  { waiting, lapsed, claims, shared }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
-    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string> } = {}
+  { waiting, lapsed, claims, shared, wakes }: { waiting?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -148,7 +148,7 @@ export function people(
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
       session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
-      ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }
+      ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }, ...wakes?.(grant.session)
     };
   });
   for (const [session, guess] of ended) {

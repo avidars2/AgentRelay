@@ -5,6 +5,8 @@ import type { Claims, Machine, WorkspaceView } from "../../../dashboard/src/cont
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
+import type { Report } from "../wake/index.js";
+import type { Waking } from "../wake/contract.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { fit, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";
@@ -41,6 +43,8 @@ export type StateOptions = {
   sharedClaims?(): ReadonlySet<string>;
   clients: { list(): Connected[]; onChange(listener: () => void): () => void };
   capabilities: ActionProvider["capabilities"];
+  // How each agent is woken. report() is asked once for each rebuild.
+  wakes?: { report(): (agent: string) => Report; waking(): Waking };
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -96,7 +100,8 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const rows = facts.tasks.map(taskView);
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
-      { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.() });
+      { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+        wakes: options.wakes?.report() });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -109,7 +114,8 @@ export function createStateProvider(options: StateOptions): StateProvider {
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
-      routes: facts.routes, ...chains && { chains }, capabilities: structuredClone(capabilities())
+      routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() },
+      capabilities: structuredClone(capabilities())
     }, viewBytes);
   }
 

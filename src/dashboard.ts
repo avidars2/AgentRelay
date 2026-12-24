@@ -13,7 +13,7 @@ import { taskDirectory } from "./task-socket.js";
 
 // The live launch of the operator dashboard. Explicit: nothing else starts
 // it and it opens no browser. It never reads stdin. Stop it with a signal.
-const usage = `Usage: npm run dashboard -- [--port NUMBER] [--lan ADDRESS]
+const usage = `Usage: npm run dashboard -- [--port NUMBER] [--lan ADDRESS] [--codex PROGRAM]
        npm run dashboard -- --link
        npm run dashboard -- --demo [--port NUMBER]
 
@@ -26,6 +26,9 @@ served on this computer only.
                  only AgentRelay uses, or leave this out.
   --lan ADDRESS  Turn on pairing with other machines, on this private IPv4 address
                  of this computer. Uses the credential store of this computer.
+  --codex PROGRAM  The Codex program that wakes idle Codex chats, as a name or an
+                 absolute path. Without it "codex" is looked up in the PATH. Each
+                 wake uses the Codex sign-in of this computer.
   --link         Ask the dashboard that already runs for a new sign-in link. It is
                  printed in the terminal where the dashboard was started, never
                  here. An earlier link that was not used stops working. Browsers
@@ -43,10 +46,11 @@ function readOptions() {
   try {
     const { values } = parseArgs({ options: {
       demo: { type: "boolean", default: false }, link: { type: "boolean", default: false },
-      help: { type: "boolean", default: false }, port: { type: "string" }, lan: { type: "string" }
+      help: { type: "boolean", default: false }, port: { type: "string" }, lan: { type: "string" }, codex: { type: "string" }
     } });
-    const { demo, link, port, lan } = values;
-    if ((demo && (link || lan !== undefined)) || (link && (port !== undefined || lan !== undefined))) return null;
+    const { demo, link, port, lan, codex } = values;
+    if ((demo && (link || lan !== undefined || codex !== undefined)) || codex === "" ||
+      (link && (port !== undefined || lan !== undefined || codex !== undefined))) return null;
     return { ...values, port: Number(port ?? 0) };
   } catch { return null; }
 }
@@ -74,8 +78,8 @@ async function startDemo(port: number) {
 const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
-const startLive = (port: number, lan: string | undefined) => assemble({
-  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port,
+const startLive = (port: number, lan: string | undefined, codex = "codex") => assemble({
+  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex,
   ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
@@ -99,7 +103,7 @@ if (options.link) {
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
 if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
 
-const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan);
+const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan, options.codex);
 // npm passes on a Ctrl+C that the terminal already delivered. A repeated
 // signal must not end the process before everything has stopped. One that
 // comes during the start waits for it.
