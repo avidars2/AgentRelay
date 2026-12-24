@@ -328,21 +328,23 @@ test("after a start no Codex chat is woken before every agent with a running ses
   const sable = await join("Sable", codexHello("sable"));
   const iris = await join("Iris", codexHello("iris"), "reviewer", { durationMs: 30 * minute });
   const quiet = await join("Moss", claudeHello("session-moss"), "reviewer");
+  f.time.advance(26 * minute);
   for (const { who } of [sable, iris, quiet]) await who.leave();
   await f.restart();
   // Iris could name the same thread, and nobody has heard from her yet.
   const back = await chat(f, sable.who.identity, codexHello("sable"));
   await tell(f, sable.id, "One");
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session/);
+  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session .* ten minutes at most\. 10 minutes are left\.$/);
   assert.deepEqual(counts(f, "Sable"), {});
   // One that listens is told over its own connection.
   const moss = await chat(f, quiet.who.identity, claudeHello("session-moss"));
   await tell(f, quiet.id, "One");
   assert.equal((await watch(moss).answer()).end, "waiting");
   await codex.ran(0);
-  // Its session ends, and nobody else is missing.
-  f.time.advance(30 * minute);
+  // Only that of Iris is missing now, and hers ends in four minutes.
+  assert.match(wayOf(f, "Sable").reason!, / 4 minutes are left/);
+  f.time.advance(4 * minute);
   f.settled("the end of the wait for the others");
   await codex.ran(1);
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
@@ -355,6 +357,34 @@ test("after a start no Codex chat is woken before every agent with a running ses
   await last.leave();
   await chat(f, sable.who.identity, codexHello("sable"));
   assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
+});
+
+test("a chat that was closed for good holds back Codex for ten minutes after a start, and not longer", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const sable = await join("Sable", codexHello("sable"));
+  const iris = await join("Iris", codexHello("iris"), "reviewer", { durationMs: 8 * hour });
+  for (const { who } of [sable, iris]) await who.leave();
+  await f.restart();
+  await chat(f, sable.who.identity, codexHello("sable"));
+  await tell(f, sable.id, "One");
+  for (const left of ["10 minutes are", "9 minutes are"]) {
+    assert.ok(wayOf(f, "Sable").reason!.endsWith(` ${left} left.`), left);
+    f.time.advance(minute);
+    f.settled("a minute less");
+  }
+  f.time.advance(7 * minute + 1);
+  assert.match(wayOf(f, "Sable").reason!, / 1 minute is left\.$/);
+  await codex.ran(0);
+  f.time.advance(minute);
+  f.settled("the end of the wait for the others");
+  assert.deepEqual(wayOf(f, "Sable"), { way: "wakes", reason: null });
+  await codex.ran(1);
+  // A thread that two keys name stays in doubt after that.
+  await chat(f, iris.who.identity, codexHello("sable"));
+  assert.match(wayOf(f, "Sable").reason!, /Another agent named the same chat/);
+  await tell(f, sable.id, "Two");
+  f.time.advance(hour + minute);
+  await codex.ran(1);
 });
 
 test("a chat that listens is told once for each text, over a new connection too", slow, async t => {

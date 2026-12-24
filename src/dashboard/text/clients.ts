@@ -72,12 +72,16 @@ export type ChatNow = {
   // Another key with access named this chat first since the service started, or
   // its own key named another one first.
   contested: boolean;
-  // Some agent with a running session has not said hello since the start.
-  unsettled: boolean;
+  // Some agent with a running session has not said hello since the start. How
+  // long that still holds back every Codex chat, or null.
+  unsettled: number | null;
   calledAt: number | null;
 };
 // Longer than the pause that a program makes before it renews its wait.
 const listenBreakMs = 10_000;
+// How long after its start the service waits for agents that have not said hello.
+// The connector of a chat that is still open is back within five minutes.
+const settleMs = 10 * 60_000;
 
 export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, nameOf, lastOf, clock, timers }: {
   messages: MessageService;
@@ -101,6 +105,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   clock: () => number;
   timers: Timers;
 }) {
+  const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
   // By key, so that a new connection does not start a new minute.
   const rates = new Map<string, { since: number; admit(): boolean }>();
@@ -169,13 +174,14 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     }
     return found;
   }
-  // The first end of a session whose agent has not said hello since the start of
-  // the service, or null. Such an agent could name a chat that another one names.
+  // Until when agents that have not said hello since the start of the service hold
+  // back Codex, or null. Such an agent could name a chat that another one names.
+  // Not for long, or a chat that was closed for good would hold back all others.
   // Only Codex is woken by an id, so without a Codex chat nobody asks.
   function unsettledUntil(): number | null {
-    if (![...connections.values()].some(({ claims }) => claims?.wake.route === "codex")) return null;
+    if (clock() >= settledAt || ![...connections.values()].some(({ claims }) => claims?.wake.route === "codex")) return null;
     const ends = rules.active(clock()).filter(({ session }) => !known.has(session) && kinds.of(session) === "client").map(item => item.expires);
-    return ends.length ? Math.min(...ends) : null;
+    return ends.length ? Math.min(settledAt, Math.max(...ends)) : null;
   }
   function awayNow() {
     const now: [agent: string, target: string][] = [];
@@ -567,7 +573,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       });
       // The rule of claimsOf(), with one look at the store for each connection.
       const named = [...all.flatMap(({ grant, target }) => running(grant) && target !== null ? [[grant.session, target] as const] : []), ...awayNow()];
-      const unsettled = unsettledUntil() !== null;
+      const unsettled = unsettledUntil();
       const doubtful = contested();
       return new Map(all.map(({ fingerprint, grant, claims, listening, calledAt, target }): [string, ChatNow] => [grant.session, {
         route: claims.wake.route, thread: claims.wake.route === "codex" ? claims.wake.thread : null, listening, unsettled, calledAt,
