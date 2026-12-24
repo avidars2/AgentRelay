@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { phases, type Agent, type Hold, type WorkspaceView } from "../contracts";
 import { fixture, seed } from "../fixtures";
 import { apply } from "../preview/engine";
-import { ago, agentStatus, isOpen, left, moment, resetText, span, taskStatus, usageText } from "./format";
+import { ago, agentStatus, clockOn, isOpen, left, moment, resetText, span, taskStatus, usageText } from "./format";
 
 const closed = ["cancelled", "completed", "failed", "superseded"] as const;
 const holds: Hold[] = ["conflict", "blocked", "partial"];
@@ -58,6 +58,18 @@ test("times are told against the service clock and never invented", () => {
   expect(ago(view, view.now - 3_600_000)).toBe("1 h ago");
   expect(left(view, view.now)).toBe("expired");
   expect(left(view, view.now + 1_800_000)).toBe("30 min left");
+});
+
+test("a long time left keeps its hours, and an end on another day has its date", () => {
+  const now = new Date(2026, 11, 28, 9, 12).getTime();
+  const view = { now } as WorkspaceView;
+  const hour = 3_600_000, day = 24 * hour;
+  const texts = [[7 * day, "7 days"], [7 * day - 60_000, "6 d 23 h"], [6 * day, "6 days"], [6 * day - 1, "6 days"], [2 * day + hour, "2 d 1 h"],
+    [2 * day, "2 days"], [47 * hour, "47 h"], [day, "24 h"]] as const;
+  for (const [ms, text] of texts) expect(left(view, now + ms)).toBe(`${text} left`);
+  expect(clockOn(view, now + hour)).toBe("10:12");
+  expect(clockOn(view, now + day)).toBe("09:12 on 29 Dec");
+  expect(clockOn(view, now + 7 * day)).toBe("09:12 on 4 Jan");
 });
 
 test("usage that was not reported is never shown as zero", () => {

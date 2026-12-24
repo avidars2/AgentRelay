@@ -5,7 +5,7 @@ import {
 } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
-import { tierText } from "../../shared/format";
+import { clockOn, left, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
 import { approvalsEnd, Outdated, TierChoice } from "./parts";
@@ -117,6 +117,8 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
     <ul>
       <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
         Work in flight is not interrupted.</li>
+      {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The session has{" "}
+        {left(seen, agent.session.expires)} and ends {clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.</li>}
       {limits.map(rule => <li key={rule.from + rule.to}>
         Work from {rule.from} to {rule.to} stays limited to tier {rule.tier}.</li>)}
       <li>{approvalsEnd}</li>

@@ -6,7 +6,7 @@ import { ago, isOpen, left, type Tone } from "../../shared/format";
 export type Status = { label: string; tone: Tone; detail: string };
 
 export const presetLabel = (ms: number) =>
-  ms < 3_600_000 ? `${ms / 60_000} minutes` : `${ms / 3_600_000} hours`;
+  ms < 3_600_000 ? `${ms / 60_000} minutes` : ms < 172_800_000 ? `${ms / 3_600_000} hours` : `${ms / 86_400_000} days`;
 
 export const discovery = (machine: Machine): Status => machine.discovered
   ? { label: "Discovered", tone: "neutral",

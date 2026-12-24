@@ -7,7 +7,7 @@ import { hour, live, minute } from "./ar4-sessions-fixture.js";
 
 test("each preset ends exactly after its length and no other length is accepted", async t => {
   const f = await live(t);
-  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour], 2 * hour]);
+  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 2 * hour]);
   for (const durationMs of sessionPresets) {
     const client = await f.peer();
     const id = await f.start(client, "reviewer", { durationMs });
@@ -317,29 +317,69 @@ test("an end that could not be stored stays in memory and is written later", asy
   await ended();
 });
 
-test("operator input grants A and B for up to 24 hours and tier C for 2", async t => {
+const week = 604_800_000;
+
+test("operator input grants every tier for up to 7 days and for no moment more", async t => {
   const f = await live(t);
   const { operator } = f.service;
   const grant = async (tier: string, ttlMs: number) => {
     const { fingerprint } = await f.peer();
     return operator({ op: "grant", fingerprint, role: "builder", tier, ttlMs });
   };
-  for (const tier of ["A", "B"]) {
-    assert.equal((await grant(tier, 86_400_000)).expires, f.now + 24 * hour);
-    assert.equal((await grant(tier, 86_400_001)).error, "invalid");
+  for (const tier of ["A", "B", "C"]) {
+    assert.equal((await grant(tier, week)).expires, f.now + week);
+    const stored = f.rows("task_grants");
+    assert.equal((await grant(tier, week + 1)).error, "invalid");
+    assert.deepEqual(f.rows("task_grants"), stored);
   }
-  const short = await grant("C", 7_200_000);
-  assert.equal(short.expires, f.now + 2 * hour);
-  const stored = f.rows("task_grants");
-  const long = await grant("C", 7_200_001);
-  assert.deepEqual([long.error, /at most 2 hours/.test(String(long.reason))], ["tier_c_limit", true]);
-  // Raising a long session afterwards is the same thing.
-  const day = f.grants().find(row => row.tier === "B")!.session;
-  assert.equal(operator({ op: "tier", session: day, tier: "C" }).error, "tier_c_limit");
-  assert.deepEqual(f.rows("task_grants"), stored);
-  f.advance(22 * hour);
-  assert.equal(operator({ op: "tier", session: day, tier: "C" }).error, undefined);
+  // Raising a session that lasts a week is allowed too, and moves no end.
+  const long = f.grants().find(row => row.tier === "B")!.session;
+  assert.equal(operator({ op: "tier", session: long, tier: "C" }).error, undefined);
+  assert.deepEqual([f.grantOf(String(long))!.tier, f.grantOf(String(long))!.expires], ["C", f.now + week]);
   assert.equal(operator(null).error, "invalid");
+});
+
+test("the dashboard starts and extends every tier for up to 7 days, and C only when confirmed", async t => {
+  const f = await live(t);
+  for (const tier of ["A", "B", "C"]) {
+    const client = await f.peer();
+    const ask = (more: object) => f.submit(f.intent(client.fingerprint, "builder", { tier, confirmed: tier === "C", ...more }));
+    refused(await ask({ durationMs: week + 1 }), "invalid");
+    if (tier === "C") refused(await ask({ durationMs: week, confirmed: false }), "confirmation_required");
+    assert.equal(f.rows("task_grants").some(row => row.fingerprint === client.fingerprint), false);
+    const id = await f.start(client, "builder", { tier, confirmed: tier === "C", durationMs: week });
+    assert.equal(f.grantOf(id)!.expires, f.now + week);
+    f.advance(hour);
+    const extend = (durationMs: number) => f.submit({ kind: "session", agentId: id, confirmed: false, durationMs });
+    refused(await extend(week + 1), "invalid");
+    assert.equal(f.grantOf(id)!.expires, f.now + week - hour);
+    confirmed(await extend(week));
+    assert.deepEqual([f.grantOf(id)!.expires, f.grantOf(id)!.tier], [f.now + week, tier]);
+  }
+});
+
+test("a session of 7 days waits in one timer, survives restarts and does not come back after its end", async t => {
+  const f = await live(t);
+  const client = await f.peer();
+  const id = await f.start(client, "builder", { tier: "C", confirmed: true, durationMs: week });
+  const end = f.now + week;
+  // One wait without a cut: a timer holds up to 2^31-1 ms.
+  assert.deepEqual(f.waits.map(wait => wait.ms), [week]);
+  assert.ok(week < 2 ** 31 - 1);
+  f.advance(6 * 24 * hour);
+  await f.restart();
+  assert.deepEqual([f.grantOf(id)!.expires, f.waits.map(wait => wait.ms)], [end, [24 * hour]]);
+  // A clock that is set back by days gives none of the used time again.
+  f.advance(-5 * 24 * hour);
+  await f.restart();
+  assert.deepEqual(f.waits.map(wait => wait.ms), [24 * hour]);
+  f.advance(24 * hour);
+  f.fire();
+  assert.deepEqual([f.grantOf(id)!.expires, f.facts(id).session!.expires], [0, end]);
+  f.advance(-hour);
+  await f.restart();
+  assert.equal((await (await f.peer(client.identity)).call({ op: "status" })).error, "unpaired");
+  refused(await f.submit({ kind: "session", agentId: id, confirmed: false, durationMs: week }), "confirmation_required");
 });
 
 test("the store stays open until every connection has closed", async t => {
