@@ -48,6 +48,9 @@ export type Claims = {
   client: "claude-code" | "codex" | "antigravity" | "other";
   version: string | null;
   folder: string | null;
+  // The name that it joined with, for its key. Another chat can say the same
+  // one. Absent: it joined without a name, on another computer or did not say it.
+  name?: string;
   // How it says that it can be woken.
   wake: WakeRoute | "none";
 };
@@ -113,6 +116,8 @@ export type Agent = {
   // listed, or nothing is known now.
   unlisted?: true;
   name: string;
+  // Only of a chat that joined on this computer: the key that has the session.
+  fingerprint?: string;
   machine: string | null;
   role: Role;
   primary: boolean;

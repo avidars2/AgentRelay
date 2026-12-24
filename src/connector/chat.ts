@@ -61,6 +61,10 @@ const returnMs = [5_000, 5 * 60_000] as const;
 const refusalsInARow = 3;
 const nothingYet = "AgentRelay: nothing waits yet. In Claude Code the plugin listens again by itself.";
 
+// What the call hello says. The name is a claim like the rest: with it the operator
+// can see whose place a new conversation asks for.
+const introduction = (about: About, name: string | undefined) => ({ ...about, ...name !== undefined && { name } });
+
 export class Chat {
   private key?: Key;
   private name?: string;
@@ -108,7 +112,7 @@ export class Chat {
   // Says again who this is. The service answers with the working session of now.
   async greet(who: Chatter) {
     const link = await this.open(who);
-    const answer = this.hello = await link.call("hello", who.about).answer;
+    const answer = this.hello = await link.call("hello", introduction(who.about, this.name)).answer;
     if (answer.error) throw new Problem(String(answer.error), String(answer.reason ?? ""));
     const { kept, note } = this.key!;
     return { fingerprint: link.fingerprint, name: this.name ?? null, keyKept: kept, note, agent: answer.agent ?? null };
@@ -122,7 +126,7 @@ export class Chat {
     return this.opening.link;
   }
 
-  private async introduce(key: Key, about: About) {
+  private async introduce(key: Key, about: object) {
     const link = await Link.open(this.place, key.identity);
     this.hello = await link.call("hello", about).answer;
     const { error, reason } = this.hello;
@@ -135,15 +139,16 @@ export class Chat {
   }
 
   private async connect({ about, conversation }: Chatter, name: string | undefined) {
+    const hello = introduction(about, name);
     if (!this.key && name !== undefined) await reach(this.place);
     let key = this.key ?? await loadKey(name, conversation, this.options.store);
-    let link = await this.introduce(key, about);
+    let link = await this.introduce(key, hello);
     // Kept only now, so that a refused join leaves nothing behind.
     if (key.keep) {
       const kept = await key.keep().catch(error => { link.close(); throw error; });
       if (kept.identity !== key.identity) {
         link.close();
-        link = await this.introduce(kept, about);
+        link = await this.introduce(kept, hello);
       }
       key = kept;
     }

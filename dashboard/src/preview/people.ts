@@ -5,8 +5,8 @@ import { capability, sessionPresets, type Agent, type IntentBody, type Machine, 
 import { noTasks, onlySupporting } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { wakeSetting } from "./chats";
-import { followRole } from "./messages";
-import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
+import { followRole, refreshWaiting } from "./messages";
+import { activeAgent, derive, findAgent, holderOf, isActive, isAway, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -54,7 +54,7 @@ function checkDuration(ms: number) {
 function endSession(state: State, agent: Agent) {
   agent.session = null;
   // Nothing is known of its chat any more, and it stands in the way of no other.
-  for (const key of ["claims", "reach", "wake", "wakes", "wakeShared"] as const) delete agent[key];
+  for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint"] as const) delete agent[key];
   if (state.away[agent.id]) agent.messaging = { available: false, reason: held.ended };
   delete state.away[agent.id];
   delete agent.unlisted;
@@ -71,6 +71,22 @@ function endSessionsOn(state: State, machineId: string) {
   const holders = view.agents.filter(agent => agent.machine === machineId && agent.session);
   for (const agent of holders) endSession(state, agent);
   return holders.length;
+}
+
+// The conversation of this chat is closed, and another one joins with its name. By
+// the rule it has another key, so it is a client without a session.
+export function comeBack(state: State, id: string) {
+  const { view } = state;
+  const agent = findAgent(view, id);
+  if (agent?.kind !== "client" || !agent.claims || !agent.session) return;
+  const claims = { ...agent.claims, name: agent.claims.name ?? agent.name.toLowerCase() };
+  interruptRunning(state, agent, "service", `The chat of ${agent.name} was closed during the work.`);
+  agent.claims = null;
+  view.clients.push({ id: `client-${id}-${state.sequence}`, kind: "client", machine: agent.machine, claims, connectedAt: view.now,
+    fingerprint: `${(Math.imul(state.sequence + 7, 2_654_435_761) >>> 0).toString(16).padStart(8, "0").replace(/^(....)/, "$1-")}-8e02` });
+  view.version++;
+  derive(state);
+  refreshWaiting(state);
 }
 
 // Returns how many tasks have an unknown outcome now.
@@ -109,7 +125,7 @@ export function grant(state: State, body: Body<"grant">) {
     provider: null, model: null, usage: null, reportsTo: null,
     session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
     // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
-    ...client.kind && { kind: client.kind }, ...client.claims && { claims: client.claims },
+    ...client.kind && { kind: client.kind }, ...client.kind === "client" && { fingerprint: client.fingerprint }, ...client.claims && { claims: client.claims },
     ...client.claims && !remote && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
       wakes: { lastHour: 0, days: [] } }
   };
@@ -227,7 +243,8 @@ export function revoke(state: State, { agentId }: Body<"revoke">) {
   const { agent } = session(state, agentId);
   const gap = agent.primary ? ` There is no primary ${agent.role} now.` : "";
   // A chat that its own computer does not list is no waiting client either.
-  const { claims, kind, unlisted: gone } = agent;
+  const { claims, kind } = agent;
+  const gone = agent.unlisted || isAway(agent);
   const lost = endSession(state, agent);
   const machine = state.view.machines.find(item => item.id === agent.machine);
   // The program still runs. It is a client without a session again.

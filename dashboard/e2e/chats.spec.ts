@@ -66,6 +66,37 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
+  test("offers the session of an agent whose chat is gone to a new chat with its name", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Agents", scenario);
+    const clients = page.getByRole("region", { name: "Clients without a working session" });
+    await expect(clients).not.toContainText("It says the name of");
+    await simulate(page, /^Let Sable come back as a new chat/);
+    await expect(clients).toContainText("It says the name of Sable, whose chat is gone.");
+    await sound(page);
+    await look(page, `${design}-offer`, true);
+
+    await clients.getByRole("button", { name: /^Give it the session of Sable/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Give it the session of Sable" });
+    await expect(dialog).toContainText("The two fingerprints differ, and that is right.");
+    await expect(dialog.getByRole("checkbox", { name: /^Revoke the old Sable in the same step/ })).toBeChecked();
+    const start = dialog.getByRole("button", { name: "Start working session" });
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await sound(page);
+    await look(page, `${design}-dialog`);
+    await dialog.getByRole("checkbox", { name: /^The chat shows the fingerprint/ }).check();
+    await look(page, `${design}-dialog-full`, true);
+    await dialog.getByRole("checkbox", { name: /^Revoke the old Sable/ }).scrollIntoViewIfNeeded();
+    await sound(page);
+    await look(page, `${design}-dialog-end`);
+    await start.click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("It says the name of Sable")).toHaveCount(0);
+    await sound(page);
+    await look(page, `${design}-after`, true);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+
   test("has the steps for each client, with text to copy", async ({ page, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await open(page, design, "Agents", scenario);

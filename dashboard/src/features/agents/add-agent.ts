@@ -100,7 +100,8 @@ const start: SetupStep = {
 const again = (clear: string): SetupStep => ({
   text: "After you close and resume a chat, ask it to join with the same name. The key belongs to the name and the " +
     "conversation together, and in terminal sessions the conversation kept its id, so it should be the same agent again. " +
-    `The same name in another chat is another agent, without a session. ${clear} A reload of the VS Code window has not been tried.`
+    `The same name in another chat is another agent, without a session. When the first chat is gone, the page offers to start ` +
+    `one like that of the first. ${clear} A reload of the VS Code window has not been tried.`
 });
 const routes: SetupStep = {
   text: "When you start the session, “Let it write to and hear from” adds the limits for both directions. To do it later, " +

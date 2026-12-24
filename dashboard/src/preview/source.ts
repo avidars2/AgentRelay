@@ -3,7 +3,7 @@ import { seed } from "../fixtures";
 import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
-import { presentOtherKey, setConnected } from "./people";
+import { comeBack, presentOtherKey, setConnected } from "./people";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -72,6 +72,7 @@ export function previewSource(first: Scenario): PreviewSource {
     spendWakes: agentId => happen(next => spendWakes(next, agentId)),
     readWaiting: agentId => happen(next => readWaiting(next, agentId)),
     writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
+    comeBack: agentId => happen(next => comeBack(next, agentId)),
     fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     failNext(next) { failure = next; },
     get failure() { return failure; },

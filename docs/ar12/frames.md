@@ -154,6 +154,7 @@ the store, also while it is away.
 | `client` | `"claude-code"`, `"codex"`, `"antigravity"` or `"other"` |
 | `version` | Optional. 1 to 64 printable ASCII characters. The client's version |
 | `folder` | Optional. 1 to 1,024 characters without control characters and lone surrogates. The folder that the chat works in |
+| `name` | Optional. The name that the chat joined with: 1 to 40 characters of `a-z 0-9 .`, not beginning with a `.` |
 | `wake` | Optional. What is needed to wake this chat. See below |
 
 `wake` is one of
@@ -170,12 +171,18 @@ thread is refused as `invalid`. `session` is 1 to 128 characters of `A-Z a-z 0-9
 begin with a letter or a digit, so that none can be read as an option of a
 command.
 
-**All four are claims by that agent.** The service has not checked them. It
-uses them only for that agent. The dashboard shows `client`, `version`, `folder`
-and the route of `wake` as what the agent said, also before it has a session.
+**All five are claims by that agent.** The service has not checked them. It
+uses them only for that agent. The dashboard shows `client`, `version`, `folder`,
+`name` and the route of `wake` as what the agent said, also before it has a session.
 It does not show the id of the chat. They give no authority and identify nobody.
 The service keeps them in memory while the connection lasts, and never writes
 them to its store. A connector sends no other part of its environment.
+
+With `name` the page can see that a new chat says the name of an agent whose chat is
+gone. The chat stays a stranger without a session. The page only offers to start a new
+one for it, which the operator confirms after a look at the fingerprint. The name does
+not go to a paired machine. A service from before this field refuses a `hello` that has
+it as `invalid`, so restart the dashboard after an update.
 
 When two connected agents with running sessions name the same `thread`, the
 service wakes neither of them, because nobody knows whose chat it
