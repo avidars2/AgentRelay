@@ -155,6 +155,45 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(page.locator("#content")).toBeFocused();
   });
 
+  test("changes how long a text may wait and how many one agent may write, and says what each costs", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    await expect(panel).toContainText("A text that still waits fails two hours after it was written");
+    await panel.getByRole("button", { name: "Change the time" }).click();
+    const wait = page.getByRole("dialog", { name: "Change how long texts may wait" });
+    const hours = wait.getByLabel(/^Hours that a text may wait/);
+    await hours.fill("49");
+    await wait.getByRole("button", { name: "Save the time" }).click();
+    await expect(wait.getByRole("alert")).toContainText("Choose at most 48 hours.");
+    await hours.fill("1");
+    await expect(wait.getByRole("status")).toContainText("1 waiting text fails when you save this.");
+    await sound(page);
+    await look(page, `${design}-wait`, true);
+    await wait.getByRole("button", { name: "Save, and let older texts fail" }).click();
+    await expect(wait).toHaveCount(0);
+    await expect(panel).toContainText("A text that still waits fails one hour after it was written");
+    await panel.getByRole("button", { name: "Change the number" }).click();
+    const number = page.getByRole("dialog", { name: "Change how many texts one agent may write" });
+    await number.getByLabel(/^Most texts of one agent/).fill("2000");
+    await expect(number.getByRole("status")).toContainText("Each text can cost a turn of your subscription.");
+    await sound(page);
+    await look(page, `${design}-number`, true);
+    await number.getByRole("button", { name: "Save the number" }).click();
+    await expect(panel).toContainText("2000 texts to agents, and as many to you");
+    await panel.getByRole("button", { name: "Change the limit" }).click();
+    const chain = page.getByRole("dialog", { name: "Change the limit of a chain" });
+    await chain.getByLabel(/^Most texts in a row/).fill("500");
+    await expect(chain.getByRole("status")).toContainText("Agents can then write 500 texts to each other in a row without you.");
+    await chain.getByRole("button", { name: "Save the limit" }).click();
+    await expect(panel).toContainText("500 texts in a row");
+    await sound(page);
+    await look(page, `${design}-limits-raised`, true);
+    await goTo(page, "History");
+    await expect(page.getByText(/^A text that waits fails after 1 hour\. 1 waiting text failed because of this\./).first()).toBeVisible();
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+
   test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });

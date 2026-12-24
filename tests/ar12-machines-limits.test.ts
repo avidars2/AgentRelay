@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatKey } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
-import { minute } from "./ar4-assembly-fixture.js";
+import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, admits, becomes, cut, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, route, settle, stateOf, tell, type Chat, type Reply, type Service } from "./ar12-text-kit.js";
@@ -345,7 +345,8 @@ test("a text whose machine says for hours that it waits ends as unknown", slow, 
   await until(() => line.asked().length === 1, "the text");
   line.state({ in: [{ id: line.asked()[0]!.id, state: "waiting", code: null }] });
   await becomes(f, "Never settled", "queued", /waits on the machine/);
-  f.time.advance(119 * minute);
+  // No machine lets a text wait longer than 48 hours, and nobody here knows its limit.
+  f.time.advance(48 * hour - minute);
   assert.equal(stateOf(f, "Never settled").state, "queued");
   f.time.advance(4 * minute);
   assert.equal(stateOf(f, "Never settled").state, "unknown");

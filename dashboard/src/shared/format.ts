@@ -18,6 +18,12 @@ export function left(view: WorkspaceView, at: number) {
   const hours = Math.floor(Math.round((at - view.now) / 60_000) / 60);
   return (hours >= 48 && hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : span(at - view.now)) + " left";
 }
+// How long a text may wait here. Two hours where the service does not say it,
+// because no other time was possible before it did.
+export const waitLimit = ({ textWait }: WorkspaceView) => {
+  const hours = textWait?.hours ?? 2;
+  return hours === 1 ? "one hour" : hours === 2 ? "two hours" : `${hours} hours`;
+};
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 // Local time of day, with the date once that is not today.

@@ -393,19 +393,24 @@ test("a machine with more than 16 chats names 16, those that are connected first
 
 test("a text that became too old is taken back by the machine of its sender", slow, async t => {
   const { f, line, iris, malloryId } = await lied(t);
-  confirmed(await f.submit({ kind: "session", agentId: malloryId, durationMs: 8 * hour, confirmed: false }));
-  confirmed(await f.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  confirmed(await f.submit({ kind: "session", agentId: malloryId, durationMs: 168 * hour, confirmed: false }));
+  confirmed(await f.submit({ kind: "session", agentId: iris.id, durationMs: 168 * hour, confirmed: false }));
   await write(iris, malloryId, "Old one");
   await until(() => line.asked().length === 1, "the text");
   const { id } = line.asked()[0]!;
   line.state({ in: [{ id, state: "waiting", code: null }] });
   await waits(f, "Old one");
-  f.time.advance(121 * minute);
+  // The limit of the machine that holds it counts, and that can be 48 hours.
+  f.time.advance(47 * hour);
+  line.state({ in: [{ id, state: "waiting", code: null }] });
+  await settle();
+  assert.equal(line.last("chat_state")!.out.find(item => item.id === id)?.want, "go");
+  f.time.advance(hour + minute);
   // Also asked again, it does not say that this one may be handed over.
   await until(() => { line.state({ in: [{ id, state: "waiting", code: null }] });
     return line.last("chat_state")!.out.some(item => item.id === id && item.want === "recall"); }, "the end of the text");
   line.state({ in: [{ id, state: "failed", code: "recalled" }] });
-  await becomes(f, "Old one", "failed", /longer than two hours/);
+  await becomes(f, "Old one", "failed", /longer than a text may wait/);
 });
 
 test("the copy of a text is held as long as its sender is", slow, async t => {

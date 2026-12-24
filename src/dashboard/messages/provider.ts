@@ -10,7 +10,7 @@ import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
-import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
+import { none, openChains, textLimits, TextRefused, type Depth, type LimitName } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -71,6 +71,9 @@ export type MessageService = MessageProvider & {
   waitingFor(agent: string): string[];
   // How many those are, for each agent that has any.
   waiting(): ReadonlyMap<string, number>;
+  // The same, and when each text was written that waits for any reason, oldest
+  // first, once for each reader and at most 500.
+  waitingTexts(): { counts: ReadonlyMap<string, number>; since: number[] };
   // Call after a commit that may have changed a session, a route, a tier or a
   // pause. Fails waiting texts that can never be handed over now, and offers
   // those that nothing holds back any more.
@@ -86,6 +89,12 @@ export type MessageService = MessageProvider & {
   // Stored. Only an operator channel may set it. It announces nothing, so that
   // it can be a part of the transaction of an action.
   setTextLimit(name: LimitName, value: number): void;
+  // How long a text may wait now, and the most that the operator can choose.
+  textWait(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours">;
+  // How many waiting texts would fail with this limit, counted up to 500.
+  tooOldAfter(hours: number): number;
+  // Call after the commit of setTextLimit("wait"). Texts that are too old now fail.
+  followTextWait(): void;
   // How many texts of agents each agent did not take before they became too old.
   lapsed(): ReadonlyMap<string, number>;
   // What a recipient confirmed over an authenticated channel. Recorded while frozen too.
@@ -108,9 +117,14 @@ export type MessageService = MessageProvider & {
 
 // A turn of the managed session may take 120 s. After this an answer is late.
 export const answerTimeoutMs = 150_000;
-// How old a text may be when it leaves or is repeated: the default working
-// session. One that still waits then fails.
-export const maxHoldMs = 2 * 60 * 60_000;
+const hourMs = 60 * 60_000;
+// How old a text may be when it leaves or is repeated. One that still waits then
+// fails. The operator sets it (textLimits.wait). This is the start value, and
+// longestHoldMs the most that any machine can have.
+export const maxHoldMs = textLimits.wait.first * hourMs;
+export const longestHoldMs = textLimits.wait.most * hourMs;
+// More waiting texts than this are not told apart by their age.
+const mostSince = 500;
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",
@@ -120,7 +134,7 @@ const reasons = {
   broken: "The text transport stopped while it took this text. It is not known whether the text left. " +
     "It was not sent again.",
   lost: "This agent has no usable text session now. This text waits for a new one, " +
-    "at most two hours from when it was written.",
+    "until it is older than a text may be.",
   old: lapsed,
   moving: "This role has another primary now. The text goes to that session.",
   withdrawn: "Not sent. The operator withdrew this text.",
@@ -159,10 +173,13 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   let armed: number | null = null;
   // When the oldest waiting text becomes too old.
   let stale: number | null = null;
+  // The stored limit. A change counts from followTextWait on, so one that is
+  // rolled back never counts.
+  let holdMs = storedHold();
 
   // The process that sent these is gone, and with it the session that could repeat them.
   store.lose(reasons.restarted, clock());
-  store.expire(clock() - maxHoldMs, reasons.old, clock());
+  store.expire(clock() - holdMs, reasons.old, clock());
   stale = staleAt();
   arm();
   transport.freeze(frozen);
@@ -178,7 +195,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     busy = true;
     try {
       // First, so old texts never count as waiting or leave.
-      if (stale !== null && clock() >= stale && store.expire(clock() - maxHoldMs, reasons.old, clock())) dirty = true;
+      if (stale !== null && clock() >= stale) {
+        if (store.expire(clock() - holdMs, reasons.old, clock())) dirty = true;
+        // The time became longer meanwhile. A timer must never fire for it again.
+        else stale = staleAt();
+      }
       const result = work();
       const problems: unknown[] = [];
       for (let event; (event = backlog.shift());) {
@@ -208,9 +229,11 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     }
   }
 
+  function storedHold() { return chains.limit("wait") * hourMs; }
+
   function staleAt() {
     const at = store.oldest();
-    return at === null ? null : at + maxHoldMs + 1;
+    return at === null ? null : at + holdMs + 1;
   }
 
   // The only idle timer: the earliest late answer or text that waited too long.
@@ -272,7 +295,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // reader share the answer, so ask for a new one whenever a rule may have changed.
   function barriers() {
     const known = new Map<string, Barrier | null>();
-    return ({ sender, agent, copy, role }: Omit<WaitingRoute, "message">) => {
+    return ({ sender, agent, copy, role }: Omit<WaitingRoute, "message" | "at">) => {
       if (!transport.barrier) return null;
       const key = JSON.stringify([sender, agent, copy, role]);
       if (!known.has(key)) known.set(key, transport.barrier({ sender, agent, copy: !!copy, role }));
@@ -286,7 +309,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   }
   // Whether this text could be handed to its reader now. Its role may have gone
   // to another session.
-  const isOpen = (row: Omit<WaitingRoute, "message">, barrier: ReturnType<typeof barriers>) =>
+  const isOpen = (row: Omit<WaitingRoute, "message" | "at">, barrier: ReturnType<typeof barriers>) =>
     (row.role === null || primary(row.role) === row.agent) && !barrier(row);
 
   // Offers waiting texts of one agent in order, until the transport defers one.
@@ -295,7 +318,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     for (const row of store.waiting(agent)) {
       // Not its text any more. It must not hold back the texts behind it.
       if (row.role !== null && primary(row.role) !== agent) continue;
-      if (clock() - row.at > maxHoldMs) {
+      if (clock() - row.at > holdMs) {
         move(row, "failed", reasons.old);
         continue;
       }
@@ -310,7 +333,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       store.move(row, "sent", reasons.sent, null, clock());
       try {
         const result = submission.parse(transport.submit({ delivery: `${idOf(row.message)}:${row.position}`,
-          agent, sender: row.sender, copy: !!row.copy, text: row.body, expires: row.at + maxHoldMs }));
+          agent, sender: row.sender, copy: !!row.copy, text: row.body, expires: row.at + holdMs }));
         // No session carries text for this agent any more. Nothing left, so it still waits.
         const lost = result.state === "unsupported" && transport.refusal(agent)?.state === "unsupported";
         if (result.state === "deferred" || lost) {
@@ -347,7 +370,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       deadlines.delete(event.request);
       if (event.state === "returned") return move(row, "queued", null, null);
       const reason = clean(event.reason);
-      deadlines.set(event.request, store.bySeq(row.message)!.at + maxHoldMs + answerTimeoutMs);
+      // Whoever holds it now has a limit of its own.
+      deadlines.set(event.request, store.bySeq(row.message)!.at + longestHoldMs + answerTimeoutMs);
       if (row.state !== "sent" || row.reason !== reason) move(row, "sent", reason);
       return;
     }
@@ -539,7 +563,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   // its primary, and a timer can be late after the computer slept.
   function current(row: Addressed, barrier = barriers()): Addressed {
     if (row.state !== "queued") return row;
-    if (clock() - row.at > maxHoldMs) return { ...row, state: "failed", reason: reasons.old };
+    if (clock() - row.at > holdMs) return { ...row, state: "failed", reason: reasons.old };
     const holder = row.role === null ? row.agent : primary(row.role);
     if (holder !== row.agent) return { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
     const barred = barrier(row);
@@ -551,6 +575,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     const barrier = barriers();
     const found = rows.length ? store.deliveriesIn(rows.map(row => row.seq)).map(row => current(row, barrier)) : [];
     return rows.map(row => build(row, found.filter(item => item.message === row.seq)));
+  }
+
+  function waitingTexts() {
+    const barrier = barriers();
+    const counts = new Map<string, number>();
+    const rows = store.waitingRoutes();
+    for (const row of rows) if (isOpen(row, barrier)) counts.set(row.agent, (counts.get(row.agent) ?? 0) + 1);
+    return { counts, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince) };
   }
 
   function reassign(role: Role, from: string | null, to: string) {
@@ -627,7 +659,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const barrier = barriers();
       const found: { id: string; copy: boolean }[] = [];
       let from = after === null ? 0 : seqOf(after);
-      for (let rows; found.length < limit && (rows = store.unconfirmed(agent, clock() - maxHoldMs, from, limit)).length;) {
+      for (let rows; found.length < limit && (rows = store.unconfirmed(agent, clock() - holdMs, from, limit)).length;) {
         from = rows.at(-1)!.message;
         for (const row of rows) {
           if (found.length < limit && (row.state !== "unknown" || isOpen(row, barrier))) found.push({ id: idOf(row.message), copy: !!row.copy });
@@ -635,18 +667,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       }
       return found;
     },
-    unconfirmedCount: (agent: string) => store.unconfirmedCount(agent, clock() - maxHoldMs),
+    unconfirmedCount: (agent: string) => store.unconfirmedCount(agent, clock() - holdMs),
     received: (id: string, agent: string) => confirm(id, agent, "delivered"),
     waitingFor(agent: string) {
       const barrier = barriers();
-      return store.waiting(agent).filter(row => clock() - row.at <= maxHoldMs && isOpen(row, barrier)).map(row => idOf(row.message));
+      return store.waiting(agent).filter(row => clock() - row.at <= holdMs && isOpen(row, barrier)).map(row => idOf(row.message));
     },
-    waiting() {
-      const barrier = barriers();
-      const counts = new Map<string, number>();
-      for (const row of store.waitingRoutes()) if (isOpen(row, barrier)) counts.set(row.agent, (counts.get(row.agent) ?? 0) + 1);
-      return counts;
-    },
+    waiting: () => waitingTexts().counts,
+    waitingTexts,
 
     review(gone = () => false) {
       unit(() => {
@@ -680,6 +708,15 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return { ...chains.report(), copiesFull };
     },
     setTextLimit: (name: LimitName, value: number) => chains.setLimit(name, value),
+    textWait: () => ({ hours: holdMs / hourMs, mostHours: textLimits.wait.most }),
+    tooOldAfter: (hours: number) => Math.min(mostSince, store.countBefore(clock() - hours * hourMs)),
+    followTextWait() {
+      outsideTransaction();
+      holdMs = storedHold();
+      stale = staleAt();
+      // A unit fails first what is too old.
+      unit(() => undefined);
+    },
     lapsed: () => new Map(store.lapsed().map(row => [row.agent, row.total])),
 
     acknowledge: (id, agent) => confirm(id, agent, "acknowledged"),

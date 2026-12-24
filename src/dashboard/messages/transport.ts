@@ -21,8 +21,8 @@ export type TransportEvent =
   | { type: "route"; agent: string }
   | { type: "outcome"; request: string; state: "delivered"; reply: string | null }
   | { type: "outcome"; request: string; state: "acknowledged" | "accepted" }
-  // Another machine has the text now, and its reader has not looked yet. It has
-  // time until the text is too old.
+  // Another machine has the text now, and its reader has not looked yet. How
+  // long it may wait there is set on that machine.
   | { type: "outcome"; request: string; state: "waiting"; reason: string }
   // It never arrived, or was taken back before its reader saw it. It waits here
   // again and is offered with the next route event.

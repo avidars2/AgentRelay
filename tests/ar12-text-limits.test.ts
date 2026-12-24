@@ -151,7 +151,7 @@ test("one agent can write only so many texts until the operator takes part, howe
   assert.equal(f.view().messages.length, 30);
   f.settled("a count that ended");
   const { ended, ...limits } = f.view().chains!;
-  assert.deepEqual(limits, { limit: 10, mostLimit: 50, perAgent: 30, mostPerAgent: 200, copiesFull: [] });
+  assert.deepEqual(limits, { limit: 10, mostLimit: 500, perAgent: 30, mostPerAgent: 2_000, copiesFull: [] });
   assert.deepEqual(ended.map(({ at: _, ...row }) => row),
     [{ sender: f.agent("Sable").id, to: { kind: "role", role: "reviewer" }, replyTo: null, limit: "perAgent" }]);
   // Across a restart, and until the operator writes to any agent.
@@ -223,7 +223,7 @@ test("only the operator's own part starts chains again, and the limit is an acti
   // Refused from an old view, and recorded once like every action.
   refused(await f.submit({ kind: "chain_resume", policyVersion: 1 }), "stale");
   refused(await f.submit({ kind: "chain", limit: 3, policyVersion: 1 }), "stale");
-  refused(await f.submit({ kind: "chain", limit: 51 }), "invalid");
+  refused(await f.submit({ kind: "chain", limit: 501 }), "invalid");
   await act(f, { kind: "chain", limit: 3 });
   assert.equal(f.view().chains!.limit, 3);
   await f.restart();

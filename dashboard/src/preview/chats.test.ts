@@ -49,14 +49,15 @@ test("the scenario shows what the service sends for each kind of chat", () => {
   expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 1 });
   expect(state.view.clients[0]!.claims).toMatchObject({ client: "antigravity", folder: "/work/map-tools", wake: "listen" });
   // Each counted wake stands in the history too, in the words of the service.
-  expect(wakesIn(state)).toHaveLength(9);
+  expect(wakesIn(state)).toHaveLength(10);
+  expect(state.view.textWait).toEqual({ hours: 2, mostHours: 48, waitingSince: [75, 12, 6].map(ago => state.view.now - ago * 60_000) });
   expect(wakesIn(state).at(-1)).toMatchObject({ actor: "service", action: "wake refused", important: true,
     summary: "Flint: No wake through its open listen call. It had 2 wakes in the last hour, which is its limit." });
 });
 
 test("other scenarios report nothing about chats, like a service that does not know them", () => {
   const { view } = seed("Normal day");
-  expect(view.waking ?? view.chains).toBeUndefined();
+  expect(view.waking ?? view.chains ?? view.textWait).toBeUndefined();
   expect(view.agents.some(item => "reach" in item || "claims" in item || "wakes" in item)).toBe(false);
   expect(view.capabilities.wake).toMatchObject({ available: false });
 });
@@ -335,6 +336,20 @@ test("a new session keeps the claims of its client and starts with the chosen wa
   expect(agent(on, "juniper").reach).toEqual({ way: "wakes while it listens", reason: null });
   const gone = done(on, { kind: "revoke", agentId: "juniper", ...rules(on) });
   expect(gone.view.clients.at(-1)!.claims).toMatchObject({ client: "antigravity" });
+});
+
+test("a longer time keeps the texts, and a shorter one fails only what was named", () => {
+  const start = seed("Joined chats");
+  const wait = (state: State, hours: number, failing = 0) => ({ kind: "text_wait", hours, failing, ...rules(state) }) as const;
+  const longer = done(start, wait(start, 5));
+  longer.view.now += 3 * 60 * 60_000;
+  expect(agent(settled(longer), "moss").textsWaiting).toBe(1);
+  const late = apply(longer, { operationId: "late", expectedVersion: 1, ...wait(longer, 4) });
+  expect(late.outcome).toMatchObject({ status: "denied", code: "stale", message: expect.stringContaining("would fail 1 waiting text now") });
+  const shorter = done(longer, wait(longer, 4, 1));
+  expect([agent(shorter, "moss").textsWaiting, agent(shorter, "sable").textsWaiting]).toEqual([0, 1]);
+  expect(shorter.history.at(-1)).toMatchObject({ action: "text_wait", summary: "A text that waits fails after 4 hours. 1 waiting text failed because of this." });
+  for (const hours of [0, 49, 1.5]) expect(apply(start, { operationId: `h${hours}`, expectedVersion: 1, ...wait(start, hours) }).outcome).toMatchObject({ code: "invalid" });
 });
 
 test("a text that waited longer than two hours fails and is not counted as waiting", () => {

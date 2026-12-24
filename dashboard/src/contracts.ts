@@ -133,7 +133,7 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
-  // How many texts of other agents this session did not take within two hours.
+  // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;
   // Null: nothing is known now, because it is no chat that joined, or its
@@ -294,6 +294,11 @@ export type WorkspaceView = {
   // orchestrator has too many unread copies. That ends when it reads them.
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
     copiesFull?: Omit<EndedChain, "limit">[] };
+  // How many hours after it was written a text that still waits fails, and the
+  // most that the service accepts. Sent on once it was sent, like chains.
+  // waitingSince: when each text that waits on this machine was written, oldest
+  // first, once for each reader, at most 500.
+  textWait?: { hours: number; mostHours: number; waitingSince: number[] };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -358,6 +363,12 @@ export type IntentBody =
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
   | ({ kind: "chain_resume" } & PolicyTarget)
+  // How many texts one agent may write to agents, and as many to the operator,
+  // until the operator takes part.
+  | ({ kind: "write_limit"; limit: number } & PolicyTarget)
+  // How long a text may wait. failing: how many waiting texts this will fail, as
+  // the page said it. The service refuses as stale when there are more by now.
+  | ({ kind: "text_wait"; hours: number; failing: number } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

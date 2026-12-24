@@ -1,7 +1,7 @@
 // #39. Text delivery for the dashboard service. Text is data: nothing here
 // runs it, parses it for commands or builds a tool call from it.
 export {
-  createMessageProvider, answerTimeoutMs, maxHoldMs, type MessageOptions, type MessageService, type Timers
+  createMessageProvider, answerTimeoutMs, longestHoldMs, maxHoldMs, type MessageOptions, type MessageService, type Timers
 } from "./provider.js";
 export { createCoordinationTransport, type CoordinationTransport, type SessionLink } from "./coordination.js";
 // send() and every other method reject with MessageRefused for a refusal. Its

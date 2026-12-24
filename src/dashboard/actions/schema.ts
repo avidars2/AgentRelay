@@ -18,8 +18,10 @@ const distinct = (items: string[]) => new Set(items).size === items.length;
 const keys = z.array(key).max(8).refine(distinct);
 const task = { taskId: key, taskVersion: version };
 const policy = { policyVersion: version };
-// The highest limits of AR12. The workspace can accept less.
-const perHour = z.int().min(1).max(1_000);
+// Only a whole number of a sane size. The highest value of each limit is kept
+// where the limit is, and the refusal names it.
+const amount = z.int().min(1).max(1_000_000);
+const perHour = amount;
 
 const address = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("agent"), id: key }),
@@ -69,8 +71,10 @@ const schema = z.discriminatedUnion("kind", [
   intent("revoke", { agentId: key, ...policy }),
   intent("wake", { agentId: key, enabled: z.boolean(), perHour, ...policy }),
   intent("wake_all", { enabled: z.boolean(), ...policy }),
-  intent("chain", { limit: z.int().min(1).max(1_000), ...policy }),
+  intent("chain", { limit: amount, ...policy }),
   intent("chain_resume", policy),
+  intent("write_limit", { limit: amount, ...policy }),
+  intent("text_wait", { hours: amount, failing: z.int().min(0).max(1_000_000), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
     action: z.enum(["trust", "accept_change", "revoke", "forget"]) })

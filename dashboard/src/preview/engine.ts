@@ -137,6 +137,8 @@ function perform(state: State, body: IntentBody): string {
     case "wake_all": return chats.setWakeAll(state, body);
     case "chain": return chats.setChain(state, body);
     case "chain_resume": return chats.chainResume(state);
+    case "write_limit": return chats.setWriteLimit(state, body);
+    case "text_wait": return chats.setTextWait(state, body);
     case "device": return people.device(state, body);
     default:
       need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);

@@ -29,6 +29,8 @@ const kept = {
   wake_all: ["enabled", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
+  write_limit: ["limit", "policyVersion"],
+  text_wait: ["hours", "failing", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

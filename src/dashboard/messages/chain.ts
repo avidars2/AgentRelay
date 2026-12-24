@@ -11,13 +11,16 @@ import { z } from "zod";
 import type { Address, EndedChain, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import { bounds, MessageRefused, type Posted } from "./input.js";
 
-// The start values of AR12 and the highest ones accepted. What counts are the
-// stored ones.
+// The start values of AR12 and the highest ones accepted, high enough for a night
+// without the operator. What counts are the stored ones. A depth in a frame of
+// another machine goes to 1,000, so it can always pass the limit here.
 // chain: depth. perAgent: texts of one agent to agents since the operator took
 // part, and as many to the operator. unread: texts of one agent that may wait
-// for one reader at a time, and copies of its texts for the orchestrator.
+// for one reader at a time, and copies of its texts for the orchestrator. wait:
+// how many hours after it was written a text that still waits fails.
 export const textLimits = {
-  chain: { first: 10, most: 50 }, perAgent: { first: 30, most: 200 }, unread: { first: 10, most: bounds.waiting }
+  chain: { first: 10, most: 500 }, perAgent: { first: 30, most: 2_000 }, unread: { first: 10, most: bounds.waiting },
+  wait: { first: 2, most: 48 }
 } as const;
 export type LimitName = keyof typeof textLimits;
 // Rows of the record for the operator. More than a page needs.

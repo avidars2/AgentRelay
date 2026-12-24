@@ -1,9 +1,9 @@
 // Chats that joined through a connector (AR12): waking them, the limit of a
 // chain of texts, and what the Simulate menu lets happen to them.
 import type { Agent, Delivery, EndedChain, IntentBody, WakeCount, WakeRoute, WakeSetting, WorkspaceView } from "../contracts";
-import { refreshWaiting, send, settle } from "./messages";
+import { expireWaiting, refreshWaiting, send, settle } from "./messages";
 import { recordAuthority } from "./people";
-import { derive, findAgent, isActive, isReachable } from "./rules";
+import { derive, findAgent, hourMs, isActive, isReachable } from "./rules";
 import { record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -47,6 +47,29 @@ export function setChain(state: State, { limit }: Body<"chain">) {
   if (limit > chains.limit) chains.ended = chains.ended.filter(item => item.limit === "perAgent");
   chains.limit = limit;
   return recordAuthority(state, "chain", `Agents may write ${limit} ${limit === 1 ? "text" : "texts"} in a row without you.`, null);
+}
+
+export function setWriteLimit(state: State, { limit }: Body<"write_limit">) {
+  const { chains } = state.view;
+  need(chains, "unavailable", none);
+  const most = chains.mostPerAgent!;
+  need(whole(limit, most), "invalid", `Choose at most ${most} texts for one agent.`);
+  if (limit > chains.perAgent!) chains.ended = chains.ended.filter(item => item.limit !== "perAgent");
+  chains.perAgent = limit;
+  return recordAuthority(state, "write_limit", `One agent may write ${limit} ${limit === 1 ? "text" : "texts"} to agents without you, and as many to you.`, null);
+}
+
+export function setTextWait(state: State, { hours, failing }: Body<"text_wait">) {
+  const { textWait, now } = state.view;
+  need(textWait, "unavailable", none);
+  need(whole(hours, textWait.mostHours), "invalid", `Choose at most ${textWait.mostHours} hours.`);
+  const old = textWait.waitingSince.filter(at => now - at > hours * hourMs).length;
+  const texts = `${old} waiting ${old === 1 ? "text" : "texts"}`;
+  need(old <= failing, "stale", `This limit would fail ${texts} now. Look at the latest state and decide again.`);
+  textWait.hours = hours;
+  expireWaiting(state);
+  return recordAuthority(state, "text_wait", `A text that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${
+    old ? ` ${texts} failed because of this.` : ""}`, null);
 }
 
 export function chainResume(state: State) {

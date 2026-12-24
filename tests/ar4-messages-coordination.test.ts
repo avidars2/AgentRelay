@@ -17,7 +17,7 @@ const none = "No managed text session is connected for this agent. AgentRelay se
 const stopped = "The text session of this agent stopped after an unknown outcome and takes no more text. " +
   "Start a new session, then send again.";
 const ended = "This agent has no usable text session now. This text waits for a new one, " +
-  "at most two hours from when it was written.";
+  "until it is older than a text may be.";
 const spent = "This text session has used all 20 turns. Start a new session, then send again.";
 
 function setup(t: TestContext, orchestrator: string | null = null) {
@@ -94,8 +94,8 @@ test("a lost reply is unknown and resolves by the same request after reconnectin
   await f.provider.send(intent("sable", "First."), ["sable"]);
   sable.drop();
   assert.deepEqual(f.deliveries(), [{ agent: "sable", state: "unknown", reason: "The connection ended before " +
-    "the answer arrived. The same request is repeated if the machine reconnects within two hours of when the " +
-    "text was written. It is not sent as a new text." }]);
+    "the answer arrived. The same request is repeated if the machine reconnects before the text " +
+    "is too old. It is not sent as a new text." }]);
   assert.deepEqual(await f.provider.send(intent("sable", "Second."), ["sable"]), [{ agent: "sable",
     state: "queued", reason: "The machine of this agent is not connected. It is sent after it reconnects." }]);
 
@@ -315,7 +315,7 @@ test("text older than two hours is not sent when its agent reconnects", async t 
   assert.deepEqual(sable.turns, ["New."]);
   assert.deepEqual(f.stored(), [
     { body: "Old.", agent: "sable", state: "failed",
-      reason: "Not sent. It waited longer than two hours. Send it again if it still applies." },
+      reason: "Not sent. It waited longer than a text may wait. Send it again if it still applies." },
     { body: "New.", agent: "sable", state: "delivered", reason: null }]);
 });
 
@@ -424,7 +424,7 @@ test("a replaced link does nothing: no repeat to its guest and no outcome", asyn
 
 test("a text under way is not repeated once it is older than two hours, on reconnect or on resume", async t => {
   const f = setup(t);
-  const gone = "The machine could take this text again only more than two hours after it was written, so it was " +
+  const gone = "The machine could take this text again only when it was too old, so it was " +
     "not repeated. It is not known whether the text was read.";
   const over = "The text session of this agent ended because its last text became too old to repeat. " +
     "Start a new session, then send again.";

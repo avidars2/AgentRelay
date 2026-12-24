@@ -37,7 +37,7 @@ const operatorOnly = "No text was stored. Only the operator can lift this: by wr
 const advice: Record<string, string> = {
   chain_ended: operatorOnly,
   write_limit: operatorOnly,
-  reader_full: "No text was stored. There is a place again when the reader has read some texts, or when they are two hours old. Tell the user, and do " +
+  reader_full: "No text was stored. There is a place again when the reader has read some texts, or when they are too old to wait. Tell the user, and do " +
     "not try again until the user asks.",
   copy_full: "No text was stored. There is a place again when the primary orchestrator has read some of its copies with inbox, or when they are two " +
     "hours old. Tell the user, and do not try again until the user asks.",
@@ -133,7 +133,7 @@ export const tools: Record<string, Tool> = {
   send: tool("Write a text to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +
     "operator has added a route from this role to that role with tier B or C. The operator cannot be addressed: use reply to answer a text of the " +
     "operator. When a text is refused, tell the user the reason and do not try another way. The state queued only means that the text waits. It is no " +
-    "proof that anybody read it, and a text that nobody reads fails after two hours. The operator limits how many texts agents write to each other.",
+    "proof that anybody read it, and a text that nobody reads fails after a time that the operator sets, two hours at the start. The operator limits how many texts agents write to each other.",
   z.strictObject({ toRole: roles.optional(), toAgent: z.string().min(1).max(64).optional().describe("The id of an agent, from status"),
     text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the text is about"), ack, opId }),
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {

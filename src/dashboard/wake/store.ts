@@ -2,10 +2,10 @@
 // which waiting texts a wake was already asked for. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
 import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting } from "../../../dashboard/src/contracts.js";
+import { longestHoldMs } from "../messages/index.js";
 
 type WakeOutcome = WakeCount["outcome"];
 const hour = 3_600_000;
-const day = 24 * hour;
 // first: the start value of AR12. most: one a minute. A wake costs the chat at
 // least one turn of two or three model calls, and one wake covers every text
 // that waits, so more would only spend usage.
@@ -54,7 +54,7 @@ export function openWakeStore(db: DatabaseSync) {
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
-  // A text waits for two hours at most.
+  // No text waits longer than this.
   const forget = db.prepare("DELETE FROM dash_wake_texts WHERE at<?");
   const statesOf = db.prepare("SELECT message, state FROM dash_wake_texts WHERE agent=? AND message IN (SELECT value FROM json_each(?))");
   const recent = db.prepare("SELECT at FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome<>'refused'");
@@ -142,7 +142,7 @@ export function openWakeStore(db: DatabaseSync) {
     add(wake: { agent: string; route: WakeRoute; outcome: "asked" | "refused"; reason: string | null; at: number }, texts: string[]) {
       return unit(() => {
         const { agent, route, outcome, reason, at } = wake;
-        forget.run(at - day);
+        forget.run(at - longestHoldMs);
         const seq = Number(addWake.run(agent, at, dayOf(at), route, outcome, reason).lastInsertRowid);
         if (outcome === "asked") waited.add(agent);
         cover.run(agent, outcome, seq, at, JSON.stringify(texts));
