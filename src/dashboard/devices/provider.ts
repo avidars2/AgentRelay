@@ -109,6 +109,8 @@ const cleanupWaitMs = 1000;
 // Visible changes that peers without trust may cause in one minute.
 const presentationsPerMinute = 12;
 const maxRetryMs = 300_000;
+// Frames on a link move its last contact, and announce that, at most this often.
+const contactMs = 1000;
 const starting = "Device trust is still starting.";
 const stopped = "Device trust has stopped.";
 const storeTrouble = "The credential store of this computer did not answer. " +
@@ -575,7 +577,10 @@ class Devices implements DeviceService {
 
   private received(machine: string, body: unknown) {
     const row = this.rows.get(machine);
-    if (row) row.lastContact = this.clock();
+    const now = this.clock();
+    // Also when the clock was set back.
+    const moved = !!row && (row.lastContact === null || Math.abs(now - row.lastContact) >= contactMs);
+    if (moved) row.lastContact = now;
     for (const receiver of [...this.receivers]) {
       try {
         receiver(machine, body);
@@ -583,6 +588,8 @@ class Devices implements DeviceService {
         // A receiver must not break the link.
       }
     }
+    // It is part of the view, and not every frame changes something else.
+    if (moved) this.notify();
   }
 
   private hint(data: object) {
