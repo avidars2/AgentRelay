@@ -35,6 +35,10 @@ function play(state: State, event: Event) {
   }
 }
 
+// Of the keys that the chats have.
+const prints: Record<string, string> = { iris: "91b7-3c05-e2d8", rowan: "0f6a-d714-95be", flint: "b83e-6129-47fc", sable: "5d20-af9b-1c63",
+  moss: "e74c-08d1-b35a", wren: "27fe-5b90-6ad4" };
+
 // A complete synthetic starting point. No live store, provider or clock.
 export function seed(scenario: Scenario): State {
   const story = stories[scenario];
@@ -48,6 +52,7 @@ export function seed(scenario: Scenario): State {
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
         ...story.routes ?? []],
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
+      runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
@@ -58,7 +63,7 @@ export function seed(scenario: Scenario): State {
   for (const agent of state.view.agents) if (agent.messaging.available) agent.kind = "guest";
   // Chats join before anything happens, so their wakes are counted like later ones.
   for (const [id, { thread, perHour = 30, ...claims }] of Object.entries(story.chats ?? {})) {
-    Object.assign(findAgent(state.view, id)!, { kind: "client", machine: "studio", claims, wake: { enabled: true, perHour }, wakes: { lastHour: 0, days: [] } });
+    Object.assign(findAgent(state.view, id)!, { kind: "client", machine: "studio", claims: { ...claims, name: id }, fingerprint: prints[id], wake: { enabled: true, perHour }, wakes: { lastHour: 0, days: [] } });
     if (thread) state.threads[id] = thread;
   }
   for (const [id, { machine, unlisted, ...claims }] of Object.entries(story.away ?? {})) {

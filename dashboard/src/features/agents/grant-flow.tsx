@@ -6,8 +6,10 @@ import { elsewhere, noTasks, onlySupporting, reviewerTexts, unsure } from "../..
 import { span, tierText } from "../../shared/format";
 import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
+import { approvalsEnd } from "../approvals/parts";
 import type { FlowOf } from "./actions";
 import { ClaimFacts, Elsewhere, settingOf, WakeFields, type WakeDraft } from "./chats";
+import { LimitsOffer, useLimits } from "./limits-offer";
 import { capital, position, startPosition } from "./model";
 import { KeepHere, mayKeep } from "./own";
 import { Expiring, Gone, MessageLine, Outdated } from "./parts";
@@ -39,6 +41,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const keeps = (from: WorkspaceView) => mayKeep(from) && waiting(from)?.kind === "client";
   const cameLater = (seen: WorkspaceView) => wakes(view) && !wakes(seen);
   const [draft, setDraft] = useState<WakeDraft>({ enabled: true, perHour: String(view.waking?.perHour ?? "") });
+  const [others, setOthers] = useState<Role[]>([]);
+  const after = useLimits(role, others);
   // The exact choice that the operator confirmed for tier C. Any other
   // name, role, position, length or state of the rules needs a new tick.
   const [agreedTo, setAgreedTo] = useState<string>();
@@ -47,7 +51,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     `${position(role, startPosition(seen, role, placeOf(seen) !== null).becomesPrimary)}: ` +
     "it asks only before deploy or destructive work.";
   const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
-  return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" {...flow}
+  return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" after={after} {...flow}
     impact={seen => {
       const client = waiting(seen);
       if (!client) return <Gone what="client" />;
@@ -86,6 +90,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
         {keeps(seen) && <KeepHere seen={seen} keep={keepHere} change={setKeepHere} />}
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
+        {(client.kind || client.claims) && <LimitsOffer seen={seen} others={others} change={setOthers}
+          self={{ name: name.trim() || "this chat", role, tier, place }} />}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{shown} starts as {position(role, becomesPrimary)}.</strong>{" "}
             {becomesPrimary
@@ -99,6 +105,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
+            <li>{approvalsEnd}</li>
             {place !== null && mine && <>
               <li><strong>{place} is your own computer.</strong> A chat with a working session there is an agent here by itself. Start one
                 here only if you want this chat here with a session of its own, for example after you revoked it.</li>

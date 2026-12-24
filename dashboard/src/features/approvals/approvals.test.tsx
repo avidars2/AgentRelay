@@ -242,6 +242,8 @@ test("Freeze all is in the bar of every section and design, and freezing is one 
   await user.click(bar().getByRole("button", { name: "Freeze all" }));
   expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
   expect(dialog().getByText("New dispatch stops.")).toBeVisible();
+  expect(dialog().getByText("Texts and wakes stop too.").parentElement)
+    .toHaveTextContent("No text is handed to an agent and no chat is woken until you resume. New texts wait");
   expect(dialog().getByText("Reporting still works.")).toBeVisible();
   expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
     .toHaveTextContent("The freeze leaves 3 tasks in flight as they are");
@@ -529,7 +531,11 @@ test("a limit is explained as the permission for text between agents", async () 
   expect(block()).toHaveTextContent("For text between two agents, a limit is also the permission.");
   await user.selectOptions(main().getByLabelText("From role"), "reviewer");
   expect(block()).toHaveTextContent("With this limit: No agent that is a reviewer may write text to a builder.");
+  // The form starts at the tier that asks about everything, and says what that means for text.
+  expect(main().getByLabelText("Limit")).toHaveValue("A");
+  expect(main().getByLabelText("Limit")).toHaveAccessibleDescription("Tier A refuses text between agents. For text choose tier B or C.");
   await user.selectOptions(main().getByLabelText("Limit"), "B");
+  expect(main().getByLabelText("Limit")).not.toHaveAccessibleDescription();
   expect(block()).toHaveTextContent("With this limit: An agent that is a reviewer may write text to a builder, unless its own tier is A.");
   await user.click(main().getByRole("button", { name: "Add limit" }));
   expect(dialog().getByText(/The way back needs a limit of its own/)).toBeVisible();
@@ -540,4 +546,32 @@ test("a limit is explained as the permission for text between agents", async () 
     await user.click(dialog().getByRole("button", { name: "Remove limit" }));
   }
   expect(block()).toHaveTextContent("No text passes between agents.");
+});
+
+test("resuming names the texts that wait, also when no task does", async () => {
+  const resume = async (change: (view: WorkspaceView) => void) => {
+    const { source: preview } = source("Joined chats");
+    const view = await preview.snapshot();
+    view.frozen = true;
+    view.tasks = [];
+    change(view);
+    render(<WorkspaceProvider source={preview} view={view} connection={{ state: "online" }}>
+      <OverlayRoot><div className="shell-bar"><FreezeControl /></div></OverlayRoot></WorkspaceProvider>);
+    await userEvent.setup().click(bar().getByRole("button", { name: "Resume work" }));
+    return dialog();
+  };
+  const waiting = await resume(view => { for (const agent of view.agents) agent.textsWaiting = agent.id === "iris" ? 3 : 0; });
+  expect(waiting.getByText("Dispatch starts again.").parentElement).toHaveTextContent("No task is held back now.");
+  const texts = waiting.getByText("Texts go out again.").parentElement!;
+  // The service counts three for Iris. The other two are in the messages of the view.
+  expect(texts).toHaveTextContent("Waiting now: 3 for Iris, 1 for Flint, 1 for Sable.");
+  expect(texts).toHaveTextContent("Chats can be woken for them again.");
+  cleanup();
+  const none = await resume(view => {
+    view.messages = [];
+    view.waking!.enabled = false;
+    for (const agent of view.agents) delete agent.textsWaiting;
+  });
+  expect(none.getByText("Texts go out again.").parentElement)
+    .toHaveTextContent("This page knows of no text that waits. Waking stays off for the whole workspace.");
 });

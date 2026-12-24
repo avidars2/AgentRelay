@@ -204,3 +204,12 @@ test("the preview refuses what the service refuses", () => {
   const [heron, flint, wren] = ["heron", "flint", "wren"].map(id => agentOf(state.view, id));
   expect([textTier(state.view, heron!, flint!), textTier(state.view, wren!, flint!)]).toEqual(["B", null]);
 });
+
+test("limits offered with a session for a chat of an own computer do not ask for a second one there", async () => {
+  const user = userEvent.setup();
+  await open(viewWith(view => { Object.assign(view.clients[0]!, { kind: "remote", machine: "mobile" }); }), <Agents />);
+  await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+  await user.click(dialog().getByRole("checkbox", { name: "Reviewers" }));
+  expect(dialog().getByText("These limits are enough for text between Build laptop and this computer.")).toBeVisible();
+  expect(dialog().queryByText(/has to add them/)).toBeNull();
+});

@@ -89,6 +89,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   END`);
   // session is the grant that this connection was last seen with.
   const links = new Map<string, Link & { connectedAt: number; session: string | null }>();
+  // When the last connection of a key with a session ended, in memory only.
+  const left = new Map<string, number>();
   const listeners = new Set<() => void>();
 
   // Machines that a device action is changing now. No session starts there.
@@ -354,7 +356,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
   }
 
   // Ends what passed while the service was down, before anybody is served.
-  clock();
+  const startedAt = clock();
 
   return {
     ...working,
@@ -449,13 +451,23 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
       const session = granted([link.fingerprint]).get(link.fingerprint) ?? null;
       const entry = { ...link, connectedAt: clock(), session };
       links.set(link.fingerprint, entry);
+      left.delete(link.fingerprint);
       changed();
       return () => {
         if (links.get(link.fingerprint) !== entry) return;
         links.delete(link.fingerprint);
+        if (entry.session !== null && db.isOpen) {
+          left.set(link.fingerprint, clock());
+          const keys = granted([...left.keys()]);
+          for (const key of left.keys()) if (!keys.has(key)) left.delete(key);
+        }
         changed();
       };
     },
+    // Since when this key has had no connection, or null while it has one. For one
+    // that has not come since the start of the service that is the start, because
+    // nothing is known of the time before.
+    awaySince: (fingerprint: string) => links.has(fingerprint) ? null : left.get(fingerprint) ?? startedAt,
     isConnected: (fingerprint: string) => links.has(fingerprint),
     // One notice for all connections that come and go in this work.
     together(work: () => void) {

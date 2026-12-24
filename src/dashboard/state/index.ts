@@ -27,6 +27,7 @@ const firstRetry = 1_000, longestRetry = 60_000;
 
 export type StateOptions = {
   workspace: { id: string; name: string };
+  runsFrom?: WorkspaceView["runsFrom"];
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
@@ -44,7 +45,9 @@ export type StateOptions = {
   // machine of a chat has dropped it.
   kindOf?(agent: string): AgentKind | null;
   isUnlisted?(agent: string): boolean;
-  clients: { list(): Connected[]; onChange(listener: () => void): () => void };
+  clients: { list(): Connected[]; onChange(listener: () => void): () => void;
+    // Since when a key has had no connection.
+    awaySince?(fingerprint: string): number | null };
   capabilities: ActionProvider["capabilities"];
   // Other computers of the operator. See text/own.ts.
   own?: { machine(id: string): Machine["own"]; agent(id: string): Pick<Agent, "home" | "keptHere">; view(): NonNullable<WorkspaceView["own"]> };
@@ -106,7 +109,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, own: options.own?.agent });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
@@ -120,6 +123,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
+      ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);
   }

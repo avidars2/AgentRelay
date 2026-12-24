@@ -7,6 +7,7 @@ import { ActionDialog } from "../../components/action-dialog";
 import { AgentChip, Button, Empty, Facts, Field } from "../../components/ui";
 import { clockOn, left, tierText } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
+import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
@@ -138,13 +139,6 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
   </>;
 }
 
-// For text a limit is also the permission: the service takes no text between two
-// roles without one, and none at tier A.
-const textRule = (from: Role, to: Role, tier: Tier | null) => tier === null || tier === "A"
-  ? `No agent that is ${roleOf(from)} may write text to ${roleOf(to)}.`
-  : `An agent that is ${roleOf(from)} may write text to ${roleOf(to)}, unless its own tier is A.`;
-const roleOf = (role: Role) => `${role === "orchestrator" ? "an" : "a"} ${role}`;
-
 type RouteChange = { from: Role; to: Role; tier: Tier | null };
 
 function RouteLimits() {
@@ -154,6 +148,7 @@ function RouteLimits() {
   const [to, setTo] = useState<Role>("builder");
   const [tier, setTier] = useState<Tier>("A");
   const heading = useId();
+  const textHint = useId();
   const able = can("route");
   const taken = view.routes.some(sameRoute(from, to));
   const pair = change ? `from ${change.from} to ${change.to}` : "";
@@ -188,13 +183,14 @@ function RouteLimits() {
       <legend className="ap-label">Add a limit</legend>
       {roleField("From role", from, setFrom)}
       {roleField("To role", to, setTo)}
-      <Field label="Limit"><select value={tier} onChange={event => setTier(event.target.value as Tier)}>
+      <Field label="Limit"><select value={tier} aria-describedby={tier === "A" && !taken ? textHint : undefined} onChange={event => setTier(event.target.value as Tier)}>
         {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}</select></Field>
       <Button aria-haspopup="dialog" onClick={() => setChange({ from, to, tier })}
         gate={able.available && taken
           ? { available: false, reason: "That route already has a limit. Change it in the list." } : able}>
         Add limit</Button>
-      {!taken && <p className="text-muted">With this limit: {textRule(from, to, tier)}</p>}
+      {!taken && <p className="text-muted">{tier === "A" && <strong id={textHint}>Tier A refuses text between agents. For
+        text choose tier B or C.</strong>} With this limit: {textRule(from, to, tier)}</p>}
       {taken && <p className="text-muted">That route already has a limit. Change it in the list.</p>}
     </fieldset>
     <ActionDialog kind="route" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}

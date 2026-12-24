@@ -49,6 +49,9 @@ export type Claims = {
   client: "claude-code" | "codex" | "antigravity" | "other";
   version: string | null;
   folder: string | null;
+  // The name that it joined with, for its key. Another chat can say the same
+  // one. Absent: it joined without a name, on another computer or did not say it.
+  name?: string;
   // How it says that it can be woken.
   wake: WakeRoute | "none";
 };
@@ -122,6 +125,11 @@ export type Agent = {
   // machine is told of it.
   keptHere?: true;
   name: string;
+  // Only of a chat that joined on this computer: the key that has the session.
+  fingerprint?: string;
+  // Only of such a chat while it is not connected: since when, at the latest. The
+  // service forgets it when it stops, and then counts from its next start.
+  awaySince?: number;
   machine: string | null;
   role: Role;
   primary: boolean;
@@ -321,6 +329,9 @@ export type WorkspaceView = {
   // this machine, together with the route here: one is enough, and of two the
   // stricter. Removing a route here does not close what one of these opens.
   own?: { restarts: number | null; mostRestarts: number; routes: (RouteRule & { machine: string })[] };
+  // The Node and the checkout that the service runs from, for the setup steps.
+  // Only this page gets them: no chat, no other machine, no history and no log.
+  runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };

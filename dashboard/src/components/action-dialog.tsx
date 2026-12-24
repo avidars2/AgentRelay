@@ -1,6 +1,7 @@
 import { Dialog } from "radix-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { IntentBody, IntentKind, Outcome, WorkspaceView } from "../contracts";
+import type { After } from "../shared/follow-up";
 import { useWorkspace } from "../shared/workspace";
 import { returnFocus } from "./focus";
 import { useOverlay } from "./overlay";
@@ -26,6 +27,7 @@ type Props = {
   // Extra inputs owned by the caller.
   children?: ReactNode;
   onDone?: (outcome: Outcome) => void;
+  after?: After;
   // The service takes this one also while it reports its kind as unavailable.
   always?: boolean;
 } & (
@@ -66,12 +68,16 @@ export function ActionDialog(props: Props) {
 }
 
 function Form(props: Props & { close: () => void }) {
-  const { view, submit, can } = useWorkspace();
+  const { view, submit, can, tell } = useWorkspace();
   const [seen, setSeen] = useState(view);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  // The first action is confirmed and the ones after it are being sent.
+  const [following, setFollowing] = useState(false);
+  // What was not done after the confirmed action.
+  const [left, setLeft] = useState<string[]>([]);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -79,23 +85,33 @@ function Form(props: Props & { close: () => void }) {
   }, []);
   // The answer comes after everything else in the body, which can be out of sight.
   const answer = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (outcome) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome]);
+  useEffect(() => { if (outcome || left.length) answer.current?.scrollIntoView?.({ block: "nearest" }); }, [outcome, left]);
   const gate = can(props.kind, props.always);
   const body = props.body(seen, { note: note.trim(), confirmed });
   const ready = body && (!props.note?.required || note.trim()) && (!props.acknowledge || confirmed);
   // A lost answer must be checked and retried from the notice, which keeps
   // the operation identity. Sending again from here would be a new action.
-  const locked = outcome?.status === "unknown";
+  const locked = outcome?.status === "unknown" || left.length > 0;
   async function run() {
     if (!body || !ready || sending || locked || !gate.available) return;
     setSending(true);
     const result = await submit(body);
     props.onDone?.(result);
+    const follows = result.status === "confirmed" && props.after !== undefined;
+    if (follows && mounted.current) setFollowing(true);
+    const undone = follows ? await props.after!.run(seen, result.version) : [];
     // Closed while waiting. The notice reports it, and a dialog opened since
     // then must stay.
-    if (!mounted.current) return;
+    if (!mounted.current) {
+      // Its notice knows nothing of what should have followed.
+      const missed = result.status === "unknown" && props.after ? [props.after.lost] : undone;
+      if (missed.length) tell("Not everything was done", missed.join(" "));
+      return;
+    }
     setSending(false);
-    if (result.status === "confirmed") props.close();
+    setFollowing(false);
+    if (undone.length) setLeft(undone);
+    else if (result.status === "confirmed") props.close();
     else setOutcome(result);
   }
   return <form onSubmit={event => { event.preventDefault(); void run(); }}>
@@ -111,13 +127,19 @@ function Form(props: Props & { close: () => void }) {
         data-tone={locked ? "unknown" : "danger"}>
         <strong>{locked ? "No answer. It may have happened." : "Not done."}</strong> {outcome.message}
         {locked && " Close this, check the current state, then retry from the notice."}
+        {locked && props.after && ` ${props.after.lost}`}
         {outcome.status === "denied" && outcome.code === "stale" && <Button tone="quiet"
           onClick={() => { setSeen(view); setOutcome(undefined); setConfirmed(false); }}>
           Review the latest state</Button>}
       </div>}
+      {left.length > 0 && <div ref={answer} role="alert" className="callout" data-tone="warn">
+        <strong>Confirmed, but not everything after it was done.</strong>
+        <ul>{left.map(text => <li key={text}>{text}</li>)}</ul>
+      </div>}
+      {following && props.after && <p role="status">{props.after.pending}</p>}
     </div>
     <div className="dialog-actions">
-      <Button tone="quiet" onClick={props.close}>{locked ? "Close" : props.leave ?? "Keep as is"}</Button>
+      <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
       {!locked && <Button type="submit" tone={props.tone ?? "primary"}
         gate={!gate.available ? gate : ready ? undefined
           : { available: false, reason: "Complete the required fields first." }}>
