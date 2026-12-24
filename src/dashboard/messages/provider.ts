@@ -11,7 +11,9 @@ import {
   transportEvent, type Posted
 } from "./input.js";
 import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
-import { credentialRefusal, secretStaysHere } from "../../../dashboard/src/shared/secret.js";
+import {
+  credentialRefusal, sameReaders, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere
+} from "../../../dashboard/src/shared/secret.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -149,8 +151,8 @@ const defaultTimers: Timers = {
 };
 
 const vacant = (role: Role) => `No agent is the primary ${role} now. It is sent after you choose one.`;
-const digestOf = (message: Posted, confirmed = false) => createHash("sha256").update(JSON.stringify([message.sender, message.kind,
-  message.to, message.text, message.taskId, message.replyTo, message.ackRequested, ...confirmed ? ["confirmed"] : []])).digest("hex");
+const digestOf = (message: Posted, named?: readonly string[]) => createHash("sha256").update(JSON.stringify([message.sender, message.kind,
+  message.to, message.text, message.taskId, message.replyTo, message.ackRequested, ...named ? ["confirmed", ...[...named].sort()] : []])).digest("hex");
 const clean = (reason: string) => redact(reason).slice(0, bounds.reason);
 
 export function createMessageProvider(options: MessageOptions): MessageService {
@@ -253,8 +255,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Gives waiting text of each role to its primary of this moment. While nobody
   // is primary it stays where it is. Returns how many moved for each new holder.
-  // A confirmed text that a role takes to another computer fails right here, also
-  // while frozen, so it cannot leave when the role comes back before the resume.
+  // A confirmed text was confirmed for the holder of then. It never moves: every one
+  // fails right here, also while frozen, so none can leave when the role comes back.
   function followRoles(only: Role[] = store.waitingRoles()) {
     const moved = new Map<string, number>();
     for (const role of only) {
@@ -262,15 +264,14 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const holders = to === null ? [] : store.holders(to, role);
       if (to === null || !holders.length) continue;
       const at = clock();
-      const away = !isHere(to);
       store.atomic(() => {
         // One holder at a time, so a text that waits for two of them moves once.
         for (const holder of holders) {
+          for (const row of store.waiting(holder)) {
+            if (row.role === role && isKept(row)) store.move(row, "failed", secretMoved, null, at);
+          }
           moved.set(to, (moved.get(to) ?? 0) + store.handOver(holder, role, to, at));
           store.dropDouble(holder, role, "Not sent. The role moved to a session that already has this text.", at);
-        }
-        if (away) for (const row of store.waiting(to)) {
-          if (row.sender === "operator" && store.isConfirmed(row.message)) store.move(row, "failed", secretStaysHere, null, at);
         }
       });
       dirty = true;
@@ -285,15 +286,25 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     for (const agent of new Set([...agents, ...holders])) drain(agent);
   }
 
+  // A text that the operator confirmed although it looks like it holds a secret.
+  const isKept = (row: Pick<WaitingRoute, "sender" | "message">) => row.sender === "operator" && store.isConfirmed(row.message);
+  // Why such a text can reach nobody any more: its role has another holder than the
+  // one that was named, or that one is not on this computer.
+  function strayed(row: WaitingRoute): Barrier | null {
+    if (!isKept(row)) return null;
+    const holder = row.role === null ? row.agent : primary(row.role);
+    if (holder !== null && holder !== row.agent) return { state: "failed", reason: secretMoved };
+    return isNextPrimary(row.agent) || isHere(row.agent) ? null : { state: "failed", reason: secretStaysHere };
+  }
+
   // What the rules of this moment say about texts. Texts of one sender to one
   // reader share the answer, so ask for a new one whenever a rule may have changed.
   function barriers() {
     const known = new Map<string, Barrier | null>();
-    return ({ message, sender, agent, copy, role }: WaitingRoute) => {
-      // Its role can have gone to another computer after it was sent.
-      if (sender === "operator" && !isNextPrimary(agent) && store.isConfirmed(message) && !isHere(agent)) {
-        return { state: "failed" as const, reason: secretStaysHere };
-      }
+    return (row: WaitingRoute) => {
+      const end = strayed(row);
+      if (end) return end;
+      const { sender, agent, copy, role } = row;
       if (!transport.barrier) return null;
       const key = JSON.stringify([sender, agent, copy, role]);
       if (!known.has(key)) known.set(key, transport.barrier({ sender, agent, copy: !!copy, role }));
@@ -464,22 +475,23 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   }
 
   // The recorded operation is looked up before any other check. A repeat
-  // returns what was recorded then and sends nothing. confirmed: only send() has it.
-  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried, confirmed = false): Written {
+  // returns what was recorded then and sends nothing. named: the readers that the
+  // operator confirmed a text for that looks like a secret. Only send() has it.
+  function take(message: Posted, admit: () => string[], operation: string, carried?: Carried, named?: string[]): Written {
     return unit(() => {
       outsideTransaction();
-      const digest = digestOf(message, confirmed);
+      const digest = digestOf(message, named);
       const known = store.byOperation(operation);
       if (known && known.digest !== digest) {
         throw new MessageRefused("op_conflict", "That action identity was already used for another message.");
       }
-      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried, confirmed);
+      const seq = known?.seq ?? create(message, parse(recipientList, admit(), "The list of recipients"), operation, digest, carried, named);
       return { id: idOf(seq), repeat: !!known, deliveries: store.deliveriesIn([seq]).map(row => visible(current(row))) };
     });
   }
 
   function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 },
-    confirmed = false) {
+    named?: string[]) {
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
       : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
@@ -492,13 +504,16 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       throw new MessageRefused("invalid", "A correction names the task that it corrects.");
     }
     // The operator can confirm his text, never a name that is stored next to it.
-    const kept = confirmed && sender === "operator" && hasCredential(message.text);
+    const kept = !!named && sender === "operator" && hasCredential(message.text);
     if ([kept ? "" : message.text, message.taskId ?? "", message.operationId].some(hasCredential)) {
       throw new MessageRefused("invalid", credentialRefusal);
     }
     if (kept && recipients.some(agent => !isNextPrimary(agent) && !isHere(agent))) {
       throw new MessageRefused("forbidden", secretStaysHere);
     }
+    if (kept && to.kind === "role" && primary(to.role) === null) throw new MessageRefused("unavailable", secretNeedsReader(to.role));
+    // Also a retry: the readers of then can be others now.
+    if (named && !sameReaders(named, recipients)) throw new MessageRefused("stale", secretOtherReaders);
     if (message.replyTo !== null && !store.bySeq(seqOf(message.replyTo))) {
       throw new MessageRefused("unknown_target", "The message that you answer is not in this workspace.");
     }
@@ -570,6 +585,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   function current(row: Addressed, barrier = barriers()): Addressed {
     if (row.state !== "queued") return row;
     if (clock() - row.at > maxHoldMs) return { ...row, state: "failed", reason: reasons.old };
+    const end = strayed(row);
+    if (end) return { ...row, state: "failed", reason: clean(end.reason) };
     const holder = row.role === null ? row.agent : primary(row.role);
     if (holder !== row.agent) return { ...row, reason: holder === null ? vacant(row.role!) : reasons.moving };
     const barred = barrier(row);
@@ -621,10 +638,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
     // The sender is always the operator. Throws MessageRefused for a refusal.
     async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
-      const { kind: _, expectedVersion: __, secretConfirmed, ...body } = parse(intent, input, "The message");
+      const { kind: _, expectedVersion: __, secretConfirmedFor, ...body } = parse(intent, input, "The message");
       const to = parse(recipientList, recipients, "The list of recipients");
       return take({ ...body, sender: "operator", kind: "instruction" }, () => to, sentPrefix + body.operationId, undefined,
-        secretConfirmed).deliveries;
+        secretConfirmedFor).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {

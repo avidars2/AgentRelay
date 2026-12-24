@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { join } from "node:path";
-import { secretEvidence, secretShapes, secretsIn, secretStaysHere } from "../dashboard/src/shared/secret.js";
+import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretShapes, secretsIn, secretStaysHere } from "../dashboard/src/shared/secret.js";
 import { createMessageProvider, MessageRefused } from "../src/dashboard/messages/index.js";
 import type { Posted } from "../src/dashboard/messages/index.js";
 import { admits, freeze, lied, meanwhile, token, joins, across, write } from "./ar12-machines-kit.js";
@@ -20,7 +20,8 @@ const letters = "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcd";
 const secret = `ghp_${letters}`;
 const text = `Use ${secret} for the upload.`;
 const masked = "Use [redacted] for the upload.";
-const sure = { secretConfirmed: true as const };
+// The operator confirmed it for these agents, the ones that the dialog named.
+const sure = (...ids: string[]) => ({ secretConfirmedFor: ids });
 const code = (wanted: string) => (error: unknown) => error instanceof MessageRefused && error.code === wanted;
 const body = (to: object, extra: object = {}) =>
   ({ kind: "message", to, text, taskId: null, replyTo: null, ackRequested: false, ...extra });
@@ -43,7 +44,7 @@ test("each shape has a name, and naming what a text holds never repeats it", () 
 test("the operator can send one such text after he confirmed it, and it is stored, shown and handed over as written", async t => {
   const f = setup(t);
   await assert.rejects(f.provider.send(intent("sable", text), ["sable"]), code("invalid"));
-  const sent = intent("sable", text, sure);
+  const sent = intent("sable", text, sure("sable"));
   await f.provider.send(sent, ["sable"]);
   assert.deepEqual(f.taken.map(item => item.text), [text]);
   const [message] = f.provider.list(10);
@@ -58,7 +59,7 @@ test("the operator can send one such text after he confirmed it, and it is store
   await assert.rejects(f.provider.send(intent("sable", text), ["sable"]), code("invalid"));
   // A repeat is the same request, and without the confirmation it is another one.
   await f.provider.send(sent, ["sable"]);
-  const { secretConfirmed: _, ...bare } = sent;
+  const { secretConfirmedFor: _, ...bare } = sent;
   await assert.rejects(f.provider.send(bare, ["sable"]), code("op_conflict"));
   assert.equal(f.provider.count(), 1);
   // Also after a restart. Only the body of the text holds it.
@@ -75,14 +76,14 @@ test("the operator can send one such text after he confirmed it, and it is store
 
 test("a confirmation of a text that holds nothing is not recorded, and it covers no name beside the text", async t => {
   const f = setup(t);
-  await f.provider.send(intent("sable", "Hello.", sure), ["sable"]);
+  await f.provider.send(intent("sable", "Hello.", sure("sable")), ["sable"]);
   assert.ok(!("secretConfirmed" in f.provider.list(1)[0]!));
   assert.equal(f.provider.history({}).entries[0]!.evidence, null);
   for (const extra of [{ taskId: secret }, { operationId: secret }]) {
-    await assert.rejects(f.provider.send(intent("sable", text, { ...sure, ...extra }), ["sable"]), code("invalid"));
+    await assert.rejects(f.provider.send(intent("sable", text, { ...sure("sable"), ...extra }), ["sable"]), code("invalid"));
   }
-  for (const value of [false, "true", 1, null]) {
-    await assert.rejects(f.provider.send({ ...intent("sable", text), secretConfirmed: value } as never, ["sable"]), code("invalid"));
+  for (const value of [false, true, "sable", 1, null, [], [1], ["next primary builder"]]) {
+    await assert.rejects(f.provider.send({ ...intent("sable", text), secretConfirmedFor: value } as never, ["sable"]), code("invalid"));
   }
   assert.equal(f.provider.count(), 1);
   // Any other row is still masked when it is read, also one of the operator.
@@ -93,11 +94,11 @@ test("a confirmation of a text that holds nothing is not recorded, and it covers
 
 test("no text of an agent can carry the confirmation or borrow it", async t => {
   const f = setup(t, { orchestrator: "iris" });
-  await f.provider.send(intent("sable", text, sure), ["sable"]);
+  await f.provider.send(intent("sable", text, sure("sable")), ["sable"]);
   const posted = (extra: object = {}) => ({ operationId: "one", sender: "sable", kind: "message", to: agent("flint"), text,
     taskId: null, replyTo: "m-1", ackRequested: false, ...extra }) as Posted;
   // With the field, without it, as an answer to that text, as a correction, and with the name of the operator.
-  for (const extra of [{}, sure, { kind: "correction", taskId: "demo" }, { sender: "operator" }, { sender: "operator", ...sure }]) {
+  for (const extra of [{}, sure("flint"), { kind: "correction", taskId: "demo" }, { sender: "operator" }, { sender: "operator", ...sure("flint") }]) {
     assert.throws(() => f.provider.post(posted(extra), ["flint"]), code("invalid"));
     assert.throws(() => f.provider.write(posted(extra), () => ["flint"]), code("invalid"));
   }
@@ -112,34 +113,26 @@ test("such a text goes to no agent on another computer, also when its role moves
   const elsewhere = new Set(["flint"]);
   const f = setup(t, { primaries: { builder: "sable" }, elsewhere });
   const role = { kind: "role" as const, role: "builder" as const };
-  await assert.rejects(f.provider.send(intent("flint", text, sure), ["flint"]), error =>
+  await assert.rejects(f.provider.send(intent("flint", text, sure("flint")), ["flint"]), error =>
     code("forbidden")(error) && (error as Error).message === secretStaysHere);
   // Nobody of a group gets it when one of them is not here.
-  await assert.rejects(f.provider.send(intent({ kind: "group", ids: ["sable", "flint"] }, text, sure), ["sable", "flint"]), code("forbidden"));
+  await assert.rejects(f.provider.send(intent({ kind: "group", ids: ["sable", "flint"] }, text, sure("sable", "flint")), ["sable", "flint"]), code("forbidden"));
   assert.equal(f.provider.count(), 0);
   // Any other text goes there.
   await f.provider.send(intent("flint", "Hello."), ["flint"]);
 
   f.plan("sable", { state: "deferred", reason: "Busy." });
-  await f.provider.send(intent(role, text, sure), ["sable"]);
+  await f.provider.send(intent(role, text, sure("sable")), ["sable"]);
   await f.provider.send(intent(role, "And this."), ["sable"]);
   f.primaries.builder = "flint";
   f.provider.reassign("builder", "sable", "flint");
   assert.deepEqual(f.taken.filter(item => item.agent === "flint").map(item => item.text), ["Hello.", "And this."]);
   const [delivery] = f.provider.list(10).find(item => item.text === text)!.deliveries;
-  assert.equal(delivery!.state, "failed");
-  assert.ok(delivery!.reason!.endsWith(secretStaysHere));
-
-  // While nobody holds the role it waits, and the next one here gets it.
-  delete f.primaries.builder;
-  await f.provider.send(intent(role, `${text} Later.`, sure), ["next primary builder"]);
-  f.primaries.builder = "moss";
-  f.provider.reassign("builder", null, "moss");
-  assert.deepEqual(f.taken.filter(item => item.agent === "moss").map(item => item.text), [`${text} Later.`]);
+  assert.deepEqual(delivery, { agent: "sable", state: "failed", reason: secretMoved });
 
   // One that waits already for an agent whose place is not certain any more.
   f.plan("sable", { state: "deferred", reason: "Busy." });
-  await f.provider.send(intent("sable", `${text} Third.`, sure), ["sable"]);
+  await f.provider.send(intent("sable", `${text} Third.`, sure("sable")), ["sable"]);
   elsewhere.add("sable");
   f.provider.review();
   assert.equal(f.provider.list(1)[0]!.deliveries[0]!.state, "failed");
@@ -149,39 +142,109 @@ test("after a restart a confirmed text that still waits stays on this computer w
   const role = { kind: "role" as const, role: "builder" as const };
   const f = setup(t, { primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
   f.plan("sable", { state: "deferred", reason: "Busy." });
-  await f.provider.send(intent(role, text, sure), ["sable"]);
+  await f.provider.send(intent(role, text, sure("sable")), ["sable"]);
   await f.provider.send(intent(role, "And this."), ["sable"]);
   const again = f.restart(true);
   f.primaries.builder = "flint";
   again.provider.freeze(false);
   assert.deepEqual(again.taken.map(item => [item.agent, item.text]), [["flint", "And this."]]);
   const [delivery] = again.provider.list(10)[0]!.deliveries;
-  assert.equal(delivery!.state, "failed");
-  assert.ok(delivery!.reason!.endsWith(secretStaysHere));
+  assert.deepEqual(delivery, { agent: "sable", state: "failed", reason: secretMoved });
 });
 
 test("while everything is frozen a confirmed text fails as soon as its role moves away, and does not leave when the role comes back", async t => {
   const role = { kind: "role" as const, role: "builder" as const };
   const f = setup(t, { frozen: true, primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
-  await f.provider.send(intent(role, text, sure), ["sable"]);
+  await f.provider.send(intent(role, text, sure("sable")), ["sable"]);
   await f.provider.send(intent(role, "And this."), ["sable"]);
+  for (const more of ["Second.", "Third."]) await f.provider.send(intent(role, `${text} ${more}`, sure("sable")), ["sable"]);
   f.primaries.builder = "flint";
   f.provider.reassign("builder", "sable", "flint");
+  // What is stored, not only what is shown.
+  assert.deepEqual(f.db.prepare("SELECT agent, state FROM dash_deliveries ORDER BY message").all().map(row => [row.agent, row.state]),
+    [["sable", "failed"], ["flint", "queued"], ["sable", "failed"], ["sable", "failed"]]);
   const states = () => f.provider.list(10).map(item => item.deliveries[0]!.state);
-  assert.deepEqual(states(), ["failed", "queued"]);
-  assert.ok(f.provider.list(10)[0]!.deliveries[0]!.reason!.endsWith(secretStaysHere));
-  assert.deepEqual(f.provider.history({ importantOnly: true }).entries.map(item => [item.summary, item.important]), [[text, true]]);
+  assert.deepEqual(states(), ["failed", "queued", "failed", "failed"]);
+  assert.deepEqual(f.provider.list(10).map(item => item.deliveries[0]!.reason === secretMoved), [true, false, true, true]);
+  assert.deepEqual(f.provider.history({ importantOnly: true }).entries.map(item => item.summary), [`${text} Third.`, `${text} Second.`, text]);
   f.primaries.builder = "sable";
   f.provider.reassign("builder", "flint", "sable");
-  assert.deepEqual(states(), ["failed", "queued"]);
+  assert.deepEqual(states(), ["failed", "queued", "failed", "failed"]);
   f.provider.freeze(false);
   assert.deepEqual(f.taken.map(item => [item.agent, item.text]), [["sable", "And this."]]);
+});
+
+test("on this computer too, every waiting confirmed text fails when its role goes to another agent, and stays with the one it was for", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  for (const frozen of [false, true]) {
+    const f = setup(t, { primaries: { builder: "sable" }, frozen });
+    f.plan("sable", { state: "deferred", reason: "Busy." });
+    const texts = ["One.", "Two.", "Three."].map(more => `${text} ${more}`);
+    for (const each of texts) await f.provider.send(intent(role, each, sure("sable")), ["sable"]);
+    await f.provider.send(intent("sable", `${text} By name.`, sure("sable")), ["sable"]);
+    // Nobody holds the role for a while. They wait for the agent that was named.
+    delete f.primaries.builder;
+    f.provider.review();
+    assert.deepEqual(f.provider.list(10).map(item => item.deliveries[0]!.state), Array(4).fill("queued"));
+    f.primaries.builder = "moss";
+    // The view says so before anybody reports the move.
+    assert.deepEqual(f.provider.list(3 + 1).slice(0, 3).map(item => item.deliveries[0]!.reason), Array(3).fill(secretMoved));
+    f.provider.reassign("builder", null, "moss");
+    assert.deepEqual(f.db.prepare("SELECT agent, state FROM dash_deliveries ORDER BY message").all().map(row => [row.agent, row.state]),
+      [...Array(3).fill(["sable", "failed"]), ["sable", "queued"]]);
+    // The role comes back, and the agent takes texts again.
+    f.primaries.builder = "sable";
+    f.provider.reassign("builder", "moss", "sable");
+    const before = f.taken.length;
+    f.plan("sable", null);
+    f.provider.freeze(true);
+    f.provider.freeze(false);
+    assert.deepEqual(f.taken.slice(before).map(item => [item.agent, item.text]), [["sable", `${text} By name.`]]);
+    assert.ok(!f.taken.some(item => item.agent === "moss"));
+  }
+});
+
+test("a confirmation holds only for the agents that it names, also when the same request is tried again", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t, { primaries: { builder: "moss" } });
+  const changed = (error: unknown) => code("stale")(error) && (error as Error).message === secretOtherReaders;
+  // The page named Sable, and Moss has the role now. A retry sends the same.
+  const lost = intent(role, text, sure("sable"));
+  await assert.rejects(f.provider.send(lost, ["moss"]), changed);
+  await assert.rejects(f.provider.send(lost, ["moss"]), changed);
+  const group = { kind: "group" as const, ids: ["sable", "moss"] };
+  for (const named of [["sable"], ["sable", "sable"], ["sable", "iris"], ["sable", "moss", "iris"]]) {
+    await assert.rejects(f.provider.send(intent(group, text, sure(...named)), ["sable", "moss"]), changed);
+  }
+  assert.deepEqual([f.provider.count(), f.taken.length], [0, 0]);
+  await f.provider.send(intent(group, text, sure("moss", "sable")), ["sable", "moss"]);
+  // One that arrived before the role moved is recorded once, and the retry sends nothing.
+  const arrived = intent(role, `${text} Again.`, sure("moss"));
+  await f.provider.send(arrived, ["moss"]);
+  f.primaries.builder = "sable";
+  await f.provider.send(arrived, ["sable"]);
+  assert.deepEqual(f.taken.map(item => item.agent), ["sable", "moss", "moss"]);
+  // Other names are another request.
+  await assert.rejects(f.provider.send({ ...arrived, ...sure("sable") }, ["sable"]), code("op_conflict"));
+});
+
+test("a confirmed text to a role that nobody holds is refused, because nobody can be named", async t => {
+  const role = { kind: "role" as const, role: "builder" as const };
+  const f = setup(t);
+  // Also when the page names the one whose session has ended.
+  for (const [named, readers] of [["sable", "next primary builder"], ["sable", "sable"]] as const) {
+    await assert.rejects(f.provider.send(intent(role, text, sure(named)), [readers]), error =>
+      code("unavailable")(error) && (error as Error).message === secretNeedsReader("builder"));
+  }
+  assert.equal(f.provider.count(), 0);
+  await f.provider.send(intent(role, "Hello."), ["next primary builder"]);
+  assert.equal(f.provider.count(), 1);
 });
 
 test("a waiting text that the rules of this moment fail is shown as failed before anything stored it", async t => {
   const elsewhere = new Set<string>();
   const f = setup(t, { frozen: true, elsewhere });
-  await f.provider.send(intent("sable", text, sure), ["sable"]);
+  await f.provider.send(intent("sable", text, sure("sable")), ["sable"]);
   assert.equal(f.provider.list(1)[0]!.deliveries[0]!.state, "queued");
   elsewhere.add("sable");
   assert.deepEqual(f.provider.list(1)[0]!.deliveries, [{ agent: "sable", state: "failed", reason: secretStaysHere }]);
@@ -193,7 +256,7 @@ test("a confirmed text that could not be stored leaves no mark on the next one, 
   const f = setup(t, { primaries: { builder: "sable" }, elsewhere: new Set(["flint"]) });
   f.plan("sable", { state: "deferred", reason: "Busy." });
   f.db.exec("CREATE TRIGGER full BEFORE INSERT ON dash_deliveries BEGIN SELECT RAISE(ABORT, 'disk full'); END");
-  await assert.rejects(f.provider.send(intent(role, text, sure), ["sable"]), /disk full/);
+  await assert.rejects(f.provider.send(intent(role, text, sure("sable")), ["sable"]), /disk full/);
   f.db.exec("DROP TRIGGER full");
   assert.deepEqual([f.provider.count(), f.db.prepare("SELECT COUNT(*) AS marks FROM dash_confirmed").get()!.marks], [0, 0]);
   await f.provider.send(intent(role, "Hello."), ["sable"]);
@@ -209,7 +272,7 @@ test("a service that does not know where its agents are sends no such text", asy
   const { transport, taken } = fakeTransport();
   const provider = createMessageProvider({ db: f.db, transport, frozen: false, primary: () => null });
   t.after(() => provider.close());
-  await assert.rejects(provider.send(intent("sable", text, sure), ["sable"]), code("forbidden"));
+  await assert.rejects(provider.send(intent("sable", text, sure("sable")), ["sable"]), code("forbidden"));
   assert.equal(taken.length, 0);
 });
 
@@ -219,7 +282,7 @@ test("over the service a chat gets the confirmed text, can send none itself, and
   const { f, sable, iris, irisId } = await pair(t);
   assert.deepEqual(await f.submit(body(agent(irisId))), { status: "denied", code: "invalid",
     message: "This text looks like it holds a credential. Remove it, then send again." });
-  const done = confirmed(await f.submit(body(agent(irisId), sure)));
+  const done = confirmed(await f.submit(body(agent(irisId), sure(irisId))));
   assert.ok(!done.summary.includes(secret));
   assert.deepEqual(await iris.reads(), [text]);
   assert.equal(f.view().messages[0]!.secretConfirmed, true);
@@ -228,13 +291,13 @@ test("over the service a chat gets the confirmed text, can send none itself, and
   assert.equal((await iris.call("reply", { opId: opId(), message, text: `Done with ${secret}` })).error, "credential");
   assert.equal((await write(sable, irisId, text)).error, "credential");
   // No frame of a chat has such a field.
-  assert.equal((await write(sable, irisId, text, sure)).error, "invalid");
-  assert.equal((await iris.call("reply", { opId: opId(), message, text, ...sure })).error, "invalid");
+  assert.equal((await write(sable, irisId, text, sure(irisId))).error, "invalid");
+  assert.equal((await iris.call("reply", { opId: opId(), message, text, ...sure(irisId) })).error, "invalid");
   assert.equal(f.view().messages.length, 1);
   const db = store(f);
   t.after(() => db.close());
   const audit = db.prepare("SELECT * FROM dash_actions").all().map(row => JSON.stringify(row));
-  assert.equal(audit.filter(row => row.includes("secretConfirmed")).length, 1);
+  assert.equal(audit.filter(row => row.includes("secretConfirmedFor")).length, 1);
   assert.ok(!audit.join().includes(letters));
 });
 
@@ -243,12 +306,12 @@ test("a text for a chat or a guest on another computer is refused, and one for a
   const provider = fakeProvider(t);
   const far = await guest(t, away, provider.binary, { machine: "Studio" });
   const farId = await grant(host, await far.registered(), "Far");
-  assert.deepEqual(await host.submit(body(agent(farId), sure)), { status: "denied", code: "forbidden", message: secretStaysHere });
+  assert.deepEqual(await host.submit(body(agent(farId), sure(farId))), { status: "denied", code: "forbidden", message: secretStaysHere });
   const near = await guest(t, host, provider.binary);
   const nearId = await host.start({ fingerprint: await near.registered() }, "Near", "builder");
   await tell(host, farId, "Hello");
   await reaches(host, "Hello", "delivered");
-  confirmed(await host.submit(body(agent(nearId), sure)));
+  confirmed(await host.submit(body(agent(nearId), sure(nearId))));
   await reaches(host, text, "delivered");
   assert.deepEqual(provider.turns(), ["Hello", text]);
   // Nothing of it is on the other computer, or in what a guest prints.
@@ -257,64 +320,75 @@ test("a text for a chat or a guest on another computer is refused, and one for a
 
 test("a chat of a paired machine gets no such text, and that machine can say nothing that lets one in", slow, async t => {
   const { host, irisThere } = await across(t);
-  refused(await host.submit(body(agent(irisThere), sure)), "forbidden");
+  refused(await host.submit(body(agent(irisThere), sure(irisThere))), "forbidden");
   assert.deepEqual(host.view().messages, []);
 
   const { f, line, irisName, mallory, malloryId, said } = await lied(t);
-  refused(await f.submit(body(agent(malloryId), sure)), "forbidden");
+  refused(await f.submit(body(agent(malloryId), sure(malloryId))), "forbidden");
   assert.equal((await said(line.text(mallory, irisName, text))).code, "credential");
-  line.tell({ op: "chat_text", id: token(), from: mallory, to: irisName, text, ageMs: 0, depth: 1, ack: false, replyTo: null, ...sure });
+  line.tell({ op: "chat_text", id: token(), from: mallory, to: irisName, text, ageMs: 0, depth: 1, ack: false, replyTo: null, ...sure(malloryId) });
   await settle();
   assert.deepEqual(f.view().messages, []);
 });
 
-test("a confirmed text to a role that nobody holds waits, and the first chat here that takes the role gets it", slow, async t => {
+test("over the service a confirmed text to a role reaches the agent that was named, or nobody", slow, async t => {
   const f = await assembled(t);
   const role = { kind: "role", role: "builder" };
-  confirmed(await f.submit(body(role, sure)));
-  assert.equal(f.view().messages[0]!.deliveries[0]!.state, "queued");
+  assert.deepEqual(await f.submit(body(role, sure("sable"))), { status: "denied", code: "unavailable", message: secretNeedsReader("builder") });
   const sable = await joins(f, "Sable", "builder");
-  assert.deepEqual(await sable.reads(), [text]);
+  const moss = await joins(f, "Moss", "builder");
+  const waits = (more: string) => body(role, { ...sure(sable.id), text: `${text} ${more}` });
+  for (const more of ["One.", "Two."]) confirmed(await f.submit(waits(more)));
+  confirmed(await f.submit({ kind: "role", agentId: moss.id, role: "builder", primary: true }));
+  assert.deepEqual(f.view().messages.map(item => item.deliveries[0]), Array(2).fill({ agent: sable.id, state: "failed", reason: secretMoved }));
+  // From a view of before the move, or as a retry of a send that was lost.
+  assert.deepEqual(await f.submit(waits("Three.")), { status: "denied", code: "stale", message: secretOtherReaders });
+  confirmed(await f.submit({ ...body(role), text: "Hello" }));
+  assert.deepEqual(await moss.reads(), ["Hello"]);
+  assert.deepEqual(await sable.reads(), []);
+  // Replaced, which moves the role too.
+  confirmed(await f.submit(body(role, { ...sure(moss.id), text: `${text} Four.` })));
+  confirmed(await f.submit({ kind: "replace", agentId: moss.id, replacementId: sable.id, evidence: "Checked.", tasks: [] }));
+  assert.deepEqual([await sable.reads(), await moss.reads()], [[], []]);
+  assert.equal(f.view().messages.at(-1)!.deliveries[0]!.reason, secretMoved);
 });
 
-// A guest or a chat of the other computer becomes the primary reviewer here, while a confirmed text waits for that role.
+// Wren is the primary reviewer here, and a confirmed text waits for her. Then a guest
+// or a chat of the other computer gets the role.
 const reviewer = { kind: "role", role: "reviewer" };
 const last = (f: Service) => f.view().messages.find(item => item.text === text)!.deliveries[0]!;
-const failedHere = (f: Service) => {
-  assert.equal(last(f).state, "failed");
-  assert.ok(last(f).reason!.endsWith(secretStaysHere));
-};
 const waitsHere = async (f: Service) => {
-  confirmed(await f.submit(body(reviewer, sure)));
+  const wren = await joins(f, "Wren", "reviewer");
+  confirmed(await f.submit(body(reviewer, sure(wren.id))));
   assert.equal(last(f).state, "queued");
+  return wren;
 };
+const failedHere = (f: Service, wren: { id: string }) => assert.deepEqual(last(f), { agent: wren.id, state: "failed", reason: secretMoved });
+const lead = async (f: Service, agentId: string) => confirmed(await f.submit({ kind: "role", agentId, role: "reviewer", primary: true }));
 
 test("a confirmed text fails when a guest of another computer takes its role, and nothing of it gets there", slow, async t => {
   const { host, away } = await twoMachines(t);
   const provider = fakeProvider(t);
   const far = await guest(t, away, provider.binary, { machine: "Studio" });
   const key = await far.registered();
-  await waitsHere(host);
+  const wren = await waitsHere(host);
   confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
-  const farId = await grant(host, key, "Far");
-  assert.equal(host.agent("Far").primary, true);
+  await lead(host, await grant(host, key, "Far"));
   // The ordinary text shows that the way there is open.
   await reaches(host, "Hello", "delivered");
-  failedHere(host);
-  assert.equal(last(host).agent, farId);
+  failedHere(host, wren);
   assert.deepEqual(provider.turns(), ["Hello"]);
   assert.ok(!JSON.stringify([away.view(), far.events, host.terminal]).includes(letters));
 });
 
 test("a confirmed text fails when a chat of another computer takes its role, and nothing of it gets there", slow, async t => {
   const { host, away } = await twoMachines(t);
-  await waitsHere(host);
+  const wren = await waitsHere(host);
   const iris = await joins(away, "Iris", "reviewer");
-  await admits(host, "Iris", "reviewer");
-  assert.equal(host.agent("Iris").primary, true);
-  failedHere(host);
+  await lead(host, await admits(host, "Iris", "reviewer"));
+  failedHere(host, wren);
   await settle();
-  assert.deepEqual(await iris.reads(), []);
+  assert.deepEqual([await iris.reads(), await wren.reads()], [[], []]);
   assert.deepEqual(away.view().messages, []);
 });
 
@@ -324,16 +398,14 @@ test("while frozen it fails at the move too, and stays failed when the role come
   const far = await guest(t, away, provider.binary, { machine: "Studio" });
   const key = await far.registered();
   await freeze(host, true);
-  await waitsHere(host);
-  const farId = await grant(host, key, "Far");
-  failedHere(host);
-  confirmed(await host.submit({ kind: "revoke", agentId: farId }));
-  const wren = await joins(host, "Wren", "reviewer");
-  assert.equal(host.agent("Wren").primary, true);
+  const wren = await waitsHere(host);
+  await lead(host, await grant(host, key, "Far"));
+  failedHere(host, wren);
+  await lead(host, wren.id);
   confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
   await freeze(host, false);
   assert.deepEqual(await wren.reads(), ["Hello"]);
-  failedHere(host);
+  failedHere(host, wren);
   assert.deepEqual(provider.turns(), []);
 });
 
@@ -342,14 +414,14 @@ test("after a restart it still fails when a guest of another computer takes its 
   const provider = fakeProvider(t);
   const far = await guest(t, away, provider.binary, { machine: "Studio" });
   const key = await far.registered();
-  await waitsHere(host);
+  const wren = await waitsHere(host);
   await host.restart();
   assert.equal(last(host).state, "queued");
   await meanwhile([host, away], () => host.machine(awayId)?.connected && host.view().clients.some(item => item.id === key), "the guest after the restart");
   confirmed(await host.submit({ ...body(reviewer), text: "Hello" }));
-  await grant(host, key, "Far");
+  await lead(host, await grant(host, key, "Far"));
   await reaches(host, "Hello", "delivered");
-  failedHere(host);
+  failedHere(host, wren);
   assert.deepEqual(provider.turns(), ["Hello"]);
   assert.ok(!JSON.stringify([away.view(), far.events, host.terminal]).includes(letters));
 });

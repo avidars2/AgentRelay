@@ -1,3 +1,5 @@
+import type { Role } from "../contracts.js";
+
 // What looks like a secret in a text. The service masks and refuses by this list,
 // and the page warns by it. A heuristic for well-known shapes, including those the
 // commit check of this repository knows. A match says nothing about whether the
@@ -28,4 +30,14 @@ export const credentialRefusal = "This text looks like it holds a credential. Re
 // The operator confirmed it, but one of its readers is not on this computer.
 export const secretStaysHere = "Not sent. A text that looks like it holds a secret goes only to agents on this computer, " +
   "also when you confirmed it. This agent is on another one, or it is not known where it is.";
+// The confirmation is for the chats that the dialog named, and for no other.
+export const secretOtherReaders = "Who would read this message changed since you confirmed it. " +
+  "Look again at who gets it, then confirm it again.";
+export const secretNeedsReader = (role: Role) => `No agent with a working session is the primary ${role} now, so nobody can be ` +
+  `named who would read this message. It looks like it holds a secret. Choose a primary ${role} first, or write to one agent.`;
+export const secretMoved = "Not sent. This message looks like it holds a secret, and its role went to another agent than the one you " +
+  "confirmed it for. Send it again if the new one should read it.";
+// Exactly these, in any order.
+export const sameReaders = (named: readonly string[], readers: readonly string[]) =>
+  named.length === readers.length && new Set(named).size === named.length && named.every(id => readers.includes(id));
 export const secretEvidence = "It looks like it holds a secret. The operator was warned and confirmed that it should be sent.";

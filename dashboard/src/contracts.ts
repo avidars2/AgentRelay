@@ -385,8 +385,9 @@ export type IntentBody =
   | { kind: "message"; to: Address; text: string; taskId: string | null;
       replyTo: string | null; ackRequested: boolean;
       // The operator was warned that this text looks like it holds a secret, and wants
-      // to send exactly this one. No agent, guest or other computer has such a field.
-      secretConfirmed?: true }
+      // to send exactly this one to exactly these agents, the ones that the page named.
+      // No agent, guest or other computer has such a field.
+      secretConfirmedFor?: string[] }
   | { kind: "create"; task: NewTask }
   | ({ kind: "deliver" } & TaskTarget)
   | ({ kind: "correct"; instruction: string } & TaskTarget)

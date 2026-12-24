@@ -108,10 +108,10 @@ function perform(state: State, body: IntentBody): string {
     }
     case "decide": return decide(state, body);
     case "message": {
-      const { kind: _, secretConfirmed, ...message } = body;
+      const { kind: _, secretConfirmedFor, ...message } = body;
       const secret = secretsIn(body.text).length > 0;
-      need(!secret || secretConfirmed, "invalid", credentialRefusal);
-      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } });
+      need(!secret || secretConfirmedFor, "invalid", credentialRefusal);
+      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } }, {}, secretConfirmedFor);
       const sent = view.messages.at(-1)!;
       state.moving.push(sent.id);
       // A role that nobody holds is no agent yet.

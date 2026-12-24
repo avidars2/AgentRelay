@@ -17,21 +17,24 @@ export function SecretWarning({ view, to, text, sure, changed, change }: {
   const { nameOf } = useWorkspace();
   const label = addressLabel(to, nameOf);
   const several = to.kind === "group";
+  // Without an agent that has the role this warning is not shown, and nothing can be sent.
+  const [holder] = reach(view, to).agents;
+  const who = to.kind === "role" ? `${holder?.name}, the primary ${to.role}` : label;
   return <div className="callout msg-secret" data-tone="warn" role="group" aria-label="This text looks like it holds a secret">
     <strong>This text looks like it holds {secretText(text)}.</strong>
     <p>A text of an agent that looks like this is refused. You can send yours. If you do:</p>
     <ul>
       <li>It is stored on this computer as you wrote it. It stays readable on this page and in the history, and you cannot
         delete it there.</li>
-      <li>It is handed to {several ? "each of these chats" : to.kind === "role" ? `the chat that is primary ${to.role} when it reads it` : label}.
+      <li>It is handed to {several ? "the chats named above" : who}, and to no other chat.
         A chat gives what it reads to the provider of its model.</li>
-      {to.kind === "role" && <li>It goes only to an agent on this computer. If the role moves to another computer first, it fails there.</li>}
+      {to.kind === "role" && <li>If the role goes to another agent before {holder?.name} reads it, the message fails and nobody gets it.</li>}
       <li>{several ? "Each chat" : "The chat"} keeps it in its own conversation, and can pass it on. If it is a real key, replace it afterwards.</li>
       <li>The history says that you confirmed it.</li>
     </ul>
-    {changed && <p role="status"><strong>Who gets this changed while this was open.</strong> {reach(view, to).agents.length
-      ? `Now it is ${reach(view, to).agents.map(agent => agent.name).join(", ")}.` : "Now nobody holds this role."} A tick from before does not count.</p>}
+    {changed && <p role="status"><strong>Who gets this changed while this was open.</strong> Now
+      it is {reach(view, to).agents.map(agent => agent.name).join(", ")}. A tick from before does not count.</p>}
     <label className="check"><input type="checkbox" checked={sure} onChange={event => change(event.target.checked)} />
-      <span>Send exactly this text to {label}, with the part that looks like a secret.</span></label>
+      <span>Send exactly this text to {who}, with the part that looks like a secret.</span></label>
   </div>;
 }

@@ -213,9 +213,11 @@ export function Composer() {
     {address && key && <ActionDialog kind="message" title="Send this instruction" confirm={`Send to ${label}`}
       open={open} onOpenChange={setOpen}
       body={() => inDialog || (secret && !sure) ? null : { kind: "message", to: address, text, taskId: draft.taskId,
-        replyTo: draft.replyTo, ackRequested: draft.ackRequested, ...secret && { secretConfirmed: true as const } }}
+        replyTo: draft.replyTo, ackRequested: draft.ackRequested, ...secret && { secretConfirmedFor: reach(view, address).agents.map(agent => agent.id) } }}
       onDone={outcome => {
         done(text, outcome);
+        // Refused, for example because another agent would read it now.
+        if (outcome.status === "denied") setSureOf(undefined);
         if (outcome.status === "unknown") latest.current.write({ attempt: { text, key, had: had.current } });
       }}
       impact={seen => {
