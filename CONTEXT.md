@@ -20,18 +20,31 @@ The information passed to someone taking over or continuing work, including
 what has been verified and what remains open.
 _Avoid_: Chat transfer, file transfer
 
-**Session**:
+**Operator**:
+The person who owns a workspace and controls it from the dashboard. In this
+project that is Avi.
+_Avoid_: User, admin
+
+**Chat**:
 An individual AI conversation that can be addressed directly and has its
 own working context.
-_Avoid_: Model, machine
+_Avoid_: Session, model, machine
+
+**Client**:
+The program a chat runs in, such as an editor extension or a terminal tool.
+_Avoid_: Model, provider, chat
+
+**Agent**:
+A chat as a participant in a workspace, once it has joined.
+_Avoid_: Model, client, subagent
 
 **Role**:
 A persistent responsibility and message address that can pass from one
-session to another.
+chat to another.
 _Avoid_: Chat ID, provider
 
 **Assignment**:
-The link between a role and a session serving it as primary or support.
+The link between a role and a chat serving it as primary or support.
 _Avoid_: Task, permission
 
 **Task**:
@@ -49,13 +62,12 @@ A group of related roles, tasks, messages and permissions that can span
 multiple repositories and machines.
 _Avoid_: Repository, machine
 
-**Primary session**:
-The session currently responsible for a role and its incoming work.
+**Primary chat**:
+The chat currently responsible for a role and its incoming work.
 _Avoid_: Permanent owner
 
-**Supporting session**:
-An individually addressable session helping the primary session fulfil
-a role.
+**Supporting chat**:
+An individually addressable chat helping the primary chat fulfil a role.
 _Avoid_: Duplicate role, backup model
 
 **Freeze all**:
@@ -65,10 +77,10 @@ _Avoid_: Kill switch, process termination
 **Message**:
 A communication between participants. Delivery alone creates no obligation
 to carry out work.
-_Avoid_: Task, authorization
+_Avoid_: Text, task, authorization
 
 **Acceptance**:
-A session's explicit agreement to take responsibility for a task.
+A chat's explicit agreement to take responsibility for a task.
 _Avoid_: Delivery, read receipt
 
 **Correction**:
@@ -85,17 +97,24 @@ A request for authorization to perform a specific action that cannot
 proceed under the current permissions alone.
 _Avoid_: Status update, task acceptance
 
-**Artifact**:
-A file or collection of files produced by a task for later use or
-verification. The same artifact may have copies on multiple machines.
-_Avoid_: Message attachment, local path
+**Item**:
+A file or collection of files that can be sent to another chat or machine,
+for example the output of a task kept for later use or verification. The
+same item may have copies on multiple machines.
+_Avoid_: Artifact, message attachment, local path
 
-**Protected artifact**:
-An artifact explicitly excluded from routine cleanup.
-_Avoid_: Latest build, permanent backup
+**Inventory**:
+The items that belong to the folder a chat works in. Chats that work in the
+same folder share it. Other files that a chat can reach on its machine are
+not part of it.
+_Avoid_: Whole disk, machine storage, message history
+
+**Protected item**:
+An item explicitly excluded from routine cleanup.
+_Avoid_: Protected artifact, latest build, permanent backup
 
 **Paired machine**:
-A device Avi has approved to connect to AgentRelay. Its sessions still
+A device Avi has approved to connect to AgentRelay. Its chats still
 need permission to act in a workspace.
 _Avoid_: Discovered device, trusted agent
 
@@ -109,13 +128,38 @@ The path used to reach a paired machine. A change of route does not
 change the machine's identity or permissions.
 _Avoid_: Agent identity, permission tier
 
+**Role communication limit**:
+A rule that lets messages pass from one role to another, up to a permission
+tier. Without one, no message passes between those two roles. It applies to
+every chat holding either role and outlasts any working session.
+_Avoid_: Route, limit between roles, per-chat permission
+
 **Working session**:
-A bounded period during which a participant is available for assignments.
-The conversation and its outstanding work can outlive this period.
-_Avoid_: Conversation lifetime, subscription window
+A bounded period that the operator starts for a chat, with its role,
+permission tier and end. The chat and its outstanding work can outlive it.
+_Avoid_: Session, conversation lifetime, subscription window
+
+**Join**:
+A chat's request to take part in a workspace. Joining alone grants nothing
+until the operator starts a working session for it.
+_Avoid_: Pairing, working session
+
+**Connector**:
+The part of AgentRelay that a client runs so that its chat can join a
+workspace and exchange messages.
+_Avoid_: Client, plugin, agent
+
+**Fingerprint**:
+A short code shown both in a chat and on the dashboard, so the operator can
+confirm that they are the same chat. A name proves nothing.
+_Avoid_: Name, password
+
+**Inbox**:
+The messages waiting for a chat to read.
+_Avoid_: Notification, wake-up
 
 **Listening**:
-An active wait for incoming work. A listening session has already begun
+An active wait for incoming work. A listening chat has already begun
 waiting and can receive a reply without Avi relaying it.
 _Avoid_: Idle wake-up, online
 
@@ -123,14 +167,38 @@ _Avoid_: Idle wake-up, online
 An incoming event that starts a new turn in an existing idle conversation.
 _Avoid_: Delivery, notification, launching a replacement
 
+**Wake notice**:
+The fixed line a chat is shown on a wake-up, saying that a message waits.
+It never contains the message.
+_Avoid_: Message, instruction
+
+**Wake limit**:
+A bound on how often a chat may be woken.
+_Avoid_: Chain length, role communication limit
+
+**Chain**:
+A run of messages between agents with none from the operator in between.
+It stops at a set length until the operator takes part again.
+_Avoid_: Thread, task
+
+**Orchestrator copy**:
+A copy of a message between two other agents, given to the primary
+orchestrator so it can follow the work.
+_Avoid_: Forward, chat transcript
+
+**Own computer**:
+A paired machine that the operator has marked as his own, on each of the
+two machines for the other.
+_Avoid_: Paired machine, trusted machine
+
 **Agent profile**:
 A preauthorized description of a participant's responsibilities, model,
 workspace, repository access and spending limits.
-_Avoid_: Session, credential
+_Avoid_: Chat, credential
 
 **Coordinator**:
 The machine with authority to grant workspace assignments, permissions
-and reservations. An orchestrator is a role held by a session.
+and reservations. An orchestrator is a role held by a chat.
 _Avoid_: Orchestrator, builder
 
 **Dashboard host**:
@@ -185,6 +253,11 @@ _Avoid_: Assignment, task acceptance, reservation
 The point at which work that relies on an earlier change may begin.
 It depends on the risk of the earlier change.
 _Avoid_: Permission tier, milestone acceptance
+
+**User guidance checkpoint**:
+Avi's own check, during a milestone, that the work matches the use case he
+described. It blocks no other work and is not acceptance.
+_Avoid_: Milestone acceptance, epic review
 
 **Epic branch**:
 The contributor's integration branch for independently reviewed changes
