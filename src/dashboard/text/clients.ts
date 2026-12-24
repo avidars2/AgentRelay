@@ -221,9 +221,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   function handed(id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested, writtenOn } = messages.read(id)!;
     const who = sender === "operator" ? null : rules.grantOf(sender) ?? lastOf(sender);
-    return { message: id, from: { agent: sender, name: sender !== "operator" ? nameOf(sender)
-      : writtenOn === undefined ? null : `the operator, from ${machineName?.(writtenOn) ?? "another computer"}`,
-      role: who?.role ?? null, tier: who?.tier ?? null }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+    // Only the operator has the agent "operator", and only his text has a computer. An
+    // agent is always under its id, whatever its name says.
+    return { message: id, from: { agent: sender, name: sender === "operator" ? null : nameOf(sender),
+      role: who?.role ?? null, tier: who?.tier ?? null,
+      ...sender === "operator" && writtenOn !== undefined && { computer: machineName?.(writtenOn) ?? "another computer" } }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.

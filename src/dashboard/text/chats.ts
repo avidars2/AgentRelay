@@ -488,7 +488,9 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         if (!reader) return "unknown_agent";
         // The answer of a chat here went to him there, under the name of the operator there.
         const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
-          replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) }, own.mayRestart);
+          replyTo: answers(machine, peer, frame.replyTo, operatorAt(machine), reader) },
+        // One that cannot reach its reader now restarts nothing and uses nothing up.
+        () => stopOf(reader) === null && own.mayRestart());
         return { message, reader };
       }
       const sender = rules.grantOfKey(chatKey(machine, peer.fingerprint, from!))?.session;

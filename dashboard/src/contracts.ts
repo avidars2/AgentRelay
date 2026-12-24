@@ -177,6 +177,9 @@ export type Client = {
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;
+  // The operator kept the last session of this chat, or of one with its name, on this
+  // computer. A new session is kept as well unless he says otherwise.
+  keptBefore?: true;
   // Null: it is connected, but said nothing about itself.
   claims?: Claims | null;
 };
@@ -281,6 +284,14 @@ export type Message = {
   // id of that machine. This page did not send it.
   writtenOn?: string;
 };
+
+// Whether a name could be read as that of the operator. No agent gets such a name.
+// Accents, capitals, digits and letters that look like Latin ones do not hide it.
+const looksLike: Record<string, string> = { "0": "o", "3": "e", "4": "a", "7": "t", "@": "a",
+  "\u043e": "o", "\u0440": "p", "\u0435": "e", "\u0430": "a", "\u0442": "t", "\u0433": "r",
+  "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b1": "a", "\u03c4": "t" };
+export const readsAsOperator = (name: string) => [...name.normalize("NFKD").toLowerCase()]
+  .map(letter => looksLike[letter] ?? letter).join("").replace(/[^a-z]/g, "").includes("operator");
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
 

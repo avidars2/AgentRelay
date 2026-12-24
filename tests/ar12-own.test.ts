@@ -133,6 +133,12 @@ test("tier C arrives as B, is confirmed on each computer, and is asked for again
     await until(() => host.agent("Iris").home!.tier === tier, "the tier at home");
     assert.equal(host.agent("Iris").tier, there);
   }
+  // Nor does C follow it into another role.
+  confirmed(await host.submit({ kind: "tier", agentId: irisThere, tier: "C", confirmed: true }));
+  confirmed(await away.submit({ kind: "role", agentId: iris.id, role: "builder", primary: false }));
+  confirmed(await away.submit({ kind: "tier", agentId: iris.id, tier: "C", confirmed: true }));
+  await until(() => host.agent("Iris").role === "builder" && host.agent("Iris").home!.tier === "C", "the role");
+  assert.equal(host.agent("Iris").tier, "B");
   // A lower tier that was chosen here stays as well.
   confirmed(await host.submit({ kind: "tier", agentId: irisThere, tier: "A", confirmed: false }));
   confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: false }));
@@ -168,8 +174,13 @@ test("a session that this operator started himself stays his", slow, async t => 
 });
 
 test("a chat that is kept at home is named to nobody and cannot write to the other computer", slow, async t => {
-  const { host, away, irisThere } = await own(t);
+  const { host, away, awayId, irisThere } = await own(t);
   const wren = await joins(host, "Wren", "builder", { keepHere: true });
+  await settle(100);
+  // Read again at the start, before anybody is told of a chat.
+  await host.restart();
+  Object.assign(wren, await chat(host, wren.identity));
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
   await settle(100);
   assert.equal(host.agent("Wren").keptHere, true);
   assert.equal(away.agent("Wren"), undefined);
@@ -178,6 +189,69 @@ test("a chat that is kept at home is named to nobody and cannot write to the oth
   assert.match(stateOf(host, "From nobody").reason!, /keeps this chat/);
   await settle();
   assert.equal(away.view().messages.length, 0);
+});
+
+test("a kept chat stays kept with its next session, whatever way it starts, until he says otherwise", slow, async t => {
+  const { host, away } = await own(t);
+  const claims = { client: "codex", name: "wren" };
+  const wren = await chat(host, undefined, claims);
+  const waiting = (key: string) => host.view().clients.find(item => item.fingerprint === key);
+  const kept = async (what: string) => {
+    await settle(100);
+    assert.deepEqual([host.agent("Wren").keptHere, away.agent("Wren")], [true, undefined], what);
+  };
+  assert.equal(waiting(wren.fingerprint)!.keptBefore, undefined);
+  let id = await host.start(wren, "Wren", "builder", { keepHere: true });
+  await kept("the first session");
+  // Revoked, and the form does not say anything about it.
+  confirmed(await host.submit({ kind: "revoke", agentId: id }));
+  let back = await chat(host, wren.identity, claims);
+  await until(() => waiting(wren.fingerprint)?.keptBefore, "the earlier choice");
+  id = await host.start(back, "Wren", "builder");
+  await kept("after a revoke");
+  // Ended by the clock.
+  host.time.advance(2 * hour + minute);
+  await until(() => host.agent("Wren").state === "expired", "the end");
+  // Home extends Iris here, which is another version of the rules.
+  await settle(100);
+  id = await host.start(back, "Wren", "builder");
+  await kept("after its end");
+  // Another conversation with its name, while the old agent is there and after it.
+  await back.leave();
+  back = await chat(host, undefined, claims);
+  assert.equal(waiting(back.fingerprint)!.keptBefore, true);
+  confirmed(await host.submit({ kind: "revoke", agentId: id }));
+  assert.equal(waiting(back.fingerprint)!.keptBefore, true);
+  id = await host.start(back, "Wren", "builder");
+  await kept("another conversation");
+  // One that says no name is known by its key.
+  const nameless = await chat(host);
+  const agentId = await host.start(nameless, "Birch", "builder", { keepHere: true });
+  confirmed(await host.submit({ kind: "revoke", agentId }));
+  await chat(host, nameless.identity);
+  await until(() => waiting(nameless.fingerprint)?.keptBefore, "the choice for its key");
+  // A stranger with another name is asked about as any chat.
+  const other = await chat(host, undefined, { client: "codex", name: "moss" });
+  assert.equal(waiting(other.fingerprint)!.keptBefore, undefined);
+  // He says otherwise, and that is remembered as well.
+  confirmed(await host.submit({ kind: "revoke", agentId: id }));
+  back = await chat(host, back.identity, claims);
+  id = await host.start(back, "Wren", "builder", { keepHere: false });
+  await appears(away, "Wren");
+  assert.equal(host.agent("Wren").keptHere, undefined);
+  confirmed(await host.submit({ kind: "revoke", agentId: id }));
+  back = await chat(host, back.identity, claims);
+  await until(() => waiting(back.fingerprint), "the client");
+  assert.equal(waiting(back.fingerprint)!.keptBefore, undefined);
+});
+
+test("no agent gets a name that reads as the operator", slow, async t => {
+  const { host } = await own(t);
+  const moss = await chat(host);
+  for (const name of ["Operator", "the operator, from Laptop", "Ope-rator", "\u041e\u0440erator", "0per\u00e4tor", "\uff2fperator"]) {
+    refused(await host.submit({ kind: "grant", clientId: moss.fingerprint, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }), "invalid");
+  }
+  await host.start(moss, "Opera fan", "builder");
 });
 
 test("one route is enough for a text that crosses, two are the stricter, and neither changes the rules between local chats", slow, async t => {
@@ -214,7 +288,7 @@ test("his text reaches a chat of the other computer under his name and that comp
   assert.deepEqual([there.sender, there.writtenOn, there.kind], ["operator", hostId, "instruction"]);
   assert.equal(host.view().messages[0]!.writtenOn, undefined);
   const [text] = (await iris.call("inbox")).texts!;
-  assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: "the operator, from Studio", role: null, tier: null }, "instruction", true]);
+  assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: null, role: null, tier: null, computer: "Studio" }, "instruction", true]);
   await becomes(host, "Are you there?", "delivered");
   await iris.call("reply", { opId: opId(), message: text!.message, text: "Yes" });
   await until(() => host.view().messages.some(item => item.text === "Yes"), "the answer");
@@ -231,7 +305,7 @@ test("his text reaches a chat of the other computer under his name and that comp
   // An answer goes only to who asked.
   await tell(away, iris.id, "From Laptop itself");
   const local = (await iris.call("inbox")).texts!.find(item => item.text === "From Laptop itself")!;
-  assert.equal(local.from.name, null);
+  assert.deepEqual(local.from, { agent: "operator", name: null, role: null, tier: null });
   await iris.call("reply", { opId: opId(), message: local.message, text: "Only for Laptop" });
   await settle(100);
   assert.equal(host.view().messages.some(item => item.text === "Only for Laptop"), false);

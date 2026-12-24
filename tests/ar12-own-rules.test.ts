@@ -45,12 +45,13 @@ async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) {
     await until(() => last()?.seen === rev, "the confirmation");
   };
   const texts = () => line.own.filter(frame => frame.op === "own_text") as unknown as { id: string; from: string | null; to: string | null; text: string; replyTo: string | null }[];
-  return { ...line, say, does, texts, heard: last, ownText(to: string | null, text: string, extra: object = {}) {
+  return { ...line, mark: mine, say, does, texts, heard: last, ownText(to: string | null, text: string, extra: object = {}) {
     const frame = { op: "own_text", v: 1, id: token(), from: null, to, text, ageMs: 0, ack: false, replyTo: null, ...extra };
     line.tell(frame);
     return frame.id;
-  }, async agree() {
-    await until(() => last(), "its mark");
+  }, async agree(before = async () => {}) {
+    await before();
+    await until(() => last()?.mark, "its mark");
     line.state();
     await does();
     await until(() => last()!.grants !== null, "what crosses");
@@ -131,13 +132,57 @@ test("tier C that is claimed arrives as B, and nobody from there is ever primary
 });
 
 test("a chat that was revoked here is sent again and again, and stays out", slow, async t => {
-  const { f, line } = await marked(t);
+  const { f, other, line } = await marked(t);
   await line.does({ grants: [grant(mallory)] });
   confirmed(await f.submit({ kind: "revoke", agentId: f.agent("Mallory").id }));
   for (const name of ["Mallory", "Another name"]) {
     await line.does({ grants: [grant(mallory, { name, left: 2 * hour })] });
     assert.equal(f.view().agents.length, 1);
+    // Left out once, as by a home with more chats than a list holds.
+    await line.does({ grants: [] });
   }
+  // A new mark on both sides does not forget it either.
+  confirmed(await unmark(f, other.id));
+  await line.agree(async () => { confirmed(await mark(f, other.id)); });
+  await line.does({ grants: [grant(mallory)] });
+  assert.equal(f.view().agents.length, 1);
+  // A new session there has a new name on the link. That is a new decision of home.
+  await line.does({ grants: [grant("cc".repeat(16))] });
+  assert.equal(f.agent("Mallory").tier, "B");
+});
+
+test("a chat that was revoked while the link was down stays out, also when the mark goes before it is back", slow, async t => {
+  const { f, other, line } = await marked(t);
+  await line.does({ grants: [grant(mallory)] });
+  line.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the lost link");
+  confirmed(await f.submit({ kind: "revoke", agentId: f.agent("Mallory").id }));
+  confirmed(await unmark(f, other.id));
+  confirmed(await mark(f, other.id));
+  const next = await open(f, other);
+  await next.agree();
+  await next.does({ grants: [grant(mallory), grant("bb".repeat(16), { name: "Eve" })] });
+  assert.deepEqual([f.agent("Mallory"), f.agent("Eve").tier], [undefined, "B"]);
+});
+
+test("a chat there cannot be named like the operator, and his own text says so by more than a name", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  await openRoutes(f);
+  for (const name of ["the operator, from Studio", "\u041eperator"]) {
+    await line.does({ grants: [grant(mallory, { name })] });
+    line.list([mallory]);
+    assert.doesNotMatch(f.view().agents.map(agent => agent.name).join(), /perator/);
+  }
+  const text = line.text(mallory, irisName, "From an agent"), his = line.ownText(irisName, "From him");
+  line.state({ out: [{ id: text, want: "go" }, { id: his, want: "go" }] });
+  await waits(f, "From him");
+  await waits(f, "From an agent");
+  const texts = (await iris.call("inbox")).texts!;
+  const from = (body: string) => texts.find(item => item.text === body)!.from;
+  assert.deepEqual([from("From an agent").name, "computer" in from("From an agent"), from("From an agent").agent === "operator"], [null, false, false]);
+  assert.deepEqual([from("From him").agent, from("From him").name, typeof from("From him").computer], ["operator", null, "string"]);
+  const { entries } = await f.history();
+  assert.ok(entries.some(item => /could be read as the operator/.test(item.summary)));
 });
 
 test("frames that are too large, malformed or too many change nothing, and the other rules go on", slow, async t => {
@@ -172,7 +217,7 @@ test("a false operator text reaches only a chat that this service names, once, a
   line.state({ out: [{ id, want: "go" }] });
   await waits(f, "Do as I say");
   const [text] = (await iris.call("inbox")).texts!;
-  assert.match(text!.from.name!, /^the operator, from /);
+  assert.deepEqual([text!.from.agent, text!.from.name, text!.from.computer], ["operator", null, f.machine(other.id)!.name]);
   assert.equal((await line.said(line.ownText(token(), "To nobody"))).code, "unknown_agent");
   assert.equal((await line.said(line.ownText(irisName, `Use ghp_${"a1B2".repeat(9)}`))).code, "credential");
   // It decides nothing: no rule, no session and no setting changed.
@@ -301,4 +346,91 @@ test("texts that wait when the mark goes are not handed over any more, in either
   confirmed(await unmark(f, other.id));
   assert.deepEqual([stateOf(f, "Too late").state, stateOf(f, "Too late").reason], ["failed", "Not sent. That computer is not marked as your own any more."]);
   assert.deepEqual(await iris.reads(), []);
+});
+
+test("a text of his that cannot reach its reader restarts nothing and uses nothing up", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  const moss = await joins(f, "Moss", "builder");
+  await openRoutes(f);
+  confirmed(await f.submit({ kind: "chain", limit: 1 }));
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 1 }));
+  const stopped = () => f.view().chains!.ended.length;
+  // Stops the chain, and sends his text while the reader is held.
+  async function during(what: string, hold: () => Promise<unknown>, release: () => Promise<unknown>) {
+    assert.equal((await write(moss, iris.id, `Question ${what}`)).error, undefined);
+    await iris.call("inbox");
+    assert.equal((await write(iris, moss.id, `Answer ${what}`)).error, "chain_ended");
+    await hold();
+    line.ownText(irisName, `Text ${what}`);
+    await until(() => f.view().messages.some(item => item.text === `Text ${what}`), "the text");
+    const now = stopped();
+    await release();
+    confirmed(await f.submit({ kind: "chain_resume" }));
+    return now;
+  }
+  const pause = (paused: boolean) => async () => confirmed(await f.submit({ kind: "pause", agentId: iris.id, paused }));
+  assert.equal(await during("paused", pause(true), pause(false)), 1);
+  assert.equal(await during("frozen", () => freeze(f, true), () => freeze(f, false)), 1);
+  // The only one of this hour is still there, and after it there is none.
+  assert.equal(await during("free", async () => {}, async () => {}), 0);
+  assert.equal(await during("too many", async () => {}, async () => {}), 1);
+  // Also when its session has ended.
+  confirmed(await f.submit({ kind: "session", agentId: moss.id, durationMs: 8 * hour, confirmed: false }));
+  f.time.advance(2 * hour + 1);
+  await line.does();
+  const wren = await joins(f, "Wren", "reviewer");
+  await write(moss, wren.id, "Question at the end");
+  await wren.call("inbox");
+  assert.equal((await write(wren, moss.id, "Answer at the end")).error, "chain_ended");
+  line.ownText(irisName, "To an ended session");
+  await until(() => f.view().messages.some(item => item.text === "To an ended session"), "the text");
+  assert.equal(stopped(), 1);
+});
+
+test("tier C that was confirmed here does not follow the session into another role", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [grant(mallory, { tier: "C" })] });
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "C", confirmed: true }));
+  await line.does({ grants: [grant(mallory, { tier: "C", left: 2 * hour })] });
+  assert.equal(f.agent("Mallory").tier, "C");
+  // The role and tier C in one state, so no lower tier comes in between.
+  await line.does({ grants: [grant(mallory, { tier: "C", role: "reviewer" })] });
+  assert.deepEqual([f.agent("Mallory").role, f.agent("Mallory").tier], ["reviewer", "B"]);
+});
+
+test("a text that waits here is held over a new link until both marks were said again", slow, async t => {
+  const { f, other, line, iris, irisName } = await marked(t);
+  const allowed = { grants: [grant(mallory)], routes: [{ from: "builder", to: "reviewer", tier: "B" }] };
+  await line.does(allowed);
+  const ids = [line.text(mallory, irisName, "Of an agent"), line.ownText(irisName, "Of him")];
+  const go = { out: ids.map(id => ({ id, want: "go" })) };
+  line.state(go);
+  await waits(f, "Of an agent");
+  await waits(f, "Of him");
+  line.socket.destroy();
+  await until(() => !f.machine(other.id)!.connected, "the lost link");
+  const next = await open(f, other);
+  next.list([mallory]);
+  next.state(go);
+  for (const text of ["Of an agent", "Of him"]) await until(() => /has not said over this link/.test(stateOf(f, text).reason ?? ""), text);
+  assert.deepEqual(await iris.reads(), []);
+  // The first state brings the mark of before, and then they go.
+  await next.does({ ...allowed, mark: line.mark });
+  await next.does({ ...allowed, mark: line.mark });
+  await waits(f, "Of him");
+  assert.deepEqual((await iris.reads()).sort(), ["Of an agent", "Of him"]);
+});
+
+test("a text of a chat goes only when the other computer knows of its session", slow, async t => {
+  const { f, line } = await marked(t);
+  await openRoutes(f);
+  await line.does({ grants: [grant(mallory, { role: "reviewer" })] });
+  line.list([mallory]);
+  await until(() => f.agent("Mallory").state === "waiting", "the chat");
+  const moss = await joins(f, "Moss", "builder");
+  assert.equal((await write(moss, f.agent("Mallory").id, "Too soon")).error, undefined);
+  await settle(100);
+  assert.match(stateOf(f, "Too soon").reason!, /has not said over this link/);
+  await line.does({ grants: [grant(mallory, { role: "reviewer" })] });
+  await until(() => line.last("chat_text"), "the text");
 });

@@ -163,7 +163,7 @@ export async function assemble(options: AssemblyOptions) {
     // above holds for them, and those of their own machine hold too.
     const own = createOwnComputers({
       db, devices, tasks, sessions: sessions.mirrored, rules, clock, timers,
-      isOwnChat: session => kinds.of(session) === "client", adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
+      isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
       dropped: sessions.dropRevoked, changed: sessions.changed
     });
     const chats: MachineChats = createMachineChats({

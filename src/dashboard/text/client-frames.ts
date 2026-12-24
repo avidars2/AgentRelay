@@ -71,7 +71,7 @@ export type Stop = { code: StopCode; reason: string };
 
 export type HandedText = {
   message: string;
-  from: { agent: string; name: string | null; role: Role | null; tier: Tier | null };
+  from: { agent: string; name: string | null; role: Role | null; tier: Tier | null; computer?: string };
   copy: boolean; repeat: boolean; kind: Message["kind"]; text: string; at: number;
   task: string | null; replyTo: string | null; ack: boolean;
 };

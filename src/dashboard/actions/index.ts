@@ -161,9 +161,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
         need(!intent.wake || waking, "unavailable", noWaking);
         const done = grant(step, intent, sessions!, db);
         if (intent.wake) setWake(done.target!, intent.wake, waking!);
-        if (intent.keepHere) {
-          need(own, "unavailable", noOwn);
-          own.keep(done.target!);
+        need(own || !intent.keepHere, "unavailable", noOwn);
+        if (own?.keep({ session: done.target!, key: intent.clientId, name: intent.name, keepHere: intent.keepHere })) {
           done.summary += " No other computer is told of it.";
         }
         return done;
