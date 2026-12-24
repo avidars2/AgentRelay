@@ -700,6 +700,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
 
     // The link to a trusted machine works.
     up(machine: string) {
+      own.adoptAll();
+      for (const agent of remotes.keys()) kinds.settle(agent, "remote");
       const { fingerprint } = devices.list().find(item => item.id === machine)!;
       const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), told: [], current: false, spoke: false, seen: null, listed: null, out: new Map(),
         refused: new Map(), held: new Set(), list: nothing(), state: nothing(), named: new Set(), returns: new Map(), due: false, planned: false };

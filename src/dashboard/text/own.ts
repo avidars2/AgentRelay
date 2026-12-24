@@ -7,7 +7,7 @@
 // supporting session of tier B. chats.ts carries the texts themselves.
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { readsAsOperator, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
+import { readsAsOperator, sessionPresets, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import type { DeviceService } from "../devices/index.js";
 import type { Timers } from "../messages/index.js";
@@ -27,6 +27,9 @@ const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 // one ends approvals that were given before, so nobody may cause them without end.
 const changesPerMinute = 20;
 // An end that moved less than this did not move: a frame needs time to arrive.
+// The longest session. The time never goes back while the service runs, but after a
+// crash it can start before the time at which a session began. That one looks longer.
+const longest = Math.max(...sessionPresets);
 const driftMs = 30_000;
 
 // What sessions/index.ts does for a session that another computer keeps.
@@ -212,7 +215,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const { grants, ...rest } = JSON.parse(content) as Content;
     const now = clock();
     devices.send(machine, { op: "own_state", v: 1, rev, seen: link.applied ? link.heard!.rev : null, ask, ...rest,
-      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.max(0, expires - now) })) } satisfies OwnState);
+      grants: grants && grants.map(({ expires, ...grant }) => ({ ...grant, left: Math.min(longest, Math.max(0, expires - now)) })) } satisfies OwnState);
   }
   function later(machine: string, link: Link, ms: number, run: () => void) {
     if (link.sent.timer !== undefined) timers.clear(link.sent.timer);
@@ -284,6 +287,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   }
 
   // Follows home. Returns false when something has to wait for the next minute.
+  // Makes each session that home keeps known as that chat. After the transaction
+  // that started it, and again at the start: a crash can come in between.
+  function adoptAll() {
+    for (const { session, machine, chat } of facts().rows) {
+      if (session !== null && !chatOf(session) && rules.grantOf(session)) adopt(session, machine, chat);
+    }
+  }
+
   function apply(machine: string, link: Link, state: OwnState & { grants: Grant[] }) {
     const from = nameOf(machine);
     const { changes } = limitsOf(machine);
@@ -293,7 +304,6 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       complete &&= free;
       return free;
     };
-    const started: [session: string, chat: string][] = [];
     stored(tx => {
       setRoutes.run(JSON.stringify(state.routes.map(({ from, to, tier }) => ({ from, to, tier }))), machine);
       const known = new Map(facts().rows.filter(row => row.machine === machine).map(row => [row.key, row]));
@@ -324,7 +334,6 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           const tier = lower(grant.tier, "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
           save({ key, machine, chat, session, tier, choice: null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
-          started.push([session, chat]);
           note(name, `it has a session here now, as supporting ${role}, tier ${tier}.${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
           continue;
         }
@@ -358,7 +367,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         save(next);
       }
     });
-    for (const [session, chat] of started) adopt(session, machine, chat);
+    adoptAll();
     dropped();
     return complete;
   }
@@ -388,7 +397,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   }
 
   return {
-    agreed: (machine: string) => agreed(machine) !== null, hears, counts, told, sync,
+    agreed: (machine: string) => agreed(machine) !== null, hears, counts, told, sync, adoptAll,
     isKept,
 
     // The limit that another computer of the operator has for a text between these

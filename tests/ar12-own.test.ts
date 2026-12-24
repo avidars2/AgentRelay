@@ -2,6 +2,8 @@
 // that each operator page can still take everything back. The strict rules for any
 // other paired machine are in ar12-machines*.test.ts and do not change.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
@@ -9,9 +11,14 @@ import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
 import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
-import { chat, opId, route, settle, stateOf, tell } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
+// A new start of the service, with its store as a crash or a loss may leave it.
+const edited = (f: Service, sql: string) => f.restart(() => {
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  try { db.exec(sql); } finally { db.close(); }
+});
 
 test("one session and one route on one computer let two chats write to each other", slow, async t => {
   const { host, away, awayId, sable, iris, irisThere, sableThere } = await own(t);
@@ -175,6 +182,30 @@ test("a session that he started himself and revoked does not come back with the 
   confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
   await away.start(await chat(away, iris.identity), "Iris", "reviewer");
   assert.deepEqual((await appears(host, "Iris")).home, { tier: "B", paused: false });
+});
+
+test("a session that a crash left without its chat is known again at the next start, also without the link", slow, async t => {
+  const { host, away, awayId, irisThere } = await own(t);
+  await cut(host, away, awayId);
+  await away.stop();
+  await edited(host, `DELETE FROM dash_link_chats WHERE session = '${irisThere}'; DELETE FROM dash_text_kinds WHERE session = '${irisThere}'`);
+  assert.deepEqual([host.agent("Iris").id, host.agent("Iris").kind], [irisThere, "remote"]);
+  // So the end of the mark ends it as well.
+  confirmed(await unmark(host, awayId));
+  assert.equal(host.agent("Iris"), undefined);
+});
+
+test("a session that seems longer than any, as after a crash and a clock set back, does not silence the computer", slow, async t => {
+  const { host, away, awayId, iris, irisThere } = await own(t);
+  const longest = 604_800_000;
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: longest, confirmed: false }));
+  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longest session");
+  await edited(away, `UPDATE task_grants SET expires = expires + ${hour} WHERE session = '${iris.id}'`);
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  confirmed(await away.submit({ kind: "pause", agentId: iris.id, paused: true }));
+  await until(() => host.agent("Iris").home!.paused, "the next state");
+  assert.equal(host.agent("Iris").id, irisThere);
+  assert.ok(host.agent("Iris").session!.expires <= host.time.clock() + longest);
 });
 
 test("one that he revoked before the marks were set stays out as well", slow, async t => {
