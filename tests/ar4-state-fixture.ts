@@ -144,7 +144,7 @@ export function world(t: TestContext, extra: Pick<StateOptions, "sessionFacts" |
       clients.rows.push({ fingerprint: key, machine: machineId, connectedAt: now });
     },
     grant(key: string, role: string, extra: object = {}) {
-      return String(operator({ op: "grant", fingerprint: key, role, ...extra }).session);
+      return String(operator({ op: "grant", fingerprint: key, role, ttlMs: grantMs, ...extra }).session);
     },
     create(id: string, work = "edit", extra: object = {}) {
       return request(keys.issuer, {

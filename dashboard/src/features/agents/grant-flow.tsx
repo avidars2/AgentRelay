@@ -47,7 +47,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     "it asks only before deploy or destructive work.";
   const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
   return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" after={after} {...flow}
-    impact={seen => {
+    impact={(seen, acted) => {
       const client = waiting(seen);
       if (!client) return <Gone what="client" />;
       const place = placeOf(seen);
@@ -116,7 +116,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
           <input type="checkbox" checked={agreedTo === choice(seen)}
             onChange={event => setAgreedTo(event.target.checked ? choice(seen) : undefined)} />
           {pledge(seen)}</label>}
-        <Outdated seen={seen} />
+        {/* The limits that this dialog adds after the start change the rules too. */}
+        {!acted && <Outdated seen={seen} />}
       </>;
     }}
     body={seen => {

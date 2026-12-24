@@ -170,7 +170,12 @@ export async function assemble(options: AssemblyOptions) {
     });
     const messages = createMessageProvider({
       db, transport: routeText({ kindOf: kinds.of, guests: text.transport, clients: clients.transport,
-        remote: chats.transport }), clock, timers, primary, frozen: tasks.batch(tx => tx.policy().frozen)
+        remote: chats.transport }), clock, timers, primary, frozen: tasks.batch(tx => tx.policy().frozen),
+      // A client joined on this computer. A guest can belong to a paired machine.
+      isHere(agent) {
+        const kind = kinds.of(agent);
+        return kind === "client" || (kind !== "remote" && self !== null && sessions.facts([agent]).get(agent)?.machine === self);
+      }
     });
     started.push(() => messages.close(), () => text.close());
 

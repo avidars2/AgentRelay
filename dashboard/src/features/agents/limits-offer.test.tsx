@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import { afterEach, expect, test } from "vitest";
-import type { Intent, IntentBody, Outcome, Scenario, WorkspaceView } from "../../contracts";
+import type { Intent, IntentBody, Outcome, Role, Scenario, Tier, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
 import type { PreviewSource } from "../../shared/preview";
@@ -78,8 +78,7 @@ test("the page names each limit before, adds the missing ones at tier B and leav
   await pick("Orchestrators");
   expect(within(list()!).getAllByRole("listitem").map(item => item.querySelector("strong")!.textContent)).toEqual([
     "Adds a limit from orchestrator to orchestrator with tier B.",
-    "Adds a limit from orchestrator to reviewer with tier B.",
-    "Adds a limit from reviewer to orchestrator with tier B."]);
+    "Adds role communication limits in both directions between orchestrator and reviewer, with tier B."]);
   expect(dialog.getByText(/It counts for every agent of the two roles and stays after this session/)).toBeVisible();
   expect(sent).toEqual([]);
   await go();
@@ -95,12 +94,38 @@ test("the page names each limit before, adds the missing ones at tier B and leav
 test("limits that are there already are not sent, and the page says that nothing changes", async () => {
   const { dialog, sent, pick, go, closed, list } = await start();
   await pick("Orchestrators");
-  expect(list()!.textContent!.match(/It stays as it is/g)).toHaveLength(2);
+  expect(lines(list()!)).toEqual(["There are already role communication limits in both directions between builder and orchestrator, " +
+    "with tier B. They stay as they are. An agent of either role may write messages to the other, unless its own tier is A."]);
   expect(list()).not.toHaveTextContent("Adds");
   expect(dialog.queryByText(/It counts for every agent/)).toBeNull();
   await go();
   await closed();
   expect(sent.map(intent => intent.kind)).toEqual(["grant"]);
+});
+
+test("a pair with limits both ways is one line, and different tiers are named by their direction", async () => {
+  const set = (there: Tier, back: Tier) => (view: WorkspaceView) => {
+    view.routes = [{ from: "builder", to: "reviewer", tier: there }, { from: "reviewer", to: "builder", tier: back }];
+  };
+  const refuses = "Tier A refuses text. You can change it in Approvals.";
+  const both = "role communication limits in both directions between builder and reviewer";
+  const cases: [(view: WorkspaceView) => void, string[]][] = [
+    [set("C", "C"), [`There are already ${both}, with tier C. They stay as they are. An agent of either role may write messages to the other, unless its own tier is A.`]],
+    [set("A", "A"), [`There are already ${both}, with tier A. They stay as they are. No agent of one role may write a message to the other. ${refuses}`]],
+    [set("B", "A"), [`There are already ${both}. They stay as they are.` +
+      "From builder to reviewer, tier B: An agent that is a builder may write text to a reviewer, unless its own tier is A." +
+      `From reviewer to builder, tier A: No agent that is a reviewer may write text to a builder. ${refuses}`,
+    "From builder to reviewer, tier B: An agent that is a builder may write text to a reviewer, unless its own tier is A.",
+    `From reviewer to builder, tier A: No agent that is a reviewer may write text to a builder. ${refuses}`]],
+    [noLimits, [`Adds ${both}, with tier B. An agent of either role may write messages to the other, unless its own tier is A.`]]
+  ];
+  for (const [change, wanted] of cases) {
+    const { pick, list } = await start({ change });
+    await pick("Reviewers");
+    expect(lines(list()!)).toEqual(wanted);
+    cleanup();
+    source.close();
+  }
 });
 
 test("a session at tier A is told that it can write nothing itself", async () => {
@@ -193,7 +218,7 @@ test("only the limit from orchestrator to builder says what it does to tasks, an
   // One side at tier C changes nothing, because the narrowest tier counts.
   const own = lines(list()!).filter(text => text!.includes("Tasks from"));
   expect(own).toHaveLength(1);
-  expect(own[0]).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
+  expect(own[0]).toMatch(/^Adds role communication limits in both directions between builder and orchestrator, with tier B\./);
   expect(own[0]!.endsWith(already)).toBe(true);
   expect(list()).not.toHaveTextContent(tasks);
   // With the new session both sides have one.
@@ -204,6 +229,29 @@ test("only the limit from orchestrator to builder says what it does to tasks, an
   // Without that direction nothing changes for tasks.
   await pick("Orchestrators");
   expect(list()).not.toHaveTextContent("Tasks from");
+});
+
+test("the note about tasks also stands when only the direction from orchestrator to builder is new", async () => {
+  const only = (from: Role, to: Role) => (view: WorkspaceView) => {
+    atTierC("iris", "sable")(view);
+    view.routes = [{ from, to, tier: "B" }];
+  };
+  const first = await start({ change: only("builder", "orchestrator") });
+  await first.pick("Orchestrators");
+  const [there, back, ...more] = lines(first.list()!);
+  expect(more).toEqual([]);
+  expect(there).toMatch(/^There is already a limit from builder to orchestrator with tier B\./);
+  expect(there).not.toContain("Tasks from");
+  expect(back).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
+  expect(back).toContain("Tasks from orchestrators to builders then ask you before push, merge, upload and spend too. " +
+    "Now they do not where both agents are at tier C: Iris, Sable.");
+  cleanup();
+  source.close();
+  // The other direction alone changes nothing for tasks.
+  const second = await start({ change: only("orchestrator", "builder") });
+  await second.pick("Orchestrators");
+  expect(lines(second.list()!)).toHaveLength(2);
+  expect(second.list()).not.toHaveTextContent("Tasks from");
 });
 
 test("agents that are at tier C already are named too, and an existing limit takes nothing away", async () => {
@@ -281,4 +329,32 @@ test("a session start without an answer tells a closed dialog's operator that no
   await user.click(dialog.getByRole("button", { name: "Close" }));
   open();
   expect(await screen.findByText("No limit between roles was added. If the session has started, add them in Approvals.")).toBeVisible();
+});
+
+test("the dialog does not call its own limits a change of somebody else, and still names a real one", async () => {
+  const said = () => screen.queryByText(/access rules changed after you opened this/);
+  let shownWhile: boolean[] = [];
+  const { dialog, pick, go } = await start({ answer: async (intent, real) => {
+    if (intent.kind === "route" && intent.to === "orchestrator") return { status: "denied", code: "failed", message: "Not this one." };
+    const outcome = await real();
+    // The page has drawn the new rules by then.
+    await new Promise(done => setTimeout(done, 60));
+    shownWhile.push(said() !== null);
+    return outcome;
+  } });
+  const user = userEvent.setup();
+  await user.selectOptions(dialog.getByLabelText("Role"), "reviewer");
+  await pick("Builders");
+  await pick("Orchestrators");
+  await go();
+  expect(await dialog.findByRole("alert", {}, { timeout: 4_000 })).toHaveTextContent("Not this one.");
+  expect((await source.snapshot()).routes).not.toHaveLength(Object.keys(before).length);
+  expect(shownWhile.length).toBeGreaterThan(1);
+  expect(shownWhile).not.toContain(true);
+  expect(said()).toBeNull();
+  cleanup();
+  source.close();
+  await start();
+  await source.submit(await elsewhere({ kind: "route", from: "reviewer", to: "builder", tier: "B", policyVersion: 0 }));
+  await waitFor(() => expect(said()).toBeVisible());
 });

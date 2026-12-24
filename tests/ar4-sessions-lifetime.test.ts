@@ -7,7 +7,7 @@ import { hour, live, minute } from "./ar4-sessions-fixture.js";
 
 test("each preset ends exactly after its length and no other length is accepted", async t => {
   const f = await live(t);
-  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 2 * hour]);
+  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 8 * hour]);
   for (const durationMs of sessionPresets) {
     const client = await f.peer();
     const id = await f.start(client, "reviewer", { durationMs });
@@ -30,8 +30,8 @@ test("each preset ends exactly after its length and no other length is accepted"
     { clientId: client.fingerprint, name: "x", role: "builder", tier: "B", durationMs: hour })), { code: "invalid" });
   assert.throws(() => tasks.batch(tx => sessions.extend(tx, String(before[0]!.session), hour)), { code: "invalid" });
   assert.deepEqual(f.rows("task_grants"), before);
-  // The operator input of the task service still has the default of two hours.
-  assert.equal(f.service.operator({ op: "grant", fingerprint: client.fingerprint, role: "builder" }).expires, f.now + 2 * hour);
+  // The operator input of the task service has the same default.
+  assert.equal(f.service.operator({ op: "grant", fingerprint: client.fingerprint, role: "builder" }).expires, f.now + defaultSession);
 });
 
 test("only an explicit extension moves the end, to now plus the length, and keeps everything else", async t => {

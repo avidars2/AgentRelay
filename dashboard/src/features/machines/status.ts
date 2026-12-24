@@ -58,6 +58,12 @@ export const connection = (machine: Machine): Status => machine.connected === nu
         detail: expected(machine) ? "Not reachable now. Session clocks keep running while it is away."
           : "Not reachable now." };
 
+// Why no trust can change on this computer now, in the words of the service. Null
+// when it can, and when the service says nothing about it.
+export function trustStop({ capabilities: { device } }: WorkspaceView) {
+  return device && !device.available ? device.reason : null;
+}
+
 export type SessionState = "none" | "expired" | "paused" | "active";
 export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>
   !session ? "none" : session.expires <= view.now ? "expired" : session.paused ? "paused" : "active";

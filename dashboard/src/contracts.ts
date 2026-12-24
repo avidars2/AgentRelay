@@ -33,7 +33,7 @@ export type Capability = { available: true } | { available: false; reason: strin
 
 // Working session. Separate from device trust and from being connected.
 export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
-export const defaultSession = 7_200_000;
+export const defaultSession = 28_800_000;
 export type WorkSession = {
   expires: number;
   paused: boolean;
@@ -303,6 +303,9 @@ export type Message = {
   replyTo: string | null;
   ackRequested: boolean;
   deliveries: Delivery[];
+  // Only on a text of the operator that looks like it holds a secret, and that he
+  // confirmed. Its text is not masked.
+  secretConfirmed?: true;
 };
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
@@ -380,7 +383,11 @@ export type IntentBody =
   | ({ kind: "freeze"; enabled: boolean } & PolicyTarget)
   | ({ kind: "decide"; approvalId: string; approved: boolean; note: string } & TaskTarget & PolicyTarget)
   | { kind: "message"; to: Address; text: string; taskId: string | null;
-      replyTo: string | null; ackRequested: boolean }
+      replyTo: string | null; ackRequested: boolean;
+      // The operator was warned that this text looks like it holds a secret, and wants
+      // to send exactly this one to exactly these agents, the ones that the page named.
+      // No agent, guest or other computer has such a field.
+      secretConfirmedFor?: string[] }
   | { kind: "create"; task: NewTask }
   | ({ kind: "deliver" } & TaskTarget)
   | ({ kind: "correct"; instruction: string } & TaskTarget)
