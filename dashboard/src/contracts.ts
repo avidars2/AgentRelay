@@ -260,6 +260,9 @@ export type Message = {
   replyTo: string | null;
   ackRequested: boolean;
   deliveries: Delivery[];
+  // Only on a text of the operator that looks like it holds a secret, and that he
+  // confirmed. Its text is not masked.
+  secretConfirmed?: true;
 };
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
@@ -332,7 +335,10 @@ export type IntentBody =
   | ({ kind: "freeze"; enabled: boolean } & PolicyTarget)
   | ({ kind: "decide"; approvalId: string; approved: boolean; note: string } & TaskTarget & PolicyTarget)
   | { kind: "message"; to: Address; text: string; taskId: string | null;
-      replyTo: string | null; ackRequested: boolean }
+      replyTo: string | null; ackRequested: boolean;
+      // The operator was warned that this text looks like it holds a secret, and wants
+      // to send exactly this one. No agent, guest or other computer has such a field.
+      secretConfirmed?: true }
   | { kind: "create"; task: NewTask }
   | ({ kind: "deliver" } & TaskTarget)
   | ({ kind: "correct"; instruction: string } & TaskTarget)

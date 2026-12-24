@@ -1,4 +1,5 @@
 import { noTasks } from "../shared/elsewhere";
+import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
 } from "../contracts";
@@ -107,8 +108,10 @@ function perform(state: State, body: IntentBody): string {
     }
     case "decide": return decide(state, body);
     case "message": {
-      const { kind: _, ...message } = body;
-      const summary = send(state, "operator", { ...message, kind: "instruction" });
+      const { kind: _, secretConfirmed, ...message } = body;
+      const secret = secretsIn(body.text).length > 0;
+      need(!secret || secretConfirmed, "invalid", credentialRefusal);
+      const summary = send(state, "operator", { ...message, kind: "instruction", ...secret && { secretConfirmed: true as const } });
       const sent = view.messages.at(-1)!;
       state.moving.push(sent.id);
       // A role that nobody holds is no agent yet.

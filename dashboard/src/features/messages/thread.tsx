@@ -83,6 +83,7 @@ function MessageItem({ message, jump, reply }: {
     </p>}
     {/* Message text is data. Plain text only: nothing is parsed or linked. */}
     <p className="msg-text">{message.text}</p>
+    {message.secretConfirmed && <p className="msg-facts msg-warn">It looks like it holds a secret. You confirmed that it should be sent.</p>}
     {(message.taskId !== null || message.ackRequested || waits) && <p className="msg-facts">
       {message.taskId !== null && <span>About {task
         ? <SectionLink to="Tasks" selection={{ task: task.id }}>{task.title}</SectionLink>

@@ -763,3 +763,96 @@ test("a text between agents says so, and an answer to the operator does not", as
   expect(within(thread()).getByText("m-2")).toBeVisible();
   expect(within(thread()).queryByText("Between agents")).toBeNull();
 });
+
+// Built here so no file holds anything that looks like a real credential.
+const token = "gh" + "p_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123";
+const joined = "Joined chats";
+const outcomes = (sent: { mock: { results: { value: unknown }[] } }) => Promise.all(sent.mock.results.map(item => item.value));
+
+test("a text that looks like a secret is sent only after its own tick, and the thread and the history say so", async () => {
+  const { user, sent } = await open(joined);
+  await user.click(within(composer()).getByRole("radio", { name: "One agent" }));
+  await user.selectOptions(within(composer()).getByRole("combobox", { name: "Agent" }), "iris");
+  await user.type(field(), `Use ${token} once.`);
+  await user.click(sendButton());
+  let dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
+  const warning = dialog.getByRole("group", { name: "This text looks like it holds a secret" });
+  expect(warning).toHaveTextContent("This text looks like it holds a GitHub token.");
+  for (const part of [/A text of an agent that looks like this is refused/, /stored on this computer as you wrote it.*on this page and in the history.*you cannot delete it/,
+    /handed to Iris\. A chat gives what it reads to the provider of its model/, /The history says that you confirmed it/]) expect(warning).toHaveTextContent(part);
+  expect(warning).not.toHaveTextContent(token);
+  const confirm = () => dialog.getByRole("button", { name: "Send to Iris" });
+  const tick = () => dialog.getByRole("checkbox", { name: "Send exactly this text to Iris, with the part that looks like a secret." });
+  expect(tick()).not.toBeChecked();
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+  await user.click(confirm());
+  expect(sent).not.toHaveBeenCalled();
+  await user.click(tick());
+  expect(confirm()).not.toHaveAttribute("aria-disabled", "true");
+  // The tick is for this one text. It is gone when the dialog opens again.
+  await user.click(dialog.getByRole("button", { name: "Keep as is" }));
+  await user.click(sendButton());
+  dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
+  expect(tick()).not.toBeChecked();
+  await user.click(tick());
+  await user.click(confirm());
+  expect(sent.mock.calls[0]![0]).toMatchObject({ kind: "message", text: `Use ${token} once.`, secretConfirmed: true });
+  expect(await outcomes(sent)).toMatchObject([{ status: "confirmed" }]);
+  const article = within(thread()).getByText(`Use ${token} once.`).closest("article")!;
+  expect(article).toHaveTextContent("It looks like it holds a secret. You confirmed that it should be sent.");
+  const { entries } = await source!.history({ limit: 1 });
+  expect(entries[0]).toMatchObject({ summary: `Use ${token} once.`, evidence: "It looks like it holds a secret. The operator was warned and confirmed that it should be sent." });
+
+  // An ordinary text asks nothing and carries nothing.
+  await send(user, "Thank you.", /^Send to Iris/);
+  expect(sent.mock.calls[1]![0]).not.toHaveProperty("secretConfirmed");
+  expect(within(thread()).getByText("Thank you.").closest("article")).not.toHaveTextContent("looks like it holds a secret");
+});
+
+test("a text that looks like a secret cannot be sent to another computer", async () => {
+  const { user, sent, preview } = await open("Normal day");
+  await user.click(within(composer()).getByRole("radio", { name: "A group" }));
+  for (const name of [/^Flint/, /^Iris/]) await user.click(within(composer()).getByRole("checkbox", { name }));
+  await user.type(field(), `Use ${token} once.`);
+  const why = /This text looks like it holds a GitHub token\. Such a text is never sent to another computer, and Flint is not on this one, or that is not known/;
+  expect(composer()).toHaveTextContent(why);
+  expect(sendButton()).toHaveAttribute("aria-disabled", "true");
+  expect(sent).not.toHaveBeenCalled();
+  // The service refuses it too, whatever a page sends.
+  const { version } = await preview.snapshot();
+  const intent = { kind: "message", to: { kind: "agent", id: "flint" }, text: `Use ${token} once.`, taskId: null, replyTo: null,
+    ackRequested: false, expectedVersion: version } as const;
+  expect(await preview.submit({ ...intent, operationId: "one" })).toMatchObject({ status: "denied", code: "invalid" });
+  expect(await preview.submit({ ...intent, operationId: "two", secretConfirmed: true })).toMatchObject({ status: "denied", code: "forbidden" });
+  await user.clear(field());
+  await user.type(field(), "Use the usual one.");
+  expect(sendButton()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("for a role the warning says who gets it and that it stays here", async () => {
+  const { user } = await open(joined);
+  await user.click(within(composer()).getByRole("radio", { name: "A role" }));
+  await user.selectOptions(within(composer()).getByRole("combobox", { name: /^Role/ }), "orchestrator");
+  await user.type(field(), `Use ${token} once.`);
+  await user.click(sendButton());
+  const dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
+  const warning = dialog.getByRole("group", { name: "This text looks like it holds a secret" });
+  expect(warning).toHaveTextContent("the chat that is primary orchestrator when it reads it");
+  expect(warning).toHaveTextContent("It goes only to an agent on this computer. If the role moves to another computer first, it fails there.");
+});
+
+test("a retry of a confirmed text repeats the same request, with its confirmation", async () => {
+  const { user, preview, sent } = await open(joined);
+  await choose(user, /^Iris(?!,)/);
+  preview.failNext("lost_reply");
+  await user.type(field(), `Use ${token} once.`);
+  await user.click(sendButton());
+  const dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
+  await user.click(dialog.getByRole("checkbox", { name: /^Send exactly this text/ }));
+  await user.click(dialog.getByRole("button", { name: "Send to Iris" }));
+  await user.click(await dialog.findByRole("button", { name: "Close" }));
+  await user.click(within(notices()).getByRole("button", { name: "Retry same request" }));
+  await waitFor(() => expect(field()).toHaveValue(""));
+  expect(sent.mock.calls[1]![0]).toEqual(sent.mock.calls[0]![0]);
+  expect(within(thread()).getAllByText(`Use ${token} once.`)).toHaveLength(1);
+});

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
 import { held } from "../shared/held";
+import { secretEvidence, secretStaysHere } from "../shared/secret";
 import { seed } from "../fixtures";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -1134,4 +1135,27 @@ test("a second text to one agent waits its turn, and both arrive in order", () =
   expect(both().map(item => item.state)).toEqual(["delivered", "queued"]);
   state = settled(state);
   expect(both()).toEqual(Array(2).fill({ agent: "sable", state: "acknowledged", reason: null }));
+});
+
+test("a confirmed text that looks like a secret stays on this computer, as in the service", () => {
+  const text = "Use gh" + "p_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123";
+  let state = seed("Normal day");
+  const here = state.view.agents.find(item => item.machine === "studio" && item.role === "builder" && item.session)!;
+  const sure = { text, secretConfirmed: true as const };
+  refused(state, say(here.id, { text }), "invalid");
+  refused(state, say("flint", sure), "forbidden");
+  refused(state, { ...say("flint", sure), to: { kind: "group", ids: ["flint", here.id] } } as IntentBody, "forbidden");
+  const sent = done(state, say(here.id, sure));
+  expect(sent.view.messages.at(-1)).toMatchObject({ text, secretConfirmed: true });
+  expect(sent.history.at(-1)).toMatchObject({ summary: text, evidence: secretEvidence });
+  // A confirmation of an ordinary text leaves no trace.
+  expect(done(state, say(here.id, { secretConfirmed: true })).view.messages.at(-1)).not.toHaveProperty("secretConfirmed");
+
+  const lead = (id: string): IntentBody => ({ kind: "role", agentId: id, role: "builder", primary: true, ...rules(state) });
+  state = done(state, lead(here.id));
+  state = done(state, { ...say(here.id, sure), to: { kind: "role", role: "builder" } } as IntentBody);
+  state = done(state, lead("flint"));
+  for (let times = 0; times < 3; times++) state = step(state)?.state ?? state;
+  const last = state.view.messages.find(message => message.text === text)!;
+  expect(last.deliveries).toMatchObject([{ agent: "flint", state: "failed", reason: secretStaysHere }]);
 });

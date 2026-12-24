@@ -1,5 +1,7 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
+import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
+import { secretEvidence, secretStaysHere } from "../shared/secret";
 import { refuseWakes, wakeChat } from "./chats";
 import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
@@ -47,6 +49,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     return { agent: id, ...barrier ?? { state: "queued", reason: hasWaiting(view, id) ? held.busy : null } };
   });
   need(deliveries.length, "invalid", "Choose somebody other than the sender.");
+  need(!message.secretConfirmed || !deliveries.some(item => isAwayFromHere(view, item.agent)), "forbidden", secretStaysHere);
   const id = `m-${state.sequence + 1}`;
   view.messages.push({ ...structuredClone(message), id, sender, at: view.now, deliveries });
   // Never the name of a former holder, because the text does not go there.
@@ -55,7 +58,8 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
   const waiting = deliveries.filter(item => item.state === "queued").length;
   const refused = deliveries.filter(item => ["unsupported", "failed"].includes(item.state)).length;
   record(state, { id, actor: sender, category: "message", action: message.kind, summary: message.text,
-    taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0 });
+    taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0,
+    ...message.secretConfirmed && { evidence: secretEvidence } });
   refuseWakes(state, deliveries);
   return refused === deliveries.length ? `Recorded, but it cannot reach ${names}.`
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
@@ -88,14 +92,23 @@ function barrier(view: WorkspaceView, { to }: Message, agent: Agent | undefined)
     ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
 }
 
-// Fails every text that waited too long, before anything else can move or send
+// An agent that is not on this computer for certain. The next one of a role is none yet.
+function isAwayFromHere(view: WorkspaceView, id: string) {
+  const agent = findAgent(view, id);
+  return !!agent && !certainlyHere(view, agent);
+}
+
+// Fails every text that waited too long, and every confirmed secret whose role went to another computer, before anything else can move or send
 // it. Frozen time counts too. Returns whether there was one.
 export function expireWaiting(state: State) {
   let expired = false;
   for (const message of state.view.messages) {
-    if (state.view.now - message.at <= maxHoldMs || !message.deliveries.some(item => item.state === "queued")) continue;
-    settle(state, message, message.deliveries.map(item => item.state === "queued"
-      ? { ...item, state: "failed", reason: tooOld } : item));
+    const old = state.view.now - message.at > maxHoldMs;
+    const fails = (item: Delivery) => item.state === "queued" &&
+      (old || (message.secretConfirmed && isAwayFromHere(state.view, item.agent)));
+    if (!message.deliveries.some(fails)) continue;
+    settle(state, message, message.deliveries.map(item => fails(item)
+      ? { ...item, state: "failed", reason: old ? tooOld : secretStaysHere } : item));
     const entry = state.history.find(item => item.id === message.id);
     if (entry) entry.important = true;
     expired = true;

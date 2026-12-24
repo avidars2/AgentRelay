@@ -37,7 +37,9 @@ const body = {
   ackRequested: z.boolean()
 };
 // Strict, so a sender or actor field from a browser is refused, not ignored.
-export const intent = z.strictObject({ ...body, kind: z.literal("message"), expectedVersion: z.number() });
+// secretConfirmed exists here alone: what an agent writes has no such field.
+export const intent = z.strictObject({ ...body, kind: z.literal("message"), expectedVersion: z.number(),
+  secretConfirmed: z.literal(true).optional() });
 export const posted = z.strictObject({ ...body, sender: name,
   kind: z.enum(["instruction", "message", "coordination", "correction"]) });
 export type Posted = z.infer<typeof posted>;

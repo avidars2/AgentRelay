@@ -6,7 +6,7 @@ import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
 const kept = {
   freeze: ["enabled", "policyVersion"],
   decide: ["approvalId", "approved", "taskVersion", "policyVersion"],
-  message: ["to", "taskId", "replyTo", "ackRequested"],
+  message: ["to", "taskId", "replyTo", "ackRequested", "secretConfirmed"],
   create: [],
   deliver: ["taskVersion"],
   correct: ["taskVersion"],

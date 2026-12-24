@@ -22,6 +22,11 @@ export function elsewhere(view: WorkspaceView, agent: Known): string | null {
   return agent.kind || said || (place && agent.claims) ? place?.name ?? "a computer that is not reported" : null;
 }
 
+// The rule of the service for a text that looks like it holds a secret: a chat that
+// joined here, or a guest on this computer. Anything that is not known is not here.
+export const certainlyHere = (view: WorkspaceView, agent: Pick<Agent, "kind" | "machine">) =>
+  agent.kind === "client" || (agent.kind !== "remote" && machineOf(view, agent.machine)?.host === true);
+
 // Nothing shows which kind it is, and its computer is not linked, so the service
 // may not know it either and would refuse nothing. With a link it knows, and the
 // dialog shows its refusal.

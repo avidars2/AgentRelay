@@ -39,7 +39,8 @@ const schema = z.discriminatedUnion("kind", [
   intent("decide", { approvalId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
     approved: z.boolean(), note, ...task, ...policy }),
   intent("message", { to: address, text: z.string().trim().min(1).max(1600),
-    taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean() }),
+    taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean(),
+    secretConfirmed: z.literal(true).optional() }),
   intent("create", { task: z.strictObject({
     title: z.string().trim().min(1).max(120), instruction: note, work: z.enum(workKinds),
     repository: label, milestone: label, priority: z.literal([1, 2, 3]).nullable(),

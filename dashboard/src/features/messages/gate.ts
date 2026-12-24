@@ -1,4 +1,6 @@
 import type { Address, Capability, WorkspaceView } from "../../contracts";
+import { certainlyHere } from "../../shared/elsewhere";
+import { secretText } from "../../shared/secret";
 import type { Draft } from "./compose";
 import { barrier, reach, roleWait, type Target } from "./model";
 
@@ -33,6 +35,13 @@ export function sendGate(view: WorkspaceView, able: Capability, draft: Draft, to
     return { serious: true, gate: blocked("The task that you linked is not in this view any more. Remove that link first.") };
   }
   if (!draft.text.trim()) return { serious: false, gate: blocked("Write the message first.") };
+  const secret = secretText(draft.text);
+  const far = secret ? agents.filter(agent => !certainlyHere(view, agent)) : [];
+  if (far.length) {
+    return { serious: true, gate: blocked(`This text looks like it holds ${secret}. Such a text is never sent to another computer, and ` +
+      `${far.map(agent => agent.name).join(", ")} ${far.length === 1 ? "is" : "are"} not on this one, or that is not known. ` +
+      "Remove that part, or write to an agent on this computer.") };
+  }
   if (waiting) {
     return { serious: true, gate: blocked("This same message got no answer yet. Retry that request so it cannot be sent twice.") };
   }

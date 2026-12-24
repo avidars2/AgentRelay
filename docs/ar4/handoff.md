@@ -281,6 +281,10 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 17. While frozen, a message waits and is sent after resume.
 18. A reply does not count as acknowledgment of a task.
 19. Text that looks like a password or token is refused.
+    **Changed by the owner on 24 December 2026** for his own texts: the page warns
+    and he can send that one text anyway. It then stays as it is in the store, on the
+    page and in the history, which says that he confirmed it. It goes only to agents
+    on this computer. Texts of agents are still refused.
 20. Agents cannot write text to each other through AR6 sessions.
     **Changed by the owner on 24 December 2026** for chats that join through the
     connector of AR12. Once AR12 is built, they may write to each other where a
