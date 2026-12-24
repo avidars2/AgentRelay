@@ -31,9 +31,9 @@ const means = (tier: Tier) => {
 export function createSenders({ kinds, rules, clock }: { kinds: Pick<Kinds, "of">; rules: Pick<TextRules, "holder" | "limit">; clock: () => number }) {
   // SEAM for #64. The one place that decides whose requests count as those of the
   // orchestrator: a chat that joined this computer and is the primary one of that role.
-  // A supporting orchestrator does not direct, also one that was replaced. That is the
-  // coordinator's ruling, which the owner has yet to confirm. To turn it, take the second
-  // half of this line away, and the word "primary" in the statement of the one that directs.
+  // A supporting orchestrator does not direct, also one that was replaced. That
+  // holds for AR12. The owner decides after it how sub-orchestrators work, and that rule goes
+  // here too. Then look at the statements of both kinds of orchestrator below as well.
   // "Or a chat of a machine that is marked as the operator's own" goes here and, with
   // its words, into the branch for "remote" below. One without the other does nothing or
   // says something wrong. A message that the operator sent from his own computer needs
