@@ -7,8 +7,8 @@ const plain = (name: string) => name.trim().toLowerCase();
 // Its chat is not connected now. An ended session on an open connection is "expired".
 export const isAway = (agent: Agent) => agent.state === "offline";
 // The connector of a chat that is still open connects again by itself, after five
-// minutes at most (returnMs in src/connector/chat.ts). Nothing is offered before.
-export const returnMs = 5 * 60_000;
+// minutes at most (returnMs in src/connector/chat.ts). One more minute lets it finish.
+export const returnMs = 6 * 60_000;
 const longAway = (view: WorkspaceView, agent: Agent) =>
   agent.awaySince !== undefined && view.now - agent.awaySince >= returnMs;
 

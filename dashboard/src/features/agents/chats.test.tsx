@@ -127,12 +127,12 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
   expect(dialog.getByText(/Nobody has tried these steps in the VS Code panel/).parentElement)
-    .toHaveTextContent(/Waking was tried with simulated clients only\..*with a test kit, not with this plugin and this service\./);
+    .toHaveTextContent(/tried once in terminal sessions of the three clients and worked\. Chats of all three were also woken there, Claude Code and Codex by each other too, but in the VS Code panel waking was tried only with a test kit, not with this plugin and this service\./);
   expect(dialog.getByRole("list", { name: "Or do it by hand, once on this computer, Claude Code" })).toHaveTextContent(/Use this or the plugin, not both/);
   await user.click(dialog.getByRole("button", { name: "Copy: Plugin for one folder" }));
   expect(await navigator.clipboard.readText()).toBe('node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
   for (const [name, limit] of [["Claude Code", /plugin wakes a Claude Code chat/],
-    ["Codex", /codex queue.*You set up nothing.*as if you had typed it.*should not call listen/],
+    ["Codex", /codex queue.*You set up nothing for it: the dashboard finds the program by itself.*as if you had typed it.*should not call listen/],
     ["Antigravity", /only while it keeps listening.*never starts a shared Antigravity server/]] as const) {
     await user.click(dialog.getByRole("radio", { name }));
     expect(dialog.getByRole("list", { name: `Limits of ${name}` })).toHaveTextContent(limit);
@@ -145,6 +145,17 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   expect(other).toHaveTextContent(/The chat joins there.*its operator starts a session for it there.*you start a session for it here as well/);
   expect(other).toHaveTextContent(/only where both computers allow it.*Tasks never go to such a chat, only its own computer wakes it/);
   expect(within(dialog.getByRole("list", { name: "For each chat, Antigravity" })).getByRole("button", { name: "Copy: Join line" })).toBeVisible();
+  // The line that was tried with real clients comes first, and the other one says that it was not.
+  for (const client of setupClients) {
+    const step = setupsFor()[client].each.find(item => item.snippets)!;
+    expect(step.snippets!.map(item => [item.label, item.text.split(".")[0]])).toEqual([
+      ["Join line", "Join AgentRelay without a name and show me the fingerprint"],
+      ["Named join line, not tried", "Join AgentRelay with the name <name> and show me the fingerprint"]]);
+    expect(step.snippets!.map(item => item.text.includes("call listen"))).toEqual(Array(2).fill(client === "antigravity"));
+  }
+  const codex = setupsFor().codex.know[0]!;
+  expect(codex.text).toMatch(/^If a Codex chat is not woken.*“Waking and chains”.*“Program that wakes Codex”.*Only to use another one/);
+  expect(codex.snippets![0]!.text).toContain("--codex");
   await user.click(dialog.getByRole("button", { name: "Copy: For one folder" }));
   const copied = JSON.parse(await navigator.clipboard.readText());
   expect(copied.mcpServers.agentrelay).toMatchObject({ timeoutSeconds: -1, tools: { listen: { background: "always" } } });

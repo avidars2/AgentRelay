@@ -6,7 +6,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { DeviceActions, Fingerprints, Shown } from "./device";
 import { Platform } from "./list";
 import { SessionList } from "./sessions";
-import { agentsOn, authorization, connection, discovery, identityCase, trust, type Status } from "./status";
+import { agentsOn, authorization, connection, discovery, identityCase, trust, trustStop, type Status } from "./status";
 
 const state = ({ label, tone, detail }: Status) =>
   <><Chip tone={tone}>{label}</Chip> <span className="text-muted">{detail}</span></>;
@@ -56,6 +56,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
         {machine.presentedFingerprint && machine.presentedFingerprint !== machine.identityWarning?.fingerprint
           && <><code>{machine.presentedFingerprint}</code> presented now. </>}
         {!machine.fingerprint && !machine.presentedFingerprint && !machine.identityWarning && <Unknown />}
+        {machine.host && !machine.fingerprint && trustStop(view) !== null && " The reason is below."}
       </>]
     ]} />
     <DeviceActions machine={machine} />

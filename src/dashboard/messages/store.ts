@@ -11,6 +11,8 @@ export type MessageRow = {
   seq: number; operation: string; digest: string; sender: string; kind: string; address: string;
   body: string; at: number; task: string | null; reply_to: number | null; ack: number;
   superseded_by: number | null;
+  // 1 when the operator confirmed this text although it looks like it holds a secret.
+  confirmed: number;
 };
 export type DeliveryRow = {
   message: number; position: number; agent: string; copy: number; state: State;
@@ -27,7 +29,9 @@ export type Filter = { before: number | null; task: string | null; search: strin
   important: boolean; limit: number };
 
 // request is the transport's own replay identity. It is unique, so one
-// outcome can never settle two deliveries. No column holds a secret.
+// outcome can never settle two deliveries. No column holds a secret, except the
+// body of a text that the operator confirmed. dash_confirmed names those. It is a
+// table of its own, so an older version still opens the store and masks them on the page.
 const schema = `
   CREATE TABLE IF NOT EXISTS dash_messages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,6 +47,7 @@ const schema = `
     ack INTEGER NOT NULL,
     superseded_by INTEGER REFERENCES dash_messages (seq)
   );
+  CREATE TABLE IF NOT EXISTS dash_confirmed (message INTEGER PRIMARY KEY REFERENCES dash_messages (seq));
   CREATE INDEX IF NOT EXISTS dash_messages_task ON dash_messages (task, seq) WHERE task IS NOT NULL;
   CREATE TABLE IF NOT EXISTS dash_deliveries (
     message INTEGER NOT NULL REFERENCES dash_messages (seq),
@@ -92,16 +97,20 @@ export function openStore(db: DatabaseSync) {
       run: (...values: SQLInputValue[]) => statement.run(...values)
     };
   };
+  const row = "m.*, EXISTS (SELECT 1 FROM dash_confirmed c WHERE c.message = m.seq) AS confirmed";
+  const confirmText = prepare("INSERT INTO dash_confirmed (message) VALUES (?)");
+  // Asked for each waiting text, so this costs no statement. Few texts are in it.
+  const confirmed = new Set(prepare<{ message: number }>("SELECT message FROM dash_confirmed").all().map(item => item.message));
   const insertMessage = prepare(`INSERT INTO dash_messages
     (operation, digest, sender, kind, address, body, at, task, reply_to, ack) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertDelivery = prepare(`INSERT INTO dash_deliveries
     (message, agent, position, copy, state, reason, changed) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-  const byOperation = prepare<MessageRow>("SELECT * FROM dash_messages WHERE operation = ?");
-  const bySeq = prepare<MessageRow>("SELECT * FROM dash_messages WHERE seq = ?");
+  const byOperation = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m WHERE m.operation = ?`);
+  const bySeq = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m WHERE m.seq = ?`);
   const total = prepare<{ total: number }>("SELECT COUNT(*) AS total FROM dash_messages");
   const newest = prepare<MessageRow>(
-    "SELECT * FROM (SELECT * FROM dash_messages ORDER BY seq DESC LIMIT ?) ORDER BY seq");
-  const page = prepare<MessageRow>(`SELECT * FROM dash_messages m
+    `SELECT * FROM (SELECT ${row} FROM dash_messages m ORDER BY m.seq DESC LIMIT ?) ORDER BY seq`);
+  const page = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m
     WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
       AND (?3 IS NULL OR m.body LIKE ?3 ESCAPE '\\' OR m.sender LIKE ?3 ESCAPE '\\'
         OR m.kind LIKE ?3 ESCAPE '\\' OR m.task LIKE ?3 ESCAPE '\\')
@@ -178,10 +187,15 @@ export function openStore(db: DatabaseSync) {
         throw error;
       }
     },
-    insertMessage(row: Omit<MessageRow, "seq" | "superseded_by">) {
+    insertMessage(row: Omit<MessageRow, "seq" | "superseded_by" | "confirmed">) {
       return Number(insertMessage.run(row.operation, row.digest, row.sender, row.kind, row.address, row.body,
         row.at, row.task, row.reply_to, row.ack).lastInsertRowid);
     },
+    // In the transaction of its text. Call remember() after it, because a rollback
+    // gives the number to another text.
+    confirmText(message: number) { confirmText.run(message); },
+    remember(message: number) { confirmed.add(message); },
+    isConfirmed: (message: number) => confirmed.has(message),
     insertDelivery(row: Omit<DeliveryRow, "request" | "moved_from">) {
       insertDelivery.run(row.message, row.agent, row.position, row.copy, row.state, row.reason, row.changed);
     },

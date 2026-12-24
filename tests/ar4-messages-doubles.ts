@@ -87,7 +87,9 @@ export function intent(to: Address | string, text: string, extra: Partial<Messag
 
 // A real SQLite file in a disposable directory, so a restart can reopen it.
 export function setup(t: TestContext, options: { frozen?: boolean; orchestrator?: string | null;
-  primaries?: Partial<Record<Role, string>> } = {}) {
+  primaries?: Partial<Record<Role, string>>;
+  // Agents that are on another computer.
+  elsewhere?: Set<string> } = {}) {
   // Who is primary now. A test changes it like the task service would, without telling anybody.
   const primaries: Partial<Record<Role, string>> = { ...options.primaries,
     ...options.orchestrator ? { orchestrator: options.orchestrator } : {} };
@@ -98,7 +100,7 @@ export function setup(t: TestContext, options: { frozen?: boolean; orchestrator?
   function start(frozen: boolean) {
     const double = fakeTransport();
     const provider = createMessageProvider({ db, transport: double.transport, frozen,
-      primary: role => primaries[role] ?? null, clock: time.clock, timers: time.timers });
+      primary: role => primaries[role] ?? null, isHere: agent => !options.elsewhere?.has(agent), clock: time.clock, timers: time.timers });
     let changes = 0;
     provider.onChange(() => { changes++; });
     return { ...double, provider, db, changes: () => changes };

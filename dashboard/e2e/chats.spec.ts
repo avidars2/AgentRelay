@@ -119,7 +119,38 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Set up the connector of AgentRelay for this folder only\./);
     await dialog.getByRole("button", { name: "Copy: Join line" }).click();
     await expect(dialog.getByText("Copied.")).toHaveCount(2);
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Join AgentRelay with the name <name>.* call listen /);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Join AgentRelay without a name .* call listen /);
+  });
+
+  test("a text that looks like a secret needs its own tick, and is marked afterwards", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Messages", scenario);
+    // Built here so no file holds anything that looks like a real credential.
+    const words = `Use gh${"p_"}${"aBcDeFgHiJkLmNoPqRsTuVwXyZ0123"} for the upload.`;
+    await page.getByRole("radio", { name: "One agent" }).check();
+    await page.getByRole("combobox", { name: "Agent", exact: true }).selectOption("iris");
+    await page.getByRole("textbox", { name: "Message" }).fill(words);
+    await page.getByRole("button", { name: "Review and send" }).click();
+    const dialog = page.getByRole("dialog", { name: "Send this instruction" });
+    await expect(dialog.getByRole("group", { name: "This text looks like it holds a secret" })).toContainText("a GitHub token");
+    const confirm = dialog.getByRole("button", { name: "Send to Iris" });
+    await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await sound(page);
+    await look(page, `${design}-secret`);
+    await dialog.getByRole("checkbox", { name: /^Send exactly this text to Iris/ }).check();
+    await sound(page);
+    await look(page, `${design}-secret-full`, true);
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    const sent = page.getByRole("article").filter({ hasText: words });
+    await expect(sent).toContainText("You confirmed that it should be sent.");
+    await sound(page);
+    await look(page, `${design}-secret-thread`, true);
+    await goTo(page, "History");
+    await expect(page.getByRole("listitem").filter({ hasText: words })).toContainText("The operator was warned and confirmed that it should be sent.");
+    await sound(page);
+    await look(page, `${design}-secret-history`);
+    expect(seen).toEqual({ problems: [], outside: [] });
   });
 
   test("one chat wakes, one waits, and a refused wake says why", async ({ page }) => {
