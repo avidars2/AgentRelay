@@ -9,13 +9,15 @@ export type Contrast = {
   // The lowest ratio of text that is not in an unavailable control.
   lowest: Low | null;
   failing: Low[];
+  // The texts that were asked for by name.
+  named: Low[];
   // Unavailable controls. WCAG exempts them, so they are reported and never fail.
   inactive: number | null;
 };
 
 // Measures every piece of text that is drawn now, against what is painted behind it.
-export function contrast(page: Page): Promise<Contrast> {
-  return page.evaluate(limits => {
+export function contrast(page: Page, names: string[] = []): Promise<Contrast> {
+  return page.evaluate(({ limits, names }) => {
     type Colour = [number, number, number, number];
     const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
     const known = new Map<string, Colour>();
@@ -69,8 +71,8 @@ export function contrast(page: Page): Promise<Contrast> {
     document.head.append(all);
     const name = (element: Element) => element.tagName.toLowerCase() +
       (typeof element.className === "string" && element.className ? "." + element.className.trim().split(/\s+/).join(".") : "");
-    const result: { measured: number; lowest: Low | null; failing: Low[]; inactive: number | null } =
-      { measured: 0, lowest: null, failing: [], inactive: null };
+    const result: { measured: number; lowest: Low | null; failing: Low[]; named: Low[]; inactive: number | null } =
+      { measured: 0, lowest: null, failing: [], named: [], inactive: null };
     const measure = (element: Element, text: string, box: DOMRect, front: string) => {
       const style = getComputedStyle(element);
       if (!box.width || !box.height || style.visibility !== "visible" || element.closest(".sr-only")) return;
@@ -101,6 +103,7 @@ export function contrast(page: Page): Promise<Contrast> {
         front: print(shown), back: print(back), where: parents.slice(0, 3).map(name).join(" < ") };
       if (!result.lowest || low.ratio - low.needs < result.lowest.ratio - result.lowest.needs) result.lowest = low;
       if (worst < needs) result.failing.push(low);
+      if (names.includes(low.text)) result.named.push(low);
     };
     type Low = { text: string; ratio: number; needs: number; front: string; back: string; where: string };
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -120,7 +123,7 @@ export function contrast(page: Page): Promise<Contrast> {
     }
     all.remove();
     return result;
-  }, threshold);
+  }, { limits: threshold, names });
 }
 
 // How far the page itself can be scrolled sideways, in pixels.

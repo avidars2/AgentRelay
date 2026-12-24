@@ -11,19 +11,20 @@ for (const design of variations) for (const scenario of scenarios) {
     await open(page, design, "Overview", scenario);
     const total = { tried: 0, off: 0, chosen: 0 };
     const done = new Set<string>(), outside = new Set<string>();
-    let covered = 0;
+    let confirmed = 0;
     for (const section of sections) {
       const result = await crawl(page, design, section, scenario, { depth: 3, frame: section === "Overview", done });
       for (const key of ["tried", "off", "chosen"] as const) total[key] += result[key];
       result.outside.forEach(name => outside.add(name));
-      // Recorded failure R3. The control works once the notice is gone.
-      covered += result.covered.length;
+      // Finding R3. A confirmation can lie over a control until it leaves. A notice that stays may not.
+      confirmed += result.confirmed.length;
+      expect.soft(result.stuck, `${section}, under a notice that stays`).toEqual([]);
       expect.soft(result.dead, section).toEqual([]);
     }
     expect(total.tried).toBeGreaterThan(100);
     // The credit of the map library is the one way out of the page, and only in design C.
     expect([...outside]).toEqual(design === "C" ? ["React Flow attribution"] : []);
     expect(seen).toEqual({ problems: [], outside: [] });
-    record("controls", { design, scenario, covered, ...total });
+    record("controls", { design, scenario, confirmed, ...total });
   });
 }

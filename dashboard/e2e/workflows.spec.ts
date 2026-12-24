@@ -23,7 +23,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
   });
   // The larger size is checked in the same way, but not pictured.
   const picture = async (page: Page, name: string) => {
-    if (size.width === 1280) await shot(page, `workflow-${design}-${name}-${sizeName(size)}`);
+    if (size.width === 1280 || design === "B" && name === "denial") await shot(page, `workflow-${design}-${name}-${sizeName(size)}`);
   };
 
   test("normal: create a task, approve a request and send a message", async ({ page }) => {
@@ -111,8 +111,12 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     expect((await dialog(page).getByRole("alert").innerText()).replace("Not done.", "").trim().length).toBeGreaterThan(20);
     await expect(dialog(page).getByRole("button", { name: "Review the latest state" })).toBeVisible();
     await picture(page, "denial");
-    // Recorded failure R4: with the refusal in it, the dialog can be higher than the window. It scrolls.
-    record("dialog", { design, size: sizeName(size), hidden: await dialog(page).evaluate(item => item.scrollHeight - item.clientHeight) });
+    // Finding R4. With the refusal in it, the dialog and what it can do are still in sight as a whole. Only its text may scroll.
+    expect(await dialog(page).evaluate(item => item.scrollHeight - item.clientHeight)).toBeLessThanOrEqual(0);
+    await expect(dialog(page)).toBeInViewport({ ratio: 1 });
+    for (const button of await dialog(page).locator(".dialog-actions").getByRole("button").all()) await expect(button).toBeInViewport({ ratio: 1 });
+    record("finding", { id: "R4", design, size: sizeName(size), what: "text of the refused dialog that has to be scrolled",
+      value: `${await dialog(page).locator(".dialog-body").evaluate(item => item.scrollHeight - item.clientHeight)} px` });
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
     await expect(results(page)).toContainText("Not done");

@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { scenarios } from "../../src/contracts";
 import { evidenceFolder } from "./evidence";
-import { known } from "./known";
 
 type Row = Record<string, string | number | string[]>;
 
@@ -25,7 +24,7 @@ export default class EvidenceReporter implements Reporter {
     // A row is a claim that everything in it passed.
     if (result.status !== "passed") this.failed.push(test.title);
     else for (const { type, description } of result.annotations) {
-      if (["cell", "controls", "focus", "dialog"].includes(type) && description) (this.rows[type] ??= []).push(JSON.parse(description));
+      if (["cell", "controls", "focus", "finding"].includes(type) && description) (this.rows[type] ??= []).push(JSON.parse(description));
       if (type === "browser" && description) this.browser = description;
     }
     if (test.location.file.endsWith("workflows.spec.ts")) {
@@ -49,30 +48,29 @@ Written by the evidence run. Do not edit. [README.md](README.md) explains it.
 
 - Run: ${result.status}. Tests: ${counts}.
 - Not passed, and therefore without a row below: ${this.failed.join("; ") || "nothing"}.
+- Made at commit: ${git("rev-parse", "--short", "HEAD")}${git("status", "--porcelain", "--", ":/dashboard") ? ", with changes in dashboard/ that are not committed" : ""}.
 - Last commit that changed \`dashboard/src\`: ${git("log", "-1", "--format=%h %s", "--", ":/dashboard/src")}${
   git("status", "--porcelain", "--", ":/dashboard/src") ? ", with changes that are not committed" : ""}.
 - Browser: ${this.browser}, headless. System: ${process.platform} ${process.arch}, Node ${process.version}.
 
-## Recorded failures
+## Findings, measured again
 
-${table(["Failure", "Designs", "Section", "Text", "Cells where it was seen"], known.map(item => [item.id, item.designs.join(", "),
-  item.section, item.text, cells.filter(cell => (cell.recorded as string[]).includes(item.id)).length || "none, remove the entry"]).concat([["R3", "see Controls", "any", "a notice over a control",
-  `${sorted("controls").filter(row => row.covered).length} of ${sorted("controls").length} scenarios under Controls`],
-  ["R4", sorted("dialog").filter(row => row.hidden).map(row => `${row.design} at ${row.size}`).join(", ") || "none", "Approvals",
-    "a refused decision", `${sorted("dialog").filter(row => row.hidden).map(row => `${row.hidden} px`).join(", ") || "0 px"} below the edge of the dialog`]]))}
+R1 to R4 are explained in the README.
+
+${table(["Finding", "Design", "Size", "Measured", "Value"], sorted("finding").sort((a, b) => `${a.id}${a.what}`.localeCompare(`${b.id}${b.what}`)).map(row =>
+  [row.id, row.design, row.size, row.what, row.value] as (string | number)[]))}
 
 ## Cells
 
-Each row passed all checks of the matrix in all eight sections, apart from the recorded failures. Contrast is the
-lowest ratio in the sections without a recorded failure.
+Each row passed all checks of the matrix in all eight sections. Contrast is the lowest ratio.
 
-${table(["Design", "Scenario", "Size", "Texts measured", "Lowest contrast", "Tab stops", "Recorded failures"], cells.map(cell =>
-  [cell.design, cell.scenario, cell.size, cell.texts, cell.lowest, cell.stops, [...cell.recorded as string[]].sort().join(", ") || "none"] as (string | number)[]))}
+${table(["Design", "Scenario", "Size", "Texts measured", "Lowest contrast", "Tab stops"], cells.map(cell =>
+  [cell.design, cell.scenario, cell.size, cell.texts, cell.lowest, cell.stops] as (string | number)[]))}
 
 ## Controls
 
-${table(["Design", "Scenario", "Used, each with an effect", "Unavailable, each with a reason", "Already chosen", "Under a notice (R3)"], sorted("controls").map(row =>
-  [row.design, row.scenario, row.tried, row.off, row.chosen, row.covered] as (string | number)[]))}
+${table(["Design", "Scenario", "Used, each with an effect", "Unavailable, each with a reason", "Already chosen", "Under a confirmation until it leaves (R3)"], sorted("controls").map(row =>
+  [row.design, row.scenario, row.tried, row.off, row.chosen, row.confirmed] as (string | number)[]))}
 
 ## Focus
 

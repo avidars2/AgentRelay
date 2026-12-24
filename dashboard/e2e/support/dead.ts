@@ -14,8 +14,9 @@ export type Control = {
 };
 export type Dead = { path: string[]; why: string };
 export type Crawl = { tried: number; off: number; chosen: number; outside: string[];
-  // Controls that lay under the result of an earlier action. Used after that result was dismissed.
-  covered: string[]; dead: Dead[] };
+  // Controls that lay under the result of an earlier action, also after a scroll. Used after that result was
+  // dismissed. A confirmation leaves by itself. Any other notice stays, and must leave room to scroll.
+  confirmed: string[]; stuck: string[]; dead: Dead[] };
 
 const selector = "a[href], button, input, select, textarea, summary, [role=menuitem], [role=row][tabindex], [role=option]";
 
@@ -95,20 +96,21 @@ async function use(page: Page, control: Control) {
   await target.locator("xpath=ancestor::label[1]").click({ timeout: 3000 });
 }
 
-// True when a notice still lies over the control after the page was scrolled to show it.
+// The kind of the notice that still lies over the control after the page was scrolled to show it.
 const underNotice = (page: Page, index: number) => page.evaluate(index => {
   const item = document.querySelector(`[data-probe="${index}"]`)!;
-  if (!document.querySelector(".notice") || item.closest(".notice, [role=dialog], [role=menu]")) return false;
+  if (!document.querySelector(".notice") || item.closest(".notice, [role=dialog], [role=menu]")) return null;
   const box = () => item.getBoundingClientRect();
-  if (box().bottom > innerHeight || box().top < 0) item.scrollIntoView({ block: "center" });
-  return !!document.elementFromPoint(box().x + box().width / 2, box().y + box().height / 2)?.closest(".notice");
+  const over = () => document.elementFromPoint(box().x + box().width / 2, box().y + box().height / 2)?.closest<HTMLElement>(".notice");
+  if (box().bottom > innerHeight || box().top < 0 || over()) item.scrollIntoView({ block: "center" });
+  return over()?.dataset.tone ?? null;
 }, index);
 
 // Uses every control of a section once, then everything that this opened, up to the given depth.
 // Each path starts from the untouched scenario.
 export async function crawl(page: Page, design: Variation, section: Section, scenario: Scenario,
   { depth, frame, done }: { depth: number; frame: boolean; done: Set<string> }): Promise<Crawl> {
-  const result: Crawl = { tried: 0, off: 0, chosen: 0, outside: [], covered: [], dead: [] };
+  const result: Crawl = { tried: 0, off: 0, chosen: 0, outside: [], confirmed: [], stuck: [], dead: [] };
   const elsewhere: Section = section === "Settings" ? "Machines" : "Settings";
   const start = async () => {
     // Leaving the section and the design drops what only the view remembers. Reset restores the scenario.
@@ -151,8 +153,9 @@ export async function crawl(page: Page, design: Variation, section: Section, sce
         found = shown.find(item => item.key === step.key && item.index === step.index) ?? shown.find(item => item.key === step.key);
         if (!found) break;
         before = await look(page, found.index);
-        if (await underNotice(page, found.index)) {
-          result.covered.push(names.join(" > "));
+        const over = await underNotice(page, found.index);
+        if (over) {
+          result[over === "ok" ? "confirmed" : "stuck"].push(names.join(" > "));
           await page.locator(".notice").getByRole("button", { name: /^Dismiss/ }).first().click();
           before = await look(page, found.index);
         }

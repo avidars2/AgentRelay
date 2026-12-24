@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { open, sizeName, sizes, variations } from "./support/cells";
-import { evidenceFolder, shot } from "./support/evidence";
+import { variations } from "./support/cells";
+import { evidenceFolder } from "./support/evidence";
 
 const names = { A: "Command Center", B: "Workspace", C: "Mission Control", D: "Catch-up" };
 const rows = [["Normal day", "normal-day"], ["Laptop offline", "laptop-offline"]] as const;
@@ -28,25 +28,4 @@ test("contact sheet of the four designs", async ({ page }) => {
   await expect.poll(() => page.locator("img").evaluateAll(all =>
     all.every(item => (item as HTMLImageElement).naturalWidth === 1280))).toBe(true);
   await page.screenshot({ path: `${evidenceFolder}contact-sheet.png`, fullPage: true });
-});
-
-// One picture of each recorded failure, for the owner of the component.
-test("recorded failure R1, the hint in the search field of Tasks", async ({ page }) => {
-  await open(page, "B", "Tasks", "Normal day");
-  await page.locator(".task-filters").screenshot({ path: `${evidenceFolder}failure-R1-B-normal-day-1280x800.png` });
-});
-test("recorded failure R2, the credit of the map library", async ({ page }) => {
-  await open(page, "C", "Overview", "Normal day");
-  const box = (await page.locator(".react-flow__attribution").boundingBox())!;
-  await page.screenshot({ path: `${evidenceFolder}failure-R2-C-normal-day-1280x800.png`,
-    clip: { x: box.x - 240, y: box.y - 100, width: 240 + box.width, height: 100 + box.height } });
-});
-for (const size of sizes) test(`recorded failure R3, a notice over a control, ${sizeName(size)}`, async ({ page }) => {
-  await page.setViewportSize(size);
-  await open(page, "B", "Machines", "Normal day");
-  await page.getByRole("button", { name: "Revoke the session of Iris" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
-  await expect(page.locator(".notice")).toBeVisible();
-  await page.getByRole("main").evaluate(item => item.scrollTo(0, item.scrollHeight));
-  await shot(page, `failure-R3-B-normal-day-${sizeName(size)}`);
 });

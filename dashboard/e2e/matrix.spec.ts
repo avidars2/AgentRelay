@@ -2,7 +2,6 @@ import { expect, test } from "@playwright/test";
 import { contrast, cut, sideways, walk } from "./support/audit";
 import { goTo, open, ready, scenarios, sections, sizeName, sizes, slug, variations, watch, type Scenario, type Section } from "./support/cells";
 import { record, shot } from "./support/evidence";
-import { knownContrast } from "./support/known";
 
 // A selection, so that the files stay small. README.md of the evidence names it.
 const large: Scenario[] = ["Normal day", "Laptop offline"];
@@ -22,7 +21,6 @@ for (const size of sizes) for (const design of variations) for (const scenario o
     }
     await goTo(page, "Overview");
     let stops = 0, texts = 0, lowest = Infinity;
-    const recorded = new Set<string>();
     for (const section of sections) await test.step(section, async () => {
       if (section !== "Overview") await goTo(page, section);
       await ready(page, design, section, scenario);
@@ -32,13 +30,8 @@ for (const size of sizes) for (const design of variations) for (const scenario o
       expect.soft(await cut(page), "text is cut without a sign").toEqual([]);
       const colours = await contrast(page);
       texts += colours.measured;
-      const failing = colours.failing.filter(low => {
-        const id = knownContrast(design, section, low);
-        if (id) recorded.add(id);
-        return !id;
-      });
-      expect.soft(failing, "text below WCAG AA").toEqual([]);
-      if (!colours.failing.length && colours.lowest) lowest = Math.min(lowest, colours.lowest.ratio);
+      expect.soft(colours.failing, "text below WCAG AA").toEqual([]);
+      if (colours.lowest) lowest = Math.min(lowest, colours.lowest.ratio);
       const keyboard = await walk(page);
       stops += keyboard.stops;
       expect.soft(keyboard.stops, "Tab stops").toBeGreaterThan(sections.length);
@@ -48,6 +41,6 @@ for (const size of sizes) for (const design of variations) for (const scenario o
     });
     expect(seen).toEqual({ problems: [], outside: [] });
     test.info().annotations.push({ type: "browser", description: `Chromium ${browser.version()}` });
-    record("cell", { design, scenario, size: sizeName(size), texts, lowest, stops, recorded: [...recorded] });
+    record("cell", { design, scenario, size: sizeName(size), texts, lowest, stops });
   });
 }
