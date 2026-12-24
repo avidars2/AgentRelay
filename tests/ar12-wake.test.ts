@@ -40,7 +40,7 @@ test("a waiting text wakes the Codex thread of its agent with the fixed notice a
   assert.equal((await sable.who.call("inbox")).texts!.length, 0);
   assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "wait read": 1 });
   f.settled("a proven wake");
-  // An inbox call without a wake counts nothing.
+  // An inbox call that finds nothing counts nothing.
   await sable.who.call("inbox");
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex read": 1, "wait read": 1 }, 2]);
   await codex.ran(1);
@@ -58,7 +58,8 @@ test("one wake for each text, and no second notice behind one that nobody has re
   await act(f, { kind: "freeze", enabled: true });
   await act(f, { kind: "freeze", enabled: false });
   await codex.ran(1);
-  // Read, and what came meanwhile was read with it.
+  // Read, and what came meanwhile was read with it. No wake was asked for that, so
+  // the look counts for itself.
   assert.equal((await who.reads()).length, 3);
   quiet(f);
   await tell(f, id, "Four");
@@ -69,10 +70,10 @@ test("one wake for each text, and no second notice behind one that nobody has re
   f.time.advance(hour);
   f.settled("a wake that nobody read");
   await codex.ran(3);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "codex refused": 1, "codex unread": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "codex refused": 1, "codex unread": 1, "inbox read": 1 });
   f.time.advance(hour);
   await codex.ran(3);
-  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "codex refused": 1, "codex unread": 2 });
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1, "codex refused": 1, "codex unread": 2, "inbox read": 1 });
   assert.equal(reported(f, "Sable").wakes!.lastHour, 0);
 });
 
@@ -214,9 +215,10 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   const waking = () => (f.view() as unknown as { waking: object }).waking;
   const total = (lastHour: number) => ({ perHour: 100, most: 600, lastHour, roomAt: null });
   const programs = { programs: [{ program: codex.program, from: "named", version: null }], refused: [] };
-  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0), codex: programs });
+  const inboxHold = { minutes: 10, least: 5, most: 60 };
+  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0), inboxHold, codex: programs });
   await act(f, { kind: "wake_all", enabled: false });
-  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0), codex: programs });
+  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0), inboxHold, codex: programs });
   await tell(f, sable.id, "One");
   await tell(f, iris.id, "One");
   await codex.ran(0);
@@ -237,7 +239,7 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await act(f, { kind: "wake", agentId: iris.id, enabled: false, perHour: 7 });
   await act(f, { kind: "wake_all", enabled: false });
   await f.restart();
-  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2), codex: programs }]);
+  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2), inboxHold, codex: programs }]);
   open = watch(await chat(f, iris.who.identity, claudeHello("session-iris")));
   await settle();
   assert.equal(open.done, false);
@@ -625,7 +627,7 @@ test("a Codex chat in a turn collects no notices", slow, async t => {
   // Nothing else happens. The service looks again by itself.
   f.time.advance(1);
   await codex.ran(2);
-  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1 });
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1, "codex read": 1, "inbox read": 34 });
 });
 
 test("a key that names a second Codex chat does not have that one woken", slow, async t => {

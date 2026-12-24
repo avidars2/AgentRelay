@@ -11,6 +11,7 @@ import {
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
 import { limiter } from "./frames.js";
+import type { Look } from "../wake/index.js";
 import type { Kinds } from "./router.js";
 import type { Grant, TextRules } from "./rules.js";
 
@@ -54,6 +55,10 @@ const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "froze
 // for both limits, so that nobody learns what other agents did.
 const limitedNow = "Texts wait, but the wakes of this hour are used up. Do not call wait again in this turn. The texts come when there is " +
   "room again, or when the user asks this chat to look.";
+
+// The same for a look at the inbox. The time is that of its own last look.
+const limitedLook = (until: string) => "More texts wait, but the wakes of this hour are used up. Do not call inbox again before " + until +
+  ". Then a look gets them. Tell the user, and go on without them. If there is room earlier, a notice comes where this chat can be woken.";
 
 // hand: gives it what waits, if a limit allows that. first: the chat calls it just now.
 type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void;
@@ -113,9 +118,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // Decides whether a wait may say that a text waits, and hears of each inbox
   // call that was answered.
   // mayHand: whether a wait may hand over what waits now. hasRoom: whether it may take
-  // a text that comes just now. count: it does. limited: a limit is why it did not.
+  // a text that comes just now. look: what a look at the inbox may take. count: it does. limited: a limit is why it did not.
   wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void; mayHand(agent: string, first: boolean): boolean;
-    hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean };
+    look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean };
   nameOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
@@ -353,9 +358,12 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // Opens the way for texts of this agent into one answer. admits() may refuse one,
   // which then goes on waiting.
-  function collect(agent: string, admits = () => true) {
+  function collect(agent: string, admits: (text: string) => boolean) {
     const { texts, add } = page();
-    const asked = transport.ask(agent, { add: (text: Outbound) => admits() && add(handed(text.delivery.split(":")[0]!, text.copy, false)) });
+    const asked = transport.ask(agent, { add(text: Outbound) {
+      const id = text.delivery.split(":")[0]!;
+      return admits(id) && add(handed(id, text.copy, false));
+    } });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
       // between leaves them unknown, never lost and never handed over twice.
@@ -378,13 +386,15 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       }
       return;
     }
-    const open = collect(agent);
+    const look = wakes.look(agent);
+    const open = collect(agent, look.takes);
     let looked = false, sent = false;
     try {
       open.offer();
+      look.count(open.texts.map(({ message }) => message));
       looked = true;
     } finally {
-      open.close(() => sent = looked && answer(caller, id, answered(agent, open.texts)));
+      open.close(() => sent = looked && answer(caller, id, { ...answered(agent, open.texts), ...look.until !== null && { reason: limitedLook(look.until) } }));
     }
     if (sent) storeAfter(true, () => wakes.read(agent));
   }

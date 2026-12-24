@@ -191,6 +191,36 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(panel).not.toContainText("reached its wakes");
   });
 
+  test("a chat that looks at a limit gets texts once in the time that is set here", async ({ page }) => {
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    await expect(panel).toContainText("Once in 10 minutes for each chat");
+    await simulate(page, /^Use up the wakes of the workspace/);
+    for (const [count, waits] of [["101", "None"], ["101", "1 text"]] as const) {
+      await simulate(page, /^Send a text from Sable to Iris/);
+      await simulate(page, /^Ask Iris to look/);
+      await expect(panel).toContainText(`The whole workspace had ${count} of its 100 wakes`);
+      await page.getByRole("button", { name: /^Iris/ }).first().click();
+      if (waits !== "None") await expect(page.getByRole("list", { name: "Texts that wait for Iris" })).toBeVisible();
+      else await expect(page.getByRole("list", { name: "Texts that wait for Iris" })).toHaveCount(0);
+    }
+    await panel.getByRole("button", { name: "Change the time" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change the time between looks" });
+    const field = dialog.getByLabel(/Minutes between two looks at a limit/);
+    await field.fill("61");
+    await dialog.getByRole("button", { name: "Save the time" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Choose 5 to 60 minutes between two looks at a limit.");
+    await field.fill("30");
+    await expect(dialog).toContainText("at most 2 extra times an hour");
+    await sound(page);
+    await look(page, `${design}-hold-dialog`);
+    await dialog.getByRole("button", { name: "Save the time" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(panel).toContainText("Once in 30 minutes for each chat");
+    await sound(page);
+    await look(page, `${design}-hold`, true);
+  });
+
   test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });

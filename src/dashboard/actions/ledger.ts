@@ -28,6 +28,7 @@ const kept = {
   wake: ["enabled", "perHour", "policyVersion"],
   wake_all: ["enabled", "policyVersion"],
   wake_total: ["perHour", "policyVersion"],
+  inbox_hold: ["minutes", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
   device: ["action"]

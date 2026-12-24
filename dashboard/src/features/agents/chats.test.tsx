@@ -437,6 +437,21 @@ test("the total is changed for the whole workspace, and the dialog says when a n
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "wake_total", perHour: 2, policyVersion: view.policyVersion });
 });
 
+test("the time between two looks at a limit is shown with what it trades, and changed", async () => {
+  const { user, submit, view } = show();
+  const trade = "“Look now” in a chat always works at least once in 10 minutes, and a chat that loops on its inbox gets texts at most 6 extra times an hour.";
+  expect(within(screen.getByRole("region", { name: "Waking and chains" })).getByText(trade)).toBeVisible();
+  const dialog = await openText(user, "Change the time");
+  const field = dialog.getByLabelText(/Minutes between two looks at a limit/);
+  await user.type(field, "4");
+  expect(dialog.getByText("Choose 5 to 60 minutes.")).toBeVisible();
+  await user.clear(field);
+  await user.type(field, "60");
+  expect(dialog.getByText(/at least once in 60 minutes, and .* at most 1 extra time an hour\.$/)).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Save the time" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "inbox_hold", minutes: 60, policyVersion: view.policyVersion });
+});
+
 test("a limit is said not to hold back the operator's own text, and another rule is named when it does", async () => {
   const why = "It had 30 wakes in the last hour, which is its limit.", other = "This chat did not read its last two wakes.";
   const { user, later } = show(view => {
@@ -516,7 +531,7 @@ test("texts that a waiting chat took are named beside its wakes, and both dialog
     .toMatchObject([{ total: "2 wakes", detail: "2 read, 1 refused", route: "the wait tool, in a turn that went on" }]);
   for (const name of ["Change waking", "Change the total"]) {
     const { user } = show();
-    expect((await openText(user, name)).getByText(/takes with the wait tool, without ending its turn, count as a wake too\./)).toBeVisible();
+    expect((await openText(user, name)).getByText(/takes without being woken for them, with the tools wait or inbox, count as a wake too\./)).toBeVisible();
     cleanup();
   }
 });
@@ -533,8 +548,8 @@ test("a limit that the Claude Code plugin cannot reach says so", async () => {
 });
 
 test("the controls for waking say why they are unavailable", async () => {
-  const { user } = show(view => { view.capabilities.wake = view.capabilities.wake_all = view.capabilities.wake_total = off; });
-  for (const name of ["Change waking", "Turn waking off for all", "Change the total"]) {
+  const { user } = show(view => { view.capabilities.wake = view.capabilities.wake_all = view.capabilities.wake_total = view.capabilities.inbox_hold = off; });
+  for (const name of ["Change waking", "Turn waking off for all", "Change the total", "Change the time"]) {
     const button = screen.getByRole("button", { name });
     expect(button).toHaveAccessibleDescription("Not here.");
     await user.click(button);

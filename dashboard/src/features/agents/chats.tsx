@@ -103,7 +103,7 @@ export function WakeFields({ draft, change, most, claims, total }: {
     {hint && <p className="agent-why">{hint}</p>}
     {draft.enabled && claims?.wake === "claude-code" && (wholeNumber(draft.perHour) ?? 0) > 60 &&
       <p className="agent-why">The Claude Code plugin sends at most one notice a minute, so this chat is woken about 60 times an hour at most.</p>}
-    {draft.enabled && <Field label="Most wakes in one hour" hint={"Each wake costs a few model calls of that chat. Texts that it takes with the wait tool, without ending its turn, count as a wake too." +
+    {draft.enabled && <Field label="Most wakes in one hour" hint={"Each wake costs a few model calls of that chat. Texts that it takes without being woken for them, with the tools wait or inbox, count as a wake too." +
       (most === null ? "" : ` The service accepts up to ${most}.`)}>
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
         onChange={event => change({ ...draft, perHour: event.target.value })} /></Field>}
@@ -273,7 +273,7 @@ function WakeTotalRow() {
         return <>
           <p>All chats of this workspace together may be woken this many times in an hour. The limit of each agent stays.
             Now it is {now.perHour}, and {now.lastHour} {now.lastHour === 1 ? "was" : "were"} spent in the last hour.</p>
-          <Field label="Most wakes in one hour, all agents together" hint={`Each wake is a turn of that chat and costs a few model calls. Texts that a chat takes with the wait tool, without ending its turn, count as a wake too. The service accepts up to ${now.most}.`}>
+          <Field label="Most wakes in one hour, all agents together" hint={`Each wake is a turn of that chat and costs a few model calls. Texts that a chat takes without being woken for them, with the tools wait or inbox, count as a wake too. The service accepts up to ${now.most}.`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>
           <section className="agent-preview" aria-label="What changes">
@@ -294,6 +294,42 @@ function WakeTotalRow() {
   </span>;
 }
 
+// What a time between two looks trades: "look now" against a chat that loops.
+const tradeOf = (minutes: number) => `“Look now” in a chat always works at least once in ${minutes} minutes, and a chat that loops on its inbox gets texts at most ${
+  count(Math.ceil(60 / minutes), "extra time")} an hour.`;
+function InboxHold() {
+  const { view } = useWorkspace();
+  const [text, setText] = useState("");
+  const { minutes } = view.waking!.inboxHold;
+  const next = wholeNumber(text);
+  return <span className="agent-stack">
+    <span>Once in {minutes} minutes for each chat</span>
+    <span className="text-muted">{tradeOf(minutes)}</span>
+    <ActionDialog kind="inbox_hold" title="Change the time between looks" confirm="Save the time" trigger="Change the time" triggerTone="quiet"
+      impact={seen => {
+        const now = seen.waking!.inboxHold;
+        return <>
+          <p>When a limit on wakes is reached, a chat still gets the texts of agents when it looks at its inbox, but only once in this
+            time. Now it is {now.minutes} minutes.</p>
+          <Field label="Minutes between two looks at a limit" hint={`The service accepts ${now.least} to ${now.most}.`}>
+            <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
+              onChange={event => setText(event.target.value)} /></Field>
+          <section className="agent-preview" aria-label="What changes">
+            <p><strong>{next === null ? "Enter a whole number of minutes." : next < now.least || next > now.most
+              ? `Choose ${now.least} to ${now.most} minutes.` : tradeOf(next)}</strong></p>
+            <ul>
+              <li>Each such look counts as a wake. Texts that the chat was woken for are always handed over.</li>
+              <li>Your own text is not held back.</li>
+            </ul>
+          </section>
+          <Outdated seen={seen} />
+        </>;
+      }}
+      body={seen => next === null ? null : { kind: "inbox_hold", minutes: next, policyVersion: seen.policyVersion }}
+      onDone={outcome => { if (outcome.status === "confirmed") setText(""); }} />
+  </span>;
+}
+
 // The switches for the whole workspace. Not shown while no service reports them.
 export const AgentWaking = standalone(function AgentWaking() {
   const { view } = useWorkspace();
@@ -303,7 +339,7 @@ export const AgentWaking = standalone(function AgentWaking() {
     <h2>Waking and chains</h2>
     <EndedChains />
     <Facts rows={[
-      ...waking ? [["Waking", <WakeAll />], ["Wakes of all agents", <WakeTotalRow />]] as [string, ReactNode][] : [],
+      ...waking ? [["Waking", <WakeAll />], ["Wakes of all agents", <WakeTotalRow />], ["Looks at the inbox at a limit", <InboxHold />]] as [string, ReactNode][] : [],
       ...waking?.codex ? [["Program that wakes Codex", <CodexPrograms search={waking.codex} />] as [string, ReactNode]] : [],
       ...chains ? [["Chain of texts", <ChainLimit />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Texts of one agent", <span className="agent-stack">

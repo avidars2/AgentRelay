@@ -16,12 +16,16 @@ import type { createClientCalls } from "../text/clients.js";
 import type { Kinds } from "../text/router.js";
 import { codexQueue } from "./codex.js";
 import { startOf, type FindCodex, type Found, type Place } from "./programs.js";
-import { openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
+import { holdLimits, openWakeStore, wakeLimits, type CountedRoute } from "./store.js";
 
-export { totalLimits, wakeLimits } from "./store.js";
+export { holdLimits, totalLimits, wakeLimits } from "./store.js";
 export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes; wakeProgram?: Agent["wakeProgram"] };
 type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "hand" | "workplaces" | "anyToWake" | "unsettledUntil">;
+// One look at the inbox. takes: whether it may have this text. count: call it with
+// the texts that it got. until: when a look gets the texts that were held back, or
+// null when none was.
+export type Look = { takes(text: string): boolean; count(taken: readonly string[]): void; until: string | null };
 type Chat = NonNullable<ReturnType<ReturnType<Chats["chats"]>["get"]>>;
 
 // A program that could not be started is not tried again before this.
@@ -341,8 +345,29 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     // The wait hands texts over. Stored before the answer leaves. The change of its
     // texts, which follows, is announced by the messages.
     count(agent: string) {
-      store.handed(agent, clock());
+      store.handed(agent, clock(), "wait");
       plan();
+    },
+    // The chat looks at its inbox. Texts that a wake was asked for are always handed
+    // over, with those before them, and cost nothing more. A look that takes a text
+    // which nobody was woken for counts like a wake. At a limit such texts are
+    // handed over only once in a while, and always beside a text of the operator.
+    look(agent: string): Look {
+      const texts = messages.waitingFor(agent);
+      const alone = new Set(texts.length ? store.fresh(agent, texts, ["refused"]) : []);
+      const limit = alone.size && !messages.waitingFromOperator(agent).length ? overLimit(agent) : null;
+      const until = limit ? store.extraAt(agent) : 0;
+      const rest = until > clock() ? new Set(texts.slice(texts.findLastIndex(text => !alone.has(text)) + 1)) : new Set<string>();
+      if (rest.size) refuse(agent, "inbox", [...rest], limit!);
+      return {
+        takes: text => !rest.has(text),
+        count(taken) {
+          if (!taken.some(text => alone.has(text))) return;
+          store.handed(agent, clock(), "inbox", limit !== null && until <= clock());
+          plan();
+        },
+        until: rest.size ? clockOf(until) : null
+      };
     },
     // Whether a limit holds back what waits for this agent.
     limited: (agent: string) => overLimit(agent) !== null && !messages.waitingFromOperator(agent).length,
@@ -360,9 +385,11 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     set: store.set,
     setAll: store.setAll,
     setTotal: store.setTotal,
+    setHold: store.setHold,
 
     // For the view.
     waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most, total: store.total(clock()),
+      inboxHold: { minutes: store.hold(), least: holdLimits.least, most: holdLimits.most },
       ...codex !== undefined && { codex: searched() } }),
     // One look at the connections for all agents of a view.
     report(): (agent: string) => Report {

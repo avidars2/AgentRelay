@@ -19,7 +19,7 @@ import { createClientCalls } from "./text/clients.js";
 import { createTextChannel } from "./text/index.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
-import { createWakes, totalLimits, wakeLimits } from "./wake/index.js";
+import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
@@ -181,7 +181,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(wakes.close);
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most },
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits },
       isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.

@@ -81,9 +81,11 @@ test("the wakes of all three clients count together, and at the total no chat is
   }
   assert.equal(stateOf(f, "Two").state, "queued");
   assert.deepEqual(counts(f, "Iris"), { "claude-code read": 1, "claude-code refused": 1 });
-  // A refused wake spends nothing, and a chat that looks by itself still reads.
+  // A refused wake spends nothing, and a chat that looks by itself still reads,
+  // once, and that counts.
   assert.equal(total(f).lastHour, 3);
   assert.deepEqual(await sable.who.reads(), ["Two"]);
+  assert.equal(total(f).lastHour, 4);
   const { entries } = await f.history("?search=workspace");
   assert.ok(entries.some(item => item.action === "wake refused" && item.summary.endsWith(why)));
 });

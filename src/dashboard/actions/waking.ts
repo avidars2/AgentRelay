@@ -9,12 +9,15 @@ export interface WakeControls {
   // The highest limit accepted.
   most: number;
   mostTotal: number;
+  // The range of minutes between two looks at a limit.
+  hold: { least: number; most: number };
   // False for a managed guest, which has no chat to wake, and for a chat on
   // another machine, which only that one can wake.
   applies(agentId: string): boolean;
   set(agentId: string, setting: WakeSetting): void;
   setAll(enabled: boolean): void;
   setTotal(perHour: number): void;
+  setHold(minutes: number): void;
 }
 export const noWaking = "Waking chats is not connected to this workspace service.";
 
@@ -50,4 +53,14 @@ export function wakeTotal({ tx }: Step, { perHour, policyVersion }: Body<"wake_t
   waking.setTotal(perHour);
   return { target: null, result: { perHour },
     summary: `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.` };
+}
+
+// How often a look at the inbox gets texts of agents while a limit is reached.
+export function inboxHold({ tx }: Step, { minutes, policyVersion }: Body<"inbox_hold">, waking: WakeControls): Committed {
+  checkPolicy(tx, policyVersion);
+  const { least, most } = waking.hold;
+  need(minutes >= least && minutes <= most, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
+  waking.setHold(minutes);
+  return { target: null, result: { minutes },
+    summary: `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.` };
 }

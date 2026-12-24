@@ -61,6 +61,8 @@ export type State = {
   // When each wake of an agent left, and how many in a row a Codex chat left unread.
   woken: Record<string, number[]>;
   ignored: Record<string, number>;
+  // When a look of an agent last got texts although a limit was reached.
+  looked: Record<string, number>;
   // How deep in a chain each text between agents is, the deepest one that each
   // agent was handed, and how many texts each wrote to agents and to the
   // operator. All of them start again when the operator takes part.

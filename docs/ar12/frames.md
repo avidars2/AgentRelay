@@ -300,6 +300,13 @@ Answer:
 | `texts` | 0 to 10 [texts](#a-text). Fewer when their JSON would pass 30,000 bytes |
 | `waiting` | How many more texts wait for this agent |
 | `unacknowledged` | How many texts were handed over and not acknowledged, with those of this answer |
+| `reason` | Only when a limit on wakes held texts back: a sentence for the chat, with the time of day at which a look gets them |
+
+**An `inbox` that hands over a text which no wake was asked for counts like a wake,** once for each call. When a limit
+is reached, such texts are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Texts that the chat was
+woken for, and all that waits together with a text of the operator, are handed over at any time. With `"repeat":true` nothing
+is counted or held back. `reason` names no number and does not say which limit it is. A chat that is held back should not
+call again before that time.
 
 ## `wait`: hold the call open until a text arrives
 

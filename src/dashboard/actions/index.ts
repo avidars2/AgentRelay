@@ -16,7 +16,7 @@ import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js"
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
-import { noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
+import { inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
 export { approvalId } from "./tasks.js";
@@ -107,7 +107,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
       message: messages ? yes : noMessages, chain: chains, chain_resume: chains,
-      wake: wakes, wake_all: wakes, wake_total: wakes,
+      wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes,
       device
     } satisfies Record<IntentKind, Capability>;
   }
@@ -165,6 +165,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "wake": return wake(step, intent, waking!);
       case "wake_all": return wakeAll(step, intent, waking!);
       case "wake_total": return wakeTotal(step, intent, waking!);
+      case "inbox_hold": return inboxHold(step, intent, waking!);
       default: return advance(step, intent, isRemoteChat);
     }
   }

@@ -83,6 +83,11 @@ test("one wake covers all texts that wait, and a chat that is not woken reads wh
   expect(agent(state, "sable")).toMatchObject({ textsWaiting: 0, reach: { way: "wakes", reason: null } });
 });
 
+test("the sentences about a look at a limit are those of the service", () => {
+  const hold = (name: string) => [/`Choose \$\{least\}[^`]*`/, /`At a limit on wakes[^`]*`/].map(part => readFileSync(resolve(name), "utf8").match(part)![0]);
+  expect(hold("src/preview/chats.ts")).toEqual(hold("../src/dashboard/actions/waking.ts"));
+});
+
 test("a chat that used up its hour is refused once for each text, and woken when the limit is raised", () => {
   let state = seed("Joined chats");
   spendWakes(state, "iris");
@@ -94,6 +99,26 @@ test("a chat that used up its hour is refused once for each text, and woken when
   expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
   state = settled(done(state, { kind: "wake", agentId: "iris", enabled: true, perHour: 40, ...rules(state) }));
   expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 }, reach: { way: "wakes", reason: null } });
+});
+
+test("a look that nobody was woken for counts, and at a limit it gets texts once in the time that is set", () => {
+  let state = seed("Joined chats");
+  // Iris had its hour. The text that comes for it waits.
+  spendWakes(state, "iris");
+  readWaiting(state, "iris");
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 } });
+  expect(agent(state, "iris").wakes!.days).toContainEqual({ day: "2026-09-14", route: "inbox", outcome: "read", count: 1 });
+  expect(wakesIn(state).at(-1)!.summary).toBe("Iris: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake.");
+  textBetween(state, "sable", "iris");
+  readWaiting(state, "iris");
+  expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 31 } });
+  state = done(state, { kind: "inbox_hold", minutes: 5, ...rules(state) });
+  state.view.now = state.looked.iris! + 5 * 60_000 - 1;
+  readWaiting(state, "iris");
+  expect(agent(state, "iris").textsWaiting).toBe(1);
+  state.view.now += 1;
+  readWaiting(state, "iris");
+  expect(agent(state, "iris").textsWaiting).toBe(0);
 });
 
 test("the switches and the limit of an hour stop a wake with their reason", () => {

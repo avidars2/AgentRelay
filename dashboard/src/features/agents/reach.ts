@@ -35,7 +35,7 @@ const outcomes: Record<WakeCount["outcome"], string> = {
 };
 const routes: Record<WakeCount["route"], string> = {
   "claude-code": "the Claude Code plugin", codex: "the Codex queue", listen: "the listen tool",
-  wait: "the wait tool, in a turn that went on"
+  wait: "the wait tool, in a turn that went on", inbox: "its own look at the inbox"
 };
 // One line for each day and route, newest first. A refused wake never left, so
 // it is named and not counted as a wake.

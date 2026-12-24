@@ -82,7 +82,8 @@ for (const [way, hello] of [["codex", codexHello("sable")], ["claude-code", clau
       // The next text of an agent is held back as before.
       await quill.writes(id, `After, ${which}`);
       await woken(0);
-      assert.deepEqual(await look(), [`After, ${which}`]);
+      // A look at a limit gets it once in ten minutes, and this is the second one.
+      assert.deepEqual(await look(), which === "agent" ? ["After, agent"] : []);
     }
   });
 }

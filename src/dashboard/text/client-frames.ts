@@ -81,7 +81,7 @@ export type Result =
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
   | { message: string; repeat: boolean; deliveries: Delivery[] }
   // reason: texts wait, and a limit on wakes holds them back.
-  | Texts | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
+  | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { message: string; state: Delivery["state"] }
   | { error: RefusalCode; reason: string };

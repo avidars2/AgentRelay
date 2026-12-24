@@ -99,8 +99,9 @@ export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
   day: string;
   // wait: no wake, but texts handed to a call that the chat held open. It counts
-  // like a wake, because it goes on using the turn that it is in.
-  route: WakeRoute | "wait";
+  // like a wake, because it goes on using the turn that it is in. inbox: the same
+  // for a look at the inbox that took texts which no wake was asked for.
+  route: WakeRoute | "wait" | "inbox";
   // read: the chat looked at its inbox afterwards, the only proof of a wake.
   // asked: no look yet. unread: it did not look within an hour. refused: a rule,
   // a switch or a limit forbade it, or the Codex program could not be started.
@@ -323,6 +324,9 @@ export type WorkspaceView = {
   // Waking in the whole workspace. perHour is the start value for a new
   // session, mostPerHour the highest limit that the service accepts.
   waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal;
+    // While a limit is reached a chat still gets texts of agents when it looks at its
+    // inbox, but only once in so many minutes. least and most: what is accepted.
+    inboxHold: { minutes: number; least: number; most: number };
     // Paths of this computer. Absent: this service never starts Codex.
     codex?: CodexSearch };
   // Once a service has sent waking or chains it keeps sending them: a delta can
@@ -396,6 +400,8 @@ export type IntentBody =
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
   // The most wakes in one hour for all agents of this workspace together.
   | ({ kind: "wake_total"; perHour: number } & PolicyTarget)
+  // How long a chat at a limit waits between two looks that hand it texts.
+  | ({ kind: "inbox_hold"; minutes: number } & PolicyTarget)
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
