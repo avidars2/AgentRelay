@@ -13,7 +13,7 @@ import { Gone, Outdated } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
 import {
-  codexNote, refusals, saysItIs, sharedNote, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
+  codexNote, refusals, saysItIs, sharedNote, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
 } from "./reach";
 
 export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
@@ -228,8 +228,7 @@ function ChainLimit() {
 // Beside a limit that is meant for work without the operator.
 const ManyTurns = ({ children }: { children: ReactNode }) => <p className="callout" data-tone="warn" role="status">
   <strong>{children}</strong> Each text can cost a turn of your subscription. What still limits an hour are the wakes of
-  each agent and the total of the workspace. Texts that a chat takes with
-  the wait tool, without ending its turn, count as a wake too. What it takes with the inbox tool by itself does not.</p>;
+  each agent and the total of the workspace. {takenText}</p>;
 
 function AgentTexts() {
   const { view } = useWorkspace();

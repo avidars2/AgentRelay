@@ -5,7 +5,7 @@ import { clockOn, left } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { count } from "./model";
 import { Outdated } from "./parts";
-import { wholeNumber, workUntil } from "./reach";
+import { takenText, wholeNumber, workUntil } from "./reach";
 
 // Wherever the page says that a limit stopped a chain, or could.
 export function WorkNote() {
@@ -30,7 +30,7 @@ export function Unattended() {
       confirm={hours === null ? "Let them work" : `Let them work until ${clockOn(view, view.now + hours * 3_600_000)}`}
       impact={seen => <>
         <p>Until the time you pick, no chain of texts between agents is stopped. What still caps the work: {seen.chains?.perAgent === undefined ? "the number of texts"
-          : count(seen.chains.perAgent, "text")} of each agent, the wakes of each agent in an hour and those of the workspace.</p>
+          : count(seen.chains.perAgent, "text")} of each agent, the wakes of each agent in an hour and those of the workspace. {takenText}</p>
         <Field label="Hours from now" hint={`A whole number from 1 to ${seen.chains?.unattended?.mostHours}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>

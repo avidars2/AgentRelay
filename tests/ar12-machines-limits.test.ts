@@ -416,6 +416,46 @@ test("at most 64 texts are open on one machine, and the next ones wait here", sl
   await until(() => line.asked().length === 70, "the next ones");
 });
 
+test("texts whose link was lost still take their places, and are named before those that are over", slow, async t => {
+  const { f, other, line } = await lied(t);
+  const names = Array.from({ length: 8 }, (_, at) => String(at + 10).repeat(16));
+  line.list(names);
+  await until(() => f.view().clients.length === 8, "the chats");
+  const readers: string[] = [];
+  for (const [at, client] of f.view().clients.entries()) readers.push(await f.start(client, `Reader ${at}`, "builder"));
+  const writers: Chat[] = [];
+  for (let writer = 0; writer < 3; writer++) writers.push(await joins(f, `Writer${writer}`, "reviewer"));
+  const send = async (count: number) => {
+    const from = line.asked().length;
+    for (let at = from; at < from + count; at++) {
+      const reader = Math.floor(at / 10);
+      assert.equal((await write(writers[Math.floor(reader / 3)]!, readers[reader]!, `Text ${at}`)).error, undefined);
+    }
+    await until(() => line.asked().length === from + count, "the texts there");
+  };
+  await send(6);
+  line.state({ in: line.asked().map(({ id }) => ({ id, state: "delivered", code: null })) });
+  await becomes(f, "Text 5", "delivered");
+  await send(64);
+  const open = line.asked().slice(6).map(({ id }) => id);
+  line.socket.destroy();
+  await becomes(f, "Text 69", "unknown", /The link to the machine of this chat was lost/);
+  const second = await other.open();
+  second.list(names);
+  await until(() => second.last("chat_list"), "its list");
+  // It says nothing about them yet, and it may still have every one.
+  second.state({ seen: null });
+  assert.equal((await write(writers[2]!, readers[7]!, "One more")).error, undefined);
+  await becomes(f, "One more", "queued", /Too many texts are open on that machine/);
+  assert.deepEqual(second.asked(), []);
+  // The oldest first, and only then the six that it has.
+  await meanwhile([f], () => second.last("chat_state")?.out.length === 70, "the list of them");
+  assert.deepEqual(second.last("chat_state")!.out.slice(0, 64).map(({ id }) => id), open);
+  second.state({ seen: null, in: open.slice(0, 1).map(id => ({ id, state: "delivered", code: null })) });
+  await until(() => second.asked().length === 1, "the one that waited here");
+  assert.equal(second.asked()[0]!.text, "One more");
+});
+
 test("an answer to a state asks for no answer, so two machines never keep each other busy", slow, async t => {
   const { f, line } = await lied(t);
   await settle();

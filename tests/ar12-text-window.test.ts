@@ -72,6 +72,22 @@ test("in a window no chain is stopped, but the texts of one agent still are", ()
   messages.close();
 });
 
+test("the start of a window also sets back how many texts an agent wrote to the operator", () => {
+  const { messages, say } = provider();
+  messages.setTextLimit("perAgent", 3);
+  const answers = () => Array.from({ length: 4 }, () => say("iris", "operator"));
+  assert.deepEqual(answers(), [null, null, null, "write_limit"]);
+  messages.letWork(1);
+  assert.deepEqual(messages.chains().ended, []);
+  assert.deepEqual(answers(), [null, null, null, "write_limit"]);
+  // A new end does the same. The end of the window gives nobody more.
+  messages.letWork(2);
+  assert.deepEqual(answers(), [null, null, null, "write_limit"]);
+  messages.letWork(null);
+  assert.equal(say("iris", "operator"), "write_limit");
+  messages.close();
+});
+
 test("after a window each chain has its whole limit again, and what each agent wrote goes on counting", () => {
   for (const early of [true, false]) {
     const { messages, volley, say, window, time } = provider();

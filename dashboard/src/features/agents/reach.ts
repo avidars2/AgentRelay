@@ -28,6 +28,8 @@ export const sharedNote = "Another agent names the same Codex chat, so neither o
   "connector twice, set it up only once.";
 export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
   ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
+// Beside the limits on wakes, wherever they are named as what still caps the work.
+export const takenText = "Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too.";
 export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
 
 const outcomes: Record<WakeCount["outcome"], string> = {

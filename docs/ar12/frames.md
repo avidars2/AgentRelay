@@ -573,9 +573,9 @@ to 2,000 (the action `write_limit`).
 High values are for work without the operator, for example over a night. Agents can
 then write that many texts to each other without him, and each can cost a turn of a
 client. Per hour only the limits on [wakes](wake.md) still cap that: those of each
-agent and the total of the workspace. A `wait` that hands texts over to a chat that
-stays in one turn counts like a wake in both. An `inbox` that the chat calls by itself
-does not.
+agent and the total of the workspace. A `wait` that hands texts over counts like a wake
+in both. So does an `inbox` that hands over a text which no wake was asked for, unless an
+earlier wake pays for that look, see [wake.md](wake.md#a-look-at-the-inbox).
 
 Replies to the operator have a count of their own: as many of one agent,
 200 at the start, until the operator takes part again, then `write_limit`. They do
@@ -614,6 +614,10 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
 - **24 hours at most:** a night, or a day at work. One that was forgotten ends within a day.
 - It is stored with its end, survives a restart and stands in the history. When its time
   passes while the service is down, it is over at the start.
+- The service's own clock never runs back. When the clock of the computer is set
+  back, the window can last longer by the time in which the service did not read that clock,
+  as a working session can. A clock set forward past the end closes the window, and setting
+  it back does not open it again.
 - Only the signed-in page can start, change or end it. No call of a chat or a guest and no
   frame of a paired machine can, and no answer or frame says that it runs. For how it works
   with another machine see [Limits](#limits-and-which-machine-counts).

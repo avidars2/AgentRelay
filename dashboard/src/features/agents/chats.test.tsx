@@ -701,7 +701,7 @@ test("a limit above the old ceiling says what it can cost, and what still caps a
     await user.clear(field);
     await user.type(field, String(most));
     expect(dialog.getByRole("status")).toHaveTextContent(new RegExp(`${most} texts .*without you\\. Each text can cost a turn of your subscription\\. What still ` +
-      "limits an hour are the wakes of each agent and the total of the workspace\\. Texts that a chat takes with the wait tool, without ending its turn, count as a wake too\\."));
+      "limits an hour are the wakes of each agent and the total of the workspace\\. Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\\.$"));
     await user.click(dialog.getByRole("button", { name: save }));
     expect(submit.mock.lastCall![0]).toMatchObject({ kind, limit: most, policyVersion: 9 });
   }
@@ -713,7 +713,7 @@ test("the time without the operator says what still caps the work, and shows its
   expect(region()).toHaveTextContent("Off. A chain stops after 50 texts.");
   expect(within(region()).queryByRole("note")).toBeNull();
   const dialog = await openText(user, "Let them work until …");
-  expect(dialog.getByText(/^Until the time you pick, no chain of texts between agents is stopped\. What still caps the work: 200 texts of each agent, the wakes of each agent in an hour and those of the workspace\.$/)).toBeVisible();
+  expect(dialog.getByText(/^Until the time you pick, no chain of texts between agents is stopped\. What still caps the work: 200 texts of each agent, the wakes of each agent in an hour and those of the workspace\. Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\.$/)).toBeVisible();
   for (const line of [/all counts start at 0/, /“Freeze all” ends it too/, /on this computer only/]) expect(dialog.getByText(line)).toBeVisible();
   await user.type(dialog.getByLabelText(/^Hours from now/), "8");
   await user.click(dialog.getByRole("button", { name: /^Let them work until \d\d:\d\d/ }));
