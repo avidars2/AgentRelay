@@ -120,8 +120,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
   const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
-  const liftsSince = db.prepare("SELECT at FROM dash_own_lifts WHERE at > ? ORDER BY at");
-  const liftOf = db.prepare("SELECT at, woke FROM dash_own_lifts WHERE message = ?");
+  const liftsSince = db.prepare("SELECT message, at FROM dash_own_lifts WHERE at > ? ORDER BY at, length(message), message");
+  const wokeOf = db.prepare("SELECT 1 FROM dash_own_lifts WHERE message = ? AND woke = 1");
   const addLift = db.prepare("INSERT INTO dash_own_lifts VALUES (?, ?, ?) ON CONFLICT(message) DO UPDATE SET at = excluded.at, woke = max(woke, excluded.woke)");
   const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
   // In the order in which the sessions began, so a new one never displaces another.
@@ -158,15 +158,23 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     try { return tasks.batch(work); } finally { read = null; }
   }
 
-  // When each message last lifted a limit, oldest first. Every view asks, and only lift() writes.
-  let lifted: number[] | null = null;
+  // When each message last lifted a limit, oldest first. Every view asks, and only lift()
+  // writes. Read again when the clock is before the time it was read: some that had left the
+  // hour by then are in it again.
+  let lifted: { readAt: number; uses: { message: string; at: number }[] } | null = null;
+  function usesNow() {
+    const now = clock();
+    if (!lifted || now < lifted.readAt) {
+      lifted = { readAt: now, uses: liftsSince.all(now - hourMs).map(row => ({ message: String(row.message), at: Number(row.at) })) };
+    }
+    return lifted.uses.filter(({ at }) => at > now - hourMs);
+  }
   // When a message that lifted nothing in this hour may lift a limit again. null: now.
   function roomAt() {
     const most = facts().restarts;
     if (most === null) return null;
-    lifted ??= liftsSince.all(clock() - hourMs).map(row => Number(row.at));
-    const times = lifted.filter(at => at > clock() - hourMs);
-    return times.length < most ? null : times[times.length - most]! + hourMs;
+    const uses = usesNow();
+    return uses.length < most ? null : uses[uses.length - most]!.at + hourMs;
   }
   // Tells everybody when there is room again: messages may wait for that.
   let roomTimer: unknown;
@@ -180,11 +188,16 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       changed();
     }, Math.max(1, at - clock()));
   }
-  // One message is counted once in an hour, whatever it lifts.
+  // One message is counted once in an hour, whatever it lifts. Its place holds only while
+  // it is among as many of the newest as the number allows now, which may be lower than then.
+  const hasWoken = (message: string) => wokeOf.get(message) !== undefined;
   function mayLift(message: string, wakes: boolean) {
-    const before = liftOf.get(message);
-    if (wakes && before?.woke === 1) return false;
-    return (before !== undefined && Number(before.at) > clock() - hourMs) || roomAt() === null;
+    if (wakes && hasWoken(message)) return false;
+    const most = facts().restarts;
+    if (most === null) return true;
+    const uses = usesNow();
+    const place = uses.findIndex(use => use.message === message);
+    return (place < 0 ? uses.length + 1 : uses.length - place) <= most;
   }
 
   const links = new Map<string, Link>();
@@ -496,6 +509,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // The first of these messages of the operator from another computer that may wake a
     // chat past a limit now, or null. Each one does so once.
     mayWake: (messages: readonly string[]) => messages.find(message => mayLift(message, true)) ?? null,
+    // Whether it has done that already.
+    hasWoken,
     // Lets this message lift a limit, and counts it. False when it may not. A later use
     // moves its time, so no hour ever has more uses than the limit.
     lift(message: string, by: "restart" | "wake") {

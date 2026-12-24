@@ -96,7 +96,8 @@ export type MessageService = MessageProvider & {
   waiting(): ReadonlyMap<string, number>;
   // The same, and when each text was written that waits for any reason, oldest
   // first, once for each reader and at most 500.
-  waitingTexts(): { counts: ReadonlyMap<string, number>; since: number[] };
+  // fromOwn: those of counts that he wrote on another computer of his.
+  waitingTexts(): { counts: ReadonlyMap<string, number>; fromOwn: ReadonlyMap<string, number>; since: number[] };
   // Call after a commit that may have changed a session, a route, a tier or a
   // pause. Fails waiting texts that can never be handed over now, and offers
   // those that nothing holds back any more.
@@ -534,7 +535,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string, { carried, named, mayRestart = () => true }: Extra) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { carried, named, mayRestart }: Extra) {
     const { ageMs, heard, reported } = carried ?? { ageMs: 0, heard: none, reported: 0 };
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
@@ -576,8 +577,10 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return write(prepared);
     });
     if (kept) store.remember(seq);
-    // The operator takes part again. A role that nobody holds is no agent yet.
-    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) && !chains.isEmpty() && mayRestart(idOf(seq))) letGoOn();
+    // The operator takes part again. A role that nobody holds is no agent yet. Where that
+    // is counted, only a chain that has ended is worth it, and without a count there is no reset.
+    if (sender === "operator" && readers.some(agent => !isNextPrimary(agent)) &&
+      (mayRestart ? chains.isStopped() && mayRestart(idOf(seq)) : !chains.isEmpty())) letGoOn();
     dispatch(prepared);
     return seq;
   }
@@ -654,13 +657,18 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return rows.map(row => build(row, found.filter(item => item.message === row.seq)));
   }
 
+  // The operator wrote it on another computer of his.
+  const isFromOwn = (row: Pick<WaitingRoute, "sender" | "origin">) => row.sender === "operator" && row.origin !== null;
+
   function waitingTexts() {
     const barrier = barriers();
-    const counts = new Map<string, number>();
+    const counts = new Map<string, number>(), fromOwn = new Map<string, number>();
     // One that is too old does not wait any more, also when its timer is late.
     const rows = store.waitingRoutes().filter(row => clock() - row.at <= holdMs);
-    for (const row of rows) if (isOpen(row, barrier)) counts.set(row.agent, (counts.get(row.agent) ?? 0) + 1);
-    return { counts, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince) };
+    for (const row of rows) if (isOpen(row, barrier)) {
+      for (const map of isFromOwn(row) ? [counts, fromOwn] : [counts]) map.set(row.agent, (map.get(row.agent) ?? 0) + 1);
+    }
+    return { counts, fromOwn, since: rows.map(row => row.at).sort((a, b) => a - b).slice(0, mostSince) };
   }
 
   function reassign(role: Role, from: string | null, to: string) {
@@ -716,9 +724,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       return take(message, () => {
         if (isFull(reader, "operator", 0, true)) throw new TextRefused("reader_full", reasons.crowded);
         return [reader];
-      }, ownOperation(machine, id), { carried: { ageMs, heard: none, reported: 0 },
-        // One that is too old here fails at once, so it lifts nothing.
-        mayRestart: message => ageMs <= holdMs && mayRestart(message) });
+      }, ownOperation(machine, id), { carried: { ageMs, heard: none, reported: 0 }, mayRestart });
     },
 
     recall(id: string, agent: string, reason: string) {
@@ -761,7 +767,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
     waitingFromOperator: (agent: string) => openFor(agent)
       .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix)).map(row => idOf(row.message)),
-    waitingFromOwn: (agent: string) => openFor(agent).filter(row => row.sender === "operator" && row.origin !== null).map(row => idOf(row.message)),
+    waitingFromOwn: (agent: string) => openFor(agent).filter(isFromOwn).map(row => idOf(row.message)),
     waiting: () => waitingTexts().counts,
     waitingTexts,
 

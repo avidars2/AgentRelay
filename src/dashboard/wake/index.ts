@@ -78,7 +78,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   timers: Timers;
   messages: Pick<MessageService, "waiting" | "waitingFor" | "waitingFromOperator" | "waitingFromOwn" | "onChange">;
   // How often his messages from another computer may still pass a limit.
-  own: Pick<OwnComputers, "mayWake" | "lift" | "notWoken" | "roomAt">;
+  own: Pick<OwnComputers, "mayWake" | "hasWoken" | "lift" | "notWoken" | "roomAt">;
   transport: Pick<ClientTransport, "onWaiting">;
   kinds: Pick<Kinds, "of">;
   stopOf(agent: string): Stop | null;
@@ -142,11 +142,13 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     const pays = from.length ? own.mayWake(fresh ? store.fresh(agent, from, ["refused"]) : from) : null;
     return pays === null ? null : { pays };
   }
+  // The answer of lift() cannot be no: passOf() has asked, and nothing else runs in between.
   const use = (pass: Pass | null) => { if (pass && pass.pays !== null) own.lift(pass.pays, "wake"); };
-  // The reason of a limit, for all texts that wait. One of his from another computer
-  // waits only because there is no lift left.
-  function limitReason(agent: string, limit: string) {
-    const at = messages.waitingFromOwn(agent).length ? own.roomAt() : null;
+  // The reason of a limit, for all texts that wait. One of his from another computer that
+  // can still lift it waits only because there is no lift left.
+  function limitReason(agent: string, limit: string, fresh = false) {
+    const from = messages.waitingFromOwn(agent);
+    const at = (fresh ? store.fresh(agent, from, ["refused"]) : from).some(message => !own.hasWoken(message)) ? own.roomAt() : null;
     return at === null ? limit : `${limit} Your messages from your other computers have lifted limits here as often as you allow in one hour. ` +
       `The next one can at ${clockOf(at)}.`;
   }
@@ -158,7 +160,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     if (reason) return { reason };
     const limit = overLimit(agent);
     const pass = limit === null ? null : passOf(agent, true);
-    return limit && !pass ? { reason: limitReason(agent, limit) } : { reason: null, pass };
+    return limit && !pass ? { reason: limitReason(agent, limit, true) } : { reason: null, pass };
   }
   // Notices that nobody reads would collect in Codex and run one after another.
   function codexBarred(agent: string, chat: Chat, places: readonly Place[]) {

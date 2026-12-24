@@ -12,6 +12,7 @@ import { setConnected } from "../../preview/people";
 import { seedTime } from "../../preview/seeds";
 import { clockFrom } from "../../shared/format";
 import { onOwn, operatorName, ownStatus } from "../../shared/own";
+import { WaitingTexts } from "./chats";
 import { sections as agents } from "./index";
 import { PermissionsPanel } from "../approvals";
 import { HistoryView } from "../history";
@@ -439,6 +440,49 @@ test("one that he wrote on his other computer says why it wakes nobody at a limi
     const details = within(screen.getByRole("region", { name: "Details of Iris" }));
     expect(details.getByText(`Not woken for texts of agents: ${why} ${full ? `Your own text from this page still wakes it. ${spent}` : "Your own text still wakes it."}`)).toBeVisible();
     expect(details.queryAllByText(`Your message wakes nobody now: ${why} ${spent}`)).toHaveLength(full ? 1 : 0);
+    cleanup();
+  }
+});
+
+test("what holds his message back whatever the limits are comes before the used-up number, on both pages", async () => {
+  const limit = "It had 30 wakes in the last hour, which is its limit.";
+  const paused = "Waking is turned off for this agent.";
+  const at = seedTime + 60_000 * 20;
+  for (const [blocked, full] of [[true, false], [false, true], [true, true]]) {
+    const change = (view: WorkspaceView) => {
+      view.own!.roomAt = full ? at : null;
+      agentOf(view, "iris").reach = { way: "on request", reason: limit, yours: blocked ? { way: "on request", reason: paused } : { way: "wakes", reason: null } };
+      view.messages = [{ ...view.messages.find(item => item.writtenOn)!, deliveries: [{ agent: "iris", state: "queued", reason: null }] }];
+    };
+    const { workspace } = await open(viewWith(change), <Messages />);
+    act(() => workspace().select({ message: workspace().view.messages[0]!.id }));
+    const message = screen.getByRole("article", { name: "Human instruction from You, on Build laptop" });
+    const check = (element: HTMLElement) => {
+      if (blocked) {
+        expect(element).toHaveTextContent(`Your text wakes nobody now: ${paused}`);
+        expect(element).not.toHaveTextContent("The next one can at");
+      } else expect(element).toHaveTextContent(`The next one can at ${clockFrom(at)}.`);
+    };
+    check(message);
+    cleanup();
+    const view = viewWith(change);
+    await open(view, <WaitingTexts agent={agentOf(view, "iris")} />);
+    check(document.body);
+    cleanup();
+  }
+});
+
+test("the reason is there also when his message is not among those that the page holds", async () => {
+  const limit = "It had 30 wakes in the last hour, which is its limit.";
+  const at = seedTime + 60_000 * 20;
+  for (const fromOwn of [undefined, 1]) {
+    const view = viewWith(next => {
+      next.own!.roomAt = at;
+      Object.assign(agentOf(next, "iris"), { reach: { way: "on request", reason: limit, yours: { way: "wakes", reason: null } }, textsWaiting: 3, textsFromOwn: fromOwn });
+      next.messages = [];
+    });
+    await open(view, <WaitingTexts agent={agentOf(view, "iris")} />);
+    expect(screen.queryAllByText(/^Your message wakes nobody now: .* The next one can at/)).toHaveLength(fromOwn ?? 0);
     cleanup();
   }
 });

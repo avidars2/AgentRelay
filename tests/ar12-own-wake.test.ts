@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { WakeTotal } from "../dashboard/src/contracts.js";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
@@ -46,11 +47,15 @@ test("his message from the other computer wakes past both limits so often in an 
   await tell(host, irisThere, "Three");
   await waits(away, "Three");
   await there.ran(3);
+  assert.deepEqual([away.agent("Iris").textsWaiting, away.agent("Iris").textsFromOwn], [1, 1]);
   assert.equal(spent(away), 3);
   const { entries } = await away.history("?search=your+other+computers");
   assert.ok(entries.some(item => /^Iris: No wake through Codex\. It had 1 wake .* Your messages from your other computers have lifted limits here as often as you allow/.test(item.summary)),
     JSON.stringify(entries));
   // For what he writes on this page nothing has changed, and it takes the other along.
+  // Later, so that its wake still fills both limits when there is room for one from there.
+  away.time.advance(10 * minute);
+  const here = away.time.clock();
   assert.equal(wayOf(away, "Iris").yours!.way, "wakes");
   await tell(away, iris.id, "From this page");
   await there.ran(4);
@@ -63,6 +68,8 @@ test("his message from the other computer wakes past both limits so often in an 
   assert.equal(wayOf(away, "Iris").way, "on request");
   await meanwhile([host, away], () => there.runs().length > 4, "the wake");
   await there.ran(5);
+  assert.ok(away.time.clock() < here + hour, "the limits still held");
+  assert.notEqual(roomAt(away), null);
 });
 
 test("a message that restarts chains and wakes past a limit uses one, not two", withCodex, async t => {
@@ -104,6 +111,26 @@ test("a message that restarts chains and wakes past a limit uses one, not two", 
   await waits(away, "Neither");
   await there.ran(runs);
   assert.equal(away.view().chains!.ended.length, 1);
+});
+
+test("a message that restarts chains on the last use of the hour still wakes past a limit", withCodex, async t => {
+  const there = fakeCodex(t);
+  const { host, away, iris, irisThere } = await own(t, { away: there.program });
+  const moss = await joins(away, "Moss", "builder");
+  await openRoutes(away);
+  await act(away, { kind: "chain", limit: 1 });
+  await act(away, { kind: "own_restarts", perHour: 1 });
+  quiet(away);
+  assert.equal((await write(moss, iris.id, "Question")).error, undefined);
+  await there.ran(1);
+  await iris.call("inbox");
+  assert.equal((await write(iris, moss.id, "Answer")).error, "chain_ended");
+  quiet(away);
+  await act(away, { kind: "wake", agentId: iris.id, enabled: true, perHour: 1 });
+  await tell(host, irisThere, "Both");
+  await there.ran(2);
+  assert.equal(away.view().chains!.ended.length, 0);
+  assert.notEqual(roomAt(away), null);
 });
 
 // Moss on one honest service, at the limit of the workspace, and a computer that says
@@ -264,11 +291,12 @@ test("a message that woke past a limit does not do it again as long as it can wa
   line.state({ out: [...go].map(id => ({ id, want: "go" })) });
   await line.inTime({ mark: first.mark });
   await until(() => f.app.messages.waitingFromOwn(id).length === 1, "his message to be open");
-  // An agent below the limit, then a message past it, which clears what is old.
+  // An agent below the limit, then in the last seconds a message past it, which clears what is old.
   at = watch(who);
   await settle();
   assert.equal((await write(iris, id, "Below")).error, undefined);
   assert.equal((await at.answer()).end, "waiting");
+  f.time.advance(f.view().messages.find(item => item.text === "His")!.at + 48 * hour - 3_000 - f.time.clock());
   at = watch(who);
   await settle();
   says(line, "Past");
@@ -280,6 +308,142 @@ test("a message that woke past a limit does not do it again as long as it can wa
   f.time.advance(1_001);
   assert.deepEqual([(await wait.answer()).texts, spent(f)], [[], 2]);
   assert.equal(stateOf(f, "His").state, "queued");
+});
+
+test("a message that woke its chat below the limit and was not read wakes nobody past it", slow, async t => {
+  const { f, line, iris, who, id, says } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: 1 });
+  await act(f, { kind: "wake_total", perHour: 2 });
+  let at = watch(who);
+  await settle();
+  says(line, "His");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.deepEqual([spent(f), roomAt(f)], [2, null]);
+  at = watch(who);
+  await settle();
+  assert.equal((await write(iris, id, "Of an agent")).error, undefined);
+  await settle(150);
+  assert.deepEqual([at.done, spent(f), roomAt(f)], [false, 2, null]);
+});
+
+test("after the number was lowered only the newest of the counted messages may still wake", slow, async t => {
+  for (const [before, whole] of [[15, false], [null, false], [15, true]] as const) {
+    const { f, line, iris, who, name, go } = await atLimit(t);
+    await act(f, { kind: "chain", limit: 1 });
+    await act(f, { kind: "own_restarts", perHour: before });
+    // Three that restarted a chain while the chat did not listen.
+    const ids: string[] = [];
+    const says = (text: string) => {
+      go.add(ids[ids.push(line.ownText(name, text)) - 1]!);
+      line.state({ out: [...go].map(id => ({ id, want: "go" })) });
+    };
+    const wren = await joins(f, "Wren", "builder");
+    await openRoutes(f);
+    for (const n of [1, 2, 3]) {
+      assert.equal((await write(wren, iris.id, `Question ${n}`)).error, undefined);
+      // One look in ten minutes at the limit.
+      f.time.advance(10 * minute);
+      await iris.call("inbox");
+      assert.equal((await write(iris, wren.id, `Answer ${n}`)).error, "chain_ended");
+      says(`His ${n}`);
+      await until(() => !f.view().chains!.ended.length, "the restart");
+    }
+    await act(f, { kind: "wake_total", perHour: 1 });
+    await act(f, { kind: "own_restarts", perHour: 1 });
+    // Without the newest the two older ones may not, although each was counted in this hour.
+    if (!whole) go.delete(ids.pop()!);
+    line.state({ out: [...go].map(id => ({ id, want: "go" })) });
+    await until(() => f.app.messages.waitingFromOwn(f.agent("Moss").id).length === ids.length, "what waits");
+    const wakes = spent(f);
+    const at = watch(who);
+    await settle(150);
+    assert.deepEqual([at.done, spent(f)], [whole, wakes + Number(whole)]);
+  }
+});
+
+test("his message from there gets no place before others when little room is left", slow, async t => {
+  const { f, line, iris, who, name, go } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: 1 });
+  const other = await chat(f, new Identity(), listenHello);
+  const wren = await f.start(other, "Wren", "builder");
+  f.time.advance(hour + minute);
+  for (const agent of ["Moss", "Wren", "Iris"]) await act(f, { kind: "session", agentId: f.agent(agent).id, durationMs: 8 * hour, confirmed: false });
+  await act(f, { kind: "wake_all", enabled: false });
+  assert.equal((await write(iris, wren, "Of an agent, and older")).error, undefined);
+  f.time.advance(1_000);
+  go.add(line.ownText(name, "His"));
+  line.state({ out: [...go].map(id => ({ id, want: "go" })) });
+  await until(() => f.app.messages.waitingFromOwn(f.agent("Moss").id).length === 1, "his message");
+  const [at, his] = [watch(other), watch(who)];
+  await settle();
+  // One wake is left. The older one gets it, and his has to pass the limit after it.
+  await act(f, { kind: "wake_all", enabled: true });
+  assert.equal((await at.answer()).end, "waiting");
+  assert.equal((await his.answer()).end, "waiting");
+  assert.equal(spent(f), 2);
+  assert.notEqual(roomAt(f), null);
+});
+
+test("nothing runs between the question whether a message may lift a limit and its use", slow, async t => {
+  // Every question and every use, with the run of code that it was in. A run ends when
+  // something that waits for a promise can go on.
+  const events: { run: number; use: boolean; message: string }[] = [];
+  let run = 0, inRun = false;
+  const note = (use: boolean, message: string) => {
+    if (!inRun) {
+      run++;
+      inRun = true;
+      queueMicrotask(() => { inRun = false; });
+    }
+    events.push({ run, use, message });
+  };
+  const { prepare } = DatabaseSync.prototype;
+  t.after(() => { DatabaseSync.prototype.prepare = prepare; });
+  DatabaseSync.prototype.prepare = function (sql: string) {
+    const statement = prepare.call(this, sql);
+    if (/SELECT 1 FROM dash_own_lifts/.test(sql)) {
+      const get = statement.get.bind(statement);
+      statement.get = ((message: string) => { note(false, message); return get(message); }) as typeof statement.get;
+    }
+    if (/INSERT INTO dash_own_lifts/.test(sql)) {
+      const add = statement.run.bind(statement);
+      statement.run = ((message: string, at: number, woke: number) => { if (woke) note(true, message); return add(message, at, woke); }) as typeof statement.run;
+    }
+    return statement;
+  };
+  const { f, line, iris, name, who, id, go } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: 2 });
+  await act(f, { kind: "chain", limit: 1 });
+  // Four chats with a message each, two with a wait and one with a listen, and one that looks.
+  const chats = [{ who, id, name }];
+  for (const agent of ["Wren", "Sable", "Flint"]) {
+    const next = await chat(f, new Identity(), listenHello);
+    const session = await f.start(next, agent, "builder");
+    chats.push({ who: next, id: session, name: chatName(session, f.view().own ? f.view().machines.find(item => !item.host)!.id : "") });
+  }
+  await openRoutes(f);
+  const ids = chats.map(item => line.ownText(item.name, `For ${item.id}`));
+  line.state({ out: ids.map(id => ({ id, want: "hold" })) });
+  await until(() => f.view().messages.filter(item => item.text.startsWith("For ")).length === 4, "all four");
+  const open = [chats[0]!.who.start("wait", { ms: 45_000 }), chats[1]!.who.start("wait", { ms: 45_000 }), watch(chats[2]!.who)];
+  await settle();
+  // All at once: the four are let go, one looks, a chain is stopped, and the number goes down.
+  assert.equal((await write(iris, chats[0]!.id, "Question")).error, undefined);
+  for (const id of ids) go.add(id);
+  line.state({ out: [...go].map(id => ({ id, want: "go" })) });
+  await Promise.all([chats[3]!.who.reads(), act(f, { kind: "own_restarts", perHour: 1 }), write(iris, chats[1]!.id, "Another")]);
+  await settle(300);
+  assert.ok(open.filter(item => item.done).length <= 2);
+  const uses = events.flatMap((event, at) => event.use ? [at] : []);
+  assert.ok(uses.length >= 1 && uses.length <= 2, String(uses.length));
+  for (const at of uses) {
+    const { run, message } = events[at]!;
+    // The question of the way that it took, and that of the use itself.
+    const asked = events.slice(0, at).filter(item => item.run === run && !item.use && item.message === message);
+    assert.ok(asked.length >= 2, JSON.stringify(events.slice(0, at + 1)));
+    const since = events.slice(events.indexOf(asked[0]!), at);
+    assert.equal(since.some(item => item.use), false);
+  }
 });
 
 test("while agents work without the operator, his messages from there get no more wakes than the number", slow, async t => {
@@ -338,4 +502,63 @@ test("a Codex program that could not be started leaves his message its one use, 
   assert.ok(roomAt(away)! > used!);
   await tell(host, irisThere, "Another");
   await codex.ran(1);
+});
+
+test("a failed Codex start and the wake after it are one use, so a second message still has the other", withCodex, async t => {
+  const codex = fakeCodex(t);
+  const program = join(dirname(codex.program), "later");
+  const { host, away, iris, irisThere } = await own(t, { away: program });
+  await act(away, { kind: "own_restarts", perHour: 2 });
+  await act(away, { kind: "wake_total", perHour: 1 });
+  const moss = await chat(away, new Identity(), listenHello);
+  const id = await away.start(moss, "Moss", "builder");
+  const first = watch(moss);
+  await settle();
+  await tell(away, id, "The one wake of this hour");
+  assert.equal((await first.answer()).end, "waiting");
+  quiet(away);
+  await tell(host, irisThere, "His");
+  await until(() => /could not be started/.test(wayOf(away, "Iris").yours?.reason ?? ""), "the failed start");
+  copyFileSync(codex.program, program);
+  chmodSync(program, 0o700);
+  for (let n = 0; n < 40 && !codex.runs().length; n++) {
+    for (const f of [host, away]) f.time.advance(20_000);
+    await settle(30);
+  }
+  await codex.ran(1);
+  assert.equal(roomAt(away), null);
+  assert.deepEqual(await iris.reads(), ["His"]);
+  quiet(away);
+  await tell(host, irisThere, "Another");
+  await codex.ran(2);
+  assert.notEqual(roomAt(away), null);
+});
+
+test("the reason of a limit names the next use only for a message that can still have one", slow, async t => {
+  const { f, line, iris, who, id, says } = await atLimit(t);
+  await act(f, { kind: "own_restarts", perHour: 1 });
+  let at = watch(who);
+  await settle();
+  says(line, "His");
+  assert.equal((await at.answer()).end, "waiting");
+  assert.notEqual(roomAt(f), null);
+  // It has had its use and is still unread. A text of an agent is refused beside it.
+  const wait = who.start("wait", { ms: 1_000 });
+  await settle();
+  assert.equal((await write(iris, id, "Of an agent")).error, undefined);
+  await settle(150);
+  f.time.advance(1_001);
+  assert.deepEqual((await wait.answer()).texts, []);
+  at = watch(who);
+  await settle();
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  const refusals = () => db.prepare("SELECT reason FROM dash_wakes WHERE agent = ? AND outcome = 'refused' ORDER BY rowid").all(id).map(row => String(row.reason));
+  assert.equal(refusals().length, 1, JSON.stringify(refusals()));
+  assert.doesNotMatch(refusals()[0]!, /other computers/);
+  says(line, "Another of his");
+  await waits(f, "Another of his");
+  await settle(150);
+  assert.match(refusals().at(-1)!, /The next one can at/);
+  assert.equal(at.done, false);
 });

@@ -188,6 +188,8 @@ export type Agent = {
   // How many texts wait in the store for this agent. Absent: not reported.
   // The texts are the queued deliveries in messages and in history.
   textsWaiting?: number;
+  // Those of them that the operator wrote on another computer of his. Only when there are any.
+  textsFromOwn?: number;
   // How many texts of other agents this session did not take in time.
   // They failed. Counted since the session began.
   textsLapsed?: number;

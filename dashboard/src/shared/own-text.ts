@@ -19,9 +19,10 @@ const noLift = ({ own }: Pick<WorkspaceView, "own">) => own?.restarts != null &&
 export function whyYoursWaits(view: Pick<WorkspaceView, "own">, agent: Pick<Agent, "reach" | "claims" | "wakes">, writtenOn?: Message["writtenOn"]): string | null {
   const reach = reachOfYours(agent);
   if (!reach) return null;
+  // First what holds it back whatever the limits are. No time can be said then.
+  if (reach.reason) return `Your text wakes nobody now: ${reach.reason}`;
   const spent = writtenOn !== undefined && agent.reach?.yours ? noLift(view) : null;
   if (spent) return `Your message wakes nobody now: ${agent.reach!.reason} ${spent}`;
-  if (reach.reason) return `Your text wakes nobody now: ${reach.reason}`;
   if (agent.claims?.wake !== "codex") return null;
   return agent.wakes?.days.some(row => row.outcome === "asked") ? unread : inTurn;
 }

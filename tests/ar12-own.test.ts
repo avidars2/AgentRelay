@@ -14,6 +14,7 @@ import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
+const secret = "Use ghp_" + "a1B2".repeat(9);
 // A new start of the service, with its store as a crash or a loss may leave it.
 const edited = (f: Service, sql: string) => f.restart(() => {
   const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
@@ -606,7 +607,7 @@ test("his text waits as long as the computer of its reader allows, up to 48 hour
   await until(() => host.view().messages.some(item => item.text === "After two days"), "the answer");
 });
 
-test("his text that is too old for the computer of its reader fails there at once, and restarts nothing", slow, async t => {
+test("his text that is too old for the computer of its reader is refused there, stores nothing and restarts nothing", slow, async t => {
   const { host, away, iris, irisThere, awayId } = await own(t);
   const moss = await joins(away, "Moss", "builder");
   await openRoutes(away);
@@ -624,20 +625,23 @@ test("his text that is too old for the computer of its reader fails there at onc
   for (const f of [host, away]) f.time.advance(4 * hour);
   await meanwhile([host, away], () => stateOf(host, "Too old there").state === "failed", "the end of it");
   assert.match(stateOf(host, "Too old there").reason!, /longer than the limit of that machine/);
-  assert.equal(stateOf(away, "Too old there").state, "failed");
+  assert.equal(away.view().messages.some(item => item.text === "Too old there"), false);
   assert.deepEqual([away.view().chains!.ended.length, away.view().own!.roomAt], [1, null]);
 });
 
 test("freeze and pause on either computer hold his text, and one that looks like a password never leaves", slow, async t => {
   const { host, away, sable, iris, irisThere } = await own(t);
-  refused(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null,
+  refused(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: secret, taskId: null, replyTo: null,
     ackRequested: false }), "invalid");
   // His confirmation is for chats on this computer. It lets nothing cross, whomever it names.
   for (const [to, named] of [[{ kind: "agent", id: irisThere }, [irisThere]], [{ kind: "agent", id: irisThere }, [sable.id]],
     [{ kind: "group", ids: [sable.id, irisThere] }, [sable.id, irisThere]]]) {
-    refused(await host.submit({ kind: "message", to, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null, ackRequested: false,
+    refused(await host.submit({ kind: "message", to, text: secret, taskId: null, replyTo: null, ackRequested: false,
       secretConfirmedFor: named }), "forbidden");
   }
+  // Nor in a group that he confirmed in part.
+  refused(await host.submit({ kind: "message", to: { kind: "group", ids: [sable.id, irisThere] }, text: secret, taskId: null, replyTo: null, ackRequested: false,
+    secretConfirmedFor: [sable.id] }), "forbidden");
   assert.deepEqual([host.view().messages.length, away.view().messages.length], [0, 0]);
   await tell(host, irisThere, "Held");
   await waits(away, "Held");
@@ -669,6 +673,27 @@ test("freeze and pause on either computer hold his text, and one that looks like
   await freeze(host, false);
   await until(() => host.view().messages.some(item => item.text === "Fine"), "the answer");
   assert.ok(id);
+});
+
+test("a text with a password that he confirmed by role never crosses, also when the role goes there while it waits", slow, async t => {
+  const { host, away, iris, irisThere } = await own(t);
+  const wren = await joins(host, "Wren", "reviewer");
+  const byRole = (reader: string, text = secret) => host.submit({ kind: "message", to: { kind: "role", role: "reviewer" }, text, taskId: null, replyTo: null, ackRequested: false,
+    secretConfirmedFor: [reader] });
+  const primary = async (agentId: string) => confirmed(await host.submit({ kind: "role", agentId, role: "reviewer", primary: true }));
+  await primary(irisThere);
+  refused(await byRole(irisThere), "forbidden");
+  assert.equal(host.view().messages.length, 0);
+  await primary(wren.id);
+  confirmed(await byRole(wren.id));
+  assert.equal(stateOf(host, secret).state, "queued");
+  await primary(irisThere);
+  assert.equal(stateOf(host, secret).state, "failed");
+  // One that may cross arrives after it, so the first would have by now.
+  await tell(host, irisThere, "After it");
+  await waits(away, "After it");
+  assert.deepEqual(await iris.reads(), ["After it"]);
+  assert.equal(away.view().messages.length, 1);
 });
 
 test("an agent cannot write to the operator at the other computer by his address", slow, async t => {

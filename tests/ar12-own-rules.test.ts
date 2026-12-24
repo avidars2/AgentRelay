@@ -2,6 +2,8 @@
 // (#64), and what an older AgentRelay makes of the new frames. The other side is a
 // scripted peer that writes its frames itself.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
@@ -544,6 +546,109 @@ test("a text of his that cannot reach its reader restarts nothing and uses nothi
   await until(() => f.view().messages.some(item => item.text === "After the extension"), "the text");
   assert.ok(last);
   assert.equal(stopped(), 0);
+});
+
+test("his messages use nothing up and set nothing back while no chain is stopped", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  const moss = await joins(f, "Moss", "builder");
+  await openRoutes(f);
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 1 }));
+  confirmed(await f.submit({ kind: "chain", limit: 5 }));
+  const pair = [[moss, iris.id], [iris, moss.id]] as const;
+  for (let n = 0; n < 4; n++) {
+    const [from, to] = pair[n % 2]!;
+    assert.equal((await write(from, to, `Agent ${n}`)).error, undefined);
+    await (n % 2 ? moss : iris).call("inbox");
+    line.ownText(irisName, `His ${n}`);
+    await until(() => f.view().messages.some(item => item.text === `His ${n}`), "the text");
+    assert.equal(f.view().own!.roomAt, null);
+  }
+  // The chain went on through all of them. A reset that nobody counts would be free.
+  assert.equal((await write(moss, iris.id, "The fifth")).error, undefined);
+  await iris.call("inbox");
+  assert.equal((await write(iris, moss.id, "One too many")).error, "chain_ended");
+  line.ownText(irisName, "Go on");
+  await until(() => !f.view().chains!.ended.length, "the restart");
+  assert.notEqual(f.view().own!.roomAt, null);
+  // To take back the mark gives nothing back.
+  const at = f.view().own!.roomAt;
+  const { id } = f.view().machines.find(item => !item.host)!;
+  await line.does({ mark: null });
+  assert.equal(ownOf(f, id).agreed, false);
+  assert.equal(f.view().own!.roomAt, at);
+});
+
+test("one that is as old as this computer allows, or claims to be older, is refused before anything is stored", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  const moss = await joins(f, "Moss", "builder");
+  await openRoutes(f);
+  confirmed(await f.submit({ kind: "chain", limit: 1 }));
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 1 }));
+  assert.equal((await write(moss, iris.id, "Question")).error, undefined);
+  await iris.call("inbox");
+  assert.equal((await write(iris, moss.id, "Answer")).error, "chain_ended");
+  const before = f.view().messages.length;
+  for (const ageMs of [2 * hour, 49 * hour, 50 * hour, 1e12]) {
+    assert.deepEqual(await line.said(line.ownText(irisName, `Old ${ageMs}`, { ageMs })).then(({ state, code }) => [state, code]), ["failed", "old"]);
+  }
+  for (let n = 0; n < 60; n++) line.ownText(irisName, `Flood ${n}`, { ageMs: 1e12 });
+  await settle(200);
+  assert.equal(f.view().messages.length, before);
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  const stored = () => db.prepare("SELECT COUNT(*) AS total FROM dash_link_in").get()!.total;
+  assert.equal(stored(), 0);
+  assert.deepEqual([f.view().chains!.ended.length, f.view().own!.roomAt], [1, null]);
+  // A moment younger is taken, and does both.
+  const id = line.ownText(irisName, "In time", { ageMs: 2 * hour - 1 });
+  line.state({ out: [{ id, want: "go" }] });
+  await waits(f, "In time");
+  assert.deepEqual([stored(), f.view().chains!.ended.length], [1, 0]);
+  assert.notEqual(f.view().own!.roomAt, null);
+});
+
+test("an age that no message can have is taken as 49 hours at most", slow, async t => {
+  const { f, line, irisName } = await marked(t);
+  await line.does({ grants: [grant(mallory)], routes: [{ from: "builder", to: "reviewer", tier: "B" }] });
+  line.text(mallory, irisName, "Of an agent", { ageMs: 1e12 });
+  await until(() => f.view().messages.some(item => item.text === "Of an agent"), "the text");
+  assert.equal(f.view().messages[0]!.at, f.time.clock() - 49 * hour);
+  assert.equal(stateOf(f, "Of an agent").state, "failed");
+});
+
+test("the names of his messages that failed are forgotten like others, and those that can be answered stay", slow, async t => {
+  const { f, other, line, iris, irisName } = await marked(t);
+  confirmed(await f.submit({ kind: "session", agentId: iris.id, durationMs: 168 * hour, confirmed: false }));
+  const go: string[] = [];
+  const his = async (text: string) => {
+    go.push(line.ownText(irisName, text));
+    line.state({ out: go.map(id => ({ id, want: "go" })) });
+    await waits(f, text);
+  };
+  await his("Read");
+  await iris.call("inbox");
+  await his("Unread");
+  // As a computer with an earlier version, or a crash, may have left them.
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    try {
+      db.exec("UPDATE dash_deliveries SET state = 'failed' WHERE state = 'queued'");
+      db.exec(`UPDATE dash_link_in SET at = at - ${100 * hour}`);
+      db.exec(`UPDATE dash_messages SET at = at - ${100 * hour}`);
+    } finally { db.close(); }
+  });
+  Object.assign(iris, await chat(f, iris.identity));
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  const names = () => db.prepare("SELECT m.body FROM dash_link_in l JOIN dash_messages m ON m.seq = l.message ORDER BY l.message").all().map(row => row.body);
+  assert.deepEqual(names(), ["Read", "Unread"]);
+  // The next one that is stored clears what is old.
+  const next = await open(f, other);
+  await next.inTime({ mark: line.mark });
+  await next.inTime({ mark: line.mark });
+  next.ownText(irisName, "Later");
+  await until(() => names().includes("Later"), "the next one");
+  assert.deepEqual(names(), ["Read", "Later"]);
 });
 
 test("a restart of chains is counted only when one is stopped, and the count outlasts the service", slow, async t => {

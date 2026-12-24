@@ -33,7 +33,7 @@ export type StateOptions = {
   // count is every message kept. Without it only rows cut here are counted.
   messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
     // How many texts wait, for each agent that any waits for, and since when.
-    waitingTexts?(): { counts: ReadonlyMap<string, number>; since: number[] };
+    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; since: number[] };
     // How many texts of agents each agent did not take in time.
     lapsed?(): ReadonlyMap<string, number>;
     chains?(): NonNullable<WorkspaceView["chains"]>;
@@ -111,7 +111,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
-      { waiting: texts?.counts, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+      { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
         wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;

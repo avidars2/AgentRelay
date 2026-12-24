@@ -80,7 +80,11 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
       waits on {place}, the time that is set there counts.</span></>;
   if (!total) return <span className="agent-stack"><span>None</span>{only}{lapsed}</span>;
   const more = total - Math.min(texts.length, textsShown);
-  const yours = texts.filter(message => message.sender === "operator").length, ofAgents = total - yours;
+  const mine = texts.filter(message => message.sender === "operator");
+  // Those that this view leaves out as well.
+  const unseen = Math.max(0, (agent.textsFromOwn ?? 0) - mine.filter(message => message.writtenOn !== undefined).length);
+  const ofAgents = total - mine.length - unseen;
+  const whys = [...mine.map(message => message.writtenOn), ...unseen ? ["another"] : []].flatMap(writtenOn => whyYoursWaits(view, agent, writtenOn) ?? []);
   return <span className="agent-stack"><ul className="agent-texts" aria-label={`Texts that wait for ${agent.name}`}>
     {texts.slice(0, textsShown).map(message => <li key={message.id}>
       <span>From {writer(message)}, {ago(view, message.at)}</span>
@@ -91,7 +95,7 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
   </ul>{ofAgents && view.waking && view.waking.total.roomAt !== null && agent.reach?.reason && <span className="agent-why">No wake for {
     ofAgents === 1 ? "a text of an agent" : "texts of agents"} now: {agent.reach.reason}</span>}
-    {[...new Set(texts.flatMap(({ sender, writtenOn }) => sender === "operator" ? whyYoursWaits(view, agent, writtenOn) ?? [] : []))].map(why =>
+    {[...new Set(whys)].map(why =>
       <span key={why} className="agent-why">{why}</span>)}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
 }
 
