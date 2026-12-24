@@ -116,7 +116,7 @@ export function RevokeSession({ agent, label = "Revoke", offered = true }: { age
         {machine && <li>Trust in {machine.name} does not change.{machine.connected && !now.unlisted
           && " It stays connected, and its client is listed again without a session."}</li>}
         {place !== null && <li>Texts that wait for it or from it fail.{!now.unlisted && " Its session on its own computer does not change."}</li>}
-        {now.home && <li>It does not come back here by itself, also not while both computers are marked as yours. To have it here again, start a session for it here.</li>}
+        {now.home && <li><strong>This ends its session here, not on {place}.</strong> With that session it does not come back here. When you start a new session for it on {place}, it is an agent here again. To prevent that, tick “Keep this chat on this computer only” in the form there, or remove the mark.</li>}
         <li>{now.unlisted ? "This cannot be undone. A new session of the chat is a new client, and you start one for it in Agents."
           : "Extending cannot bring it back. A new session must be started in Agents."}</li>
       </ul>;

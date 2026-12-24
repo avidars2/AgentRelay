@@ -7,7 +7,7 @@ import type { WorkspaceView } from "../../contracts";
 import { fixture, seed } from "../../fixtures";
 import { apply } from "../../preview/engine";
 import { textTier } from "../../preview/own";
-import { ownStatus } from "../../shared/own";
+import { operatorName, ownStatus } from "../../shared/own";
 import { sections as agents } from "./index";
 import { PermissionsPanel } from "../approvals";
 import { HistoryView } from "../history";
@@ -49,7 +49,7 @@ test("a mark says what a computer that was taken over can do, and sends the appr
   await user.click(screen.getByRole("button", { name: "Mark Design PC as my own computer" }));
   const text = screen.getByRole("dialog").textContent!;
   for (const part of ["Whoever takes over Design PC", "as if they were you", "use up turns of your subscription", "They cannot change settings or approve work here",
-    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
+    "Mark only a computer that you alone control", "2fa9-88c0-5b13", "end approvals that you gave here, up to 20 times a minute", "with tier B at most", "Wren stays on this computer", "15 times an hour at most"]) expect(text).toContain(part);
   const confirm = dialog().getByRole("button", { name: "Mark as my own" });
   await user.click(confirm);
   expect(sent).toHaveLength(0);
@@ -212,4 +212,57 @@ test("limits offered with a session for a chat of an own computer do not ask for
   await user.click(dialog().getByRole("checkbox", { name: "Reviewers" }));
   expect(dialog().getByText("These limits are enough for text between Build laptop and this computer.")).toBeVisible();
   expect(dialog().queryByText(/has to add them/)).toBeNull();
+});
+
+test("a chat that was kept before starts with the tick, and the page says so in both cases", async () => {
+  const user = userEvent.setup();
+  const before = (view: WorkspaceView) => { Object.assign(view.clients[0]!, { kind: "client", machine: "studio", keptBefore: true }); };
+  for (const untick of [false, true]) {
+    // Also when no other computer is paired now.
+    const { sent } = await open(viewWith(view => { before(view); if (untick) for (const item of view.machines) if (!item.host) item.trust = "unpaired"; }), <Agents />);
+    await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+    await user.type(dialog().getByLabelText("Name"), "Maple");
+    const box = dialog().getByRole("checkbox", { name: "Keep this chat on this computer only" });
+    expect(box).toBeChecked();
+    expect(dialog().getByText(/^It is ticked because you kept this chat/)).toBeVisible();
+    if (untick) {
+      await user.click(box);
+      expect(dialog().getByText(/Without the tick the new session is not kept/)).toBeVisible();
+    }
+    await user.click(dialog().getByRole("button", { name: "Start working session" }));
+    expect(sent[0]).toMatchObject({ kind: "grant", keepHere: !untick });
+    cleanup();
+  }
+});
+
+test("a kept chat that is revoked is asked about with the tick again", async () => {
+  const user = userEvent.setup();
+  let state = seed(own);
+  const view = () => state.view;
+  const act = (body: object) => {
+    const done = apply(state, { ...body, operationId: crypto.randomUUID(), expectedVersion: view().version, policyVersion: view().policyVersion } as never);
+    state = done.state;
+    return done.outcome;
+  };
+  act({ kind: "revoke", agentId: "wren" });
+  const client = view().clients.find(item => item.id.startsWith("client-wren"))!;
+  expect(client.keptBefore).toBe(true);
+  // Without a word about it the last choice goes on.
+  act({ kind: "grant", clientId: client.id, name: "Wren", role: "reviewer", tier: "B", confirmed: false, durationMs: 7_200_000 });
+  expect(view().agents.find(item => item.session && item.name === "Wren")).toMatchObject({ keptHere: true });
+  expect(act({ kind: "grant", clientId: view().clients[0]!.id, name: "The Operator", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000 }))
+    .toMatchObject({ status: "denied", message: operatorName });
+  await open(fixture(own), <Agents />);
+  await user.click(screen.getAllByRole("button", { name: /^Start a working session for client/ })[0]!);
+  await user.type(dialog().getByLabelText("Name"), "Operator");
+  expect(dialog().getByText(operatorName)).toBeVisible();
+  expect(dialog().getByRole("button", { name: "Start working session" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("the revoke of a chat of an own computer says that a new session there brings it back", async () => {
+  const user = userEvent.setup();
+  const view = fixture(own);
+  await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
+  await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");
 });

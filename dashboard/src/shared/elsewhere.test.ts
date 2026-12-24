@@ -4,13 +4,14 @@ import { expect, test } from "vitest";
 import type { Claims } from "../contracts";
 import { fixture } from "../fixtures";
 import { elsewhere, notKnown, noTasks, onlySupporting, ownOperator, primaryBar, taskBar, unsure } from "./elsewhere";
-import { extendThere, roleThere, tierThere } from "./own";
+import { extendThere, operatorName, roleThere, tierThere } from "./own";
 
 const source = (name: string) => readFileSync(resolve("../src/dashboard", name), "utf8").replace(/" \+\s*"/g, "");
 const claims: Claims = { client: "codex", version: null, folder: null, wake: "none" };
 
 test("the sentences are those of the service", () => {
   expect(source("text/chats.ts")).toContain(`"${ownOperator}"`);
+  expect(source("actions/sessions.ts")).toContain(`"${operatorName}"`);
   expect(source("actions/tasks.ts")).toContain(`"${noTasks}"`);
   expect(Object.keys(onlySupporting)).toEqual(["orchestrator", "builder"]);
   for (const [role, sentence] of Object.entries(onlySupporting)) {

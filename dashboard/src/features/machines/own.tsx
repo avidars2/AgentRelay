@@ -26,6 +26,9 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
         <div className="callout" data-tone="warn">
           <p><strong>Whoever takes over {name} can then do this here:</strong> add agents with up to tier B, write to agents here as
             if they were you, and use up turns of your subscription up to the limits here.</p>
+          <p>They can also end approvals that you gave here, up to 20 times a minute, because each change of their agents ends
+            approvals for work that has not started. An action that you have open here can then be refused as out of date. Freeze,
+            pause, revoke and removing the mark always work.</p>
           <p>They cannot change settings or approve work here. But an agent here may act on a text that seems to come from
             you. Mark only a computer that you alone control.</p>
         </div>

@@ -168,7 +168,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             {becomesPrimary && !old.primary && <li>The old {old.name} was {position(old.role, false)}. No {old.role} is primary with
               an active working session, so the new one becomes primary.{demoted && ` ${demoted.name} becomes supporting.`}</li>}
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
-            {old.keptHere && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
+            {(old.keptHere || client.keptBefore) && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
             {old.session?.paused && <li>The old {old.name} is paused, so the new one is paused as soon as it has started.</li>}
             <li>The session ends by itself after {span(durationMs)}. How long the old one was is not known.</li>
             <li>Nothing moves to the new chat. Tasks stay with the old {old.name}.{texts > 0 &&
@@ -189,6 +189,6 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
       if (old.tier === "C" && agreedTo !== choice(seen, old)) return null;
       const wake = wakeOf(seen, old);
       return { kind: "grant", clientId: client.id, name: old.name, role: old.role, tier: old.tier, durationMs,
-        confirmed: old.tier === "C", ...wake && { wake }, ...old.keptHere && { keepHere: true }, policyVersion: seen.policyVersion };
+        confirmed: old.tier === "C", ...wake && { wake }, ...(old.keptHere || client.keptBefore) && { keepHere: true }, policyVersion: seen.policyVersion };
     }} />;
 }

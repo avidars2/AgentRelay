@@ -1,6 +1,6 @@
 // What the agent views say and ask about other computers of the operator.
 import { useId, useState } from "react";
-import type { Agent, WorkspaceView } from "../../contracts";
+import type { Agent, Client, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Field } from "../../components/ui";
 import { ownComputers } from "../../shared/own";
@@ -10,10 +10,11 @@ import { Outdated } from "./parts";
 import { wholeNumber } from "./reach";
 
 // Offered once another computer is paired, because no other one is told of such a
-// chat, whoever owns it.
-export const mayKeep = (view: WorkspaceView) => !!view.own && view.machines.some(machine => !machine.host && machine.trust === "paired");
+// chat, whoever owns it. One that was kept before is always asked about.
+export const mayKeep = (view: WorkspaceView, client: Client | undefined) => !!view.own && client?.kind === "client" &&
+  (!!client.keptBefore || view.machines.some(machine => !machine.host && machine.trust === "paired"));
 
-export function KeepHere({ seen, keep, change }: { seen: WorkspaceView; keep: boolean; change: (keep: boolean) => void }) {
+export function KeepHere({ seen, client, keep, change }: { seen: WorkspaceView; client: Client; keep: boolean; change: (keep: boolean) => void }) {
   const own = ownComputers(seen).map(machine => machine.name).join(" and ");
   const hint = useId();
   return <div className="agent-wake-fields">
@@ -23,6 +24,9 @@ export function KeepHere({ seen, keep, change }: { seen: WorkspaceView; keep: bo
       : own ? `It becomes an agent on ${own} too, with tier B at most.`
       : "Paired computers see that this chat exists. On one that you mark as your own it becomes an agent too."}{" "}
       This cannot be changed later, only with a new session.</p>
+    {client.keptBefore && <p className={keep ? "agent-hint" : "agent-why"}>{keep
+      ? "It is ticked because you kept this chat, or one with its name, on this computer before."
+      : "You kept this chat, or one with its name, on this computer before. Without the tick the new session is not kept."}</p>}
   </div>;
 }
 

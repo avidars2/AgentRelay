@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { capability, defaultSession, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
+import { capability, defaultSession, readsAsOperator, roles, sessionPresets, type Role, type Tier, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, noTasks, onlySupporting, reviewerTexts, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
-import { onOwn } from "../../shared/own";
+import { onOwn, operatorName } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { approvalsEnd } from "../approvals/parts";
 import type { FlowOf } from "./actions";
@@ -37,8 +37,8 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   const wakes = (from: WorkspaceView) => !!from.waking && capability(from, "wake").available &&
     !!waiting(from)?.claims && placeOf(from) === null && !unsure(from, waiting(from)!);
   // A chat of this computer that no other one is told of.
-  const [keepHere, setKeepHere] = useState(false);
-  const keeps = (from: WorkspaceView) => mayKeep(from) && waiting(from)?.kind === "client";
+  const [keepHere, setKeepHere] = useState(!!waiting(view)?.keptBefore);
+  const keeps = (from: WorkspaceView) => mayKeep(from, waiting(from));
   const cameLater = (seen: WorkspaceView) => wakes(view) && !wakes(seen);
   const [draft, setDraft] = useState<WakeDraft>({ enabled: true, perHour: String(view.waking?.perHour ?? "") });
   const [others, setOthers] = useState<Role[]>([]);
@@ -86,8 +86,9 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
               {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
             </select></Field>
         </div>
+        {readsAsOperator(name) && <p className="callout" data-tone="warn" role="status">{operatorName}</p>}
         {wakes(seen) && <WakeFields draft={draft} change={setDraft} most={seen.waking?.mostPerHour ?? null} claims={client.claims} />}
-        {keeps(seen) && <KeepHere seen={seen} keep={keepHere} change={setKeepHere} />}
+        {keeps(seen) && <KeepHere seen={seen} client={client} keep={keepHere} change={setKeepHere} />}
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
         {(client.kind || client.claims) && <LimitsOffer seen={seen} others={others} change={setOthers}
@@ -136,12 +137,12 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
     }}
     body={seen => {
       const client = waiting(seen);
-      if (!client || !name.trim() || (tier === "C" && agreedTo !== choice(seen))) return null;
+      if (!client || !name.trim() || readsAsOperator(name) || (tier === "C" && agreedTo !== choice(seen))) return null;
       const wake = wakes(seen) ? settingOf(draft, seen.waking!.perHour) : undefined;
       if (wake === null || cameLater(seen)) return null;
       return {
         kind: "grant", clientId: client.id, name: name.trim(), role, tier, durationMs,
-        confirmed: tier === "C", ...wake && { wake }, ...keepHere && { keepHere }, policyVersion: seen.policyVersion
+        confirmed: tier === "C", ...wake && { wake }, ...(keepHere || client.keptBefore) && { keepHere }, policyVersion: seen.policyVersion
       };
     }} />;
 }

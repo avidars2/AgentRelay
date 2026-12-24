@@ -453,4 +453,20 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-own-keep`, true);
   });
+
+  test("ticks the box again for a chat that was kept, and refuses the name of the operator", async ({ page }) => {
+    await open(page, design, "Machines", "Your own computers");
+    await page.getByRole("button", { name: "Revoke the session of Wren" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await goTo(page, "Agents");
+    await page.getByRole("button", { name: /^Start a working session for client wren/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Start a working session" });
+    await expect(dialog.getByRole("checkbox", { name: "Keep this chat on this computer only" })).toBeChecked();
+    await expect(dialog).toContainText("It is ticked because you kept this chat");
+    await dialog.getByLabel("Name").fill("The operator");
+    await expect(dialog).toContainText("An agent could read this one as the operator.");
+    await sound(page);
+    await look(page, `${design}-own-kept`, true);
+  });
 });
