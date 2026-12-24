@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
-import type { Agent, EndedChain, WakeSetting } from "../../contracts";
+import type { Agent, EndedChain, WakeSetting, WakeTotal, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
-import { ago } from "../../shared/format";
+import { ago, clockFrom } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
@@ -44,12 +44,16 @@ export function WakeFacts({ agent }: { agent: Agent }) {
         onClick={() => start({ kind: "wake", agentId: agent.id })}>Change waking</Button></>}
     {wakes ? <>
       <span>{count(wakes.lastHour, "wake")} in the last hour</span>
+      {view.waking && <span className="text-muted">{spentText(view.waking.total)}</span>}
       {lines.length > 0 ? <ul className="agent-wakes" aria-label={`Wakes of ${agent.name} by day`}>{lines.map(line => <li key={line.key}>
         <strong>{line.day}</strong> {line.total}: {line.detail} <span className="text-muted">through {line.route}</span></li>)}</ul>
         : <span className="text-muted">Not woken yet</span>}
     </> : <Unknown>Wakes not reported</Unknown>}
   </span>;
 }
+
+// What the workspace spent of its own limit, wherever wakes are counted.
+const spentText = ({ lastHour, perHour }: WakeTotal) => `The whole workspace had ${lastHour} of its ${count(perHour, "wake")} in the last hour`;
 
 const textsShown = 4;
 const lapsedText = (total: number) => `${count(total, "text")} of other agents failed, because it did not read ${
@@ -71,7 +75,8 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
         onClick={() => go("Messages", { message: message.id })}>Open in Messages</Button>
     </li>)}
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
-  </ul>{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
+  </ul>{view.waking && view.waking.total.roomAt !== null && agent.reach?.reason && <span className="agent-why">No wake for {
+    total === 1 ? "it" : "them"} now: {agent.reach.reason}</span>}{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
 }
 
 export type WakeDraft = { enabled: boolean; perHour: string };
@@ -116,6 +121,8 @@ export function WakeFlow({ action, ...flow }: FlowOf<"wake">) {
             <li>{draft.enabled ? "A text that waits longer because of the limit stays stored." : "Its texts wait until the chat looks."}</li>
             <li>A text that nobody reads fails after two hours.</li>
             {draft.enabled && agent.wakeShared && <li>{sharedNote}</li>}
+            {draft.enabled && setting && seen.waking && setting.perHour > seen.waking.total.perHour &&
+              <li>The whole workspace may have only {count(seen.waking.total.perHour, "wake")} an hour, so that limit comes first.</li>}
             {draft.enabled && seen.waking && !seen.waking.enabled && <li>Waking is off for the whole workspace, so it is not woken before you turn that on.</li>}
           </ul>
         </section>
@@ -222,6 +229,57 @@ function WakeAll() {
   </span>;
 }
 
+// What the limits of the agents allow together. Above that a total stops nothing.
+function limitsOfAgents({ agents, now }: WorkspaceView) {
+  const rows = agents.filter(({ wake, session }) => wake?.enabled && session && session.expires > now);
+  return { agents: rows.length, sum: rows.reduce((sum, { wake }) => sum + wake!.perHour, 0) };
+}
+function idleTotal(view: WorkspaceView, perHour: number) {
+  const { agents, sum } = limitsOfAgents(view);
+  return perHour < sum ? null : agents === 0 ? "No agent may be woken now, so this total stops nothing."
+    : `This total stops nothing now: ${agents === 1 ? `the only agent that may be woken has a limit of ${sum}.`
+      : `the limits of the ${agents} agents that may be woken allow ${sum} together.`}`;
+}
+
+function WakeTotalRow() {
+  const { view } = useWorkspace();
+  const [text, setText] = useState("");
+  const total = view.waking!.total;
+  const next = wholeNumber(text);
+  const chats = view.agents.filter(agent => agent.wake && agent.reach?.reason && waitingCount(view, agent) > 0).length;
+  const idle = idleTotal(view, total.perHour);
+  return <span className="agent-stack">
+    <span>{spentText(total)}</span>
+    {total.roomAt !== null && <span className="agent-why"><strong>The workspace reached its wakes for this hour.</strong> No chat is
+      woken, and texts wait. There is room again at {clockFrom(total.roomAt)}.{chats > 0 &&
+        ` Texts wait for ${count(chats, "chat")} now. Those with the fewest wakes go first.`}</span>}
+    {idle && <span className="text-muted">{idle}</span>}
+    <ActionDialog kind="wake_total" title="Change the total of wakes" confirm="Save the total" trigger="Change the total" triggerTone="quiet"
+      impact={seen => {
+        const now = seen.waking!.total;
+        const useless = next === null ? null : idleTotal(seen, next);
+        return <>
+          <p>All chats of this workspace together may be woken this many times in an hour. The limit of each agent stays.
+            Now it is {now.perHour}, and {now.lastHour} {now.lastHour === 1 ? "was" : "were"} spent in the last hour.</p>
+          <Field label="Most wakes in one hour, all agents together" hint={`Each wake is a turn of that chat and costs a few model calls. The service accepts up to ${now.most}.`}>
+            <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
+              onChange={event => setText(event.target.value)} /></Field>
+          <section className="agent-preview" aria-label="What changes">
+            <p><strong>{next === null ? "Enter a whole number of wakes." : `Up to ${count(next, "turn")} an hour may start without you.`}</strong></p>
+            <ul>
+              <li>When the total is reached, texts wait and no chat is woken before there is room.</li>
+              {next !== null && next <= now.lastHour && <li>That many are spent already, so no chat is woken at first.</li>}
+              {useless && <li>{useless} Only their own limits, Freeze and the switches do.</li>}
+            </ul>
+          </section>
+          <Outdated seen={seen} />
+        </>;
+      }}
+      body={seen => next === null ? null : { kind: "wake_total", perHour: next, policyVersion: seen.policyVersion }}
+      onDone={outcome => { if (outcome.status === "confirmed") setText(""); }} />
+  </span>;
+}
+
 // The switches for the whole workspace. Not shown while no service reports them.
 export const AgentWaking = standalone(function AgentWaking() {
   const { view } = useWorkspace();
@@ -231,7 +289,7 @@ export const AgentWaking = standalone(function AgentWaking() {
     <h2>Waking and chains</h2>
     <EndedChains />
     <Facts rows={[
-      ...waking ? [["Waking", <WakeAll />] as [string, ReactNode]] : [],
+      ...waking ? [["Waking", <WakeAll />], ["Wakes of all agents", <WakeTotalRow />]] as [string, ReactNode][] : [],
       ...chains ? [["Chain of texts", <ChainLimit />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Texts of one agent", <span className="agent-stack">
         <span>{count(chains.perAgent, "text")} to agents, and as many to you, until you take part again</span>

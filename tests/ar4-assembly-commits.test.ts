@@ -35,6 +35,7 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "wake", agentId: spareId, enabled: true, perHour: 12 });
   await agree({ kind: "wake_all", enabled: false });
   await agree({ kind: "wake_all", enabled: true });
+  await agree({ kind: "wake_total", perHour: 40 });
   await agree({ kind: "session", agentId: spareId, confirmed: false, durationMs: 30 * minute });
   await agree({ kind: "message", to: { kind: "role", role: "reviewer" }, text: "Later", taskId: null, replyTo: null, ackRequested: false });
 

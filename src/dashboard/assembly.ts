@@ -20,7 +20,7 @@ import { createTextChannel } from "./text/index.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
 import { codexQueue } from "./wake/codex.js";
-import { createWakes, wakeLimits } from "./wake/index.js";
+import { createWakes, totalLimits, wakeLimits } from "./wake/index.js";
 
 export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & {
   // Private directory of this workspace: the store, the sockets and the lock.
@@ -180,7 +180,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(wakes.close);
 
     const actions = createActionProvider({
-      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most },
+      db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most },
       isRemoteChat: agent => kinds.of(agent) === "remote",
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.

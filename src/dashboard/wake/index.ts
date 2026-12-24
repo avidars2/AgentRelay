@@ -3,8 +3,8 @@
 // - Codex: the service starts `codex queue` for the thread of that agent.
 // - Claude Code and Antigravity: the chat's side holds a wait open that hands
 //   nothing over, and the service ends it. It cannot reach a chat without one.
-// Rules for both: one wake for each text, a limit for each hour, the switches of
-// the operator, and none while something stops the agent. A wake that is refused
+// Rules for both: one wake for each text, a limit for each hour, one for each
+// agent and one for all of them together, the switches of the operator, and none while something stops the agent. A wake that is refused
 // leaves its text waiting. When it is allowed again, one wake covers all of them.
 import type { DatabaseSync } from "node:sqlite";
 import type { Reach, WakeRoute, Wakes, WakeSetting, WorkspaceView } from "../../../dashboard/src/contracts.js";
@@ -16,7 +16,7 @@ import type { Kinds } from "../text/router.js";
 import type { AskCodex } from "./codex.js";
 import { openWakeStore, wakeLimits } from "./store.js";
 
-export { wakeLimits } from "./store.js";
+export { totalLimits, wakeLimits } from "./store.js";
 export type Waking = NonNullable<WorkspaceView["waking"]>;
 export type Report = { reach: Reach | null; wake: WakeSetting | null; wakes?: Wakes };
 type Chats = Pick<ReturnType<typeof createClientCalls>, "chats" | "prod" | "anyToWake" | "unsettledUntil">;
@@ -48,6 +48,9 @@ const reasons = {
   plugin: "The AgentRelay plugin does not listen in this chat now.",
   listen: "This chat does not listen now."
 };
+// The time of day on this computer, up to the full minute, so it is never too early.
+const clockOf = (at: number) => new Date(Math.ceil(at / minuteMs) * minuteMs)
+  .toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const minutesTo = (at: number, now: number) => Math.ceil((at - now) / minuteMs);
 function unsettled(until: number, now: number) {
   const left = minutesTo(until, now);
@@ -78,6 +81,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
   let quietAt: number | null = null;
   let timer: unknown;
   let queued = false;
+  // Set while review() asks the open waits in their order.
+  let inOrder = false;
   let closed = false;
 
   // Why no wake of this agent may go on now, or null.
@@ -93,8 +98,11 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     const reason = stopped(agent, chat);
     if (reason) return reason;
     const { perHour } = store.setting(agent);
-    return store.lastHour(agent, clock()) >= perHour
-      ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.` : null;
+    if (store.lastHour(agent, clock()) >= perHour) return `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`;
+    const total = store.total(clock());
+    return total.roomAt === null ? null
+      : `The whole workspace had ${total.lastHour} ${total.lastHour === 1 ? "wake" : "wakes"} in the last hour, and its limit is ${total.perHour}. ` +
+        `There is room again at ${clockOf(total.roomAt)}.`;
   }
   // Notices that nobody reads would collect in Codex and run one after another.
   const codexBarred = (agent: string, { contested }: Chat) => contested ? reasons.contested
@@ -128,6 +136,8 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       store.refuse(seq, reasons.program);
       plan();
       changed();
+      // It spent nothing, so another agent may have its place in the total.
+      soon();
     };
     try { running.set(agent, askCodex!(thread, notStarted)); } catch { notStarted(); }
   }
@@ -146,23 +156,30 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       end();
     }
     quietAt = null;
-    for (const agent of messages.waiting().keys()) {
-      const chat = now.get(agent);
-      if (kinds.of(agent) !== "client" || !chat) continue;
-      // An open wait is asked itself. See tell(). Its end starts no turn in Codex.
-      if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") continue;
-      const texts = messages.waitingFor(agent);
-      if (!store.fresh(agent, texts, ["refused"]).length) continue;
-      const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat) : null);
-      if (reason) refuse(agent, chat.route, texts, reason);
-      // A second notice would only queue behind the first one.
-      else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
-        const free = chat.calledAt === null ? 0 : chat.calledAt + quietMs;
-        if (free > clock()) quietAt = Math.min(quietAt ?? free, free);
-        else wakeCodex(agent, chat.thread, texts);
-      }
-    }
+    // When the workspace has less room than agents that wait, those with the
+    // fewest wakes in the last hour go first, then the one whose text is older:
+    // waiting() names them by their oldest text, and a sort keeps that order.
+    const waiting = [...messages.waiting().keys()].map(agent => ({ agent, had: store.lastHour(agent, clock()) }))
+      .sort((a, b) => a.had - b.had);
+    inOrder = true;
+    try { for (const { agent } of waiting) lookAt(agent, now, calls); } finally { inOrder = false; }
     plan();
+  }
+  function lookAt(agent: string, now: ReturnType<Chats["chats"]>, calls: Chats) {
+    const chat = now.get(agent);
+    if (kinds.of(agent) !== "client" || !chat) return;
+    // An open wait is asked itself. See tell(). Its end starts no turn in Codex.
+    if ((chat.route !== "codex" && calls.prod(agent)) || chat.route === "none") return;
+    const texts = messages.waitingFor(agent);
+    if (!store.fresh(agent, texts, ["refused"]).length) return;
+    const reason = barred(agent, chat) ?? (chat.route === "codex" ? codexBarred(agent, chat) : null);
+    if (reason) refuse(agent, chat.route, texts, reason);
+    // A second notice would only queue behind the first one.
+    else if (chat.thread !== null && chat.unsettled === null && !store.isOpen(agent, clock())) {
+      const free = chat.calledAt === null ? 0 : chat.calledAt + quietMs;
+      if (free > clock()) quietAt = Math.min(quietAt ?? free, free);
+      else wakeCodex(agent, chat.thread, texts);
+    }
   }
   // Several reasons at once need one look.
   function soon() {
@@ -207,6 +224,9 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
       const chat = chats()?.chats().get(agent);
       // Codex starts no turn when a tool call ends. It has its own way.
       if (closed || !chat || chat.route === "codex") return false;
+      // Several may hear of a text at once, for example after a freeze. The order
+      // of review() decides who gets the room that is left. It asks this wait again.
+      if (!again && !inOrder) { soon(); return false; }
       const route = chat.route === "claude-code" ? chat.route : "listen";
       const texts = messages.waitingFor(agent);
       if (!store.fresh(agent, texts, !again ? ["refused"] : route === "listen" ? ["refused", "looked", "asked"] : ["refused", "looked"]).length) {
@@ -230,9 +250,10 @@ export function createWakes({ db, clock, timers, messages, transport, kinds, sto
     applies: (agent: string) => !["guest", "remote"].includes(kinds.of(agent)!),
     set: store.set,
     setAll: store.setAll,
+    setTotal: store.setTotal,
 
     // For the view.
-    waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most }),
+    waking: (): Waking => ({ enabled: store.all(), perHour: wakeLimits.first, mostPerHour: wakeLimits.most, total: store.total(clock()) }),
     // One look at the connections for all agents of a view.
     report(): (agent: string) => Report {
       const now = chats()?.chats();

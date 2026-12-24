@@ -1,10 +1,11 @@
 // The rules of src/task-policy.ts and task-authority.ts, without a database.
 // rules.test.ts compares the policy tables with the originals.
 import type {
-  Agent, Approval, Delivery, Role, TaskView, Tier, Work, WorkspaceView
+  Agent, Approval, Delivery, Role, TaskView, Tier, WakeTotal, Work, WorkspaceView
 } from "../contracts";
 import { limits } from "../live/contracts/wire";
 import { ownOperator } from "../shared/elsewhere";
+import { clockFrom } from "../shared/format";
 import { held } from "../shared/held";
 import { need, type Meta, type State } from "./types";
 
@@ -110,6 +111,17 @@ export const wakeReasons = {
   none: "Its connector named no way to wake it."
 };
 export const hourMs = 3_600_000;
+// The wakes of all agents in the last hour, also of those that are gone since.
+function totalOf({ view, woken }: State) {
+  const { total } = view.waking!;
+  const times = Object.values(woken).flat().filter(at => at > view.now - hourMs).sort((a, b) => a - b);
+  const over = times.length - total.perHour;
+  return { ...total, lastHour: times.length, roomAt: over < 0 ? null : times[over]! + hourMs };
+}
+function noRoom({ perHour, lastHour, roomAt }: WakeTotal) {
+  return roomAt === null ? null : `The whole workspace had ${lastHour} ${lastHour === 1 ? "wake" : "wakes"} in the last hour, and its limit is ${perHour}. ` +
+    `There is room again at ${clockFrom(roomAt)}.`;
+}
 
 // Agents that name the Codex thread of this one and still have access.
 const rivals = ({ view, threads }: State, { id }: Agent) => threads[id] === undefined ? []
@@ -134,6 +146,7 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
     : !wake.enabled ? wakeReasons.agent
     : agent.wakeShared ? wakeReasons.shared
     : (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`
+    : noRoom(view.waking.total) ? noRoom(view.waking.total)
     : rivals(state, agent).length ? wakeReasons.contested
     : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null;
   return { way: reason ? "on request" : claims.wake === "listen" ? "wakes while it listens" : "wakes", reason };
@@ -148,6 +161,7 @@ export function reportReach(state: State) {
     Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
       messaging: { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
   }
+  if (view.waking) view.waking.total = totalOf(state);
   for (const agent of view.agents) {
     if (!agent.claims || state.away[agent.id]) continue;
     if (agent.wakes) agent.wakes.lastHour = (state.woken[agent.id] ?? []).filter(at => at > view.now - hourMs).length;

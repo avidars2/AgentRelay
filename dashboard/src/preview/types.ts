@@ -14,6 +14,7 @@ export interface PreviewSource extends WorkspaceSource {
   // one refuses to be woken, and one looks at what waits for it.
   textBetween(from: string, to: string): void;
   spendWakes(agentId: string): void;
+  spendTotal(): void;
   readWaiting(agentId: string): void;
   // One writes to the operator until the service refuses, and the copies of
   // the orchestrator fill up while it does not look.

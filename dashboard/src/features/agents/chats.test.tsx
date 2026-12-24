@@ -399,9 +399,53 @@ test("turning waking off for all stays off when somebody else was faster", async
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "wake_all", enabled: false });
 });
 
+const panelText = () => screen.getByRole("region", { name: "Waking and chains" });
+test("the total of the workspace shows what is spent, until when it is full, and the reason beside the text that waits", async () => {
+  const roomAt = new Date(2026, 8, 14, 14, 31, 20).getTime();
+  const why = "The whole workspace had 100 wakes in the last hour, and its limit is 100. There is room again at 14:32.";
+  const { user, later } = show();
+  expect(panelText()).toHaveTextContent("The whole workspace had 3 of its 100 wakes in the last hour");
+  expect(panelText()).not.toHaveTextContent(/reached its wakes|stops nothing/);
+  expect(details("Iris").getByText("The whole workspace had 3 of its 100 wakes in the last hour")).toBeVisible();
+  later(view => {
+    Object.assign(view.waking!.total, { lastHour: 100, roomAt });
+    view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why };
+  });
+  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour. No chat is woken, and texts wait. There is room again at 14:32.");
+  expect(panelText()).toHaveTextContent("Texts wait for 2 chats now.");
+  await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
+  expect(details("Sable").getByText(`No wake for it now: ${why}`)).toBeVisible();
+});
+
+test("the total is changed for the whole workspace, and the dialog says when a number stops nothing", async () => {
+  const { user, submit, view } = show();
+  const dialog = await openText(user, "Change the total");
+  const field = dialog.getByLabelText(/Most wakes in one hour, all agents together/);
+  await user.click(dialog.getByRole("button", { name: "Save the total" }));
+  expect(submit).not.toHaveBeenCalled();
+  await user.type(field, "600");
+  expect(dialog.getByText("Up to 600 turns an hour may start without you.")).toBeVisible();
+  expect(dialog.getByText(/^This total stops nothing now: the limits of the 5 agents that may be woken allow 122 together\. Only their own/)).toBeVisible();
+  await user.clear(field);
+  await user.type(field, "2");
+  expect(dialog.queryByText(/stops nothing/)).toBeNull();
+  expect(dialog.getByText("That many are spent already, so no chat is woken at first.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Save the total" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "wake_total", perHour: 2, policyVersion: view.policyVersion });
+});
+
+test("a total above the limits of all agents is called idle, and a limit above the total comes second", async () => {
+  show(view => { view.waking!.total.perHour = 122; });
+  expect(panelText()).toHaveTextContent("This total stops nothing now: the limits of the 5 agents that may be woken allow 122 together.");
+  cleanup();
+  const { user } = show(view => { view.waking!.total.perHour = 10; });
+  const dialog = await openText(user, "Change waking");
+  expect(dialog.getByText("The whole workspace may have only 10 wakes an hour, so that limit comes first.")).toBeVisible();
+});
+
 test("the controls for waking say why they are unavailable", async () => {
-  const { user } = show(view => { view.capabilities.wake = view.capabilities.wake_all = off; });
-  for (const name of ["Change waking", "Turn waking off for all"]) {
+  const { user } = show(view => { view.capabilities.wake = view.capabilities.wake_all = view.capabilities.wake_total = off; });
+  for (const name of ["Change waking", "Turn waking off for all", "Change the total"]) {
     const button = screen.getByRole("button", { name });
     expect(button).toHaveAccessibleDescription("Not here.");
     await user.click(button);

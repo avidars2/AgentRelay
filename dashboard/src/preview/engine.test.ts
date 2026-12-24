@@ -92,6 +92,8 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => wake(s, "iris", true, 61), code: "invalid" },
   wake_all: { from: "Joined chats", allow: s => ({ kind: "wake_all", enabled: false, ...rules(s) }),
     deny: () => ({ kind: "wake_all", enabled: true, policyVersion: 1 }), code: "stale" },
+  wake_total: { from: "Joined chats", allow: s => ({ kind: "wake_total", perHour: 40, ...rules(s) }),
+    deny: s => ({ kind: "wake_total", perHour: 601, ...rules(s) }), code: "invalid" },
   chain: { from: "Joined chats", allow: s => ({ kind: "chain", limit: 3, ...rules(s) }),
     deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
   chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),

@@ -39,6 +39,15 @@ export function setWakeAll(state: State, { enabled }: Body<"wake_all">) {
     : "AgentRelay wakes no chat any more. Texts wait.");
 }
 
+export function setWakeTotal(state: State, { perHour }: Body<"wake_total">) {
+  const { waking } = state.view;
+  need(waking, "unavailable", none);
+  need(whole(perHour, waking.total.most), "invalid", `Choose at most ${waking.total.most} wakes an hour for the whole workspace.`);
+  waking.total.perHour = perHour;
+  return changed(state, "wake_total",
+    `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.`);
+}
+
 export function setChain(state: State, { limit }: Body<"chain">) {
   const { chains } = state.view;
   need(chains, "unavailable", none);
@@ -216,6 +225,17 @@ export function spendWakes(state: State, id: string) {
   derive(state);
   const other = view.agents.find(item => item.id !== id && item.claims && isActive(view, item) && mayWrite(view, item, agent));
   if (other) textBetween(state, other.id, id);
+}
+
+// The workspace has had all wakes of this hour. Agents that are gone since had
+// what is left, which the service counts too.
+export function spendTotal(state: State) {
+  const { view } = state;
+  if (!view.waking || view.waking.total.roomAt !== null) return;
+  const { perHour, lastHour } = view.waking.total;
+  (state.woken[""] ??= []).push(...Array.from({ length: perHour - lastHour }, () => view.now));
+  view.version++;
+  derive(state);
 }
 
 // The chat looks, because it was woken or the operator asked it to. It reads

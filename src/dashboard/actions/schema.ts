@@ -69,6 +69,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("revoke", { agentId: key, ...policy }),
   intent("wake", { agentId: key, enabled: z.boolean(), perHour, ...policy }),
   intent("wake_all", { enabled: z.boolean(), ...policy }),
+  intent("wake_total", { perHour, ...policy }),
   intent("chain", { limit: z.int().min(1).max(1_000), ...policy }),
   intent("chain_resume", policy),
   intent("device", { machineId: token, fingerprint: token.nullable(),

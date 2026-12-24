@@ -27,10 +27,13 @@ export function DeliveryList({ deliveries, to, ackRequested = false }: {
   return <ul className="msg-deliveries" aria-label="Result for each recipient">
     {deliveries.map((item, index) => {
       const { label, tone, detail } = deliveryText(item, ackRequested);
+      // The workspace has had its wakes for this hour, so say why nothing wakes the chat and until when.
+      const why = item.state === "queued" && view.waking && view.waking.total.roomAt !== null
+        && view.agents.find(agent => agent.id === item.agent)?.reach?.reason;
       return <li key={item.agent + index}>
         <span className="msg-recipient">{to ? recipientLabel(view, to, item, nameOf) : nameOf(item.agent)}</span>
         <Chip tone={tone}>{label}</Chip>
-        <span className="msg-detail">{detail ?? <Unknown>No reason reported</Unknown>}</span>
+        <span className="msg-detail">{detail ?? <Unknown>No reason reported</Unknown>}{why && ` ${why}`}</span>
       </li>;
     })}
   </ul>;

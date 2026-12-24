@@ -1,7 +1,7 @@
 // What is stored about waking: the switches, each wake with its outcome, and
 // which waiting texts a wake was already asked for. Never a text or a chat id.
 import type { DatabaseSync } from "node:sqlite";
-import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting } from "../../../dashboard/src/contracts.js";
+import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, WakeSetting, WakeTotal } from "../../../dashboard/src/contracts.js";
 
 type WakeOutcome = WakeCount["outcome"];
 const hour = 3_600_000;
@@ -10,6 +10,9 @@ const day = 24 * hour;
 // least one turn of two or three model calls, and one wake covers every text
 // that waits, so more would only spend usage.
 export const wakeLimits = { first: 30, most: 60 } as const;
+// The same for the whole workspace. first: the owner's choice. most: ten agents
+// at their highest limit. Above that nothing would hold the sum any more.
+export const totalLimits = { first: 100, most: 600 } as const;
 const daysShown = 7;
 
 // asked: a wake was asked for this text. looked: the chat has called its inbox
@@ -35,6 +38,7 @@ export function openWakeStore(db: DatabaseSync) {
       agent TEXT PRIMARY KEY, enabled INTEGER NOT NULL, per_hour INTEGER NOT NULL
     ) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_wake_all (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS dash_wake_total (singleton INTEGER PRIMARY KEY CHECK(singleton=1), per_hour INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS dash_wakes (
       seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, route TEXT NOT NULL,
       outcome TEXT NOT NULL, reason TEXT
@@ -51,6 +55,8 @@ export function openWakeStore(db: DatabaseSync) {
     "ON CONFLICT(agent) DO UPDATE SET enabled=excluded.enabled, per_hour=excluded.per_hour");
   const allOf = db.prepare("SELECT enabled FROM dash_wake_all");
   const setAll = db.prepare("INSERT INTO dash_wake_all VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled");
+  const totalOf = db.prepare("SELECT per_hour FROM dash_wake_total");
+  const setTotal = db.prepare("INSERT INTO dash_wake_total VALUES (1,?) ON CONFLICT(singleton) DO UPDATE SET per_hour=excluded.per_hour");
   const addWake = db.prepare("INSERT INTO dash_wakes (agent, at, day, route, outcome, reason) VALUES (?,?,?,?,?,?)");
   const cover = db.prepare("INSERT INTO dash_wake_texts SELECT ?1, value, ?2, ?3, ?4 FROM json_each(?5) WHERE true " +
     "ON CONFLICT(agent, message) DO UPDATE SET state=CASE WHEN state='refused' THEN excluded.state ELSE 'twice' END, wake=excluded.wake, at=excluded.at");
@@ -58,7 +64,7 @@ export function openWakeStore(db: DatabaseSync) {
   const forget = db.prepare("DELETE FROM dash_wake_texts WHERE at<?");
   const statesOf = db.prepare("SELECT message, state FROM dash_wake_texts WHERE agent=? AND message IN (SELECT value FROM json_each(?))");
   const recent = db.prepare("SELECT at FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome<>'refused'");
-  const oldest = db.prepare("SELECT min(at) AS at FROM dash_wakes WHERE at>? AND outcome<>'refused'");
+  const everyone = db.prepare("SELECT at FROM dash_wakes WHERE at>? AND outcome<>'refused' ORDER BY at");
   const open = db.prepare("SELECT 1 FROM dash_wakes WHERE at>?2 AND agent=?1 AND outcome='asked' LIMIT 1");
   const lapse = db.prepare("UPDATE dash_wakes SET outcome='unread' WHERE outcome='asked' AND at<=?");
   const read = db.prepare("UPDATE dash_wakes SET outcome='read' WHERE agent=? AND outcome='asked'");
@@ -81,9 +87,12 @@ export function openWakeStore(db: DatabaseSync) {
   // Every rebuild of the view asks for these, and only this service writes them.
   const settings = new Map<string, WakeSetting>();
   let allowed: boolean | null = null;
+  let most: number | null = null;
   const counted = new Map<string, WakeCount[]>();
   // When each wake of an agent left, for those within an hour of now.
   const left = new Map<string, number[]>();
+  // The same for all agents together, oldest first.
+  let leftAll: number[] | null = null;
   const unread = new Map<string, number>();
 
   // Agents that a wake was asked for and that have not looked since.
@@ -94,6 +103,7 @@ export function openWakeStore(db: DatabaseSync) {
   function unit<T>(work: () => T): T {
     counted.clear();
     left.clear();
+    leftAll = null;
     unread.clear();
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -104,6 +114,18 @@ export function openWakeStore(db: DatabaseSync) {
       if (db.isTransaction) db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  // Also those of agents whose access has ended. They were spent all the same.
+  function lastHourOfAll(now: number) {
+    leftAll ??= everyone.all(now - hour).map(row => Number(row.at));
+    return leftAll.filter(at => at > now - hour);
+  }
+  function totalSetting() {
+    if (!db.isTransaction && most !== null) return most;
+    const value = Number(totalOf.get()?.per_hour ?? totalLimits.first);
+    if (!db.isTransaction) most = value;
+    return value;
   }
 
   // Codex wakes that this chat left unread since it last looked.
@@ -124,9 +146,10 @@ export function openWakeStore(db: DatabaseSync) {
       }
       return { ...setting };
     },
-    // Both run inside the transaction of an operator action.
+    // These run inside the transaction of an operator action.
     set(agent: string, { enabled, perHour }: WakeSetting) { settings.delete(agent); setAgent.run(agent, Number(enabled), perHour); },
     setAll(enabled: boolean) { allowed = null; setAll.run(Number(enabled)); },
+    setTotal(perHour: number) { most = null; setTotal.run(perHour); },
     all() {
       if (db.isTransaction) return allOf.get()?.enabled !== 0;
       return allowed ??= allOf.get()?.enabled !== 0;
@@ -176,8 +199,16 @@ export function openWakeStore(db: DatabaseSync) {
     isOpen: (agent: string, now: number) => open.get(agent, now - hour) !== undefined,
     // When the next wake leaves the last hour, over all agents.
     nextEnd(now: number) {
-      const at = oldest.get(now - hour)!.at;
-      return at === null ? null : Number(at) + hour;
+      const [at] = lastHourOfAll(now);
+      return at === undefined ? null : at + hour;
+    },
+    // The limit of the workspace and what is spent of it. Counted like the limit
+    // of an agent, from the same rows.
+    total(now: number): WakeTotal {
+      const times = lastHourOfAll(now);
+      const perHour = totalSetting();
+      const over = times.length - perHour;
+      return { perHour, most: totalLimits.most, lastHour: times.length, roomAt: over < 0 ? null : times[over]! + hour };
     },
     days(agent: string) {
       let rows = counted.get(agent);

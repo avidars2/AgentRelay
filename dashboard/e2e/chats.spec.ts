@@ -155,6 +155,41 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(page.locator("#content")).toBeFocused();
   });
 
+  test("the total of the workspace stops all chats, says until when, and is changed here", async ({ page }) => {
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    await expect(panel).toContainText("The whole workspace had 3 of its 100 wakes in the last hour");
+    await simulate(page, /^Use up the wakes of the workspace/);
+    await simulate(page, /^Send a text from Sable to Iris/);
+    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\./);
+    await page.getByRole("button", { name: /^Iris/ }).first().click();
+    const detail = page.getByRole("region", { name: "Details of Iris" });
+    await expect(detail).toContainText(/No wake for it now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
+    await sound(page);
+    await look(page, `${design}-total`, true);
+    await goTo(page, "Messages");
+    await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();
+    await expect(page.getByRole("article").last()).toContainText("The whole workspace had 100 wakes in the last hour");
+    await sound(page);
+    await look(page, `${design}-total-messages`);
+    await goTo(page, "Agents");
+    await panel.getByRole("button", { name: "Change the total" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change the total of wakes" });
+    const field = dialog.getByLabel(/Most wakes in one hour, all agents together/);
+    await field.fill("9000");
+    await expect(dialog).toContainText("This total stops nothing now");
+    await dialog.getByRole("button", { name: "Save the total" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Choose at most 600 wakes an hour for the whole workspace.");
+    await field.fill("110");
+    await sound(page);
+    await look(page, `${design}-total-dialog`);
+    await dialog.getByRole("button", { name: "Save the total" }).click();
+    await expect(dialog).toHaveCount(0);
+    // There is room now, so the text that waited wakes its chat.
+    await expect(panel).toContainText("The whole workspace had 101 of its 110 wakes in the last hour");
+    await expect(panel).not.toContainText("reached its wakes");
+  });
+
   test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });

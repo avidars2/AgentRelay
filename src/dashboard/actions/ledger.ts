@@ -27,6 +27,7 @@ const kept = {
   revoke: ["policyVersion"],
   wake: ["enabled", "perHour", "policyVersion"],
   wake_all: ["enabled", "policyVersion"],
+  wake_total: ["perHour", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
   device: ["action"]

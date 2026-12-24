@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import { scenarios, type IntentBody } from "../contracts";
 import { fixture, seed } from "../fixtures";
+import { clockFrom } from "../shared/format";
 import { noTasks, onlySupporting, ownOperator } from "../shared/elsewhere";
-import { fillCopies, readWaiting, spendWakes, textBetween, writeToOperator } from "./chats";
+import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, step } from "./engine";
 import { setConnected } from "./people";
 import { derive, wakeReasons } from "./rules";
@@ -110,6 +111,37 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
     .toEqual({ enabled: false, perHour: 60 });
   // Approvals given before stay good, because no authority changed.
   expect(few.view.policyVersion).toBe(start.view.policyVersion);
+});
+
+test("the total of the workspace stops every chat, and room goes to the one with the fewest wakes", () => {
+  let state = seed("Joined chats");
+  const total = (now: State) => now.view.waking!.total;
+  expect(total(state)).toEqual({ perHour: 100, most: 600, lastHour: 3, roomAt: null });
+  spendTotal(state);
+  expect(total(state)).toMatchObject({ lastHour: 100, roomAt: state.view.now + 10 * 60_000 });
+  textBetween(state, "sable", "iris");
+  state = settled(state);
+  expect(last(state).deliveries[0]!.state).toBe("queued");
+  expect(agent(state, "iris").reach!.reason)
+    .toBe(`The whole workspace had 100 wakes in the last hour, and its limit is 100. There is room again at ${clockFrom(total(state).roomAt!)}.`);
+  // Its own limit comes first, and a total never lifts it.
+  expect(agent(state, "flint").reach!.reason).toMatch(/^It had 2 wakes/);
+  state = settled(done(state, { kind: "wake", agentId: "flint", enabled: true, perHour: 30, ...rules(state) }));
+  expect(agent(state, "flint").textsWaiting).toBe(1);
+  // One place: Iris had one wake, Flint two, though the text for Flint is older.
+  state = settled(done(state, { kind: "wake_total", perHour: 101, ...rules(state) }));
+  expect([agent(state, "iris").textsWaiting, agent(state, "flint").textsWaiting, total(state).lastHour]).toEqual([0, 1, 101]);
+  state = settled(done(state, { kind: "wake_total", perHour: 200, ...rules(state) }));
+  expect([agent(state, "flint").textsWaiting, total(state).roomAt]).toEqual([0, null]);
+});
+
+test("the sentence about the total is the one of the service", () => {
+  const sentence = (name: string) => readFileSync(resolve(name), "utf8").match(/`The whole workspace had[\s\S]*?room again at/)![0]
+    .replace(/total\.|\s+/g, "");
+  expect(sentence("src/preview/rules.ts")).toBe(sentence("../src/dashboard/wake/index.ts"));
+  const refusal = /`Choose at most [^`]*whole workspace\.`/;
+  const words = (name: string) => readFileSync(resolve(name), "utf8").match(refusal)![0].replace(/\$\{[^}]*\}/, "N");
+  expect(words("src/preview/chats.ts")).toBe(words("../src/dashboard/actions/waking.ts"));
 });
 
 function round(state: State, from: string, to: string) {

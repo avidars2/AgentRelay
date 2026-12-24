@@ -8,11 +8,13 @@ import type { Body, Step } from "./tasks.js";
 export interface WakeControls {
   // The highest limit accepted.
   most: number;
+  mostTotal: number;
   // False for a managed guest, which has no chat to wake, and for a chat on
   // another machine, which only that one can wake.
   applies(agentId: string): boolean;
   set(agentId: string, setting: WakeSetting): void;
   setAll(enabled: boolean): void;
+  setTotal(perHour: number): void;
 }
 export const noWaking = "Waking chats is not connected to this workspace service.";
 
@@ -39,4 +41,13 @@ export function wakeAll({ tx }: Step, { enabled, policyVersion }: Body<"wake_all
   waking.setAll(enabled);
   return { target: null, result: { enabled }, summary: enabled ? "AgentRelay may wake chats again, each within its own setting."
     : "AgentRelay wakes no chat any more. Texts wait." };
+}
+
+// The limit for all agents together. It never lifts the limit of one agent.
+export function wakeTotal({ tx }: Step, { perHour, policyVersion }: Body<"wake_total">, waking: WakeControls): Committed {
+  checkPolicy(tx, policyVersion);
+  need(perHour <= waking.mostTotal, "invalid", `Choose at most ${waking.mostTotal} wakes an hour for the whole workspace.`);
+  waking.setTotal(perHour);
+  return { target: null, result: { perHour },
+    summary: `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.` };
 }

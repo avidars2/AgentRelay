@@ -64,6 +64,16 @@ export type WakeSetting = {
   // Most wakes in one hour. The service enforces it.
   perHour: number;
 };
+// The limit for all agents of this workspace together, and what is spent of it.
+// Wakes of another paired computer are not in it.
+export type WakeTotal = {
+  // Most wakes in one hour, and the highest value that the service accepts.
+  perHour: number;
+  most: number;
+  lastHour: number;
+  // When a wake is allowed again. Null while there is room.
+  roomAt: number | null;
+};
 export type WakeCount = {
   // Day of the service's own calendar, as 2026-12-24.
   day: string;
@@ -284,7 +294,7 @@ export type WorkspaceView = {
   routes: RouteRule[];
   // Waking in the whole workspace. perHour is the start value for a new
   // session, mostPerHour the highest limit that the service accepts.
-  waking?: { enabled: boolean; perHour: number; mostPerHour: number };
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal };
   // Once a service has sent waking or chains it keeps sending them: a delta can
   // change a field of the view, but not take it away.
   // How many texts agents may write to each other in a row until the operator
@@ -354,6 +364,8 @@ export type IntentBody =
   // Waking of one agent, and of the whole workspace.
   | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
   | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
+  // The most wakes in one hour for all agents of this workspace together.
+  | ({ kind: "wake_total"; perHour: number } & PolicyTarget)
   // The limit of a chain, and the step that lets ended chains go on. An operator
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)

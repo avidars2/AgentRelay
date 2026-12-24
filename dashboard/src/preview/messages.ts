@@ -144,14 +144,17 @@ export function followRole(state: State, next: Agent) {
 export function moveMessage(state: State): boolean {
   const { view } = state;
   if (expireWaiting(state)) return true;
+  // One wake covers every text that waits for a chat, and the chat reads them all. As in the
+  // service the one with the fewest wakes goes first, then the one whose text is older.
+  const [woken] = view.messages.flatMap(message => message.deliveries.flatMap(item => {
+    const agent = item.state === "queued" ? findAgent(view, item.agent) : undefined;
+    return agent?.claims && !barrier(view, message, agent) ? agent : [];
+  })).sort((a, b) => (a.wakes?.lastHour ?? 0) - (b.wakes?.lastHour ?? 0));
+  if (woken) {
+    wakeChat(state, woken);
+    return true;
+  }
   for (const message of view.messages) {
-    // One wake covers every text that waits for a chat, and the chat reads them all.
-    const woken = message.deliveries.map(item => item.state === "queued" ? findAgent(view, item.agent) : undefined)
-      .find(agent => agent?.claims && !barrier(view, message, agent));
-    if (woken) {
-      wakeChat(state, woken);
-      return true;
-    }
     const moved = message.deliveries.map((item): Delivery => {
       const agent = findAgent(view, item.agent);
       if (item.state === "queued") {

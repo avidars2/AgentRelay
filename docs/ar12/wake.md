@@ -50,6 +50,8 @@ last route and follows the same rules, but the dashboard promises nothing for it
 - **Limit.** 30 wakes in any 60 minutes for each agent at first. The operator can
   set 1 to 60 for each agent. A wake costs the chat a turn of two or three model
   calls and covers all texts, so more than one a minute would only spend usage.
+- **Limit of the workspace.** 100 wakes in any 60 minutes for all agents together at first.
+  The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
 - **None** while everything is frozen, or the agent is paused, has used up its
   usage, is on a machine without trust, or has no running session.
@@ -66,6 +68,34 @@ last route and follows the same rules, but the dashboard promises nothing for it
   is allowed again and a text still waits, there is one wake for all of them.
 - A wake never lifts a limit on writing. `chain_ended` and `write_limit` stay.
 
+## The limit of the workspace
+
+One count for all agents, from the same stored wakes as the count of each agent and over the same
+sliding hour. So it survives a restart too.
+
+| Counts | Does not count |
+| --- | --- |
+| A notice that the service had Codex start | A refused wake, also one whose Codex program could not be started |
+| An open `listen` that ended because a text waits, of the plugin or of the chat itself, also when the chat has just called it | `inbox`, and a `wait` that hands texts over |
+| Wakes of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
+
+- **When it is reached** no wake starts, and texts wait as they do at the limit of an agent. The page
+  names the number and the time of day at which there is room again. A `listen` stays open.
+- **Order.** The reasons before it stay first: freeze, pause, the switches and the limit of the agent.
+  Then this limit, then what holds only for Codex.
+- **When room comes back** each agent whose text still waits gets one wake at most, whatever the
+  room is. When there is less room than agents, those with the fewest wakes in the last hour go
+  first, and among equals the one whose text has waited longest. The same holds after a freeze. An agent
+  that cannot be woken at that moment, for example a Codex chat in a turn or a chat between two
+  calls of `listen`, does not keep its place. Others take it. A chat that itself calls `listen`, with a
+  text it has not read, is answered at once when there is room.
+- **1 to 600.** 600 is ten agents at the highest limit of an agent. A total that is as high as the
+  limits of all agents together stops nothing, and the page says so, also before it is saved.
+- **Only the operator** changes it, with the action `wake_total` on the page. It is no authority over
+  tasks, so approvals stay valid. No call of a chat and no frame of another machine names it.
+- **Each machine has its own.** A wake counts only on the machine where the chat joined. Two paired
+  computers with 100 each may have 200 together.
+
 ## Outcomes
 
 Each wake is stored with its agent, day, route and outcome, and is in the history.
@@ -75,7 +105,7 @@ Each wake is stored with its agent, day, route and outcome, and is in the histor
 | `asked` | The notice was sent, or handed to the open `listen`. This proves nothing |
 | `read` | The chat called `inbox` afterwards. A `wait`, a new `listen` and `inbox` with `repeat` do not count |
 | `unread` | It did not within an hour. A later look does not change that |
-| `refused` | A rule, a switch or a limit forbade it, or the Codex program could not be started. Counted once for each text. It spends nothing of the limit |
+| `refused` | A rule, a switch or a limit forbade it, or the Codex program could not be started. Counted once for each text. It spends nothing of either limit |
 
 The wake is stored before it is sent. After a crash in between it is missing, never
 doubled. A Codex program that could not be started is tried again after 10 minutes. One that
@@ -199,8 +229,8 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   nothing.** The mod listens while its first notice waits for the end of the turn, so it hears of the second
   text and submits another notice a minute later, although one `inbox` call read both. That costs one
   turn. It could be avoided if `$.prompt.submit` resolves when the turn starts, which nobody has seen yet.
-- **There is no limit for the whole workspace.** Each agent has its own. Ten agents
-  with the first setting may have 300 wakes an hour together.
+- **The limit of the workspace counts wakes, not turns.** The last `listen` of an Antigravity chat, the
+  first point above, starts a turn that no limit counts or stops.
 
 ## What was seen
 
