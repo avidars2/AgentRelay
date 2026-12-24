@@ -572,3 +572,22 @@ build, unit test and Chromium smoke test. Ran the [AR4](milestones/AR4.md)
 offline rehearsal with five verified fixtures, replay denial and recovery.
 The starter has no live controls. Open eligible children after preparation
 merges. Owner verifies live equipment and accepts the integrated work.
+
+## 2026-12-23 · Working sessions of up to 7 days
+
+Avi decided: "The cap for session length should be increased to 7 days, for all tiers."
+
+The dashboard offers 7 days as a fifth length. The task service accepts up to
+604,800,000 ms when a session is granted or extended. The default stays two hours.
+The two-hour limit for tier C in the terminal operator is gone, also for raising
+a running session to C. The dashboard still asks for a confirmation of tier C.
+A session still ends at its time unless the operator extends it.
+
+Tier C may now run for 7 days without asking for push and merge. By the same
+unchanged tier rules it does not ask for upload and spend either. Deploy and
+destructive work still always ask.
+
+Long times left keep their hours, such as "6 d 23 h left", and an end on another
+day has its date. The dialog that raises an agent to C says when its session ends.
+Tests cover the limit at each entry point and tier, the single timer, restarts
+and a clock that is set back. No session ran for a real week.

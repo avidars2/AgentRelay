@@ -238,7 +238,8 @@ What does not:
   AR3 task service when the dashboard is never started, because both use the same
   files, such as `task-service.ts`, `task-authority.ts` and `task-socket.ts`. The
   handoff lists the changes. They were not compared with AR3 in real use.
-- Rollback with a paired machine, a managed text session, tier C or a store that
+- Rollback with a paired machine, a managed text session, tier C, a session longer
+  than 24 hours (the limit is 7 days since the decision in the build log) or a store that
   was in long use, and a revert of the merge itself. Only the case above was tried.
 
 ## Checks that only the owner can do
