@@ -4,15 +4,17 @@ Run on 2026-12-24, macOS on Apple silicon, ChatGPT login. Issue #58. Kit:
 [tests/ar12-probe/codex](../../tests/ar12-probe/codex/README.md).
 
 **An idle Codex chat was woken by `codex queue`, with nothing typed, in every
-idle try.** It worked in the plain terminal client, on a shared server and on
+try where it had not been stopped.** A chat that was stopped with Esc did not
+wake (#5). Waking worked in the plain terminal client, on a shared server and on
 a private stdio app server, which is how the extension runs Codex. The builder
 of this kit did not try the VS Code panel. The owner and the orchestrator did
 later the same day, and **the panel chat woke**: see
 [First run in the real panel](#first-run-in-the-real-panel).
 
 A wake counts only when `calls.jsonl` shows the chat's own `inbox` call after
-the trigger. The call also carries `turn_trigger: "queue"` in `_meta`, against
-`"user"` for typed text, so the two cannot be confused.
+the trigger. The call also carries `turn_trigger: "queue"` in `_meta`, which
+typed text does not: that was `"user"` in the terminal and `"composer"` in the
+panel. A program should test for `queue` and never for `user`.
 
 ## What was run
 
@@ -20,7 +22,8 @@ Client "extension" is the binary inside extension 26.1218.51550,
 0.180.0-alpha.5.1. Model `gpt-6-luna` ("fast and affordable") at effort low,
 sandbox read-only, approvals never, the probe's tools approved by
 `default_tools_approval_mode`. Apps, plugins, `notify` and the user's other MCP
-servers were off for these runs.
+servers were off for these runs. The kit turns those servers off only when
+`AR12_DENY_MCP` names them, and warns when it is empty.
 
 | # | Client and mode | Scenario | Woken | Seconds to inbox |
 | --- | --- | --- | --- | --- |
@@ -36,10 +39,12 @@ servers were off for these runs.
 | 10 | extension, private stdio app server, one subscribed client, project config | idle 58 s, queue | yes | 7.5 |
 | 11 | CLI 0.179.0, terminal, `--no-daemon` | idle 55 s, queue | yes | 8.4 |
 
-The delay fits a look at the queue every 10 seconds. Only #9 went to the
-server that holds the thread, and that one starts at once.
+The plain command woke an idle chat in 2.4 to 11.5 seconds. That fits a look
+at the queue every 10 seconds. The 1.3 seconds of #9 need `--remote` to the
+server that holds the thread, here one that the tester had started.
 
-**Turns spent:** 17 model turns, one of them stopped.
+**Turns spent:** 17 model turns, one of them stopped. The panel run came
+later and is not counted: at least two more, the join and the wake.
 
 **Thread id.** `_meta.threadId` and `_meta["x-codex-turn-metadata"].thread_id`
 were both present and equal. `CODEX_THREAD_ID` was not in the MCP server's
@@ -69,7 +74,8 @@ much of a plan one turn uses is unknown.
 
 - **After Stop** the notice waits in the queue and starts only after the
   user's next turn. Waiting notices then run one after the other, so never
-  queue a second notice for a chat that has not read its inbox.
+  queue a second notice for a chat that has not read its inbox. `wake.mjs`
+  refuses to.
 - **The thread must be loaded.** The
   [app server](https://learn.chatgpt.com/docs/app-server) unloads a thread
   once its last client has left and it was idle for 60 seconds
@@ -145,9 +151,9 @@ node tests/ar12-probe/codex/wake.mjs <chat id>
 ```
 
 `"woken":true` with `"turnTrigger":"queue"` is the proof. The owner should see
-the notice and `RECEIVED` appear. Then repeat: another chat shown in the panel,
-the panel hidden, after Stop, after a window reload (the chat needs no new
-join for `codex queue`, but its server has a new chat id), idle for hours.
+the notice and `RECEIVED` appear. Still to repeat: another chat shown in the
+panel, the panel hidden, after Stop, after a window reload (the chat needs no
+new join for `codex queue`, but its server has a new chat id), idle for hours.
 
 If the tools do not appear in the chat, the fallback is the same
 `[mcp_servers.agentrelay-probe]` table in `~/.codex/config.toml` and a restart
@@ -165,11 +171,15 @@ The chat joined and was left idle for 35 seconds. `codex queue` stored the
 notice for its thread, and the chat called `inbox` 11.6 seconds later. Codex
 recorded the turn's trigger as `queue`.
 
-One wake so far. Longer idle times, Stop and a window reload are not yet run
-in the panel.
+The chat had the user's other MCP servers available. The project file only
+adds the probe, and `AR12_DENY_MCP` has no effect on the panel.
+
+One wake so far, after less than a minute idle. Hours of idling, Stop and a
+window reload are not yet run in the panel.
 
 ## Not established
 
-The panel itself. Idle for hours. Sleep of the computer. A thread that the
-panel no longer shows. A chat that was open before the server was configured:
-one user reports that a running desktop chat does not see a new server.
+In the panel: idle for hours, Stop, a window reload, and a thread that the
+panel no longer shows. Anywhere: idle for hours and sleep of the computer. A
+chat that was open before the server was configured: one user reports that a
+running desktop chat does not see a new server.

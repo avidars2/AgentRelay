@@ -15,7 +15,7 @@ All three say one fixed notice and never what the trigger holds.
 
 ```sh
 P=/absolute/path/probe-state            # calls.jsonl, chats/, trigger/, wakes/
-K=/absolute/path/inside/this/checkout   # the server needs a node_modules above it
+K=/new/folder/inside/this/checkout      # the server needs a node_modules above it
 node tests/ar12-probe/claude/make.mjs --out $K --probe $P --variant mod
 
 # one terminal session, no change to any settings
@@ -30,4 +30,6 @@ node tests/ar12-probe/trigger.mjs result     # seconds from trigger to inbox cal
 ```
 
 A wake is proven only by an `inbox` call in `calls.jsonl` after the trigger.
-`make.mjs` writes one variant at a time and replaces the one before it.
+`make.mjs` writes one variant at a time, into a missing or empty folder.
+`--force` replaces a probe plugin that is there, also one that a live chat
+uses. It refuses a folder that holds anything else.

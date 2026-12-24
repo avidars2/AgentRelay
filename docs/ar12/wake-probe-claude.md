@@ -25,6 +25,8 @@ day, and **the panel chat woke**: see
   more options than these, so this is close to the panel and not the panel.
 - Sign-in: the subscription login the client already had. No API key.
 - Model: Claude Haiku 5.5. Turns with a model call: **37** of about 40.
+  The panel run came later and is not counted: at least two more, the join
+  and the wake.
 - A wake counts only as an `inbox` call in `calls.jsonl` that returned the
   message. The drivers recorded what they typed.
 
@@ -107,10 +109,21 @@ user's permissions, which the install guide has to say.
 
 ## In the VS Code panel
 
-**Prepared, not run.** The folder `<repository>/ignored/ar12/ws-claude`
-holds the mod variant in `.claude/skills/agentrelay-probe/` and a `.claude/settings.json`
-that allows the three probe tools. Nothing under `~/.claude` is changed, no
-marketplace is added and mods need no opt-in.
+**Run once, see [below](#first-run-in-the-real-panel).** The folder
+`<repository>/ignored/ar12/ws-claude` holds the mod variant in
+`.claude/skills/agentrelay-probe/`, written by `make.mjs`. Nothing under
+`~/.claude` is changed, no marketplace is added and mods need no opt-in.
+
+No script writes the folder's `.claude/settings.json`, which allows the three
+probe tools. Write it by hand:
+
+```json
+{ "permissions": { "allow": [
+  "mcp__plugin_agentrelay-probe_agentrelay-probe__join",
+  "mcp__plugin_agentrelay-probe_agentrelay-probe__inbox",
+  "mcp__plugin_agentrelay-probe_agentrelay-probe__wait"
+] } }
+```
 
 1. **Owner.** In VS Code, File > New Window, then File > Open Folder, and
    choose the folder above. It must be the opened folder itself: a plugin is
@@ -145,10 +158,11 @@ approve the MCP server. The panel-like host connected it without asking.
 open, start a new chat. If the plugin is missing, run Developer: Reload
 Window.
 
-**For the hook variant**, write it over the mod and open a new chat:
+**For the hook variant**, write it over the mod and open a new chat. `--force`
+replaces the plugin that is there, so first end every chat that uses it:
 
 ```sh
-node tests/ar12-probe/claude/make.mjs --variant rewake \
+node tests/ar12-probe/claude/make.mjs --variant rewake --force \
   --out ignored/ar12/ws-claude/.claude/skills/agentrelay-probe \
   --probe ignored/ar12/probe-vscode
 ```
@@ -169,8 +183,10 @@ the panel with `CLAUDE_CODE_ENTRYPOINT=claude-vscode`.
 | --- | --- |
 | 52 s | 2.4 |
 
-One wake so far. Longer idle times, Stop and a window reload are not yet run
-in the panel.
+The chat had the user's other MCP servers available.
+
+One wake so far, after less than a minute idle. Hours of idling, Stop and a
+window reload are not yet run in the panel.
 
 ## Seen on the way
 
@@ -192,7 +208,7 @@ in the panel.
 
 ## Not established
 
-The real panel, idle for hours or past the one-hour cache, sleep of the
-computer, a window reload, a resumed chat, a chat that was open before the
-install, a second chat in the panel, other models, Windows, and how often a
-model ignores a notice. Each cell above is one run.
+In the panel: idle for hours, Stop, a window reload and a second chat.
+Anywhere: idle for hours or past the one-hour cache, sleep of the computer, a
+resumed chat, a chat that was open before the install, other models, Windows,
+and how often a model ignores a notice. Each cell above is one run.
