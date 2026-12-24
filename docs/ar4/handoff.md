@@ -3,13 +3,14 @@
 For the owner, who decides whether AR4 is accepted, and for later contributors.
 [Epic #21](https://github.com/avidars2/AgentRelay/issues/21) ·
 [Milestone](../milestones/AR4.md) · [How to run the dashboard](../../dashboard/README.md) ·
-[Verification](verification.md) · [Evidence](evidence/) (pending, comes with #40)
+[Verification](verification.md) · [Evidence](evidence/README.md)
 
-**State: ready to review, one part in progress.** Described is the branch
-`epic/21-operator-dashboard` at `ffb79be`, 23 December 2026. The browser checks
-of the four designs (#40) are still pending: their evidence is being made
-again at this revision. Nothing has run on Windows. No real credential store,
-second computer or model was used.
+**State: ready to review. The hosted Linux check fails.** Described is the branch
+`epic/21-operator-dashboard` at `d76fb5e`, 23 December 2026. All parts are merged
+there. The draft pull request is
+[#55](https://github.com/avidars2/AgentRelay/pull/55). One or two root tests fail on Linux
+and the cause is [not known yet](#hosted-checks). Nothing has run on Windows. No
+real credential store, second computer or model was used.
 
 "Run" below means run on one Mac with macOS 26.5, Node 24.19.0 and headless
 Chromium. Everything else is marked **not run here**.
@@ -68,7 +69,8 @@ npm --prefix dashboard run preview
 ```
 
 Results in a new clone of this branch on 23 December 2026, with the epic at
-`ffb79be` merged:
+`ffb79be` merged. `src/` and `dashboard/src/` have not changed since. The browser
+tests are newer:
 
 | Check | Result |
 | --- | --- |
@@ -78,8 +80,37 @@ Results in a new clone of this branch on 23 December 2026, with the epic at
 | Dashboard tests | 827 pass in 42 files |
 | Dashboard build | pass |
 | Preview | answers. Run with `-- --port 4198`, not on the default port 4173 |
-| Browser test (`npm run e2e`) | 1 pass, with a copy of its configuration set to port 4198 |
+| Browser smoke set (`npm run e2e` in `dashboard/`) | 45 pass at `d76fb5e` in 35 s with two workers, run by the orchestrator |
+| Whole browser matrix (`npm run e2e:full`) | 183 pass at `3f760ba` in 29.0 min with two workers, run by its builder |
+| The same with the evidence (`DASHBOARD_EVIDENCE=1 npm run e2e:full`) | 184 pass at `914b4c3` in 10.3 min with nine workers, run by its builder |
 | Live page (`npx playwright test -c e2e/integration.config.ts` in `dashboard/`) | 15 pass. It stays outside CI for AR4 |
+
+The browser tests use port 4173, or the one in `DASHBOARD_E2E_PORT`. The smoke set
+is the only browser test in CI. The whole matrix is started by hand.
+[Evidence](evidence/README.md) has 79 pictures, 15.1 MB, and says what each check
+covers. The measured values are in [results](evidence/results.md).
+
+### Hosted checks
+
+The first runs on #55:
+
+| Check | Result |
+| --- | --- |
+| Secret scan, Gitleaks 8.30.1 over the history | Failed first, with four findings. All are test values. Passes with `.gitleaksignore`, see [decision 26](#decisions-to-confirm) |
+| Linux, `ubuntu-latest` | **Failed.** 469 of 471 root tests passed in the first run and 470 of 471 in the second. The browser tests did not start for that reason |
+| macOS | Not finished when this was written |
+
+**Open: the Linux failure.** "a machine that did not notice a lost link is asked
+for its guests again" failed both times, and "a turn outlives a lost machine link
+and is answered once" once. Both are in `tests/ar4-assembly-text-machines.test.ts`.
+The cause is under investigation and not known.
+
+Commit `77edc30` changes test files only. The check before a push runs the tests in
+a copy without `node_modules`, and three tests looked for it in the working
+directory. They now search upwards. The orchestrator made this change. It was not
+reviewed.
+
+### The live dashboard
 
 The live dashboard is a separate step. **It opens your real AR3 workspace**, so
 [copy it first](#before-the-first-live-start).
@@ -133,8 +164,8 @@ machines was tested only within one computer.
 
 ## Integration checklist
 
-State at `ffb79be`. "Reviewed" is the last revision that a separate reviewer
-approved. "Limits" means done, with an open point listed further down.
+State at `d76fb5e`. "Reviewed" is the last revision that a separate reviewer
+approved, except for #40. "Limits" means done, with an open point listed further down.
 
 | Part | State | Reviewed | Merged | Main findings, all fixed unless marked |
 | --- | --- | --- | --- | --- |
@@ -161,9 +192,22 @@ approved. "Limits" means done, with an open point listed further down.
 | Polish of times and wording, two rounds | done | `6104513`, `5991d9f` | `c362cbd`, `e524750` | Time of an approval, time of the last view, waiting text. |
 | Polish of notices, contrast and dialogs, third round | limits | `e999fac` | `ffb79be` | The browser checks found four faults: weak contrast of the search hint and of a link in design C, notices that covered controls, and a dialog in design B that did not fit. The review also found that a second click after "Retry same request" could send a different action. |
 | Text to managed guests (part of #39) | limits | `74a53ad` | `04b6f9a` | A guest was bound to a machine only by name. A frozen machine still started model turns for another one. Three review rounds. |
-| #40 Verify four designs and cross-platform usability | **pending** | none | not merged | Its first run found the four faults fixed in the third polish round. The final result is not in yet. |
+| #40 Verify four designs and cross-platform usability | limits | `8d21640`, changes required | `d76fb5e` | The whole matrix needs about 30 minutes with two workers, and the hosted job allows 10. CI now runs a smoke set. See below. |
 | #41 Verify service integration, test-repo rehearsal and cost | limits | `a485af2` | `5a4f07f` | The rollback text missed protections that are lost on `main`. See [verification](verification.md). |
-| #42 Package previews and the integrated epic for owner review | **in progress** | none | not merged | This document and the README. |
+| #42 Package previews and the integrated epic for owner review | done | `a6105ec` | `6335219` | The list of AR3 changes missed two. The values of #40 and of the hosted checks were filled in after the review. |
+
+**#40 had no second review.** The review at `8d21640` asked for six changes, one of
+them blocking: the time in the hosted job. The builder answered all six in
+`b4958a2` to `9e2eef7`. The orchestrator checked the scope of the diff and ran the
+smoke set.
+
+**Why design D is built as it is (#27).** After a night or a meeting, the operator
+has to work out which entries are news. A feed starts at "now" and a badge counts
+everything that is open, so both leave that comparison to the operator. In design
+D you slide a mark to the moment you left off, and the page is written again from
+the entries after it. It is ordered by what you need to know after time away, and
+what nobody confirmed stays apart from active work.
+[Its own page](../../dashboard/src/variants/d/README.md) says more.
 
 ## Decisions to confirm
 
@@ -200,8 +244,9 @@ These were made during the build. Confirm or overrule each one.
 9. Tier C always needs a separate confirmation, also to extend an ended session.
    A role change lowers tier C to B. A and B stay.
 10. **Length of a session, tier C included: answered by the owner on 23 December
-    2026.** The cap becomes 7 days for every tier, in a follow-up pull request
-    that is not finished. Until then the dashboard allows up to 24 hours for every
+    2026.** The cap becomes 7 days for every tier. This is built on
+    `issue/session-cap-7d` at `f825627`, reviewed at `2e77837`, and comes as a
+    separate pull request on top of #55. Only documents changed after that review. Until that is merged, the dashboard allows up to 24 hours for every
     tier, and the terminal of the AR3 service up to two for tier C.
 11. At most 200 open tasks, for you and the agents together.
 12. Revoking an agent makes the outcome of its running work unknown. An agent
@@ -234,6 +279,13 @@ A guest is a model session that you start yourself with
 24. A client may send larger frames only after it has proven its key.
 25. A frozen service passes no new text to its guests, and tells the other
     machine. A turn that already runs goes on.
+
+**Secret scan**
+
+26. `.gitleaksignore` names four findings by commit, file and line: the sample
+    WebSocket key of RFC 6455 in three host tests, and one invented fingerprint in
+    the preview tests. The orchestrator added it in `2bc8eab`. It was not reviewed.
+    Confirm the file, or choose to rewrite the history instead.
 
 ## Unsupported and known limits
 
@@ -272,6 +324,17 @@ A guest is a model session that you start yourself with
   [verification](verification.md#measurements).
 - *Tests.* Two deliberate faults were not caught by a test: the end of the slider
   in design D, and one check for changed tasks in `shared/workspace.tsx`.
+- *Linux.* One or two root tests fail in the hosted check, and the cause is not
+  known. See [hosted checks](#hosted-checks).
+- *Browser checks.* They cover the preview in headless Chromium on macOS. CI runs
+  only the smoke set, so a later change has only that behind it until somebody runs
+  the whole matrix. More limits are in the [evidence](evidence/README.md#limits):
+  - The search for dead controls goes three steps deep. In each design and scenario,
+    24 to 63 controls never become available in that depth and are not pressed. Most
+    are the last button of a dialog. [Results](evidence/results.md#controls) lists them.
+  - A confirmation can cover controls for up to 6 seconds, such as "Grant a session in
+    Agents" in Machines and the message field. A click on a covered place does nothing.
+  - Dragging, touch, zoom, long names and many agents were not tested.
 - *Notices.* A control does not move because a notice comes or goes, and a second
   click or Enter at the same place sends nothing else. These gaps remain:
   - A notice can appear over a pointer that rests.
@@ -287,11 +350,11 @@ A guest is a model session that you start yourself with
 - *Console.* The strict content policy of the live page causes one console
   message for each dialog. It has no visible effect.
 
-**Not checked:** Windows, Linux outside the root tests in CI, Firefox, Safari,
+**Not checked:** Windows, the browser tests on Linux, Firefox, Safari,
 a real screen reader, classic scroll bars, real desktop notifications and
 sleep and wake of a computer.
 
-The independent reviewer of this document could not run these either: Windows,
+The independent reviewer of this document did not run these either: Windows,
 `--lan`, real credential stores, `join` with a real provider, and the copy and
 revert commands of the rollback. The copy command was run once by the author with
 a temporary home directory.
@@ -301,8 +364,8 @@ a temporary home directory.
 The owner decided that these are not part of this pull request:
 
 - A cap of 7 days for the length of a session, for all tiers. Decided on
-  23 December 2026. It is being built for a second, small pull request on top of
-  the epic.
+  23 December 2026. It is built on `issue/session-cap-7d` at `f825627` and comes as
+  a separate pull request on top of #55.
 - Access to the dashboard from elsewhere, remote or hosted. A blind relay, a
   direct route from the browser and a tunnel were compared. The owner favours the
   blind relay.
@@ -441,7 +504,7 @@ approvals, so a push that waits must be approved again there.
 ### Take it back
 
 1. Revert the one pull request on a branch, and merge that. Not run here, because
-   the pull request does not exist yet.
+   the pull request is not merged.
 
    ```sh
    git revert -m 1 <merge commit of the pull request>
@@ -476,179 +539,8 @@ approvals, so a push that waits must be approved again there.
 If the service was killed instead of stopped, `main` does not start until
 `tasks.sock` is removed by hand, as [AR3](../milestones/AR3.md) describes.
 
-## Suggested pull request summary
+## Pull request
 
-To copy. It follows the template on the branch `docs/pr-template`. Before use:
-fill in the values of #40, run the checks again on the head commit of the pull
-request, and tick the open boxes only where they are true. #34 and #38 have no
-`Closes` line, because they ask for Windows and nothing has run there. Add the
-lines if the native Windows run counts as a separate owner check.
-
-Suggested title: `Add a local operator dashboard for agents, tasks and machines`
-
-```markdown
-## Summary
-
-Adds a local dashboard with which the operator sees and directs agents, tasks,
-approvals, messages and machines. It has a preview with invented data and a live
-mode that serves the real workspace on this computer only. The AR3 task service
-shares the code, so it changes too, also when nobody starts the dashboard.
-
-- Milestone and checklist item: AR4, 4.1 to 4.6
-- Epic: #21
-- Closes #22
-- Closes #23
-- Closes #24
-- Closes #25
-- Closes #26
-- Closes #27
-- Closes #28
-- Closes #29
-- Closes #30
-- Closes #31
-- Closes #32
-- Closes #33
-- Closes #35
-- Closes #36
-- Closes #37
-- Closes #39
-- Closes #41
-- Risk: high (authentication, permissions, protocol, persistence, security and dependencies)
-
-## What changed
-
-- Four designs that share one set of data and actions, with eight scenarios, a
-  way to simulate faults, and reset.
-- A service on 127.0.0.1 with single-use sign-in links, live updates and history.
-- Operator actions for tasks, approvals, roles, tiers, pause, revoke and freeze.
-  The service decides each one.
-- Working sessions with a limited length, and recovery after a restart or a crash.
-- Pairing of a Mac and a Windows computer, only with `--lan`.
-- Messages with a result for each recipient, and text to model sessions that the
-  operator starts.
-- Changes of the AR3 task service: the full list is in `docs/ar4/handoff.md`,
-  "What the merge changes without the dashboard".
-
-Out of scope: remote or hosted access, standing sessions, a lasting operator
-sign-in, start at login, and the cap of 7 days for the length of a session. The
-owner decided on that cap on 2026-12-23. It comes in a separate pull request that
-is not finished.
-
-## Decisions and tradeoffs
-
-- The owner is asked to confirm the changes of the AR3 task service and the other
-  decisions in `docs/ar4/handoff.md`, "Decisions to confirm".
-- Sign-in uses a proof in the storage of the tab and not a cookie, because another
-  program on a local port could take a cookie.
-- Each change builds the whole view again. That is simple and correct, and the cost
-  grows with the open tasks. Measured up to the limit of 200 in
-  `docs/ar4/verification.md`.
-- Remaining risks: the Windows code has never run, and no real credential store,
-  second computer or model was used.
-- New dependencies, both in the root. `dashboard/` adds none.
-
-| Name | Version | License | Why |
-| --- | --- | --- | --- |
-| `ws` | 8.23.4 | MIT | WebSocket server for live updates. Node has only a client. |
-| `@types/ws` | 8.18.2 | MIT | Its types, for development only. |
-
-## Verification
-
-Results so far are from epic `ffb79be`. **Run them again on the head commit.**
-
-| Check | Command | Platform | Result (pass, fail, skipped) |
-| --- | --- | --- | --- |
-| Types | `npm run typecheck` and `npm --prefix dashboard run typecheck` | macOS, Node 24.19.0 | pass |
-| Root tests | `npm test` | macOS, Node 24.19.0 | 471 pass, 0 fail, 0 skipped |
-| Dashboard build and unit tests | `npm --prefix dashboard run build && npm --prefix dashboard test` | macOS, Node 24.19.0 | pass, 827 pass in 42 files |
-| Browser tests | `npm --prefix dashboard run e2e` | macOS, headless Chromium | pending, #40 |
-| Page against the live service | `npx playwright test -c e2e/integration.config.ts` in `dashboard/` | macOS, headless Chromium | 15 pass. Opt-in, not in CI |
-| Rehearsal with AgentRelayTest | `node --test dist/tests/ar4-integration-rehearsal.js` | macOS, Node 24.19.0 | 1 pass at `04b6f9a`. A reviewer repeated it at `db42a71`: 1 pass |
-| Rollback to `main` with tasks | by hand, see `docs/ar4/verification.md` | macOS, Node 24.19.0 | tried at `04b6f9a`. Works, with the losses listed there. Root `src/` has not changed since |
-
-- [ ] These results are from the head commit, not an earlier one
-- [ ] No test is skipped, or each skip is listed above with its reason
-- [x] Failure paths are tested, and restart behaviour wherever state persists
-- [x] Live checks are listed separately from simulated ones, and nothing simulated is claimed as live
-
-Simulated: models, credential stores, second machines and all preview data. The
-"live service" above is the real service with a temporary directory. Not run:
-Windows, `--lan`, real credential stores, a real model turn, other browsers.
-
-Evidence (sanitized logs, screenshots, measurements): `docs/ar4/verification.md`,
-and `docs/ar4/evidence/` (pending, #40)
-
-## Independent review
-
-Builders and reviewers were separate Claude Opus 5.6 sessions, directed by Claude
-Fable 5.2. No person has reviewed the code, and the owner has not approved it.
-
-| Issue | Reviewed commit | Reviewer | Findings and how they were resolved |
-| --- | --- | --- | --- |
-| #22 | `74604e4`, fixes `14274b3` | independent Claude Opus 5.6 session | One broken control blanked the page. A closed task showed an open hold. |
-| #23 | `0f9c568`, fixes `14274b3`, rules `898fd86` | independent Claude Opus 5.6 session | Role messages did not follow a new primary. The rules of preview and service were aligned with random runs. |
-| #24 | `6b372a5` | independent Claude Opus 5.6 session | "Not running" was claimed for unknown work. Long names overlapped. |
-| #25 | `bbdb7a1` | independent Claude Opus 5.6 session | Count of unsettled work, and folded alerts. |
-| #26 | `19abba6` | independent Claude Opus 5.6 session | Long names left their cards. Labels hid lines of the map. |
-| #27 | `fa0778d` | independent Claude Opus 5.6 session | Several sentences claimed more than the data proves. Six review rounds. |
-| #28 | `747e71a` | independent Claude Opus 5.6 session | The tier C confirmation survived a change of the choice. |
-| #29 | `8e58799` | independent Claude Opus 5.6 session | A closed task offered "Resolve hold". A lost create could be sent twice. |
-| #30 | `d07a448` | independent Claude Opus 5.6 session | Reading another thread changed the recipient of a draft. |
-| #31 | `639df22` | independent Claude Opus 5.6 session | Resume was unreadable when frozen and offline. |
-| #32 | `eae9642` | independent Claude Opus 5.6 session | A machine row could act on the wrong machine. |
-| #33 | `68eb1f8` | independent Claude Opus 5.6 session | Alerts were missing for stuck corrections and failed deliveries. |
-| #34 | `497fc8a` | independent Claude Opus 5.6 session | Blocker: another program on this computer could take the sign-in cookie. It is replaced by a proof that only this page can read. |
-| #35 | `c1e3e25` | independent Claude Opus 5.6 session | A large view did not fit into one message. |
-| #36 | `5506b90` | independent Claude Opus 5.6 session | Blocker: a role change could drop a restrictive route. |
-| #37 | `0c3398c` | independent Claude Opus 5.6 session | Blocker: 16 silent connections closed pairing. A revoked key could return under a new name. Five reviews. |
-| #38 | `22a5869` | independent Claude Opus 5.6 session | Sessions survived a half-finished revoke. A clock set back revived ended sessions. |
-| #39 | `46ab62f` | independent Claude Opus 5.6 session | A message could be sent twice after resume. Agents could answer each other without end. |
-| Assembly of the service | `8b63586` | independent Claude Opus 5.6 session | A refused key change still ended sessions. |
-| Assembly of the page | `3e1b332` | independent Claude Opus 5.6 session | The dialog for a new key did not name the sessions that it ends. |
-| Polish of times and wording, two rounds | `6104513`, `5991d9f` | independent Claude Opus 5.6 session | Time of an approval, time of the last view, waiting text. |
-| Polish of notices, contrast and dialogs, third round | `e999fac` | independent Claude Opus 5.6 session | The browser checks found four faults: weak contrast of the search hint and of a link in design C, notices that covered controls, and a dialog in design B that did not fit. The review also found that a second click after "Retry same request" could send a different action. |
-| Text to managed guests (part of #39) | `74a53ad` | independent Claude Opus 5.6 session | A guest was bound to a machine only by name. A frozen machine still started model turns for another one. Three review rounds. |
-| #40 | pending | pending | Its first run found four faults, fixed in the third polish round. Result pending. |
-| #41 | `a485af2` | independent Claude Opus 5.6 session | The rollback text missed protections that are lost on `main`. Corrected. |
-| #42 | pending | independent Claude Opus 5.6 session | First review at `db42a71`: the list of AR3 changes missed two, and this summary did not follow the template. Both changed, second review pending. |
-
-Except where a row says pending, the findings named in the table were fixed and
-the fix was reviewed again.
-Accepted gaps are in `docs/ar4/handoff.md`. Its table has the merge commits.
-
-- [ ] Each issue was reviewed by someone other than its author, at the commit listed
-- [ ] Changes made after a review were reviewed again
-
-## Safety
-
-- [ ] No secrets, tokens, private paths, raw conversations or machine state in the diff, commit messages or evidence
-- [x] No new paid service, billing change, live client change or deployment
-- [ ] Every commit carries the `Project-owner: @avidars2` trailer
-
-## Handoff
-
-Remaining work:
-
-- #40, browser checks and evidence: pending.
-- #42, handoff: second review pending.
-- #34 and #38 are built and reviewed, but ask for Windows. Nothing has run there.
-- The cap of 7 days for the length of a session, in a separate pull request.
-
-Known gaps: `docs/ar4/handoff.md`, "Unsupported and known limits".
-
-Roll back: finish or stop running work, revoke agents that must not work, freeze
-and stop the service. Then revert the merge commit, install and build. Keep the
-workspace directory. `main` ignores a pause, used-up usage and some tier limits.
-All steps and losses are in `docs/ar4/handoff.md`, "Rollback". The revert itself
-was not run.
-
-The owner must check by hand:
-
-- the credential store on the Mac and on Windows, and a locked Keychain,
-- the service on Windows, with a second Windows user,
-- pairing of the two computers with `--lan`,
-- one real model turn, and text between the two computers,
-- the page in the browser of daily use, with sleep and wake.
-
-Requested epic reviewer: the owner.
-```
+The draft pull request is [#55](https://github.com/avidars2/AgentRelay/pull/55),
+from `epic/21-operator-dashboard` to `main`. Its text is the current summary. #34
+and #38 stay open there, because they ask for Windows and nothing has run there.
