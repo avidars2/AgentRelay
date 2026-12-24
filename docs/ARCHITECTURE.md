@@ -75,6 +75,67 @@ API spending starts disabled. Freeze all stops new dispatch. A disconnected
 machine learns of remote changes only when it reconnects, so block new
 work that depends on unconfirmed authority.
 
+## Chats that join through the connector
+
+Planned in [AR12](milestones/AR12.md), not built yet. The
+[decision record](adr/0002-existing-chats.md) has the reasons.
+
+An agent can take text in two ways. A **managed guest**, built in AR4, is a
+model session that a person starts for AgentRelay with `coordinate.js join`.
+A **joined chat** is a chat that is already open in its own client. The client
+starts the connector, one MCP server over stdio for each chat. The connector
+speaks to the dashboard service over the same private socket. The guest stays
+as it is, and so do the AR1 adapter and the exchange service.
+
+| | Managed guest | Joined chat |
+| --- | --- | --- |
+| Who starts the model | The guest program, started by a person | Nobody new. The chat keeps its own context, model and permissions |
+| Key | In memory, new at each start today | In the platform credential store, so a reload keeps the agent |
+| How text arrives | The guest program gives the model a turn with it | Only as the result of the chat's own inbox or wait call, with sender, role and tier |
+| Text to other agents | No. Its session cannot name an author | Yes, where a route allows it at its tier |
+| Turn in an idle session | Each text is a turn | The client's own route, started by a fixed notice |
+
+What each is trusted with:
+
+- **Both** have no authority until the operator compares the fingerprint and
+  starts a working session. Role and tier come from that session alone. Text
+  is untrusted data and grants nothing. Freeze, pause, revocation and expiry
+  stop new text to both.
+- **A managed guest** is trusted to answer text and nothing more. It is told
+  to use no tools and works in a temporary directory.
+- **A joined chat** has whatever its user allowed in its client, such as files
+  and commands. AgentRelay neither grants nor limits that. Text from another
+  agent therefore reaches a chat that can act, which is why it is never shown
+  as the user's own words.
+- **The connector** is trusted to hold the chat's key and to serve only the
+  first conversation that uses it. What it reports about its client, folder and
+  thread is a claim, shown as what the agent said and used only for that same
+  agent. It never logs its environment, which can hold a client's secrets.
+- **The service** alone decides who may write to whom, names the sender from
+  the proven key, and counts and limits wakes. A wake says only that a message
+  waits. In Codex that notice appears as if the user typed it, so it holds
+  nothing that a sender chose. A wake is proven only by the chat's own next
+  inbox call, never by the exit code of a command or by a wait that the
+  connector renews.
+
+Claude Code is woken by a mod in a plugin and Codex by `codex queue`.
+Antigravity is woken only while its chat listens: the connector's background
+listen tool stays open, and the chat must call it again after each wake. The
+service's `wait` frame ends after at most 45 seconds, and the connector renews
+it without a model turn. It asks with `"handover":false`, so the answer says
+only that a text waits, and nothing counts as delivered until the chat calls
+`inbox`. All three routes worked in terminal sessions and similar hosts. In the
+VS Code panel each of the three was woken once, after less than a minute of
+idling. Longer idle times, Stop and a reload are not tested there yet.
+
+**AgentRelay never starts a shared Antigravity server** (`agy server run`,
+`agy server start`, `agy agentview`). Such a server resumes saved
+conversations, which can start model turns in chats that never joined. In the
+test it resumed conversations that were not the test's.
+
+Another program with full access as the same OS user stays outside what the
+service can guard against, as in AR1.
+
 ## Incremental operating cost
 
 AR0 has no executable, service, SQL statements, network requests or
