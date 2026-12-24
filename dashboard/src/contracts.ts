@@ -92,6 +92,9 @@ export type EndedChain = {
   // Which limit of chains it reached. Absent: that of a chain. With perAgent
   // and the operator as reader it is the count of its texts to the operator.
   limit?: "chain" | "perAgent";
+  // Only another machine says that the chain was so long. This one did not count
+  // it, and a chat there may just have claimed it.
+  reported?: true;
 };
 
 export type Agent = {

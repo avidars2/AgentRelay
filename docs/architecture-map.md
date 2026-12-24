@@ -81,8 +81,8 @@ flowchart LR
 | Credential store | `creds` | `src/dashboard/devices/credentials.ts` | This computer's identity secret and one secret per paired machine |
 | Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 
-- Between the dashboards of two machines only guest registration, text and
-  freeze notices travel. A task client on another computer cannot reach this
+- Between the dashboards of two machines only the names of guests and chats,
+  text, what became of it and freeze notices travel. A task client on another computer cannot reach this
   task service.
 - `tasks.js operator` still runs the task service in its own process when the
   dashboard is not running. The two exclude each other.

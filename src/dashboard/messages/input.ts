@@ -59,7 +59,8 @@ export const transportEvent = z.union([
   z.strictObject({ type: z.literal("outcome"), request, state: z.literal("delivered"),
     reply: z.string().min(1).max(bounds.reply).nullable() }),
   z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["acknowledged", "accepted"]) }),
-  z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["failed", "unknown"]), reason })
+  z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["failed", "unknown", "waiting"]), reason }),
+  z.strictObject({ type: z.literal("outcome"), request, state: z.literal("returned") })
 ]);
 
 export function parse<T>(schema: z.ZodType<T>, input: unknown, what: string): T {

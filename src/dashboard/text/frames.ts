@@ -65,3 +65,13 @@ export function limiter(perMinute: number, clock: () => number) {
     return used++ < perMinute;
   };
 }
+
+// When the next frame of one kind may leave: some at once, then one after each
+// wait. In no minute more than both together.
+export function pacer(atOnce: number, everyMs: number, clock: () => number) {
+  let due = -Infinity;
+  return {
+    wait: () => Math.max(0, due - (atOnce - 1) * everyMs - clock()),
+    left() { due = Math.max(due, clock()) + everyMs; }
+  };
+}

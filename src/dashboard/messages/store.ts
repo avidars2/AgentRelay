@@ -77,8 +77,11 @@ const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
 // The first term lets SQLite use the partial index, so settled rows cost nothing.
 const queued = "d.state IN ('queued', 'sent') AND d.state = 'queued'";
 
+// Also for a transport that reads what became of its texts and is built first.
+export const createTables = (db: DatabaseSync) => db.exec(schema);
+
 export function openStore(db: DatabaseSync) {
-  db.exec(schema);
+  createTables(db);
   const prepare = <Row>(sql: string) => {
     const statement = db.prepare(sql);
     return {
