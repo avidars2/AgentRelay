@@ -14,6 +14,12 @@ export const maxChatsHere = 32;
 export const maxListed = 100;
 export const maxOpen = 64;
 export const folderLength = 200;
+// Frames of one machine that are read in a minute. Each kind has its own, so
+// nothing can use up those of the state, which says what is held or taken back.
+export const framesPerMinute = { chat_list: 60, chat_text: 240, chat_state: 240 };
+// How a machine paces its own lists and states: at most 50 and 180 in a minute.
+// Each names everything, so only the newest one has to leave.
+export const paces = { list: { atOnce: 20, everyMs: 2_000 }, state: { atOnce: 60, everyMs: 500 } };
 
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const client = z.enum(["claude-code", "codex", "antigravity", "other"]);
@@ -24,7 +30,7 @@ const claims = z.strictObject({
 });
 // Codes only. A machine never chooses words that the other one shows.
 export const carriedCodes = ["no_session", "expired", "paused", "usage", "untrusted", "unknown_agent", "no_route", "route_tier",
-  "chain_ended", "write_limit", "reader_full", "copy_full", "credential", "invalid", "recalled", "old", "closed"] as const;
+  "chain_ended", "write_limit", "reader_full", "copy_full", "credential", "invalid", "recalled", "old", "withdrawn", "closed"] as const;
 export type CarriedCode = typeof carriedCodes[number];
 
 const text = z.string().max(callLimits.text).refine(body => body.trim().length > 0 && !/\p{Cs}/u.test(body));

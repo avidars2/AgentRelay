@@ -10,7 +10,7 @@ import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
-import { openChains, TextRefused, type LimitName } from "./chain.js";
+import { none, openChains, TextRefused, type Depth, type LimitName } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -34,8 +34,8 @@ export type MessageOptions = {
 // What became of a text that an agent wrote. repeat: it was recorded before.
 export type Written = { id: string; repeat: boolean; deliveries: Delivery[] };
 // ageMs: how long ago it was written. heard: the depth that its sender had
-// reached elsewhere.
-export type Carried = { ageMs: number; heard: number };
+// reached elsewhere. reported: the same by the word of its machine alone.
+export type Carried = { ageMs: number; heard: Depth; reported: number };
 // A stored text, for the transport that hands it over. Masked like in the view.
 export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested">;
 
@@ -54,7 +54,7 @@ export type MessageService = MessageProvider & {
   recall(messageId: string, agent: string, reason: string): boolean;
   // How deep in a chain a stored text is, and the deepest that these agents were handed.
   depthOf(messageId: string): number;
-  heardBy(agents: string[]): number;
+  heardBy(agents: string[]): Depth;
   // A stored text, or null. Whoever asks decides who may see it.
   read(messageId: string): Stored | null;
   // Whether this text was handed over to this agent.
@@ -400,7 +400,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
 
   // Asks the other modules before the transaction opens, because they may open
   // their own. With recordOnly no agent is given a turn for this message.
-  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth = 0, ageMs = 0) {
+  function prepare(message: Posted, operation: string, digest: string, recipients: string[], recordOnly = false, depth: Depth | null = null, ageMs = 0) {
     const { sender } = message;
     const lead = sender === "operator" ? null : primary("orchestrator");
     // Text between agents also goes to the orchestrator, unless it already has it.
@@ -453,7 +453,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     });
   }
 
-  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard }: Carried = { ageMs: 0, heard: 0 }) {
+  function create(message: Posted, recipients: string[], operation: string, digest: string, { ageMs, heard, reported }: Carried = { ageMs: 0, heard: none, reported: 0 }) {
     const { to, sender } = message;
     const fits = to.kind === "agent" ? recipients.length === 1 && recipients[0] === to.id
       : to.kind === "role" ? recipients.length === 1 && (!isNextPrimary(recipients[0]!) || recipients[0] === nextPrimary(to.role))
@@ -473,7 +473,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     }
     // Only a text that another agent may read can keep a chain going.
     const readers = recipients.filter(agent => agent !== "operator");
-    const depth = sender !== "operator" && readers.length ? nextDepth(message, heard) : 0;
+    const depth = sender !== "operator" && readers.length ? nextDepth(message, heard, reported) : null;
     const toOperator = sender !== "operator" && !readers.length;
     if (toOperator) stopAt(chains.nextAnswer(message, clock()));
     const prepared = prepare(message, operation, digest, recipients, false, depth, ageMs);
@@ -488,9 +488,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     return seq;
   }
 
-  function nextDepth(message: Posted, heard: number) {
-    const next = chains.next(message, clock(), heard);
-    if ("depth" in next) return next.depth;
+  function nextDepth(message: Posted, heard: Depth, reported: number): Depth {
+    const next = chains.next(message, clock(), heard, reported);
+    if ("depth" in next) return next;
     return stopAt(next);
   }
   function stopAt(end: { refused: TextRefused; news: boolean }): never;

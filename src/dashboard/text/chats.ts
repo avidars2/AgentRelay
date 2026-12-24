@@ -13,15 +13,14 @@ import { hasCredential } from "../messages/redact.js";
 import { createTables, lapsed } from "../messages/store.js";
 import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
 import {
-  chatFrame, chatKey, chatName, folderLength, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, type CarriedCode, type ChatFrame,
-  type FrameOf
+  chatFrame, chatKey, chatName, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
+  type CarriedCode, type ChatFrame, type FrameOf
 } from "./chat-frames.js";
 import type { Stop } from "./client-frames.js";
-import { limiter } from "./frames.js";
+import { limiter, pacer } from "./frames.js";
 import type { Kinds } from "./router.js";
 import type { TextRules } from "./rules.js";
 
-const framesPerMinute = 240;
 // Waits before a list is sent again that nobody confirmed. A machine that never
 // answers has an older AgentRelay, so then it ends. Otherwise the last one repeats.
 const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
@@ -66,6 +65,7 @@ const refused: Record<CarriedCode, string> = {
   invalid: "that machine does not accept this text.",
   recalled: "it was taken back.",
   old: "it waited longer than two hours. Send it again if it still applies.",
+  withdrawn: "the operator there withdrew it.",
   closed: "the access rules there no longer let the sender write to this chat, or its session is over."
 };
 const explain = (code: CarriedCode) => `Not handed over on the machine of this chat: ${refused[code]}`;
@@ -75,8 +75,10 @@ type Want = "go" | "hold" | "recall";
 type Peer = {
   // The approved key at the time when the link came up.
   fingerprint: string;
-  // Its chats, by the name that it gives them.
+  // Its chats, by the name that it gives them, and all that it named last. One
+  // for which there was no place here is only in the second.
   chats: Map<string, Entry>;
+  told: FrameOf<"chat_list">["chats"];
   // Whether its state arrived over this link, so its freeze and holds are known.
   current: boolean;
   // Whether it sent any of these frames over this link.
@@ -95,15 +97,16 @@ type Peer = {
   // A text left, so the state gets a new name also when nothing in it changed.
   due: boolean; planned: boolean;
 };
-// The last content of one frame that this machine sent. The timer runs until it is confirmed.
+// The last content of one frame of this machine. The timer runs until it is
+// confirmed, and first until it may leave.
 type Sent = { content: string; rev: string; tries: number; timer?: unknown };
 type OpenText = { id: string; message: number; agent: string; state: string; reason: string | null; sender: string; at: number; role: Role | null };
 
 const token = () => randomUUID().replaceAll("-", "");
 const nothing = (): Sent => ({ content: "", rev: token(), tries: 0 });
 
-export function createMachineChats({ db, devices, rules, kinds, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, changed,
-  clock, timers }: {
+export function createMachineChats({ db, devices, rules, kinds, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, together,
+  changed, clock, timers }: {
   db: DatabaseSync;
   devices: DeviceService;
   rules: TextRules;
@@ -119,6 +122,8 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
   isConnected(key: string): boolean;
   // Lists a chat of another machine for the operator. See sessions.connect.
   connect(link: { fingerprint: string; machine: string; end(): void }): () => void;
+  // Connections that come and go in here give one notice, after all of them.
+  together(work: () => void): void;
   // Something that the rules or the view depend on has changed.
   changed(): void;
   clock: () => number;
@@ -140,6 +145,12 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
   const addOut = db.prepare("INSERT OR REPLACE INTO dash_link_out VALUES (?, ?, ?, ?, ?, ?)");
   const forgetOut = db.prepare("DELETE FROM dash_link_out WHERE id = ?");
   const addIn = db.prepare("INSERT OR IGNORE INTO dash_link_in VALUES (?, ?, ?, ?, ?)");
+  // The name is also a part of the operation that stored the text. See take().
+  const restore = db.prepare(`INSERT OR IGNORE INTO dash_link_in
+    SELECT c.machine, substr(m.operation, length('post:' || m.sender || ':link:') + 1), m.seq, d.agent, m.at
+    FROM dash_link_chats c JOIN dash_messages m ON m.sender = c.session JOIN dash_deliveries d ON d.message = m.seq AND d.copy = 0
+    WHERE m.at >= ? AND m.operation LIKE 'post:' || m.sender || ':link:%'
+      AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
   const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?`));
   // Texts of this machine whose outcome can still change. Open ones come first.
   const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
@@ -162,7 +173,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     WHERE l.id = ? AND l.machine = ? AND l.peer = ?`);
 
   const peers = new Map<string, Peer>();
-  const limits = new Map<string, () => boolean>();
+  // Both outlast a link, so that a new one does not start a new minute.
+  const limits = new Map<string, Record<ChatFrame["op"], () => boolean>>();
+  const pacers = new Map<string, Record<"list" | "state", ReturnType<typeof pacer>>>();
   const listeners = new Set<(event: TransportEvent) => void>();
   // Agents whose waiting text could not leave, with the reason then.
   const blocked = new Map<string, string>();
@@ -182,20 +195,41 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // ---- Lists that are sent until they are confirmed
 
+  function paceOf(machine: string) {
+    let pace = pacers.get(machine);
+    if (!pace) {
+      const of = (kind: "list" | "state") => pacer(paces[kind].atOnce, paces[kind].everyMs, clock);
+      pacers.set(machine, pace = { list: of("list"), state: of("state") });
+    }
+    return pace;
+  }
   function say(machine: string, peer: Peer, kind: "list" | "state", ask: boolean) {
     const { rev, content } = peer[kind];
+    paceOf(machine)[kind].left();
     const body = JSON.parse(content) as object;
     devices.send(machine, kind === "list" ? { op: "chat_list", rev, ...body }
       : { op: "chat_state", rev, seen: peer.seen, listed: peer.listed, ask, ...body });
   }
   function repeat(machine: string, peer: Peer, kind: "list" | "state") {
     const sent = peer[kind];
-    say(machine, peer, kind, true);
-    if (!peer.spoke && sent.tries >= again.length) return;
+    // Too many left just now. What is newest then leaves when one may.
+    const wait = paceOf(machine)[kind].wait();
+    if (!wait) say(machine, peer, kind, true);
+    if (!wait && !peer.spoke && sent.tries >= again.length) return;
+    later(machine, peer, sent, wait || again[Math.min(sent.tries++, again.length - 1)]!, () => repeat(machine, peer, kind));
+  }
+  function later(machine: string, peer: Peer, sent: Sent, ms: number, run: () => void) {
     sent.timer = timers.set(() => {
       sent.timer = undefined;
-      if (peers.get(machine) === peer && !closed) repeat(machine, peer, kind);
-    }, again[Math.min(sent.tries++, again.length - 1)]!);
+      if (peers.get(machine) === peer && !closed) run();
+    }, ms);
+  }
+  // An answer asks for none, or each frame would bring another one for ever.
+  function answer(machine: string, peer: Peer) {
+    const wait = paceOf(machine).state.wait();
+    if (!wait) say(machine, peer, "state", false);
+    // One that is planned already is an answer as well.
+    else if (peer.state.timer === undefined) later(machine, peer, peer.state, wait, () => answer(machine, peer));
   }
   // Sends what is new until it is confirmed. False when nothing is.
   function put(machine: string, peer: Peer, kind: "list" | "state", content: object, force = false) {
@@ -215,6 +249,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   // ---- The chats of this machine, for the other one
 
+  const chatsOf = (machine: string) => [...remotes].filter(([, chat]) => chat.machine === machine).map(([session]) => session);
   const isOwn = (session: string) => kinds.of(session) === "client";
   function ownChats(machine: string) {
     const claims = ownClaims();
@@ -379,10 +414,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
         const replyTo = first && first.agent === sender && first.sender === reader ? `m-${first.message}` : null;
         // Nobody can leave a chain by going through the other machine: a text is
         // deeper than any that a chat there was sent from here, whatever it says.
-        const there = [...remotes].filter(([, chat]) => chat.machine === machine).map(([session]) => session);
-        const heard = Math.max(depth - 1, messages!.heardBy(there));
+        const heard = messages!.heardBy(chatsOf(machine));
         const { id: message } = messages!.write({ operationId: `link:${id}`, sender, kind: "coordination", to: { kind: "agent", id: reader },
-          text, taskId: null, replyTo, ackRequested: ack }, () => [reader], { ageMs: Math.min(ageMs, maxHoldMs), heard });
+          text, taskId: null, replyTo, ackRequested: ack }, () => [reader], { ageMs: Math.min(ageMs, maxHoldMs), heard, reported: depth - 1 });
         for (const old of prune) old.run(clock() - keepMs);
         addIn.run(machine, id, Number(message.slice(2)), reader, clock());
         return;
@@ -430,6 +464,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
         case "queued": case "sent": return [{ id, state: "waiting", code: null }];
         case "delivered": case "acknowledged": case "unknown": return [{ id, state: row.state, code: null }];
         case "accepted": return [{ id, state: "acknowledged", code: null }];
+        case "withdrawn": return [{ id, state: "failed", code: "withdrawn" }];
         default: return [{ id, state: "failed", code: row.reason === reasons.recalled ? "recalled" : row.reason === lapsed ? "old" : "closed" }];
       }
     };
@@ -447,17 +482,17 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       try { flush(machine, peer, false); } catch { /* The next change or question sends it. */ }
     });
   }
-  function flush(machine: string, peer: Peer, answer: boolean) {
+  function flush(machine: string, peer: Peer, asked: boolean) {
     const chats = ownChats(machine);
     const state = stateOf(machine, peer);
-    // Nothing is said to a machine while there is nothing to say.
-    if (!chats.length && !state.out.length && !peer.spoke && !peer.list.content) return;
+    // Nothing is said to a machine while there is nothing to say. One whose
+    // chats had a session here may not know that this service is a new one.
+    if (!chats.length && !state.out.length && !peer.spoke && !peer.list.content && !chatsOf(machine).length) return;
     if (chats.length || peer.list.content) put(machine, peer, "list", { chats });
     peer.named = new Set(state.out.map(({ id }) => id));
     const force = peer.due;
     peer.due = false;
-    // An answer asks for none, or each frame would bring another one for ever.
-    if (!put(machine, peer, "state", state, force) && answer) say(machine, peer, "state", false);
+    if (!put(machine, peer, "state", state, force) && asked) answer(machine, peer);
   }
 
   // ---- The chats of the other machine
@@ -483,18 +518,28 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
 
   function roster(machine: string, peer: Peer, { rev, chats }: FrameOf<"chat_list">) {
     peer.listed = rev;
+    peer.told = chats;
     for (const [chat, entry] of [...peer.chats]) {
       if (chats.some(item => item.chat === chat)) continue;
       peer.chats.delete(chat);
       entry.disconnect?.();
     }
-    for (const { chat, connected, claims } of chats) {
+    place(machine, peer);
+    placeAll();
+  }
+  function place(machine: string, peer: Peer) {
+    for (const { chat, connected, claims } of peer.told) {
       const entry = peer.chats.get(chat);
       if (entry) Object.assign(entry, { connected, claims });
       else if ([...peers.values()].reduce((sum, item) => sum + item.chats.size, 0) < maxChatsHere) {
         peer.chats.set(chat, { key: chatKey(machine, peer.fingerprint, chat), connected, claims });
       }
     }
+    relist(machine, peer);
+  }
+  // A place may be free now for a chat that found none.
+  function placeAll() {
+    for (const [machine, peer] of peers) if (peer.told.length > peer.chats.size) place(machine, peer);
   }
 
   let isFrozen = (_machine: string) => false;
@@ -526,6 +571,9 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       messages = service;
       isFrozen = freezeOf;
       stopListening = service.onChange(() => { for (const [machine, peer] of peers) if (peer.spoke) plan(machine, peer); });
+      // A crash can leave a text without its name, and then its machine could
+      // not take it back.
+      restore.run(clock() - openMs);
       // Texts that waited when the last service ended.
       for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");
     },
@@ -533,7 +581,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
     // The link to a trusted machine works.
     up(machine: string) {
       const { fingerprint } = devices.list().find(item => item.id === machine)!;
-      const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), current: false, spoke: false, seen: null, listed: null, out: new Map(),
+      const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), told: [], current: false, spoke: false, seen: null, listed: null, out: new Map(),
         refused: new Map(), held: new Set(), list: nothing(), state: nothing(), named: new Set(), returns: new Map(), due: false, planned: false };
       peers.set(machine, peer);
       plan(machine, peer);
@@ -545,7 +593,10 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       if (!peer) return;
       peers.delete(machine);
       for (const { timer } of [peer.list, peer.state]) if (timer !== undefined) timers.clear(timer);
-      for (const entry of peer.chats.values()) entry.disconnect?.();
+      together(() => {
+        for (const entry of peer.chats.values()) entry.disconnect?.();
+        placeAll();
+      });
       for (const { id, state } of mine(machine, peer)) if (state === "sent") outcome(id, { state: "unknown", reason: reasons.lost });
     },
 
@@ -555,8 +606,11 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       if (!isChatFrame(body)) return false;
       const peer = peers.get(machine);
       let admit = limits.get(machine);
-      if (!admit) limits.set(machine, admit = limiter(framesPerMinute, clock));
-      const parsed = admit() ? chatFrame.safeParse(body) : null;
+      if (!admit) {
+        const of = (op: ChatFrame["op"]) => limiter(framesPerMinute[op], clock);
+        limits.set(machine, admit = { chat_list: of("chat_list"), chat_text: of("chat_text"), chat_state: of("chat_state") });
+      }
+      const parsed = admit[(body as { op: ChatFrame["op"] }).op]() ? chatFrame.safeParse(body) : null;
       // Before the link is known here nothing is taken. It is sent again.
       if (!parsed?.success || !peer || !messages || closed) return true;
       const frame = parsed.data;
@@ -566,21 +620,29 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
         return true;
       }
       if (frame.op === "chat_list") {
-        roster(machine, peer, frame);
-        relist(machine, peer);
-        changed();
+        // A repeat says nothing new.
+        if (frame.rev !== peer.listed) together(() => {
+          roster(machine, peer, frame);
+          changed();
+        });
         flush(machine, peer, true);
         return true;
       }
-      freeze(frame.frozen);
       const news = !peer.current || frame.rev !== peer.seen;
       peer.seen = frame.rev;
       confirm(peer.list, frame.listed);
+      // Its list was confirmed over a link that a new one replaced unnoticed.
+      if (frame.ask && peer.list.content && frame.listed !== peer.list.rev && peer.list.timer === undefined) {
+        peer.list.tries = 0;
+        repeat(machine, peer, "list");
+      }
       if (news) {
         peer.current = true;
         peer.out = new Map(frame.out.map(({ id, want }) => [id, want]));
         follow(machine, peer);
       }
+      // After what it holds or takes back. The end of its freeze hands over the rest.
+      freeze(frame.frozen);
       settle(machine, peer, frame);
       confirm(peer.state, frame.seen);
       if (news) changed();

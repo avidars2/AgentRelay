@@ -31,6 +31,12 @@ export class TextRefused extends MessageRefused {
 }
 const untilThen = "The operator has to write to an agent, resume one, or let the agents go on.";
 
+// A depth, and whether only the word of another machine makes it so deep.
+export type Depth = { depth: number; reported: boolean };
+export const none: Depth = { depth: 0, reported: false };
+// Records about depths that another machine reported leave places for others.
+const mostReported = 25;
+
 export function openChains(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS dash_text_limits (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_chain_texts (message INTEGER PRIMARY KEY, depth INTEGER NOT NULL);
@@ -44,6 +50,11 @@ export function openChains(db: DatabaseSync) {
       at INTEGER NOT NULL, sender TEXT NOT NULL, address TEXT NOT NULL, reply_to TEXT, name TEXT NOT NULL,
       PRIMARY KEY (sender, address, name)
     ) WITHOUT ROWID;`);
+  // Added by #64. A store of an earlier version does not have it.
+  for (const table of ["texts", "agents", "ended"]) {
+    if (db.prepare(`SELECT 1 FROM pragma_table_info('dash_chain_${table}') WHERE name = 'reported'`).get()) continue;
+    db.exec(`ALTER TABLE dash_chain_${table} ADD COLUMN reported INTEGER NOT NULL DEFAULT 0`);
+  }
   const addLimit = db.prepare("INSERT OR IGNORE INTO dash_text_limits VALUES (?, ?)");
   for (const [name, { first }] of Object.entries(textLimits)) addLimit.run(name, first);
   const limitOf = db.prepare("SELECT value FROM dash_text_limits WHERE name = ?");
@@ -54,19 +65,23 @@ export function openChains(db: DatabaseSync) {
   // A text counts for its reader once it waits, not only once it was handed
   // over: a chat can learn that it waits without reading it. One whose handover
   // was cut off counts too. The first terms let SQLite use the partial indexes.
-  const reached = db.prepare(`SELECT max(
-      COALESCE((SELECT depth FROM dash_chain_agents WHERE agent = ?1), 0),
-      COALESCE((SELECT max(depth) FROM dash_chain_texts WHERE message IN (
+  // Of two that are equally deep, the one that this machine counted itself.
+  const reached = db.prepare(`WITH deepest AS (SELECT depth, reported FROM (
+      SELECT depth, reported FROM dash_chain_agents WHERE agent = ?1
+      UNION ALL
+      SELECT depth, reported FROM dash_chain_texts WHERE message IN (
         SELECT message FROM dash_deliveries WHERE agent = ?1 AND state IN ('queued', 'sent')
         UNION ALL
         SELECT message FROM dash_deliveries WHERE agent = ?1 AND state IN ('delivered', 'unknown') AND state = 'unknown'
-      )), 0)) AS depth,
+      )) ORDER BY depth DESC, reported LIMIT 1)
+    SELECT COALESCE((SELECT depth FROM deepest), 0) AS depth, COALESCE((SELECT reported FROM deepest), 0) AS reported,
     COALESCE((SELECT texts FROM dash_chain_written WHERE agent = ?1), 0) AS texts,
     (SELECT value FROM dash_text_limits WHERE name = 'chain') AS chain,
     (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
-  const heardBy = db.prepare("SELECT COALESCE(max(depth), 0) AS depth FROM dash_chain_agents WHERE agent IN (SELECT value FROM json_each(?))");
+  const heardBy = db.prepare("SELECT depth, reported FROM dash_chain_agents WHERE agent IN (SELECT value FROM json_each(?)) " +
+    "ORDER BY depth DESC, reported LIMIT 1");
   const depthOf = db.prepare("SELECT depth FROM dash_chain_texts WHERE message = ?");
-  const addText = db.prepare("INSERT INTO dash_chain_texts VALUES (?, ?)");
+  const addText = db.prepare("INSERT INTO dash_chain_texts (message, depth, reported) VALUES (?, ?, ?)");
   const count = db.prepare("INSERT INTO dash_chain_written VALUES (?, 1) ON CONFLICT(agent) DO UPDATE SET texts = texts + 1");
   const answersOf = db.prepare(`SELECT COALESCE((SELECT texts FROM dash_chain_answers WHERE agent = ?), 0) AS texts,
     (SELECT value FROM dash_text_limits WHERE name = 'perAgent') AS perAgent`);
@@ -74,10 +89,12 @@ export function openChains(db: DatabaseSync) {
   const addFull = db.prepare("INSERT OR IGNORE INTO dash_copies_full VALUES (?, ?, ?, ?)");
   const forgetFull = db.prepare("DELETE FROM dash_copies_full WHERE sender = ?");
   const full = db.prepare("SELECT * FROM dash_copies_full ORDER BY at, sender");
-  const hear = db.prepare("INSERT INTO dash_chain_agents SELECT ?, depth FROM dash_chain_texts WHERE message = ? " +
-    "ON CONFLICT(agent) DO UPDATE SET depth = max(depth, excluded.depth)");
-  const addEnded = db.prepare(`INSERT OR IGNORE INTO dash_chain_ended SELECT ?, ?, ?, ?, ?
-    WHERE (SELECT COUNT(*) FROM dash_chain_ended) < ${mostEnded}`);
+  const hear = db.prepare("INSERT INTO dash_chain_agents (agent, depth, reported) SELECT ?, depth, reported FROM dash_chain_texts WHERE message = ? " +
+    "ON CONFLICT(agent) DO UPDATE SET depth = max(depth, excluded.depth), reported = CASE WHEN excluded.depth > depth THEN excluded.reported " +
+    "WHEN excluded.depth = depth THEN min(reported, excluded.reported) ELSE reported END");
+  const addEnded = db.prepare(`INSERT OR IGNORE INTO dash_chain_ended (at, sender, address, reply_to, name, reported) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+    WHERE (SELECT COUNT(*) FROM dash_chain_ended) < ${mostEnded}
+      AND (?6 = 0 OR (SELECT COUNT(*) FROM dash_chain_ended WHERE reported = 1) < ${mostReported})`);
   const ended = db.prepare("SELECT * FROM dash_chain_ended ORDER BY at, sender, address, name");
   const forgetEnded = db.prepare("DELETE FROM dash_chain_ended WHERE name = ?");
   // What a crash in between leaves is gone after the next reset. The counts go
@@ -100,25 +117,32 @@ export function openChains(db: DatabaseSync) {
     // The depth of the next text of this agent. A refusal, with a record for the
     // operator, when that is too deep or it has written too many. news: the
     // record is new. heard: a depth that it reached elsewhere, at least.
-    next({ sender, to, replyTo }: Posted, at: number, heard = 0): { depth: number } | { refused: TextRefused; news: boolean } {
-      const { depth: here, texts, chain, perAgent } = reached.get(sender) as Record<"depth" | "texts" | "chain" | "perAgent", number>;
-      const depth = Math.max(here, heard);
+    // reported: the same, but only another machine says so.
+    next({ sender, to, replyTo }: Posted, at: number, heard = none, reported = 0): Depth | { refused: TextRefused; news: boolean } {
+      const here = reached.get(sender) as Record<"depth" | "reported" | "texts" | "chain" | "perAgent", number>;
+      const { texts, chain, perAgent } = here;
+      const counted = Math.max(heard.reported ? 0 : heard.depth, here.reported ? 0 : here.depth);
+      const depth = Math.max(here.depth, heard.depth, reported);
+      const claimed = depth > counted;
       const name = depth >= chain ? "chain" : texts >= perAgent ? "perAgent" : null;
-      if (!name) return { depth: depth + 1 };
-      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name).changes > 0,
+      if (!name) return { depth: depth + 1, reported: claimed };
+      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name, Number(claimed && name === "chain")).changes > 0,
         refused: name === "chain"
           ? new TextRefused("chain_ended", `Agents have written ${chain} texts in a row without the operator. ${untilThen}`)
           : new TextRefused("write_limit", `This agent has written ${perAgent} texts to agents without the operator. ${untilThen}`) };
     },
     // The deepest text that any of these agents was handed.
-    heardBy: (agents: string[]) => Number(heardBy.get(JSON.stringify(agents))!.depth),
+    heardBy(agents: string[]): Depth {
+      const row = heardBy.get(JSON.stringify(agents));
+      return { depth: Number(row?.depth ?? 0), reported: row?.reported === 1 };
+    },
     // The depth of a stored text. 0 when the operator took part since.
     depthOf: (message: number) => Number(depthOf.get(message)?.depth ?? 0),
     // The same for a text whose only reader is the operator. Null: it may go.
     nextAnswer({ sender, to, replyTo }: Posted, at: number): { refused: TextRefused; news: boolean } | null {
       const { texts, perAgent } = answersOf.get(sender) as Record<"texts" | "perAgent", number>;
       if (texts < perAgent) return null;
-      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, "perAgent").changes > 0,
+      return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, "perAgent", 0).changes > 0,
         refused: new TextRefused("write_limit", `This agent has written ${perAgent} texts to the operator without an answer. ${untilThen}`) };
     },
     // Inside the transaction that stores that text.
@@ -132,8 +156,8 @@ export function openChains(db: DatabaseSync) {
     copyStored(sender: string) { forgetFull.run(sender); },
     copiesFull: () => full.all().map(stoppedRow),
     // Inside the transaction that stores the text.
-    add(message: number, sender: string, depth: number) {
-      addText.run(message, depth);
+    add(message: number, sender: string, { depth, reported }: Depth) {
+      addText.run(message, depth, Number(reported));
       count.run(sender);
       empty = false;
     },
@@ -142,7 +166,8 @@ export function openChains(db: DatabaseSync) {
     // For the view: the limits, and whom one has stopped since the last reset.
     report: (): Omit<NonNullable<WorkspaceView["chains"]>, "copiesFull"> => ({
       ...limitsShown.get() as { limit: number; perAgent: number }, mostLimit: textLimits.chain.most, mostPerAgent: textLimits.perAgent.most,
-      ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]> }))
+      ended: ended.all().map(row => ({ ...stoppedRow(row), limit: row.name as NonNullable<EndedChain["limit"]>,
+        ...row.reported === 1 && { reported: true as const } }))
     }),
     // Every chain and count starts again. A text that still waits counts as a new
     // start. False when there was nothing to reset. Outside a transaction.

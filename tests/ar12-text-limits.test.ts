@@ -257,7 +257,7 @@ test("a repeat gives a text of unknown outcome only while the rules still allow 
   assert.deepEqual(await both(), [["Cut off", "Was seen"], ["Cut off", "Was seen"]]);
   // It counts in the chain although the crash came before that was stored.
   await edit(f, "UPDATE dash_deliveries SET state='sent' WHERE message=1; DELETE FROM dash_chain_agents; " +
-    "INSERT OR REPLACE INTO dash_chain_texts VALUES (1, 10)");
+    "INSERT OR REPLACE INTO dash_chain_texts (message, depth) VALUES (1, 10)");
   const again = await chat(f, iris.identity);
   assert.equal((await write(again, { agent: sableId }, "On")).error, "chain_ended");
   await again.reads({ repeat: true });

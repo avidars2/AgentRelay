@@ -655,8 +655,22 @@ an answer. An answer itself has `ask` only when it says something new.
 - The words that a person or a chat reads are always those of its own service.
   Only codes cross the link.
 
-Nothing is sent to a machine while no chat has joined with a session. More than
-240 of these frames of one machine in a minute are not read.
+Nothing is sent to a machine while no chat has joined with a session, on either
+machine.
+
+Each kind of frame has a limit of its own, so nothing can use up the places of
+the state, which says what is held or taken back:
+
+| Frame | Leaves | Read in a minute, from one machine |
+| --- | --- | --- |
+| `chat_list` | 20 at once, then one every 2 seconds | 60 |
+| `chat_state` | 60 at once, then one every half second | 240 |
+| `chat_text` | At once, within the limits of the chats | 240 |
+
+What changes faster waits, and the newest list or state then leaves. So a pause
+arrives after at most half a second more, however busy the chats are. A list that
+was confirmed is sent again when a state with `ask` names another one, as after a
+new link that replaced the old one unnoticed.
 
 ## Where a text waits, and who decides
 
@@ -673,6 +687,8 @@ machines at once:
 | --- | --- |
 | Freeze on either machine | Waits. The other operator sees why |
 | The sender or the reader is paused on either machine | Waits |
+| The session of the reader ends on the sender's machine | Waits, until it is extended there |
+| The session of the sender ends on either machine | Is handed over as usual, as on one machine |
 | A route closes, a tier becomes A or a role changes on either machine | Fails |
 | The access of the sender or of the reader is revoked on either machine | Fails |
 | Trust in the other machine is removed | Fails there where it waits for a chat of this machine. One that went to the other machine is `unknown` |
@@ -689,7 +705,7 @@ The stricter machine wins. A limit that the other machine applies shows as
 
 | Limit | Counted by |
 | --- | --- |
-| Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing |
+| Depth of a chain | Both. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
 | 30 texts of one agent to agents | Both |
 | 30 texts of one agent to the operator | The home of the agent. A text to an operator never crosses |
 | 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
@@ -697,8 +713,24 @@ The stricter machine wins. A limit that the other machine applies shows as
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
 | 120 frames of one key in a minute | The home of the chat |
 | 64 open texts on one other machine | The sender's machine. The next ones wait there |
-| 16 chats of one machine, 32 of all others | The machine that lists them |
+| 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
 | Wakes | The home of the reader |
+
+## What a machine that lies can do
+
+- It speaks for each of its chats that has a session here, within the rules and
+  limits of this machine.
+- It says anything about the delivery of texts that went to it.
+- It holds its own texts, or takes them back.
+- **It stops an agent here.** One text with a false `depth` counts like a long
+  chain. Its reader can then write to no agent, also not on this machine, until the
+  operator lets the agents go on. Then one more text does it again. This is
+  the safe direction: no limit is passed. The record of refused texts has
+  `reported` when only another machine says that the chain was so long, and at
+  most 25 of its 50 places are for those.
+  Who does not believe that machine ends the session of its chat, or the trust.
+
+It chooses no words that a person or a chat reads as those of the service.
 
 ## For the chat
 

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import type { ChatFrame, FrameOf } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
+import { assembled } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { scripted, until } from "./ar4-devices-kit.js";
 import { chat, opId, route, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
@@ -102,4 +103,27 @@ export async function liar(f: Service, id = "e".repeat(32)) {
     return { ...line, frames, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
   }
   return { id, open };
+}
+
+// One honest service with a chat, and a paired machine that says what it wants.
+export async function lied(t: TestContext, grants = true) {
+  const f = await assembled(t, { pairing: true });
+  const other = await liar(f);
+  const iris = await joins(f, "Iris", "reviewer");
+  await openRoutes(f);
+  const line = await other.open();
+  const mallory = "aa".repeat(16);
+  line.list([mallory]);
+  await until(() => f.view().clients.length === 1 && line.last("chat_list")?.chats.length, "both lists");
+  const irisName = line.last("chat_list")!.chats[0]!.chat;
+  line.state();
+  const malloryId = grants ? await f.start(f.view().clients[0]!, "Mallory", "builder") : "";
+  // What this service says about one text of the other machine.
+  const said = async (id: string) => {
+    line.state({ out: [{ id, want: "go" }] });
+    const at = line.frames.length;
+    await until(() => line.frames.slice(at).some(frame => frame.op === "chat_state" && frame.in.length), "what became of it");
+    return line.last("chat_state")!.in[0]!;
+  };
+  return { f, other, line, iris, irisName, mallory, malloryId, said };
 }

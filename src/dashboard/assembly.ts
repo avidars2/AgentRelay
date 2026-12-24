@@ -151,7 +151,8 @@ export async function assemble(options: AssemblyOptions) {
     const chats = createMachineChats({
       db, devices, rules, kinds, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
       ownClaims: () => calls?.shown() ?? new Map(), isConnected: sessions.isConnected, connect: sessions.connect,
-      changed() { followSessions(); state.invalidate(); }
+      // Its listeners below follow the sessions and build the view again.
+      together: sessions.together, changed: sessions.changed
     });
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({

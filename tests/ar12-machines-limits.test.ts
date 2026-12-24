@@ -1,12 +1,12 @@
 // The limits of text between agents over two machines (#64), and what a paired
 // machine that lies can do at most. The liar is a scripted peer with its own key.
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { chatKey } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
-import { assembled, minute } from "./ar4-assembly-fixture.js";
+import { minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, admits, becomes, cut, joins, liar, meanwhile, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
+import { across, admits, becomes, cut, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, route, settle, stateOf, tell, type Chat, type Reply, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -126,29 +126,6 @@ test("the places for copies count at the orchestrator of each machine", slow, as
   await waits(away, "There is one again");
 });
 
-// One honest service with a chat, and a paired machine that says what it wants.
-async function lied(t: TestContext, grants = true) {
-  const f = await assembled(t, { pairing: true });
-  const other = await liar(f);
-  const iris = await joins(f, "Iris", "reviewer");
-  await openRoutes(f);
-  const line = await other.open();
-  const mallory = "aa".repeat(16);
-  line.list([mallory]);
-  await until(() => f.view().clients.length === 1 && line.last("chat_list")?.chats.length, "both lists");
-  const irisName = line.last("chat_list")!.chats[0]!.chat;
-  line.state();
-  const malloryId = grants ? await f.start(f.view().clients[0]!, "Mallory", "builder") : "";
-  // What this service says about one text of the other machine.
-  const said = async (id: string) => {
-    line.state({ out: [{ id, want: "go" }] });
-    const at = line.frames.length;
-    await until(() => line.frames.slice(at).some(frame => frame.op === "chat_state" && frame.in.length), "what became of it");
-    return line.last("chat_state")!.in[0]!;
-  };
-  return { f, other, line, iris, irisName, mallory, malloryId, said };
-}
-
 test("a machine can speak only for a chat of its own that has a session here, and only where a route lets it", slow, async t => {
   const { f, line, iris, irisName, mallory, said } = await lied(t);
   const wren = await joins(f, "Wren", "reviewer");
@@ -243,8 +220,16 @@ test("a flood of texts, names and lists stores no more than one agent may, and d
   for (let times = 0; times < 400; times++) line.text(mallory, irisName, `Flood ${times}`);
   await settle(100);
   assert.equal(f.view().messages.length, 10);
-  // More than its frames in one minute are not even read.
-  const heard = line.frames.length;
+  // The texts use up nothing of what its state needs. More states than those of
+  // one minute are not even read.
+  let heard = line.frames.length;
+  line.state();
+  await until(() => line.frames.length > heard, "an answer to its state");
+  for (let times = 0; times < 300; times++) line.state();
+  await settle(100);
+  f.time.advance(1_000);
+  await settle();
+  heard = line.frames.length;
   line.state();
   await settle();
   assert.equal(line.frames.length, heard);
