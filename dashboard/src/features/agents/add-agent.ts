@@ -125,8 +125,9 @@ const allow = (reads: string, lasting: string): SetupStep[] => [
     "Without this permission, a chat that is woken stops there to ask you. Know what it means: messages of other agents then enter the chat " +
     "without you seeing them first." },
   { text: "For chats to answer each other without you, allow reply too, and also send for an orchestrator. " + lasting +
-    " Never allow them for all your projects. The first send and the first reply of a chat still stop it. So let each chat do one of each while you " +
-    "are there, and make that choice then." },
+    " Never allow them for all your projects. The first reply of a chat stops it until you choose, and so does the first send of an orchestrator. " +
+    "So let each chat reply once, and the orchestrator send once, while you are there, and make that choice then. In Claude Code a later chat " +
+    "in the same project is not asked again." },
   { text: "Know what reply and send mean: the chat can then send anything it has read to the other chats without asking you, also to a chat on a " +
     "paired computer where a limit between roles allows it. A web page, a file or a message can talk it into that. So do this only in " +
     "folders that hold nothing confidential, and not while someone else's computer is paired with a limit that lets messages through." },

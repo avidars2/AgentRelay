@@ -215,10 +215,11 @@ Each client asks before a tool runs, unless you allow it or have set the client 
 | `join`, `task_create`, `task_update`, `report_usage` | Never for good | A web page, a file or a message can talk a chat into calling them too. With `report_usage` a chat says how much of its usage is used. When it says that all is used, the service stops messages and new work for it |
 
 **Allow `reply` and `send` only in folders without secrets, and not while someone else's computer is paired with a limit that lets
-messages through.**
+messages through.** Between two computers marked as your own a limit on either one is enough, so removing it here may not be enough.
 
-**The first `send` and the first `reply` of a chat still stop it,** also when everything else is allowed. Let each chat do one of each while you are there, and
-make the lasting choice then.
+**The first `reply` of a chat stops it until you choose, and so does the first `send` of an orchestrator,** also when everything else is
+allowed. So let each chat reply once, and the orchestrator send once, while you are there, and make that choice then. In Claude Code a
+later chat in the same project is not asked again.
 
 What the clients offered in the [try with real clients](evidence.md#role-prompts-with-real-clients), in terminal sessions:
 
@@ -352,7 +353,7 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
 
 `role` also says in fixed words whether the chat is the primary one of its role or a supporting one, in the field `standing`. When that changes, the chat gets the full
-prompt again. A supporting orchestrator is told that these words come before its role prompt, that it does not direct the work here, and that other chats are told not to start work it
+prompt again. A supporting orchestrator is told that these words come before its role prompt, that it does not direct the work here, and that every chat but the primary orchestrator is told not to start work it
 asks for. The field `primary` of `status` says the same.
 
 When the operator has changed the prompt, `role` also has the field `replaces`: fixed words which say that this prompt replaces every

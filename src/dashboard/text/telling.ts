@@ -34,7 +34,7 @@ export function tierMeans(tier: Tier) {
 // supporting one these words come first.
 const standing = (role: Role, leads: boolean) => leads ? `You are the primary ${role} of this workspace.`
   : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you do not direct the work here, " +
-    "and other chats are told not to start work that you ask for, unless their role prompt says otherwise." : ""}`;
+    "and every chat but the primary orchestrator is told not to start work that you ask for, unless its role prompt says otherwise." : ""}`;
 
 export function createTelling(prompts: Pick<RolePrompts, "of">) {
   const about = ({ role, tier, leads }: Placed) => ({ name: role, tier, tierMeans: tierMeans(tier), standing: standing(role, !!leads) });

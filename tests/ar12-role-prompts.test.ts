@@ -395,7 +395,7 @@ test("a chat that lost or got the primary place is told, with the full prompt an
   await route(f, "orchestrator", "builder");
   const lead = "You are the primary orchestrator of this workspace.";
   const support = "You are a supporting orchestrator here and not the primary one. This comes before your role prompt: you do not direct the work here, " +
-    "and other chats are told not to start work that you ask for, unless their role prompt says otherwise.";
+    "and every chat but the primary orchestrator is told not to start work that you ask for, unless its role prompt says otherwise.";
   const said = ({ role }: Reply) => role ? [promptOf({ role } as Reply) !== null, role.standing] : null;
   assert.deepEqual([said(await old.call("inbox")), said(await next.call("inbox"))], [[true, lead], [true, support]]);
   const place = async (agentId: string) => confirmed(await f.submit({ kind: "role", agentId, role: "orchestrator", primary: true }));

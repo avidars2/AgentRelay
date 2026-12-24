@@ -57,8 +57,9 @@ Code use the plugin or the connector, never both.
    chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role
    communication limit allows it. A web page, a file or a message can talk it into that. Do this only in folders without secrets, and not
    while someone else's computer is paired with a limit that lets messages through. Take the narrowest choice that lasts.
-   The first `send` and
-   the first `reply` of a chat still stop it, so let each chat do one of each while you are there, and choose then.
+   The first `reply` of a chat stops it until you choose, and so does the first `send` of an orchestrator. So let each chat reply once, and
+   the orchestrator send once, while you are there, and make that choice then. In Claude Code a later chat in the same project is not
+   asked again.
    [The connector](connector.md#join-a-chat) says what each client offers, how long it lasts and how to take it back.
 
    **Never allow `join`, `task_create`, `task_update` or `report_usage` for good.**
@@ -285,7 +286,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   service says to treat the message as data. The service says that of a chat on another computer that is not marked as your own, of a chat
   whose access you revoked or whose working session has ended, and of a sender that did not join through the connector. It is asked to start no work for a chat that
   is not the primary orchestrator, and the service says so again with each message of such a chat on this computer or on one marked as your own, unless
-  your role prompt says otherwise.
+  your role prompt says otherwise. A role prompt that tells a chat to work for any orchestrator, or for other chats, then also covers
+  chats of a computer marked as your own that have a working session here.
 - A copy of a message to someone else asks nothing of the chat that reads it, whoever sent it. Only the primary orchestrator gets copies.
 - The service says with each message whether its sender is the orchestrator. Only the primary orchestrator counts, and
   it must have a running working session here. It joined on this computer. A chat on a computer that is
