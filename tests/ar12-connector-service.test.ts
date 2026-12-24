@@ -34,6 +34,13 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   await desk.start({ fingerprint: String(second.fingerprint) }, "Iris", "reviewer");
   const status = await sable.ok("status");
   assert.equal((status.agent as { name: string }).name, "Sable");
+  // Both say the same about its place, also after another chat got it.
+  const placed = async (chat: typeof sable) => { const { primary, role } = await chat.ok("status"); return [primary, (role as { standing: string }).standing]; };
+  assert.deepEqual(await placed(sable), [true, "You are the primary builder of this workspace."]);
+  const moss = await start("three");
+  await desk.start({ fingerprint: String((await moss.ok("join")).fingerprint) }, "Moss", "builder");
+  assert.deepEqual(await placed(moss), [false, "You are a supporting builder here and not the primary one."]);
+  await moss.close();
   assert.equal(await sable.refused("send", { toRole: "reviewer", text: "Please check the hall lights." }), "no_route");
   for (const [from, to] of [["builder", "reviewer"], ["reviewer", "builder"]]) {
     confirmed(await desk.submit({ kind: "route", from, to, tier: "B" }));

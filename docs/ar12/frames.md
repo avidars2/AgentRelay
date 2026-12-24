@@ -235,6 +235,7 @@ No other fields. Answer: `role`, with
 | `name` | The role of this agent: `"orchestrator"`, `"builder"` or `"reviewer"` |
 | `tier` | Its permission tier |
 | `tierMeans` | What the tier asks of it, in fixed words |
+| `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it does not direct the work here, before its role prompt |
 | `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 2,000 characters |
 | `replaces` | Only after this connection was told another prompt before. Fixed words which say that this prompt replaces every earlier one, and that what only an earlier one asked for no longer holds |
 
@@ -251,7 +252,7 @@ refusal, because such a call can be the first one of a chat. They bring no remin
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier or session of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, session or primary place of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 

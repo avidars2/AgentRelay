@@ -119,7 +119,7 @@ test("a chat is told its role prompt once for each session, connection and chang
   const id = await f.start(sable, "Sable", "builder");
   const first = await sable.call("inbox");
   assert.deepEqual(first.role, { name: "builder", tier: "B", prompt: defaultPrompts.builder,
-    tierMeans: "Ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive." });
+    tierMeans: "Ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive.", standing: "You are the primary builder of this workspace." });
   assert.equal(kindOf(await sable.call("inbox")), "-");
   // Whoever asks gets it, and nobody else's.
   assert.equal(promptOf(await sable.call("role")), defaultPrompts.builder);
@@ -178,7 +178,7 @@ test("the reminder comes with every Nth message, with each one, or never", async
   confirmed(await setReminder(f, "builder", 1));
   const each = await hears(f, sable, id);
   assert.deepEqual(each.role, { name: "builder", tier: "B", reminder: defaultReminder("builder"),
-    tierMeans: "Ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive." });
+    tierMeans: "Ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive.", standing: "You are the primary builder of this workspace." });
   assert.equal(kindOf(await hears(f, sable, id)), "reminder");
   assert.equal(kindOf(await sable.call("inbox")), "-");
   confirmed(await setReminder(f, "builder", null));
@@ -384,6 +384,41 @@ test("the first answer after the session started tells the role, whatever the ca
     for (let turn = 0; turn < 3; turn++) assert.equal((await who.call("agents")).role, undefined, call);
   }
   assert.deepEqual([kindOf(await hears(f, who, id)), kindOf(await hears(f, who, id))], ["-", "reminder"]);
+});
+
+test("a chat that lost or got the primary place is told, with the full prompt and whatever it calls", async t => {
+  const f = await assembled(t);
+  const [old, next, iris, moss] = [await chat(f), await chat(f), await chat(f), await chat(f)];
+  const oldId = await f.start(old, "Old", "orchestrator");
+  const nextId = await f.start(next, "New", "orchestrator");
+  const irisId = await f.start(iris, "Iris", "builder");
+  await route(f, "orchestrator", "builder");
+  const lead = "You are the primary orchestrator of this workspace.";
+  const support = "You are a supporting orchestrator here and not the primary one. This comes before your role prompt: you do not direct the work here, " +
+    "and other chats are told not to start work that you ask for, unless their role prompt says otherwise.";
+  const said = ({ role }: Reply) => role ? [promptOf({ role } as Reply) !== null, role.standing] : null;
+  assert.deepEqual([said(await old.call("inbox")), said(await next.call("inbox"))], [[true, lead], [true, support]]);
+  const place = async (agentId: string) => confirmed(await f.submit({ kind: "role", agentId, role: "orchestrator", primary: true }));
+  const calls = [["send", () => ({ opId: opId(), to: { agent: irisId }, text: "Please build the hall." })], ["agents", () => ({})], ["inbox", () => ({})]] as const;
+  for (const [call, fields] of calls) {
+    await place(nextId);
+    assert.deepEqual(said(await old.call(call, fields())), [true, support], call);
+    assert.equal(said(await old.call(call, fields())), null, call);
+    assert.deepEqual(said(await next.call(call, fields())), [true, lead], call);
+    await place(oldId);
+    assert.deepEqual(said(await old.call(call, fields())), [true, lead], call);
+    assert.deepEqual(said(await next.call(call, fields())), [true, support], call);
+  }
+  // Its words did not change, so nothing is replaced. The owner's words stay as they are.
+  const { role } = await old.call("role");
+  assert.deepEqual([promptOf({ role } as Reply), role && "replaces" in role], [defaultPrompts.orchestrator, false]);
+  // The reminder says it too. A supporting builder hears only that it is one.
+  confirmed(await setReminder(f, "builder", 1));
+  const mossId = await f.start(moss, "Moss", "builder");
+  await moss.call("inbox");
+  await tell(f, mossId, "Hello");
+  const reminded = await moss.call("inbox");
+  assert.deepEqual([kindOf(reminded), reminded.role!.standing], ["reminder", "You are a supporting builder here and not the primary one."]);
 });
 
 test("a changed prompt says that it replaces the earlier one, and the first one does not", async t => {
@@ -650,7 +685,7 @@ test("messages that are read again after a certain one do not count for the remi
 });
 
 test("a new working session on the same connection hears the full prompt", () => {
-  const kinds = { role: "builder", tier: "B", expires: 9 } as const;
+  const kinds = { role: "builder", tier: "B", expires: 9, leads: 1 } as const;
   const telling = createTelling({ of: defaultRolePrompt });
   const state = nothingTold();
   const told = (session: string) => { const part = telling.next(state, { ...kinds, session }, 0); return part && "prompt" in part; };

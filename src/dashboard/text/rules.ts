@@ -5,6 +5,8 @@ import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { RefusalCode } from "./client-frames.js";
 
 export type Grant = { session: string; role: Role; tier: Tier; expires: number };
+// leads: 1 when it holds the primary place of its role.
+export type Placed = Grant & { leads: number };
 export type Denial = { code: Extract<RefusalCode, "no_route" | "route_tier">; reason: string };
 
 // What the store says about a waiting text, in one statement. from: null once the
@@ -21,8 +23,10 @@ export type Elsewhere = (sender: string, reader: string, from: Role, to: Role) =
 const together = (here: Tier | null, there: Tier | null) => here && there ? (here < there ? here : there) : here ?? there;
 
 export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => null) {
-  const byKey = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE fingerprint=?");
-  const bySession = db.prepare("SELECT session, role, tier, expires FROM task_grants WHERE session=?");
+  const placed = `SELECT session, role, tier, expires,
+    EXISTS (SELECT 1 FROM task_primaries AS p WHERE p.role=g.role AND p.session=g.session) AS leads FROM task_grants AS g`;
+  const byKey = db.prepare(`${placed} WHERE fingerprint=?`);
+  const bySession = db.prepare(`${placed} WHERE session=?`);
   const senderOf = db.prepare(`SELECT session, role, tier, expires, (SELECT p.session FROM task_primaries AS p JOIN task_grants AS g
     ON g.session=p.session WHERE p.role='orchestrator' AND g.expires>?2) AS lead FROM task_grants WHERE session=?1`);
   const routeOf = db.prepare("SELECT tier FROM task_routes WHERE sender=? AND recipient=?");
@@ -48,8 +52,8 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
 
   return {
     // Stored grants, also after they ended. Null once access was revoked.
-    grantOfKey: (key: string) => byKey.get(key) as Grant | undefined ?? null,
-    grantOf: (session: string) => bySession.get(session) as Grant | undefined ?? null,
+    grantOfKey: (key: string) => byKey.get(key) as Placed | undefined ?? null,
+    grantOf: (session: string) => bySession.get(session) as Placed | undefined ?? null,
     // The session of a sender, and the primary orchestrator if its own one is running, in one statement.
     senderOf(session: string, now: number): { grant: Grant | null; lead: string | null } {
       const row = senderOf.get(session, now) as (Grant & { lead: string | null }) | undefined;
@@ -59,7 +63,7 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
     },
     holder: (role: Role) => { const row = holderOf.get(role); return row ? String(row.session) : null; },
     active: (now: number) => active.all(now) as Pick<Grant, "session" | "expires">[],
-    others: (session: string, now: number) => others.all(now, session) as (Grant & { leads: number })[],
+    others: (session: string, now: number) => others.all(now, session) as Placed[],
 
     // Null when a route lets this agent write to that role. Without a route
     // nobody may. Tier A asks the operator about everything, and nobody can

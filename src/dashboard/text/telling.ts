@@ -6,7 +6,7 @@ import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import { needsApproval, workKinds } from "../../task-policy.js";
 import type { RolePart } from "./client-frames.js";
 import type { RolePrompts } from "./role-prompts.js";
-import type { Grant } from "./rules.js";
+import type { Placed } from "./rules.js";
 
 // key: what this connection was last told in full. since: messages handed over
 // after that, or after the last reminder.
@@ -29,13 +29,20 @@ export function tierMeans(tier: Tier) {
     : `Ask the operator before work of these kinds: ${asks.join(", ")}.${asks.includes("spend") && asks.includes("upload") ? "" : ` ${always}`}`;
 }
 
+// Which place it has in its role. A replaced orchestrator that nobody told went on as the
+// primary one. The default prompt of an orchestrator says that it directs, so for a
+// supporting one these words come first.
+const standing = (role: Role, leads: boolean) => leads ? `You are the primary ${role} of this workspace.`
+  : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you do not direct the work here, " +
+    "and other chats are told not to start work that you ask for, unless their role prompt says otherwise." : ""}`;
+
 export function createTelling(prompts: Pick<RolePrompts, "of">) {
-  const about = ({ role, tier }: { role: Role; tier: Tier }) => ({ name: role, tier, tierMeans: tierMeans(tier) });
-  const keyOf = ({ session, role, tier }: Grant, prompt: string) => JSON.stringify([session, role, tier, prompt]);
+  const about = ({ role, tier, leads }: Placed) => ({ name: role, tier, tierMeans: tierMeans(tier), standing: standing(role, !!leads) });
+  const keyOf = ({ session, role, tier, leads }: Placed, prompt: string) => JSON.stringify([session, role, tier, leads, prompt]);
 
   return {
     // The chat asked for it, or has lost an answer.
-    full(state: Told, grant: Grant): RolePart {
+    full(state: Told, grant: Placed): RolePart {
       const { prompt } = prompts.of(grant.role);
       state.key = keyOf(grant, prompt);
       state.since = 0;
@@ -44,11 +51,11 @@ export function createTelling(prompts: Pick<RolePrompts, "of">) {
       return { ...about(grant), prompt, ...state.replaced && { replaces } };
     },
     // For an answer that hands no message over: the full prompt when it is due, else null.
-    due(state: Told, grant: Grant): RolePart | null {
+    due(state: Told, grant: Placed): RolePart | null {
       return state.key === keyOf(grant, prompts.of(grant.role).prompt) ? null : this.full(state, grant);
     },
     // What goes with an answer that hands over this many messages, or null.
-    next(state: Told, grant: Grant, handed: number): RolePart | null {
+    next(state: Told, grant: Placed, handed: number): RolePart | null {
       const { reminder, every } = prompts.of(grant.role);
       const full = this.due(state, grant);
       if (full) return full;

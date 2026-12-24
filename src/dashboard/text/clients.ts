@@ -15,7 +15,7 @@ import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
 import type { RolePrompts } from "./role-prompts.js";
 import type { Kinds } from "./router.js";
-import type { Grant, TextRules } from "./rules.js";
+import type { Grant, Placed, TextRules } from "./rules.js";
 import { createSenders } from "./sender.js";
 import { createTelling, nothingTold, type Told } from "./telling.js";
 
@@ -161,7 +161,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     return rate.admit();
   }
 
-  const running = (grant: Grant | null) => grant && grant.expires > clock() ? grant : null;
+  const running = <G extends Grant>(grant: G | null) => grant && grant.expires > clock() ? grant : null;
   function goesOn(agent: string) {
     const stop = stopOf(agent);
     if (stop) refuse(stop.code);
@@ -310,7 +310,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
 
   // The answer of a call that hands no message over, also a refusal, with the full
   // prompt when it is due: such a call can be the first one of a chat.
-  function told(connection: Connection, self: Grant, act: () => Result): Result {
+  function told(connection: Connection, self: Placed, act: () => Result): Result {
     let result: Result;
     try { result = act(); } catch (error) { result = explain(error); }
     // Nothing takes back what the call has stored.
