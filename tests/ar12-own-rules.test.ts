@@ -3,72 +3,16 @@
 // scripted peer that writes its frames itself.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { TestContext } from "node:test";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { scripted, until } from "./ar4-devices-kit.js";
 import { across, freeze, joins, liar, meanwhile, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
 import { mark, ownOf, unmark } from "./ar12-own-kit.js";
+import { grant, mallory, marked, open, type State } from "./ar12-own-liar-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
-type State = { op: "own_state"; rev: string; seen: string | null; ask: boolean; mark: string | null; yours: string | null;
-  grants: { chat: string; name: string | null; role: string; tier: string; left: number; paused: boolean }[] | null; routes: object[] };
-const grant = (chat: string, extra: object = {}) => ({ chat, name: "Mallory", role: "builder", tier: "B", left: hour, paused: false, ...extra });
-const mallory = "aa".repeat(16);
-
-// One honest service with a chat, and a computer that it marked and that says
-// what the test wants.
-async function marked(t: TestContext) {
-  const f = await assembled(t, { pairing: true, name: "Studio" });
-  const other = await liar(f);
-  const iris = await joins(f, "Iris", "reviewer");
-  confirmed(await mark(f, other.id));
-  const line = await open(f, other);
-  await line.agree();
-  return { f, other, line, iris, irisName: chatName(iris.id, other.id) };
-}
-async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) {
-  const line = await other.open();
-  const states = () => line.own as State[];
-  const last = () => states().at(-1);
-  const mine = token();
-  const say = (extra: object = {}) => {
-    const frame = { op: "own_state", v: 1, rev: token(), seen: last()?.rev ?? null, ask: true, mark: mine, yours: last()?.mark ?? null, grants: [], routes: [], ...extra };
-    line.tell(frame);
-    return frame.rev;
-  };
-  // Said until this service has confirmed exactly that.
-  const does = async (extra: object = {}) => {
-    const rev = say(extra);
-    await until(() => last()?.seen === rev, "the confirmation");
-  };
-  // The same while the clock runs on. After many frames an answer waits for its turn.
-  const inTime = async (extra: object = {}) => {
-    const rev = say(extra);
-    await meanwhile([f], () => last()?.seen === rev, "the confirmation");
-  };
-  const texts = () => line.own.filter(frame => frame.op === "own_text") as unknown as { id: string; from: string | null; to: string | null; text: string; replyTo: string | null }[];
-  return { ...line, mark: mine, say, does, inTime, texts, heard: last, ownText(to: string | null, text: string, extra: object = {}) {
-    const frame = { op: "own_text", v: 1, id: token(), from: null, to, text, ageMs: 0, ack: false, replyTo: null, ...extra };
-    line.tell(frame);
-    return frame.id;
-  }, async agree(before = async () => {}) {
-    await before();
-    await until(() => last()?.mark, "its mark");
-    line.state();
-    await does();
-    await until(() => last()!.grants !== null, "what crosses");
-    await does();
-    assert.equal(ownOf(f, other.id).counts, true);
-  }, async said(id: string) {
-    const found = () => line.last("chat_state")?.in.find(item => item.id === id);
-    line.state({ out: [{ id, want: "go" }] });
-    await until(found, "what became of it");
-    return found()!;
-  } };
-}
 
 test("an older AgentRelay ignores the frames, never says the mark, and the strict rules stay", slow, async t => {
   const f = await assembled(t, { pairing: true });
@@ -623,6 +567,8 @@ test("a restart of chains is counted only when one is stopped, and the count out
   };
   for (const text of ["Nothing is stopped", "Still nothing"]) assert.equal(await his(text), 0);
   await stop();
+  // So that no wake leaves the last hour at the same moment as this one.
+  f.time.advance(1_000);
   assert.equal(await his("The one of this hour"), 0);
   await f.restart();
   Object.assign(iris, await chat(f, iris.identity));
@@ -633,6 +579,35 @@ test("a restart of chains is counted only when one is stopped, and the count out
   await line.inTime({ mark: first.mark });
   await stop();
   assert.equal(await his("One too many"), 1);
+  // When there is room again the page hears of it, although nothing else happens.
+  const at = f.view().own!.roomAt!;
+  f.time.advance(at - f.time.clock() - 1);
+  assert.equal(f.view().own!.roomAt, at);
+  f.time.advance(1);
+  assert.equal(f.view().own!.roomAt, null);
+});
+
+test("a number that is set below what this hour has used says until when, and the page hears of the end", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  const moss = await joins(f, "Moss", "builder");
+  await openRoutes(f);
+  confirmed(await f.submit({ kind: "chain", limit: 1 }));
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 2 }));
+  await write(moss, iris.id, "Question");
+  await iris.call("inbox");
+  assert.equal((await write(iris, moss.id, "Answer")).error, "chain_ended");
+  // So that no wake leaves the last hour at the same moment.
+  f.time.advance(1_000);
+  const used = f.time.clock();
+  line.ownText(irisName, "Go on");
+  await until(() => !f.view().chains!.ended.length, "the restart");
+  assert.equal(f.view().own!.roomAt, null);
+  confirmed(await f.submit({ kind: "own_restarts", perHour: 1 }));
+  assert.equal(f.view().own!.roomAt, used + hour);
+  f.time.advance(hour - 1);
+  assert.equal(f.view().own!.roomAt, used + hour);
+  f.time.advance(1);
+  assert.equal(f.view().own!.roomAt, null);
 });
 
 test("tier C that was confirmed here does not follow the session into another role", slow, async t => {

@@ -26,8 +26,8 @@ export async function appears(f: Service, name: string) {
 
 // Sable, a builder on Studio, and Iris, a reviewer on Laptop. Each has one
 // session, at home. Only Studio has routes between their roles.
-export async function own(t: TestContext) {
-  const pair = await twoMachines(t);
+export async function own(t: TestContext, codex?: Parameters<typeof twoMachines>[1]) {
+  const pair = await twoMachines(t, codex);
   const { host, away } = pair;
   const sable = await joins(host, "Sable", "builder");
   const iris = await joins(away, "Iris", "reviewer");

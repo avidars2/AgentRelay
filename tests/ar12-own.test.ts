@@ -587,9 +587,16 @@ test("a chat can answer his text also days later, and an answer without its text
 });
 
 test("freeze and pause on either computer hold his text, and one that looks like a password never leaves", slow, async t => {
-  const { host, away, iris, irisThere } = await own(t);
+  const { host, away, sable, iris, irisThere } = await own(t);
   refused(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null,
     ackRequested: false }), "invalid");
+  // His confirmation is for chats on this computer. It lets nothing cross, whomever it names.
+  for (const [to, named] of [[{ kind: "agent", id: irisThere }, [irisThere]], [{ kind: "agent", id: irisThere }, [sable.id]],
+    [{ kind: "group", ids: [sable.id, irisThere] }, [sable.id, irisThere]]]) {
+    refused(await host.submit({ kind: "message", to, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null, ackRequested: false,
+      secretConfirmedFor: named }), "forbidden");
+  }
+  assert.deepEqual([host.view().messages.length, away.view().messages.length], [0, 0]);
   await tell(host, irisThere, "Held");
   await waits(away, "Held");
   for (const f of [host, away]) {
