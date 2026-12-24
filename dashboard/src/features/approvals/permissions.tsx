@@ -10,6 +10,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { textRule } from "../../shared/limits";
 import { tierThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
+import { RolePromptLink } from "../agents/role-prompts";
 import { asks, capital, defaultTier, matrix, roleText, tierNames, tiers } from "./model";
 import { approvalsEnd, Outdated, TierChoice } from "./parts";
 
@@ -163,6 +164,8 @@ function RouteLimits() {
       may write to another only when there is a limit from its role to the other role, with tier B or C. Without
       one no text goes, and a reply needs one in the other direction. Tier A refuses text, as the tier of the limit and
       as the tier of the writer.</p>
+    {view.rolePrompts && <p className="text-muted">A role prompt tells the chats of a role what to do with
+      messages they receive. <RolePromptLink role="orchestrator">Show the role prompts in Agents</RolePromptLink></p>}
     {view.routes.length === 0 ? <Empty>No limits between roles. For tasks the tiers of the agents decide. No text passes
       between agents.</Empty>
       : <table className="ap-table">

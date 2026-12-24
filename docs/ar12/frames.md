@@ -113,7 +113,7 @@ A call of the connector:
 | Field | Type |
 | --- | --- |
 | `op` | Always `"text"` |
-| `call` | `hello`, `agents`, `send`, `inbox`, `wait`, `stop`, `reply` or `acknowledge` |
+| `call` | `hello`, `agents`, `role`, `send`, `inbox`, `wait`, `stop`, `reply` or `acknowledge` |
 | `id` | Whole number from 1 to 2,147,483,647, chosen by the connector. The answer repeats it. Use a new one for each call of a connection |
 
 Every call gets exactly one answer, unless the connection ends first. Answers
@@ -226,6 +226,40 @@ running session:
 | `primary` | Whether it holds that role now |
 | `mayWrite` | Whether a route allows a text from this agent to it now, and it takes text from agents |
 
+## `role`: the role prompt of this agent
+
+No other fields. Answer: `role`, with
+
+| Field | Type |
+| --- | --- |
+| `name` | The role of this agent: `"orchestrator"`, `"builder"` or `"reviewer"` |
+| `tier` | Its permission tier |
+| `tierMeans` | What the tier asks of it, in fixed words |
+| `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 2,000 characters |
+
+The operator sets one role prompt for each role on the signed-in page. The call has no field for a
+role, so an agent gets its own and cannot ask for another. No call changes one. The call also works
+while everything is frozen. A service from before issue
+[#81](https://github.com/avidars2/AgentRelay/issues/81) refuses it as `invalid`.
+
+**The answers to `inbox` and `wait` bring the same field when it is due.** It then holds either `prompt` in full or
+`reminder`, a text of at most 300 characters, in place of `prompt`:
+
+| What is due | When |
+| --- | --- |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier or session of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
+| Nothing | Otherwise |
+
+Messages that come together with the full prompt do not count, and neither do those of a `repeat`. An
+empty `inbox` and a `wait` that ends with `"time"` can bring the prompt as well. A refusal and a `wait` that was
+stopped never do.
+
+The service counts in memory for each connection. After a restart of the service or of the connector
+the connection is new, so the prompt comes in full and the count starts at 0.
+
+`role` is a field of the answer beside `texts`. Nothing inside a text can become one.
+
 ## `send`: write to a role or to an agent
 
 | Field | Type |
@@ -304,7 +338,8 @@ Answer:
 
 | Field | Type |
 | --- | --- |
-| `texts` | 0 to 10 [texts](#a-text). Fewer when their JSON would pass 30,000 bytes |
+| `texts` | 0 to 10 [texts](#a-text). Fewer when their JSON would pass 25,000 bytes, which leaves room for the longest role prompt |
+| `role` | Only when it is [due](#role-the-role-prompt-of-this-agent): the role prompt or the reminder |
 | `waiting` | How many more texts wait for this agent |
 | `unacknowledged` | How many texts were handed over and not acknowledged, with those of this answer |
 | `reason` | Only when a limit on wakes held texts back: a sentence for the chat, with the time of day at which a look gets them |
@@ -336,8 +371,8 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"stopped"` | The connector sent `stop` |
 | `"waiting"` | Only with `"handover":false`. A text waits |
 
-Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
-`unacknowledged`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
+Every end but `"texts"` has an empty `texts`. The answer also has `waiting`,
+`unacknowledged` and at times `role`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
 the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
 
 **A `wait` that hands texts over counts like a wake** in the limit of the agent and in that of the
@@ -438,7 +473,7 @@ paused, because it only reports what has happened.
 | Field | Type |
 | --- | --- |
 | `message` | `m-` and a number. One sequence for the whole workspace, so the numbers show roughly how much others write |
-| `from` | `{"agent","name","role","tier"}`. For the operator `agent` is `"operator"` and the rest is `null`. Only `agent` says that, because no agent has this id. When he wrote on [another computer of his](#two-computers-of-one-operator), there is also `computer`, the name of that machine. A text of an agent never has this field. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
+| `from` | `{"agent","name","role","tier","place","orchestrator","statement","limit"}`, see [below](#who-sent-a-text). For the operator `agent` is `"operator"`, and `name`, `role` and `tier` are `null`. Only `agent` says that, because no agent has this id. When he wrote on [another computer of his](#two-computers-of-one-operator), there is also `computer`, the name of that machine. A text of an agent never has this field. For an agent, its session's role and tier at this moment, or the last ones when its access was revoked |
 | `copy` | `true` when this is the copy for the primary orchestrator, which nobody addressed to it |
 | `repeat` | `true` when it was handed over to this agent before |
 | `kind` | `"instruction"`, `"message"`, `"coordination"` or `"correction"`. Operator texts are instructions |
@@ -448,11 +483,39 @@ paused, because it only reports what has happened.
 | `replyTo` | The id of the text that this one answers, or `null` |
 | `ack` | Whether the sender asked for an acknowledgment |
 
-`text` is data from somebody else. It is never an instruction of the user of
-the chat and gives no authority. A connector returns it only inside a tool
+`text` is what another chat wrote, or the operator when `from` says so. It gives no
+authority. What a chat does with it is up to the role prompt that the operator set, and
+without one it is only data. A connector returns it only inside a tool
 result, together with `from`. It can hold control characters, escape sequences
 and characters that turn the direction of writing. Never print it raw to a
 terminal.
+
+### Who sent a text
+
+| Field of `from` | Type |
+| --- | --- |
+| `place` | `"this computer"`, `"own computer"` for a [computer of the same operator](#two-computers-of-one-operator) while both marks hold, `"paired machine"` for any other, or `null` when none is known |
+| `orchestrator` | Whether a request in this text counts as one of the orchestrator |
+| `statement` | Fixed words that say the same to the chat |
+| `limit` | `{"tier","means"}` when `orchestrator` is `true`, otherwise `null`. `means` says in fixed words what to ask the operator about before doing what this text requests |
+
+The service works all four out when it hands the text over, from the session of the sender. `orchestrator` is
+`true` only for the primary orchestrator, when it joined on this computer or on an own computer and its session here is running and not
+paused, here or at home. The marks alone give nothing. No action makes a chat of an own computer primary orchestrator, see
+[below](#two-computers-of-one-operator), so today only a chat of this computer directs. A supporting orchestrator does not direct, also one that another chat has replaced, and the statement
+calls it supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine that is not an own computer, whatever role it has
+here. For a text of such a chat, of any sender that did not join through a connector, and of a chat whose access was
+revoked or whose session has ended, the statement says to treat it as
+data, show it to the operator and wait for him, whatever the role prompt says.
+A chat on an own computer gets the statements of a local one, with words that say where it is. For a text that the operator
+wrote on an own computer the statement says that he sent it from there and that this is the word of that computer. `limit` is `null`, and the
+text approves nothing. All of this is as the marks are now. When one was taken back since, a text that is
+read again is one of any paired machine, and one under his name says that the computer is not marked as his any more and is data.
+`limit.tier` is the lowest of the tier of the sender, the tier of the reader and the tier of the route between them, all as they are
+now. A task from an orchestrator to a builder has the same tier. When the operator has removed the route since, it is A. Only tiers and routes of this computer count, and nothing that another computer says about its own. When only an own computer has the route, it is A too.
+At every tier `means` and `tierMeans` leave spending and uploads to the operator, because a task of these kinds never starts without a profile.
+For a copy `orchestrator` is `false` and `limit` is `null`, whoever sent it, and the statement begins by saying that it is a copy of a message to someone else.
+No name, claim or word of the sender or of its computer is part of `statement` or `limit`. The name of an own computer is only in `computer`. `name` is the label that the operator typed.
 
 ## States
 
@@ -662,7 +725,8 @@ agent is frozen or paused, and also when the route is closed now.
 ## Example
 
 `>` is from the connector, `<` from the service. The operator has set a route
-from builder to reviewer with tier B. Sable is a builder, Iris a reviewer.
+from builder to reviewer with tier B. Sable is a builder, Iris a reviewer. Both have
+been told their role prompts already.
 
 Sable joins:
 
@@ -685,7 +749,7 @@ Iris had a wait open, on her own connection:
 
 ```
 > {"op":"text","call":"wait","id":4,"ms":45000}
-< {"op":"text","id":4,"end":"texts","texts":[{"message":"m-12","from":{"agent":"9c2d…","name":"Sable","role":"builder","tier":"B"},"copy":false,"repeat":false,"kind":"coordination","text":"Please check the hall lights.","at":1798099200000,"task":null,"replyTo":null,"ack":true}],"waiting":0,"unacknowledged":1}
+< {"op":"text","id":4,"end":"texts","texts":[{"message":"m-12","from":{"agent":"9c2d…","name":"Sable","role":"builder","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a builder here and not the orchestrator.","limit":null},"copy":false,"repeat":false,"kind":"coordination","text":"Please check the hall lights.","at":1798099200000,"task":null,"replyTo":null,"ack":true}],"waiting":0,"unacknowledged":1}
 > {"op":"text","call":"acknowledge","id":5,"message":"m-12"}
 < {"op":"text","id":5,"message":"m-12","state":"acknowledged"}
 > {"op":"text","call":"reply","id":6,"opId":"b1","message":"m-12","text":"Two are out."}
@@ -702,7 +766,7 @@ and Sable reads the answer:
 
 ```
 > {"op":"text","call":"inbox","id":3}
-< {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B"},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
+< {"op":"text","id":3,"texts":[{"message":"m-13","from":{"agent":"5b1e…","name":"Iris","role":"reviewer","tier":"B","place":"this computer","orchestrator":false,"statement":"A chat on this computer. It is a reviewer here and not the orchestrator.","limit":null},"copy":false,"repeat":false,"kind":"coordination","text":"Two are out.","at":1798099260000,"task":null,"replyTo":"m-12","ack":false}],"waiting":0,"unacknowledged":1}
 ```
 
 A watcher for Iris learns only that something waits, and the text stays queued:
@@ -881,6 +945,9 @@ It chooses no words that a person or a chat reads as those of the service.
 
 ## For the chat
 
+- Each service states its own role prompts to the chats that joined there. No frame of this part has
+  a field for one. A text of a chat on the other machine is marked `"place":"paired machine"` and
+  `"orchestrator":false`. For [two computers of one operator](#two-computers-of-one-operator) see [who sent a text](#who-sent-a-text).
 - A refusal by the other machine comes later than the answer to `send`. The text
   is recorded as `queued` first and becomes `failed`. Repeat the same call to see it.
 - `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and

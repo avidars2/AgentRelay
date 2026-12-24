@@ -7,6 +7,7 @@ import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type
 import { advance, createTask, findTask } from "./preview/tasks";
 import type { State } from "./preview/types";
 import type { Address, Role, Scenario, WorkspaceView } from "./contracts";
+import { defaultRolePrompts, rolePromptBounds } from "./shared/role-prompts";
 
 // "@builder" is a role, "iris+rowan" a group and "iris" one agent.
 const address = (to: string): Address => to.startsWith("@") ? { kind: "role", role: to.slice(1) as Role }
@@ -52,6 +53,7 @@ export function seed(scenario: Scenario): State {
       routes: [{ from: "orchestrator", to: "builder", tier: "B" }, { from: "builder", to: "reviewer", tier: "A" },
         ...story.routes ?? []],
       ...story.joined && structuredClone(story.joined), ...story.own && { own: structuredClone(story.own.settings) },
+      rolePrompts: { prompts: defaultRolePrompts(), bounds: { ...rolePromptBounds } },
       runsFrom: { node: "/opt/node/bin/node", checkout: "/work/agentrelay" },
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }

@@ -531,7 +531,8 @@ test("his text reaches a chat of the other computer under his name and that comp
   assert.deepEqual([there.sender, there.writtenOn, there.kind], ["operator", hostId, "instruction"]);
   assert.equal(host.view().messages[0]!.writtenOn, undefined);
   const [text] = (await iris.call("inbox")).texts!;
-  assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: null, role: null, tier: null, computer: "Studio" }, "instruction", true]);
+  assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: null, role: null, tier: null, computer: "Studio", place: "own computer", orchestrator: false, limit: null,
+    statement: "The operator sent this message from another computer, which he marked as his own. That computer says that he wrote it there." }, "instruction", true]);
   await becomes(host, "Are you there?", "delivered");
   await iris.call("reply", { opId: opId(), message: text!.message, text: "Yes" });
   await until(() => host.view().messages.some(item => item.text === "Yes"), "the answer");
@@ -548,7 +549,8 @@ test("his text reaches a chat of the other computer under his name and that comp
   // An answer goes only to who asked.
   await tell(away, iris.id, "From Laptop itself");
   const local = (await iris.call("inbox")).texts!.find(item => item.text === "From Laptop itself")!;
-  assert.deepEqual(local.from, { agent: "operator", name: null, role: null, tier: null });
+  assert.deepEqual(local.from, { agent: "operator", name: null, role: null, tier: null, place: "this computer", orchestrator: false, limit: null,
+    statement: "The operator sent this message, from the AgentRelay page of this workspace." });
   await iris.call("reply", { opId: opId(), message: local.message, text: "Only for Laptop" });
   await settle(100);
   assert.equal(host.view().messages.some(item => item.text === "Only for Laptop"), false);

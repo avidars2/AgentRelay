@@ -6,14 +6,15 @@ to a managed guest. This record holds the decisions for
 [AR12](../milestones/AR12.md), the reasons, and what was turned down.
 The brief has the parts, the threats and the checklist.
 
-**Status.** Avi answered decisions 1 to 14 on 24 December 2026. His review
-of this written record is **pending**. The text route, the connector, the wake and the
-dashboard are built on the branch `epic/ar12`, not in main and not accepted yet. The
+**Status.** Avi answered decisions 1 to 15 on 24 December 2026. He went through the written record of 1 to 14 the
+same day and confirmed 1 to 13. He gave decision 3 new numbers. Decision 14 stands, and he wants to look at it
+again later. Items 12.3 to 12.7 and 12.9 are built on the branch `epic/ar12`, not in main and not accepted yet.
+The
 [wake test](#wake-test-result) with a test kit covers all three clients in
 terminal sessions and similar hosts, and in the real VS Code panel four wakes of each
 client, the last after about 3.5 idle hours in Claude Code and almost four in the others. That is
 the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake](#the-built-wake) was tried in
-terminal sessions only.
+terminal sessions, and by the owner once in the panel.
 
 ## In short
 
@@ -21,7 +22,7 @@ A chat's own client starts a small program, the connector. The connector
 proves a key to the service and gives the chat tools to send and read text.
 When a text waits for an idle chat, the chat's own client starts the turn.
 It is told only that a message waits. The chat then reads the text with a
-tool call.
+tool call. Its role prompt, which the operator sets, says what it does with it.
 
 ## Decisions
 
@@ -65,6 +66,10 @@ the ceiling and the service enforces it. No agent raises its own limit.
   chats could answer each other for hours.
 - **Turned down.** Limits kept by the chats themselves. A model that
   ignores its limit is the case they are for.
+- **Changed by the owner, 24 December 2026.** A chain starts at 50 messages and one agent at 200 until he takes part. He can set
+  up to 500 and 2,000, and let agents work without the limit of a chain for 1 to 24 hours. An agent keeps 30 wakes an hour at the
+  start and can get up to 120. All agents together have a total of their own, 100 an hour at the start. His own messages wake a chat
+  at both limits. How long a message waits is a setting, two hours at the start and 1 to 48 hours.
 
 ### 4. Clients of the first version
 
@@ -175,6 +180,39 @@ starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
 - **Turned down.** A shared server as the way to reach Antigravity chats.
   It also offers no documented command that submits a prompt.
 
+### 15. The operator's role prompt says what a chat does with a message
+
+*Answered by the owner, 24 December 2026*, in issue
+[#81](https://github.com/avidars2/AgentRelay/issues/81). Each role has a role prompt of at most 2,000 characters. AgentRelay comes with a
+default for each, which the owner has read. The service states it to the chats of that role. Only the operator edits
+it, on the signed-in page. **This changes the rule that a received message is never an instruction.** The connector used to
+call every message data. A builder or a reviewer is now told to work on what the orchestrator asks, as
+far as its tier allows, and to answer questions of others.
+
+- **Reason.** In the owner's first try in the VS Code panel a Codex chat was woken by a question, showed it to him and
+  waited. The line carried messages, and he had to give each chat a standing instruction by hand.
+- **What stays.** A message body is untrusted. The connector says with every answer that holds messages that a message is
+  what another chat wrote, and that only the service says who sent it. No edit of the operator removes this.
+- **Who counts as the orchestrator.** The primary orchestrator, in a working session that the operator started, when it
+  joined on this computer. A supporting orchestrator does not direct, also one that was replaced, because two chats that
+  direct could ask for opposite things. A chat on a computer marked as the operator's own
+  ([#64](https://github.com/avidars2/AgentRelay/issues/64)) counts by the same rule, with the role and the working session that it has here,
+  and never by the mark alone. No action gives such a chat the primary place yet, so it does not direct today. Its messages are read like
+  those of a local chat, and what the operator writes there is read as his. A message from any other paired machine stays data only:
+  the service tells the chat to show it to the operator and wait, whatever the role prompt says.
+- **Open for after AR12.** How sub-orchestrators work. The owner thinks of some that answer to the primary orchestrator and
+  lead agents of their own. Until he decides, only the primary one directs.
+- **When it is told.** In full when the working session starts, when the prompt or the role changes, and when the connector connects
+  again. In between a reminder of at most 300 characters comes with every 25th message. The operator sets the number for
+  each role or turns the reminder off.
+- **What it costs.** For a request in a message the tier is an instruction to the chat and no lock. An orchestrator that was
+  misled can pass that on to a builder. The service names with each message of the orchestrator the lowest tier of the two
+  chats and the route between them, as for a task to a builder. *Confirmed by the owner,
+  24 December 2026.* A task to spend or upload never starts without a profile, so the chat is also told that these two always
+  need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wakes and chains and the freeze bound the damage.
+- **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
+  first version. Taking a role prompt from a message or from another computer.
+
 ## Ways to reach a chat that were turned down
 
 | Way | Why not |
@@ -224,7 +262,9 @@ the panel. The longest idle time was about 11 minutes.
 ### The built wake
 
 What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
-own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
+own. [wake.md](../ar12/wake.md#what-was-seen) has the results. The owner then
+[tried it once](../ar12/evidence.md#the-owners-first-try-in-the-vs-code-panel) in the panel, between Claude Code and Codex, and each was
+woken by the other.
 
 - **A first run found faults.** Claude Code did not load the plugin, and a patched copy of it spent a
   turn about every two minutes with no text waiting, because the client moves a tool call to the
@@ -234,7 +274,7 @@ own, not in the panel. [wake.md](../ar12/wake.md#what-was-seen) has the results.
   installed. An idle chat spent no turn in almost 13 minutes, and texts woke it in 0.7 to 0.9
   seconds. Antigravity went on listening through a pause, a freeze and a restart of the service.
   After a restart with another agent away, Codex was held back for ten minutes and then woken.
-- **Still untried**: the built wake in the panel, an hour or a night of idling, sleep of the computer, a
+- **Still untried**: the built wake in the panel of Antigravity, an hour or a night of idling, sleep of the computer, a
   window reload, and Windows.
 
 What follows for the build:
@@ -272,8 +312,8 @@ What follows for the build:
 
 **Not established.**
 
-- In the panel of any client: the built wake, also after hours of idling, after Stop, after a
-  window reload, and a chat that was open before the install. With the test kit each client
+- In the panel: the built wake in Antigravity, and in any client after hours of idling, after Stop, after a
+  window reload, and in a chat that was open before the install. With the test kit each client
   woke there after about 3.5 to 4 idle hours.
 - Anywhere with the built wake: idle for hours. Anywhere at all: a resumed chat, sleep of
   the computer, and Windows.

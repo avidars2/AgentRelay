@@ -12,7 +12,7 @@ export type Denial = { code: Extract<RefusalCode, "no_route" | "route_tier">; re
 // reader's was. pausedSender: the operator paused the sender.
 export type Standing = { from: Pick<Grant, "role" | "tier"> | null; to: Role | null; route: Tier | null; pausedSender: boolean };
 
-const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
+export const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${role}`;
 
 // The limit that another computer of the operator has for a text between a chat of
 // it and one of this machine, or null. See own.ts.
@@ -57,6 +57,10 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
     // approve a text. reader: the agent that holds the role now.
     denial: (from: Pick<Grant, "session" | "role" | "tier">, to: Role, reader: string): Denial | null =>
       judge(from, to, together((routeOf.get(from.role, to)?.tier ?? null) as Tier | null, elsewhere(from.session, reader, from.role, to))),
+    // The lowest tier of the two and of the route between them, as for a task. The
+    // operator can remove a route after a text went over it. Then it is the lowest one.
+    limit: (from: Pick<Grant, "role" | "tier">, to: Pick<Grant, "role" | "tier">): Tier =>
+      [from.tier, to.tier, (routeOf.get(from.role, to.role)?.tier ?? "A") as Tier].sort()[0]!,
     // The same rule for a stored text. role: the role that it is for, if any.
     standing(sender: string, agent: string, role: Role | null): Standing {
       const row = standing.get(sender, agent, role)!;

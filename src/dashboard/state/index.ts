@@ -55,6 +55,8 @@ export type StateOptions = {
     client(fingerprint: string, joined: string | undefined): Pick<Client, "keptBefore">; view(): NonNullable<WorkspaceView["own"]> };
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking };
+  // The role prompts of now, and their bounds.
+  rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -129,6 +131,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
       messages: structuredClone(shown),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
+      ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
       ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
       capabilities: structuredClone(capabilities())
     }, viewBytes);

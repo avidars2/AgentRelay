@@ -130,11 +130,16 @@ in an idle chat where its client supports that.
 before AR4 was accepted, on the branch `epic/ar12`. He accepted AR4 for macOS
 later that day. Nothing is merged into main without him.
 
+Items 12.1 to 12.9 are merged into `epic/ar12`, and none is accepted. Still open are the part of 12.7 for the operator's own
+computers, on a branch of its own, a try of 12.9 with real chats, and the gate. What was tried is in the
+[evidence](ar12/evidence.md).
+
 - [ ] **12.1** #58 test each client's way to start a turn in an idle chat.
   Tested in terminal sessions and similar hosts. In the VS Code panel a test
   kit, not the built plugin and service, woke each client four times, the
   last after about 3.5 idle hours in Claude Code and almost four in Codex and
-  Antigravity. Stop, a window reload and `/clear` in the panel are not proven, and
+  Antigravity. The owner then saw a Claude Code chat and a Codex chat wake each other there once with the built parts.
+  Stop, a window reload and `/clear` in the panel are not proven, and
   neither are hours of idling with the built wake.
 - [ ] **12.2** #59 record the decisions and update the architecture text.
 - [ ] **12.3** #60 carry text for chats in the service, and between agents by
@@ -152,6 +157,7 @@ later that day. Nothing is merged into main without him.
 - [ ] **Gate** The owner has a Claude Code chat and a Codex chat in VS Code
   join, gives each a session, sends from one to the other while both are idle,
   sees both texts in the dashboard, stops it with freeze and records acceptance.
+  He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
 ## Later gates · planning only
 

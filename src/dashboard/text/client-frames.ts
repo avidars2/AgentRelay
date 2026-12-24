@@ -3,10 +3,12 @@
 import { z } from "zod";
 import { roles, type Delivery, type Message, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import { bounds, messageId } from "../messages/input.js";
+import type { Sender } from "./sender.js";
 
 export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
-// The JSON of the texts in one answer. The frame around them fits in 32,768 bytes.
-export const textBytes = 30_000;
+// The JSON of the texts in one answer. The frame around them fits in 32,768 bytes,
+// also with a role prompt of 2,000 characters that take three bytes each.
+export const textBytes = 25_000;
 
 const id = z.int().min(1).max(2_147_483_647);
 // Begins with a letter or digit, so nothing can read it as an option.
@@ -42,6 +44,8 @@ export type Claims = z.infer<typeof claimed>;
 export const callFrame = z.discriminatedUnion("call", [
   z.strictObject({ ...base, call: z.literal("hello"), ...claims }),
   z.strictObject({ ...base, call: z.literal("agents") }),
+  // Its own role and nobody else's, so there is nothing to name.
+  z.strictObject({ ...base, call: z.literal("role") }),
   z.strictObject({ ...base, call: z.literal("send"), ...written,
     to: z.union([z.strictObject({ agent: z.string().regex(/^[^\s\p{Cc}]{1,64}$/u) }), z.strictObject({ role: z.enum(roles) })]),
     task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional() }),
@@ -71,16 +75,19 @@ export type Stop = { code: StopCode; reason: string };
 
 export type HandedText = {
   message: string;
-  from: { agent: string; name: string | null; role: Role | null; tier: Tier | null; computer?: string };
+  from: { agent: string; name: string | null; role: Role | null; tier: Tier | null ; computer?: string } & Sender;
   copy: boolean; repeat: boolean; kind: Message["kind"]; text: string; at: number;
   task: string | null; replyTo: string | null; ack: boolean;
 };
 export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expired" | "stopped";
-type Texts = { texts: HandedText[]; waiting: number; unacknowledged: number };
+// What the operator set for the role of the chat that asks. Never part of a text.
+export type RolePart = { name: Role; tier: Tier; tierMeans: string } & ({ prompt: string } | { reminder: string });
+type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;
       limits: typeof callLimits }
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[] }
+  | { role: RolePart }
   | { message: string; repeat: boolean; deliveries: Delivery[] }
   // reason: texts wait, and a limit on wakes holds them back.
   | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }

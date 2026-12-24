@@ -205,7 +205,9 @@ test("only the operator starts it, for whole hours up to 24, and no chat sees it
   await write(iris, malloryId, "An answer");
   for (const call of ["agents", "inbox", "hello"]) await iris.call(call, call === "hello" ? { client: "codex" } : {});
   await until(() => line.asked().length === 1, "the answer");
-  assert.doesNotMatch(JSON.stringify([iris.frames, line.frames]), /unattended|window|until/i);
+  // The role prompt and the reminder are words of the operator, and the default prompt says "until".
+  const seen = JSON.stringify([iris.frames, line.frames], (key, value) => key === "prompt" || key === "reminder" ? undefined : value);
+  assert.doesNotMatch(seen, /unattended|window|until/i);
   const { entries } = await f.history("?search=without+the+limit");
   assert.deepEqual(entries.map(item => [item.action, item.actor, item.category]), [["unattended", "operator", "authority"]]);
 });

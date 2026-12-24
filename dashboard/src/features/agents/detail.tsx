@@ -11,6 +11,7 @@ import { useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
 import { HomeSession } from "./own";
 import { waitingCount } from "./reach";
+import { promptOf } from "./role-prompts";
 import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
 
 const finishedShown = 3;
@@ -127,6 +128,7 @@ function Detail({ agent }: { agent: Agent }) {
         : agent.role === "orchestrator" && agent.primary ? <span>Top of the hierarchy</span>
         : <Unknown>Reporting line not reported</Unknown>}
       {reports.length > 0 && <span className="agent-row">Directs {reports.map(other => link(other.id))}</span>}
+      {promptOf(view, agent)}
     </span>],
     ["Provider", agent.provider ?? <Unknown />],
     ["Model", agent.model ?? <Unknown />],

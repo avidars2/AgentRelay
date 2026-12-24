@@ -13,8 +13,11 @@ import type { ClientTransport } from "./client-transport.js";
 import { limiter } from "./frames.js";
 import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
+import type { RolePrompts } from "./role-prompts.js";
 import type { Kinds } from "./router.js";
 import type { Grant, TextRules } from "./rules.js";
+import { createSenders } from "./sender.js";
+import { createTelling, nothingTold, type Told } from "./telling.js";
 
 export type Caller = { fingerprint: string; send(frame: Answer): boolean; end(): void };
 
@@ -77,6 +80,8 @@ type Connection = {
   // When the chat last used a tool, or a wait that hands text over ended. Null
   // before that. A hello is not one, because the connector may say it alone.
   calledAt: number | null;
+  // What its chat knows about its role.
+  told: Told;
 };
 // What waking needs to know about the chat of an agent, connected now.
 export type ChatNow = {
@@ -103,7 +108,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, nameOf, lastOf, machineName, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -124,14 +129,23 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   wakes: { tell(agent: string, again: boolean): boolean; read(agent: string): void; mayHand(agent: string, first: boolean): boolean;
     look(agent: string): Look; hasRoom(agent: string): boolean; count(agent: string): void; limited(agent: string): boolean;
     keepFolder(agent: string, folder: string): void };
-  nameOf(agent: string): string | null;
+  prompts: Pick<RolePrompts, "of">;
+  // Its name, and whether the operator paused it, here or at its home.
+  factsOf(agent: string): { name: string | null; paused: boolean };
   // What a paired machine calls itself.
   machineName?(id: string): string | null;
+  // Whether a paired machine is a computer of the operator now: both marks hold.
+  isOwn(machine: string): boolean;
+  // The paired machine of a chat that lives there, or null.
+  machineOf(agent: string): string | null;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
   timers: Timers;
 }) {
+  const nameOf = (agent: string) => factsOf(agent).name;
+  const senders = createSenders({ kinds, rules, isOwn, machineOf, clock });
+  const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
   // By key, so that a new connection does not start a new minute.
@@ -254,14 +268,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     changed();
   }
 
-  function handed(id: string, copy: boolean, repeat: boolean): HandedText {
+  function handed(reader: string, id: string, copy: boolean, repeat: boolean): HandedText {
     const { sender, kind, text, at, taskId, replyTo, ackRequested, writtenOn } = messages.read(id)!;
-    const who = sender === "operator" ? null : rules.grantOf(sender) ?? lastOf(sender);
-    // Only the operator has the agent "operator", and only his text has a computer. An
-    // agent is always under its id, whatever its name says.
-    return { message: id, from: { agent: sender, name: sender === "operator" ? null : nameOf(sender),
+    const grant = sender === "operator" ? null : rules.grantOf(sender);
+    const who = sender === "operator" ? null : grant ?? lastOf(sender);
+    const { name, paused } = sender === "operator" ? { name: null, paused: false } : factsOf(sender);
+    return { message: id, from: { agent: sender, name,
       role: who?.role ?? null, tier: who?.tier ?? null,
-      ...sender === "operator" && writtenOn !== undefined && { computer: machineName?.(writtenOn) ?? "another computer" } }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
+      // Only the operator has the agent "operator", and only his text has a computer. Its
+      // name comes from that computer, so it stays out of the fixed words.
+      ...sender === "operator" && writtenOn !== undefined && { computer: machineName?.(writtenOn) ?? "another computer" },
+      ...copy ? senders.ofCopy(sender, grant, paused, writtenOn) : senders.of(sender, grant, paused, () => rules.grantOf(reader), writtenOn) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
   // The texts of one answer, within its limits.
@@ -280,6 +297,14 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   // Texts of this answer count as handed over, although it has not left yet.
   const answered = (agent: string, texts: HandedText[]) =>
     ({ texts, waiting: waitingCount(agent), unacknowledged: messages.unconfirmedCount(agent) + texts.length });
+
+  // What its role asks of the reader, for an answer that leaves now. The role and the
+  // prompt of this moment, so that nothing of an earlier role goes out.
+  function roleFor(connection: Connection, agent: string, texts: HandedText[], repeat = false) {
+    const grant = running(rules.grantOf(agent));
+    const role = grant && (repeat ? telling.full(connection.told, grant) : telling.next(connection.told, grant, texts.length));
+    return role ? { role } : {};
+  }
 
   function hello(caller: Caller, connection: Connection, { op: _, call: __, id: ___, ...claims }: CallOf<"hello">): Result {
     const target = ({ wake }: Claims) => wake.route === "claude-code" ? `${wake.route} ${wake.session}`
@@ -366,7 +391,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const { texts, add } = page();
     const asked = transport.ask(agent, { add(text: Outbound) {
       const id = text.delivery.split(":")[0]!;
-      return admits(id) && add(handed(id, text.copy, false));
+      return admits(id) && add(handed(agent, id, text.copy, false));
     } });
     return { texts, offer: asked.offer,
       // Sends the answer first, then stores what became of its texts. A crash in
@@ -378,14 +403,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       } };
   }
 
-  function inbox(caller: Caller, self: Grant, { id, repeat, after }: CallOf<"inbox">) {
+  function inbox(caller: Caller, connection: Connection, self: Grant, { id, repeat, after }: CallOf<"inbox">) {
     const agent = self.session;
     goesOn(agent);
     if (repeat) {
       const { texts, add } = page();
-      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(item.id, item.copy, true))) break;
+      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(agent, item.id, item.copy, true))) break;
       const { waiting, unacknowledged } = answered(agent, []);
-      if (answer(caller, id, { texts, waiting, unacknowledged })) {
+      // Whoever starts to read again has lost an answer, and maybe more. Texts that
+      // were handed over before do not count for the reminder.
+      const role = roleFor(connection, agent, [], after === undefined);
+      if (answer(caller, id, { ...role, texts, waiting, unacknowledged })) {
         storeAfter(true, () => { for (const { message } of texts) messages.received(message, agent); });
       }
       return;
@@ -398,7 +426,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       look.count(open.texts.map(({ message }) => message));
       looked = true;
     } finally {
-      open.close(() => sent = looked && answer(caller, id, { ...answered(agent, open.texts), ...look.until !== null && { reason: limitedLook(look.until) } }));
+      open.close(() => sent = looked && answer(caller, id, { ...roleFor(connection, agent, open.texts), ...answered(agent, open.texts), ...look.until !== null && { reason: limitedLook(look.until) } }));
     }
     if (sent) storeAfter(true, () => wakes.read(agent));
   }
@@ -452,7 +480,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const stopped = end === "frozen" || end === "held" || end === "expired";
       open.close(() => {
         const now = answered(agent, open.texts);
-        return answer(caller, id, { end: open.texts.length ? "texts" : end, ...now, ...(stopped && { waiting: 0 }),
+        // Nobody may be there to read an answer that was stopped.
+        const role = stopped || end === "stopped" ? {} : roleFor(connection, agent, open.texts);
+        return answer(caller, id, { end: open.texts.length ? "texts" : end, ...role, ...now, ...(stopped && { waiting: 0 }),
           ...end === "time" && !open.texts.length && now.waiting > 0 && wakes.limited(agent) && { reason: limitedNow } });
       });
     };
@@ -549,7 +579,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     switch (call.call) {
       case "agents": return agents(self);
       case "send": return sendText(caller, self, call);
-      case "inbox": return inbox(caller, self, call);
+      case "role": return { role: telling.full(connection.told, self) };
+      case "inbox": return inbox(caller, connection, self, call);
       case "wait": return void wait(caller, connection, self, call);
       case "reply": return reply(self, call);
       case "acknowledge": return acknowledge(self, call);
@@ -593,7 +624,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const id = idOfCall(input);
       let connection = connections.get(caller);
       if (!connection) {
-        connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null };
+        connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null,
+          told: nothingTold() };
         connections.set(caller, connection);
       }
       let result: Result | void;

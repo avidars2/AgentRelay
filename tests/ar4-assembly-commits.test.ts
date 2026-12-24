@@ -44,6 +44,8 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "wake_all", enabled: true });
   await agree({ kind: "wake_total", perHour: 40 });
   await agree({ kind: "inbox_hold", minutes: 15 });
+  await agree({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Build what the orchestrator asks for." });
+  await agree({ kind: "role_reminder", role: "builder", promptVersion: 2, reminder: null, every: 5 });
   const visitor = await chat(f, undefined, { client: "other", folder: "/work/visitor" });
   const visitorId = await f.start(visitor, "Fern", "reviewer");
   await visitor.leave();

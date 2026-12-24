@@ -353,6 +353,29 @@ export function readsAsOperator(name: string) {
 
 export type RouteRule = { from: Role; to: Role; tier: Tier };
 
+// What the service tells the chats of one role about that role (AR12.9): what to do
+// with a message. It gives no authority. The tier of the chat stays the ceiling. Only
+// this page shows all three. A chat gets the one of its own role, and only from the
+// service of the computer where it joined. shared/role-prompts.ts has the defaults and
+// the check of a text, for the page and the service alike.
+export type RolePrompt = {
+  role: Role;
+  // Increases with each change of anything in this row, and starts at 1. Both actions
+  // name the one that the operator saw. policyVersion does not change with it.
+  version: number;
+  // In full, as a chat is told it. A chat with a running session hears of a change with
+  // the next answer that it gets from status, inbox or wait, and not before.
+  prompt: string;
+  // This is the text that AgentRelay ships. It then follows an update of AgentRelay.
+  promptIsDefault: boolean;
+  // The short text that is repeated between two tellings of the prompt.
+  reminder: string;
+  reminderIsDefault: boolean;
+  // The reminder goes with every so many messages that are handed to a chat since it was
+  // last told the prompt or the reminder. 1: with every hand-over. Null: off.
+  every: number | null;
+};
+
 export type WorkspaceView = {
   id: string;
   name: string;
@@ -412,6 +435,9 @@ export type WorkspaceView = {
   // this machine, together with the route here: one is enough, and of two the
   // stricter. Removing a route here does not close what one of these opens.
   own?: { restarts: number | null; mostRestarts: number; roomAt: number | null; routes: (RouteRule & { machine: string })[] };
+  // One for each role, in the order of roles. Absent: this service has none. bounds: the
+  // most characters of a prompt and of a reminder, and the highest value of every.
+  rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
   // The Node and the checkout that the service runs from, for the setup steps.
   // Only this page gets them: no chat, no other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
@@ -501,6 +527,14 @@ export type IntentBody =
   // How long a text may wait. failing: how many waiting texts this will fail, as
   // the page said it. The service refuses as stale when there are more by now.
   | ({ kind: "text_wait"; hours: number; failing: number } & PolicyTarget)
+  // The role prompt of one role. Null restores the default. promptVersion is version of
+  // the row that the operator saw. With another one now it is refused as stale. Refused
+  // as invalid: too long, empty, a credential, or a control or format character, a mark
+  // that turns the direction of text, or one that Unicode lets a program leave out.
+  | ({ kind: "role_prompt"; role: Role; promptVersion: number; prompt: string | null } & PolicyTarget)
+  // The reminder of one role and how often it is repeated, always both. A null reminder
+  // restores its default text. A null every turns the reminder off.
+  | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an

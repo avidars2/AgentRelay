@@ -4,6 +4,7 @@ import { AddAgent } from "./add-agent-dialog";
 import { AgentWaking } from "./chats";
 import { AgentDetail } from "./detail";
 import { count, describe, hierarchy, spread } from "./model";
+import { RolePrompts } from "./role-prompts";
 import { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
 
 const layouts = ["Hierarchy", "List"] as const;
@@ -48,6 +49,7 @@ export function Agents() {
           <AgentRoles />
           {layout === "List" ? <AgentList /> : <AgentHierarchy />}
           <AgentClients />
+          <RolePrompts />
           <AgentWaking />
         </div>
         <AgentDetail />

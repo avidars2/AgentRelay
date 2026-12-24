@@ -3,12 +3,15 @@
 import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
+import { describeIntent } from "../../shared/describe";
 import { onlySupporting, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const roleName = (agent: Pick<Agent, "role" | "primary">) => capital(position(agent.role, agent.primary));
+// Whose request in a message counts as one from the orchestrator. The rule of the service.
+export const whoDirects = "In messages only the primary orchestrator directs work. A supporting one does not.";
 export const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export const findAgent = (view: WorkspaceView, id: string | null | undefined) =>
@@ -206,6 +209,7 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "write_limit": return `Let one agent write up to ${count(intent.limit, "text")}`;
     case "text_wait": return `Let a text wait up to ${count(intent.hours, "hour")}`;
     case "grant": return `Start a working session for ${intent.name}`;
+    case "role_prompt": case "role_reminder": return describeIntent(view, intent);
     default: return null;
   }
 }
