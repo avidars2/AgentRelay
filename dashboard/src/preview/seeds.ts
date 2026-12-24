@@ -48,7 +48,7 @@ export type Story = {
 
 const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
-export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly, write_limit: joinedOnly, text_wait: joinedOnly };
+export const noChats = { wake: joinedOnly, wake_all: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly, unattended: joinedOnly, write_limit: joinedOnly, text_wait: joinedOnly };
 
 const machine = (id: string, name: string, platform: Machine["platform"], fingerprint: string): Machine => ({
   id, name, platform, host: false, discovered: true, trust: "paired", connected: true, route: "Local network",
@@ -365,7 +365,7 @@ export const stories: Record<Scenario, Story> = {
     ...normalDay, client: "client-juniper", clientOn: "studio", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "antigravity", version: "1.6.4", folder: "/work/map-tools", wake: "listen" },
     joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 }, textWait: { hours: 2, mostHours: 48, waitingSince: [] },
-      chains: { limit: 10, mostLimit: 500, perAgent: 30, mostPerAgent: 2_000, ended: [], copiesFull: [] } },
+      chains: { limit: 50, mostLimit: 500, perAgent: 200, mostPerAgent: 2_000, unattended: { until: null, mostHours: 24 }, ended: [], copiesFull: [] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }],
     chats: {
       iris: { client: "claude-code", version: "2.1.357", folder: "/work/example-game", wake: "claude-code" },
@@ -397,7 +397,7 @@ export const stories: Record<Scenario, Story> = {
     ...normalDay, client: "client-linden", without: ["press-kit", "compass-icons", "export-guide", "old-minimap"],
     claims: { client: "codex", version: "0.180.0", folder: "website", wake: "none" },
     joined: { waking: { enabled: true, perHour: 30, mostPerHour: 60 }, textWait: { hours: 6, mostHours: 48, waitingSince: [] },
-      chains: { limit: 10, mostLimit: 500, perAgent: 30, mostPerAgent: 2_000, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
+      chains: { limit: 50, mostLimit: 500, perAgent: 200, mostPerAgent: 2_000, unattended: { until: null, mostHours: 24 }, copiesFull: [], ended: [{ at: seedTime - 25 * minute,
         sender: "heron", to: { kind: "agent", id: "iris" }, replyTo: null, limit: "chain", reported: true }] } },
     routes: [{ from: "builder", to: "orchestrator", tier: "B" }, { from: "orchestrator", to: "reviewer", tier: "B" },
       { from: "reviewer", to: "orchestrator", tier: "B" }],

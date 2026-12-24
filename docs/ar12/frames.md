@@ -540,24 +540,25 @@ repeats calls whose answer it did not get, with the same `opId`.
 Texts between agents have a depth. A text has one more than the deepest text
 between agents that its sender was handed or that waits for its sender. So
 nobody leaves a chain by not reading. The first one has depth 1. A text that
-would pass the limit is refused with `chain_ended`. The start value is 10. The
+would pass the limit is refused with `chain_ended`. The start value is 50. The
 operator can set 1 to 500 (the action `chain`). This limit holds only while agents
 take turns. Agents that write several texts before they read stay at a low depth.
 They are stopped only by the number for each agent, so two agents can exchange twice
-that number: 60 texts at the start, 4,000 at the highest setting.
+that number: 400 texts at the start, 4,000 at the highest setting.
 
-Besides, one agent may write 30 texts to agents, read or not, until the operator
+Besides, one agent may write 200 texts to agents, read or not, until the operator
 takes part again. The next one is refused with `write_limit`. The operator can set 1
 to 2,000 (the action `write_limit`).
 
 High values are for work without the operator, for example over a night. Agents can
 then write that many texts to each other without him, and each can cost a turn of a
 client. Per hour only the limits on [wakes](wake.md) still cap that: those of each
-agent and the total of the workspace. They do not count a chat that
-stays in one turn and calls `wait` again and again.
+agent and the total of the workspace. A `wait` that hands texts over to a chat that
+stays in one turn counts like a wake in both. An `inbox` that the chat calls by itself
+does not.
 
 Replies to the operator have a count of their own: as many of one agent,
-30 at the start, until the operator takes part again, then `write_limit`. They do
+200 at the start, until the operator takes part again, then `write_limit`. They do
 not use up the texts to agents, nor the other way round, and they have no depth.
 
 Texts of the operator count in none of these. A copy counts
@@ -567,12 +568,35 @@ stop the orchestrator too. It has no allowance past the limit.
 All chains and counts of the workspace start again at 0 when the operator
 
 - writes a text to an agent, or to a role that an agent holds,
-- resumes the workspace or an agent, or
-- lets the agents go on (the action `chain_resume`).
+- resumes the workspace or an agent,
+- lets the agents go on (the action `chain_resume`), or
+- lets them work without him for some hours, as below.
 
 Nothing else in the dashboard starts them again. The dashboard shows which agent
 was stopped, when, by which limit and whom it wanted to write to. Limits, depths
-and counts are stored and survive a restart.
+and counts are stored and survive a restart. A workspace that had the earlier start
+values, 10 and 30, keeps them until the operator changes them.
+
+### Work without the operator
+
+The operator can let the agents work until a time that he picks, 1 to 24 whole hours
+from now (the action `unattended`). Until then no chain is stopped for its depth.
+
+- **What still holds:** the number of texts of each agent, the places for waiting
+  texts, how long a text waits, routes and tiers, pause, freeze, and all limits on wakes.
+- **At its start** all chains and counts start again at 0, because the operator takes part.
+  Choosing a new end does the same and counts from that moment, not on top of the rest.
+- **It ends** at its time, when the operator ends it, or when he freezes the workspace. A
+  resume does not bring it back. While the workspace is frozen it cannot start.
+- **After its end** the limit of a chain holds again, and every chain counts from 0. With the
+  depth of those hours all agents would stop at once. The number of texts of each agent is
+  not set back, so the window gives nobody more of them.
+- **24 hours at most:** a night, or a day at work. One that was forgotten ends within a day.
+- It is stored with its end, survives a restart and stands in the history. When its time
+  passes while the service is down, it is over at the start.
+- Only the signed-in page can start, change or end it. No call of a chat or a guest and no
+  frame of a paired machine can, and no answer or frame says that it runs. For how it works
+  with another machine see [Limits](#limits-and-which-machine-counts).
 
 ## Refusals
 
@@ -787,8 +811,8 @@ The stricter machine wins. A limit that the other machine applies shows as
 | Limit | Counted by |
 | --- | --- |
 | Depth of a chain, at most 500 by the setting of each machine | Both, each by its own setting. A chain ends at the lower one. Each text carries its depth. The reader's machine takes the larger of that and one more than the deepest text that any chat of the other machine was sent from there. So a machine that lies about it gains nothing. See [below](#what-a-machine-that-lies-can-do) |
-| 30 texts of one agent to agents at the start, at most 2,000 | Both, each by its own setting |
-| 30 texts of one agent to the operator | The home of the agent. A text to an operator never crosses |
+| 200 texts of one agent to agents at the start, at most 2,000 | Both, each by its own setting |
+| 200 texts of one agent to the operator | The home of the agent. A text to an operator never crosses |
 | 10 waiting texts of one sender for one reader | Both. While the outcome is `unknown`, only the reader's machine |
 | 50 waiting texts of agents for one reader | Both |
 | Copies: 10 of one sender, 50 of all | Each machine for its own orchestrator. No place on the reader's machine means that the text fails |
@@ -796,6 +820,19 @@ The stricter machine wins. A limit that the other machine applies shows as
 | 64 open texts on one other machine | The sender's machine. The next ones wait there. A text that was handed over there, or whose reader's connection ended meanwhile, is not open |
 | 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
 | Wakes | The home of the reader |
+
+The [hours without the operator](#work-without-the-operator) count only on the machine
+where he set them:
+
+- **Only one of two machines has them:** that one stops no chain. The other one still ends a
+  chain at its own limit, for its own chats and for each text that arrives from there. The
+  sender's machine shows it as `failed`. So a chain between the two ends at the limit of
+  the machine without them.
+- **Both have them:** no chain between them ends. When one is over first, its machine refuses
+  the next text that is deeper than its limit, and the text still carries the depth
+  that the other machine goes on counting. So give both the same end.
+- **Both are over:** each chain counts from 0 on both.
+- A text carries its depth as before, 1,000 at most. A machine that takes no part is told nothing else.
 
 ## What a machine that lies can do
 

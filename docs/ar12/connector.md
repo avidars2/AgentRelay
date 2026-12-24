@@ -194,8 +194,8 @@ you and not to try again by itself.
 
 | Refusal | What happened | What lifts it |
 | --- | --- | --- |
-| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard |
-| `write_limit` | This agent wrote as many texts to agents as the operator allows, 30 at the start | The same |
+| `chain_ended` | Agents answered each other too often | The operator writes to an agent, resumes, or lets the agents go on in the dashboard. No chain ends while he lets them [work without him](frames.md#work-without-the-operator) |
+| `write_limit` | This agent wrote as many texts to agents as the operator allows, 200 at the start | The same |
 | `reader_full` | Too many texts wait for the reader | The reader reads, or the texts are too old to wait |
 | `copy_full` | The orchestrator has 10 unread copies of this agent's texts, or 50 of all | The orchestrator reads its inbox, or the copies are too old to wait |
 | `rate` | More than 120 calls in a minute with one key | A minute. A new connection does not help |

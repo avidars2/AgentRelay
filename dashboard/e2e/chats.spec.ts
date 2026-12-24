@@ -194,14 +194,49 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
+  test("lets agents work without the operator for some hours, and shows it until it ends", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Agents", scenario);
+    const panel = page.getByRole("region", { name: "Waking and chains" });
+    await expect(panel).toContainText("Off. A chain stops after 50 texts.");
+    await panel.getByRole("button", { name: "Let them work until …" }).click();
+    const dialog = page.getByRole("dialog", { name: "Let agents work without you" });
+    const hours = dialog.getByLabel(/^Hours from now/);
+    await hours.fill("25");
+    await dialog.getByRole("button", { name: /^Let them work until/ }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Choose at most 24 hours.");
+    await hours.fill("8");
+    await sound(page);
+    await look(page, `${design}-window`, true);
+    await dialog.getByRole("button", { name: /^Let them work until/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(panel).toContainText("No chain is stopped.");
+    await sound(page);
+    await look(page, `${design}-window-runs`, true);
+    await goTo(page, "Overview");
+    await expect(page.getByRole("region", { name: "Chats that joined" })).toContainText("Agents may work without you until");
+    await sound(page);
+    await look(page, `${design}-overview-window`, true);
+    await page.getByRole("button", { name: "Freeze all" }).first().click();
+    await expect(page.getByRole("dialog")).toContainText("The time in which agents may work without you ends.");
+    await page.keyboard.press("Escape");
+    await goTo(page, "Agents");
+    await panel.getByRole("button", { name: "End it now" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "End it now" }).click();
+    await expect(panel).toContainText("Off. A chain stops after 50 texts.");
+    await goTo(page, "History");
+    await expect(page.getByText(/^Agents may write to each other without the limit of a chain for 8 hours\./).first()).toBeVisible();
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+
   test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
-    await expect(panel).toContainText("30 texts to agents, and as many to you");
+    await expect(panel).toContainText("200 texts to agents, and as many to you");
     await simulate(page, /^Let Sable write to you too often/);
     await simulate(page, /^Fill the unread copies of Iris/);
     await expect(panel).toContainText("A text from Sable to you was refused");
-    await expect(panel).toContainText("It wrote 30 texts to you since you last took part.");
+    await expect(panel).toContainText("It wrote 200 texts to you since you last took part.");
     await sound(page);
     await look(page, `${design}-limits`, true);
     await goTo(page, "Overview");

@@ -320,7 +320,7 @@ test("a depth that only another machine reports is marked, and leaves places in 
   const { f, line, iris, irisName, mallory, malloryId } = await lied(t);
   const wren = await joins(f, "Wren", "builder");
   await write(iris, wren.id, "Before");
-  line.text(mallory, irisName, "Deep", { depth: 10 });
+  line.text(mallory, irisName, "Deep", { depth: 50 });
   await until(() => bodies(f).includes("Deep"), "the text");
   // The limit stays strict, and the operator can see on whose word.
   assert.equal((await write(iris, wren.id, "After")).error, "chain_ended");

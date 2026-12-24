@@ -59,6 +59,35 @@ export function setWriteLimit(state: State, { limit }: Body<"write_limit">) {
   return recordAuthority(state, "write_limit", `One agent may write ${limit} ${limit === 1 ? "text" : "texts"} to agents without you, and as many to you.`, null);
 }
 
+// For the next hours no chain is stopped. Null ends that.
+export function setUnattended(state: State, { hours }: Body<"unattended">) {
+  const { chains, frozen, now } = state.view;
+  need(chains?.unattended, "unavailable", none);
+  if (hours === null) {
+    endWindow(state);
+    return recordAuthority(state, "unattended", "The limit of a chain holds again. Chains count from the start.", null);
+  }
+  const { mostHours } = chains.unattended;
+  need(whole(hours, mostHours), "invalid", `Choose at most ${mostHours} hours.`);
+  need(!frozen, "frozen", "Everything is frozen. Resume before you let agents work without you.");
+  letGoOn(state);
+  chains.unattended.until = now + hours * hourMs;
+  return recordAuthority(state, "unattended", `Agents may write to each other without the limit of a chain for ${hours} ${
+    hours === 1 ? "hour" : "hours"}. All counts start again.`, null);
+}
+// Chains count from 0 then. What each agent has written goes on counting.
+export function endWindow(state: State) {
+  const window = state.view.chains?.unattended;
+  if (!window || window.until === null) return;
+  window.until = null;
+  for (const count of ["depths", "handed"] as const) state[count] = {};
+  state.view.version++;
+}
+export function closeWindow(state: State) {
+  const until = state.view.chains?.unattended?.until ?? null;
+  if (until !== null && until <= state.view.now) endWindow(state);
+}
+
 export function setTextWait(state: State, { hours, failing }: Body<"text_wait">) {
   const { textWait, now } = state.view;
   need(textWait, "unavailable", none);
@@ -173,6 +202,7 @@ function stop({ view }: State, row: EndedChain) {
 // One agent writes to another. Without a route or past a limit the service
 // refuses, and nothing is sent.
 export function textBetween(state: State, from: string, to: string) {
+  closeWindow(state);
   const { view } = state;
   const sender = findAgent(view, from), receiver = findAgent(view, to);
   if (!isActive(view, sender) || !isActive(view, receiver) || from === to || !mayWrite(view, sender, receiver)) return;
@@ -182,9 +212,10 @@ export function textBetween(state: State, from: string, to: string) {
   // A text that waits for the sender counts too, whether it was read or not.
   const depth = 1 + Math.max(state.handed[from] ?? 0, ...waitsFor(state, from).map(item => state.depths[item.id] ?? 0));
   const { chains } = view, written = state.written[from] ?? 0;
-  if (chains && (depth > chains.limit || written >= chains.perAgent!)) {
+  const tooDeep = !!chains && !chains.unattended?.until && depth > chains.limit;
+  if (chains && (tooDeep || written >= chains.perAgent!)) {
     return stop(state, { at: view.now, sender: from, to: { kind: "agent", id: to }, replyTo,
-      limit: depth > chains.limit ? "chain" : "perAgent" });
+      limit: tooDeep ? "chain" : "perAgent" });
   }
   send(state, from, { kind: "message", to: { kind: "agent", id: to }, text: lines[(depth - 1) % lines.length]!,
     taskId: null, replyTo, ackRequested: false });

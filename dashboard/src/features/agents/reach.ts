@@ -63,6 +63,13 @@ export const waitingTexts = (view: WorkspaceView, agentId: string): Message[] =>
 export const waitingCount = (view: WorkspaceView, agent: Agent) =>
   Math.max(agent.textsWaiting ?? 0, waitingTexts(view, agent.id).length);
 
+// Until when no chain is stopped, or null. A view that is old may still name a
+// time that is over.
+export function workUntil({ chains, now }: WorkspaceView) {
+  const until = chains?.unattended?.until ?? null;
+  return until !== null && until > now ? until : null;
+}
+
 // Null while it is no whole number above zero. The service sets the highest.
 export function wholeNumber(text: string) {
   const value = Number(text);

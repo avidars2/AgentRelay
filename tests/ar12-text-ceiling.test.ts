@@ -57,18 +57,18 @@ test("a chain goes on for 500 texts and one agent writes 2,000, and then both en
   for (let at = 0; at < 60; at++) say("moss", `reader-${at}`);
   const { ended, ...limits } = messages.chains();
   assert.equal(ended.length, 50);
-  assert.deepEqual(limits, { limit: 500, mostLimit: 500, perAgent: 2_000, mostPerAgent: 2_000, copiesFull: [] });
+  assert.deepEqual(limits, { limit: 500, mostLimit: 500, perAgent: 2_000, mostPerAgent: 2_000, copiesFull: [], unattended: { until: null, mostHours: 24 } });
   messages.close();
 });
 
-test("a stored limit stays, also one from before the higher ceiling", () => {
+test("a new workspace starts at 50 and 200, and one that stored the earlier start values keeps them", () => {
   const first = provider();
-  assert.deepEqual([first.messages.chains().limit, first.messages.chains().perAgent], [10, 30]);
-  first.messages.setTextLimit("chain", 50);
-  first.messages.setTextLimit("perAgent", 200);
+  assert.deepEqual([first.messages.chains().limit, first.messages.chains().perAgent], [50, 200]);
+  first.messages.setTextLimit("chain", 10);
+  first.messages.setTextLimit("perAgent", 30);
   first.messages.close();
   const next = provider(first.db);
-  assert.deepEqual([next.messages.chains().limit, next.messages.chains().perAgent], [50, 200]);
+  assert.deepEqual([next.messages.chains().limit, next.messages.chains().perAgent], [10, 30]);
   assert.throws(() => next.messages.setTextLimit("chain", 501));
   assert.throws(() => next.messages.setTextLimit("perAgent", 2_001));
   assert.throws(() => next.messages.setTextLimit("unread", 51));

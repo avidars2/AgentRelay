@@ -29,6 +29,7 @@ const kept = {
   wake_all: ["enabled", "policyVersion"],
   chain: ["limit", "policyVersion"],
   chain_resume: ["policyVersion"],
+  unattended: ["hours", "policyVersion"],
   write_limit: ["limit", "policyVersion"],
   text_wait: ["hours", "failing", "policyVersion"],
   device: ["action"]

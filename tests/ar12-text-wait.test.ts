@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { createMessageProvider, mostSince, type TransportEvent } from "../src/dashboard/messages/index.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
-import { across, becomes, freeze, lied, token, waits, write } from "./ar12-machines-kit.js";
+import { across, becomes, freeze, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, pair, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { codexHello, desk } from "./ar12-wake-kit.js";
 
@@ -200,10 +200,12 @@ test("a text that waits on the other machine for more than a day still gets its 
   for (const f of [host, away]) f.time.advance(40 * hour);
   await settle();
   await write(sable, irisThere, "Next");
-  await waits(host, "Next");
-  await waits(host, "Away for long");
+  // The link may have ended in the long time, and comes back with the clocks.
+  const isAt = (text: string, state: string, reason = /./) => { const now = stateOf(host, text);
+    return now.state === state && (now.reason === null || reason.test(now.reason)); };
+  await meanwhile([host, away], () => ["Next", "Away for long"].every(text => isAt(text, "queued", /waits on the machine/)), "both texts there");
   assert.deepEqual(await iris.reads(), ["Away for long", "Next"]);
-  await becomes(host, "Away for long", "delivered");
+  await meanwhile([host, away], () => isAt("Away for long", "delivered"), "the outcome");
 });
 
 test("a text for a guest leaves with the time that the setting gives it", () => {

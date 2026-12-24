@@ -150,6 +150,28 @@ test("a chain ends at its limit, and nothing of the refused text is stored", () 
   expect(state.history.some(item => item.action === "chain_end")).toBe(false);
 });
 
+test("in the time without the operator no chain ends, and afterwards each one counts from 0", () => {
+  let state = seed("Joined chats");
+  state = done(state, { kind: "chain", limit: 2, ...rules(state) });
+  state = done(state, { kind: "unattended", hours: 1, ...rules(state) });
+  expect(state.view.chains!.unattended!.until).toBe(state.view.now + 60 * 60_000);
+  const volley = (most: number) => { for (let at = 0; at < most && !ended(state).length; at++) {
+    const [from, to] = at % 2 ? ["iris", "sable"] : ["sable", "iris"];
+    textBetween(state, from!, to!);
+    readWaiting(state, to!);
+    if (ended(state).length) return at;
+  } return most; };
+  expect(volley(9)).toBe(9);
+  state.view.now += 60 * 60_000;
+  expect(volley(9)).toBe(2);
+  expect(state.view.chains!.unattended!.until).toBeNull();
+  state = done(state, { kind: "unattended", hours: 5, ...rules(state) });
+  expect(ended(state)).toEqual([]);
+  state = done(state, { kind: "freeze", enabled: true, ...rules(state) });
+  expect(state.view.chains!.unattended!.until).toBeNull();
+  expect(apply(state, { operationId: "frozen", expectedVersion: 1, kind: "unattended", hours: 5, ...rules(state) }).outcome).toMatchObject({ code: "frozen" });
+});
+
 test("an unread text counts for the chain too", () => {
   let state = seed("Joined chats");
   state = done(state, { kind: "chain", limit: 1, ...rules(state) });

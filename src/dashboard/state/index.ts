@@ -113,6 +113,8 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const shown = listed.slice(-limits.messages);
     const chains = messages.chains?.();
     const textWait = messages.textWait?.();
+    const until = chains?.unattended?.until ?? null;
+    if (until !== null) deadline = Math.min(deadline ?? until, until);
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
       mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),

@@ -10,7 +10,7 @@ import {
   bounds, historyQuery, intent, isNextPrimary, MessageRefused, name, nextPrimary, parse, posted, recipientList, submission,
   transportEvent, type Posted
 } from "./input.js";
-import { none, openChains, textLimits, TextRefused, type Depth, type LimitName } from "./chain.js";
+import { mostWindowHours, none, openChains, textLimits, TextRefused, type Depth, type LimitName } from "./chain.js";
 import { hasCredential, redact } from "./redact.js";
 import { lapsed, openStore, type Addressed, type DeliveryRow, type MessageRow, type State, type WaitingRoute } from "./store.js";
 import type { Barrier, TextTransport, TransportEvent } from "./transport.js";
@@ -84,6 +84,10 @@ export type MessageService = MessageProvider & {
   // agents starts again, as after an operator text to an agent and after a
   // resume of the workspace.
   letGoOn(): void;
+  // No chain is stopped for the next hours, from now on, and all counts start
+  // again. null ends that at once. Only an operator channel may call this. Stored,
+  // and safe inside the transaction of an action. The freeze action ends it too.
+  letWork(hours: number | null): void;
   // How far agents may write without the operator, and whom a limit has stopped.
   chains(): NonNullable<WorkspaceView["chains"]>;
   // Stored. Only an operator channel may set it. It announces nothing, so that
@@ -167,6 +171,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   const heldFor = new Map<string, Set<string>>();
   const backlog: TransportEvent[] = [];
   let frozen = options.frozen;
+  // The service can end between the freeze and this.
+  if (frozen) chains.endWindow();
   let busy = false;
   let dirty = false;
   let timer: unknown;
@@ -640,8 +646,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
         return true;
       });
     },
-    depthOf: (id: string) => chains.depthOf(seqOf(id)),
-    heardBy: chains.heardBy,
+    depthOf: (id: string) => chains.depthOf(seqOf(id), clock()),
+    heardBy: (agents: string[]) => chains.heardBy(agents, clock()),
 
     read(id: string) {
       const row = store.bySeq(seqOf(id));
@@ -700,12 +706,16 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     },
 
     letGoOn: () => { unit(letGoOn); },
+    letWork(hours: number | null) {
+      if (hours === null) chains.endWindow();
+      else chains.startWindow(clock() + z.int().min(1).max(mostWindowHours).parse(hours) * hourMs);
+    },
     chains() {
       // Only while it lasts. The orchestrator ends it by reading.
       const refused = chains.copiesFull();
       const lead = refused.length ? primary("orchestrator") : null;
       const copiesFull = lead === null ? [] : refused.filter(({ sender }) => isFull(lead, sender, 1));
-      return { ...chains.report(), copiesFull };
+      return { ...chains.report(clock()), copiesFull };
     },
     setTextLimit: (name: LimitName, value: number) => chains.setLimit(name, value),
     textWait: () => ({ hours: holdMs / hourMs, mostHours: textLimits.wait.most }),

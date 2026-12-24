@@ -3,14 +3,15 @@ import type { Agent, EndedChain, WakeSetting } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
 import { elsewhere, notKnown, unlistedText, unsure } from "../../shared/elsewhere";
-import { ago, waitLimit } from "../../shared/format";
+import { ago, clockOn, waitLimit } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
 import { capital, count, findAgent, firstBlock } from "./model";
 import { Gone, Outdated } from "./parts";
 import { TextWait } from "./text-wait";
+import { Unattended, WorkNote } from "./unattended";
 import {
-  codexNote, refusals, saysItIs, sharedNote, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber
+  codexNote, refusals, saysItIs, sharedNote, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
 } from "./reach";
 
 export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
@@ -160,6 +161,7 @@ export function EndedChains({ open = true }: { open?: boolean }) {
   const { ended, copiesFull = [] } = chains;
   const lead = view.agents.find(agent => agent.role === "orchestrator" && agent.primary)?.name ?? "the primary orchestrator";
   return <>
+    <WorkNote />
     {ended.length > 0 && <div className="callout agent-ended" data-tone="warn">
       <p><strong>A limit stopped texts of agents.</strong> They go on when you write to an agent, when you resume an
         agent or the workspace, or with this button.</p>
@@ -185,9 +187,9 @@ function ChainLimit() {
   const [text, setText] = useState("");
   const { chains } = view;
   if (!chains) return null;
-  const limit = wholeNumber(text);
+  const limit = wholeNumber(text), until = workUntil(view);
   return <span className="agent-stack">
-    <span>{count(chains.limit, "text")} in a row</span>
+    <span>{count(chains.limit, "text")} in a row{until !== null && `, again from ${clockOn(view, until)}`}</span>
     <ActionDialog kind="chain" title="Change the limit of a chain" confirm="Save the limit" trigger="Change the limit" triggerTone="quiet"
       impact={seen => <>
         <p>Agents may write this many texts to each other in a row. Then they stop until you write to an agent, resume
@@ -209,7 +211,8 @@ function ChainLimit() {
 // Beside a limit that is meant for work without the operator.
 const ManyTurns = ({ children }: { children: ReactNode }) => <p className="callout" data-tone="warn" role="status">
   <strong>{children}</strong> Each text can cost a turn of your subscription. What still limits an hour are the wakes of
-  each agent and the total of the workspace. They do not count a chat that stays in one turn and waits there.</p>;
+  each agent and the total of the workspace. Texts that a chat takes with
+  the wait tool, without ending its turn, count as a wake too. What it takes with the inbox tool by itself does not.</p>;
 
 function AgentTexts() {
   const { view } = useWorkspace();
@@ -271,6 +274,7 @@ export const AgentWaking = standalone(function AgentWaking() {
     <Facts rows={[
       ...waking ? [["Waking", <WakeAll />] as [string, ReactNode]] : [],
       ...chains ? [["Chain of texts", <ChainLimit />] as [string, ReactNode]] : [],
+      ...chains?.unattended ? [["Work without you", <Unattended />] as [string, ReactNode]] : [],
       ...chains?.perAgent !== undefined ? [["Texts of one agent", <AgentTexts />] as [string, ReactNode]] : [],
       ...view.textWait ? [["Waiting texts", <TextWait />] as [string, ReactNode]] : []
     ]} />

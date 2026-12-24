@@ -21,6 +21,8 @@ async function arrives(from: Service, to: Service, sent: Reply, text: string) {
 
 test("a chain ends after ten texts over both machines, also around several chats", slow, async t => {
   const { host, away, sable, iris, irisThere } = await across(t);
+  // Lower than the start values, so that this test stays short.
+  for (const f of [host, away]) confirmed(await f.submit({ kind: "chain", limit: 10 }));
   const wren = await joins(host, "Wren", "reviewer");
   const moss = await joins(away, "Moss", "builder");
   const wrenThere = await admits(away, "Wren", "reviewer");
@@ -77,6 +79,8 @@ test("when the other machine ended a chain, only its own operator lets it go on 
 
 test("thirty texts of one agent count on both machines", slow, async t => {
   const { host, away, sable, iris, irisThere } = await across(t);
+  // Lower than the start values, so that this test stays short.
+  for (const f of [host, away]) confirmed(await f.submit({ kind: "write_limit", limit: 30 }));
   for (let at = 0; at < 30; at++) {
     assert.equal(await arrives(host, away, await write(sable, irisThere, `One way ${at}`), `One way ${at}`), null);
     assert.equal((await iris.reads()).length, 1);
@@ -198,6 +202,8 @@ test("a machine that says each text starts a new chain does not get past the lim
   line.list([mallory, ...others]);
   await until(() => f.view().clients.length === 2, "the other chats");
   for (const [at, client] of f.view().clients.entries()) await f.start(client, `Other ${at}`, "builder");
+  // Lower than the start value, so that this test stays short.
+  confirmed(await f.submit({ kind: "chain", limit: 10 }));
   // Another of its chats writes each time, one that was never written to.
   const names = [mallory, ...others];
   let rounds = 0;

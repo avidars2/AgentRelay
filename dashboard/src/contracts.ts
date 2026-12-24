@@ -293,7 +293,10 @@ export type WorkspaceView = {
   // many to the operator. copiesFull: agents that cannot write now, because the
   // orchestrator has too many unread copies. That ends when it reads them.
   chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
-    copiesFull?: Omit<EndedChain, "limit">[] };
+    copiesFull?: Omit<EndedChain, "limit">[];
+    // until: no chain is stopped before this time, because the operator said so.
+    // null: the limit holds. mostHours: the longest that he can choose.
+    unattended?: { until: number | null; mostHours: number } };
   // How many hours after it was written a text that still waits fails, and the
   // most that the service accepts. Sent on once it was sent, like chains.
   // waitingSince: when each text that waits on this machine was written, oldest
@@ -363,6 +366,8 @@ export type IntentBody =
   // text to an agent and a resume of an agent or of everything do that too.
   | ({ kind: "chain"; limit: number } & PolicyTarget)
   | ({ kind: "chain_resume" } & PolicyTarget)
+  // Stops no chain for this many hours from now. null ends that at once.
+  | ({ kind: "unattended"; hours: number | null } & PolicyTarget)
   // How many texts one agent may write to agents, and as many to the operator,
   // until the operator takes part.
   | ({ kind: "write_limit"; limit: number } & PolicyTarget)

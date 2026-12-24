@@ -14,7 +14,7 @@ import { hasCredential } from "../messages/redact.js";
 import { createTables, lapsed } from "../messages/store.js";
 import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
 import {
-  chatFrame, chatKey, chatName, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
+  chatFrame, chatKey, chatName, deepest, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
   type CarriedCode, type ChatFrame, type FrameOf
 } from "./chat-frames.js";
 import type { Stop } from "./client-frames.js";
@@ -345,7 +345,7 @@ export function createMachineChats({ db, devices, rules, kinds, stopOf, standing
       addOut.run(id, machine, peer.fingerprint, message, agent, clock());
       const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
       const frame: ChatFrame = { op: "chat_text", id, from: chatName(sender, machine), to: chat, text,
-        ageMs: Math.max(0, clock() - at), depth: Math.max(1, messages!.depthOf(name)),
+        ageMs: Math.max(0, clock() - at), depth: Math.min(deepest, Math.max(1, messages!.depthOf(name))),
         ack: ackRequested, replyTo: answered ? String(answered.id) : null };
       if (!devices.send(machine, frame)) return wait(reasons.away);
       peer.due = true;

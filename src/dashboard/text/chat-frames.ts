@@ -13,6 +13,8 @@ export const maxChatsHere = 32;
 // Texts of one direction in one list, and those of them that may be open.
 export const maxListed = 100;
 export const maxOpen = 64;
+// Above every limit of a chain, so a text that is deeper needs no higher number.
+export const deepest = 1_000;
 export const folderLength = 200;
 // Frames of one machine that are read in a minute. Each kind has its own, so
 // nothing can use up those of the state, which says what is held or taken back.
@@ -39,7 +41,7 @@ export const chatFrame = z.discriminatedUnion("op", [
     chats: z.array(z.strictObject({ chat: key, connected: z.boolean(), claims: claims.nullable() })).max(maxChats) }),
   // from and to are names of chat_list, each chosen by the chat's own machine.
   z.strictObject({ op: z.literal("chat_text"), id: key, from: key, to: key, text, ageMs: z.int().min(0).max(1e12),
-    depth: z.int().min(1).max(1_000), ack: z.boolean(), replyTo: key.nullable() }),
+    depth: z.int().min(1).max(deepest), ack: z.boolean(), replyTo: key.nullable() }),
   // rev names this state, seen and listed the last ones that arrived. ask: the
   // sender has no confirmation of rev yet. out: texts of the sender. in: what
   // became of texts of the receiver. One that is not there never arrived.
