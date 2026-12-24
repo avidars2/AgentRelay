@@ -7,6 +7,7 @@ import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
 import { ClaimFacts, Elsewhere } from "./chats";
+import { RolePromptLink } from "./role-prompts";
 import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, type Branch } from "./model";
 
 // One position of a role. Dropping an agent here opens the role preview.
@@ -36,6 +37,7 @@ export const AgentRoles = standalone(function AgentRoles() {
         <h3>{capital(role)}</h3>
         <Position role={role} primary />
         <Position role={role} primary={false} />
+        <RolePromptLink role={role} />
       </div>)}
     </div>
     <p className="agent-hint">Drag an agent onto a position to change its role, or onto another agent of

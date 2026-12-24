@@ -3,6 +3,7 @@
 import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
+import { describeIntent } from "../../shared/describe";
 import { onlySupporting, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
@@ -202,6 +203,7 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
     case "grant": return `Start a working session for ${intent.name}`;
+    case "role_prompt": case "role_reminder": return describeIntent(view, intent);
     default: return null;
   }
 }
