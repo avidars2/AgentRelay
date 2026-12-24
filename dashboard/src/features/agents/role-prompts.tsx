@@ -101,7 +101,7 @@ function EditPrompt({ role }: { role: Role }) {
       const text = draft?.text ?? row.prompt;
       const tidy = tidyPrompt(text);
       return <div className="agent-prompt-edit">
-        {draft && draft.base !== row.prompt && !acted && <p className="callout" data-tone="warn">
+        {draft && draft.base !== row.prompt && tidy !== row.prompt && !acted && <p className="callout" data-tone="warn">
           <strong>The role prompt changed since you began this text.</strong> Below, your text is compared with the one that holds now.</p>}
         <TextField what="role prompt" label="Role prompt" value={text} most={seen.rolePrompts!.bounds.prompt} rows={14}
           onChange={next => setDraft({ text: next, base: draft?.base ?? row.prompt })} />
@@ -111,7 +111,7 @@ function EditPrompt({ role }: { role: Role }) {
           <ul><Heard seen={seen} role={role} />
             <li>It changes no tier and no role communication limit.</li></ul>
         </section>
-        {draft && <Button tone="quiet" onClick={() => setDraft(undefined)}>Discard what I wrote</Button>}
+        {text !== row.prompt && <Button tone="quiet" onClick={() => setDraft(undefined)}>Discard what I wrote</Button>}
         <Outdated seen={seen} role={role} acted={acted} kept={draft !== null} />
       </div>;
     }}
@@ -238,6 +238,8 @@ function PromptRow({ row }: { row: RolePrompt }) {
   const [open, setOpen] = useState(false);
   const [asked, ask] = useAsked();
   const [draft] = useDraft<Draft | null>(promptKey(role), null);
+  const [reminder] = useDraft<ReminderDraft | null>(reminderKey(role), null);
+  const { bounds } = useWorkspace().view.rolePrompts!;
   const summary = useRef<HTMLElement>(null);
   const heading = useId();
   useEffect(() => {
@@ -259,7 +261,8 @@ function PromptRow({ row }: { row: RolePrompt }) {
       <span><strong>Reminder:</strong> {often(row.every)}{row.every !== null && (row.reminderIsDefault ? ", default text" : ", your own text")}</span>
       {row.every !== null && <span className="text-muted">“{row.reminder}”</span>}
     </div>
-    <div className="agent-row"><EditReminder role={role} /></div>
+    <div className="agent-row"><EditReminder role={role} />
+      {reminder && !wanted(row, reminder, bounds.mostEvery)?.same && <Chip tone="warn">Not saved yet</Chip>}</div>
   </li>;
 }
 

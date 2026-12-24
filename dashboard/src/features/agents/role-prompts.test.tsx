@@ -102,10 +102,12 @@ test("a text that cannot be saved is named while it is written, with its length"
 });
 
 test("what was written stays when the dialog is closed, and can be discarded", async () => {
-  const { user, sent } = await show();
+  const { user, sent, workspace } = await show();
   await openEditor(user);
   await write(user, editor(), "Answer each question.");
   await user.click(save("Close"));
+  act(() => workspace().go("Tasks"));
+  act(() => workspace().go("Agents"));
   expect(row("builder").getByText("Not saved yet")).toBeVisible();
   await openEditor(user);
   expect(editor()).toHaveValue("Answer each question.");
@@ -113,7 +115,35 @@ test("what was written stays when the dialog is closed, and can be discarded", a
   expect(editor()).toHaveValue(defaultPrompts.builder);
   await user.click(save("Close"));
   expect(row("builder").queryByText("Not saved yet")).toBeNull();
+  await openReminder(user);
+  await user.click(dialog().getByRole("radio", { name: /^Off/ }));
+  await user.click(save("Close"));
+  expect(row("builder").getByText("Not saved yet")).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test("a text that was saved is no draft any more, also when its answer came with a retry", async () => {
+  const { user, answers, workspace, view } = await show();
+  await openEditor(user);
+  await write(user, editor(), "Mine.");
+  answers.push({ status: "unknown", message: "No answer." });
+  await user.click(save("Save the role prompt"));
+  await dialog().findByText("No answer. It may have happened.");
+  await user.click(save("Close"));
+  await act(async () => { await workspace().retry(workspace().notices.find(notice => notice.intent)!); });
+  expect(prompt(view(), "builder").prompt).toBe("Mine.");
+  const clean = async () => {
+    await openEditor(user);
+    expect(dialog().queryByText(/changed since you began/)).toBeNull();
+    expect(dialog().queryByRole("button", { name: "Discard what I wrote" })).toBeNull();
+  };
+  await clean();
+  await write(user, editor(), "Mine again.");
+  await user.click(save("Save the role prompt"));
+  await expect.poll(() => screen.queryByRole("dialog")).toBeNull();
+  await clean();
+  expect(editor()).toHaveValue("Mine again.");
+  expect(workspace().drafts).not.toHaveProperty(["role-prompt.builder"]);
 });
 
 test("a change in another tab is said at once, refused as stale, and the text is kept to compare", async () => {
