@@ -186,6 +186,7 @@ const lines = (list: HTMLElement) => within(list).getAllByRole("listitem").map(i
 
 test("only the limit from orchestrator to builder says what it does to tasks, and whom it holds back", async () => {
   const { user, dialog, pick, list } = await start({ change: atTierC("iris") });
+  const already = "Now they ask already, because no orchestrator and builder are both at tier C.";
   await pick("Orchestrators");
   await pick("Reviewers");
   const tasks = "Tasks from orchestrators to builders then ask you before push, merge, upload and spend too.";
@@ -193,10 +194,12 @@ test("only the limit from orchestrator to builder says what it does to tasks, an
   const own = lines(list()!).filter(text => text!.includes("Tasks from"));
   expect(own).toHaveLength(1);
   expect(own[0]).toMatch(/^Adds a limit from orchestrator to builder with tier B\./);
-  expect(own[0]!.endsWith(tasks)).toBe(true);
+  expect(own[0]!.endsWith(already)).toBe(true);
+  expect(list()).not.toHaveTextContent(tasks);
   // With the new session both sides have one.
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
   expect(list()).toHaveTextContent(`${tasks} Now they do not where both agents are at tier C: Iris, Juniper.`);
+  expect(list()).not.toHaveTextContent(already);
   expect(dialog.queryByText(/caps the work/)).toBeNull();
   // Without that direction nothing changes for tasks.
   await pick("Orchestrators");
@@ -245,13 +248,29 @@ test("while the limits are sent the button says Close, and a limit that was skip
   } });
   await pick("Reviewers");
   await go();
-  expect(dialog.getByText("If you close this, the limits are still added.")).toBeVisible();
+  // No answer to the start yet. If it is refused, no limit follows.
+  expect(dialog.queryByText("If you close this, the limits are still added.")).toBeNull();
   expect(dialog.queryByRole("button", { name: "Keep as is" })).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Close" }));
   open();
   expect(await screen.findByText("The limit from reviewer to builder was not added. There is one with tier A now, and it stays as it is.")).toBeVisible();
   // Only the one of the other window.
   expect(sent.filter(intent => intent.kind === "route")).toHaveLength(1);
+});
+
+test("once the session has started, the dialog says that closing it does not stop the limits", async () => {
+  const { wait, open } = gate();
+  const { dialog, pick, go, closed } = await start({ answer: async (intent, real) => {
+    if (intent.kind === "route") await wait;
+    return real();
+  } });
+  await pick("Reviewers");
+  await go();
+  expect(await dialog.findByText("If you close this, the limits are still added.")).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Close" })).toBeVisible();
+  open();
+  await closed();
+  expect((await limits())["reviewer builder"]).toBe("B");
 });
 
 test("a session start without an answer tells a closed dialog's operator that no limit follows", async () => {

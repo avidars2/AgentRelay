@@ -74,6 +74,8 @@ function Form(props: Props & { close: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const [sending, setSending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
+  // The first action is confirmed and the ones after it are being sent.
+  const [following, setFollowing] = useState(false);
   // What was not done after the confirmed action.
   const [left, setLeft] = useState<string[]>([]);
   const mounted = useRef(true);
@@ -95,7 +97,9 @@ function Form(props: Props & { close: () => void }) {
     setSending(true);
     const result = await submit(body);
     props.onDone?.(result);
-    const undone = result.status === "confirmed" && props.after ? await props.after.run(seen, result.version) : [];
+    const follows = result.status === "confirmed" && props.after !== undefined;
+    if (follows && mounted.current) setFollowing(true);
+    const undone = follows ? await props.after!.run(seen, result.version) : [];
     // Closed while waiting. The notice reports it, and a dialog opened since
     // then must stay.
     if (!mounted.current) {
@@ -105,6 +109,7 @@ function Form(props: Props & { close: () => void }) {
       return;
     }
     setSending(false);
+    setFollowing(false);
     if (undone.length) setLeft(undone);
     else if (result.status === "confirmed") props.close();
     else setOutcome(result);
@@ -131,7 +136,7 @@ function Form(props: Props & { close: () => void }) {
         <strong>Confirmed, but not everything after it was done.</strong>
         <ul>{left.map(text => <li key={text}>{text}</li>)}</ul>
       </div>}
-      {sending && props.after && <p role="status">{props.after.pending}</p>}
+      {following && props.after && <p role="status">{props.after.pending}</p>}
     </div>
     <div className="dialog-actions">
       <Button tone="quiet" onClick={props.close}>{locked || (sending && props.after) ? "Close" : props.leave ?? "Keep as is"}</Button>
