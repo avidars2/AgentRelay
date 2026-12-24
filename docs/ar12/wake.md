@@ -48,8 +48,9 @@ last route and follows the same rules, but the dashboard promises nothing for it
   that running, because the service then takes both for ended. The launcher of the npm package waits
   for its program.
 - **Limit.** 30 wakes in any 60 minutes for each agent at first. The operator can
-  set 1 to 60 for each agent. A wake costs the chat a turn of two or three model
-  calls and covers all texts, so more than one a minute would only spend usage.
+  set 1 to 120 for each agent, for example for an orchestrator that hears from many builders. A
+  wake costs the chat a turn of two or three model calls and covers all texts that wait. The plugin of
+  Claude Code submits one notice a minute at most, so such a chat stays at about 60. The page says so.
 - **Limit of the workspace.** 100 wakes in any 60 minutes for all agents together at first.
   The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
@@ -88,9 +89,12 @@ sliding hour. So it survives a restart too.
   first, and among equals the one whose text has waited longest. The same holds after a freeze. An agent
   that cannot be woken at that moment, for example a Codex chat in a turn or a chat between two
   calls of `listen`, does not keep its place. Others take it. A chat that itself calls `listen`, with a
-  text it has not read, is answered at once when there is room.
-- **1 to 600.** 600 is ten agents at the highest limit of an agent. A total that is as high as the
-  limits of all agents together stops nothing, and the page says so, also before it is saved.
+  text it has not read, is answered at once when there is room. So after a start of the service the
+  first chat to connect again gets the room, and not the one with the fewest wakes.
+- **1 to 600.** 600 is twenty agents at the start value, or five at the highest limit of an agent. A
+  total stops nothing when it is as high as the limits of all agents that may be woken now, added up. The
+  page says so, also before it is saved, but not while the total is reached. Five agents at 120 make 600, so
+  above that sum even the highest total still holds.
 - **Only the operator** changes it, with the action `wake_total` on the page. It is no authority over
   tasks, so approvals stay valid. No call of a chat and no frame of another machine names it.
 - **Each machine has its own.** A wake counts only on the machine where the chat joined. Two paired
@@ -221,7 +225,7 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   Antigravity chat returns too, and that starts a turn. It happens once for each open
   `listen`. It is not counted as a wake.
 - `dash_wakes`, the table of all wakes, is never shortened. An agent can add at most
-  60 wakes an hour and one refusal for each text.
+  120 wakes an hour and one refusal for each text.
 - The plugin may submit a notice for a text that the chat has read meanwhile, for example
   while the notice waited for its minute. That costs one turn that finds nothing, and
   the wake counts as read.
@@ -229,8 +233,11 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
   nothing.** The mod listens while its first notice waits for the end of the turn, so it hears of the second
   text and submits another notice a minute later, although one `inbox` call read both. That costs one
   turn. It could be avoided if `$.prompt.submit` resolves when the turn starts, which nobody has seen yet.
-- **The limit of the workspace counts wakes, not turns.** The last `listen` of an Antigravity chat, the
-  first point above, starts a turn that no limit counts or stops.
+- **Both limits count wakes, not turns.** Two kinds of turn are in neither count. The first is
+  the `listen` of an Antigravity chat that ends for good, as in the first point above. By decision that is no wake.
+  The second is a chat that goes on calling `listen` after it was told not to. Each call is answered at once
+  with the same words. If its client starts a turn for each such answer, that is a loop which only the
+  user can stop. It spends the usage of that chat alone. Nobody has tried it with a real client.
 
 ## What was seen
 

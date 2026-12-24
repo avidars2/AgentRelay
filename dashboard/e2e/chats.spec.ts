@@ -124,7 +124,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await waking.getByLabel(/Most wakes in one hour/).fill("900");
     await waking.getByRole("button", { name: "Save waking" }).click();
     // The service decides, the page only shows its answer.
-    await expect(waking.getByRole("alert")).toContainText("Choose at most 60 wakes an hour.");
+    await expect(waking.getByRole("alert")).toContainText("Choose at most 120 wakes an hour.");
     // Off depends on no number, so the refused one does not matter any more.
     await waking.getByRole("checkbox").uncheck();
     await look(page, `${design}-waking`);

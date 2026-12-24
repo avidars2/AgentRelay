@@ -89,7 +89,7 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
   wake: { from: "Joined chats", allow: s => wake(s, "iris", true, 5),
-    deny: s => wake(s, "iris", true, 61), code: "invalid" },
+    deny: s => wake(s, "iris", true, 121), code: "invalid" },
   wake_all: { from: "Joined chats", allow: s => ({ kind: "wake_all", enabled: false, ...rules(s) }),
     deny: () => ({ kind: "wake_all", enabled: true, policyVersion: 1 }), code: "stale" },
   wake_total: { from: "Joined chats", allow: s => ({ kind: "wake_total", perHour: 40, ...rules(s) }),

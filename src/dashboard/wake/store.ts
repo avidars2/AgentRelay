@@ -6,12 +6,12 @@ import type { HistoryEntry, HistoryPage, HistoryQuery, WakeCount, WakeRoute, Wak
 type WakeOutcome = WakeCount["outcome"];
 const hour = 3_600_000;
 const day = 24 * hour;
-// first: the start value of AR12. most: one a minute. A wake costs the chat at
-// least one turn of two or three model calls, and one wake covers every text
-// that waits, so more would only spend usage.
-export const wakeLimits = { first: 30, most: 60 } as const;
-// The same for the whole workspace. first: the owner's choice. most: ten agents
-// at their highest limit. Above that nothing would hold the sum any more.
+// first: the start value of AR12. most: the owner's choice, for example for an
+// orchestrator that hears from many builders. A wake costs the chat at least one
+// turn of two or three model calls, and one wake covers every text that waits.
+export const wakeLimits = { first: 30, most: 120 } as const;
+// The same for the whole workspace. first: the owner's choice. most: twenty
+// agents at their start value, or five at their highest limit.
 export const totalLimits = { first: 100, most: 600 } as const;
 const daysShown = 7;
 

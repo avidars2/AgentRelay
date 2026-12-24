@@ -108,7 +108,7 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
   expect(reason(done(few, { kind: "freeze", enabled: true, ...rules(few) }))).toMatch(/frozen/);
   // The number that goes with it never stops turning waking off.
   expect(agent(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 900, policyVersion: 1 }), "iris").wake)
-    .toEqual({ enabled: false, perHour: 60 });
+    .toEqual({ enabled: false, perHour: 120 });
   // Approvals given before stay good, because no authority changed.
   expect(few.view.policyVersion).toBe(start.view.policyVersion);
 });

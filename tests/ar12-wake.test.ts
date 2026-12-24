@@ -212,9 +212,9 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await settle();
   const waking = () => (f.view() as unknown as { waking: object }).waking;
   const total = (lastHour: number) => ({ perHour: 100, most: 600, lastHour, roomAt: null });
-  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 60, total: total(0) });
+  assert.deepEqual(waking(), { enabled: true, perHour: 30, mostPerHour: 120, total: total(0) });
   await act(f, { kind: "wake_all", enabled: false });
-  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 60, total: total(0) });
+  assert.deepEqual(waking(), { enabled: false, perHour: 30, mostPerHour: 120, total: total(0) });
   await tell(f, sable.id, "One");
   await tell(f, iris.id, "One");
   await codex.ran(0);
@@ -235,7 +235,7 @@ test("each switch stops the wakes of Codex and of a chat that listens", slow, as
   await act(f, { kind: "wake", agentId: iris.id, enabled: false, perHour: 7 });
   await act(f, { kind: "wake_all", enabled: false });
   await f.restart();
-  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 60, total: total(2) }]);
+  assert.deepEqual([reported(f, "Iris").wake, waking()], [{ enabled: false, perHour: 7 }, { enabled: false, perHour: 30, mostPerHour: 120, total: total(2) }]);
   open = watch(await chat(f, iris.who.identity, claudeHello("session-iris")));
   await settle();
   assert.equal(open.done, false);
@@ -494,9 +494,9 @@ test("the settings follow the rules of the page", slow, async t => {
   refused(await wake(stale), "stale");
   // Off never fails because of the number that goes with it.
   confirmed(await wake({ enabled: false, perHour: 500 }));
-  assert.deepEqual(reported(f, "Sable").wake, { enabled: false, perHour: 60 });
+  assert.deepEqual(reported(f, "Sable").wake, { enabled: false, perHour: 120 });
   confirmed(await wake({ ...stale, enabled: false }));
-  refused(await wake({ perHour: 61 }), "invalid");
+  refused(await wake({ perHour: 121 }), "invalid");
   refused(await wake({ perHour: 0 }), "invalid");
   refused(await wake({ agentId: "nobody" }), "unknown_target");
   confirmed(await f.submit({ kind: "wake_all", enabled: false, ...stale }));
@@ -505,11 +505,14 @@ test("the settings follow the rules of the page", slow, async t => {
   // A start that asks for too much starts nothing.
   const waiting = await chat(f);
   refused(await f.submit({ kind: "grant", clientId: waiting.fingerprint, name: "Iris", role: "reviewer", tier: "B", confirmed: false,
-    durationMs: 2 * hour, wake: { enabled: true, perHour: 61 } }), "invalid");
+    durationMs: 2 * hour, wake: { enabled: true, perHour: 121 } }), "invalid");
   assert.equal(f.agent("Iris"), undefined);
   const { entries } = await f.history();
   assert.deepEqual(entries.filter(item => item.action.startsWith("wake")).map(item => item.summary),
     ["AgentRelay wakes no chat any more. Texts wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its texts wait.")]);
+  // The highest value itself is accepted.
+  confirmed(await wake({ perHour: 120 }));
+  assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 120 });
 });
 
 test("an agent that comes back does not share its chat with itself", slow, async t => {

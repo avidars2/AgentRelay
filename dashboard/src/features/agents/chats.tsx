@@ -93,6 +93,8 @@ export function WakeFields({ draft, change, most, claims }: {
     <label className="check"><input type="checkbox" checked={draft.enabled}
       onChange={event => change({ ...draft, enabled: event.target.checked })} />Wake this chat when a text waits</label>
     {hint && <p className="agent-why">{hint}</p>}
+    {draft.enabled && claims?.wake === "claude-code" && (wholeNumber(draft.perHour) ?? 0) > 60 &&
+      <p className="agent-why">The Claude Code plugin sends at most one notice a minute, so this chat is woken about 60 times an hour at most.</p>}
     {draft.enabled && <Field label="Most wakes in one hour" hint={"Each wake costs a few model calls of that chat." +
       (most === null ? "" : ` The service accepts up to ${most}.`)}>
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
@@ -253,7 +255,8 @@ function WakeTotalRow() {
     {total.roomAt !== null && <span className="agent-why"><strong>The workspace reached its wakes for this hour.</strong> No chat is
       woken, and texts wait. There is room again at {clockFrom(total.roomAt)}.{chats > 0 &&
         ` Texts wait for ${count(chats, "chat")} now. Those with the fewest wakes go first.`}</span>}
-    {idle && <span className="text-muted">{idle}</span>}
+    {/* A revoked agent leaves its wakes in the count and its limit out of the sum. */}
+    {total.roomAt === null && idle && <span className="text-muted">{idle}</span>}
     <ActionDialog kind="wake_total" title="Change the total of wakes" confirm="Save the total" trigger="Change the total" triggerTone="quiet"
       impact={seen => {
         const now = seen.waking!.total;

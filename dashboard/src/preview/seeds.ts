@@ -48,7 +48,7 @@ export type Story = {
 
 const sameChat = { client: "codex", version: "0.180.0", folder: "/work/website", wake: "codex", thread: "website" } as const;
 // The start values of the service. What is spent is counted from the events.
-const waking = { enabled: true, perHour: 30, mostPerHour: 60, total: { perHour: 100, most: 600, lastHour: 0, roomAt: null } };
+const waking = { enabled: true, perHour: 30, mostPerHour: 120, total: { perHour: 100, most: 600, lastHour: 0, roomAt: null } };
 const joinedOnly: Capability = { available: false, reason: "No chat of this workspace has joined through a connector." };
 export const noChats = { wake: joinedOnly, wake_all: joinedOnly, wake_total: joinedOnly, chain: joinedOnly, chain_resume: joinedOnly };
 

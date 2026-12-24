@@ -438,9 +438,25 @@ test("a total above the limits of all agents is called idle, and a limit above t
   show(view => { view.waking!.total.perHour = 122; });
   expect(panelText()).toHaveTextContent("This total stops nothing now: the limits of the 5 agents that may be woken allow 122 together.");
   cleanup();
+  // Wakes of agents that are gone can fill it all the same. Then it does stop something.
+  show(view => { Object.assign(view.waking!.total, { perHour: 122, lastHour: 122, roomAt: view.now }); });
+  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour.");
+  expect(panelText()).not.toHaveTextContent("stops nothing");
+  cleanup();
   const { user } = show(view => { view.waking!.total.perHour = 10; });
   const dialog = await openText(user, "Change waking");
   expect(dialog.getByText("The whole workspace may have only 10 wakes an hour, so that limit comes first.")).toBeVisible();
+});
+
+test("a limit that the Claude Code plugin cannot reach says so", async () => {
+  const { user } = show();
+  const dialog = await openText(user, "Change waking");
+  const field = dialog.getByLabelText(/Most wakes in one hour/);
+  expect(dialog.getByText(/The service accepts up to 120\./)).toBeVisible();
+  expect(dialog.queryByText(/at most one notice a minute/)).toBeNull();
+  await user.clear(field);
+  await user.type(field, "120");
+  expect(dialog.getByText(/The Claude Code plugin sends at most one notice a minute/)).toBeVisible();
 });
 
 test("the controls for waking say why they are unavailable", async () => {
