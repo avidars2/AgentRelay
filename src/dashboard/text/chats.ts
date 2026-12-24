@@ -54,6 +54,7 @@ const reasons = {
   unsaid: "The other computer has not said over this link that both are your own. The text is sent when it has.",
   unsaidThere: "The computer of its sender has not said over this link that both are your own. It is handed over when it has.",
   frozenBack: "This computer or the other one is frozen. The answer goes there after a resume.",
+  nameless: "Not sent. It is not known any more which text of yours from the other computer this answers. You can read it here.",
   notOwn: "Not sent. That computer is not marked as your own any more.",
   senderGone: "Not sent. The access of its sender was revoked."
 };
@@ -168,7 +169,10 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     SELECT substr(m.operation, 5, 32), substr(m.operation, 38), m.seq, d.agent, m.at
     FROM dash_messages m JOIN dash_deliveries d ON d.message = m.seq
     WHERE m.at >= ? AND m.operation LIKE 'own:%' AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
-  const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?`));
+  // Not those of his texts: a chat can answer one as long as it has a session, and
+  // the answer must name the text on both computers.
+  const prune = ["out", "in"].map(way => db.prepare(`DELETE FROM dash_link_${way} WHERE at < ?
+    AND NOT EXISTS (SELECT 1 FROM dash_messages m WHERE m.seq = message AND m.sender = 'operator')`));
   // Texts of this machine whose outcome can still change. Open ones come first.
   const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
       CASE WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END AS role
@@ -373,11 +377,13 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       const name = delivery.split(":")[0]!;
       const message = Number(name.slice(2));
       const { ackRequested, replyTo } = messages!.read(name)!;
+      const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
+      // The other computer takes an answer only with the name of his text.
+      if (chat === null && !answered) return { state: "unsupported", reason: reasons.nameless };
       // The same text keeps its name, so the other machine knows it again.
       const id = String(idOf.get(message, agent, machine, peer.fingerprint)?.id ?? token());
       for (const old of prune) old.run(clock() - keepMs);
       addOut.run(id, machine, peer.fingerprint, message, agent, clock());
-      const answered = replyTo === null ? undefined : inOf.get(machine, Number(replyTo.slice(2)));
       const rest = { id, text, ageMs: Math.max(0, Math.round(maxHoldMs - (expires - clock()))), ack: ackRequested,
         replyTo: answered ? String(answered.id) : null };
       const byOperator = sender === "operator";
@@ -694,14 +700,14 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       restore.run(clock() - openMs);
       restoreOwn.run(clock() - openMs);
       // Texts that waited when the last service ended.
+      own.adoptAll();
+      for (const agent of remotes.keys()) kinds.settle(agent, "remote");
       for (const agent of remotes.keys()) if (rules.grantOf(agent)) blocked.set(agent, "");
       for (const { id } of devices.list()) if (own.agreed(id)) blocked.set(operatorAt(id), "");
     },
 
     // The link to a trusted machine works.
     up(machine: string) {
-      own.adoptAll();
-      for (const agent of remotes.keys()) kinds.settle(agent, "remote");
       const { fingerprint } = devices.list().find(item => item.id === machine)!;
       const peer: Peer = { fingerprint: fingerprint!, chats: new Map(), told: [], current: false, spoke: false, seen: null, listed: null, out: new Map(),
         refused: new Map(), held: new Set(), list: nothing(), state: nothing(), named: new Set(), returns: new Map(), due: false, planned: false };

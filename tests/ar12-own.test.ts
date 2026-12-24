@@ -472,6 +472,36 @@ test("his text reaches a chat of the other computer under his name and that comp
   away.settled("a text from the other computer");
 });
 
+test("a chat can answer his text also days later, and an answer without its text ends with a plain reason", slow, async t => {
+  const { host, away, sable, iris, irisThere, awayId } = await own(t);
+  confirmed(await away.submit({ kind: "session", agentId: iris.id, durationMs: 604_800_000, confirmed: false }));
+  confirmed(await host.submit({ kind: "session", agentId: sable.id, durationMs: 604_800_000, confirmed: false }));
+  await until(() => host.agent("Iris").session!.expires > host.time.clock() + 100 * hour, "the longer session");
+  for (const text of ["First", "Second"]) {
+    await tell(host, irisThere, text);
+    await waits(away, text);
+  }
+  const [first, second] = (await iris.call("inbox")).texts!;
+  await becomes(host, "Second", "delivered");
+  for (const f of [host, away]) f.time.advance(25 * hour);
+  await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
+  // Each text that crosses clears what is old, on both computers.
+  await write(sable, irisThere, "Of a chat");
+  await waits(away, "Of a chat");
+  await iris.call("reply", { opId: opId(), message: first!.message, text: "Days later" });
+  await until(() => host.view().messages.some(item => item.text === "Days later"), "the answer");
+  assert.equal(host.view().messages.find(item => item.text === "Days later")!.replyTo, host.view().messages.find(item => item.text === "First")!.id);
+  // A store that lost the name of his text sends nothing that the other one refuses.
+  await edited(away, "DELETE FROM dash_link_in");
+  const back = await chat(away, iris.identity);
+  await meanwhile([host, away], () => ownOf(away, away.view().machines.find(item => !item.host)!.id).counts, "the marks");
+  await back.call("reply", { opId: opId(), message: second!.message, text: "Without its text" });
+  const cut = () => away.view().messages.find(item => item.text === "Without its text")!.deliveries.find(item => item.agent.startsWith("operator@"))!;
+  await until(() => cut().state === "unsupported", "the end of it");
+  assert.match(cut().reason!, /You can read it here/);
+  assert.equal(host.view().messages.some(item => item.text === "Without its text"), false);
+});
+
 test("freeze and pause on either computer hold his text, and one that looks like a password never leaves", slow, async t => {
   const { host, away, iris, irisThere } = await own(t);
   refused(await host.submit({ kind: "message", to: { kind: "agent", id: irisThere }, text: "Use ghp_" + "a1B2".repeat(9), taskId: null, replyTo: null,
