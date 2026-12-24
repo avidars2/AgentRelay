@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Agent, EndedChain, WakeSetting } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Chip, Facts, Field, Unknown } from "../../components/ui";
+import { elsewhere } from "../../shared/elsewhere";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, type FlowOf } from "./actions";
@@ -14,6 +15,11 @@ import {
 export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
   ? <Chip tone={agent.reach.way.startsWith("wakes") ? "ok" : "neutral"}>{capital(agent.reach.way)}</Chip>
   : <Unknown>Way not reported</Unknown>;
+
+// Where a chat joined that another computer speaks for.
+export const Elsewhere = ({ place }: { place: string }) =>
+  <span className="agent-row"><Chip>On another computer</Chip><span>{place}</span></span>;
+export const hereOnly = (place: string) => `Only texts of this computer. What else waits on ${place} is not known here.`;
 
 // How a waiting text reaches this agent now, and why nothing can wake it.
 export function ReachFacts({ agent }: { agent: Agent }) {
@@ -53,7 +59,9 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
   const texts = waitingTexts(view, agent.id);
   const total = waitingCount(view, agent);
   const lapsed = agent.textsLapsed ? <span className="agent-why">{lapsedText(agent.textsLapsed)}</span> : null;
-  if (!total) return <span className="agent-stack"><span>None</span>{lapsed}</span>;
+  const place = elsewhere(view, agent);
+  const only = place !== null && <span className="text-muted">{hereOnly(place)}</span>;
+  if (!total) return <span className="agent-stack"><span>None</span>{only}{lapsed}</span>;
   const more = total - Math.min(texts.length, textsShown);
   return <span className="agent-stack"><ul className="agent-texts" aria-label={`Texts that wait for ${agent.name}`}>
     {texts.slice(0, textsShown).map(message => <li key={message.id}>
@@ -63,7 +71,7 @@ export function WaitingTexts({ agent }: { agent: Agent }) {
         onClick={() => go("Messages", { message: message.id })}>Open in Messages</Button>
     </li>)}
     {more > 0 && <li>{count(more, texts.length ? "more text" : "text")} {more === 1 ? "waits" : "wait"}</li>}
-  </ul><span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
+  </ul>{only}<span className="text-muted">{refusals.reader_full}</span>{lapsed}</span>;
 }
 
 export type WakeDraft = { enabled: boolean; perHour: string };
@@ -236,18 +244,19 @@ export const AgentWaking = standalone(function AgentWaking() {
 // For an overview: each chat that joined, how text reaches it and what waits.
 export function AgentChats() {
   const { view, go } = useWorkspace();
-  const chats = view.agents.filter(agent => agent.claims || agent.wake);
+  const chats = view.agents.filter(agent => agent.claims || agent.wake || elsewhere(view, agent));
   if (!chats.length) return null;
   return <section className="agent-chats" aria-label="Chats that joined">
     <h2>Chats that joined</h2>
     <EndedChains open={false} />
     <ul>{chats.map(agent => {
-      const texts = waitingTexts(view, agent.id), total = waitingCount(view, agent);
+      const texts = waitingTexts(view, agent.id), total = waitingCount(view, agent), place = elsewhere(view, agent);
       return <li key={agent.id}>
         <span className="agent-row"><button type="button" className="agent-link"
-          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button><WayChip agent={agent} /></span>
+          onClick={() => go("Agents", { agent: agent.id })}>{agent.name}</button>{place === null ? <WayChip agent={agent} /> : <Elsewhere place={place} />}</span>
         {total > 0 && <span>{count(total, "text")} {total === 1 ? "waits" : "wait"}
           {texts[0] && `, the oldest from ${ago(view, texts[0].at)}`}</span>}
+        {place !== null && <span className="text-muted">{total > 0 && `${hereOnly(place)} `}Only that computer can wake it.</span>}
         {!!agent.textsLapsed && <span className="agent-why">{lapsedText(agent.textsLapsed)}</span>}
         {agent.wakeShared ? <span className="agent-why">Another agent names the same Codex chat, so neither is woken</span>
           : agent.reach?.reason && <span className="text-muted">{agent.reach.reason}</span>}
@@ -256,8 +265,11 @@ export function AgentChats() {
   </section>;
 }
 
-export const ClaimFacts = ({ claims }: { claims: Agent["claims"] }) => claims
-  ? <span className="agent-stack"><span>{saysItIs(claims)}</span>
+// from: the other computer, for a chat that joined there. All of this is then
+// the word of that computer, which sends only the last name of the folder.
+export const ClaimFacts = ({ claims, from = null }: { claims: Agent["claims"]; from?: string | null }) => claims
+  ? <span className="agent-stack"><span>{saysItIs(claims, from)}</span>
     {claims.folder === null ? <Unknown>Folder not said</Unknown>
-      : <span>Says it works in <code>{visible(claims.folder)}</code></span>}</span>
-  : <Unknown>It said nothing about itself</Unknown>;
+      : <span>{from === null ? "Says it works in" : `${from} says it works in a folder named`} <code>{visible(claims.folder)}</code></span>}
+    {from !== null && <span className="text-muted">This computer cannot check that.</span>}</span>
+  : <Unknown>{from === null ? "It said nothing about itself" : `${from} says nothing about it now`}</Unknown>;

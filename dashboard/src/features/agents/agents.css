@@ -73,7 +73,7 @@
   .agent-task { display: grid; gap: .25rem; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: var(--round); }
   .agent-evidence { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
 
-  .agent-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; }
+  .agent-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: start; gap: .75rem; }
   .agent-preview { display: grid; gap: .5rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: var(--round); background: var(--bg); }
   .agent-affected ul { margin-top: .125rem; }
   .agent-tasks { display: grid; gap: .375rem; }

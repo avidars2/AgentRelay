@@ -2,6 +2,8 @@
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
 import { capability, sessionPresets, type Agent, type IntentBody, type Machine } from "../contracts";
+import { onlySupporting } from "../shared/elsewhere";
+import { held } from "../shared/held";
 import { wakeSetting } from "./chats";
 import { followRole } from "./messages";
 import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
@@ -53,6 +55,8 @@ function endSession(state: State, agent: Agent) {
   agent.session = null;
   // Nothing is known of its chat any more, and it stands in the way of no other.
   for (const key of ["claims", "reach", "wake", "wakes", "wakeShared"] as const) delete agent[key];
+  if (state.away[agent.id]) agent.messaging = { available: false, reason: held.ended };
+  delete state.away[agent.id];
   if (agent.primary) state.revokedHolders[agent.role] = agent.id;
   agent.primary = false;
   return interruptRunning(state, agent, "operator");
@@ -97,16 +101,19 @@ export function grant(state: State, body: Body<"grant">) {
   const taken = (id: string) => ["operator", "service"].includes(id) || !!findAgent(view, id);
   let id = base;
   for (let count = 2; taken(id); count++) id = `${base}-${count}`;
+  const remote = !!client.claims && !machine?.host;
   const agent: Agent = {
     id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
     provider: null, model: null, usage: null, reportsTo: null,
     session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
     // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
     ...client.claims && { claims: client.claims },
-    ...client.claims && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
+    ...client.claims && !remote && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
       wakes: { lastHour: 0, days: [] } }
   };
-  const first = !primaryOf(view, body.role);
+  // The primary orchestrator gets copies, and a copy never leaves this computer.
+  const first = !primaryOf(view, body.role) && !(remote && body.role === "orchestrator");
+  if (remote) state.away[id] = client.claims!;
   view.agents.push(agent);
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
@@ -117,6 +124,7 @@ export function grant(state: State, body: Body<"grant">) {
 export function changeRole(state: State, body: Body<"role">) {
   const { view } = state;
   const agent = activeAgent(view, body.agentId);
+  need(!body.primary || body.role !== "orchestrator" || !state.away[agent.id], "forbidden", onlySupporting);
   const before = agent.role;
   const wasPrimary = agent.primary;
   // Tier C was confirmed for the old role, so it never follows into another one.
@@ -153,6 +161,7 @@ export function replace(state: State, body: Body<"replace">) {
   // The role of the replacement decides what it takes over, because the
   // replaced agent may have left the role that these tasks came from.
   const directs = next.role === "orchestrator";
+  need(!takesOver || !directs || !state.away[next.id], "forbidden", onlySupporting);
   // The caller drops this draft when any task is refused, so nothing moves alone.
   for (const { taskId, taskVersion } of body.tasks) {
     const task = findTask(state, taskId);

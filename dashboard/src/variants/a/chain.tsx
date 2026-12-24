@@ -1,6 +1,7 @@
 import { AgentChip, Button, Chip, Empty, Progress, Unknown } from "../../components/ui";
 import type { Agent } from "../../contracts";
 import { count, roleName } from "../../features/agents/model";
+import { elsewhere } from "../../shared/elsewhere";
 import { agentStatus, resetText, usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { moveCursor, onActivate } from "./cursor";
@@ -28,9 +29,10 @@ function Row({ link, stop, selected }: { link: Link; stop: boolean; selected: bo
   const { agent, boss, level, rails } = link;
   const work = currentWork(view, agent);
   const machine = agent.machine === null ? null : nameOf(agent.machine);
+  const away = elsewhere(view, agent) !== null;
   const top = agent.role === "orchestrator" && agent.primary;
   const label = [agent.name, roleName(agent), boss ? `directed by ${boss.name}` : top ? "top of the hierarchy" : "reporting line not reported",
-    agentStatus(agent).label, sessionLine(view, agent), machine ?? "machine not reported", agent.model ?? "model not reported",
+    agentStatus(agent).label, sessionLine(view, agent), machine ?? "machine not reported", away ? "chat on another computer" : agent.model ?? "model not reported",
     work ? `${work.title}, ${work.note}${work.more ? `, ${work.more} more open` : ""}` : "no open work", usageText(agent)].join(", ");
   return <li role="treeitem" className="cc-row cc-agent" data-row={agent.id} data-kind="agent" aria-label={label}
     aria-level={level} aria-posinset={link.position} aria-setsize={link.siblings} aria-selected={selected}
@@ -44,7 +46,7 @@ function Row({ link, stop, selected }: { link: Link; stop: boolean; selected: bo
     </span>
     <span className="cc-cell"><AgentChip agent={agent} /><small>{sessionLine(view, agent)}</small></span>
     <span className="cc-cell"><span>{machine ?? <Unknown>Machine not reported</Unknown>}</span>
-      <small>{agent.model ?? <Unknown>Model not reported</Unknown>}</small></span>
+      <small>{away ? "Another computer" : agent.model ?? <Unknown>Model not reported</Unknown>}</small></span>
     <span className="cc-cell">{work ? <><span>{work.title}</span>
       <span className="cc-work"><Chip tone={work.tone}>{work.note}</Chip>{work.more > 0 && <small>+{work.more} open</small>}</span></>
       : <span className="text-muted">No open work</span>}</span>

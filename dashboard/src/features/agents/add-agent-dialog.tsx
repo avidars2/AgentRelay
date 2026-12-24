@@ -5,7 +5,7 @@ import { returnFocus } from "../../components/focus";
 import { useOverlay } from "../../components/overlay";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
-import { parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
+import { paired, parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
 
 function CopyBlock({ snippet: { label, text, into } }: { snippet: Snippet }) {
   // Said only after the browser confirms. A refusal leaves the text to select.
@@ -74,6 +74,11 @@ export function AddAgent() {
                   {step.snippets?.map(snippet => <CopyBlock key={snippet.label} snippet={snippet} />)}</li>)}
               </ol>
             </section>)}
+            <section className="agent-part">
+              <h3>A chat on another paired computer</h3>
+              <ol className="agent-steps" aria-label="A chat on another paired computer">
+                {paired.map(text => <li key={text}><p>{text}</p></li>)}</ol>
+            </section>
           </div>
           <div className="dialog-actions"><Button onClick={() => setOpen(false)}>Close</Button></div>
         </Dialog.Content>

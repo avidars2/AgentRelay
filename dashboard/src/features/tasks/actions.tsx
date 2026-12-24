@@ -4,6 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
+import { elsewhere, noTasks } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
@@ -168,7 +169,9 @@ function Impact({ action, task, seen, inputs }: {
       const waiting = waitingOn(seen, task).map(id => findTask(seen, id)?.title ?? id);
       will.push(builder ? `Offers ${title}, revision ${task.revision}, to ${builder.name}, the primary builder.`
         : `Offers ${title}, revision ${task.revision}, to the primary builder. No primary builder is in this view, so nobody may take it yet.`);
-      if (builder && builder.state !== "waiting" && builder.state !== "working") {
+      if (builder && elsewhere(seen, builder)) {
+        will.push(`${builder.name} joined on ${elsewhere(seen, builder)}. ${noTasks} This one stays offered until you make another builder primary.`);
+      } else if (builder && builder.state !== "waiting" && builder.state !== "working") {
         will.push(`${builder.name} is “${agentStatus(builder).label}” now and may not answer soon.`);
       }
       will.push("The task shows “Offered” until the builder accepts it. Delivery alone is not acceptance.");
@@ -266,7 +269,8 @@ function Impact({ action, task, seen, inputs }: {
       will.push("Approval for the work is asked again.");
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);
       wont.push(`${owner} keeps its role and its other tasks.`);
-      extra = <Field label="New owner" hint="Builders with a working session, other than the owner and the directing agent.">
+      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." +
+        (seen.agents.some(agent => agent.role === "builder" && elsewhere(seen, agent)) ? ` ${noTasks}` : "")}>
         <select required value={inputs.target} onChange={event => inputs.setTarget(event.target.value)}>
           <option value="">Choose a builder</option>
           {targets.map(agent => <option key={agent.id} value={agent.id}>{agentLine(seen, agent)}</option>)}

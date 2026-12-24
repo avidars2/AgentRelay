@@ -3,6 +3,7 @@
 import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
+import { elsewhere, noTasks } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
@@ -38,9 +39,11 @@ export function sessionGate(view: WorkspaceView, agent: Agent): Capability {
   }
   return { available: true };
 }
-// Only a builder owns handed-over work.
-export const takeoverGate = (view: WorkspaceView, agent: Agent): Capability => agent.role === "builder"
-  ? sessionGate(view, agent) : { available: false, reason: "Only a builder can take over a task." };
+// Only a builder of this computer or a guest owns handed-over work.
+export const takeoverGate = (view: WorkspaceView, agent: Agent): Capability =>
+  elsewhere(view, agent) ? { available: false, reason: noTasks }
+    : agent.role === "builder" ? sessionGate(view, agent)
+    : { available: false, reason: "Only a builder can take over a task." };
 export const firstBlock = (...gates: Capability[]): Capability =>
   gates.find(gate => !gate.available) ?? { available: true };
 
@@ -54,6 +57,9 @@ export const finishedWork = (view: WorkspaceView, agentId: string) =>
 // the agent directs, a builder what it owns. A reviewer takes over no task.
 export const transferable = (view: WorkspaceView, agent: Agent, role: Role = agent.role) =>
   role === "orchestrator" ? directedWork(view, agent.id) : role === "builder" ? ownedWork(view, agent.id) : [];
+// The same for one replacement. No task goes to a chat on another computer.
+export const passable = (view: WorkspaceView, agent: Agent, next: Agent) =>
+  elsewhere(view, next) ? [] : transferable(view, agent, next.role);
 // Offered and not yet accepted. The primary builder is the one who accepts it.
 export const offeredWork = (view: WorkspaceView) =>
   view.tasks.filter(task => task.phase === "delivered" && task.owner === null);
@@ -113,8 +119,10 @@ export function roleImpact(view: WorkspaceView, agent: Agent, role: Role, primar
 }
 
 // A new session becomes primary only when no primary of its role has an
-// active session.
-export function startPosition(view: WorkspaceView, role: Role) {
+// active session. A chat on another computer never becomes primary orchestrator:
+// whoever holds that place keeps it, also after an ended session.
+export function startPosition(view: WorkspaceView, role: Role, away = false) {
+  if (away && role === "orchestrator") return { becomesPrimary: false, demoted: null, stays: holder(view, role, "") };
   const stays = activePrimary(view, role);
   return { becomesPrimary: !stays, demoted: stays ? null : holder(view, role, ""), stays };
 }
@@ -131,14 +139,20 @@ export function promotion(view: WorkspaceView, role: Role, replaced: Agent) {
 
 // Agents of the same role. An agent that changed its role can still direct or
 // own open tasks from before, so whoever may take those over is listed too.
+// A chat on another computer takes no task and never the place of the primary
+// orchestrator, so it is listed only where it can take another place.
 export const replacements = (view: WorkspaceView, agent: Agent) =>
-  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) &&
-    (other.role === agent.role || transferable(view, agent, other.role).length > 0));
+  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) && (elsewhere(view, other)
+    ? other.role === agent.role && mayLead(view, other, other.role) && !!promotion(view, other.role, agent).becomesPrimary
+    : other.role === agent.role || transferable(view, agent, other.role).length > 0));
+// Whether the operator can make this agent the primary one of a role.
+export const mayLead = (view: WorkspaceView, agent: Agent, role: Role) =>
+  role !== "orchestrator" || !elsewhere(view, agent);
 
 // Never work that the builder directs itself.
 export const handoffTargets = (view: WorkspaceView, task: TaskView) =>
   view.agents.filter(agent => agent.role === "builder" && agent.id !== task.owner &&
-    agent.id !== task.origin && hasActiveSession(view, agent));
+    agent.id !== task.origin && hasActiveSession(view, agent) && !elsewhere(view, agent));
 export const handoffTasks = (view: WorkspaceView, target: Agent) =>
   view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id);
 // Why the service will probably refuse to move this task now. It still decides.

@@ -3,6 +3,7 @@
 // offer and explain, from what the operator can already see.
 import type { Agent, Capability, Phase, TaskView, WorkspaceView } from "../../contracts";
 import { needsAttention } from "../../shared/attention";
+import { elsewhere } from "../../shared/elsewhere";
 import { agentStatus, isOpen, taskStatus } from "../../shared/format";
 import type { TaskFilters } from "../../shared/workspace";
 
@@ -129,7 +130,7 @@ export function offered(task: TaskView): TaskAction[] {
 
 export function handoffTargets(view: WorkspaceView, task: TaskView) {
   return view.agents.filter(agent => agent.role === "builder" && agent.id !== task.owner &&
-    agent.id !== task.origin && hasSession(view, agent));
+    agent.id !== task.origin && hasSession(view, agent) && !elsewhere(view, agent));
 }
 export const agentLine = (view: WorkspaceView, agent: Agent) => [agent.name, agentStatus(agent).label,
   view.machines.find(machine => machine.id === agent.machine)?.name ?? "machine not reported"].join(" · ");

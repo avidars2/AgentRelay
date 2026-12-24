@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
 import type { Agent, TaskView } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge, Unknown } from "../../components/ui";
+import { elsewhere, noTasks } from "../../shared/elsewhere";
 import { ago, agentStatus, clockOn, left, resetText, tierText, usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { useUnconfirmed } from "./card";
-import { ClaimFacts, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
+import { ClaimFacts, Elsewhere, ReachFacts, WaitingTexts, WakeFacts } from "./chats";
 import { waitingCount } from "./reach";
 import { count, directedWork, findAgent, finishedWork, ownedWork, roleName } from "./model";
 
@@ -20,6 +21,14 @@ const stateNotes: Record<Agent["state"], string> = {
   paused: "You paused it. It takes no new work but can still report.",
   expired: "It has no active working session. Its tasks stay assigned.",
   unknown: "It is not known whether its machine is connected."
+};
+// The same for a chat on another computer, which takes no task.
+const awayNotes: Partial<typeof stateNotes> = {
+  waiting: `It is connected on its own computer. ${noTasks}`,
+  offline: "The chat or its computer is not connected now. If it got a new session there, it comes back as a new client. " +
+    "Then revoke this session in Machines.",
+  paused: "You paused it here. Texts to it and from it wait.",
+  expired: "It has no active working session here."
 };
 const checks: Record<TaskView["check"], string> = {
   self: "The owner checks its own result",
@@ -85,6 +94,7 @@ function Detail({ agent }: { agent: Agent }) {
   const { view, go, select, nameOf } = useWorkspace();
   const actions = useAgentMenu(agent);
   const unconfirmed = useUnconfirmed().has(agent.id);
+  const place = elsewhere(view, agent);
   const machine = view.machines.find(item => item.id === agent.machine);
   const boss = findAgent(view, agent.reportsTo);
   const reports = view.agents.filter(other => other.reportsTo === agent.id);
@@ -92,9 +102,10 @@ function Detail({ agent }: { agent: Agent }) {
   const link = (id: string) => <button key={id} type="button" className="agent-link"
     onClick={() => select({ agent: id })}>{nameOf(id)}</button>;
   const rows: Row[] = [
-    ...agent.claims ? [["Client", <ClaimFacts claims={agent.claims} />] as Row] : [],
+    ...agent.claims || place !== null ? [["Client", <ClaimFacts claims={agent.claims} from={place} />] as Row] : [],
     ["Machine", !machine ? <Unknown>Machine not reported</Unknown> : <span className="agent-stack">
-      <span>{machine.name}, {machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
+      {place !== null && <Elsewhere place={place} />}
+      <span>{place === null && `${machine.name}, `}{machine.platform ?? <Unknown>platform not reported</Unknown>}</span>
       {machine.connected === null ? <Unknown>Connection not known</Unknown>
         : <span>{machine.connected ? "Connected" : "Not connected"}</span>}
       {machine.lastContact === null ? <Unknown>Last contact not reported</Unknown>
@@ -112,7 +123,7 @@ function Detail({ agent }: { agent: Agent }) {
     ["Provider", agent.provider ?? <Unknown />],
     ["Model", agent.model ?? <Unknown />],
     ["Availability", <span className="agent-stack">
-      <span>{agentStatus(agent).label}</span><span className="text-muted">{stateNotes[agent.state]}</span></span>],
+      <span>{agentStatus(agent).label}</span><span className="text-muted">{(place !== null && awayNotes[agent.state]) || stateNotes[agent.state]}</span></span>],
     ["Reported usage", <Usage agent={agent} />],
     ["Permission tier", <span className="agent-stack">
       <span><TierBadge tier={agent.tier} /> {tierText[agent.tier]}</span>
@@ -130,6 +141,7 @@ function Detail({ agent }: { agent: Agent }) {
       : agent.session ? "Can receive messages" : "Cannot receive messages without a working session"],
     // Said only where text can reach the agent at all.
     ...agent.messaging.available && agent.session ? [["How text reaches it", <ReachFacts agent={agent} />] as Row] : [],
+    ...place !== null ? [["Waking", `Only ${place} can wake it, by the settings there. It is not known here whether it does.`] as Row] : [],
     ...agent.wake || agent.wakes ? [["Waking", <WakeFacts agent={agent} />] as Row] : [],
     ...waitingCount(view, agent) || agent.textsWaiting !== undefined ? [["Texts that wait", <WaitingTexts agent={agent} />] as Row] : []
   ];
@@ -146,7 +158,7 @@ function Detail({ agent }: { agent: Agent }) {
     </div>
     <Facts rows={rows} />
     <WorkGroup title="Current work" tasks={ownedWork(view, agent.id)} kind="owned"
-      none={`No open task is assigned to ${agent.name}.`} />
+      none={place === null ? `No open task is assigned to ${agent.name}.` : noTasks} />
     <WorkGroup title="Work it directs" tasks={directedWork(view, agent.id)} kind="directed" />
     <WorkGroup title="Finished work" tasks={finished.slice(0, finishedShown)} kind="finished" />
     {(finished.length > finishedShown || view.omitted.tasks > 0) && <p className="agent-hint">

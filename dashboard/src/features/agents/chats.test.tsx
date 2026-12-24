@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Agent, Capability, WorkspaceView } from "../../contracts";
+import type { Agent, Capability, Scenario, WorkspaceView } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { fixture } from "../../fixtures";
 import { previewSource } from "../../preview/source";
@@ -16,10 +16,10 @@ import { wakeLines, wholeNumber } from "./reach";
 const Agents = sections!.Agents!;
 afterEach(cleanup);
 
-function show(change: (view: WorkspaceView) => void = () => {}, Section = Agents) {
+function show(change: (view: WorkspaceView) => void = () => {}, Section = Agents, scenario: Scenario = "Joined chats") {
   location.hash = Section === Agents ? "#/A/agents" : "#/A/messages";
-  const source = previewSource("Joined chats");
-  const view = fixture("Joined chats");
+  const source = previewSource(scenario);
+  const view = fixture(scenario);
   change(view);
   const submit = vi.spyOn(source, "submit").mockResolvedValue({ status: "confirmed", duplicate: false, version: 2, summary: "Done." });
   const page = (now: WorkspaceView) => <WorkspaceProvider source={source} view={now} connection={{ state: "online" }}>
@@ -138,11 +138,123 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
     expect(dialog.getByRole("list", { name: `Good to know, ${name}` })).toHaveTextContent(/Never allow join, send, reply, task_create or task_update for good/);
   }
   expect(dialog.getAllByRole("heading", { level: 3 }).map(item => item.textContent))
-    .toEqual(["Once on this computer", "For each chat", "Good to know"]);
+    .toEqual(["Once on this computer", "For each chat", "Good to know", "A chat on another paired computer"]);
+  const other = dialog.getByRole("list", { name: "A chat on another paired computer" });
+  expect(other).toHaveTextContent(/The chat joins there.*its operator starts a session for it there.*you start a session for it here as well/);
+  expect(other).toHaveTextContent(/only where both computers allow it.*Tasks never go to such a chat, only its own computer wakes it/);
   expect(within(dialog.getByRole("list", { name: "For each chat, Antigravity" })).getByRole("button", { name: "Copy: Join line" })).toBeVisible();
   await user.click(dialog.getByRole("button", { name: "Copy: For one folder" }));
   const copied = JSON.parse(await navigator.clipboard.readText());
   expect(copied.mcpServers.agentrelay).toMatchObject({ timeoutSeconds: -1, tools: { listen: { background: "always" } } });
+});
+
+const placed = (name: string) => screen.getAllByText("On another computer").map(item => item.parentElement!.textContent).filter(text => text!.includes(name));
+const paired = "Paired computers";
+const awayClient = (view: WorkspaceView) => screen.getByRole("button", { name: `Start a working session for client ${view.clients[0]!.fingerprint}` });
+
+test("a chat of another computer is named with it, and what it says is the word of that computer", async () => {
+  const { user, view, later } = show(() => {}, Agents, paired);
+  expect(placed("Design PC")).toHaveLength(1);
+  const clients = screen.getByRole("region", { name: "Clients without a working session" });
+  expect(clients).toHaveTextContent("Design PC says it is Codex 0.180.0");
+  expect(clients).toHaveTextContent("Design PC says it works in a folder named website");
+  expect(clients).toHaveTextContent("This computer cannot check that.");
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  expect(details("Heron").getByText("Build laptop says it is Claude Code 2.1.357")).toBeVisible();
+  expect(details("Heron").getByText(/^Only Build laptop can wake it/)).toBeVisible();
+  expect(details("Heron").queryByRole("button", { name: "Change waking" })).toBeNull();
+  // The count is of this computer only.
+  expect(details("Heron").getByText("Only texts of this computer. What else waits on Build laptop is not known here.")).toBeVisible();
+  expect(details("Heron").getByText("It is connected on its own computer. Tasks do not go to a chat on another computer.")).toBeVisible();
+  // The service forgets what it said once that computer is away. The place stays.
+  later(next => Object.assign(next.agents.find(agent => agent.id === "heron")!, { claims: null, state: "offline" }));
+  expect(details("Heron").getByText("On another computer")).toBeVisible();
+  expect(details("Heron").getByText("Build laptop says nothing about it now")).toBeVisible();
+  expect(details("Heron").getByText(/If it got a new session there, it comes back as a new client\. Then revoke this session/)).toBeVisible();
+  expect(view.agents.find(agent => agent.id === "iris")!.machine).toBe("studio");
+});
+
+test("a session for a chat of another computer has no choice about waking and names what the other operator does", async () => {
+  const { user, submit, view } = show(() => {}, Agents, paired);
+  await user.click(awayClient(view));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByLabelText(/Most wakes/)).toBeNull();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  expect(dialog.getByText(/operator of Design PC must also start a session\s+there for your own chat, and set the limits there/)).toBeVisible();
+  expect(dialog.getByText(/^Only Design PC can wake it/)).toBeVisible();
+  expect(dialog.getByText("Tasks do not go to a chat on another computer.")).toBeVisible();
+  await user.type(dialog.getByLabelText("Name"), "Linden");
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  expect(dialog.getByText("Linden starts as supporting orchestrator.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Start working session" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "grant", role: "orchestrator" });
+  expect(submit.mock.calls[0]![0]).not.toHaveProperty("wake");
+});
+
+test("nobody is primary, and a chat of another computer still starts as a supporting orchestrator", async () => {
+  const { user, view } = show(next => { for (const agent of next.agents) if (agent.role === "orchestrator") agent.primary = false; }, Agents, paired);
+  await user.click(awayClient(view));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  expect(dialog.getByText("This client starts as supporting orchestrator.").parentElement)
+    .toHaveTextContent("No orchestrator is primary, and this does not change that. A chat on another computer can only be a supporting orchestrator here.");
+  await user.selectOptions(dialog.getByLabelText("Role"), "builder");
+  expect(dialog.getByText(/^This client starts as supporting builder/)).toBeVisible();
+});
+
+test("the place of the primary orchestrator and tasks are not offered to a chat of another computer", async () => {
+  const { user, submit } = show(() => {}, Agents, paired);
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  expect(details("Heron").getByRole("button", { name: "Hand a task to Heron" }))
+    .toHaveAccessibleDescription("Tasks do not go to a chat on another computer.");
+  await user.click(details("Heron").getByRole("button", { name: "Change role or position" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(dialog.getByLabelText(/^Position/), "primary");
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  const options = [...dialog.getByLabelText<HTMLSelectElement>(/^Position/).options].map(item => item.text);
+  expect(options).toEqual(["Supporting"]);
+  expect(dialog.getByText("A chat on another computer can only be a supporting orchestrator here.")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: "Make Heron supporting orchestrator" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "role", role: "orchestrator", primary: false });
+  cleanup();
+
+  const lead = show(view => { view.agents.find(agent => agent.id === "heron")!.role = "orchestrator"; }, Agents, paired);
+  await lead.user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  expect(details("Heron").getByRole("button", { name: "Make primary orchestrator" }))
+    .toHaveAccessibleDescription("A chat on another computer can only be a supporting orchestrator here.");
+  await lead.user.click(screen.getAllByRole("button", { name: /^Iris/ })[0]!);
+  await lead.user.click(details("Iris").getByRole("button", { name: "Replace Iris" }));
+  const replace = within(screen.getByRole("dialog"));
+  expect([...replace.getByLabelText<HTMLSelectElement>(/^Replacement/).options].map(item => item.text)).not.toContainEqual(expect.stringMatching(/^Heron/));
+  expect(replace.getByText(/A chat on another computer can only be a supporting orchestrator here\./)).toBeVisible();
+});
+
+test("a refusal of the service about such a chat shows its sentence", async () => {
+  // The view says nothing that tells the page which kind it is.
+  const { user, submit } = show(view => Object.assign(view.agents.find(agent => agent.id === "heron")!,
+    { claims: null, messaging: { available: false, reason: "Its session has ended." } }), Agents, paired);
+  const sentence = "A chat on another computer can only be a supporting orchestrator here.";
+  submit.mockResolvedValue({ status: "denied", code: "forbidden", message: sentence });
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  await user.click(details("Heron").getByRole("button", { name: "Change role or position" }));
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  await user.selectOptions(dialog.getByLabelText(/^Position/), "primary");
+  await user.click(dialog.getByRole("button", { name: "Make Heron primary orchestrator" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(sentence);
+});
+
+test("a chain that only another computer counted says so", () => {
+  show(() => {}, Agents, paired);
+  const panel = within(screen.getByRole("region", { name: "Waking and chains" }));
+  expect(panel.getByRole("listitem")).toHaveTextContent(/^A text from Heron to Iris .* limit of 10 texts in a row\. Another computer says so\./);
+});
+
+test("the overview names the computer of a chat, and lists it also while it is away", () => {
+  show(view => { view.agents.find(agent => agent.id === "heron")!.claims = null; }, AgentChats, paired);
+  const chat = screen.getAllByRole("listitem").find(item => item.textContent!.startsWith("Heron"));
+  expect(chat).toHaveTextContent("On another computerBuild laptop");
+  expect(chat).toHaveTextContent("Only that computer can wake it.");
 });
 
 test("no text to copy holds a path of a home folder or a key", () => {

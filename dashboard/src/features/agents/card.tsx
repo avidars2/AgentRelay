@@ -3,12 +3,13 @@ import { useEffect, useState, type DragEvent, type HTMLAttributes } from "react"
 import type { Agent } from "../../contracts";
 import { Menu } from "../../components/menu";
 import { AgentChip, Chip } from "../../components/ui";
+import { elsewhere } from "../../shared/elsewhere";
 import { usageText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
-import { WayChip } from "./chats";
+import { Elsewhere, hereOnly, WayChip } from "./chats";
 import { waitingCount } from "./reach";
-import { count, findAgent, ownedWork, roleName, sessionGate, touched } from "./model";
+import { count, findAgent, ownedWork, replacements, roleName, sessionGate, touched } from "./model";
 
 // Marks a place that takes the dragged agent. The drop only opens the preview.
 export function useDrop(accepts: boolean, onDrop: () => void): HTMLAttributes<HTMLElement> & { "data-drop"?: string } {
@@ -51,11 +52,14 @@ export function AgentCard({ agent, detail = false, note }: {
   const { start, dragging, setDragging } = useAgentActions();
   const shown = useShownAgent();
   const dragged = findAgent(view, dragging);
-  const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role,
+  const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role &&
+    (elsewhere(view, dragged) === null || replacements(view, agent).includes(dragged)),
     () => start({ kind: "replace", agentId: agent.id, replacementId: dragged!.id }));
   const movable = sessionGate(view, agent).available;
   const unconfirmed = useUnconfirmed().has(agent.id);
   const menu = useAgentMenu(agent);
+  const place = elsewhere(view, agent);
+  const waiting = waitingCount(view, agent);
   return <div className="agent-card" {...drop} draggable={movable}
     data-dragging={dragging === agent.id || undefined}
     onDragStart={event => {
@@ -78,7 +82,9 @@ export function AgentCard({ agent, detail = false, note }: {
     <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
       items={menu} />
     {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
-      {waitingCount(view, agent) > 0 && `${count(waitingCount(view, agent), "text")} waiting`}</p>}
+      {waiting > 0 && `${count(waiting, "text")} waiting`}</p>}
+    {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} />
+      {waiting > 0 && <span>{count(waiting, "text")} waiting. {hereOnly(place)}</span>}</div>}
     {detail && <p className="agent-meta">
       {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}
       {" · "}{agent.provider ?? "Provider not reported"}{" · "}{agent.model ?? "Model not reported"}

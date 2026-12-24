@@ -1,18 +1,20 @@
 import { roles, type Client, type Role } from "../../contracts";
 import { Button, Chip, Empty, Unknown } from "../../components/ui";
+import { elsewhere } from "../../shared/elsewhere";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
-import { ClaimFacts } from "./chats";
-import { byRank, capital, findAgent, firstBlock, hierarchy, position, type Branch } from "./model";
+import { ClaimFacts, Elsewhere } from "./chats";
+import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, type Branch } from "./model";
 
 // One position of a role. Dropping an agent here opens the role preview.
 function Position({ role, primary }: { role: Role; primary: boolean }) {
   const { view, select } = useWorkspace();
   const { start, dragging } = useAgentActions();
   const dragged = findAgent(view, dragging);
-  const drop = useDrop(!!dragged && !(dragged.role === role && dragged.primary === primary),
+  const drop = useDrop(!!dragged && !(dragged.role === role && dragged.primary === primary) &&
+    (!primary || mayLead(view, dragged, role)),
     () => start({ kind: "role", agentId: dragged!.id, role, primary }));
   const holders = view.agents.filter(agent => agent.role === role && agent.primary === primary);
   return <div className="agent-position" role="group" aria-label={position(role, primary)} {...drop}>
@@ -81,6 +83,7 @@ function Waiting({ client }: { client: Client }) {
   const { start } = useAgentActions();
   const unconfirmed = useUnconfirmed().has(client.id);
   const machine = view.machines.find(item => item.id === client.machine);
+  const place = elsewhere(view, client);
   // A session never stands in for trust in the machine.
   const trusted = !machine || machine.trust === "paired" ? { available: true } as const
     : { available: false, reason: `Trust ${machine.name} in Machines before you start a session on it.` };
@@ -89,7 +92,8 @@ function Waiting({ client }: { client: Client }) {
     <span className="text-muted">
       {client.connectedAt === null ? "Connection time not reported" : `Connected ${ago(view, client.connectedAt)}`}
     </span>
-    {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} /></span>}
+    {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} from={place} /></span>}
+    {place !== null && <Elsewhere place={place} />}
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
     <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}

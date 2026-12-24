@@ -3,6 +3,7 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
+import { elsewhere, noTasks } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
@@ -111,6 +112,7 @@ function RevokeSession({ agent }: { agent: Agent }) {
         <EndedWork seen={seen} agents={[now]} />
         {machine && <li>Trust in {machine.name} does not change.{machine.connected
           && " It stays connected, and its client is listed again without a session."}</li>}
+        {elsewhere(seen, now) !== null && <li>Texts that wait for it or from it fail. Its session on its own computer does not change.</li>}
         <li>Extending cannot bring it back. A new session must be started in Agents.</li>
       </ul>;
     }}
@@ -133,7 +135,7 @@ function SessionRow({ agent }: { agent: Agent }) {
       <SessionClock agent={agent} />
       {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
-    <p className="session-note">{sessionNote(view, agent)} {open.length
+    <p className="session-note">{elsewhere(view, agent) !== null && `This chat joined on another computer. ${noTasks} `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
     <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
   </li>;
@@ -163,6 +165,7 @@ export function ClientList({ machineId }: { machineId?: string }) {
       <p className="session-note">
         Fingerprint <code>{client.fingerprint}</code>. Connected {client.connectedAt === null
           ? <Unknown>since a time that was not reported</Unknown> : ago(view, client.connectedAt)}.
+        {elsewhere(view, client) !== null && " This chat joined on another computer."}
         {" "}It has no role, tier or work until you grant a session.
         {machine && machine.trust !== "paired" && ` Trust ${machine.name} first.`}
       </p>

@@ -225,6 +225,8 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
 // Where a line without a place for its pill needs room.
 function growth({ from, to, straight, gutter, exit }: Route) {
   if (straight) return `under ${exit}`;
+  // Left of the first gutter there is only the edge, so the line moves away from it.
+  if (gutter === 0) return "left 0";
   // A line that turns down in a gutter comes to it from the side of its sender.
   if (gutter !== null) return `${from.column < gutter ? "left" : "right"} ${gutter}`;
   return from.column < to.column ? `left ${to.column}` : `right ${to.column + 1}`;
@@ -250,6 +252,8 @@ function places(points: Point[], width: number, agents: Box[], others: Point[][]
       for (const at of away ? [middle - away, middle + away] : [middle]) {
         const box = { width, height: pillHeight, x: start.x + (flat ? at * toward : 0) - width / 2,
           y: start.y + (flat ? 0 : at * toward) - pillHeight / 2 };
+        // Beside the first column a wide pill would leave the map.
+        if (box.x < clear) continue;
         if (agents.some(item => overlaps(box, item, clear - 1)) || near.some(item => overlaps(box, item, clear))) continue;
         // Right above another agent it would read as the work of that one.
         const misread = agents.some(item => item.x < box.x + width && box.x < item.x + item.width &&

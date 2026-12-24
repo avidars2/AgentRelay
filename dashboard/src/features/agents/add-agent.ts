@@ -141,4 +141,13 @@ export const setups: Record<SetupClient, Setup> = {
     "AgentRelay never starts a shared Antigravity server. Do not start one for this."]
   }
 };
+// For a chat that joined on another computer, by part 3 of docs/ar12/frames.md.
+export const paired = [
+  "Pair the other computer with this one in Machines. Its dashboard has to run too.",
+  "The chat joins there, with the steps above on that computer, and its operator starts a session for it there. Only then " +
+    "does it appear here, under “Connected without a working session”, and you start a session for it here as well.",
+  "In the same way your own chat appears there after it has a session here, and the operator there starts one for it.",
+  "Text goes only where both computers allow it: each needs a limit for that direction with tier B or C.",
+  "Tasks never go to such a chat, only its own computer wakes it, and it can only be a supporting orchestrator here."
+];
 export const setupClients = Object.keys(setups) as SetupClient[];

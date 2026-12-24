@@ -1,10 +1,11 @@
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import type { Agent, Role } from "../../contracts";
 import type { MenuItem } from "../../components/menu";
+import { onlySupporting } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
 import { WakeFlow } from "./chats";
 import { GrantFlow } from "./grant-flow";
-import { findAgent, firstBlock, position, replacements, sessionGate, takeoverGate } from "./model";
+import { findAgent, firstBlock, mayLead, position, replacements, sessionGate, takeoverGate } from "./model";
 import { ReplaceFlow, RoleFlow } from "./role-flow";
 import { HandoffFlow, PauseFlow } from "./work-flow";
 
@@ -88,7 +89,9 @@ export function useAgentMenu(agent: Agent): (MenuItem | "separator")[] {
   const active = sessionGate(view, agent);
   const paused = !!agent.session?.paused;
   return [
-    { label: `Make ${position(agent.role, !agent.primary)}`, gate: firstBlock(can("role"), active),
+    { label: `Make ${position(agent.role, !agent.primary)}`,
+      gate: firstBlock(can("role"), active, agent.primary || mayLead(view, agent, agent.role) ? { available: true }
+        : { available: false, reason: onlySupporting }),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: !agent.primary }) },
     { label: "Change role or position", gate: firstBlock(can("role"), active),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: agent.primary }) },

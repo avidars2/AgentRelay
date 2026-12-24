@@ -2,9 +2,10 @@ import { expect, test } from "vitest";
 import type { Agent, Intent, WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import {
-  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, moveCaution, promotion, replacements, roleImpact,
+  describe, endsSoon, handoffCaution, handoffTargets, hierarchy, mayLead, moveCaution, passable, promotion, replacements, roleImpact,
   sessionGate, spread, startPosition, takeoverGate, touched, transferable, type Branch
 } from "./model";
+import { handoffTargets as taskTargets } from "../tasks/model";
 
 const agent = (view: WorkspaceView, id: string) => view.agents.find(item => item.id === id)!;
 const names = (branches: Branch[]): unknown[] =>
@@ -173,4 +174,24 @@ test("only a running session that is about to end counts as ending soon", () => 
   expect(endsSoon({ ...view, now: iris.session!.expires - 60_000 }, iris)).toBe(true);
   expect(endsSoon(view, agent(view, "sable"))).toBe(false);
   expect(endsSoon(view, { ...iris, session: null })).toBe(false);
+});
+
+test("a chat on another computer takes no task, and replaces only where it can lead", () => {
+  const view = fixture("Paired computers");
+  const heron = agent(view, "heron"), flint = agent(view, "flint"), iris = agent(view, "iris"), wren = agent(view, "wren");
+  const ids = (items: Agent[]) => items.map(item => item.id);
+  expect(ids(replacements(view, wren))).toContain("heron");
+  heron.role = "builder";
+  for (const task of view.tasks) {
+    expect(ids(handoffTargets(view, task))).not.toContain("heron");
+    expect(ids(taskTargets(view, task))).not.toContain("heron");
+  }
+  expect(takeoverGate(view, heron)).toMatchObject({ available: false, reason: expect.stringMatching(/^Tasks do not go/) });
+  // It can take the place of the primary builder, but none of its work.
+  expect(ids(replacements(view, flint))).toContain("heron");
+  expect(passable(view, flint, heron)).toEqual([]);
+  expect(ids(replacements(view, agent(view, "sable")))).not.toContain("heron");
+  heron.role = "orchestrator";
+  expect(ids(replacements(view, iris))).toEqual(["rowan"]);
+  expect([mayLead(view, heron, "orchestrator"), mayLead(view, heron, "reviewer"), mayLead(view, iris, "orchestrator")]).toEqual([false, true, true]);
 });
