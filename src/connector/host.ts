@@ -11,8 +11,13 @@ export type Wake = { route: "none" } | { route: "listen" } |
 export type About = {
   client: "claude-code" | "codex" | "antigravity" | "other"; version?: string; folder?: string; wake: Wake;
 };
+// conversation: absent when the client names none.
+export type Chatter = { conversation?: string; about: About };
 export type Caller = { meta: Meta; client: { name: string; version: string } | undefined };
 
+// How Claude Code names itself in the MCP handshake. To confirm with a real
+// client: until then a chat of Claude Code may be listed as "other".
+export const claudeCodeName = "claude-code";
 const claim = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const named = (value: unknown) => typeof value === "string" && value.trim() ? value : undefined;
 
@@ -22,7 +27,7 @@ function fromEnvironment(env: Environment) {
   return { session: named(env.CLAUDE_CODE_SESSION_ID), folder: named(env.CLAUDE_PROJECT_DIR) };
 }
 
-function describe({ meta, client }: Caller, env: Environment, workingFolder: string): { conversation?: string; about: About } {
+function describe({ meta, client }: Caller, env: Environment, workingFolder: string): Chatter {
   const thread = named(meta?.threadId);
   const conversation = named(meta?.["antigravity.google/conversation_id"]);
   const { session, folder: project } = fromEnvironment(env);
@@ -37,27 +42,28 @@ function describe({ meta, client }: Caller, env: Environment, workingFolder: str
     return { conversation: "antigravity " + conversation,
       about: { client: "antigravity", ...version, ...place(workingFolder), wake: { route: "listen" } } };
   }
-  // A client that was started from a terminal of Claude Code can inherit its
-  // variables. One that gives another name for itself is not taken for it.
-  if (session && !/codex|antigravity|gemini/i.test(client?.name ?? "")) {
-    return { about: { client: "claude-code", ...version, ...place(project ?? workingFolder),
+  // Any program that was started from a terminal of Claude Code inherits its
+  // variables. Taken for that chat, it would have the wrong one woken.
+  if (session && client?.name === claudeCodeName) {
+    return { conversation: "claude-code " + session, about: { client: "claude-code", ...version, ...place(project ?? workingFolder),
       wake: claim.test(session) ? { route: "claude-code", session } : { route: "none" } } };
   }
   return { about: { client: "other", ...version, ...place(workingFolder), wake: { route: "none" } } };
 }
 
 // Binds this process to the first conversation that calls it, as the AR1
-// adapter does. Without a name from the client, the process itself is what
+// adapter does. The conversation comes from the client alone, never from an
+// argument of a tool, because the key of the chat depends on it. Without a name from the client, the process itself is what
 // separates two chats: the client starts one for each.
 export function binding(env: Environment = process.env, workingFolder = process.cwd()) {
-  let owner: { conversation?: string; about: About } | undefined;
-  return (caller: Caller): About => {
+  let owner: Chatter | undefined;
+  return (caller: Caller) => {
     const seen = describe(caller, env, workingFolder);
     owner ??= seen;
     if (owner.conversation !== seen.conversation) {
       throw new Problem("conversation_mismatch",
         "This connector belongs to another conversation. One connector serves one chat. Nothing was done.");
     }
-    return owner.about;
+    return owner;
   };
 }

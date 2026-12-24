@@ -9,6 +9,8 @@ const proof = z.strictObject({ key: z.string().length(60), signature: z.string()
 // What comes before the 32 secret bytes of an Ed25519 key in PKCS #8.
 const keyPrefix = Buffer.from("302e020100300506032b657004220420", "hex");
 
+const fingerprintOf = (der: Buffer) => createHash("sha256").update(der).digest("hex").slice(0, 32);
+
 // 32 bytes in the only shape that the credential store takes.
 export function newKeySecret() { return randomBytes(32).toString("hex"); }
 
@@ -21,8 +23,11 @@ export class Identity {
     this.privateKey = createPrivateKey({ key: Buffer.concat([keyPrefix, Buffer.from(secret, "hex")]), format: "der", type: "pkcs8" });
     this.publicKey = createPublicKey(this.privateKey);
   }
+  private get der() { return this.publicKey.export({ type: "spki", format: "der" }); }
+  // What a service that checked the proof calls this key.
+  get fingerprint() { return fingerprintOf(this.der); }
   prove(value: unknown, domain: "AR1" | "AR3" = "AR1") {
-    const key = this.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+    const key = this.der.toString("base64");
     const data = Buffer.from("AgentRelay/" + domain + "/" + nonce.parse(value));
     return { key, signature: sign(null, data, this.privateKey).toString("base64") };
   }
@@ -36,7 +41,7 @@ export function authenticate(value: unknown, token: string, domain: "AR1" | "AR3
       !verify(null, Buffer.from("AgentRelay/" + domain + "/" + token), publicKey, Buffer.from(signature, "base64"))) {
     throw new Error("invalid proof");
   }
-  return createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+  return fingerprintOf(bytes);
 }
 
 export function send(stream: Duplex, value: unknown) {

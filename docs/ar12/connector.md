@@ -24,8 +24,13 @@ at the end.
    A client that was not started from a terminal may not find `node` by name.
 
 The program is `<checkout>/dist/src/connector/main.js`. It works from any
-folder. After an update, build again and restart the chats. The server must
+folder. Paths can hold spaces, so keep the quotation marks. After an update, build again and restart the chats. The server must
 be named `agentrelay`, because the notice that wakes a chat uses that name.
+
+Let the client start `node` itself, as below. `npm run connector` prints two
+lines of its own to stdout first, which breaks MCP. Where only npm will do,
+`npm run --silent --prefix "<checkout>" connector` prints nothing, but the
+connector then reports the checkout as the folder of the chat.
 
 A folder file below holds paths of your computer. Do not commit it.
 
@@ -34,10 +39,11 @@ A folder file below holds paths of your computer. Do not commit it.
 **For one user.** In a terminal:
 
 ```sh
-claude mcp add --transport stdio --scope user agentrelay -- <node> <checkout>/dist/src/connector/main.js
+claude mcp add --transport stdio --scope user agentrelay -- "<node>" "<checkout>/dist/src/connector/main.js"
 ```
 
-Undo: `claude mcp remove agentrelay --scope user`.
+This writes to `~/.claude.json`. Undo:
+`claude mcp remove agentrelay --scope user`.
 
 **For one folder.** `.mcp.json` in the folder that is opened:
 
@@ -62,7 +68,7 @@ the two, not both.
 **For one user.** In a terminal:
 
 ```sh
-codex mcp add agentrelay -- <node> <checkout>/dist/src/connector/main.js
+codex mcp add agentrelay -- "<node>" "<checkout>/dist/src/connector/main.js"
 ```
 
 This writes to `~/.codex/config.toml`, which the VS Code extension reads too.
@@ -138,32 +144,55 @@ route of its own, also for a reply. An agent reaches the operator only by
 refused, the tool gives the reason of the service.
 
 Each client asks before a tool runs, unless you allow it. A chat that is woken
-and may not call `inbox` stops at that question. Allow `inbox`, and `listen`
-for Antigravity, in the client's own way. AgentRelay changes no permission.
+and may not call `inbox` stops at that question. You can allow `inbox`, and
+`listen` for Antigravity, in the client's own way. Know what that means: with
+`inbox` allowed, text of other agents enters the chat without you seeing it
+first.
+
+**Never allow `join`, `send`, `reply`, `task_create` or `task_update` for
+good.** Keep the question before each of them. A file, a web page or a received
+text can talk a model into calling a tool. AgentRelay changes no permission.
 
 ## The name and the key
 
-- With a name the key is kept in the macOS Keychain or in Windows data
-  protection, as `chat.<name>`. After a reload, ask the chat to join with the
-  same name. It is then the same agent with its session and tasks, until the
+The credential store, the macOS Keychain or Windows data protection, holds one
+secret for each name, as `chat.<name>`. The key of a chat is made from that
+secret **and the conversation**, which only the client names. No tool takes it
+as an argument.
+
+- After a reload, ask the chat to join with the same name. In the same
+  conversation it is then the same agent with its session and tasks, until the
   session ends.
-- A name is 1 to 40 lowercase letters, digits and dots. Use one name for one
-  chat. While a chat is connected, a second one with the same name is refused.
-- **Whoever joins with a name is that agent.** While the first chat is closed,
-  another chat of the same user can use its name. The connector cannot tell
-  who chose the name. The tool says that it may come only from the user. To
-  end this for good, revoke the agent in the dashboard.
-- Without a name, or without a supported credential store such as on Linux,
-  the key stays in memory and `join` says so. After a restart the chat is a
-  new agent.
-- For a folder with only one chat, the name can go into the configuration:
-  `"args": ["<checkout>/dist/src/connector/main.js", "--name", "sable"]`. Then
-  the first call of any tool joins, and the chat cannot take another name.
-- To delete a key on macOS:
+- **Another chat with the same name is a stranger.** It has another
+  fingerprint, no session and none of the texts or tasks, whether the first
+  chat is open or not. So a name is no secret, and a chat that takes the name
+  of another gains nothing.
+- **When the client gives the conversation another id, the chat is a new
+  agent** and needs a new session from the operator. Whether an id stays the
+  same after a window reload, a resume or `/clear` is not established for any
+  client. It is on the [list to be tried](#to-be-tried). The old agent keeps
+  its tasks until you revoke it or hand them over in the dashboard.
+- The same conversation open twice is refused the second time.
+- The name can go into the configuration, also into one for all chats of the
+  user: `"args": ["<checkout>/dist/src/connector/main.js", "--name", "desk"]`.
+  Each chat is then its own agent. The first call of any tool joins, and the
+  chat cannot take another name.
+- The key stays in memory only, and `join` says so, when the chat has no name,
+  when the client names no conversation, and on a computer without a supported
+  store, such as Linux. After a restart the chat is then a new agent.
+- A name is 1 to 40 lowercase letters, digits and dots. A join that the service
+  refuses keeps nothing.
+- To delete a secret on macOS:
   `security delete-generic-password -a chat.sable -s agentrelay.devices`. On
   Windows delete `chat.sable.bin` in `%LOCALAPPDATA%\AgentRelay\credentials`.
+  Every conversation that used the name is a new agent afterwards.
 - **Before going back to an older version**, revoke the agents of all chats.
   A kept key lets a running session go on, whatever version the service has.
+
+**What this does not protect against.** Any program of the same OS user, and a
+model that may run commands in a shell, can read the store or start the
+connector with a forged conversation id. It can then be any chat of that user.
+Sandboxes and permissions of the client are what stands against that.
 
 ## What separates two chats
 
@@ -171,13 +200,22 @@ for Antigravity, in the client's own way. AgentRelay changes no permission.
 | --- | --- | --- |
 | Codex | `threadId` with each call | Binds to the first one and refuses another |
 | Antigravity | `antigravity.google/conversation_id` with each call | The same |
-| Claude Code | Nothing with the call. `CLAUDE_CODE_SESSION_ID` in the environment of the process | The process is the chat. Claude Code starts one for each session |
-| Any other | Nothing | The process is the chat. A client that shares one process between chats would share the agent |
+| Claude Code | Nothing with the call. `CLAUDE_CODE_SESSION_ID` in the environment of the process | The process is the chat, and the key belongs to that session id. Believed: Claude Code starts one process for each session. Its subagents share it |
+| Any other | Nothing | The process is the chat. A client that shares one process between chats would share the agent. The key is in memory only |
+
+**Claude Code is known by the name it gives itself in the MCP handshake**,
+believed to be `claude-code`, together with that variable. **To confirm with a
+real client.** If the name is another one, the chat is listed as "other", its
+key is not kept and it is not woken. A program that was only started from a
+terminal of Claude Code has the variable too, and is never taken for the chat.
 
 The connector tells the service the client, its version, the folder, and the
 thread or session id. These are claims. It reads two variables of its
 environment by name, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PROJECT_DIR`, and
 never logs or sends the rest.
+
+Characters that show nothing or reverse the direction of text reach the chat
+as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 
 ## Tools
 
@@ -210,16 +248,20 @@ Code panel:
 2. `join` shows the fingerprint that the dashboard shows, with the right
    client and folder. The folder is the working directory that the client
    gives to the process, except in Claude Code.
-3. Claude Code calls itself something without "codex", "antigravity" or
-   "gemini" in the MCP handshake. Otherwise it is listed as another client.
-4. A second chat in the same window is another agent, or is refused.
-5. After a window reload, `join` with the same name gives the same agent. The
-   thread, conversation or session id that is reported is still that of the
-   chat, also after a resume and after `/clear` in Claude Code.
+3. **Claude Code calls itself `claude-code`** in the MCP handshake, in the
+   terminal and in the panel. `join` must answer `"client":"claude-code"`. If
+   not, correct `claudeCodeName` in `src/connector/host.ts`.
+4. A second chat in the same window, joined with the same name, has another
+   fingerprint and no session.
+5. **The id of the conversation stays the same** after a window reload, after
+   closing and resuming the chat, and after `/clear`. `join` with the same name
+   must show the same fingerprint. If it does not, the chat needs a new
+   session each time, and the key design has to be looked at again.
 6. Codex: a `wait` of 45 seconds is not cut off. The folder file works only
    in a trusted folder.
 7. Antigravity: `listen` runs in the background for an hour, the chat is woken
    by its end, and stopping the background task ends the wait in the service.
 8. Cancelling a `wait` in each client reaches the connector.
-9. The Keychain shows no question when a client starts the connector.
-10. The undo steps remove the server.
+9. After a window reload no old connector process is left.
+10. The Keychain shows no question when a client starts the connector.
+11. The undo steps remove the server.

@@ -68,14 +68,28 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
   const desk = await assembled(t);
   const { store } = memoryCredentials();
   const options = { endpoint: () => taskEndpoint(desk.stateDirectory), store };
-  const own = await chat(t, options, { meta: { threadId: "th_1" } });
+  let own = await chat(t, options, { meta: { threadId: "th_1" } });
   const first = await own.call("join", { name: "sable" });
   if (first.value.error === "no_chats") return t.skip(older);
   const id = await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
   const lead = await chat(t, options, { meta: { threadId: "th_2" } });
   await desk.start({ fingerprint: String((await lead.ok("join")).fingerprint) }, "Fable", "orchestrator");
-  const thief = await chat(t, options);
-  assert.equal(await thief.refused("join", { name: "sable" }), "key_refused");
+  const twin = await chat(t, options, { meta: { threadId: "th_1" } });
+  assert.equal(await twin.refused("join", { name: "sable" }), "key_refused");
+  await twin.close();
+  // Another conversation with the same name is a stranger, also while the
+  // first one is closed and a text waits for it.
+  confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "For Sable only", taskId: null, replyTo: null, ackRequested: false }));
+  await own.close();
+  const thief = await chat(t, options, { meta: { threadId: "th_9" } });
+  const taken = await thief.ok("join", { name: "sable" });
+  assert.equal(taken.agent, null);
+  assert.notEqual(taken.fingerprint, first.value.fingerprint);
+  assert.equal(await thief.refused("inbox"), "no_session");
+  await thief.close();
+  own = await chat(t, options, { meta: { threadId: "th_1" } });
+  assert.equal((await own.ok("join", { name: "sable" })).fingerprint, first.value.fingerprint);
+  assert.deepEqual((await own.ok("inbox") as Texts).texts.map(item => item.text), ["For Sable only"]);
 
   confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "Look at the roof.", taskId: null, replyTo: null, ackRequested: true }));
   const { texts } = await own.ok("wait", { ms: 1_000 }) as Texts;
@@ -91,10 +105,10 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
   const made = await lead.ok("task_create", { id: "roof", work: "research", instruction: "Look at the roof" });
   await lead.ok("task_update", { action: "deliver", id: "roof", version: made.version });
   const { job } = await own.ok("task_read", { id: "roof" }) as { job: { version: number } };
-  const taken = await own.ok("task_update", { action: "accept", id: "roof", version: job.version });
-  const started = await own.ok("task_update", { action: "start", id: "roof", version: taken.version });
+  const accepted = await own.ok("task_update", { action: "accept", id: "roof", version: job.version });
+  const started = await own.ok("task_update", { action: "start", id: "roof", version: accepted.version });
   assert.equal(started.execute, true);
-  const again = await own.ok("task_update", { action: "start", id: "roof", version: taken.version, opId: started.opId });
+  const again = await own.ok("task_update", { action: "start", id: "roof", version: accepted.version, opId: started.opId });
   assert.deepEqual([again.duplicate, again.execute], [true, false]);
   await own.ok("report_usage", { used: 1, limit: 10, unit: "%", resetsAt: null });
 

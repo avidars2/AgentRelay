@@ -9,6 +9,13 @@ import { invalid, tools } from "./tools.js";
 
 export type ConnectorOptions = ChatOptions & { env?: Record<string, string | undefined>; workingFolder?: string };
 
+// Characters that show nothing or turn the direction of the text can hide words
+// from the user that a model still reads. Written as an escape they are the same
+// JSON and can be seen.
+const hidden = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
+const visible = (json: string) => json.replace(hidden, found =>
+  found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
+
 // The MCP server of one chat. The client starts one process for each.
 export async function serveConnector(transport: Transport, options: ConnectorOptions) {
   const chat = new Chat(options);
@@ -22,19 +29,19 @@ export async function serveConnector(transport: Transport, options: ConnectorOpt
     let value: Record<string, unknown> | string;
     try {
       // Before anything else, so that no second conversation gets any answer.
-      const about = bind({ meta: params._meta, client: server.getClientVersion() });
+      const who = bind({ meta: params._meta, client: server.getClientVersion() });
       const tool = Object.hasOwn(tools, params.name) ? tools[params.name]! : undefined;
       if (!tool) throw new Problem("invalid", "There is no such tool.");
       const args = tool.input.safeParse(params.arguments ?? {});
       if (!args.success) throw invalid(args.error);
-      value = await tool.run(args.data as never, { chat, about, signal });
+      value = await tool.run(args.data as never, { chat, who, signal });
     } catch (error) {
       // The words of an unexpected error could hold anything.
       value = error instanceof Problem ? { error: error.code, reason: error.reason }
         : { error: "failed", reason: "The connector met an unexpected problem." };
     }
     return { isError: typeof value === "object" && !!value.error,
-      content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }] };
+      content: [{ type: "text", text: typeof value === "string" ? value : visible(JSON.stringify(value)) }] };
   });
   server.onclose = () => chat.close();
   await server.connect(transport);

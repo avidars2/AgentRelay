@@ -40,13 +40,16 @@ type Client = { fingerprint: string; socket: Socket; hello?: Frame; waits: Hold[
 export async function fakeChatService(t: TestContext, directory = join(disposable(t), "state")) {
   const endpoint = taskEndpoint(directory);
   const clients = new Set<Client>();
+  const sockets = new Set<Socket>();
   const texts = new Map<string, Text[]>();
   const agents = new Map<string, object>();
   const receipts = new Map<string, { request: string; message: string }>();
   // Every frame that came after the proof, and what a test orders.
   const seen: Frame[] = [];
   const commands: Record<string, unknown>[] = [];
-  const order = { refuse: new Map<string, string>(), waitMs: 45_000, silent: new Set<string>(), full: false, dropHello: false };
+  const order = { refuse: new Map<string, string>(), waitMs: 45_000, silent: new Set<string>(), full: false, dropHello: false,
+    // A service that is stuck, slow or not what it says.
+    mute: false, slowMs: 0, fingerprint: "", extra: {} as object, early: false, hang: "" };
   let counter = 0;
   const box = (fingerprint: string) => texts.get(fingerprint) ?? texts.set(fingerprint, []).get(fingerprint)!;
   const count = (fingerprint: string, state: string) => box(fingerprint).filter(text => text.state === state).length;
@@ -60,10 +63,11 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   }
 
   function answer(client: Client, frame: Frame) {
-    const say = (fields: object) => send(client.socket, { op: "text", id: frame.id, ...fields });
+    const say = (fields: object) => send(client.socket, { op: "text", id: frame.id, ...fields, ...order.extra });
     const refuse = (error: string) => say({ error, reason: `Refused by the fake service: ${error}.` });
     if (!frames.safeParse(frame).success) return refuse("invalid");
     const { fingerprint } = client;
+    if (order.hang === frame.call) return;
     if (order.silent.has(frame.call)) return client.socket.destroy();
     const ordered = order.refuse.get(frame.call);
     if (ordered) return refuse(ordered);
@@ -111,6 +115,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
         } };
         const timer = setTimeout(() => hold.end("time"), Number(frame.ms ?? 45_000));
         client.waits.push(hold);
+        if (order.early) return hold.end("time");
         if (fresh.length) hold.end(quiet ? "waiting" : "texts");
       }
     }
@@ -124,13 +129,16 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       for (const wait of client?.waits ?? []) wait.end("closed");
       if (client) clients.delete(client);
     });
-    send(socket, nonce);
+    socket.on("error", () => {});
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+    if (!order.mute) setTimeout(() => { if (!socket.destroyed) send(socket, nonce); }, order.slowMs);
     receive(socket, input => {
       if (!client) {
         const fingerprint = authenticate(input, nonce, "AR3");
         if ([...clients].some(other => other.fingerprint === fingerprint)) throw Error("Connected already");
         clients.add(client = { fingerprint, socket, waits: [], told: new Set() });
-        return send(socket, { workspace: "ar3", fingerprint });
+        return send(socket, { workspace: "ar3", fingerprint: order.fingerprint || fingerprint });
       }
       const frame = input as Frame;
       if (frame.op === "text") {
@@ -156,7 +164,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     if (!server.listening) return;
     const closed = once(server, "close");
     server.close();
-    for (const { socket } of clients) socket.destroy();
+    for (const socket of sockets) socket.destroy();
     await closed;
     // Until the other end has noticed as well.
     await new Promise(done => setTimeout(done, 20));
@@ -166,7 +174,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   t.after(stop);
 
   return {
-    endpoint: () => taskEndpoint(directory), seen, commands, order, clients, start, stop,
+    endpoint: () => taskEndpoint(directory), seen, commands, order, clients, sockets, start, stop,
     calls: (name: string) => seen.filter(frame => frame.call === name),
     // The operator starts, ends or revokes a session.
     grant(fingerprint: string) {
