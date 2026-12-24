@@ -262,7 +262,10 @@ start.
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. With each message of the orchestrator it is also told the
-  limit for a request in it: the lowest tier of the two chats and the route between them, the same as for a task. For tasks the service does check the tier.
+  limit for a request in it: the lowest tier of the two chats and the route between them, the same as for a task to a builder.
+  Spending and uploads always need you, at every tier. For tasks the service does check the tier.
+- **Lowering the route from orchestrator to builder does not lower what a reviewer is told.** Only a primary builder accepts a
+  task, so the task rules always count that route. A message to a reviewer counts the route from orchestrator to reviewer.
 - Your client asks for commands, file edits and tools as you set it there. A role prompt changes none of that, and those
   questions are what holds a chat back.
 - **A client that asks before `reply` still stops there.** In the example above the Codex chat answers without you only if its client may

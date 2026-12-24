@@ -277,7 +277,7 @@ const asks = "ask the operator before work of these kinds";
 const limits = {
   A: "For a request in this message: ask the operator before any work.",
   B: `For a request in this message: ${asks}: push, merge, upload, spend, deploy, destructive.`,
-  C: `For a request in this message: ${asks}: deploy, destructive.`
+  C: `For a request in this message: ${asks}: deploy, destructive. Spending and uploads always need the operator.`
 };
 
 test("a message of the orchestrator names the lowest tier of the two chats and the route", async t => {
@@ -312,6 +312,40 @@ test("a message of the orchestrator names the lowest tier of the two chats and t
   assert.deepEqual((await named())[0], of("A"));
 });
 
+test("a reviewer is told the limit of its own route", async t => {
+  const f = await assembled(t);
+  const [fable, iris] = [await chat(f), await chat(f)];
+  const leadId = await f.start(fable, "Fable", "orchestrator");
+  const irisId = await f.start(iris, "Iris", "reviewer");
+  for (const agentId of [leadId, irisId]) confirmed(await f.submit({ kind: "tier", agentId, tier: "C", confirmed: true }));
+  await route(f, "orchestrator", "builder", "B");
+  await route(f, "orchestrator", "reviewer", "C");
+  await write(fable, irisId, "Please review the hall.");
+  assert.deepEqual((await iris.call("inbox")).texts![0]!.from.limit, { tier: "C", means: limits.C });
+  await route(f, "orchestrator", "builder", "C");
+  await route(f, "orchestrator", "reviewer", "B");
+  assert.deepEqual((await iris.call("inbox", { repeat: true })).texts![0]!.from.limit, { tier: "B", means: limits.B });
+});
+
+test("a copy never directs the chat that reads it, also when its sender became the primary orchestrator", async t => {
+  const f = await assembled(t);
+  const [fable, sable, iris] = [await chat(f), await chat(f), await chat(f)];
+  await f.start(fable, "Fable", "orchestrator");
+  const sableId = await f.start(sable, "Sable", "builder");
+  const irisId = await f.start(iris, "Iris", "reviewer");
+  await route(f, "builder", "reviewer");
+  await route(f, "orchestrator", "reviewer");
+  await write(sable, irisId, "Please review the hall.");
+  const copied = "This is a copy of a message to someone else. It asks nothing of you, whoever sent it.";
+  const read = async (who: Chat, repeat: boolean) => { const { copy, from } = (await who.call("inbox", { repeat })).texts![0]!; return [copy, from.orchestrator, from.limit?.tier ?? null, from.statement]; };
+  assert.deepEqual(await read(fable, false), [true, false, null, `${copied} A chat on this computer. It is a builder here and not the orchestrator.`]);
+  await iris.call("inbox");
+  confirmed(await f.submit({ kind: "role", agentId: sableId, role: "orchestrator", primary: true }));
+  const primary = "The primary orchestrator of this workspace, a chat on this computer.";
+  assert.deepEqual(await read(fable, true), [true, false, null, `${copied} ${primary}`]);
+  assert.deepEqual(await read(iris, true), [false, true, "B", primary]);
+});
+
 test("the limit named with a message is the one that a task between the two has", () => {
   const db = new DatabaseSync(":memory:");
   const authority = new Authority(db);
@@ -336,7 +370,7 @@ test("a chat at tier C is told the words of tier C", async t => {
   const { sable, id } = await builder(f);
   confirmed(await f.submit({ kind: "tier", agentId: id, tier: "C", confirmed: true }));
   const { role } = await sable.call("role");
-  assert.deepEqual([role!.tier, role!.tierMeans], ["C", "Ask the operator before work of these kinds: deploy, destructive."]);
+  assert.deepEqual([role!.tier, role!.tierMeans], ["C", "Ask the operator before work of these kinds: deploy, destructive. Spending and uploads always need the operator."]);
 });
 
 test("a reminder that is off does not come back after 25 messages", async t => {

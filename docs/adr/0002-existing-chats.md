@@ -200,8 +200,9 @@ far as its tier allows, and to answer questions of others.
   each role or turns the reminder off.
 - **What it costs.** For a request in a message the tier is an instruction to the chat and no lock. An orchestrator that was
   misled can pass that on to a builder. The service names with each message of the orchestrator the lowest tier of the two
-  chats and the route between them, as for a task, so that a request asks for no more than a task could. *Confirmed by
-  the owner, 24 December 2026.* The questions of the client, the limits on wakes and chains and the freeze bound the damage.
+  chats and the route between them, as for a task to a builder. *Confirmed by the owner,
+  24 December 2026.* A task to spend or upload never starts without a profile, so the chat is also told that these two always
+  need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wakes and chains and the freeze bound the damage.
 - **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
   first version. Taking a role prompt from a message or from another computer.
 
