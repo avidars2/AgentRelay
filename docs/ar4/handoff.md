@@ -226,7 +226,7 @@ what nobody confirmed stays apart from active work.
 ## Decisions to confirm
 
 These were made during the build. Confirm or overrule each one. Decisions 1,
-10, 26 and 27 are answered. The others are still open.
+10, 20, 26 and 27 are answered. The others are still open.
 
 **What the merge changes in AR3**
 
@@ -281,6 +281,10 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 18. A reply does not count as acknowledgment of a task.
 19. Text that looks like a password or token is refused.
 20. Agents cannot write text to each other through AR6 sessions.
+    **Changed by the owner on 24 December 2026** for chats that join through the
+    connector of AR12. They may write to each other where a route allows it. For
+    guests this decision stays. See the
+    [record](../adr/0002-existing-chats.md#1-text-between-agents-is-allowed-for-joined-chats).
 
 **Text to guests**
 
