@@ -92,8 +92,16 @@ test("discovery grants nothing and trust needs the fingerprint both operators co
   await until(() => a.messages.length && b.messages.length, "messages");
   assert.deepEqual(b.messages, [{ from: a.id, body: { text: "one" } }]);
   assert.deepEqual(a.messages, [{ from: b.id, body: { text: "two" } }]);
-  // Traffic is not a visible change.
+  // Traffic is not a visible change, apart from the last contact once a second.
   assert.deepEqual([a.changes, b.changes], [4, 4]);
+  for (const [step, changes] of [[999, 4], [1, 5], [999, 5]] as const) {
+    b.clock.now += step;
+    const seen = b.messages.length;
+    assert.equal(a.devices.send(b.id, "again"), true);
+    await until(() => b.messages.length > seen, "another message");
+    assert.equal(b.changes, changes);
+  }
+  assert.equal(b.row(a.id)!.lastContact, b.clock.now - 999);
   assert.equal(a.devices.send(b.id, "x".repeat(40_000)), false);
   assert.equal(a.devices.send("e".repeat(32), "nobody"), false);
 
