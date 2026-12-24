@@ -79,7 +79,7 @@ The first mark, and what the briefing says from there.
 | Approvals pending | 44 min ago | 3 | Five requests, one after the mark | Nothing |
 | Conflicting instructions | 34 min ago | 2 | Two conflicts, changed identity | A partly done bake, an unconfirmed stop |
 | Completed | 55 min ago | 0 | Nothing | Nothing. Move the mark back to read the finished work |
-| Joined chats | 40 min ago | 8 | An approval | One delivery between agents |
+| Joined chats | 55 min ago | 13 | An approval | One delivery between agents |
 
 ## What it deliberately does not do
 

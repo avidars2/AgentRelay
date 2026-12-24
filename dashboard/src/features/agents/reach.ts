@@ -22,19 +22,21 @@ export const wayText: Record<Reach["way"], string> = {
   "listens": "It keeps a turn open and waits for text in it.",
   "on request": "It reads what waits when you ask the chat to look."
 };
-export const sharedNote = "Another agent names the same chat for waking, so neither of the two is woken, also while one of " +
-  "them is away. Revoke the session that is not needed. If one chat has the connector twice, set it up only once.";
+export const sharedNote = "Another agent names the same Codex chat, so neither of the two is woken, also while one of them is " +
+  "away. Revoke the access of the one that is false or old, and the other can be woken again. If one chat has the " +
+  "connector twice, set it up only once.";
 export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
   ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
 export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
 
 const outcomes: Record<WakeCount["outcome"], string> = {
-  read: "read", asked: "not answered yet", unread: "not read", refused: "refused"
+  read: "read", asked: "not read yet", unread: "not read within an hour", refused: "refused"
 };
 const routes: Record<WakeCount["route"], string> = {
   "claude-code": "the Claude Code plugin", codex: "the Codex queue", listen: "the listen tool"
 };
-// One line for each day and route, newest first.
+// One line for each day and route, newest first. A refused wake never left, so
+// it is named and not counted as a wake.
 export function wakeLines(days: WakeCount[]) {
   const lines = new Map<string, WakeCount[]>();
   for (const row of days) {
@@ -44,10 +46,12 @@ export function wakeLines(days: WakeCount[]) {
   return [...lines].map(([key, rows]) => {
     const { day, route } = rows[0]!;
     const date = new Date(`${day}T00:00:00Z`);
-    return { key, total: count(rows.reduce((sum, row) => sum + row.count, 0), "wake"),
+    const left = rows.reduce((sum, row) => sum + (row.outcome === "refused" ? 0 : row.count), 0);
+    return { key, total: left ? count(left, "wake") : "No wake",
       day: Number.isNaN(date.getTime()) ? day
         : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
-      detail: rows.map(row => `${row.count} ${outcomes[row.outcome]}`).join(", "), route: routes[route] };
+      detail: rows.toSorted((a, b) => Number(a.outcome === "refused") - Number(b.outcome === "refused"))
+        .map(row => `${row.count} ${outcomes[row.outcome]}`).join(", "), route: routes[route] };
   }).sort((a, b) => b.key.localeCompare(a.key));
 }
 

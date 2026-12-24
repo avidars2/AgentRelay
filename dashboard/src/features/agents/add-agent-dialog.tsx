@@ -5,7 +5,7 @@ import { returnFocus } from "../../components/focus";
 import { useOverlay } from "../../components/overlay";
 import { Button } from "../../components/ui";
 import { useWorkspace } from "../../shared/workspace";
-import { listensAlready, parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
+import { parts, setupClients, setups, type SetupClient, type Snippet } from "./add-agent";
 
 function CopyBlock({ snippet: { label, text, into } }: { snippet: Snippet }) {
   // Said only after the browser confirms. A refusal leaves the text to select.
@@ -55,15 +55,15 @@ export function AddAgent() {
               these steps joins your real workspace, not this one.</p>}
             <p className="callout" data-tone="warn"><strong>Nobody has tried these steps in the VS Code panel
               yet, or the setup for all folders.</strong> The steps for one folder were tried once in terminal sessions of the three
-              clients and worked.</p>
+              clients and worked. Waking was tried with simulated clients only. The ways it uses were tried once in the
+              VS Code panel with a test kit, not with this plugin and this service.</p>
             <fieldset className="agent-clients">
               <legend>Client of the chat</legend>
               {setupClients.map(item => <label key={item}>
                 <input type="radio" name="agent-client" className="sr-only" checked={client === item}
                   onChange={() => setClient(item)} />{setups[item].name}</label>)}
             </fieldset>
-            {!waking.available && <p className="callout">{client === "antigravity" ? listensAlready
-              : `Waking is not available here now. ${waking.reason}`}</p>}
+            {!waking.available && <p className="callout">Waking is not available here now. {waking.reason}</p>}
             <ul className="agent-limits" aria-label={`Limits of ${setup.name}`}>
               {setup.limits.map(text => <li key={text}>{text}</li>)}</ul>
             {/* New lists for each client, so no “Copied” stays from another one. */}

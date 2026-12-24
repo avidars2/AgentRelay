@@ -1,9 +1,10 @@
 // Chats that joined through a connector (AR12): waking them, the limit of a
 // chain of texts, and what the Simulate menu lets happen to them.
-import type { Agent, EndedChain, IntentBody, WakeCount, WorkspaceView } from "../contracts";
+import type { Agent, Delivery, EndedChain, IntentBody, WakeCount, WakeRoute, WakeSetting, WorkspaceView } from "../contracts";
 import { refreshWaiting, send, settle } from "./messages";
 import { recordAuthority } from "./people";
-import { derive, findAgent, isActive } from "./rules";
+import { derive, findAgent, isActive, isReachable } from "./rules";
+import { record } from "./tasks";
 import { need, type State } from "./types";
 
 type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
@@ -11,31 +12,31 @@ type Body<K extends IntentBody["kind"]> = Extract<IntentBody, { kind: K }>;
 const none = "No chat of this workspace has joined through a connector.";
 const whole = (value: number, most: number) => Number.isInteger(value) && value >= 1 && value <= most;
 
-export function checkLimit(state: State, perHour: number) {
+// Off is never refused because of the number that goes with it.
+export function wakeSetting(state: State, { enabled, perHour }: WakeSetting): WakeSetting {
   const { waking } = state.view;
   need(waking, "unavailable", none);
-  need(whole(perHour, waking.mostPerHour), "invalid", `Choose between 1 and ${waking.mostPerHour} wakes an hour.`);
+  need(!enabled || whole(perHour, waking.mostPerHour), "invalid", `Choose at most ${waking.mostPerHour} wakes an hour.`);
+  return { enabled, perHour: Math.min(perHour, waking.mostPerHour) };
 }
 
 // These change no authority, so the policy version stays and approvals hold.
 export function setWake(state: State, { agentId, enabled, perHour }: Body<"wake">) {
-  checkLimit(state, perHour);
+  const setting = wakeSetting(state, { enabled, perHour });
   const agent = findAgent(state.view, agentId);
   need(agent, "unknown_target", "That agent is not in this workspace.");
   need(agent.wake, "unavailable", `Waking does not apply to ${agent.name}.`);
-  agent.wake = { enabled, perHour };
-  // The operator decided again, so a refused wake is tried once more.
-  state.refusedWakes = state.refusedWakes.filter(id => id !== agentId);
+  agent.wake = setting;
   return changed(state, "wake", enabled
-    ? `${agent.name} may be woken up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
-    : `${agent.name} is not woken any more. Its texts wait until the chat looks.`);
+    ? `AgentRelay may wake this chat up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
+    : "AgentRelay does not wake this chat any more. Its texts wait.");
 }
 
 export function setWakeAll(state: State, { enabled }: Body<"wake_all">) {
   need(state.view.waking, "unavailable", none);
   state.view.waking.enabled = enabled;
-  return changed(state, "wake_all", enabled ? "Turned waking on in the whole workspace. An agent that you turned off stays off."
-    : "Turned waking off in the whole workspace. Texts wait until each chat looks.");
+  return changed(state, "wake_all", enabled ? "AgentRelay may wake chats again, each within its own setting."
+    : "AgentRelay wakes no chat any more. Texts wait.");
 }
 
 export function setChain(state: State, { limit }: Body<"chain">) {
@@ -87,22 +88,52 @@ export function failClosed(state: State) {
 }
 
 const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+const ways: Record<WakeRoute, string> = {
+  "claude-code": "the Claude Code plugin", codex: "Codex", listen: "its open listen call"
+};
+const looks = {
+  asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
+  unread: "The chat did not look at its inbox within an hour."
+};
+type Outcome = WakeCount["outcome"];
 
-function countWake({ view }: State, agent: Agent, outcome: WakeCount["outcome"]) {
-  const route = agent.claims?.wake;
-  if (!agent.wakes || !route || route === "none") return;
-  const day = dayOf(view.now);
-  agent.wakes.lastHour++;
-  const row = agent.wakes.days.find(item => item.day === day && item.route === route && item.outcome === outcome);
-  if (row) row.count++;
-  else agent.wakes.days.unshift({ day, route, outcome, count: 1 });
+function count(agent: Agent, day: string, route: WakeRoute, outcome: Outcome, by: number) {
+  const { days } = agent.wakes!;
+  const row = days.find(item => item.day === day && item.route === route && item.outcome === outcome);
+  if (row) row.count += by;
+  else days.push({ day, route, outcome, count: by });
+  // The order of the service.
+  const place = (item: WakeCount) => `${item.route} ${item.outcome}`;
+  agent.wakes!.days = days.filter(item => item.count > 0)
+    .sort((x, y) => y.day.localeCompare(x.day) || place(x).localeCompare(place(y)));
 }
 
-// A text reached a chat, by a wake or because the chat looked by itself.
-export function handedOver(state: State, messageId: string, agent: Agent, woken = true) {
-  if (!agent.claims) return;
-  if (woken) countWake(state, agent, "read");
-  state.handed[agent.id] = Math.max(state.handed[agent.id] ?? 0, state.depths[messageId] ?? 0);
+// Counts one wake and writes it into the history, as the service does.
+export function addWake(state: State, agent: Agent, outcome: Outcome) {
+  const route = agent.claims?.wake;
+  if (!agent.wakes || !route || route === "none") return;
+  const { view } = state;
+  count(agent, dayOf(view.now), route, outcome, 1);
+  if (outcome !== "refused") (state.woken[agent.id] ??= []).push(view.now);
+  if (outcome === "unread" && route === "codex") state.ignored[agent.id] = (state.ignored[agent.id] ?? 0) + 1;
+  record(state, { actor: "service", category: "authority", action: `wake ${outcome}`,
+    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${agent.reach?.reason}`
+      : `Asked for a turn through ${ways[route]}. ${looks[outcome]}`}`,
+    important: outcome === "refused" || outcome === "unread" });
+}
+
+// A new text for a connected chat that may not be woken. Counted once for it.
+export function refuseWakes(state: State, deliveries: Delivery[]) {
+  for (const { agent: id, state: now } of deliveries) {
+    const agent = findAgent(state.view, id);
+    if (now === "queued" && agent?.reach?.reason && isReachable(state.view, agent)) addWake(state, agent, "refused");
+  }
+}
+
+// The notice left, and the chat called its inbox in the turn that it got.
+export function wakeChat(state: State, agent: Agent) {
+  addWake(state, agent, "read");
+  readWaiting(state, agent.id);
 }
 
 const lines = ["I finished my part. Can you check it?", "I looked at it. One file is still missing.",
@@ -159,7 +190,8 @@ export function fillCopies(state: State, id: string) {
   if (!pair) return;
   state.copies[id] = mostCopies;
   view.chains.copiesFull = [{ at: view.now, sender: pair.from.id, to: { kind: "agent", id: pair.to.id }, replyTo: null }];
-  if (!state.refusedWakes.includes(id)) state.refusedWakes.push(id);
+  // It was woken for them and has not looked.
+  addWake(state, reader, "asked");
   derive(state);
   refreshWaiting(state);
   view.version++;
@@ -170,30 +202,37 @@ const mostCopies = 10;
 const waitsFor = (state: State, id: string) =>
   state.view.messages.filter(message => message.deliveries.some(item => item.agent === id && item.state === "queued"));
 
-// The client of the chat does not allow a wake. The text goes on waiting and
-// the wake is not repeated.
-export function refuseWake(state: State, id: string) {
-  const agent = findAgent(state.view, id);
-  if (!agent?.reach || agent.reach.reason !== null) return;
-  if (!waitsFor(state, id).length) {
-    const other = state.view.agents.find(item => item.id !== id && item.claims && isActive(state.view, item) &&
-      mayWrite(state.view, item, agent));
-    if (other) textBetween(state, other.id, id);
-  }
-  if (!waitsFor(state, id).length) return;
-  countWake(state, agent, "refused");
-  state.refusedWakes.push(id);
+// The chat has had all wakes of this hour, and another text comes for it. No
+// history of the many: only the counts show them.
+export function spendWakes(state: State, id: string) {
+  const { view } = state;
+  const agent = findAgent(view, id);
+  const route = agent?.claims?.wake;
+  if (!agent?.wakes || !agent.wake || !route || route === "none" || agent.reach?.reason !== null) return;
+  const left = agent.wake.perHour - agent.wakes.lastHour;
+  count(agent, dayOf(view.now), route, "read", left);
+  (state.woken[id] ??= []).push(...Array.from({ length: left }, () => view.now));
+  view.version++;
   derive(state);
-  refreshWaiting(state);
-  state.view.version++;
+  const other = view.agents.find(item => item.id !== id && item.claims && isActive(view, item) && mayWrite(view, item, agent));
+  if (other) textBetween(state, other.id, id);
 }
 
-// The operator asked the chat to look, so it reads everything that waits.
+// The chat looks, because it was woken or the operator asked it to. It reads
+// everything that waits.
 export function readWaiting(state: State, id: string) {
   const agent = findAgent(state.view, id);
   const waiting = waitsFor(state, id);
   if (!agent || !isActive(state.view, agent) || !(waiting.length || state.copies[id])) return;
   delete state.copies[id];
+  delete state.ignored[id];
+  const open = agent.wakes?.days.find(item => item.outcome === "asked");
+  if (open) {
+    count(agent, open.day, open.route, "read", open.count);
+    count(agent, open.day, open.route, "asked", -open.count);
+    const entry = state.history.findLast(item => item.action === "wake asked" && item.summary.startsWith(`${agent.name}: `));
+    if (entry) Object.assign(entry, { action: "wake read", summary: entry.summary.replace(looks.asked, looks.read) });
+  }
   // The copies have a place again once the orchestrator has read.
   if (state.view.chains && agent.primary && agent.role === "orchestrator") state.view.chains.copiesFull = [];
   for (const message of waiting) {
@@ -201,9 +240,8 @@ export function readWaiting(state: State, id: string) {
       ? { ...item, state: "delivered", reason: null } : item);
     const entry = state.history.find(item => item.id === message.id);
     if (entry) entry.deliveries = structuredClone(message.deliveries);
-    handedOver(state, message.id, agent, false);
+    state.handed[id] = Math.max(state.handed[id] ?? 0, state.depths[message.id] ?? 0);
   }
-  state.refusedWakes = state.refusedWakes.filter(item => item !== id);
   derive(state);
   state.view.version++;
 }

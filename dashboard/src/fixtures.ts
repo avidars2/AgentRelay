@@ -1,7 +1,8 @@
 import { intentKinds } from "./preview/kinds";
+import { addWake } from "./preview/chats";
 import { refreshWaiting, send } from "./preview/messages";
 import { changeRole, changeTier, freeze, setConnected } from "./preview/people";
-import { derive } from "./preview/rules";
+import { derive, findAgent } from "./preview/rules";
 import { agents, machines, noChats, seedTime, sharedEvents, stories, tasks, type Event } from "./preview/seeds";
 import { advance, createTask, findTask } from "./preview/tasks";
 import type { State } from "./preview/types";
@@ -23,6 +24,7 @@ function play(state: State, event: Event) {
         replyTo: view.messages.findLast(item => item.sender === sent.answers)?.id ?? null }, sent.got);
       break;
     }
+    case "wake": addWake(state, findAgent(view, event[3])!, event[4]); break;
     case "create": createTask(state, actor, tasks[event[3]]!, event[3]); break;
     case "primary": changeRole(state, { kind: "role", agentId: event[3], role: event[4], primary: true, policyVersion }); break;
     case "tier": changeTier(state, { kind: "tier", agentId: event[3], tier: event[4], confirmed: false, policyVersion }); break;
@@ -48,9 +50,14 @@ export function seed(scenario: Scenario): State {
       capabilities: { ...Object.fromEntries(intentKinds.map(kind => [kind, { available: true }])),
         ...story.joined ? {} : noChats, ...story.unavailable }
     },
-    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, refusedWakes: [], depths: {}, handed: {},
-    written: {}, answered: {}, copies: {}, moving: [], following: []
+    meta: {}, history: [], receipts: {}, sequence: 0, revokedHolders: {}, replacedKeys: {}, threads: {}, woken: {}, ignored: {},
+    depths: {}, handed: {}, written: {}, answered: {}, copies: {}, moving: [], following: []
   };
+  // Chats join before anything happens, so their wakes are counted like later ones.
+  for (const [id, { thread, perHour = 30, ...claims }] of Object.entries(story.chats ?? {})) {
+    Object.assign(findAgent(state.view, id)!, { claims, wake: { enabled: true, perHour }, wakes: { lastHour: 0, days: [] } });
+    if (thread) state.threads[id] = thread;
+  }
   const events = [...sharedEvents, ...story.events]
     .filter(event => event[2] === "say" || !story.without?.includes(event[3] ?? ""))
     .map((event): Event => event[2] === "create" && story.recent?.includes(event[3])

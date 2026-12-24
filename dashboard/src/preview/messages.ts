@@ -1,6 +1,6 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
 import { held } from "../shared/held";
-import { handedOver } from "./chats";
+import { refuseWakes, wakeChat } from "./chats";
 import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
@@ -56,6 +56,7 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
   const refused = deliveries.filter(item => ["unsupported", "failed"].includes(item.state)).length;
   record(state, { id, actor: sender, category: "message", action: message.kind, summary: message.text,
     taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0 });
+  refuseWakes(state, deliveries);
   return refused === deliveries.length ? `Recorded, but it cannot reach ${names}.`
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
@@ -144,13 +145,18 @@ export function moveMessage(state: State): boolean {
   const { view } = state;
   if (expireWaiting(state)) return true;
   for (const message of view.messages) {
+    // One wake covers every text that waits for a chat, and the chat reads them all.
+    const woken = message.deliveries.map(item => item.state === "queued" ? findAgent(view, item.agent) : undefined)
+      .find(agent => agent?.claims && !barrier(view, message, agent));
+    if (woken) {
+      wakeChat(state, woken);
+      return true;
+    }
     const moved = message.deliveries.map((item): Delivery => {
       const agent = findAgent(view, item.agent);
       if (item.state === "queued") {
         const waits = barrier(view, message, agent);
-        if (waits) return { ...item, ...waits };
-        handedOver(state, message.id, agent!);
-        return { ...item, state: "delivered", reason: null };
+        return waits ? { ...item, ...waits } : { ...item, state: "delivered", reason: null };
       }
       const answers = item.state === "delivered" && message.ackRequested && state.moving.includes(message.id);
       return answers && agent && canAnswer(view, agent) ? { ...item, state: "acknowledged" } : item;

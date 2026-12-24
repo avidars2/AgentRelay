@@ -69,8 +69,9 @@ export type WakeCount = {
   day: string;
   route: WakeRoute;
   // read: the chat looked at its inbox afterwards, the only proof of a wake.
-  // asked: no look yet. unread: it did not look. refused: its client or the
-  // operator's stop in that chat did not allow it.
+  // asked: no look yet. unread: it did not look within an hour. refused: a rule,
+  // a switch or a limit forbade it, or the Codex program could not be started.
+  // Counted once for each text. It left no notice and spends nothing of the limit.
   outcome: "read" | "asked" | "unread" | "refused";
   count: number;
 };
@@ -127,8 +128,10 @@ export type Agent = {
   // Null: waking does not apply to this agent, for example a managed guest.
   wake?: WakeSetting | null;
   wakes?: Wakes;
-  // Another agent with a running session names the same chat for waking, or did
-  // before its connection ended. The service wakes neither of them. Absent: nobody does, or it is not reported.
+  // Only for Codex, the one client that is woken by the id of its chat. Another
+  // agent with a running session names the same thread, or did before its
+  // connection ended. The service wakes neither of them until the operator
+  // revokes the access of one. Absent: nobody does, or it is not reported.
   wakeShared?: true;
 };
 

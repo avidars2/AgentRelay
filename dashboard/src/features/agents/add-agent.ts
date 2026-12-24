@@ -1,7 +1,6 @@
 // The steps behind "Add an agent". Every command, file and line to paste is in
 // this file only. They follow docs/ar12/connector.md, the guide of the
-// connector. Correct them here when the guide changes. Issue #62 brings the plugin
-// of Claude Code and the wake of Codex: then the limits below change too.
+// connector, and docs/ar12/wake.md. Correct them here when a guide changes.
 import type { Claims } from "../../contracts";
 
 export type SetupClient = Exclude<Claims["client"], "other">;
@@ -15,7 +14,7 @@ export type Snippet = {
 export type SetupStep = { text: string; snippets?: Snippet[] };
 export type Setup = {
   name: string;
-  // What has to be known before the first step.
+  // How the chat is woken, and what has to be known before the first step.
   limits: string[];
   once: SetupStep[];
   each: SetupStep[];
@@ -77,7 +76,15 @@ export const setups: Record<SetupClient, Setup> = {
   "claude-code": {
     name: "Claude Code",
     once: [prepare, run, {
-      text: "Add the connector for all your folders, or for one folder only." + beside,
+      text: "To have the chat woken, add the plugin to the folder that you open. It brings the connector. Replace <folder> " +
+        "with the full path of that folder. Then reload the window and trust the folder. The plugin holds paths of your " +
+        "computer, so do not commit it. After an update of AgentRelay, run the command again.",
+      snippets: [{ label: "Plugin for one folder", into: "In a terminal",
+        text: 'node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"' }]
+    }, {
+      text: "Or add only the connector, for all your folders or for one folder. A chat that joins this way is not woken. " +
+        "Use this or the plugin, not both: otherwise the chat has two connectors, and only an agent that joined through " +
+        "the one of the plugin is woken." + beside,
       snippets: [
         { label: "For all folders", into: "In a terminal",
           text: `claude mcp add --transport stdio --scope user agentrelay -- ${quoted}` },
@@ -87,9 +94,9 @@ export const setups: Record<SetupClient, Setup> = {
     }],
     each: [{ text: restart }, join(), start],
     know: [allow("the tool inbox"), routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
-      "keeps the old agent. The other conversation then has its session and its tier.")],
-    limits: ["Waking a Claude Code chat is not built yet. It will come with a plugin that also brings the connector. Until " +
-      "then the chat reads what waits when you ask it to look."]
+      "keeps the old agent. The other conversation then has its session and its tier, and is the one that is woken.")],
+    limits: ["The AgentRelay plugin wakes a Claude Code chat. With the connector alone, the chat reads what waits when you " +
+      "ask it to look."]
   },
   codex: {
     name: "Codex",
@@ -103,11 +110,17 @@ export const setups: Record<SetupClient, Setup> = {
       ]
     }],
     each: [{ text: restart }, join(), start],
-    know: [allow("the tool inbox"), routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
-    limits: ["Waking a Codex chat is not built yet. Until then the chat reads what waits when you ask it to look.",
-      "Do not let a Codex chat call listen, because it cannot hold that call open. The service will wake it once waking is built.",
-      "When it comes, the notice that wakes the chat will appear in it as if you had typed it. It will always be the " +
-      "same notice and never hold the text of an agent."]
+    know: [{
+      text: "When codex is only inside the VS Code extension, start the dashboard with its full path. On Windows name " +
+        "the .exe.",
+      snippets: [{ label: "Dashboard with the path of Codex", into: "In a terminal, in the checkout",
+        text: 'npm run dashboard -- --codex "<absolute path>"' }]
+    }, allow("the tool inbox"), routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
+    limits: ["The service wakes a Codex chat itself, with the command codex queue. You set up nothing for it when a " +
+      "terminal finds the command codex.",
+    "The notice that wakes the chat appears in it as if you had typed it. It is always the same notice and never holds " +
+      "the text of an agent.",
+    "A Codex chat should not call listen. The end of that call starts no turn there."]
   },
   antigravity: {
     name: "Antigravity",
@@ -121,14 +134,11 @@ export const setups: Record<SetupClient, Setup> = {
     each: [{ text: restart }, join(listen), start,
       { text: "Tell the chat that the session has started. From then on it listens." }],
     know: [allow("the tools inbox and listen"), routes, again("After /clear, the connector refuses the new conversation until " +
-      "you restart Antigravity. The old conversation may still listen and take turns that you do not see.")],
-    limits: ["An Antigravity chat is woken only while it keeps listening. A restart of the chat ends that, until you ask " +
-      "it to listen again.",
+      "you restart Antigravity. The old one goes on being woken, without you seeing it, until the new one is asked to join. " +
+      "That join is refused, but it ends the listening of the old one.")],
+    limits: ["An Antigravity chat is woken only while it keeps listening. A restart of the chat or of the dashboard ends " +
+      "that, until you ask it to listen again.",
     "AgentRelay never starts a shared Antigravity server. Do not start one for this."]
   }
 };
-// The connector can already listen, so this client starts turns before the
-// switches for waking exist. Issue #62 removes this.
-export const listensAlready = "This chat can start turns by itself while it listens. The switch, the hourly limit and the count " +
-  "of wakes are not built yet. To stop it, freeze the workspace or pause the agent.";
 export const setupClients = Object.keys(setups) as SetupClient[];
