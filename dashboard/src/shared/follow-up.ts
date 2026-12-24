@@ -30,12 +30,18 @@ const patience = 3_000, look = 25;
 // Sends them one after the other. Each uses the newest rules, so a change that
 // another window made in this short time passes without a word. What is sent was
 // listed before the operator confirmed, and body() looks again at what it is about.
+// stop: each one builds on the one before, so after the first that is not confirmed
+// none is sent any more.
 export function useFollowUps() {
   const { latest, submit } = useWorkspace();
-  return useMemo(() => async (steps: FollowUp[], version: number) => {
+  return useMemo(() => async (steps: FollowUp[], version: number, { stop = false } = {}) => {
     const left: string[] = [];
     let reached = version;
     for (const { undone, unsure, body } of steps) {
+      if (stop && left.length) {
+        if (body(latest()) !== null) left.push(`${undone} It was not tried.`);
+        continue;
+      }
       for (let waited = 0; latest().version < reached && waited < patience; waited += look) {
         await new Promise(done => setTimeout(done, look));
       }

@@ -12,7 +12,7 @@ import { ClaimFacts } from "./chats";
 import { count, findAgent, position, startPosition } from "./model";
 import { Gone, Outdated } from "./parts";
 import { waitingCount } from "./reach";
-import { isGone, namesakes, returning } from "./returning";
+import { isAway, namesakes, returning, returnMs } from "./returning";
 
 const clientOf = (view: WorkspaceView, id: string) => view.clients.find(item => item.id === id);
 // The setting that the old chat had, within what the service takes now.
@@ -33,9 +33,12 @@ export function ReturnOffer({ client }: { client: Client }) {
   if (found.is === "taken") return <p className="agent-why agent-return">It says the name of {found.agent.name}, whose chat is still
     connected. Two chats say one name, and only one of them has that session. Nothing is offered here.</p>;
   if (found.is === "several") return <p className="agent-return">It says the name of {count(found.agents.length, "agent")} whose
-    chats are gone. This page cannot tell which one you mean. Start a working session with the form.</p>;
-  return <p className="agent-return">It says the name of <strong>{found.agent.name}</strong>, whose chat is gone. It is another
-    conversation, so it has no session yet.</p>;
+    chats are not connected now. This page cannot tell which one you mean. Start a working session with the form.</p>;
+  const { name, awaySince } = found.agent;
+  return <p className="agent-return">It says the name of <strong>{name}</strong>, whose chat is not connected now. It is another
+    conversation, so it has no session yet.{found.is === "early" && ` The chat of ${name} may come back by itself. When it has been ` +
+      `away for five minutes${awaySince === undefined ? "" : `, about ${span(Math.max(60_000, awaySince + returnMs - view.now))} from now`}, ` +
+      "this page offers to give its session to this chat."}</p>;
 }
 export function ReturnButton({ client, gate }: { client: Client; gate: Capability }) {
   const { view } = useWorkspace();
@@ -48,9 +51,11 @@ export function ReturnButton({ client, gate }: { client: Client; gate: Capabilit
 }
 
 // Everything after the start, each as the action that it is elsewhere on this page.
+// The old chat can come back at any moment. Then it keeps what it has.
 function steps(old: Agent, client: Client, seen: WorkspaceView, revoke: boolean): FollowUp[] {
   const place = `primary ${old.role}`;
   const fresh = (view: WorkspaceView) => view.agents.find(agent => agent.id !== old.id && agent.fingerprint === client.fingerprint);
+  const two = `Now two agents have the name ${old.name}. You can revoke one of them in Machines.`;
   const hidden = "This page does not show its session yet.";
   return [
     ...old.session?.paused ? [{
@@ -67,7 +72,9 @@ function steps(old: Agent, client: Client, seen: WorkspaceView, revoke: boolean)
       body: (view: WorkspaceView) => {
         const agent = fresh(view);
         if (agent?.primary) return null;
-        return !agent ? hidden : !findAgent(view, old.id)?.primary ? `The old ${old.name} does not hold that place any more.`
+        const holder = findAgent(view, old.id);
+        return !agent ? hidden : !holder?.primary ? `The old ${old.name} does not hold that place any more.`
+          : !isAway(holder) ? `The old chat is connected again and keeps that place. ${two}`
           : { kind: "role" as const, agentId: agent.id, role: old.role, primary: true, policyVersion: view.policyVersion };
       }
     }] : [],
@@ -76,7 +83,8 @@ function steps(old: Agent, client: Client, seen: WorkspaceView, revoke: boolean)
       unsure: `No answer about revoking the old ${old.name}. Check it in Machines.`,
       body: (view: WorkspaceView) => {
         const agent = findAgent(view, old.id);
-        return !agent?.session ? null : !isGone(agent) ? "Its chat is connected again. You can revoke it in Machines."
+        return !agent?.session ? null : !isAway(agent) ? `Its chat is connected again. ${two}`
+          : agent.primary ? `It is ${position(agent.role, true)} now, and nobody would hold that place.`
           : { kind: "revoke" as const, agentId: old.id, policyVersion: view.policyVersion };
       }
     }] : []
@@ -107,7 +115,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
       ? ", and its position did not move" : ""}. Look in Agents whether the session has started.`,
     async run(seen, version) {
       const old = findAgent(seen, action.agentId), client = clientOf(seen, action.clientId);
-      return old && client ? follow(steps(old, client, seen, revoke), version) : [];
+      return old && client ? follow(steps(old, client, seen, revoke), version, { stop: true }) : [];
     }
   };
   return <ActionDialog kind="grant" title={`Give it the session of ${name}`} confirm="Start working session" after={after} {...flow}
@@ -119,23 +127,35 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
       const primary = becomesPrimary || takesOver(seen, old);
       const texts = waitingCount(seen, old);
       const others = namesakes(view, client);
+      // This dialog made that change itself. What was not done after it is said below.
+      const started = view.agents.some(agent => agent.session && agent.fingerprint === client.fingerprint);
       return <>
         <Facts rows={[
           ["This chat", <code>{client.fingerprint}</code>],
-          [`The old ${old.name}`, old.fingerprint ? <code>{old.fingerprint}</code> : <Unknown />],
+          [`The old ${old.name}`, <span className="agent-stack">{old.fingerprint ? <code>{old.fingerprint}</code> : <Unknown />}
+            {old.awaySince !== undefined && <span>Not connected for {span(view.now - old.awaySince)}</span>}</span>],
           ["Claims", <ClaimFacts claims={client.claims} />]
         ]} />
         <p><strong>The two fingerprints differ, and that is right.</strong> The key of a chat belongs to its name and its conversation. This
-          is another conversation, so it has a new key. Any chat can say this name. What the old chat said about its client and
-          folder is not known any more, so only the fingerprint tells you which chat this is.</p>
+          is another conversation, so it has a new key. Any chat can say this name, so only the fingerprint tells you which chat
+          this is.</p>
         {others.length > 0 && <p className="callout" data-tone="warn">{count(others.length, "other chat")}{" "}
           {others.length === 1 ? "waits and says" : "wait and say"} the same name. Compare the fingerprint with care.</p>}
-        {!still && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
+        {!still && !started && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
           {now?.is === "taken" ? `The chat of ${now.agent.name} is connected again, so two chats say one name.`
+            : now?.is === "early" ? `The old chat of ${now.agent.name} was connected again in between.`
             : `This chat or the old ${old.name} is not there any more, or another agent has that name.`} Close this and look again.</p>}
         <label className="check"><input type="checkbox" checked={compared === client.fingerprint}
           onChange={event => setCompared(event.target.checked ? client.fingerprint : undefined)} />
           <span>The chat shows the fingerprint <code>{client.fingerprint}</code>.</span></label>
+        <p className="callout" data-tone="warn">The old chat may come back by itself, for example after the computer slept, and if you
+          revoke it, it then needs a new session.</p>
+        <label className="check"><input type="checkbox" checked={revoke} onChange={event => setRevoke(event.target.checked)} />
+          <span>Revoke the old {old.name} in the same step. The old chat cannot come back as that agent.</span></label>
+        <ul className="agent-plain" aria-label={`What happens to the old ${old.name}`}>{revoke
+          ? <><EndedWork seen={seen} agents={[{ ...old, primary: false }]} />
+            {texts > 0 && <li>Texts that wait for it fail.</li>}</>
+          : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.</li>}</ul>
         <Field label="Session length">
           <select value={durationMs} onChange={event => setDurationMs(Number(event.target.value) as typeof durationMs)}>
             {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
@@ -155,17 +175,11 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             <li>{approvalsEnd}</li>
           </ul>
         </section>
-        <label className="check"><input type="checkbox" checked={revoke} onChange={event => setRevoke(event.target.checked)} />
-          <span>Revoke the old {old.name} in the same step. The old chat cannot come back as that agent.</span></label>
-        <ul className="agent-plain" aria-label={`What happens to the old ${old.name}`}>{revoke
-          ? <><EndedWork seen={seen} agents={[{ ...old, primary: false }]} />
-            {texts > 0 && <li>Texts that wait for it fail.</li>}</>
-          : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.</li>}</ul>
         {old.tier === "C" && <label className="check">
           <input type="checkbox" checked={agreedTo === choice(seen, old)}
             onChange={event => setAgreedTo(event.target.checked ? choice(seen, old) : undefined)} />
           {pledge(seen, old)}</label>}
-        <Outdated seen={seen} />
+        {!started && <Outdated seen={seen} />}
       </>;
     }}
     body={seen => {

@@ -178,10 +178,10 @@ It does not show the id of the chat. They give no authority and identify nobody.
 The service keeps them in memory while the connection lasts, and never writes
 them to its store. A connector sends no other part of its environment.
 
-With `name` the page can see that a new chat says the name of an agent whose chat is
-gone. The chat stays a stranger without a session. The page only offers to start a new
-one for it, which the operator confirms after a look at the fingerprint. The name does
-not go to a paired machine. A service from before this field refuses a `hello` that has
+With `name` the page can see that a new chat says the name of an agent whose chat has
+not been connected for five minutes. The chat stays a stranger without a session. The
+page only offers to start a new one for it, which the operator confirms after a look at
+the fingerprint. The name does not go to a paired machine. A service from before this field refuses a `hello` that has
 it as `invalid`, so restart the dashboard after an update.
 
 When two connected agents with running sessions name the same `thread`, the

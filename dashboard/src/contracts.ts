@@ -118,6 +118,9 @@ export type Agent = {
   name: string;
   // Only of a chat that joined on this computer: the key that has the session.
   fingerprint?: string;
+  // Only of such a chat while it is not connected: since when, at the latest. The
+  // service forgets it when it stops, and then counts from its next start.
+  awaySince?: number;
   machine: string | null;
   role: Role;
   primary: boolean;

@@ -65,6 +65,11 @@ const nothingYet = "AgentRelay: nothing waits yet. In Claude Code the plugin lis
 // can see whose place a new conversation asks for.
 const introduction = (about: About, name: string | undefined) => ({ ...about, ...name !== undefined && { name } });
 
+// A dashboard from before the name was part of hello refuses it as invalid.
+const refusedHello = ({ error, reason }: Answer, name: string | undefined) => new Problem(String(error),
+  [reason ?? "", ...error === "invalid" && name !== undefined ? ["The dashboard may still run an older build. Restart the dashboard after updating AgentRelay."] : []]
+    .join(" ").trim());
+
 export class Chat {
   private key?: Key;
   private name?: string;
@@ -113,7 +118,7 @@ export class Chat {
   async greet(who: Chatter) {
     const link = await this.open(who);
     const answer = this.hello = await link.call("hello", introduction(who.about, this.name)).answer;
-    if (answer.error) throw new Problem(String(answer.error), String(answer.reason ?? ""));
+    if (answer.error) throw refusedHello(answer, this.name);
     const { kept, note } = this.key!;
     return { fingerprint: link.fingerprint, name: this.name ?? null, keyKept: kept, note, agent: answer.agent ?? null };
   }
@@ -126,16 +131,16 @@ export class Chat {
     return this.opening.link;
   }
 
-  private async introduce(key: Key, about: object) {
+  private async introduce(key: Key, about: ReturnType<typeof introduction>) {
     const link = await Link.open(this.place, key.identity);
     this.hello = await link.call("hello", about).answer;
-    const { error, reason } = this.hello;
+    const { error } = this.hello;
     if (!error) return link;
     link.close();
     if (error === "guest" && this.key) this.giveUp(error);
     throw error === lost
       ? new Problem("no_chats", "The AgentRelay service ended the connection when this chat introduced itself. It stopped, or it is an older version that takes no chats.")
-      : new Problem(String(error), String(reason ?? ""));
+      : refusedHello(this.hello, about.name);
   }
 
   private async connect({ about, conversation }: Chatter, name: string | undefined) {

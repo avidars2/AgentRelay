@@ -74,12 +74,15 @@ const edit = (id: string, fields: Partial<Agent>): Change => view => { Object.as
 
 test("the offer starts a normal session with what the old agent had, and revokes the old one", async () => {
   const { list, dialog, sent, old, client, start, compare, revoke, go, closed } = await open();
-  expect(list.getByText(/^It says the name of/)).toHaveTextContent("It says the name of Sable, whose chat is gone. It is another conversation, so it has no session yet.");
+  expect(list.getByText(/^It says the name of/)).toHaveTextContent("It says the name of Sable, whose chat is not connected now. It is another conversation, so it has no session yet.");
   expect(client.fingerprint).not.toBe(old.fingerprint);
   expect(dialog.getAllByText(client.fingerprint)).not.toHaveLength(0);
   expect(dialog.getByText(old.fingerprint!)).toBeVisible();
   expect(dialog.getByText("The two fingerprints differ, and that is right.")).toBeVisible();
   expect(revoke()).toBeChecked();
+  expect(dialog.getByText("Not connected for 6 min")).toBeVisible();
+  const warning = dialog.getByText("The old chat may come back by itself, for example after the computer slept, and if you revoke it, it then needs a new session.");
+  expect(warning.compareDocumentPosition(revoke()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(dialog.getByRole("region", { name: "What changes" })).toHaveTextContent("Approvals you gave for work that has not started end.");
   // Nothing can start before the fingerprint is compared.
   expect(start()).toHaveAttribute("aria-disabled", "true");
@@ -109,9 +112,7 @@ test("without the tick the old agent stays, and the page says that there are two
 });
 
 test("a pause goes with it, and the primary position moves by the normal action", async () => {
-  const before: IntentBody[] = [{ kind: "role", agentId: "sable", role: "builder", primary: true, policyVersion: 0 },
-    { kind: "pause", agentId: "sable", paused: true, policyVersion: 0 }];
-  const { dialog, sent, client, compare, go, closed } = await open({ before });
+  const { dialog, sent, client, compare, go, closed } = await open({ before: held });
   const changes = dialog.getByRole("region", { name: "What changes" });
   expect(changes).toHaveTextContent("The old Sable is paused, so the new one is paused as soon as it has started.");
   await compare();
@@ -147,6 +148,117 @@ test("a chat that is still connected gets no offer, and the page says that two s
   expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
 });
 
+test("before five minutes there is no offer, and the page says that the chat may come back", async () => {
+  const { list } = await page({ change: view => edit("sable", { awaySince: view.now - 2 * 60_000 })(view) });
+  expect(list.getByText(/^It says the name of/)).toHaveTextContent("The chat of Sable may come back by itself. When it has been away " +
+    "for five minutes, about 3 min from now, this page offers to give its session to this chat.");
+  expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
+  expect(list.queryByText(/gone/)).toBeNull();
+});
+
+const held: IntentBody[] = [{ kind: "role", agentId: "sable", role: "builder", primary: true, policyVersion: 0 },
+  { kind: "pause", agentId: "sable", paused: true, policyVersion: 0 }];
+const refusing = (kind: IntentBody["kind"]) => async (intent: Intent, real: () => Promise<Outcome>): Promise<Outcome> =>
+  intent.kind === kind ? { status: "denied", code: "failed", message: "Not this one." } : real();
+const kinds = (sent: Intent[]) => sent.map(intent => intent.kind);
+
+test("when the pause is refused, the position does not move and nothing is revoked", async () => {
+  const { dialog, sent, client, compare, go } = await open({ before: held, answer: refusing("pause") });
+  await compare();
+  await go();
+  const alert = await dialog.findByRole("alert");
+  expect(alert).toHaveTextContent("The new session of Sable was not paused. Not this one.");
+  expect(alert).toHaveTextContent("The new chat did not become primary builder. It was not tried.");
+  expect(alert).toHaveTextContent("The old Sable was not revoked. It was not tried.");
+  expect(kinds(sent)).toEqual(["grant", "pause"]);
+  expect((await heir(client.fingerprint))?.primary).toBe(false);
+  expect((await people()).find(agent => agent.id === "sable")).toMatchObject({ primary: true, session: { paused: true } });
+});
+
+test("when the position is refused, the old agent keeps it and is not revoked", async () => {
+  const { dialog, sent, compare, go } = await open({ before: held.slice(0, 1), answer: refusing("role") });
+  await compare();
+  await go();
+  const alert = await dialog.findByRole("alert");
+  expect(alert).toHaveTextContent("The new chat did not become primary builder. Not this one.");
+  expect(alert).toHaveTextContent("The old Sable was not revoked. It was not tried.");
+  expect(kinds(sent)).toEqual(["grant", "role"]);
+  expect((await people()).find(agent => agent.id === "sable")).toMatchObject({ primary: true, session: { paused: false } });
+});
+
+test("no answer to one step stops the rest too", async () => {
+  const { dialog, sent, compare, go } = await open({ before: held, answer: async (intent, real) =>
+    intent.kind === "pause" ? { status: "unknown", message: "Nothing came." } : real() });
+  await compare();
+  await go();
+  expect(await dialog.findByRole("alert")).toHaveTextContent("It may be paused. Check it in Agents.");
+  expect(kinds(sent)).toEqual(["grant", "pause"]);
+});
+
+// After the start, and before the page looks again.
+const afterStart = (change: Change) => async (intent: Intent, real: () => Promise<Outcome>) => {
+  const outcome = await real();
+  if (intent.kind === "grant") {
+    show(change);
+    await new Promise(done => setTimeout(done, 60));
+  }
+  return outcome;
+};
+test("when the old chat is back right after the start, it keeps its position and its access", async () => {
+  const back = edit("sable", { state: "waiting" });
+  const first = await open({ before: held.slice(0, 1), answer: afterStart(back) });
+  await first.compare();
+  await first.go();
+  const alert = await first.dialog.findByRole("alert");
+  expect(alert).toHaveTextContent("The new chat did not become primary builder. The old chat is connected again and keeps that place. " +
+    "Now two agents have the name Sable. You can revoke one of them in Machines.");
+  expect(alert).toHaveTextContent("The old Sable was not revoked. It was not tried.");
+  expect(kinds(first.sent)).toEqual(["grant"]);
+  expect((await people()).find(agent => agent.id === "sable")).toMatchObject({ primary: true });
+  cleanup();
+  source.close();
+  // It holds no position, so only the revoke is left.
+  const second = await open({ before: [{ kind: "role", agentId: "flint", role: "builder", primary: true, policyVersion: 0 }], answer: afterStart(back) });
+  await second.compare();
+  await second.go();
+  expect(await second.dialog.findByRole("alert")).toHaveTextContent("The old Sable was not revoked. Its chat is connected again.");
+  expect(kinds(second.sent)).toEqual(["grant"]);
+});
+
+test("a position that the old agent lost or got meanwhile is not touched", async () => {
+  const lost = await open({ before: held.slice(0, 1), answer: afterStart(view => {
+    for (const agent of view.agents) if (agent.role === "builder") agent.primary = agent.id === "flint";
+  }) });
+  await lost.compare();
+  await lost.go();
+  expect(await lost.dialog.findByRole("alert")).toHaveTextContent("The old Sable does not hold that place any more.");
+  expect(kinds(lost.sent)).toEqual(["grant"]);
+  cleanup();
+  source.close();
+  const got = await open({ before: [{ kind: "role", agentId: "flint", role: "builder", primary: true, policyVersion: 0 }],
+    answer: afterStart(edit("sable", { primary: true })) });
+  await got.compare();
+  await got.go();
+  expect(await got.dialog.findByRole("alert")).toHaveTextContent("The old Sable was not revoked. It is primary builder now, and nobody would hold that place.");
+  expect(kinds(got.sent)).toEqual(["grant"]);
+});
+
+test("the tick for tier C ends when the access rules change", async () => {
+  const { user, dialog, compare, go } = await open({ change: edit("sable", { tier: "C" }),
+    answer: async () => ({ status: "denied", code: "stale", message: "The rules changed." }) });
+  await compare();
+  const pledge = () => dialog.getByRole("checkbox", { name: /^I confirm tier C for Sable as/ });
+  await user.click(pledge());
+  await go();
+  await dialog.findByRole("alert");
+  expect(pledge()).toBeChecked();
+  show(view => { edit("sable", { tier: "C" })(view); view.policyVersion += 1; });
+  // Until the dialog has the newer view.
+  await waitFor(() => expect(dialog.getByText(/^The access rules/)).toBeVisible());
+  await user.click(dialog.getByRole("button", { name: "Review the latest state" }));
+  expect(pledge()).not.toBeChecked();
+});
+
 test("when the old chat comes back while the dialog is open, nothing can start", async () => {
   const { dialog, start, compare } = await open();
   await compare();
@@ -179,20 +291,21 @@ test("a step that fails after the dialog was closed goes into a notice", async (
   let release!: () => void;
   const wait = new Promise<void>(done => { release = done; });
   const { user, dialog, compare, go } = await open({ answer: async (intent, real) => {
-    if (intent.kind === "revoke") return { status: "denied", code: "failed", message: "Not this one." };
-    const outcome = await real();
+    if (intent.kind !== "revoke") return real();
     await wait;
-    return outcome;
+    return { status: "denied", code: "failed", message: "Not this one." };
   } });
   await compare();
   await go();
-  expect(dialog.getByText("If you close this, the rest is still done.")).toBeVisible();
+  expect(await dialog.findByText("If you close this, the rest is still done.")).toBeVisible();
+  // Its own start is no change that somebody else made.
+  expect(dialog.queryByText(/changed after you opened/)).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Close" }));
   release();
   expect(await screen.findByText(/The old Sable was not revoked\. Not this one\./)).toBeVisible();
 });
 
-test("a name matches only an agent of this computer whose chat is gone and who still has access", async () => {
+test("a name matches only an agent of this computer whose chat is away for long enough and who still has access", async () => {
   source = previewSource("Joined chats");
   source.comeBack!("sable");
   const view = await source.snapshot();
@@ -207,6 +320,9 @@ test("a name matches only an agent of this computer whose chat is gone and who s
   expect(when(() => {})).toBe("offer");
   expect(when(edit("sable", { name: "SABLE" }))).toBe("offer");
   expect(when(edit("sable", { state: "expired" }))).toBe("taken");
+  expect(when(edit("sable", { awaySince: view.now - 5 * 60_000 }))).toBe("offer");
+  expect(when(edit("sable", { awaySince: view.now - 5 * 60_000 + 1 }))).toBe("early");
+  expect(when(edit("sable", { awaySince: undefined }))).toBe("early");
   expect(when(edit("sable", { session: null }))).toBeNull();
   expect(when(edit("sable", { name: "Birch" }))).toBeNull();
   expect(when(edit("sable", { machine: "remote" }))).toBeNull();

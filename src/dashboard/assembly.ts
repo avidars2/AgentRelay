@@ -210,7 +210,7 @@ export async function assemble(options: AssemblyOptions) {
       .flatMap(([id, { name }]) => name === null ? [] : [[id, name] as const]));
     const state = createStateProvider({
       workspace: { id: "ar3", name: options.name }, runsFrom: options.runsFrom, tasks, devices, messages, clock, timers,
-      clients: { list: sessions.connected, onChange: sessions.onChange },
+      clients: { list: sessions.connected, onChange: sessions.onChange, awaySince: sessions.awaySince },
       sessionFacts, capabilities: actions.capabilities,
       // Nobody is connected before there are calls.
       claims: () => new Map([...calls?.shown() ?? [], ...chats.claims()]), sharedClaims: () => calls?.shared() ?? new Set(),

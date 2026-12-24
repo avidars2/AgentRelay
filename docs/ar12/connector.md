@@ -225,8 +225,10 @@ as an argument.
   fingerprint, no session and none of the texts or tasks, whether the first
   chat is open or not. So a name is no secret, and a chat that takes the name
   of another gains nothing. The connector tells the service the name. When the first
-  chat is gone, the page offers "Give it the session of Sable": a new session with the
-  same role and tier, after you compare the fingerprint. Tasks and texts do not move.
+  chat has not been connected for five minutes, the page offers "Give it the
+  session of Sable": a new session with the same role and tier, after you compare
+  the fingerprint. Tasks and texts do not move. The first chat may still come back
+  by itself. If you revoked it, it then needs a new session.
 - **When the client gives the conversation another id, the chat is a new
   agent** and needs a new session from the operator. The old agent keeps
   its tasks until you revoke it or hand them over in the dashboard. Seen in

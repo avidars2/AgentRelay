@@ -45,7 +45,9 @@ export type StateOptions = {
   // machine of a chat has dropped it.
   kindOf?(agent: string): AgentKind | null;
   isUnlisted?(agent: string): boolean;
-  clients: { list(): Connected[]; onChange(listener: () => void): () => void };
+  clients: { list(): Connected[]; onChange(listener: () => void): () => void;
+    // Since when a key has had no connection.
+    awaySince?(fingerprint: string): number | null };
   capabilities: ActionProvider["capabilities"];
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking };
@@ -105,7 +107,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
       agentId => structuredClone(messages.capability(agentId)), sessionFacts,
       { waiting: messages.waiting?.(), lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
-        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted });
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);

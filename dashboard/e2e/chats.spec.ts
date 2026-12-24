@@ -66,27 +66,32 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
-  test("offers the session of an agent whose chat is gone to a new chat with its name", async ({ page }) => {
+  test("offers the session of an agent whose chat is away to a new chat with its name", async ({ page }) => {
     const seen = watch(page);
     await open(page, design, "Agents", scenario);
     const clients = page.getByRole("region", { name: "Clients without a working session" });
     await expect(clients).not.toContainText("It says the name of");
     await simulate(page, /^Let Sable come back as a new chat/);
-    await expect(clients).toContainText("It says the name of Sable, whose chat is gone.");
+    await expect(clients).toContainText("It says the name of Sable, whose chat is not connected now.");
     await sound(page);
     await look(page, `${design}-offer`, true);
 
     await clients.getByRole("button", { name: /^Give it the session of Sable/ }).click();
     const dialog = page.getByRole("dialog", { name: "Give it the session of Sable" });
     await expect(dialog).toContainText("The two fingerprints differ, and that is right.");
-    await expect(dialog.getByRole("checkbox", { name: /^Revoke the old Sable in the same step/ })).toBeChecked();
+    // In sight in this small window, before anything is scrolled.
+    const revoke = dialog.getByRole("checkbox", { name: /^Revoke the old Sable in the same step/ });
+    await expect(revoke).toBeChecked();
+    await expect(revoke).toBeInViewport();
+    await expect(dialog.getByText("The old chat may come back by itself")).toBeInViewport();
+    await expect(dialog.getByRole("list", { name: "What happens to the old Sable" })).toBeInViewport({ ratio: 1 });
     const start = dialog.getByRole("button", { name: "Start working session" });
     await expect(start).toHaveAttribute("aria-disabled", "true");
     await sound(page);
     await look(page, `${design}-dialog`);
     await dialog.getByRole("checkbox", { name: /^The chat shows the fingerprint/ }).check();
     await look(page, `${design}-dialog-full`, true);
-    await dialog.getByRole("checkbox", { name: /^Revoke the old Sable/ }).scrollIntoViewIfNeeded();
+    await dialog.getByRole("region", { name: "What changes" }).getByText("Approvals you gave").scrollIntoViewIfNeeded();
     await sound(page);
     await look(page, `${design}-dialog-end`);
     await start.click();

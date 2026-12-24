@@ -54,7 +54,7 @@ function checkDuration(ms: number) {
 function endSession(state: State, agent: Agent) {
   agent.session = null;
   // Nothing is known of its chat any more, and it stands in the way of no other.
-  for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint"] as const) delete agent[key];
+  for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint", "awaySince"] as const) delete agent[key];
   if (state.away[agent.id]) agent.messaging = { available: false, reason: held.ended };
   delete state.away[agent.id];
   delete agent.unlisted;
@@ -74,7 +74,8 @@ function endSessionsOn(state: State, machineId: string) {
 }
 
 // The conversation of this chat is closed, and another one joins with its name. By
-// the rule it has another key, so it is a client without a session.
+// the rule it has another key, so it is a client without a session. Six minutes pass
+// in between, because the page offers nothing while the old chat may still come back.
 export function comeBack(state: State, id: string) {
   const { view } = state;
   const agent = findAgent(view, id);
@@ -82,6 +83,8 @@ export function comeBack(state: State, id: string) {
   const claims = { ...agent.claims, name: agent.claims.name ?? agent.name.toLowerCase() };
   interruptRunning(state, agent, "service", `The chat of ${agent.name} was closed during the work.`);
   agent.claims = null;
+  agent.awaySince = view.now;
+  view.now += 6 * 60_000;
   view.clients.push({ id: `client-${id}-${state.sequence}`, kind: "client", machine: agent.machine, claims, connectedAt: view.now,
     fingerprint: `${(Math.imul(state.sequence + 7, 2_654_435_761) >>> 0).toString(16).padStart(8, "0").replace(/^(....)/, "$1-")}-8e02` });
   view.version++;

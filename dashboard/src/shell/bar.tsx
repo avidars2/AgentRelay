@@ -160,7 +160,7 @@ function Simulate() {
               Let {chat.name} write to you too often</DropdownMenu.Item>)}
           {chats.filter(chat => chat.kind === "client").map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.comeBack?.(chat.id)}>Let {chat.name} come back as a new chat
-            <small>The old conversation closes. Another one joins with its name.</small></DropdownMenu.Item>)}
+            <small>The old conversation closes. Six minutes later another one joins with its name.</small></DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

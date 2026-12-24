@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { confirmed } from "./ar4-actions-fixture.js";
-import { assembled } from "./ar4-assembly-fixture.js";
+import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { fakeChatService } from "./ar12-fake-chat-service.js";
 import { chat as connector, threadId } from "./ar12-connector-kit.js";
@@ -105,4 +105,68 @@ test("through the connector a second conversation with the name is shown with it
   const client = f.view().clients.find(item => item.fingerprint === joined.fingerprint)!;
   assert.equal(client.claims?.name, "sable");
   assert.notEqual(client.fingerprint, f.agent("Sable").fingerprint);
+});
+
+test("the view says since when a chat is away, also after a short return and a restart of the service", async t => {
+  const f = await assembled(t);
+  const old = await chat(f, undefined, { client: "codex", name: "sable" });
+  await f.start(old, "Sable", "builder");
+  const since = () => f.agent("Sable").awaySince;
+  const away = () => until(() => f.agent("Sable").state === "offline", "the chat to be away");
+  assert.equal(since(), undefined);
+  f.time.advance(minute);
+  await old.leave();
+  await away();
+  const first = since()!;
+  assert.equal(first, f.view().now);
+  f.time.advance(4 * minute);
+  assert.equal(since(), first);
+  // It was here in between, so the time begins again.
+  const back = await chat(f, old.identity, { client: "codex", name: "sable" });
+  assert.equal(since(), undefined);
+  await back.leave();
+  await away();
+  assert.equal(since(), f.view().now);
+  assert.ok(since()! >= first + 4 * minute);
+  // Nothing is known of the time before the start, so it counts from there.
+  f.time.advance(10 * minute);
+  await f.restart();
+  assert.equal(f.agent("Sable").state, "offline");
+  assert.ok(f.view().now - since()! < minute);
+});
+
+test("neither the service nor the connector prints the name", async t => {
+  const printed: string[] = [];
+  for (const how of ["log", "info", "warn", "error", "debug"] as const) t.mock.method(console, how, (...words: unknown[]) => { printed.push(words.map(String).join(" ")); });
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream) as (...input: unknown[]) => boolean;
+    t.mock.method(stream, "write", (...input: unknown[]) => { printed.push(String(input[0])); return write(...input); });
+  }
+  const f = await assembled(t);
+  const options = { endpoint: () => taskEndpoint(f.stateDirectory), store: memoryCredentials().store };
+  const own = await connector(t, options, { meta: { threadId: threadId("quiet") } });
+  const { fingerprint } = await own.ok("join", { name: "zq7quiet" });
+  await f.start({ fingerprint: String(fingerprint) }, "Sable", "builder");
+  await own.ok("status");
+  await own.close();
+  await until(() => f.agent("Sable").state === "offline", "the chat to be away");
+  assert.deepEqual(printed.filter(text => text.includes("zq7quiet")), []);
+});
+
+test("an older dashboard that refuses the name gets the chat the advice to restart it", async t => {
+  const service = await fakeChatService(t);
+  service.order.refuse.set("hello", "invalid");
+  const advice = /Restart the dashboard after updating AgentRelay/;
+  const named = await connector(t, service, { meta: { threadId: threadId("1") } });
+  const refused = await named.call("join", { name: "sable" });
+  assert.equal(refused.value.error, "invalid");
+  assert.match(String(refused.value.reason), advice);
+  // Without a name the older one has nothing to refuse, so the reason is another.
+  const plain = await connector(t, service, { meta: { threadId: threadId("2") } });
+  assert.doesNotMatch(String((await plain.call("join")).value.reason), advice);
+  // The same when it met the older one only at a later hello.
+  service.order.refuse.clear();
+  await named.ok("join", { name: "sable" });
+  service.order.refuse.set("hello", "invalid");
+  assert.match(String((await named.call("status")).value.reason), advice);
 });
