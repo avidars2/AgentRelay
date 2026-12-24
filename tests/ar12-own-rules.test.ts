@@ -324,6 +324,37 @@ test("a minute takes only so many of the frames, and later ones are not lost for
   assert.equal(f.agent("Mallory").tier, "B");
 });
 
+test("a tier that goes up and down makes twenty changes in a minute, and one that goes down counts at once", slow, async t => {
+  const { f, line } = await marked(t);
+  // Two of the twenty.
+  await line.does({ grants: [grant(mallory)] });
+  await line.does({ grants: [grant(mallory, { left: 2 * hour })] });
+  const before = f.view().policyVersion;
+  for (let n = 0; n < 40; n++) line.say({ grants: [grant(mallory, { left: 2 * hour, tier: n % 2 ? "B" : "A" })] });
+  await until(() => f.view().policyVersion >= before + 19, "the changes");
+  await settle(150);
+  // Eighteen that were free, and one more to take the tier away.
+  assert.deepEqual([f.view().policyVersion - before, f.agent("Mallory").tier], [19, "A"]);
+  f.time.advance(61_000);
+  await line.does({ grants: [grant(mallory, { left: 2 * hour })] });
+  assert.equal(f.agent("Mallory").tier, "B");
+});
+
+test("an end that comes nearer again and again has a limit in a minute, and the end itself counts at once", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [grant(mallory, { left: 8 * hour })] });
+  const before = f.view().policyVersion;
+  for (let n = 1; n <= 45; n++) line.say({ grants: [grant(mallory, { left: 8 * hour - n * 60_000 })] });
+  await until(() => f.view().policyVersion >= before + 35, "the changes");
+  await settle(150);
+  // Nineteen that were free, and one for each of sixteen chats.
+  assert.equal(f.view().policyVersion - before, 35);
+  line.say({ grants: [grant(mallory, { left: 0 })] });
+  await until(() => f.view().policyVersion === before + 36, "the end");
+  line.say({ grants: [] });
+  await until(() => !f.agent("Mallory"), "the end of the session");
+});
+
 test("texts that wait when the mark goes are not handed over any more, in either direction", slow, async t => {
   const { f, other, line, iris, irisName } = await marked(t);
   const first = line.ownText(irisName, "Please answer");

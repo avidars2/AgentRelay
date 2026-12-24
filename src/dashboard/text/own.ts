@@ -25,11 +25,12 @@ const hourMs = 60 * 60_000;
 const again = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
 // Changes in a minute by which another computer can give a chat more here. Each
 // one ends approvals that were given before, so nobody may cause them without end.
+// What takes something away uses one up as well, and never waits for one.
 const changesPerMinute = 20;
-// An end that moved less than this did not move: a frame needs time to arrive.
 // The longest session. The time never goes back while the service runs, but after a
 // crash it can start before the time at which a session began. That one looks longer.
 const longest = Math.max(...sessionPresets);
+// An end that moved less than this did not move: a frame needs time to arrive.
 const driftMs = 30_000;
 
 // What sessions/index.ts does for a session that another computer keeps.
@@ -151,7 +152,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
 
   const links = new Map<string, Link>();
   // These outlast a link, so that a new one does not start a new minute.
-  const limits = new Map<string, { frames: Record<OwnFrame["op"], () => boolean>; changes: () => boolean; pace: ReturnType<typeof pacer> }>();
+  const limits = new Map<string, { frames: Record<OwnFrame["op"], () => boolean>; changes: () => boolean; sooner: () => boolean; pace: ReturnType<typeof pacer> }>();
   let closed = false;
   let busy = false;
 
@@ -159,7 +160,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     let found = limits.get(machine);
     if (!found) {
       found = { frames: { own_state: limiter(ownFramesPerMinute.own_state, clock), own_text: limiter(ownFramesPerMinute.own_text, clock) },
-        changes: limiter(changesPerMinute, clock), pace: pacer(ownPace.atOnce, ownPace.everyMs, clock) };
+        changes: limiter(changesPerMinute, clock), sooner: limiter(maxChats, clock), pace: pacer(ownPace.atOnce, ownPace.everyMs, clock) };
       limits.set(machine, found);
     }
     return found;
@@ -286,7 +287,6 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     });
   }
 
-  // Follows home. Returns false when something has to wait for the next minute.
   // Makes each session that home keeps known as that chat. After the transaction
   // that started it, and again at the start: a crash can come in between.
   function adoptAll() {
@@ -295,9 +295,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     }
   }
 
+  // Follows home. Returns false when something has to wait for the next minute.
   function apply(machine: string, link: Link, state: OwnState & { grants: Grant[] }) {
     const from = nameOf(machine);
-    const { changes } = limitsOf(machine);
+    const { changes, sooner } = limitsOf(machine);
     let complete = true;
     const may = () => {
       const free = changes();
@@ -315,6 +316,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (wanted.has(key) || row.refused) continue;
         // Its session at home is over for good, or it is kept there from now on.
         if (row.session !== null && rules.grantOf(row.session)) {
+          changes();
           tx.run({ op: "revoke", session: row.session });
           note(null, "its session ended here, because it ended there.");
         }
@@ -341,10 +343,16 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         const here = rules.grantOf(session)!;
         const next: Row = { ...row, home: grant.tier, paused: Number(grant.paused) };
         const ended = here.expires <= tx.now;
-        if (!left && !ended) sessions.setEnd(session, tx.now);
+        if (!left && !ended) {
+          changes();
+          sessions.setEnd(session, tx.now);
+        }
         else if (left && (ended || Math.abs(here.expires - tx.now - left) > driftMs)) {
-          const sooner = !ended && here.expires > tx.now + left;
-          if (sooner || may()) sessions.setEnd(session, tx.now + left);
+          // An earlier end can move again and again, so also that has a limit: once
+          // for each chat, on top of the changes.
+          const free = changes() || (!ended && here.expires > tx.now + left && sooner());
+          complete &&= free;
+          if (free) sessions.setEnd(session, tx.now + left);
         }
         // What the operator here chose since the last look.
         if (here.tier !== row.tier) next.choice = here.tier;
@@ -358,10 +366,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (next.choice === "C" && grant.tier !== "C") next.choice = null;
         const tier = lower(next.choice ?? "B", grant.tier);
         const now = rules.grantOf(session)!.tier;
-        if (tier < now || (tier > now && may())) {
+        if (tier !== now && (changes() || tier < now)) {
           tx.run({ op: "tier", session, tier });
           note(name, `it works at tier ${tier} here now.`);
-        }
+        } else complete &&= tier === now;
         next.tier = rules.grantOf(session)!.tier;
         sessions.setName(session, name);
         save(next);
