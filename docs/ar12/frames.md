@@ -321,7 +321,8 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"waiting"` | Only with `"handover":false`. A text waits |
 
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting` and
-`unacknowledged`, as for `inbox`.
+`unacknowledged`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
+the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
 
 When the connection closes, the wait is over and nothing is handed over for
 it. A revoked session closes the connection. While something already stops the

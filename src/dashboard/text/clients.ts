@@ -372,7 +372,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (!handover) {
       entry.finish = end => {
         if (!over()) return;
-        try { answer(caller, id, { end, waiting: waitingCount(agent) }); }
+        // An agent that something stops does not learn how many texts wait, as in
+        // inbox(). A wait that tells of one has asked for that already.
+        try { answer(caller, id, { end, waiting: end !== "waiting" && stopOf(agent) ? 0 : waitingCount(agent) }); }
         finally { listens(connection, end === "time" || end === "waiting" ? "break" : "no"); }
       };
       listens(connection, "yes");
@@ -389,7 +391,9 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     entry.finish = end => {
       if (!over()) return;
       connection.calledAt = clock();
-      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts) }));
+      const stopped = end === "frozen" || end === "held" || end === "expired";
+      open.close(() => answer(caller, id, { end: open.texts.length ? "texts" : end, ...answered(agent, open.texts),
+        ...(stopped && { waiting: 0 }) }));
     };
     try {
       open.offer();

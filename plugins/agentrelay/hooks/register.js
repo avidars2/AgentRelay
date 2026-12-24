@@ -18,6 +18,10 @@ const PAUSE = 6
 const LIMIT = 95
 // Calls that may be open at once: the current one and one that was given up.
 const MOST = 2
+// Ticks without a call after the client itself answered for one that was given
+// up. It keeps that call in the background, so the connector is stuck and each
+// further call could start a turn when it goes on or ends.
+const STUCK = 300
 // The service allows one wake a minute at most.
 const SUBMIT_MS = 60_000
 // The service counts a notice as unread by then.
@@ -37,6 +41,9 @@ let held = false
 
 const isNotice = result => !!result && !result.isError && result.content?.length === 1 &&
   result.content[0].type === 'text' && result.content[0].text === NOTICE
+
+// Every answer of the connector to `listen` begins like this.
+const isOurs = result => !!result?.content?.[0]?.text?.startsWith('AgentRelay:')
 
 async function submit($) {
   const before = last
@@ -68,6 +75,9 @@ async function listen($) {
       if (!link.isConnected) return void (pause = PAUSE)
       let result = null
       try { result = await $.mcp.call(link.server, 'listen', {}) } catch { /* Cut off, or no such tool. */ }
+      const overdue = current !== mine || mine.ticks >= LIMIT
+      if (overdue && result && !isOurs(result)) pause = STUCK
+      else if (!overdue) pause = 0
       // It counts also when the call was given up. The connector tells it once.
       if (isNotice(result)) {
         owed = true

@@ -151,10 +151,11 @@ export class Chat {
     this.key = key;
     this.name = name;
     this.ended = undefined;
-    link.onEnd(() => {
+    // After the calls that ended with the link, which say whether it had a session.
+    link.onEnd(() => queueMicrotask(() => {
       this.hadSession ||= link.hadSession;
       void this.comeBack({ about, conversation });
-    });
+    }));
     this.link = link;
     this.tellListen();
     return link;

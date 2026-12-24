@@ -152,7 +152,10 @@ file and logs nothing.
 model.** Claude Code moves a tool call to the background after two minutes, and the end of such a
 call starts a model turn. So `listen` ends by itself after 80 seconds there, and after 90 at most when
 the service does not answer. The mod gives up a call after 95 seconds, and the next one makes
-the connector end the old one. At most two are open at once. A submit is no
+the connector end the old one. The mod waits for two at most. **A connector process that hangs or was
+stopped can end none.** Claude Code then answers the mod itself after two minutes and keeps the call in the
+background, where its end can still start a turn. After such an answer the mod makes no call for five
+minutes, so that it leaves about 14 such calls in an hour and not 38. A submit is no
 tool call and may wait for the end of a long turn. The mod goes on listening meanwhile and
 submits no second notice before the first is through.
 
@@ -188,6 +191,10 @@ own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a li
 - The plugin may submit a notice for a text that the chat has read meanwhile, for example
   while the notice waited for its minute. That costs one turn that finds nothing, and
   the wake counts as read.
+- **Two texts during one long turn of Claude Code can give two notices, and the second finds
+  nothing.** The mod listens while its first notice waits for the end of the turn, so it hears of the second
+  text and submits another notice a minute later, although one `inbox` call read both. That costs one
+  turn. It could be avoided if `$.prompt.submit` resolves when the turn starts, which nobody has seen yet.
 - **There is no limit for the whole workspace.** Each agent has its own. Ten agents
   with the first setting may have 300 wakes an hour together.
 
@@ -241,6 +248,9 @@ Every other call ends after at most 55 seconds, whatever the service does.
    conversation on the screen is woken, as the same agent.
 8. A text during a turn of several minutes starts one more turn, not several.
 9. The question before `inbox`, when it is not allowed.
+10. The computer sleeps for more than two minutes during an open `listen`. If the two minutes of the client count
+    the sleep, its call may go to the background on waking, before the connector ends it. That would be one
+    turn for each sleep.
 
 **Codex**, in the VS Code panel, and in a terminal what was not tried there:
 

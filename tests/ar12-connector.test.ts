@@ -901,6 +901,23 @@ test("a chat that the service refuses, or whose access is gone, does not come ba
   }
 });
 
+test("a chat whose access went away with the service says so, and leaves its place", async t => {
+  const service = await fakeChatService(t);
+  const own = await chat(t, { ...service, returnMs: [20, 40] }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
+  service.grant(fingerprint);
+  // The wait is the only call that shows that there was a session.
+  const open = own.call("listen");
+  await until(() => service.calls("wait").length === 1, "the wait");
+  await service.stop();
+  service.revoke(fingerprint);
+  await service.start();
+  assert.match((await open).text, /The operator revoked this agent/);
+  await until(() => service.clients.size === 0, "the free place");
+  await new Promise(done => setTimeout(done, 150));
+  assert.equal(service.clients.size, 0);
+});
+
 test("a chat whose key is refused once comes back", async t => {
   const service = await fakeChatService(t);
   let dials = 0;

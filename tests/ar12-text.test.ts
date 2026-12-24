@@ -120,8 +120,8 @@ test("a wait ends on a text, in time, when stopped, on freeze, on pause and with
     await settle();
     assert.equal(wait.done, false);
     await work();
-    const { end, texts } = await wait.answer();
-    assert.deepEqual(texts, []);
+    const { end, texts, waiting } = await wait.answer();
+    assert.deepEqual([texts, waiting], [[], 0]);
     return end;
   }
   assert.equal(await ends(() => f.time.advance(45_000)), "time");
@@ -185,8 +185,8 @@ test("a wait without handover says only that a text waits, once for each", slow,
   // A freeze ends nothing and is told of nothing. The next wait begins in it.
   await tell(f, irisId, "Meanwhile");
   await quiet(wait);
-  assert.equal((await iris.call("stop")).stopped, true);
-  assert.equal((await wait.answer()).end, "stopped");
+  f.time.advance(45_000);
+  assert.deepEqual(await wait.answer(), { op: "text", id: wait.id, end: "time", waiting: 0 });
   wait = watch();
   await quiet(wait);
   await freeze(f, false);

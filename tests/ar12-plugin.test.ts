@@ -44,7 +44,7 @@ async function client(listen: () => Promise<Result>, submit: () => Promise<objec
   };
   const next = (e: object) => e;
   await hooks.get("session.start")!($, {}, next);
-  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(2); } },
+  return { seen, async tick(times = 1) { for (; times > 0; times--) { run(); await settle(1); } },
     prompt: (origin?: object) => hooks.get("prompt.submit")!($, { text: "Hi", ...origin && { origin } }, next) };
 }
 
@@ -163,7 +163,38 @@ test("a call that does not end is given up before 100 seconds, and its late noti
   assert.deepEqual([ends.length, c.seen.submits.length], [3, 1]);
 });
 
-test("a server that does not answer, and a submit that waits, do not keep the mod from listening", async () => {
+test("a connector that is stuck collects few calls in the background of the client", async () => {
+  // Claude Code answers for such a call after two minutes, and keeps it.
+  let now = 0;
+  const kept: (() => void)[] = [];
+  let stuck = true;
+  const c = await client(async () => {
+    if (!stuck) return says("AgentRelay: nothing waits yet.");
+    const due = now + 120;
+    await new Promise<void>(done => { kept.push(() => { if (now >= due) done(); }); });
+    return says("The call to listen goes on in the background.");
+  });
+  const pass = async (seconds: number) => {
+    for (const end = now + seconds; now < end;) {
+      now++;
+      for (const each of kept) each();
+      await c.tick();
+    }
+  };
+  await pass(3_600);
+  // It was 38 before the mod paused.
+  assert.equal(c.seen.listens.length, 14);
+  assert.deepEqual(c.seen.submits, []);
+  // Once the connector answers, the mod listens as before.
+  stuck = false;
+  await pass(600);
+  const before = c.seen.listens.length;
+  await pass(70);
+  assert.equal(c.seen.listens.length, before + 10);
+});
+
+test("a server that does not answer, and a submit that waits, do not keep the mod from listening", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const c = await client(async () => says(notice), () => new Promise(() => {}));
   const slow: (() => void)[] = [];
   c.seen.connecting = () => new Promise(done => { slow.push(done); });
@@ -179,6 +210,8 @@ test("a server that does not answer, and a submit that waits, do not keep the mo
   await c.tick(3);
   // The submit waits for the end of a turn. One waits at a time.
   assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
+  // Also after the minute that lies between two notices.
+  t.mock.timers.tick(120_000);
   await c.tick(200);
   assert.deepEqual([c.seen.listens.length, c.seen.submits.length], [2, 1]);
 });
