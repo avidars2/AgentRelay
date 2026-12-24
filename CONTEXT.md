@@ -103,6 +103,12 @@ for example the output of a task kept for later use or verification. The
 same item may have copies on multiple machines.
 _Avoid_: Artifact, message attachment, local path
 
+**Inventory**:
+The items that belong to the folder a chat works in. Chats that work in the
+same folder share it. Other files that a chat can reach on its machine are
+not part of it.
+_Avoid_: Whole disk, machine storage, message history
+
 **Protected item**:
 An item explicitly excluded from routine cleanup.
 _Avoid_: Protected artifact, latest build, permanent backup
