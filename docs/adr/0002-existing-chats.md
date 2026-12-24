@@ -132,8 +132,8 @@ VS Code panel fails.
 *Answered by the owner, 24 December 2026.* In Codex the fixed notice arrives
 in the chat as if the user typed it. An Antigravity chat is woken only while
 it keeps calling a background listen tool. A restart of the chat ends that,
-and someone must then ask it to listen again. The owner accepts both limits
-for now. He wants to look at them again later and investigate them.
+and someone must then ask it to listen again. The owner accepts both limits.
+He wants to look at them again later and investigate them.
 
 - **Reason.** They are the supported routes that worked. The fixed notice
   of decision 2 means that no sender's words arrive as the user's, and the
