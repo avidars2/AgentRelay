@@ -56,7 +56,8 @@ last route and follows the same rules, but the dashboard promises nothing for it
   whatever its limit. The page says so.
 - **Limit of the workspace.** 100 wakes in any 60 minutes for all agents together at first.
   The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
-- **A text of the operator is not held back by the two limits.** See [below](#the-operators-own-text).
+- **A text of the operator is not held back by the two limits.** See [below](#the-operators-own-text). One that he writes on
+  another computer of his passes them only so often in an hour. See [below](#his-message-from-another-computer-of-his).
 - **Switches.** Waking can be turned off for one agent and for the workspace.
 - **A `wait` that hands texts over counts like a wake.** See [below](#a-text-for-a-chat-that-waits).
 - **A notice also pays for the first look at the inbox after it.** Any other look that gets a new text counts like a wake. At a limit it gets such texts
@@ -118,7 +119,8 @@ the agent or that of the workspace is reached. That is the owner's choice.
 - **What counts as his.** Only a text that came through the action `message` of the page, to one
   agent, to several or to a role. The service knows it by the name under which it stored the text, which only
   that action writes. It does not go by the sender alone. A text of an agent, the copy for the
-  orchestrator and a text from a paired machine are never his, also when they answer him or use his name.
+  orchestrator and a text from a paired machine are never his, also when they answer him or use his name. For a machine
+  that he marked as his own computer, see [the next part](#his-message-from-another-computer-of-his).
 - **It is counted** in both counts, like any other wake. So the count can go above the limit, and agents get room later.
 - **Only the two limits are lifted.** What still holds it back, and what the page says then:
 
@@ -138,6 +140,28 @@ the agent or that of the workspace is reached. That is the owner's choice.
 - **It lifts a limit once.** After a wake was asked for it, it no longer counts, also while it is unread. A later text of an
   agent then waits for room, and so does a chat that only calls `listen` again. For an `inbox` and a `wait` his text lifts
   a limit as long as it waits, and they hand it over.
+
+## His message from another computer of his
+
+Two paired computers can be marked as the operator's own, see [frames.md](frames.md). What such a computer sends as his
+message is only its word: whoever takes it over can write in his name. So the owner chose a number for it.
+
+- **At a limit** his message from there wakes its chat like one from this page, 15 times an hour in a new workspace. He can set 1 to 120,
+  or no limit, under "Waking and chains". **The restarts of chains count in the same number.**
+- **One message counts once,** also when it lets chains go on and wakes past a limit. It wakes past a limit once. When it lifts a second thing
+  later, its time in the count moves to then, and after an hour it counts anew. So in any 60 minutes there are never more uses than the number.
+- **Below the limits it uses nothing up.** Then it wakes like a message of an agent. It gets no place before others when there is little room.
+- **Every way counts:** a notice, an open `listen`, a `wait` that hands it over and an `inbox` that no notice paid for. The uses are
+  spent only when the wake leaves. A freeze, a pause, waking turned off or a chat in a turn spends none. A Codex program that could
+  not be started spends one, and the same message may use that again. A `wait` hands over ten messages at most, the oldest first. When his is not among
+  them it has still used its one time up, and it goes on waiting like any other.
+- **When the number is used up** it waits at a limit like the message of an agent. The next look at the inbox after the ten minutes
+  gets it, and so does a wake for something else. The page of this computer says why and at what time the next one can. When that time comes
+  or he raises the number, it wakes by itself. The computer where he wrote it says only that it waits.
+- **What he writes on this page** wakes as before, whatever is used up.
+- The count is stored, so a restart of the service gives nothing back.
+- **No limit** means that a computer in wrong hands can wake chats here without end. Then a pause, waking turned
+  off, removing the mark or Freeze stop it. The page says so before he saves it.
 
 ## A text for a chat that waits
 

@@ -836,12 +836,13 @@ the machine remove the mark too. Pairing again does not bring it back.
 | Routes | One route is enough for a text that crosses, on either computer. Where both have one, the stricter counts. Texts between two chats of one computer follow only its own routes |
 | His text | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine. The chat can answer as long as it has a session. If the store does not know his text any more, that entry ends with a reason and the answer is only at the chat's home |
-| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
+| Chains | His text from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. The wakes past a limit in the next row count in the same number. A text above that arrives and restarts nothing. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
+| Wakes | His message from the other computer wakes a chat past the limits on wakes, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
 | A chat whose session has ended | His message to it is refused and not stored. The computer where he wrote says so |
 | Places | 10 of his texts from other computers can wait for one chat, next to those that he wrote here |
 
 These stay on each computer as before: its freeze, its pauses, its limits of texts
-and wakes, its approvals and settings, and its trust in other machines. Only home
+and wakes with what lifts them, its approvals and settings, and its trust in other machines. Only home
 wakes a chat. No task, no copy and no primary place as orchestrator or builder
 crosses. A third machine hears nothing of a mark, and of no session, route or chat of
 the other computer.
