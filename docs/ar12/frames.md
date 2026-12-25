@@ -1010,7 +1010,7 @@ the machine remove the mark too. Pairing again does not bring it back.
 | --- | --- |
 | Working sessions | A chat with a working session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer, but never make a chat of the other computer primary orchestrator or primary builder |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
-| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
+| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. A tier A and a pause that he set there also stay when home leaves the chat out for a time, for the same working session at home. A tier C that he confirmed there does not: he confirms it again. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
 | A working session that he started there by hand | Stays as it is while it lasts |
 | Role communication limits | One is enough for a message that crosses, on either computer. Where both have one, the stricter counts. Messages between two chats of one computer follow only its own limits |
 | His message | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
@@ -1061,7 +1061,8 @@ an agent is `from.agent`, see [A message](#a-message).
   `left`, `paused`. An empty list means that no chat has one. `left` is how long the
   working session goes on, in milliseconds, because two clocks differ. A difference of up to
   30 seconds changes nothing.
-- `routes` are the sender's role communication limits.
+- `routes` are the sender's role communication limits. A state with two limits from one role to
+  the same other one is refused as a whole.
 - An `own_state` is the whole state and is repeated like `chat_state`: after 1, 2, 4,
   8, 16 and then every 30 seconds, until `seen` names its `rev`. To a machine that
   never sends one it goes seven times.
@@ -1081,7 +1082,7 @@ any paired machine hold, and the page says that it has not answered.
 
 In one minute the states of a computer can make at most 20 changes here: a working session that
 starts, ends or gets another end, another role, another tier. The rest follows in the
-next minute. What takes something away uses up one of the 20 as well, but counts at
+next minute. This holds for any 60 seconds, like the numbers in the table. What takes something away uses up one of the 20 as well, but counts at
 once also when none is free. That adds at most this: for each chat that has a working session
 here one lower tier, or two for one with a confirmed tier C, its end, and the removal
 of its working session, and for all chats together 16 earlier ends. To give any of it back
@@ -1103,7 +1104,9 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   off, removing the mark or Freeze must.
 - **Fill the store and push messages off the page.** In the operator's name he can store up to 240 messages an hour, and
   these take at most half of the 100 places on the page. All own computers share that half. His chats have no such limit
-  for an hour. Only the limits of chains and of each agent stop them, and he can start both again as often as
+  for an hour. Only the limits of chains and of each agent stop them. A new
+  working session of his chats goes on with the highest count of those that ended here, so it brings no new
+  number of messages. But he can start both limits again as often as
   the operator allows here. With eight chats and one role communication limit he can store 50 messages a minute. Answers of his chats to a
   message of the operator come on top. Messages that the
   operator wrote here are then not on the page any more. Everything stays in the store, and History shows it all.

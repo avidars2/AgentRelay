@@ -254,6 +254,24 @@ test("a message for a chat whose session has ended here fails at once, is never 
   assert.deepEqual(await iris.reads(), []);
 });
 
+test("a message that was given up as unknown is only ever offered again under its name", slow, async t => {
+  const { f, line, iris, malloryId } = await lied(t);
+  await write(iris, malloryId, "Which one");
+  await until(() => line.asked().length === 1, "the text");
+  f.time.advance(3 * minute);
+  await becomes(f, "Which one", "unknown", /No answer arrived in time/);
+  // It says that it never had it. The name lets its service refuse a second one.
+  line.state();
+  await until(() => line.asked().length === 2, "the same again");
+  assert.equal(line.asked()[0]!.id, line.asked()[1]!.id);
+  line.state({ in: [{ id: line.asked()[0]!.id, state: "delivered", code: null }] });
+  await becomes(f, "Which one", "delivered");
+  // From here on nothing that it says brings it back.
+  line.state();
+  await settle(100);
+  assert.deepEqual([line.asked().length, stateOf(f, "Which one").state], [2, "delivered"]);
+});
+
 test("a flood of texts, names and lists stores no more than one agent may, and does not end the link", slow, async t => {
   const { f, other, line, iris, irisName, mallory } = await lied(t);
   for (let times = 0; times < 400; times++) line.text(mallory, irisName, `Flood ${times}`);

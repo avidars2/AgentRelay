@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { limiter } from "../src/dashboard/text/frames.js";
 import { chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
@@ -100,6 +101,108 @@ test("a chat that was revoked here is sent again and again, and stays out", slow
   // A new session there has a new name on the link. That is a new decision of home.
   await line.does({ grants: [grant("cc".repeat(16))] });
   assert.equal(f.agent("Mallory").tier, "B");
+});
+
+test("what he set here for a chat stays when its computer leaves it out for a time, also over a restart", slow, async t => {
+  const { f, other, line: first } = await marked(t);
+  await route(f, "builder", "reviewer", "C");
+  let line = first;
+  const chats = ["aa", "bb", "cc"].map(name => name.repeat(16));
+  const all = (extra: object = {}) => ({ grants: chats.map((chat, at) => grant(chat, { name: ["Lower", "Paused", "Free"][at], tier: "C", ...extra })) });
+  await line.does(all());
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Lower").id, tier: "A", confirmed: false }));
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Paused").id, paused: true }));
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Free").id, tier: "C", confirmed: true }));
+  const paused = (name: string) => f.agent(name).session!.paused;
+  const now = () => [f.agent("Lower").tier, paused("Lower"), f.agent("Paused").tier, paused("Paused"), f.agent("Free").tier];
+  // The setting is made and the chat is left out before any other state arrives.
+  for (const restart of [false, false, true]) {
+    await line.does({ grants: [] });
+    assert.deepEqual(["Lower", "Paused", "Free"].map(name => f.agent(name)), [undefined, undefined, undefined]);
+    if (restart) {
+      const { mark } = line;
+      await f.restart();
+      line = await open(f, other);
+      await line.inTime({ mark });
+      await line.inTime({ mark });
+      await line.inTime({ mark, ...all() });
+    } else await line.does(all());
+    // Tier C was given for as long as home gives it, so it is asked for again.
+    assert.deepEqual(now(), ["A", false, "B", true, "B"]);
+  }
+  // Lifted here, it is over, and a later time away does not bring it back.
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Lower").id, tier: "B", confirmed: false }));
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Paused").id, paused: false }));
+  await line.inTime({ mark: first.mark, grants: [] });
+  await line.inTime({ mark: first.mark, ...all() });
+  assert.deepEqual(now(), ["B", false, "B", false, "B"]);
+});
+
+test("a new working session of a chat there does not start the count of messages again", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  confirmed(await f.submit({ kind: "write_limit", limit: 3 }));
+  await route(f, "builder", "reviewer", "B");
+  const chats = ["a1", "b2", "c3"].map(name => name.repeat(16));
+  let sent = 0;
+  const writes = async (chat: string) => {
+    const { state, code } = await line.said(line.text(chat, irisName, `Text ${++sent}`));
+    await iris.reads();
+    return state === "failed" ? code : state;
+  };
+  await line.does({ grants: [grant(chats[0]!)] });
+  assert.deepEqual([await writes(chats[0]!), await writes(chats[0]!)], ["waiting", "waiting"]);
+  // Another chat, and later the first one again. Each has a new session here.
+  await line.does({ grants: [grant(chats[1]!)] });
+  assert.deepEqual([await writes(chats[1]!), await writes(chats[1]!)], ["waiting", "write_limit"]);
+  await line.does({ grants: [grant(chats[0]!), grant(chats[2]!)] });
+  assert.deepEqual([await writes(chats[0]!), await writes(chats[2]!)], ["write_limit", "write_limit"]);
+  assert.equal(f.view().chains!.ended.length, 3);
+  // The operator takes part, and all of them count from 0.
+  await tell(f, iris.id, "Go on");
+  assert.deepEqual([await writes(chats[2]!), await writes(chats[2]!), await writes(chats[2]!), await writes(chats[2]!)], ["waiting", "waiting", "waiting", "write_limit"]);
+});
+
+test("a sender gets no more frames in any minute than one minute allows, wherever it starts", () => {
+  let now = 1_000;
+  const admit = limiter(10, () => now);
+  const many = (count: number) => Array.from({ length: count }, admit).filter(Boolean).length;
+  assert.equal(many(1), 1);
+  now += 59_999;
+  assert.equal(many(20), 9);
+  // A minute after the first one there is one place, and not ten.
+  now += 1;
+  assert.equal(many(20), 1);
+  // Those that were refused do not count.
+  now += 59_999;
+  assert.equal(many(20), 9);
+  // A clock that is set back holds nobody for longer than a minute.
+  now -= 3_600_000;
+  assert.equal(many(20), 0);
+  now += 60_000;
+  assert.equal(many(20), 10);
+});
+
+test("two limits for one pair of roles in a state are refused, and what it said before goes on", slow, async t => {
+  const { f, line } = await marked(t);
+  const of = (tier: string) => ({ from: "builder", to: "reviewer", tier });
+  await line.does({ routes: [of("B")] });
+  line.say({ routes: [of("A"), of("C")] });
+  await settle(100);
+  assert.deepEqual(f.view().own!.routes.map(({ tier }) => tier), ["B"]);
+  await line.does({ routes: [of("C"), { from: "reviewer", to: "builder", tier: "A" }] });
+  assert.equal(f.view().own!.routes.length, 2);
+});
+
+test("a lower tier and the end of a session in one state both count", slow, async t => {
+  const { f, line } = await marked(t);
+  await line.does({ grants: [grant(mallory)] });
+  const { id } = f.agent("Mallory");
+  // It is confirmed, so all of it was done.
+  await line.does({ grants: [grant(mallory, { left: 0, tier: "A" })] });
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  const { tier, expires } = db.prepare("SELECT tier, expires FROM task_grants WHERE session = ?").get(id)!;
+  assert.deepEqual([tier, Number(expires) <= f.time.clock()], ["A", true]);
 });
 
 test("a chat that was revoked while the link was down stays out, also when the mark goes before it is back", slow, async t => {

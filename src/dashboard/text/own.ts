@@ -43,6 +43,8 @@ export type MirroredSessions = {
   start(tx: OperatorConsole, request: { fingerprint: string; machine: string; name: string | null; role: Role; tier: Tier; ttlMs: number }): string;
   setEnd(session: string, expires: number): void;
   setName(session: string, name: string | null): void;
+  // For one that has just started.
+  pause(session: string): void;
 };
 type Content = Pick<OwnState, "mark" | "yours" | "routes"> &
   { grants: (Omit<Grant, "left"> & { expires: number })[] | null };
@@ -58,7 +60,7 @@ type Link = {
 };
 type Peer = { machine: string; mine: string; theirs: string; routes: string };
 type Row = { key: string; machine: string; chat: string; session: string | null; tier: Tier; choice: Tier | null; home: Tier;
-  paused: number; refused: number };
+  paused: number; refused: number; held: number };
 // The last choice for a chat of this computer, by its key. joined: the name it joined
 // with. kept: 0 when he said otherwise for this key, which wins over its name.
 type Kept = { key: string; session: string; name: string; joined: string | null; kept: number };
@@ -94,6 +96,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // peers: computers where both marks were seen, mine and theirs, with the limits
   // that it told last. chats: sessions here that home keeps. tier: what was set here
   // last. choice: what the operator set here instead. refused: he revoked it here.
+  // held: he paused it here, and home does not name it now. While it runs that is in
+  // its session.
   // kept: chats of this computer that no other one is told of, by their keys, so that
   // the choice is still known when such a chat gets a new session. lifts: messages from
   // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
@@ -103,13 +107,17 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
+  // Added later. A store of an earlier version does not have it.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('dash_own_chats') WHERE name = 'held'").get()) {
+    db.exec("ALTER TABLE dash_own_chats ADD COLUMN held INTEGER NOT NULL DEFAULT 0");
+  }
   db.prepare("INSERT OR IGNORE INTO dash_own_settings VALUES (1, ?)").run(restartLimits.first);
   const allPeers = db.prepare("SELECT * FROM dash_own_peers ORDER BY machine");
   const addPeer = db.prepare("INSERT OR REPLACE INTO dash_own_peers VALUES (?, ?, ?, '[]')");
   const setRoutes = db.prepare("UPDATE dash_own_peers SET routes = ? WHERE machine = ?");
   const dropPeer = db.prepare("DELETE FROM dash_own_peers WHERE machine = ?");
   const allRows = db.prepare("SELECT * FROM dash_own_chats ORDER BY key");
-  const saveRow = db.prepare("INSERT OR REPLACE INTO dash_own_chats VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+  const saveRow = db.prepare("INSERT OR REPLACE INTO dash_own_chats (key, machine, chat, session, tier, choice, home, paused, refused, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const dropRow = db.prepare("DELETE FROM dash_own_chats WHERE key = ?");
   const forgetChats = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 0");
   const allKept = db.prepare("SELECT * FROM dash_own_kept_keys");
@@ -117,6 +125,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const dropKept = db.prepare("DELETE FROM dash_own_kept_keys WHERE key = ?");
   const forgetRefused = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 1");
   const keyOf = db.prepare("SELECT fingerprint, tier FROM task_grants WHERE session = ?");
+  const pausedHere = db.prepare("SELECT 1 FROM dash_sessions WHERE session = ? AND paused = 1");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
   const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
@@ -302,7 +311,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
 
   const save = (row: Row) => {
     read = null;
-    saveRow.run(row.key, row.machine, row.chat, row.session, row.tier, row.choice, row.home, row.paused, row.refused);
+    saveRow.run(row.key, row.machine, row.chat, row.session, row.tier, row.choice, row.home, row.paused, row.refused, row.held);
   };
   // A revoke holds for the pairing that it was made under. Without trust the operator
   // has to pair again, which only he can do, and that is a new start for its chats.
@@ -366,12 +375,18 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         // name it. Otherwise home could leave it out once to have it back.
         if (wanted.has(key) || row.refused) continue;
         // Its session at home is over for good, or it is kept there from now on.
-        if (row.session !== null && rules.grantOf(row.session)) {
+        const last = row.session === null ? null : rules.grantOf(row.session);
+        const next: Row = { ...row, session: null };
+        if (last) {
+          if (last.tier !== row.tier) next.choice = last.tier;
+          next.held = Number(pausedHere.get(last.session) !== undefined);
           changes();
-          tx.run({ op: "revoke", session: row.session });
+          tx.run({ op: "revoke", session: last.session });
           note(null, "its working session ended here, because it ended there.");
         }
-        dropRow.run(key);
+        // The same for a tier that he lowered and a pause. A full list leaves chats out too.
+        if (next.choice !== "A" && !next.held) dropRow.run(key);
+        else if (last) save(next);
       }
       for (const [key, grant] of wanted) {
         const { chat, role, left } = grant;
@@ -384,10 +399,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           const byHand = rules.grantOfKey(key);
           // The operator here started one himself. It is his while it lasts.
           if (left < 1_000 || (byHand && byHand.expires > tx.now) || !may()) continue;
-          const tier = lower(grant.tier, "B");
+          const kept = row?.session === null ? row : null;
+          const tier = lower(grant.tier, kept?.choice ?? "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
-          save({ key, machine, chat, session, tier, choice: null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
-          note(name, `it has a working session here now, as supporting ${role}, tier ${tier}.${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
+          if (kept?.held) sessions.pause(session);
+          save({ key, machine, chat, session, tier, choice: kept?.choice ?? null, home: grant.tier, paused: Number(grant.paused), refused: 0, held: 0 });
+          note(name, `it has a working session here now, as supporting ${role}, tier ${tier}.${kept?.held ? " You had paused it here, so it is paused." : ""}${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
           continue;
         }
         const { session } = row;
@@ -555,7 +572,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       const of = chatOf(session), grant = keyOf.get(session);
       if (!of || !grant) return;
       const tier = grant.tier as Tier;
-      save({ key: String(grant.fingerprint), machine: of.machine, chat: of.chat, session: null, tier, choice: null, home: tier, paused: 0, refused: 1 });
+      save({ key: String(grant.fingerprint), machine: of.machine, chat: of.chat, session: null, tier, choice: null, home: tier, paused: 0, refused: 1, held: 0 });
       unsettled();
     },
     // Home decides about this session: its role and end, and the most of its tier.
