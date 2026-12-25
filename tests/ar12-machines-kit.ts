@@ -60,6 +60,19 @@ export async function meanwhile(services: Service[], check: () => unknown, what:
   }
 }
 
+// Lets a long time pass at once: what was due by then happens once, late. A computer that
+// sleeps normally loses its link as well, and this does not end it: call cut() first.
+// advance() runs every timer at its own time instead. While a list of a service is not
+// confirmed it is sent again every 30 seconds, nobody can answer in the middle of advance(),
+// and the service stores the time once a minute. So 80 hours were 4800 commits on the disk
+// for each computer, which took from 1 second to minutes.
+export function sleeps(services: Service[], ms: number) {
+  for (const f of services) {
+    f.time.jump(ms);
+    f.time.advance(0);
+  }
+}
+
 // Every open link of one service, cut from outside. It comes back by itself.
 export async function cut(host: Service, away: Service, awayId: string) {
   const { links } = host.app.devices as unknown as { links: { links: Map<string, { socket: { destroy(): void } }> } };

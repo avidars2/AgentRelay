@@ -117,7 +117,8 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)));
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)),
+      (...approval) => own.approved(...approval));
     await devices.start();
 
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
