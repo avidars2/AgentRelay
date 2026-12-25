@@ -160,6 +160,18 @@ export class TaskJournal {
     return Number(row?.total);
   }
 
+  // How many open tasks each of these sessions owns, and how many of them run.
+  openOf(owners: readonly string[]) {
+    return new Map(this.db.prepare(`
+      SELECT json_extract(snapshot, '$.owner') AS owner, count(*) AS open, sum(json_extract(snapshot, '$.phase')='running') AS running
+      FROM task_history WHERE (task_id, version) IN (
+        SELECT task_id, max(version) FROM task_history GROUP BY task_id
+      ) AND json_extract(snapshot, '$.owner') IN (SELECT value FROM json_each(?))
+        AND json_extract(snapshot, '$.phase') NOT IN ('completed', 'cancelled', 'failed', 'superseded')
+      GROUP BY owner`).all(JSON.stringify(owners))
+      .map(row => [String(row.owner), { tasks: Number(row.open), running: Number(row.running) }]));
+  }
+
   // What create needs to know, in one statement: whether the name is used
   // and how many tasks are not closed.
   admission(id: string) {

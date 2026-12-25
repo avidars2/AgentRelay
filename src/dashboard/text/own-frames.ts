@@ -2,14 +2,16 @@
 // docs/ar12/frames.md, part 3, is the contract. An older AgentRelay ignores
 // them, so there the rules for any paired machine hold. v names the version of a
 // frame. A field that this version does not know is ignored, so a later one can
-// add to them. None names a command, a task, a key, a session or a conversation.
+// add to them. None names a key, a session or a conversation. own_task alone names a
+// command, one of a builder, and its answer names tasks of the computer that gives it.
 import { z } from "zod";
 import { roles, sessionPresets } from "../../../dashboard/src/contracts.js";
 import { callLimits } from "./client-frames.js";
 import { maxChats } from "./chat-frames.js";
+import { builderCommand, taskCodes } from "./task-frames.js";
 
 // Frames of one computer that are read in a minute, and how one paces its state.
-export const ownFramesPerMinute = { own_state: 60, own_text: 120 };
+export const ownFramesPerMinute = { own_state: 60, own_text: 120, own_task: 120, own_answer: 120 };
 export const ownPace = { atOnce: 20, everyMs: 2_000 };
 export const nameLength = 40;
 
@@ -32,18 +34,31 @@ export const ownFrame = z.discriminatedUnion("op", [
     // Every chat of the sender that the receiver should know, by its name on the link.
     grants: z.array(z.object({ chat: key, name: z.string().regex(/^[^\p{C}]+$/u).max(nameLength).nullable(), role, tier, left,
       paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
-    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2) }),
+    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2),
+    // Chats of the receiver that own tasks of the sender, are its primary builder or
+    // are paused there. A computer that leaves it
+    // out has an AgentRelay from before own_task, and takes no task command.
+    work: z.array(z.object({ chat: key, tasks: z.int().min(0).max(10_000), running: z.int().min(0).max(10_000), primary: z.boolean(),
+      paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).optional() }),
   // A text of the operator to a chat of the receiver (from null), or the answer of
   // a chat of the sender to such a text (to null). The answer names its text.
   z.object({ op: z.literal("own_text"), v: z.literal(1), id: key, from: key.nullable(), to: key.nullable(), text,
     ageMs: z.int().min(0).max(1e12), ack: z.boolean(), replyTo: key.nullable() })
-    .refine(({ from, to, replyTo }) => (from === null) !== (to === null) && (to !== null || replyTo !== null))
+    .refine(({ from, to, replyTo }) => (from === null) !== (to === null) && (to !== null || replyTo !== null)),
+  // A chat of the sender asks for a task of the receiver. id is new for each try. from:
+  // its name in grants. The receiver finds the session by it, and nothing else names one.
+  z.object({ op: z.literal("own_task"), v: z.literal(1), id: key, from: key, command: builderCommand }),
+  // The one answer. Which fields a result has depends on the command. See own-tasks.ts.
+  z.object({ op: z.literal("own_answer"), v: z.literal(1), id: key, error: z.enum(taskCodes).nullable(), result: z.record(z.string(), z.unknown()).nullable() })
+    .refine(({ error, result }) => (error === null) !== (result === null))
 ]);
 export type OwnFrame = z.infer<typeof ownFrame>;
 export type OwnState = Extract<OwnFrame, { op: "own_state" }>;
 export type OwnText = Extract<OwnFrame, { op: "own_text" }>;
+export type OwnTask = Extract<OwnFrame, { op: "own_task" }>;
+export type OwnAnswer = Extract<OwnFrame, { op: "own_answer" }>;
 export const isOwnFrame = (input: unknown): input is { op: OwnFrame["op"] } =>
-  !!input && typeof input === "object" && "op" in input && (input.op === "own_state" || input.op === "own_text");
+  !!input && typeof input === "object" && "op" in input && typeof input.op === "string" && Object.hasOwn(ownFramesPerMinute, input.op);
 
 // Stands for the operator at another computer of his, as the reader of an answer.
 // It is no agent: no session, no route and no agent call can name it.

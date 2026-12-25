@@ -44,7 +44,7 @@ export type MirroredSessions = {
   setEnd(session: string, expires: number): void;
   setName(session: string, name: string | null): void;
 };
-type Content = Pick<OwnState, "mark" | "yours" | "routes"> &
+type Content = Pick<OwnState, "mark" | "yours" | "routes" | "work"> &
   { grants: (Omit<Grant, "left"> & { expires: number })[] | null };
 type Grant = NonNullable<OwnState["grants"]>[number];
 type Link = {
@@ -71,7 +71,7 @@ const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${ro
 export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
   devices: Pick<DeviceService, "list" | "mark" | "unmark" | "note" | "send">;
-  tasks: Pick<TaskService, "batch">;
+  tasks: Pick<TaskService, "batch" | "openOf">;
   sessions: MirroredSessions;
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
   // The sessions of the chats of a machine here, whoever started them.
@@ -117,6 +117,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const dropKept = db.prepare("DELETE FROM dash_own_kept_keys WHERE key = ?");
   const forgetRefused = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 1");
   const keyOf = db.prepare("SELECT fingerprint, tier FROM task_grants WHERE session = ?");
+  const pausedOf = db.prepare("SELECT paused FROM dash_sessions WHERE session = ?");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
   const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
@@ -209,7 +210,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   function limitsOf(machine: string) {
     let found = limits.get(machine);
     if (!found) {
-      found = { frames: { own_state: limiter(ownFramesPerMinute.own_state, clock), own_text: limiter(ownFramesPerMinute.own_text, clock) },
+      const of = (op: OwnFrame["op"]) => limiter(ownFramesPerMinute[op], clock);
+      found = { frames: { own_state: of("own_state"), own_text: of("own_text"), own_task: of("own_task"), own_answer: of("own_answer") },
         changes: limiter(changesPerMinute, clock), sooner: limiter(maxChats, clock), pace: pacer(ownPace.atOnce, ownPace.everyMs, clock) };
       limits.set(machine, found);
     }
@@ -238,6 +240,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const peer = agreed(machine);
     return hears(machine) && confirmed?.mark === peer!.mine && confirmed.yours === peer!.theirs && confirmed.grants !== null;
   }
+  // What that computer says now that a chat of this one has to do there.
+  function workThere(machine: string, session: string) {
+    if (!hears(machine)) return null;
+    const chat = chatName(session, machine);
+    return links.get(machine)!.heard!.work?.find(item => item.chat === chat) ?? null;
+  }
   // Whether that computer knows of this session by now, if it is told of it at all.
   function told(machine: string, session: string) {
     const link = links.get(machine);
@@ -258,7 +266,19 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       grants: !holds ? null : grants.all(now).filter(row => isOwnChat(String(row.session)) && !isKept(String(row.session))).slice(0, maxChats)
         .map(row => ({ chat: chatName(String(row.session), machine), name: shownName(row.name), role: row.role as Role, tier: row.tier as Tier,
           expires: Number(row.expires) > now ? Number(row.expires) : 0, paused: row.paused === 1 })),
-      routes: !holds ? [] : routes.all() as OwnState["routes"] };
+      routes: !holds ? [] : routes.all() as OwnState["routes"], work: !holds ? [] : workFor(machine) };
+  }
+  // What chats of that computer have to do here, for its page and for those chats. Only
+  // those with something to say, so most changes here cause no frame.
+  function workFor(machine: string): NonNullable<OwnState["work"]> {
+    const here = sessionsOf(machine).flatMap(session => {
+      const grant = rules.grantOf(session), of = chatOf(session);
+      return grant && of ? [{ session, chat: of.chat, primary: grant.leads === 1 }] : [];
+    });
+    if (!here.length) return [];
+    const open = tasks.openOf(here.map(({ session }) => session));
+    return here.map(({ session, chat, primary }) => ({ chat, ...open.get(session) ?? { tasks: 0, running: 0 }, primary,
+      paused: pausedOf.get(session)?.paused === 1 })).filter(item => item.tasks || item.primary || item.paused).slice(0, maxChats);
   }
   function say(machine: string, link: Link, ask: boolean) {
     const { rev, content } = link.sent;
@@ -478,6 +498,39 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       return peer && (peer.rules.find(route => route.from === from && route.to === to)?.tier ?? null);
     },
 
+    // ---- Tasks. See own-tasks.ts.
+    // Who the chat with this name is here: bound to the key of the link of now.
+    keyOf(machine: string, chat: string) {
+      const link = links.get(machine);
+      return link ? chatKey(machine, link.fingerprint, chat) : null;
+    },
+    // What its home said last over this link about that chat.
+    grantFrom: (machine: string, chat: string) => links.get(machine)?.heard?.grants?.find(grant => grant.chat === chat) ?? null,
+    // Why this chat can ask nothing there now, or null.
+    whyNotThere(machine: string, session: string): "not_own" | "away" | "older_service" | "not_ready" | "paused_there" | null {
+      if (!agreed(machine)) return "not_own";
+      const link = links.get(machine);
+      if (!link || !counts(machine)) return "away";
+      if (!link.heard!.work) return "older_service";
+      const chat = chatName(session, machine);
+      const of = (content: Content | null) => content?.grants?.find(item => item.chat === chat);
+      const now = of(contentFor(machine)), there = of(link.confirmed);
+      // A change here that has not arrived could take away what the chat asks for.
+      if (!now || !there || now.role !== there.role || now.tier !== there.tier || now.paused !== there.paused) return "not_ready";
+      return link.heard!.work.find(item => item.chat === chat)?.paused ? "paused_there" : null;
+    },
+    // Whether a task may be given to this chat of another computer now. Null: that
+    // computer is not one of the operator's.
+    tasksTo(session: string): { name: string; ready: true | "older" | "away" } | null {
+      const machine = chatOf(session)?.machine;
+      if (!machine || !agreed(machine)) return null;
+      return { name: nameOf(machine), ready: !counts(machine) ? "away" : links.get(machine)!.heard!.work ? true : "older" };
+    },
+    // Whether any other computer is the operator's now.
+    any: () => [...facts().peers.keys()].some(machine => agreed(machine)),
+    peers: () => [...facts().peers.keys()].filter(machine => agreed(machine)).map(machine => ({ id: machine, name: nameOf(machine) })),
+    workThere,
+
     // One more frame of that computer in this minute.
     admits: (machine: string, op: OwnFrame["op"]) => limitsOf(machine).frames[op](),
     receive(machine: string, body: unknown) {
@@ -564,11 +617,17 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // For the view.
     machine(id: string): Machine["own"] {
       const heard = links.get(id)?.heard;
-      return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id) };
+      return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
+        ...hears(id) && heard?.work && { tasks: true as const } };
     },
-    agent(session: string): Pick<Agent, "home" | "keptHere"> {
+    agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt"> {
       const row = rowOf(session);
-      return { ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const } };
+      const worksAt = row || !isOwnChat(session) ? [] : [...links.keys()].flatMap(machine => {
+        const work = workThere(machine, session);
+        return work ? [{ machine, tasks: work.tasks, running: work.running, primary: work.primary, paused: work.paused }] : [];
+      });
+      return { ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
+        ...worksAt.length && { worksAt } };
     },
     client: (key: string, joined: string | undefined): Pick<Client, "keptBefore"> =>
       wasKept(key, joined) ? { keptBefore: true } : {},

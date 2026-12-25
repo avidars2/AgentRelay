@@ -21,8 +21,9 @@ export type Link = {
   fingerprint: string;
   machine: string | null;
   // A chat that another machine speaks for. It is never the primary
-  // orchestrator here, because copies do not cross, and never the primary
-  // builder, because tasks do not either. Not set for a guest.
+  // orchestrator here, because copies do not cross. It starts as a supporting
+  // builder, because tasks cross only between two computers of one operator, who
+  // can give it the place there afterwards. Not set for a guest.
   remoteChat?: true;
   // Closes the connection. Called when its session is revoked.
   end(): void;

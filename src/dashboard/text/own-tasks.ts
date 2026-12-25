@@ -1,0 +1,212 @@
+// Tasks of one computer for a chat of another one of the same operator (#64). A task
+// stays on the computer where it was created, here called its board. The chat's own
+// computer, its home, passes on the commands of a builder and nothing else. The board
+// puts each one to its task service under the key that it knows this chat by, so every
+// rule for a builder of its own holds. Nothing is kept or sent again here: after a lost
+// answer the chat repeats its call, and the receipt of the task service gives one effect.
+import { randomUUID } from "node:crypto";
+import type { Machine } from "../../../dashboard/src/contracts.js";
+import { Denied } from "../../protocol.js";
+import type { TaskService } from "../../task-service.js";
+import type { DeviceService } from "../devices/index.js";
+import type { Timers } from "../messages/index.js";
+import { hasCredential } from "../messages/redact.js";
+import { chatName } from "./chat-frames.js";
+import type { Stop, StopCode } from "./client-frames.js";
+import { limiter } from "./frames.js";
+import type { OwnComputers } from "./own.js";
+import type { OwnAnswer, OwnTask } from "./own-frames.js";
+import type { Kinds } from "./router.js";
+import type { Grant, TextRules } from "./rules.js";
+import { outward, shapeOf, taskCodes, textsIn, type BuilderCommand, type TaskCode } from "./task-frames.js";
+
+// Commands of this computer for one other in a minute, below what that one reads.
+export const commandsPerMinute = 60;
+// Commands of one chat that wait for an answer.
+export const openPerChat = 4;
+// Shorter than a connector waits for its service, so the chat gets this answer.
+export const answerWithinMs = 8_000;
+
+// Why a command did not leave, or that nobody knows what became of it.
+type HomeCode = "not_own" | "away" | "older_service" | "paused_there" | "frozen_there" | "kept" | "usage" | "busy" | "rate" | "no_answer";
+export type TaskRefusal = TaskCode | HomeCode;
+// The words for the chat are always those of its own service.
+const reasons: Record<TaskRefusal, string> = {
+  not_own: "This is no other computer of the operator. Both computers must be marked as his own.",
+  away: "That computer is not connected now, or has not said over this link that both are the operator's own. Nothing was sent. Try again later.",
+  older_service: "That computer has an older AgentRelay, which takes no task commands. Nothing was sent.",
+  not_ready: "The two computers do not agree yet on the role, tier or pause of this chat. Nothing was done. Try again in a moment. If it stays so, tell the user.",
+  paused_there: "The operator paused this agent on that computer. Nothing was sent.",
+  frozen_there: "That computer is frozen. Nothing was sent.",
+  kept: "The operator keeps this chat on its own computer. It gets no task of another one.",
+  usage: "This agent reported that its usage is used up. It takes no new work until it reports that there is some again.",
+  busy: "Too many task commands of this chat wait for an answer. Nothing was sent.",
+  rate: "Too many task commands for that computer in this minute. Nothing was sent.",
+  no_answer: "That computer did not answer.",
+  invalid: "That computer does not accept this command as written.",
+  no_session: "This chat has no working session on that computer.",
+  expired: "The working session of this agent has ended. The operator can extend it on this computer.",
+  frozen: "The operator froze one of the two computers. No task command passes until it is resumed.",
+  paused: "The operator paused this agent. No task command passes until it is resumed.",
+  untrusted: "The other computer does not trust this one now.",
+  not_builder: "Only a builder has tasks on another computer. This agent is none, here or there.",
+  credential: "A text of this command or of the task looks like it holds a password or token. It does not go to another computer.",
+  forbidden: "This agent may not do that with this task.",
+  held: "The task is on hold. The operator has to resolve that on its computer.",
+  terminal: "The task is closed.",
+  stale_version: "The task has changed. Read it again and use its version.",
+  approval_required: "The operator has to approve this first, on the computer of the task.",
+  profile_required: "There is no profile for this kind of work, so no agent can start it.",
+  prerequisite: "A task that this one needs is not done.",
+  capacity: "As many tasks as that computer allows are running already.",
+  resource_busy: "Another task on that computer uses a file or resource that this one needs.",
+  invalid_transition: "The task is not in a state for this.",
+  op_conflict: "This opId was already used for another command.",
+  unknown_task: "There is no such task on that computer.",
+  unknown_version: "The task has no such version.",
+  failed: "That computer met a problem."
+};
+const refusal = (error: TaskRefusal) => ({ error, reason: reasons[error] });
+const lookedAt: Partial<Record<StopCode, TaskCode>> = { expired: "expired", frozen: "frozen", paused: "paused", untrusted: "untrusted" };
+const newWork = ["accept", "start", "acknowledge"];
+
+export type TaskResult = { task: Record<string, unknown> } | { error: TaskRefusal; reason: string };
+// A computer whose tasks this chat can ask for. why: that it cannot now.
+export type Board = { id: Machine["id"]; name: string; ready: boolean; why?: string; tasks?: number; running?: number; primary?: boolean };
+
+export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stopOf, isFrozen, clock, timers }: {
+  devices: Pick<DeviceService, "send">;
+  tasks: Pick<TaskService, "request">;
+  rules: Pick<TextRules, "grantOfKey">;
+  kinds: Pick<Kinds, "of">;
+  own: Pick<OwnComputers, "hears" | "isKept" | "keyOf" | "grantFrom" | "whyNotThere" | "peers" | "workThere">;
+  chatOf(session: string): { machine: string; chat: string } | null;
+  // Why an agent takes no part now, by the rules here. It knows of a freeze there.
+  stopOf(agent: string): Stop | null;
+  isFrozen(machine: string): boolean;
+  clock: () => number;
+  timers: Timers;
+}) {
+  // ---- The board: commands of chats of other computers
+
+  // Throws nothing. What was not stored is refused, and what was has a receipt.
+  function act(machine: string, { from, command }: OwnTask): Pick<OwnAnswer, "error" | "result"> {
+    const no = (error: TaskCode) => ({ error, result: null });
+    const key = own.keyOf(machine, from);
+    const grant = key === null ? null : rules.grantOfKey(key);
+    // The name leads to a key that only this computer's link of now can have.
+    if (!key || !grant || kinds.of(grant.session) !== "remote" || chatOf(grant.session)?.machine !== machine) return no("no_session");
+    const home = own.grantFrom(machine, from);
+    if (!home) return no("no_session");
+    if (!home.left || grant.expires <= clock()) return no("expired");
+    const stop = stopOf(grant.session);
+    if (stop) return no(lookedAt[stop.code] ?? "paused");
+    if (home.paused) return no("paused");
+    if (grant.role !== "builder" || home.role !== "builder") return no("not_builder");
+    // Home lowered it, and that is not done here yet. Or the operator here gave more.
+    if (grant.tier > home.tier) return no("not_ready");
+    if (textsIn(command).some(hasCredential)) return no("credential");
+    let result: Record<string, unknown>;
+    try {
+      result = tasks.request(key, command);
+    } catch (error) {
+      if (!(error instanceof Denied)) return no("failed");
+      if (error.message === "unpaired") return no("no_session");
+      return no(taskCodes.find(code => code === error.message) ?? "forbidden");
+    }
+    try {
+      const shown = outward(command.op, result, grant.session, clock());
+      return textsIn(shown).some(hasCredential) ? no("credential") : { error: null, result: shown };
+    } catch { return no("failed"); }
+  }
+
+  // ---- Home: commands of chats of this computer
+
+  type Open = { machine: string; session: string; command: BuilderCommand; timer: unknown; done(result: TaskResult): void };
+  const open = new Map<string, Open>();
+  // These outlast a link, so that a new one does not start a new minute.
+  const limits = new Map<string, () => boolean>();
+
+  function finish(id: string, result: TaskResult) {
+    const call = open.get(id);
+    if (!call) return;
+    open.delete(id);
+    timers.clear(call.timer);
+    call.done(result);
+  }
+  function giveUp(which: (call: Open) => boolean) {
+    for (const [id, call] of [...open]) if (which(call)) finish(id, refusal("no_answer"));
+  }
+
+  function whyNot(self: Grant, machine: string, command: BuilderCommand | null): TaskRefusal | null {
+    if (own.isKept(self.session)) return "kept";
+    if (self.role !== "builder") return "not_builder";
+    const stop = stopOf(self.session);
+    // Used up usage stops new work alone, as for a task of this computer.
+    if (stop && (stop.code !== "usage" || (command && newWork.includes(command.op)))) return stop.code;
+    const there = own.whyNotThere(machine, self.session);
+    return there ?? (isFrozen(machine) ? "frozen_there" : null);
+  }
+
+  function heard(machine: string, { id, error, result }: OwnAnswer) {
+    const call = open.get(id);
+    if (call?.machine !== machine) return;
+    if (error !== null) return finish(id, refusal(error));
+    const { op } = call.command;
+    const parsed = shapeOf(op).safeParse(result);
+    if (!parsed.success) return finish(id, refusal("failed"));
+    const task: Record<string, unknown> = parsed.data;
+    if ("execute" in task) {
+      const wanted = call.command as BuilderCommand & { id: string };
+      if (task.id !== wanted.id) return finish(id, refusal("failed"));
+      // Only the first answer to a start allows the work.
+      task.execute = task.execute === true && op === "start" && task.duplicate === false;
+    }
+    finish(id, { task });
+  }
+
+  return {
+    // For the connector: where this chat can ask for tasks besides here.
+    computers: (self: Grant): Board[] => own.peers().map(({ id, name }) => {
+      const why = whyNot(self, id, null), work = own.workThere(id, self.session);
+      return { id, name, ready: why === null, ...why !== null && { why: reasons[why] },
+        ...work && { tasks: work.tasks, running: work.running, primary: work.primary } };
+    }),
+
+    // Passes one command on. Either answers at once why not, or calls done once later.
+    ask(self: Grant, machine: string, command: BuilderCommand, done: (result: TaskResult) => void): TaskResult | null {
+      const why = whyNot(self, machine, command);
+      if (why) return refusal(why);
+      if (textsIn(command).some(hasCredential)) return refusal("credential");
+      if ([...open.values()].filter(call => call.session === self.session).length >= openPerChat) return refusal("busy");
+      let admit = limits.get(machine);
+      if (!admit) limits.set(machine, admit = limiter(commandsPerMinute, clock));
+      if (!admit()) return refusal("rate");
+      const id = randomUUID().replaceAll("-", "");
+      const frame: OwnTask = { op: "own_task", v: 1, id, from: chatName(self.session, machine), command };
+      if (!devices.send(machine, frame)) return refusal("away");
+      open.set(id, { machine, session: self.session, command, done,
+        timer: timers.set(() => finish(id, refusal("no_answer")), answerWithinMs) });
+      return null;
+    },
+
+    // One valid frame of that computer, within its limit.
+    receive(machine: string, frame: OwnTask | OwnAnswer) {
+      // Without both marks nothing is even answered.
+      if (!own.hears(machine)) return;
+      if (frame.op === "own_answer") return heard(machine, frame);
+      // An answer that is lost is asked for again by the chat.
+      devices.send(machine, { op: "own_answer", v: 1, id: frame.id, ...act(machine, frame) } satisfies OwnAnswer);
+    },
+
+    // The link is gone. What it carried is not known.
+    down(machine: string) { giveUp(call => call.machine === machine); },
+    // Call after each change of a mark.
+    sync() { giveUp(call => !own.hears(call.machine)); },
+    close() {
+      for (const { timer } of open.values()) timers.clear(timer);
+      open.clear();
+    }
+  };
+}
+export type OwnTasks = ReturnType<typeof createOwnTasks>;

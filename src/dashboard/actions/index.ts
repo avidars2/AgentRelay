@@ -12,7 +12,7 @@ import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.j
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
-import { checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
+import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
@@ -48,8 +48,9 @@ export type ActionOptions = {
   // Other computers of the operator. See text/own.ts.
   own?: OwnControls;
   prompts?: RolePromptControls;
-  // Whether this agent is a chat on another machine. Such a one gets no task and
-  // is never the primary orchestrator or builder. Without it no agent is one.
+  // Whether this agent is a chat on another machine. Such a one is never the primary
+  // orchestrator. It gets tasks, and can be the primary builder, only while own says
+  // so. Without it no agent is one.
   isRemoteChat?(agentId: string): boolean;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
@@ -93,6 +94,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
   const ledger = openLedger(db);
+  const taskBar = barOf(own, isRemoteChat);
+  // A freeze or a pause also stops the reports of a chat on another computer.
+  const alsoSilent = (done: Done, words: string): Done => ({ ...done, summary: `${done.summary} ${words}` });
   const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
 
   function capabilities() {
@@ -154,14 +158,15 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "freeze":
         // Together with the freeze, so that no crash leaves the window open.
         if (intent.enabled) messages?.letWork?.(null);
-        return freeze(step, intent);
+        return intent.enabled && own?.any() ? alsoSilent(freeze(step, intent), "Chats on another computer of yours cannot report before you resume.")
+          : freeze(step, intent);
       case "decide": return decide(step, intent);
       case "create": return create(step, intent, taskIdFor(intent.operationId));
       case "role": {
         checkHome(own, intent.agentId, { role: intent.role, now: () => tx.session(intent.agentId)?.role });
-        return role(step, intent, isRemoteChat);
+        return role(step, intent, taskBar, isRemoteChat);
       }
-      case "replace": return replace(step, intent, isRemoteChat);
+      case "replace": return replace(step, intent, taskBar, isRemoteChat);
       case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
       case "route": return route(step, intent);
       // In the same transaction, so a revoke never happened without being remembered.
@@ -179,7 +184,11 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       }
       case "own_restarts": return ownRestarts(step, intent, own!);
       case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!);
-      case "pause": return pause(step, intent, sessions!);
+      case "pause": {
+        const done = pause(step, intent, sessions!);
+        return intent.paused && isRemoteChat(intent.agentId) && !taskBar(intent.agentId)
+          ? { ...done, summary: "Paused the agent. It takes no new work, and it cannot report before you resume it." } : done;
+      }
       // The same holds for these.
       case "chain": return chain(step, intent, messages!.setTextLimit!);
       case "chain_resume": return chainResume(step, intent);
@@ -193,7 +202,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "forget_folder": return forgetFolder(step, intent, waking!);
       case "role_prompt": return rolePrompt(step, intent, prompts!);
       case "role_reminder": return roleReminder(step, intent, prompts!);
-      default: return advance(step, intent, isRemoteChat);
+      default: return advance(step, intent, taskBar);
     }
   }
 

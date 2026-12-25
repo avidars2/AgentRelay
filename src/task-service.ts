@@ -187,6 +187,11 @@ export class TaskService {
     }
   }
 
+  // The open tasks of these owners, for another computer of the operator.
+  openOf(owners: readonly string[]) {
+    return this.journal.openOf(owners);
+  }
+
   // One page of recorded task changes, newest first.
   timeline(filter: Parameters<TaskJournal["entries"]>[0]) {
     const { rows, rest } = this.journal.entries(filter);

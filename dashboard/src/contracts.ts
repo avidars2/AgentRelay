@@ -140,8 +140,9 @@ export type EndedChain = {
 };
 
 // guest: a program that AgentRelay runs text through. client: a chat that joined
-// on this machine. remote: a chat that joined on another paired machine. A task
-// never goes to a remote one, and it is never the primary orchestrator or builder.
+// on this machine. remote: a chat that joined on another paired machine. It is never
+// the primary orchestrator. A task goes to it, and it can be the primary builder, only
+// while its machine is the operator's own as well.
 export type AgentKind = "guest" | "client" | "remote";
 
 export type Agent = {
@@ -162,6 +163,11 @@ export type Agent = {
   // Only for a chat of this machine: the operator keeps it here, so no other
   // machine is told of it.
   keptHere?: true;
+  // Only for a chat of this machine: what it has to do on other computers of the
+  // operator, as each of them says now. The tasks themselves are only on the page
+  // there. tasks: open ones that it owns. primary: it is the primary builder there.
+  // Absent: nothing, or that computer is not linked.
+  worksAt?: { machine: string; tasks: number; running: number; primary: boolean; paused: boolean }[];
   name: string;
   // Only of a chat that joined on this computer: the key that has the session.
   fingerprint?: string;
@@ -253,7 +259,9 @@ export type Machine = {
   // said nothing, or it is not linked. counts: both hold now. Only then does
   // anything cross that needs it. agreed: both were seen, and neither was taken back
   // as far as this service knows. It stays so while that machine is not linked.
-  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean };
+  // tasks: while counts, that its chats can take tasks of this one. An older
+  // AgentRelay there takes none.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: true };
 };
 
 export type TaskView = {

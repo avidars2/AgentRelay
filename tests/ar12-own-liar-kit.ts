@@ -28,7 +28,7 @@ export async function marked(t: TestContext) {
 }
 export async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) {
   const line = await other.open();
-  const states = () => line.own as State[];
+  const states = () => line.own.filter(frame => frame.op === "own_state") as State[];
   const last = () => states().at(-1);
   const mine = token();
   const say = (extra: object = {}) => {
