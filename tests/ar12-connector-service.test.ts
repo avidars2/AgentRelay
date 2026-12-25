@@ -112,7 +112,12 @@ test("the hints of a send follow its reader and not the copy, and lead out of us
   assert.match(String(named.next), /^toAgent takes the id of an agent, not its name\. .* call status/);
   const { id } = ((await sable.ok("status")).agents as { id: string; name: string }[]).find(agent => agent.name === "Iris")!;
   assert.equal((await sable.ok("send", { toAgent: id, text: "Hello" })).repeat, false);
-  await iris.ok("acknowledge", { message: ((await iris.ok("inbox")) as Texts).texts[0]!.message });
+  const [got] = ((await iris.ok("inbox")) as Texts).texts;
+  // The reader's chat has it now, and the answer says so in words.
+  const reached = await sable.ok("send", { ...call, opId: sent.opId });
+  assert.deepEqual(states(reached), ["delivered", "queued"]);
+  assert.match(String(reached.next), /^delivered means that the reader's chat got the message as the answer to its own inbox or wait call\. Nothing here says whether it was understood\.$/);
+  await iris.ok("acknowledge", { message: got!.message });
   // Only the copy still waits, and that is nothing to tell the user.
   const read = await sable.ok("send", { ...call, opId: sent.opId });
   assert.deepEqual(states(read), ["acknowledged", "queued"]);
@@ -159,7 +164,9 @@ test("pause, tier, revoke, a used key, the operator's text and tasks work throug
   confirmed(await desk.submit({ kind: "message", to: { kind: "agent", id }, text: "Look at the roof.", taskId: null, replyTo: null, ackRequested: true }));
   const { texts } = await own.ok("wait", { ms: 1_000 }) as Texts;
   assert.equal(texts[0]!.text, "Look at the roof.");
-  await own.ok("reply", { message: texts[0]!.message, text: "It is dry." });
+  // Delivered at once, and no word that the operator got it from an inbox.
+  const { deliveries: shown, next: said } = await own.ok("reply", { message: texts[0]!.message, text: "It is dry." });
+  assert.deepEqual([(shown as { agent: string; state: string }[]).map(item => [item.agent, item.state]), said], [[["operator", "delivered"]], undefined]);
   assert.ok(desk.view().messages.some(item => item.text === "It is dry."));
   assert.equal(await own.refused("send", { toAgent: "operator", text: "Hello" }), "unknown_agent");
   assert.equal(await own.refused("send", { toRole: "builder", text: "Hello" }), "self");
