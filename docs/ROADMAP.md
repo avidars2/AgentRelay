@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is next and not open.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is open for parts 3 and 4 on `epic/ar11`.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -166,12 +166,26 @@ What was tried is in the [evidence](ar12/evidence.md).
   sees both messages in the dashboard, stops it with freeze and records acceptance.
   He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
-## Later gates · planning only
+## AR11 · Remote operator access · open for parts 3 and 4
 
-- [ ] **AR11 · Remote operator access** Follows AR12, before AR7. Not open yet.
-  See the [brief](milestones/AR11.md). Reach the
-  dashboard through a relay that cannot read or act, keep an enrolled
-  browser signed in and extend working sessions from there.
+[Brief](milestones/AR11.md) · [Epic #45](https://github.com/avidars2/AgentRelay/issues/45).
+Follows AR12, before AR7. Reach the dashboard through a relay that cannot read
+or act, keep an enrolled browser signed in and extend working sessions from there.
+
+The owner opened AR11 on 25 December 2026. Only parts 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) and 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) may be built now, on
+the branch `epic/ar11`. Parts 1 and 2 were built there earlier. Part 4 uses the
+orchestrator's recommendations for open points that the owner has not settled,
+each marked as an assumption that he confirms or changes later. Parts 5 to 8,
+any deployment, any spending and any merge into main need the owner's approval.
+The brief linked above is the older text. The current brief and the checklist
+of the parts are on that branch.
+
+- [ ] **Gate** Owner deploys a relay, enrols a phone, verifies view, freeze, an
+  approval and removal over a mobile network, and records acceptance.
+
+## Later gates · planning only
 
 - [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
