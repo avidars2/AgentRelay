@@ -8,7 +8,6 @@ import { createServer, connect, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
 import type { Outcome } from "../dashboard/src/contracts.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assemble } from "../src/dashboard/assembly.js";
@@ -18,7 +17,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback, station } from "./ar4-devices-kit.js";
 import { call, json, place, signIn, tokenOf, within } from "./ar4-host-support.js";
-import { cleanupChild, installedPackages } from "./helpers.js";
+import { cleanupChild, installedPackages, noStore } from "./helpers.js";
 
 const left = (directory: string) => readdirSync(directory, { recursive: true }).map(String)
   .filter(name => name.endsWith(".sock") || name.endsWith(".lock") || name.endsWith(".takeover")).sort();
@@ -162,8 +161,10 @@ test("silent clients cannot hold the place of one that asks for a link", async t
 });
 
 // The built command in a folder of its own, with a small page and a home directory of its
-// own. first runs in it before anything of the command.
-function command(t: TestContext, first?: string) {
+// own. It starts no program at all: no-store.ts stands in for all of them. noted has every
+// program that it wanted to start, every place where it listens, and "store" for each time
+// that it asked for the credential store of this computer.
+function command(t: TestContext) {
   const { root, assets } = place(t);
   const home = join(root, "home");
   mkdirSync(home, { mode: 0o700 });
@@ -176,11 +177,16 @@ function command(t: TestContext, first?: string) {
   cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
   symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
-  const preload = join(root, "first.mjs");
-  if (first !== undefined) writeFileSync(preload, first);
+  // Asking for the store starts nothing, so the copy says it itself.
+  const log = join(root, "log"), store = join(root, "dist", "src", "dashboard", "devices", "credentials.js");
+  const source = readFileSync(store, "utf8"), asks = /export function platformCredentialStore\(.*\) \{\n/;
+  assert.match(source, asks);
+  writeFileSync(store, 'import { appendFileSync as noteStore } from "node:fs";\n' +
+    source.replace(asks, line => `${line}noteStore(${JSON.stringify(log)}, '["store"]\\n');\n`));
+  const noted = () => readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
   function run(terminal: boolean, ...args: string[]) {
     // Only the terminal is pretended. It is what lets the link be printed.
-    const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []), ...(first === undefined ? [] : ["--import", pathToFileURL(preload).href]),
+    const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []), ...noStore(`?all&log=${encodeURIComponent(log)}`),
       join(root, "dist", "src", "dashboard.js"), ...args], { env: { HOME: home, PATH: programs }, stdio: ["ignore", "pipe", "pipe"] });
     cleanupChild(t, child);
     const seen = { text: "", errors: "" };
@@ -198,13 +204,13 @@ function command(t: TestContext, first?: string) {
     })(), String(what), 20_000);
     return { child, seen, exited, says };
   }
-  return { root, home, run };
+  return { home, run, noted };
 }
 const linkText = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}(?=\n)/;
 
 test("the real command serves an empty workspace, prints a new link when asked and stops once", { timeout: 60_000 }, async t => {
   // Without --lan the command opens no credential store and no LAN listener.
-  const { home, run } = command(t);
+  const { home, run, noted } = command(t);
   const service = run(true);
   const link = (await service.says(linkText))[0];
   await service.says(/Stop with Ctrl\+C/);
@@ -235,6 +241,7 @@ test("the real command serves an empty workspace, prints a new link when asked a
   assert.deepEqual(await within(service.exited, "the end of the service", 10_000), [0, null]);
   assert.equal(service.seen.errors, "");
   assert.deepEqual(left(state), []);
+  assert.deepEqual(noted().filter(([what]) => what !== "listen"), []);
   rmSync(home, { recursive: true });
 });
 
@@ -248,38 +255,7 @@ test("the real command without --lan calls no credential store at its start, and
   confirmed(await f.submit({ kind: "device", machineId: old.id, action: "revoke", fingerprint: null }));
   const self = f.view().machines.find(item => item.host)!.id;
   await f.stop();
-  // Every program that the command starts and every place where it listens is written down.
-  // None is started: the stand-in says that there is no such entry.
-  const { root, home, run } = command(t, `
-    import child from "node:child_process";
-    import { EventEmitter } from "node:events";
-    import { appendFileSync } from "node:fs";
-    import { syncBuiltinESMExports } from "node:module";
-    import { Server } from "node:net";
-    import { PassThrough } from "node:stream";
-    const note = what => appendFileSync(new URL("./log", import.meta.url), JSON.stringify(what) + "\\n");
-    const spawn = (file, args) => {
-      note([file, ...args]);
-      const made = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough() });
-      setImmediate(() => made.emit("close", 44));
-      return made;
-    };
-    child.spawn = spawn;
-    for (const name of ["spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) child[name] = (...args) => {
-      note([name, String(args[0])]);
-      throw Error("Not in this test");
-    };
-    syncBuiltinESMExports();
-    if ((await import("node:child_process")).spawn !== spawn) process.exit(9);
-    const { listen } = Server.prototype;
-    Server.prototype.listen = function (...args) {
-      const [at] = args;
-      note(["listen", typeof at === "string" ? "socket" : at?.path ? "socket" : at?.host ?? (typeof args[1] === "string" ? args[1] : "every address")]);
-      return listen.apply(this, args);
-    };
-  `);
-  const log = join(root, "log");
-  const noted = () => readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
+  const { home, run, noted } = command(t);
   const state = join(home, "Library", "Application Support", "AgentRelay", "ar3");
   mkdirSync(state, { recursive: true, mode: 0o700 });
   cpSync(join(f.stateDirectory, "tasks.sqlite"), join(state, "tasks.sqlite"));
@@ -289,15 +265,15 @@ test("the real command without --lan calls no credential store at its start, and
   const { origin } = new URL(link);
   const host = { origin, port: Number(new URL(origin).port), launch: () => link, stop: async () => {} };
   const session = await signIn(host);
-  // Only the page and the private sockets, and no program.
+  // Only the page and the private sockets. No program, and nothing asked for the store.
   assert.deepEqual(noted().filter(([what]) => what !== "listen"), []);
   assert.deepEqual([...new Set(noted().map(([, at]) => at))].sort(), [loopback, "socket"]);
   const reply = await call(host, paths.intents, json({ operationId: "remove", expectedVersion: 0, kind: "device", machineId: laptop.id,
     action: "revoke", fingerprint: null }, session.write));
   assert.match(confirmed(reply.json() as Outcome).summary, /^Removed trust in Laptop\. /);
-  // Only a Mac has this tool. Nothing was started there either, see above.
-  assert.deepEqual(noted().filter(([what]) => what !== "listen"), process.platform !== "darwin" ? []
-    : [["/usr/bin/security", "delete-generic-password", "-a", `peer.${self}.${laptop.id}`, "-s", "agentrelay.devices"]]);
+  // Only a Mac has this tool.
+  assert.deepEqual(noted().filter(([what]) => what !== "listen"), [["store"], ...(process.platform !== "darwin" ? []
+    : [["/usr/bin/security", "delete-generic-password", "-a", `peer.${self}.${laptop.id}`, "-s", "agentrelay.devices"]])]);
   service.child.kill("SIGINT");
   assert.deepEqual(await within(service.exited, "the end of the service", 10_000), [0, null]);
 });

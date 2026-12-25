@@ -486,6 +486,9 @@ test("the same key that is paired again gets nothing back from before", slow, as
   const named = { mark: line.mark, grants: [grant("aa".repeat(16), { left: 8 * hour })] };
   await line.does(named);
   confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "A", confirmed: false }));
+  // Its computer leaves the chat out, so the tier is set aside here until it comes back.
+  await line.does({ mark: line.mark, grants: [] });
+  assert.equal(count(f, "dash_own_aside"), 1);
   const { reopen } = await close(f);
   for (const action of ["revoke", "forget"]) confirmed(await f.submit({ kind: "device", machineId: other.id, action, fingerprint: null }));
   await reopen();
