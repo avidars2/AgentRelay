@@ -40,15 +40,15 @@ export function AddressFields({ target, aim }: { target: Target; aim: (next: Tar
         {target.id && !view.agents.some(agent => agent.id === target.id) &&
           <option value={target.id}>{nameOf(target.id)} (not in this workspace)</option>}
       </select></Field>}
-    {target.kind === "role" && <Field label="Role" hint="A role reaches only its primary session. Without one the message waits for the next.">
+    {target.kind === "role" && <Field label="Role" hint="A role reaches only its primary chat. Without one the message waits for the next.">
       <select value={target.role}
         onChange={event => aim({ kind: "role", role: roles.find(role => role === event.target.value) ?? "" })}>
         <option value="">Choose a role</option>
         {roles.map(role => {
           const [primary] = reach(view, { kind: "role", role }).agents;
           return <option key={role} value={role}>
-            {role}, {primary ? `primary session ${primary.name}${roleWait(view, role)
-              ? " (session ended, a message waits)" : limit(primary)}` : "no primary session"}</option>;
+            {role}, {primary ? `primary chat ${primary.name}${roleWait(view, role)
+              ? " (working session ended, a message waits)" : limit(primary)}` : "no primary chat"}</option>;
         })}
       </select></Field>}
     {target.kind === "group" && <fieldset className="msg-choice">
@@ -73,7 +73,7 @@ export function Reach({ view, to }: { view: WorkspaceView; to: Address }) {
   const wait = to.kind === "role" ? roleWait(view, to.role) : null;
   return <ul className="msg-reach" aria-label="Who gets it">
     {agents.map(agent => <li key={agent.id}><strong>{agent.name}</strong><AgentChip agent={agent} />
-      {agent.reach && <span className="text-muted">Text reaches it: {reachOfYours(agent)!.way}</span>}
+      {agent.reach && <span className="text-muted">Messages reach it: {reachOfYours(agent)!.way}</span>}
       {!wait && barrier(view, agent) && <span className="msg-warn">{barrier(view, agent)!.text}</span>}</li>)}
     {missing.map(id => <li key={id}><strong>{nameOf(id)}</strong>
       <span className="msg-warn">Not in this workspace now.</span></li>)}

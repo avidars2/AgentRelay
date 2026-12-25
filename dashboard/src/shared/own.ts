@@ -36,7 +36,7 @@ export function onOwn(view: WorkspaceView, agent: Client | Agent): boolean {
 export const ownComputers = (view: WorkspaceView) => view.machines.filter(machine => machine.own?.counts);
 
 // What home decides about such a session, and where to change it.
-export const extendThere = (place: string) => `This session comes from ${place}. Extend it there.`;
+export const extendThere = (place: string) => `This working session comes from ${place}. Extend it there.`;
 export const roleThere = (place: string) => `The role of this chat comes from ${place}. Change it there.`;
 export const tierThere = (home: NonNullable<Agent["home"]>, place: string) =>
   `It has tier ${home.tier} on ${place}, so it cannot have more here. Raise it there first.`;

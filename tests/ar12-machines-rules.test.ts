@@ -61,7 +61,7 @@ test("a chat that comes and goes all the time cannot keep its own revocation fro
     await until(() => !host.app.sessions.isConnected(sable.fingerprint), "its end");
   }
   confirmed(await host.submit({ kind: "revoke", agentId: sable.id }));
-  await becomes(away, "Held?", "failed", /took this text back/);
+  await becomes(away, "Held?", "failed", /took this message back/);
   assert.deepEqual(await iris.reads(), []);
   assert.ok(sent.chat_list! <= paces.list.atOnce + 1, `${sent.chat_list} lists`);
 });
@@ -72,9 +72,9 @@ test("claims that change all the time do not delay a pause or a closed route, an
   const sent = counted(host);
   await Promise.all([restless(sable), restless(wren)]);
   await pause(host, sable.id);
-  await becomes(away, "Held?", "queued", /holds this text back/);
+  await becomes(away, "Held?", "queued", /holds this message back/);
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
-  await becomes(away, "Held?", "failed", /took this text back/);
+  await becomes(away, "Held?", "failed", /took this message back/);
   assert.deepEqual(await iris.reads(), []);
   assert.ok(sent.chat_list! <= paces.list.atOnce, `${sent.chat_list} lists`);
   for (const f of [host, away]) f.time.advance(paces.list.everyMs);
@@ -105,7 +105,7 @@ test("busy and honest chats do not keep a pause from the other machine", slow, a
   }
   await pause(host, sable.id);
   for (const f of [host, away]) f.time.advance(paces.state.everyMs);
-  await becomes(away, "Pause me", "queued", /holds this text back/);
+  await becomes(away, "Pause me", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
   for (const { chat_state: states } of sent) assert.ok(states! < framesPerMinute.chat_state, `${states} states`);
   await pause(host, sable.id, false);
@@ -122,7 +122,7 @@ test("a pause during a freeze still holds after the resume, however busy the cha
   const open = iris.start("wait");
   await settle();
   await freeze(host, false);
-  await becomes(away, "Held?", "queued", /holds this text back/);
+  await becomes(away, "Held?", "queued", /holds this message back/);
   assert.equal(open.done, false);
   assert.deepEqual(await iris.reads(), []);
 });
@@ -135,7 +135,7 @@ test("states leave with a pause between them, the newest one always does, and no
   for (let times = 0; times < 300; times++) line.text(mallory, irisName, "Flood");
   for (let times = 0; times < 100; times++) line.list([mallory]);
   line.state({ out: [{ id, want: "recall" }] });
-  await becomes(f, "Mine", "failed", /took this text back/);
+  await becomes(f, "Mine", "failed", /took this message back/);
 
   // Each question is worth a state. In no time only the first ones leave.
   // One after the other, so that none is still on its way when the time moves.
@@ -178,7 +178,7 @@ test("a text waits while the session of its reader is over on the sender's machi
   await waits(host, "Late one");
   for (const f of [host, away]) f.time.advance(25 * minute);
   // Nobody has looked at that machine since.
-  await becomes(away, "Late one", "queued", /holds this text back/);
+  await becomes(away, "Late one", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
   assert.equal(host.agent("Iris").state, "expired");
   await extend(host, irisThere);
@@ -211,7 +211,7 @@ test("a crash between a text and its name leaves nothing that its machine cannot
   });
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
   await meanwhile([host, away], () => stateOf(away, "Orphan").state === "failed", "the end of the text");
-  assert.match(stateOf(away, "Orphan").reason!, /took this text back/);
+  assert.match(stateOf(away, "Orphan").reason!, /took this message back/);
   assert.deepEqual(await (await chat(away, iris.identity)).reads(), []);
 });
 
@@ -249,7 +249,7 @@ test("the end of a freeze comes after what the same state holds or takes back", 
     const open = iris.start("wait");
     await settle();
     line.state({ frozen: false, out: [{ id, want }] });
-    await becomes(f, want, state, /holds this text back|took this text back/);
+    await becomes(f, want, state, /holds this message back|took this message back/);
     await settle();
     assert.equal(open.done, false);
   }
@@ -410,7 +410,7 @@ test("a text that became too old is taken back by the machine of its sender", sl
   await until(() => { line.state({ in: [{ id, state: "waiting", code: null }] });
     return line.last("chat_state")!.out.some(item => item.id === id && item.want === "recall"); }, "the end of the text");
   line.state({ in: [{ id, state: "failed", code: "recalled" }] });
-  await becomes(f, "Old one", "failed", /longer than a text may wait/);
+  await becomes(f, "Old one", "failed", /longer than a message may wait/);
 });
 
 test("the copy of a text is held as long as its sender is", slow, async t => {
@@ -420,7 +420,7 @@ test("the copy of a text is held as long as its sender is", slow, async t => {
   await waits(away, "With a copy");
   await waits(host, "With a copy");
   await pause(host, sable.id);
-  await becomes(away, "With a copy", "queued", /holds this text back/);
+  await becomes(away, "With a copy", "queued", /holds this message back/);
   assert.deepEqual([await moss.reads(), await iris.reads()], [[], []]);
   await pause(host, sable.id, false);
   await waits(away, "With a copy");
@@ -566,7 +566,7 @@ test("a route that closes after three hundred other changes still stops a text t
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
   // The newest state leaves half a second later, whatever came before it.
   host.time.advance(paces.state.everyMs);
-  await becomes(away, "Taken back", "failed", /took this text back/);
+  await becomes(away, "Taken back", "failed", /took this message back/);
   assert.deepEqual(await iris.reads(), []);
 });
 
@@ -578,4 +578,55 @@ test("a text for a role that nobody holds leaves when a chat of another machine 
   await admits(host, "Iris", "reviewer");
   await waits(away, "Whoever reviews");
   assert.deepEqual(await iris.reads(), ["Whoever reviews"]);
+});
+
+// The sentences of an earlier version, in rows that it stored.
+function reword(f: Service, text: string, reason: string) {
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  const { changes } = db.prepare("UPDATE dash_deliveries SET reason = ? WHERE message = (SELECT seq FROM dash_messages WHERE body = ?)").run(reason, text);
+  db.close();
+  assert.equal(changes, 1);
+}
+
+test("a text that was taken back or became too old is reported as that, also with the words of an earlier version", slow, async t => {
+  const { f, line, mallory, irisName } = await lied(t);
+  const id = line.text(mallory, irisName, "Taken back");
+  await waits(f, "Taken back");
+  line.state({ out: [{ id, want: "recall" }] });
+  await becomes(f, "Taken back", "failed", /took this message back/);
+  const reported = async (code: string) => {
+    line.state({ out: [{ id, want: "recall" }] });
+    await meanwhile([f], () => line.last("chat_state")!.in.find(item => item.id === id)?.code === code, `the code ${code}`);
+  };
+  await reported("recalled");
+  for (const [reason, code] of [["Not handed over. The machine of its sender took this text back.", "recalled"],
+    ["Not sent. It waited longer than a message may wait. Send it again if it still applies.", "old"],
+    ["Not sent. It waited longer than a text may wait. Send it again if it still applies.", "old"]] as const) {
+    // In between another one, so that no report of before counts.
+    reword(f, "Taken back", "Something else.");
+    await reported("closed");
+    reword(f, "Taken back", reason);
+    await reported(code);
+  }
+});
+
+test("a text whose hand-over there was cut off is named after the open ones, also with the words of an earlier version", slow, async t => {
+  const { f, line, iris, malloryId } = await lied(t);
+  await write(iris, malloryId, "Cut off");
+  await write(iris, malloryId, "Still open");
+  await until(() => line.asked().length === 2, "both texts");
+  const [first, second] = line.asked().map(item => item.id);
+  const order = async (ids: unknown[]) => {
+    // It confirms no list, or a text that it says nothing about would be sent again.
+    line.state({ seen: null });
+    await meanwhile([f], () => JSON.stringify(line.last("chat_state")!.out.map(item => item.id)) === JSON.stringify(ids), "that order");
+  };
+  await order([first, second]);
+  line.state({ in: [{ id: first, state: "unknown", code: null }] });
+  await becomes(f, "Cut off", "unknown", /ended while the message was handed over there/);
+  await order([second, first]);
+  reword(f, "Cut off", "Something else.");
+  await order([first, second]);
+  reword(f, "Cut off", "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.");
+  await order([second, first]);
 });

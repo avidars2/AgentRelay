@@ -237,7 +237,7 @@ export function Composer() {
           {secret && !inDialog && <SecretWarning view={view} to={address} text={text} sure={sure} changed={changed}
             change={next => setSureOf(next ? secretChoice(view, address, text) : undefined)} />}
           {inDialog && !inDialog.available && <p className="callout" data-tone="danger">{inDialog.reason}</p>}
-          {before && <p className="callout" data-tone="warn">You already sent this exact text to {label},
+          {before && <p className="callout" data-tone="warn">You already sent this exact message to {label},
             {" "}{ago(seen, before.at)}. Sending records it a second time.</p>}
           <p className="text-muted">Sending records the instruction. Each recipient then reports its own
             result. Delivery is not acceptance.</p>

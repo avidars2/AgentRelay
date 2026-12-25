@@ -81,7 +81,7 @@ test("the handover and the primary place say what crosses before they are confir
   await user.keyboard("{Escape}");
   await user.click(linden().getByRole("button", { name: "Make primary builder" }));
   expect(dialog().getByText(/While Design PC is not connected they wait/)).toBeVisible();
-  expect(dialog().getByText(/Texts that agents write to the role builder go to this chat on Design PC/)).toBeVisible();
+  expect(dialog().getByText(/Messages that agents write to the role builder go to this chat on Design PC/)).toBeVisible();
   await user.click(dialog().getByRole("button", { name: "Make Linden primary builder" }));
   expect(sent[0]).toMatchObject({ kind: "role", agentId: "linden", role: "builder", primary: true });
 });

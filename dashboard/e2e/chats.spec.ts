@@ -44,7 +44,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await look(page, `${design}-grant-full`, true);
     // Off unless chosen. The limit that is there already stays as it is.
     await dialog.getByRole("checkbox", { name: "Reviewers" }).check();
-    const limits = dialog.getByRole("list", { name: "Limits between roles" });
+    const limits = dialog.getByRole("list", { name: "Role communication limits" });
     await expect(limits).toContainText("There is already a limit from builder to reviewer with tier A. It stays as it is.");
     await expect(limits).toContainText("Adds a limit from reviewer to builder with tier B.");
     await dialog.getByRole("group", { name: /^Let it write to/ }).scrollIntoViewIfNeeded();
@@ -76,8 +76,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-offer`, true);
 
-    await clients.getByRole("button", { name: /^Give it the session of Sable/ }).click();
-    const dialog = page.getByRole("dialog", { name: "Give it the session of Sable" });
+    await clients.getByRole("button", { name: /^Give it the working session of Sable/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Give it the working session of Sable" });
     await expect(dialog).toContainText("The two fingerprints differ, and that is right.");
     // In sight in this small window, before anything is scrolled.
     const revoke = dialog.getByRole("checkbox", { name: /^Revoke the old Sable in the same step/ });
@@ -132,12 +132,12 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("textbox", { name: "Message" }).fill(words);
     await page.getByRole("button", { name: "Review and send" }).click();
     const dialog = page.getByRole("dialog", { name: "Send this instruction" });
-    await expect(dialog.getByRole("group", { name: "This text looks like it holds a secret" })).toContainText("a GitHub token");
+    await expect(dialog.getByRole("group", { name: "This message looks like it holds a secret" })).toContainText("a GitHub token");
     const confirm = dialog.getByRole("button", { name: "Send to Iris" });
     await expect(confirm).toHaveAttribute("aria-disabled", "true");
     await sound(page);
     await look(page, `${design}-secret`);
-    await dialog.getByRole("checkbox", { name: /^Send exactly this text to Iris/ }).check();
+    await dialog.getByRole("checkbox", { name: /^Send exactly this message to Iris/ }).check();
     await sound(page);
     await look(page, `${design}-secret-full`, true);
     await confirm.click();
@@ -157,13 +157,13 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await open(page, design, "Overview", scenario);
     const chats = page.getByRole("region", { name: "Chats that joined" });
     await expect(chats.getByRole("listitem").filter({ hasText: "Iris" })).toContainText("Wakes");
-    await expect(chats.getByRole("listitem").filter({ hasText: "Sable" })).toContainText("1 text waits, the oldest from 12 min ago");
+    await expect(chats.getByRole("listitem").filter({ hasText: "Sable" })).toContainText("1 message waits, the oldest from 12 min ago");
     await sound(page);
     await look(page, `${design}-overview`);
     await chats.scrollIntoViewIfNeeded();
     await look(page, `${design}-overview-chats`);
 
-    await simulate(page, /^Send a text from Sable to Iris/);
+    await simulate(page, /^Send a message from Sable to Iris/);
     await goTo(page, "Messages");
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();
     const text = page.getByRole("article").filter({ hasText: "I finished my part" });
@@ -173,19 +173,19 @@ for (const design of variations) test.describe(`${design} with chats that joined
 
     await simulate(page, /^Use up the wakes of Iris/);
     await expect(page.getByRole("article").last()).toContainText("Waiting to be sent");
-    await expect(page.getByRole("article").last()).toContainText("It waits until this agent looks for its texts.");
+    await expect(page.getByRole("article").last()).toContainText("It waits until this agent looks for its messages.");
     await sound(page);
     await look(page, `${design}-messages`);
     await goTo(page, "Agents");
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText("On request");
-    await expect(detail).toContainText("Not woken for texts of agents: It had 30 wakes in the last hour, which is its limit.");
+    await expect(detail).toContainText("Not woken for messages of agents: It had 30 wakes in the last hour, which is its limit.");
     await expect(detail.getByRole("list", { name: "Wakes of Iris by day" })).toContainText("14 Sept 30 wakes: 30 read, 1 refused");
     await sound(page);
     await look(page, `${design}-refused`, true);
     // One that is not read twice in a row, and one that reached a low limit.
-    for (const [name, why] of [["Sable", "Cannot be woken: This chat did not read its last two wakes."], ["Flint", "Not woken for texts of agents: It had 2 wakes in the last hour"]] as const) {
+    for (const [name, why] of [["Sable", "Cannot be woken: This chat did not read its last two wakes."], ["Flint", "Not woken for messages of agents: It had 2 wakes in the last hour"]] as const) {
       await page.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
       await expect(page.getByRole("region", { name: `Details of ${name}` })).toContainText(why);
       await expect(page.getByRole("list", { name: `Wakes of ${name} by day` })).toContainText(/2 wakes: 2 (not read within an hour|read), 1 refused/);
@@ -236,19 +236,19 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const panel = page.getByRole("region", { name: "Waking and chains" });
     await panel.getByRole("button", { name: "Change the limit" }).click();
     const limit = page.getByRole("dialog", { name: "Change the limit of a chain" });
-    await limit.getByLabel(/Most texts in a row/).fill("1");
+    await limit.getByLabel(/Most messages in a row/).fill("1");
     await limit.getByRole("button", { name: "Save the limit" }).click();
-    await expect(panel).toContainText("1 text in a row");
-    await simulate(page, /^Send a text from Sable to Iris/);
+    await expect(panel).toContainText("1 message in a row");
+    await simulate(page, /^Send a message from Sable to Iris/);
     await simulate(page, /^Ask Iris to look/);
-    await simulate(page, /^Send a text from Iris to Sable/);
-    await expect(panel).toContainText("A text from Iris to Sable was refused");
+    await simulate(page, /^Send a message from Iris to Sable/);
+    await expect(panel).toContainText("A message from Iris to Sable was refused");
     await look(page, `${design}-chain`, true);
     await panel.getByRole("button", { name: "Turn waking off for all" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Turn waking off" }).click();
     await expect(panel).toContainText("Off for the whole workspace");
     // That action did not start the chain again. Only this button does here.
-    await expect(panel).toContainText("A text from Iris to Sable was refused");
+    await expect(panel).toContainText("A message from Iris to Sable was refused");
     await panel.getByRole("button", { name: "Let them go on" }).click();
     const again = page.getByRole("dialog", { name: "Let agents go on writing" });
     await look(page, `${design}-go-on`);
@@ -261,38 +261,38 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const seen = watch(page);
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
-    await expect(panel).toContainText("A text that still waits fails two hours after it was written");
+    await expect(panel).toContainText("A message that still waits fails two hours after it was written");
     await panel.getByRole("button", { name: "Change the waiting time" }).click();
-    const wait = page.getByRole("dialog", { name: "Change how long texts may wait" });
-    const hours = wait.getByLabel(/^Hours that a text may wait/);
+    const wait = page.getByRole("dialog", { name: "Change how long messages may wait" });
+    const hours = wait.getByLabel(/^Hours that a message may wait/);
     await hours.fill("49");
     await wait.getByRole("button", { name: "Save the time" }).click();
     await expect(wait.getByRole("alert")).toContainText("Choose at most 48 hours.");
     await hours.fill("1");
-    await expect(wait.getByRole("status")).toContainText("1 waiting text fails when you save this.");
+    await expect(wait.getByRole("status")).toContainText("1 waiting message fails when you save this.");
     await sound(page);
     await look(page, `${design}-wait`, true);
-    await wait.getByRole("button", { name: "Save, and let older texts fail" }).click();
+    await wait.getByRole("button", { name: "Save, and let older messages fail" }).click();
     await expect(wait).toHaveCount(0);
-    await expect(panel).toContainText("A text that still waits fails one hour after it was written");
+    await expect(panel).toContainText("A message that still waits fails one hour after it was written");
     await panel.getByRole("button", { name: "Change the number" }).click();
-    const number = page.getByRole("dialog", { name: "Change how many texts one agent may write" });
-    await number.getByLabel(/^Most texts of one agent/).fill("2000");
-    await expect(number.getByRole("status")).toContainText("Each text can cost a turn of your subscription.");
+    const number = page.getByRole("dialog", { name: "Change how many messages one agent may write" });
+    await number.getByLabel(/^Most messages of one agent/).fill("2000");
+    await expect(number.getByRole("status")).toContainText("Each message can cost a turn of your subscription.");
     await sound(page);
     await look(page, `${design}-number`, true);
     await number.getByRole("button", { name: "Save the number" }).click();
-    await expect(panel).toContainText("2000 texts to agents, and as many to you");
+    await expect(panel).toContainText("2000 messages to agents, and as many to you");
     await panel.getByRole("button", { name: "Change the limit" }).click();
     const chain = page.getByRole("dialog", { name: "Change the limit of a chain" });
-    await chain.getByLabel(/^Most texts in a row/).fill("500");
-    await expect(chain.getByRole("status")).toContainText("Agents can then write 500 texts to each other in a row without you.");
+    await chain.getByLabel(/^Most messages in a row/).fill("500");
+    await expect(chain.getByRole("status")).toContainText("Agents can then write 500 messages to each other in a row without you.");
     await chain.getByRole("button", { name: "Save the limit" }).click();
-    await expect(panel).toContainText("500 texts in a row");
+    await expect(panel).toContainText("500 messages in a row");
     await sound(page);
     await look(page, `${design}-limits-raised`, true);
     await goTo(page, "History");
-    await expect(page.getByText(/^A text that waits fails after 1 hour\. 1 waiting text failed because of this\./).first()).toBeVisible();
+    await expect(page.getByText(/^A message that waits fails after 1 hour\. 1 waiting message failed because of this\./).first()).toBeVisible();
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
@@ -300,7 +300,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const seen = watch(page);
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
-    await expect(panel).toContainText("Off. A chain stops after 50 texts.");
+    await expect(panel).toContainText("Off. A chain stops after 50 messages.");
     await panel.getByRole("button", { name: "Let them work until …" }).click();
     const dialog = page.getByRole("dialog", { name: "Let agents work without you" });
     const hours = dialog.getByLabel(/^Hours from now/);
@@ -325,7 +325,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await goTo(page, "Agents");
     await panel.getByRole("button", { name: "End it now" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "End it now" }).click();
-    await expect(panel).toContainText("Off. A chain stops after 50 texts.");
+    await expect(panel).toContainText("Off. A chain stops after 50 messages.");
     await goTo(page, "History");
     await expect(page.getByText(/^Agents may write to each other without the limit of a chain for 8 hours\./).first()).toBeVisible();
     expect(seen).toEqual({ problems: [], outside: [] });
@@ -337,11 +337,11 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(panel).toContainText("The whole workspace had 3 of its 100 wakes in the last hour");
     await expect(panel).toContainText("Found in the Codex extension of VS Code. Version 0.180.0.");
     await simulate(page, /^Use up the wakes of the workspace/);
-    await simulate(page, /^Send a text from Sable to Iris/);
-    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\. Your own text still wakes its chat/);
+    await simulate(page, /^Send a message from Sable to Iris/);
+    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\. Your own message still wakes its chat/);
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
-    await expect(detail).toContainText(/No wake for a text of an agent now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
+    await expect(detail).toContainText(/No wake for a message of an agent now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
     await sound(page);
     await look(page, `${design}-total`, true);
     await goTo(page, "Messages");
@@ -372,13 +372,13 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const panel = page.getByRole("region", { name: "Waking and chains" });
     await expect(panel).toContainText("Once in 10 minutes for each chat");
     await simulate(page, /^Use up the wakes of the workspace/);
-    for (const [count, waits] of [["101", "None"], ["101", "1 text"]] as const) {
-      await simulate(page, /^Send a text from Sable to Iris/);
+    for (const [count, waits] of [["101", "None"], ["101", "1 message"]] as const) {
+      await simulate(page, /^Send a message from Sable to Iris/);
       await simulate(page, /^Ask Iris to look/);
       await expect(panel).toContainText(`The whole workspace had ${count} of its 100 wakes`);
       await page.getByRole("button", { name: /^Iris/ }).first().click();
-      if (waits !== "None") await expect(page.getByRole("list", { name: "Texts that wait for Iris" })).toBeVisible();
-      else await expect(page.getByRole("list", { name: "Texts that wait for Iris" })).toHaveCount(0);
+      if (waits !== "None") await expect(page.getByRole("list", { name: "Messages that wait for Iris" })).toBeVisible();
+      else await expect(page.getByRole("list", { name: "Messages that wait for Iris" })).toHaveCount(0);
     }
     await panel.getByRole("button", { name: "Change the time" }).click();
     const dialog = page.getByRole("dialog", { name: "Change the time between looks" });
@@ -400,11 +400,11 @@ for (const design of variations) test.describe(`${design} with chats that joined
   test("tells the limits apart, and what the orchestrator has to read", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
-    await expect(panel).toContainText("200 texts to agents, and as many to you");
+    await expect(panel).toContainText("200 messages to agents, and as many to you");
     await simulate(page, /^Let Sable write to you too often/);
     await simulate(page, /^Fill the unread copies of Iris/);
-    await expect(panel).toContainText("A text from Sable to you was refused");
-    await expect(panel).toContainText("It wrote 200 texts to you since you last took part.");
+    await expect(panel).toContainText("A message from Sable to you was refused");
+    await expect(panel).toContainText("It wrote 200 messages to you since you last took part.");
     await sound(page);
     await look(page, `${design}-limits`, true);
     await goTo(page, "Overview");
@@ -419,7 +419,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await simulate(page, /^Ask Iris to look/);
     await expect(panel).not.toContainText("unread copies wait for Iris");
     await page.getByRole("button", { name: /^Sable/ }).first().click();
-    await expect(page.getByRole("region", { name: "Details of Sable" })).toContainText("2 texts of other agents failed");
+    await expect(page.getByRole("region", { name: "Details of Sable" })).toContainText("2 messages of other agents failed");
     await page.getByRole("button", { name: /^Moss/ }).first().click();
     await expect(page.getByRole("region", { name: "Details of Moss" })).toContainText("Another agent names the same Codex chat");
     await sound(page);
@@ -453,11 +453,11 @@ for (const design of variations) test.describe(`${design} with chats that joined
 
   test("Approvals says what a limit does for text", async ({ page }) => {
     await open(page, design, "Approvals", scenario);
-    const heading = page.getByRole("heading", { name: "Limits between roles" });
+    const heading = page.getByRole("heading", { name: "Role communication limits" });
     await heading.scrollIntoViewIfNeeded();
-    await expect(page.getByText("For text between two agents, a limit is also the permission.")).toBeVisible();
+    await expect(page.getByText("For messages between two agents, a limit is also the permission.")).toBeVisible();
     await page.getByLabel("From role").selectOption("reviewer");
-    await expect(page.getByText("Tier A refuses text between agents. For text choose tier B or C.")).toBeVisible();
+    await expect(page.getByText("Tier A refuses messages between agents. For messages choose tier B or C.")).toBeVisible();
     await sound(page);
     await look(page, `${design}-approvals-tier-a`, true);
     await page.getByRole("combobox", { name: "Limit", exact: true }).selectOption("B");
@@ -473,7 +473,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await open(page, design, "Approvals", scenario);
     await page.getByRole("button", { name: "Freeze all" }).first().click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Texts and wakes stop too.");
+    await expect(dialog).toContainText("Messages and wakes stop too.");
     await sound(page);
     await look(page, `${design}-freeze`);
     await dialog.getByRole("button", { name: "Freeze all" }).click();
@@ -500,7 +500,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const detail = page.getByRole("region", { name: "Details of Heron" });
     await expect(detail).toContainText("Build laptop says it is Claude Code 2.1.357");
     await expect(detail).toContainText("Only Build laptop can wake it");
-    await expect(detail).toContainText("Only texts of this computer.");
+    await expect(detail).toContainText("Only messages of this computer.");
     await sound(page);
     await look(page, `${design}-paired-agents`, true);
 
@@ -530,7 +530,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(role.getByLabel(/^Position/).getByRole("option")).toHaveText(["Supporting"]);
     await role.getByLabel("Role").selectOption("reviewer");
     await role.getByLabel(/^Position/).selectOption("primary");
-    await expect(role).toContainText("Texts that agents write to the role reviewer go to this chat on Design PC.");
+    await expect(role).toContainText("Messages that agents write to the role reviewer go to this chat on Design PC.");
     await sound(page);
     await look(page, `${design}-paired-reviewer`);
     await role.getByRole("button", { name: "Keep as is" }).click();
@@ -541,21 +541,21 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(moss).toContainText("Design PC does not list this chat any more");
     await sound(page);
     await look(page, `${design}-paired-unlisted`, true);
-    await moss.getByRole("button", { name: "Revoke the session of Moss" }).click();
-    const revoke = page.getByRole("dialog", { name: "Revoke the session of Moss" });
+    await moss.getByRole("button", { name: "Revoke the working session of Moss" }).click();
+    const revoke = page.getByRole("dialog", { name: "Revoke the working session of Moss" });
     await expect(revoke).toContainText("It does not come back under this name.");
     await sound(page);
     await look(page, `${design}-paired-revoke`);
-    await revoke.getByRole("button", { name: "Revoke session" }).click();
+    await revoke.getByRole("button", { name: "Revoke working session" }).click();
     await expect(revoke).toHaveCount(0);
     await expect(moss).toContainText("No working session");
-    await expect(moss.getByRole("button", { name: "Revoke the session of Moss" })).toHaveCount(0);
+    await expect(moss.getByRole("button", { name: "Revoke the working session of Moss" })).toHaveCount(0);
 
     // The service forgets what a computer said once it is away.
     await simulate(page, /^Disconnect Build laptop/);
     await page.getByRole("button", { name: /^Heron/ }).first().click();
     await expect(detail).toContainText("Build laptop says nothing about it now");
-    await expect(detail).toContainText("Then revoke this session in Machines.");
+    await expect(detail).toContainText("Then revoke this working session in Machines.");
     await sound(page);
     await look(page, `${design}-paired-away`, true);
     await page.getByRole("button", { name: "Add an agent" }).click();
@@ -680,8 +680,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
 
   test("ticks the box again for a chat that was kept, and refuses the name of the operator", async ({ page }) => {
     await open(page, design, "Machines", "Your own computers");
-    await page.getByRole("button", { name: "Revoke the session of Wren" }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
+    await page.getByRole("button", { name: "Revoke the working session of Wren" }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Revoke working session" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await goTo(page, "Agents");
     await page.getByRole("button", { name: /^Start a working session for client wren/ }).click();

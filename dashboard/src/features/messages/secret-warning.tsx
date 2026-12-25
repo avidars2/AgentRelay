@@ -20,9 +20,9 @@ export function SecretWarning({ view, to, text, sure, changed, change }: {
   // Without an agent that has the role this warning is not shown, and nothing can be sent.
   const [holder] = reach(view, to).agents;
   const who = to.kind === "role" ? `${holder?.name}, the primary ${to.role}` : label;
-  return <div className="callout msg-secret" data-tone="warn" role="group" aria-label="This text looks like it holds a secret">
-    <strong>This text looks like it holds {secretText(text)}.</strong>
-    <p>A text of an agent that looks like this is refused. You can send yours. If you do:</p>
+  return <div className="callout msg-secret" data-tone="warn" role="group" aria-label="This message looks like it holds a secret">
+    <strong>This message looks like it holds {secretText(text)}.</strong>
+    <p>A message of an agent that looks like this is refused. You can send yours. If you do:</p>
     <ul>
       <li>It is stored on this computer as you wrote it. It stays readable on this page and in the history, and you cannot
         delete it there.</li>
@@ -35,6 +35,6 @@ export function SecretWarning({ view, to, text, sure, changed, change }: {
     {changed && <p role="status"><strong>Who gets this changed while this was open.</strong> Now
       it is {reach(view, to).agents.map(agent => agent.name).join(", ")}. A tick from before does not count.</p>}
     <label className="check"><input type="checkbox" checked={sure} onChange={event => change(event.target.checked)} />
-      <span>Send exactly this text to {who}, with the part that looks like a secret.</span></label>
+      <span>Send exactly this message to {who}, with the part that looks like a secret.</span></label>
   </div>;
 }

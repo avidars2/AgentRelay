@@ -5,7 +5,7 @@
 import type { Agent, Client, Role, WorkspaceView } from "../contracts";
 
 export const ownOperator = "This is a chat on another machine. Its own operator writes to it there. " +
-  "Agents here can, where a route allows it.";
+  "Agents here can, where a role communication limit allows it.";
 
 type Known = Pick<Client, "kind" | "machine" | "claims"> | Pick<Agent, "kind" | "machine" | "claims" | "messaging">;
 const machineOf = (view: WorkspaceView, id: string | null) => view.machines.find(item => item.id === id);
@@ -74,8 +74,8 @@ export const leftOut = (view: WorkspaceView) =>
     .map(reason => ` ${reason}`).join("");
 
 // writable: the operator can write to it from here, as to a chat of his own computer.
-export const roleTexts = (role: Role, place: string, writable = false) => `Texts that agents write to the role ${role} go to this chat on ${place}. ` +
+export const roleTexts = (role: Role, place: string, writable = false) => `Messages that agents write to the role ${role} go to this chat on ${place}. ` +
   (writable ? "Yours go there too." : "Yours do not: you cannot write to it.");
 // For a chat that its own computer does not list any more.
 export const unlistedText = (place: string) =>
-  `${place} does not list this chat any more, because its session there is over. It does not come back under this name.`;
+  `${place} does not list this chat any more, because its working session there is over. It does not come back under this name.`;

@@ -172,8 +172,8 @@ export function openChains(db: DatabaseSync) {
       if (!name) return { depth: depth + 1, reported: claimed };
       return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name, Number(claimed && name === "chain")).changes > 0,
         refused: name === "chain"
-          ? new TextRefused("chain_ended", `Agents have written ${chain} texts in a row without the operator. ${untilThen}`)
-          : new TextRefused("write_limit", `This agent has written ${perAgent} texts to agents without the operator. ${untilThen}`) };
+          ? new TextRefused("chain_ended", `Agents have written ${chain} messages in a row without the operator. ${untilThen}`)
+          : new TextRefused("write_limit", `This agent has written ${perAgent} messages to agents without the operator. ${untilThen}`) };
     },
     // The deepest text that any of these agents was handed.
     heardBy(agents: string[], at: number): Depth {
@@ -191,7 +191,7 @@ export function openChains(db: DatabaseSync) {
       const { texts, perAgent } = answersOf.get(sender) as Record<"texts" | "perAgent", number>;
       if (texts < perAgent) return null;
       return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, "perAgent", 0).changes > 0,
-        refused: new TextRefused("write_limit", `This agent has written ${perAgent} texts to the operator without an answer. ${untilThen}`) };
+        refused: new TextRefused("write_limit", `This agent has written ${perAgent} messages to the operator without an answer. ${untilThen}`) };
     },
     // Inside the transaction that stores that text.
     addAnswer(sender: string) {

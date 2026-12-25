@@ -449,7 +449,7 @@ test("a guest cannot use the calls, and agents reach no guest", slow, async t =>
   await route(f, "reviewer", "reviewer");
   const sent = await write(sable, { agent: neon }, "From a chat");
   assert.equal(sent.deliveries![0]!.state, "unsupported");
-  assert.match(sent.deliveries![0]!.reason!, /only the operator's own text/);
+  assert.match(sent.deliveries![0]!.reason!, /only the operator's own messages/);
   assert.equal((await sable.call("agents")).agents![0]!.mayWrite, false);
   await tell(f, neon, "From the operator");
   await reaches(f, "From the operator", "delivered");

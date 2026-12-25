@@ -11,7 +11,7 @@ import { need, type State } from "./types";
 // leaves. The start value, which holds where the scenario has no setting.
 export const maxHoldMs = 2 * 60 * 60_000;
 const holdMs = ({ textWait }: WorkspaceView) => textWait ? textWait.hours * hourMs : maxHoldMs;
-const tooOld = "Not sent. It waited longer than a text may wait. Send it again if it still applies.";
+const tooOld = "Not sent. It waited longer than a message may wait. Send it again if it still applies.";
 // Stands for the recipient while nobody holds a role. It is no agent id, so
 // nothing can be delivered to it, and every list of recipients can show it.
 const nextPrimary = (role: Role) => `next primary ${role}`;
@@ -87,7 +87,7 @@ function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined, s
   }
   const { name } = agent;
   return isActive(view, agent) ? deliveryBarrier(view, agent, sender) : { state: "queued", reason:
-    `The session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
+    `The working session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
 }
 
 // The same for a text that waits already. An agent that cannot receive text now
@@ -99,7 +99,7 @@ function barrier(view: WorkspaceView, { to, sender, secretConfirmed }: Message, 
   }
   const stop = barrierTo(view, to, agent, sender);
   return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role" && !secretConfirmed
-    ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
+    ? `${stop.reason} This message waits for another primary ${to.role}.` : held.lost };
 }
 
 // An agent that is not on this computer for certain. The next one of a role is none yet.
@@ -157,7 +157,7 @@ export function followRole(state: State, next: Agent) {
     // Its own text never comes back to it. Nobody else is left to receive it.
     if (message.sender === next.id) {
       settle(state, message, message.deliveries.map(item => item !== from ? item
-        : { ...item, state: "failed", reason: "Not sent. The role moved to the session that wrote this text." }));
+        : { ...item, state: "failed", reason: "Not sent. The role moved to the chat that wrote this message." }));
       continue;
     }
     settle(state, message, message.deliveries.map(item => item !== from ? item

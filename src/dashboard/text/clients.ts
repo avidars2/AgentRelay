@@ -33,20 +33,20 @@ const reasons = {
   claim_fixed: "This connection already belongs to another chat.",
   no_session: "The operator has not started a working session for this agent yet.",
   expired: "The working session of this agent has ended. The operator can extend it.",
-  frozen: "The operator froze everything. Text waits until it is resumed.",
-  paused: "The operator paused this agent. Its text waits until it is resumed.",
-  usage: "This agent reported that its usage is used up. Its text waits until it reports that there is some again.",
+  frozen: "The operator froze everything. Messages wait until it is resumed.",
+  paused: "The operator paused this agent. Its messages wait until it is resumed.",
+  usage: "This agent reported that its usage is used up. Its messages wait until it reports that there is some again.",
   untrusted: "The machine of this agent is not trusted now.",
   busy: "This connection already has an open wait of this kind.",
   unknown_agent: "There is no such agent in this workspace, or its access was revoked.",
   unknown_task: "There is no such task that this agent may read.",
-  unknown_message: "No such text was handed over to this agent.",
+  unknown_message: "No such message was handed over to this agent.",
   self: "The recipient is this agent itself. Choose somebody else.",
-  credential: "This text looks like it holds a password or token. Remove it, then send again.",
-  op_conflict: "This opId was already used for another text."
+  credential: "This message looks like it holds a password or token. Remove it, then send again.",
+  op_conflict: "This opId was already used for another message."
 } satisfies Partial<Record<RefusalCode, string>>;
 
-const taskElsewhere = "The reader is a chat on another machine, and the name of a task does not go there with a text. Send the text without the task.";
+const taskElsewhere = "The reader is a chat on another machine, and the name of a task does not go there with a message. Send the message without the task.";
 
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
@@ -56,11 +56,11 @@ const endOf = (code: StopCode): WaitEnd => code === "expired" || code === "froze
 
 // What a wait says at its end when a limit on wakes held texts back. The same words
 // for both limits, so that nobody learns what other agents did.
-const limitedNow = "Texts wait, but the wakes of this hour are used up. Do not call wait again in this turn. The texts come when there is " +
+const limitedNow = "Messages wait, but the wakes of this hour are used up. Do not call wait again in this turn. The messages come when there is " +
   "room again, or when the user asks this chat to look.";
 
 // The same for a look at the inbox. The time is that of its own last look.
-const limitedLook = (until: string) => "More texts wait, but the wakes of this hour are used up. Do not call inbox again before " + until +
+const limitedLook = (until: string) => "More messages wait, but the wakes of this hour are used up. Do not call inbox again before " + until +
   ". Then a look gets them. Tell the user, and go on without them. If there is room earlier, a notice comes where this chat can be woken.";
 
 // hand: gives it what waits, if a limit allows that. first: the chat calls it just now.

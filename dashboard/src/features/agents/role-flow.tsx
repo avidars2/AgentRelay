@@ -133,7 +133,7 @@ export function ReplaceFlow({ action, ...flow }: FlowOf<"replace">) {
                   {item.name}, {position(item.role, item.primary)}</option>)}
               </select></Field>
           : <p className="callout" data-tone="warn">No other {agent.role} has an active working session.
-              Change the role of another agent first, or start a session for a waiting client.{left}</p>}
+              Change the role of another agent first, or start a working session for a waiting client.{left}</p>}
         {next && <ReplacePreview seen={seen} agent={agent} next={next} moving={moving.map(task => task.id)}
           lapsed={Object.keys(chosen)} toggle={toggle} />}
         <Outdated seen={seen} tasks={moving.map(task => task.id)} />

@@ -80,7 +80,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             }}>
               {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}
             </select></Field>
-          <Field label="Session length">
+          <Field label="Working session length">
             <select value={durationMs}
               onChange={event => setDurationMs(Number(event.target.value) as typeof durationMs)}>
               {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
@@ -102,29 +102,29 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             {place !== null && onlySupporting[role] && ` ${startsAs(seen, client, role)}`}</p>
           <ul>
             <li>Tier {tier}: {tierText[tier].toLowerCase()}.</li>
-            <li>The session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
+            <li>The working session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
             <li>No task is assigned and trust in the machine does not change.</li>
             <li>{approvalsEnd}</li>
             {place !== null && mine && <>
               <li><strong>{place} is your own computer.</strong> A chat with a working session there is an agent here by itself. Start one
-                here only if you want this chat here with a session of its own, for example after you revoked it.</li>
-              <li>You can write to it from this page. A limit between two roles on either computer is enough for a text between agents.</li>
+                here only if you want this chat here with a working session of its own, for example after you revoked it.</li>
+              <li>You can write to it from this page. A role communication limit on either computer is enough for a message between agents.</li>
               <li>{aboutTasks(seen, client)}</li>
               {becomesPrimary && <li>{roleTexts(role, place, true)}</li>}
               <li>Only {place} can wake it, so there is nothing to choose here.</li>
             </>}
             {place !== null && !mine && <>
-              <li><strong>Text needs a yes on both computers.</strong> Approvals here needs a limit from the role of
-                the writer to the role of the reader with tier B or C. The operator of {place} must also start a session
+              <li><strong>Messages need a yes on both computers.</strong> Approvals here needs a role communication limit from the
+                role of the writer to the role of the reader with tier B or C. The operator of {place} must also start a working session
                 there for your own chat, and set the limits there.</li>
               <li>{noTasks}</li>
               <li>{becomesPrimary ? roleTexts(role, place) : "You cannot write to it yourself."} Its own operator does.</li>
               <li>Only {place} can wake it, so there is nothing to choose here.</li>
             </>}
-            {client.claims && place === null && <li>It may write to another agent only where Approvals has a limit from its role to the
-              other role with tier B or C. Without one no text goes, and an answer needs one of its own.</li>}
+            {client.claims && place === null && <li>It may write to another agent only where Approvals has a role communication limit from its role to the
+              other role with tier B or C. Without one no message goes, and an answer needs one of its own.</li>}
           </ul>
           <Expiring seen={seen} primary={place !== null && onlySupporting[role] ? null : stays} instead={shown === "This client" ? "this client" : shown} />
         </section>

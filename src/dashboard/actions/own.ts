@@ -24,7 +24,7 @@ export function ownRestarts({ tx }: Step, { perHour, policyVersion }: Body<"own_
 export function checkHome(own: OwnControls | undefined, agentId: string, asked: { role?: Role; now?: () => Role | undefined; extend?: true; tier?: Tier }) {
   const home = own?.homeOf(agentId);
   if (!home) return;
-  need(!asked.extend, "forbidden", `This session comes from ${home.name}. Extend it there.`);
+  need(!asked.extend, "forbidden", `This working session comes from ${home.name}. Extend it there.`);
   need(!asked.role || asked.role === asked.now?.(), "forbidden", `The role of this chat comes from ${home.name}. Change it there.`);
   need(!asked.tier || asked.tier <= home.tier, "forbidden", `It has tier ${home.tier} on ${home.name}, so it cannot have more here. Raise it there first.`);
 }

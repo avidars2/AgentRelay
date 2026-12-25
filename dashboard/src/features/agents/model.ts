@@ -201,14 +201,14 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "wake": return `Turn waking ${intent.enabled ? "on" : "off"} for ${name(intent.agentId)}`;
     case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} for the whole workspace`;
     case "wake_total": return `Allow up to ${intent.perHour} wakes an hour in the whole workspace`;
-    case "inbox_hold": return `Let a look at the inbox get texts once in ${intent.minutes} minutes at a limit`;
+    case "inbox_hold": return `Let a look at the inbox get messages once in ${intent.minutes} minutes at a limit`;
     case "forget_folder": return "Remove a remembered folder of a chat";
     case "chain": return `Set the limit of a chain to ${intent.limit}`;
     case "chain_resume": return "Let agents go on writing to each other";
     case "own_restarts": return "Change how often your messages from your other computers lift a limit here";
     case "unattended": return intent.hours === null ? "Stop chains at their limit again" : `Let agents work without you for ${count(intent.hours, "hour")}`;
-    case "write_limit": return `Let one agent write up to ${count(intent.limit, "text")}`;
-    case "text_wait": return `Let a text wait up to ${count(intent.hours, "hour")}`;
+    case "write_limit": return `Let one agent write up to ${count(intent.limit, "message")}`;
+    case "text_wait": return `Let a message wait up to ${count(intent.hours, "hour")}`;
     case "grant": return `Start a working session for ${intent.name}`;
     case "role_prompt": case "role_reminder": return describeIntent(view, intent);
     default: return null;

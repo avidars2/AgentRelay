@@ -68,7 +68,7 @@ const clockOf = (at: number) => new Date(Math.ceil(at / minuteMs) * minuteMs)
 const minutesTo = (at: number, now: number) => Math.ceil((at - now) / minuteMs);
 function unsettled(until: number, now: number) {
   const left = minutesTo(until, now);
-  return "After its start, the service wakes no Codex chat before every agent with a running session has connected again, " +
+  return "After its start, the service wakes no Codex chat before every agent with an active working session has connected again, " +
     `but it waits ten minutes at most. ${left} ${left === 1 ? "minute is" : "minutes are"} left.`;
 }
 

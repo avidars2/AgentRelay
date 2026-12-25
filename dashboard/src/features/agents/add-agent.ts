@@ -49,7 +49,7 @@ const chatOf = (name: string, known: boolean, writes: string, file: string, step
   snippet: { label: "Setup prompt", into: "In the chat", text: promptOf(steps, next) },
   after: [
     `The chat cannot join in the same turn, because ${name} starts the connector only after you ${next.replaceAll("this", "that")}. Do that, then go ` +
-      "on with “For each chat” below and paste the join line. You compare the fingerprint and start the session yourself.",
+      "on with “For each chat” below and paste the join line. You compare the fingerprint and start the working session yourself.",
     name === "Antigravity" ? "Nobody has given this prompt to a real Antigravity chat yet." : `This prompt was tried once with ${name} in the VS Code panel, and it worked.`
   ]
 });
@@ -94,7 +94,7 @@ const join = (more = ""): SetupStep => ({
       text: `Join AgentRelay with the name <name> and show me the fingerprint.${more}` }
   ]
 });
-const listen = " When I say that the session has started, call listen and end your turn. Each time listen says that a " +
+const listen = " When I say that the working session has started, call listen and end your turn. Each time listen says that a " +
   "message waits, call inbox once, call listen again, and end your turn.";
 const start: SetupStep = {
   text: "The chat then stands under “Connected without a working session”. Compare its fingerprint with the one in " +
@@ -104,17 +104,17 @@ const start: SetupStep = {
 // panel the owner tried a join without a name and a wake. A reload of the window after
 // the join, /clear in the panel and a join with a name were not tried.
 const again = (clear: string): SetupStep => ({
-  text: "A chat that joined without a name is a new agent after its client was restarted, and needs a new session. " +
+  text: "A chat that joined without a name is a new agent after its client was restarted, and needs a new working session. " +
     "A chat with a name: after you close and resume it, ask it to join with the same name. The key belongs to the name and the " +
     "conversation together, and in terminal sessions the conversation kept its id, so it should be the same agent again. " +
-    `The same name in another chat is another agent, without a session. When the first chat has not been connected for ` +
+    `The same name in another chat is another agent, without a working session. When the first chat has not been connected for ` +
     `six minutes, the page offers to start one like that of the first. ${clear} A reload of the VS Code window has not been tried.`
 });
 const routes: SetupStep = {
-  text: "When you start the session, “Let it write to and hear from” adds the limits for both directions. To do it later, " +
-    "or for two chats that have a session, open Approvals, go to “Limits between roles” and press “Add limit” once " +
-    "for each direction, from the role of the one to the role of the other, with tier B or C. This is the route that " +
-    "text needs. Without it, or with tier A, no text goes, and no reply either."
+  text: "When you start the working session, “Let it write to and hear from” adds the role communication limits for both directions. To do it later, " +
+    "or for two chats that have a working session, open Approvals, go to “Role communication limits” and press “Add limit” once " +
+    "for each direction, from the role of the one to the role of the other, with tier B or C. Messages need this limit. " +
+    "Without it, or with tier A, no message goes, and no reply either."
 };
 // What a person may allow in the client. This is advice, and the owner has yet to confirm
 // it. The guide and connector.md say the same. reads: the tools that only read, wait or say
@@ -129,8 +129,8 @@ const allow = (reads: string, lasting: string): SetupStep[] => [
     "So let each chat reply once, and the orchestrator send once, while you are there, and make that choice then. In Claude Code a later chat " +
     "in the same project is not asked again." },
   { text: "Know what reply and send mean: the chat can then send anything it has read to the other chats without asking you, also to a chat on a " +
-    "paired computer where a limit between roles allows it. A web page, a file or a message can talk it into that. So do this only in " +
-    "folders that hold nothing confidential, and not while someone else's computer is paired with a limit that lets messages through." },
+    "paired computer where a role communication limit allows it. A web page, a file or a message can talk it into that. So do this only in " +
+    "folders that hold nothing confidential, and not while someone else's computer is paired with a role communication limit that lets messages through." },
   { text: "Never allow join, task_create, task_update or report_usage for good. A web page, a file or a message can talk a chat into calling " +
     "them too. With report_usage a chat says how much of its usage is used, and AgentRelay stops messages and new work for it when it says that all is used." }
 ];
@@ -181,7 +181,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           "It is saved in the file .claude/settings.local.json of the project and holds for every chat there, also later ones and those of another " +
           "role, until you remove it, for example with /permissions in Claude Code."),
         routes, again("After /clear, or /resume to another chat in the same window, Claude Code " +
-        "keeps the old agent. The other conversation then has its session and its tier, and is the one that is woken.")],
+        "keeps the old agent. The other conversation then has its working session and its tier, and is the one that is woken.")],
       limits: ["The AgentRelay plugin wakes a Claude Code chat. With the connector alone, the chat reads what waits when you " +
         "ask it to look."]
     },
@@ -210,11 +210,11 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
         text: "Codex can be set to review tool calls by itself instead of asking you. In a try with a real Codex chat that review refused " +
           "reply without asking anyone, because the answer would send something from the folder to another chat. Nothing was sent. AgentRelay " +
           "cannot see or change that setting. The chat tells you when it happens."
-      }, routes, again("After /clear, Codex starts a new agent, which needs a new session.")],
+      }, routes, again("After /clear, Codex starts a new agent, which needs a new working session.")],
       limits: ["The service wakes a Codex chat itself, with the command codex queue. You set up nothing for it: the " +
         "dashboard finds the program by itself, on the PATH or in the Codex extension of VS Code.",
       "The notice that wakes the chat appears in it as if you had typed it. It is always the same notice and never holds " +
-        "the text of an agent.",
+        "the words of an agent.",
       "A Codex chat should not call listen. The end of that call starts no turn there."]
     },
     antigravity: {
@@ -229,7 +229,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
           text: forAntigravity }]
       }],
       each: [{ text: restart }, join(listen), start,
-        { text: "Tell the chat that the session has started. From then on it listens." }],
+        { text: "Tell the chat that the working session has started. From then on it listens." }],
       know: [...allow("inbox, status, acknowledge, wait and listen", "Choose the narrowest choice that lasts. What Antigravity offers for this was not tried."),
         routes, again("After /clear, the connector refuses the new conversation until " +
         "you restart Antigravity. The old one goes on being woken, without you seeing it, until the new one is asked to join. " +
@@ -243,12 +243,12 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
 // For a chat that joined on another computer, by part 3 of docs/ar12/frames.md.
 export const paired = [
   "Pair the other computer with this one in Machines. Its dashboard has to run too.",
-  "The chat joins there, with the steps above on that computer, and its operator starts a session for it there. Only then " +
-    "does it appear here, under “Connected without a working session”, and you start a session for it here as well.",
-  "In the same way your own chat appears there after it has a session here, and the operator there starts one for it.",
-  "Text goes only where both computers allow it: each needs a limit for that direction with tier B or C.",
-  "If both computers are yours alone, open each one in Machines on the other’s dashboard and mark it as your own. Then a session " +
-    "on its own computer is enough for a chat, and a limit on either one.",
+  "The chat joins there, with the steps above on that computer, and its operator starts a working session for it there. Only then " +
+    "does it appear here, under “Connected without a working session”, and you start a working session for it here as well.",
+  "In the same way your own chat appears there after it has a working session here, and the operator there starts one for it.",
+  "Messages go only where both computers allow it: each needs a role communication limit for that direction with tier B or C.",
+  "If both computers are yours alone, open each one in Machines on the other’s dashboard and mark it as your own. Then a working session " +
+    "on its own computer is enough for a chat, and a role communication limit on either one.",
   "Tasks never go to such a chat, only its own computer wakes it, and it can be primary here only as reviewer."
 ];
 export const setupClients: SetupClient[] = ["claude-code", "codex", "antigravity"];

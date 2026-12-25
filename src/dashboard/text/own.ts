@@ -389,7 +389,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (row.session !== null && rules.grantOf(row.session)) {
           changes();
           tx.run({ op: "revoke", session: row.session });
-          note(null, "its session ended here, because it ended there.");
+          note(null, "its working session ended here, because it ended there.");
         }
         dropRow.run(key);
       }
@@ -407,7 +407,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           const tier = lower(grant.tier, "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
           save({ key, machine, chat, session, tier, choice: null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
-          note(name, `it has a session here now, as supporting ${role}, tier ${tier}.${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
+          note(name, `it has a working session here now, as supporting ${role}, tier ${tier}.${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
           continue;
         }
         const { session } = row;

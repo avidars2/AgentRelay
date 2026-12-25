@@ -72,7 +72,7 @@ function AgentTiers() {
   const able = can("tier");
   // The service refuses a tier for a session that lost its access.
   const tierGate = (agent: Agent): Capability => able.available && !agent.session ? { available: false,
-    reason: `${agent.name} no longer has access. Start a new session for it first.` } : able;
+    reason: `${agent.name} no longer has access. Start a new working session for it first.` } : able;
   return <section aria-labelledby={heading} className="ap-block">
     <h2 id={heading} className="ap-heading">Permission tiers</h2>
     <p className="text-muted">A tier decides when an agent must ask you before it acts. Changing a tier
@@ -127,11 +127,11 @@ function TierImpact({ seen, change }: { seen: WorkspaceView; change: TierChange 
     <ul>
       <li>{agent.name} asks you {change.tier > agent.tier ? "less" : "more"} often, from its next operation on.
         Work in flight is not interrupted.</li>
-      {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The session has{" "}
+      {change.tier === "C" && agent.session && agent.session.expires > seen.now && <li>The working session has{" "}
         {left(seen, agent.session.expires)} and ends {clockOn(seen, agent.session.expires)}. Tier C ends with it, unless you extend it.</li>}
-      {change.tier === "A" && <li>{agent.name} may then write no text to other agents. One of its texts that still
+      {change.tier === "A" && <li>{agent.name} may then write no messages to other agents. One of its messages that still
         waits fails at once.</li>}
-      {agent.tier === "A" && <li>{agent.name} may then write text to other agents where a limit between the roles with
+      {agent.tier === "A" && <li>{agent.name} may then write messages to other agents where a role communication limit with
         tier B or C allows it.</li>}
       {limits.map(rule => <li key={rule.from + rule.to}>
         Work from {rule.from} to {rule.to} stays limited to tier {rule.tier}.</li>)}
@@ -159,16 +159,16 @@ function RouteLimits() {
     <Field label={label}><select value={value} onChange={event => set(event.target.value as Role)}>
       {roles.map(role => <option key={role} value={role}>{capital(role)}</option>)}</select></Field>;
   return <section aria-labelledby={heading} className="ap-block">
-    <h2 id={heading} className="ap-heading">Limits between roles</h2>
+    <h2 id={heading} className="ap-heading">Role communication limits</h2>
     <p className="text-muted">A limit caps the tier for work that one role sends to another. The narrowest
       of the sender’s tier, the recipient’s tier and the limit applies.</p>
-    <p className="text-muted"><strong>For text between two agents, a limit is also the permission.</strong> An agent
-      may write to another only when there is a limit from its role to the other role, with tier B or C. Without
-      one no text goes, and a reply needs one in the other direction. Tier A refuses text, as the tier of the limit and
+    <p className="text-muted"><strong>For messages between two agents, a limit is also the permission.</strong> An agent
+      may write to another only when there is a role communication limit from its role to the other role, with tier B or C. Without
+      one no message goes, and a reply needs one in the other direction. Tier A refuses messages, as the tier of the limit and
       as the tier of the writer.</p>
     {view.rolePrompts && <p className="text-muted">A role prompt tells the chats of a role what to do with
       messages they receive. <RolePromptLink role="orchestrator">Show the role prompts in Agents</RolePromptLink></p>}
-    {view.routes.length === 0 ? <Empty>No limits between roles. For tasks the tiers of the agents decide. No text passes
+    {view.routes.length === 0 ? <Empty>No role communication limits. For tasks the tiers of the agents decide. No message passes
       between agents.</Empty>
       : <table className="ap-table">
         <thead><tr><th scope="col">From, to</th><th scope="col">Asks you</th><th scope="col">Limit</th>
@@ -192,11 +192,11 @@ function RouteLimits() {
         {tiers.map(item => <option key={item} value={item}>Tier {item}</option>)}</select></Field>
       <Button aria-haspopup="dialog" onClick={() => setChange({ from, to, tier })}
         gate={able.available && taken
-          ? { available: false, reason: "That route already has a limit. Change it in the list." } : able}>
+          ? { available: false, reason: "That direction already has a role communication limit. Change it in the list." } : able}>
         Add limit</Button>
-      {!taken && <p className="text-muted">{tier === "A" && <strong id={textHint}>Tier A refuses text between agents. For
-        text choose tier B or C.</strong>} With this limit: {textRule(from, to, tier)}</p>}
-      {taken && <p className="text-muted">That route already has a limit. Change it in the list.</p>}
+      {!taken && <p className="text-muted">{tier === "A" && <strong id={textHint}>Tier A refuses messages between agents. For
+        messages choose tier B or C.</strong>} With this limit: {textRule(from, to, tier)}</p>}
+      {taken && <p className="text-muted">That direction already has a role communication limit. Change it in the list.</p>}
     </fieldset>
     <ActionDialog kind="route" open={change !== null} onOpenChange={open => { if (!open) setChange(null); }}
       title={change?.tier ? `Limit work ${pair} to tier ${change.tier}` : `Remove the limit ${pair}`}
@@ -215,27 +215,27 @@ function RouteImpact({ seen, change }: { seen: WorkspaceView; change: RouteChang
   const { nameOf } = useWorkspace();
   const now = seen.routes.find(sameRoute(change.from, change.to))?.tier ?? null;
   if (now === change.tier) return <p className="callout" data-tone="warn">
-    {now ? `This route is already limited to tier ${now}.` : "There is no limit on this route."} There
+    {now ? `This direction already has a role communication limit with tier ${now}.` : "There is no role communication limit in this direction."} There
     is nothing to change.</p>;
   return <>
     <Facts rows={[
-      ["Route", `Work from ${change.from} to ${change.to}`],
+      ["Direction", `Work from ${change.from} to ${change.to}`],
       ["Now", tierLine(now)],
       ["After", tierLine(change.tier)]
     ]} />
     <ul>
       <li>{change.tier ? "The narrowest of the sender’s tier, the recipient’s tier and this limit applies."
         : "Only the tiers of the sender and the recipient decide then."} Work in flight is not interrupted.</li>
-      <li><strong>Text:</strong> {textRule(change.from, change.to, change.tier)}{" "}
+      <li><strong>Messages:</strong> {textRule(change.from, change.to, change.tier)}{" "}
         {change.tier === null || change.tier === "A" ? "One that still waits there fails at once."
           : change.from !== change.to && "The way back needs a limit of its own."}</li>
       {change.tier !== null && change.tier !== "A" ? theirs(seen, change).filter(rule => rule.tier < change.tier!).map(({ machine, tier }) => <li key={machine}>
-        <strong>{nameOf(machine)} has a stricter limit for this route, tier {tier}.</strong> For messages between its chats and the chats
+        <strong>{nameOf(machine)} has a stricter limit for this direction, tier {tier}.</strong> For messages between its chats and the chats
         here the stricter one counts, {tier === "A" ? "so none pass until you change it there."
           : `so they pass with tier ${tier} until you change it there.`}</li>)
         : theirs(seen, change).filter(rule => rule.tier !== "A").map(({ machine, tier }) => <li key={machine}>
-        {nameOf(machine)} has a limit of its own for this route, tier {tier}. {change.tier === null ? "It still lets text pass between its chats and the chats here."
-          : "Tier A here stops that text too, because the stricter one counts."}</li>)}
+        {nameOf(machine)} has a limit of its own for this direction, tier {tier}. {change.tier === null ? "It still lets messages pass between its chats and the chats here."
+          : "Tier A here stops those messages too, because the stricter one counts."}</li>)}
       <li>{approvalsEnd}</li>
     </ul>
     <Outdated seen={seen} />
@@ -252,7 +252,7 @@ function OwnLimits() {
   if (!routes.length) return null;
   return <div>
     <h3 className="ap-label">Limits on your other computers</h3>
-    <p className="text-muted">They count for text between a chat there and a chat here. One limit is enough, on either computer. Where both
+    <p className="text-muted">They count for messages between a chat there and a chat here. One limit is enough, on either computer. Where both
       have one, the stricter counts. Change these on that computer.</p>
     <ul>{routes.map(({ machine, from, to, tier }) => <li key={machine + from + to}>
       {nameOf(machine)}: {from} to {to}, tier {tier}</li>)}</ul>

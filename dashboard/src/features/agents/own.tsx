@@ -24,10 +24,10 @@ export function KeepHere({ seen, client, keep, change }: { seen: WorkspaceView; 
     <p id={hint} className="agent-hint">{keep ? "No other computer is told of this chat, and it cannot write to a chat on another computer."
       : own ? `It becomes an agent on ${own} too, with tier B at most.`
       : "Paired computers see that this chat exists. On one that you mark as your own it becomes an agent too."}{" "}
-      This cannot be changed later, only with a new session.</p>
+      This cannot be changed later, only with a new working session.</p>
     {client.keptBefore && <p className={keep ? "agent-hint" : "agent-why"}>{keep
       ? "It is ticked because you kept this chat, or one with its name, on this computer before."
-      : "You kept this chat, or one with its name, on this computer before. Without the tick the new session is not kept."}</p>}
+      : "You kept this chat, or one with its name, on this computer before. Without the tick the new working session is not kept."}</p>}
   </div>;
 }
 
@@ -52,7 +52,7 @@ export function OwnRestarts() {
     }}>Change how often</Button>
     <ActionDialog kind="own_restarts" title="Your messages from your other computers" confirm="Save" open={open} onOpenChange={setOpen}
       impact={seen => <>
-        <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "text") : "some texts"} in a row until you take part, and
+        <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "message") : "some messages"} in a row until you take part, and
           chats are not woken any more when the wakes of an hour are used up. A message that you write on this page lifts both every
           time. One that you write on another computer of yours does so only this often. A message that does both counts once. Above
           that it still arrives, but it restarts no chain, and at a limit on wakes it waits.</p>

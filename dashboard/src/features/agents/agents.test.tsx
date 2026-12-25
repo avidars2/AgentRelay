@@ -91,7 +91,7 @@ test("the shell shows agents as hierarchy, list and detail", async () => {
   expect(list.getAllByText(/Studio Mac · Claude · Model not reported/)).toHaveLength(2);
   expect(list.getAllByText("Status unknown")).toHaveLength(2);
   await user.click(list.getByRole("button", { name: /^Sable/ }));
-  expect(main.getByRole("region", { name: "Details of Sable" })).toHaveTextContent("Session expired");
+  expect(main.getByRole("region", { name: "Details of Sable" })).toHaveTextContent("Working session expired");
 });
 
 test("the detail shows what is reported and says what is not", async () => {
@@ -484,14 +484,14 @@ test("a connected client gets a working session, and tier C needs its own confir
   const dialog = within(await screen.findByRole("dialog", { name: "Start a working session" }));
   const confirm = dialog.getByRole("button", { name: "Start working session" });
   expect(dialog.getByLabelText("Permission tier")).toHaveValue("B");
-  expect(dialog.getByLabelText("Session length")).toHaveValue("28800000");
+  expect(dialog.getByLabelText("Working session length")).toHaveValue("28800000");
   expect(dialog.queryByRole("checkbox")).toBeNull();
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.type(dialog.getByLabelText("Name"), "Aspen");
   expect(preview().getByText("Aspen starts as supporting builder.")).toBeVisible();
   expect(preview().getByText(/Flint stays primary builder/)).toBeVisible();
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "C");
-  await user.selectOptions(dialog.getByLabelText("Session length"), "8 h");
+  await user.selectOptions(dialog.getByLabelText("Working session length"), "8 h");
   await user.click(confirm);
   expect(submit).not.toHaveBeenCalled();
   await user.click(dialog.getByRole("checkbox", { name: /I confirm tier C for Aspen/ }));
@@ -601,7 +601,7 @@ test("the tier C confirmation belongs to the final choice and clears when that c
   await user.type(dialog.getByLabelText("Name"), "2");
   expect(box()).not.toBeChecked();
   await user.click(box());
-  await user.selectOptions(dialog.getByLabelText("Session length"), "2 h");
+  await user.selectOptions(dialog.getByLabelText("Working session length"), "2 h");
   expect(box()).not.toBeChecked();
   await user.click(confirm);
   expect(submit).not.toHaveBeenCalled();

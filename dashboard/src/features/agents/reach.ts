@@ -16,11 +16,11 @@ export const visible = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Default_I
   found => found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
 
 export const wayText: Record<Reach["way"], string> = {
-  "wakes": "When a text waits, its client starts a turn by itself.",
-  "wakes while it listens": "When a text waits, its client starts a turn by itself, but only while the chat keeps " +
+  "wakes": "When a message waits, its client starts a turn by itself.",
+  "wakes while it listens": "When a message waits, its client starts a turn by itself, but only while the chat keeps " +
     "listening. A restart of the chat ends that, until you ask it to listen again.",
   "at the next turn": "It reads what waits when its next turn starts.",
-  "listens": "It keeps a turn open and waits for text in it.",
+  "listens": "It keeps a turn open and waits for messages in it.",
   "on request": "It reads what waits when you ask the chat to look."
 };
 export const sharedNote = "Another agent names the same Codex chat, so neither of the two is woken, also while one of them is " +
@@ -29,7 +29,7 @@ export const sharedNote = "Another agent names the same Codex chat, so neither o
 export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
   ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
 // Beside the limits on wakes, wherever they are named as what still caps the work.
-export const takenText = "Texts that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too.";
+export const takenText = "Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too.";
 export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
 
 const outcomes: Record<WakeCount["outcome"], string> = {
@@ -79,11 +79,11 @@ export const wholeNumber = (text: string) => /^\d+$/.test(text) && Number(text) 
 // Why the service took a text of an agent or not, in plain words. The service
 // stores nothing for a refused text. It reports only the first two and copy_full.
 export const refusals = {
-  chain_ended: (most: number) => `The chain reached its limit of ${count(most, "text")} in a row.`,
+  chain_ended: (most: number) => `The chain reached its limit of ${count(most, "message")} in a row.`,
   write_limit: (most: number | undefined, reader: "you" | "agents") =>
-    `It wrote ${most === undefined ? "too many texts" : count(most, "text")} to ${reader} since you last took part.`,
-  copy_full: (reader: string) => `Too many copies wait for ${reader}, who gets a copy of each text between other agents.`,
-  reader_full: "When too many texts wait for it, the service refuses more until it reads them."
+    `It wrote ${most === undefined ? "too many messages" : count(most, "message")} to ${reader} since you last took part.`,
+  copy_full: (reader: string) => `Too many copies wait for ${reader}, who gets a copy of each message between other agents.`,
+  reader_full: "When too many messages wait for it, the service refuses more until it reads them."
 };
 export const whyEnded = ({ to, limit, reported }: EndedChain, chains: NonNullable<WorkspaceView["chains"]>) => limit !== "perAgent"
   ? refusals.chain_ended(chains.limit) + (reported ? " Another computer says so. This one did not count that many itself." : "")

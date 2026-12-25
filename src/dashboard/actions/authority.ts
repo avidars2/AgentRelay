@@ -40,8 +40,8 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
   const { from, to } = intent;
   const result = command(tx, { op: "route", from, to, tier: intent.tier });
   return { target: `${from}>${to}`, result: policyOf(result),
-    summary: intent.tier ? `Work from ${from} to ${to} is limited to tier ${intent.tier}.`
-      : `There is no limit on work from ${from} to ${to} now.` };
+    summary: intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`
+      : `There is no role communication limit from ${from} to ${to} now.` };
 }
 
 // The primary orchestrator directs new tasks and gets a copy of the texts between
@@ -68,7 +68,7 @@ export function role({ tx }: Step, intent: Body<"role">, barOf: TaskBar, isRemot
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
   }, code => code === "unpaired" ? ["expired",
-    "That agent has no active working session. Extend its session or start a new one first."] : undefined);
+    "That agent has no active working session. Extend it or start a new one first."] : undefined);
   return {
     target: intent.agentId,
     ...(intent.primary && from !== intent.agentId ? { primary: { role: intent.role, from, to: intent.agentId } } : {}),

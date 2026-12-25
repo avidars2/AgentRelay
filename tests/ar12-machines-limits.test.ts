@@ -66,10 +66,10 @@ test("when the other machine ended a chain, only its own operator lets it go on 
   await sable.reads();
   await becomes(away, "Second", "delivered");
   await write(sable, irisThere, "Third");
-  await becomes(host, "Third", "failed", /too many texts in a row without the operator there/);
+  await becomes(host, "Third", "failed", /too many messages in a row without the operator there/);
   confirmed(await host.submit({ kind: "chain_resume" }));
   await write(sable, irisThere, "One operator acted");
-  await becomes(host, "One operator acted", "failed", /too many texts in a row without the operator there/);
+  await becomes(host, "One operator acted", "failed", /too many messages in a row without the operator there/);
   // That operator sees whom the limit stopped.
   assert.deepEqual(away.view().chains!.ended.map(item => item.sender), [sableThere]);
   confirmed(await away.submit({ kind: "chain_resume" }));
@@ -92,7 +92,7 @@ test("thirty texts of one agent count on both machines", slow, async t => {
   assert.equal((await write(sable, irisThere, "Too many here")).error, "write_limit");
   confirmed(await host.submit({ kind: "chain_resume" }));
   await write(sable, irisThere, "Too many there");
-  await becomes(host, "Too many there", "failed", /too many texts without the operator there/);
+  await becomes(host, "Too many there", "failed", /too many messages without the operator there/);
   assert.equal(bodies(away).includes("Too many there"), false);
 });
 
@@ -108,7 +108,7 @@ test("ten texts of one sender wait for one reader, also over a lost link", slow,
   await becomes(host, "Unread 9", "unknown");
   assert.equal((await write(sable, irisThere, "Past the link")).error, undefined);
   await meanwhile([host, away], () => stateOf(host, "Past the link").state === "failed", "the refusal");
-  assert.match(stateOf(host, "Past the link").reason!, /too many texts already wait for this chat there/);
+  assert.match(stateOf(host, "Past the link").reason!, /too many messages already wait for this chat there/);
   assert.equal((await iris.reads()).length, 10);
   assert.equal(away.view().messages.length, 10);
 });
@@ -292,7 +292,7 @@ test("a machine that never has a text is offered it a few times and then no more
     line.state();
     await settle(10);
   }
-  assert.match(stateOf(f, "Not taken").reason!, /did not take the text/);
+  assert.match(stateOf(f, "Not taken").reason!, /did not take the message/);
   assert.ok(line.asked().length <= 6);
   // Always under one name, so an honest machine would have known it again.
   assert.equal(new Set(line.asked().map(text => text.id)).size, 1);
@@ -411,7 +411,7 @@ test("at most 64 texts are open on one machine, and the next ones wait here", sl
   await until(() => line.asked().length >= 64, "the texts");
   await settle();
   assert.equal(line.asked().length, 64);
-  assert.match(stateOf(f, "2 29").reason!, /Too many texts are open on that machine/);
+  assert.match(stateOf(f, "2 29").reason!, /Too many messages are open on that machine/);
   line.state({ in: line.asked().map(({ id }, at) => ({ id, state: at < 6 ? "delivered" : "waiting", code: null })) });
   await until(() => line.asked().length === 70, "the next ones");
 });
@@ -446,7 +446,7 @@ test("texts whose link was lost still take their places, and are named before th
   // It says nothing about them yet, and it may still have every one.
   second.state({ seen: null });
   assert.equal((await write(writers[2]!, readers[7]!, "One more")).error, undefined);
-  await becomes(f, "One more", "queued", /Too many texts are open on that machine/);
+  await becomes(f, "One more", "queued", /Too many messages are open on that machine/);
   assert.deepEqual(second.asked(), []);
   // The oldest first, and only then the six that it has.
   await meanwhile([f], () => second.last("chat_state")?.out.length === 70, "the list of them");

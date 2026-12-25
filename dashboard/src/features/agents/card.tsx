@@ -83,11 +83,11 @@ export function AgentCard({ agent, detail = false, note }: {
     <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
       items={menu} />
     {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
-      {waiting > 0 && `${count(waiting, "text")} waiting`}</p>}
+      {waiting > 0 && `${count(waiting, "message")} waiting`}</p>}
     {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} mine={onOwn(view, agent)} />
       {agent.home?.paused && <Chip tone="warn">Paused there</Chip>}
       {agent.unlisted && <Chip tone="warn">Not listed there any more</Chip>}
-      {waiting > 0 && <span>{count(waiting, "text")} waiting. {hereOnly(place)}</span>}</div>}
+      {waiting > 0 && <span>{count(waiting, "message")} waiting. {hereOnly(place)}</span>}</div>}
     {!!agent.worksAt?.length && <p className="agent-meta agent-row"><Chip>Works for your other computer</Chip>
       <span>{agent.worksAt.map(item => nameOf(item.machine)).join(", ")}</span></p>}
     {agent.keptHere && <p className="agent-meta agent-row"><Chip>Kept on this computer</Chip></p>}

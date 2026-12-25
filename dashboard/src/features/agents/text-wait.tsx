@@ -25,29 +25,29 @@ export function TextWait() {
   // From the view that the dialog was opened with, like its text and what it sends.
   const failing = (seen: WorkspaceView) => hours === null || hours > seen.textWait!.mostHours ? 0 : tooOldFor(seen, hours);
   return <span className="agent-stack">
-    <span>A text that still waits fails {waitLimit(view)} after it was written</span>
-    <ActionDialog kind="text_wait" title="Change how long texts may wait" trigger="Change the waiting time" triggerTone="quiet"
-      confirm={seen => failing(seen) ? "Save, and let older texts fail" : "Save the time"} tone={seen => failing(seen) ? "danger" : "primary"}
+    <span>A message that still waits fails {waitLimit(view)} after it was written</span>
+    <ActionDialog kind="text_wait" title="Change how long messages may wait" trigger="Change the waiting time" triggerTone="quiet"
+      confirm={seen => failing(seen) ? "Save, and let older messages fail" : "Save the time"} tone={seen => failing(seen) ? "danger" : "primary"}
       impact={seen => {
         const { hours: now, mostHours } = seen.textWait!;
         const old = failing(seen), high = hours !== null && hours > mostHours;
         return <>
-          <p>With a longer time, a chat that was away still gets its text, but it may then read an instruction after things
+          <p>With a longer time, a chat that was away still gets its message, but it may then read an instruction after things
             have changed. Now it is {count(now, "hour")}.</p>
-          <Field label="Hours that a text may wait" hint={`A whole number from 1 to ${mostHours}.`}>
+          <Field label="Hours that a message may wait" hint={`A whole number from 1 to ${mostHours}.`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
               onChange={event => setText(event.target.value)} /></Field>
           {high && <TooHigh most={mostHours} />}
-          {old > 0 && <p className="callout" data-tone="warn" role="status"><strong>{old >= mostNamed ? `${old} or more waiting texts` : count(old, "waiting text")} {old === 1 ? "fails" : "fail"} when
-            you save this.</strong> {old === 1 ? "It has" : "They have"} waited longer than {count(hours!, "hour")}. A text to
+          {old > 0 && <p className="callout" data-tone="warn" role="status"><strong>{old >= mostNamed ? `${old} or more waiting messages` : count(old, "waiting message")} {old === 1 ? "fails" : "fail"} when
+            you save this.</strong> {old === 1 ? "It has" : "They have"} waited longer than {count(hours!, "hour")}. A message to
             several agents counts once for each, and so does a copy for the orchestrator.</p>}
-          {hours !== null && hours < now && old === 0 && <p>No waiting text is that old, so none fails now.</p>}
+          {hours !== null && hours < now && old === 0 && <p>No waiting message is that old, so none fails now.</p>}
           <ul className="agent-plain">
-            <li>It counts for all texts that wait on this computer, now and later, also for yours. A text that has failed
+            <li>It counts for all messages that wait on this computer, now and later, also for yours. A message that has failed
               does not come back.</li>
-            <li>A text for a chat on another computer waits here only until that computer has it. After that the time set
+            <li>A message for a chat on another computer waits here only until that computer has it. After that the time set
               there counts.</li>
-            {hours !== null && hours > now && !high && <li>Unread texts keep their places longer. While too many wait, the service
+            {hours !== null && hours > now && !high && <li>Unread messages keep their places longer. While too many wait, the service
               refuses new ones until they are read.</li>}
           </ul>
           <Outdated seen={seen} />
