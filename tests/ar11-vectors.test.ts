@@ -604,7 +604,7 @@ test("the claim: workspace id, signed bytes, knock and the order of its checks",
   assert.deepEqual([...new Set(file.claims.map(claim => claim.status))].sort(), [101, 401, 403, 409]);
 
   // One relay over time. It looks at its steady clock alone, for the end and for forgetting.
-  assert.equal(file.relay.length, 4);
+  assert.deepEqual(file.relay.map(({ events }) => events.length), [8, 4, 6, 5]);
   for (const { name, events } of file.relay) {
     let mac = nothing;
     let used: { challenge: string; end: number }[] = [];

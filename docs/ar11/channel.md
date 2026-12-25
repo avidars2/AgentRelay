@@ -11,12 +11,12 @@ Nothing in the product uses this yet. So far there are this document, the shared
 values in [`channel.ts`](../../dashboard/src/live/contracts/channel.ts) and the
 [test vectors](#test-vectors).
 
-Two things on the way through the relay are still missing, and the step that builds the
-relay adds them: the envelope around the frames between relay and service, and the close
-codes.
+Four things on the way through the relay are still missing, and the step that builds the
+relay adds them: the envelope around the frames between relay and service, the close codes,
+the limits of the relay, and the beat between relay and service.
 
-**P1** to **P12** mark places where the design allowed two readings or said nothing. All but
-P12 are decided. They are listed under [open and decided points](#open-and-decided-points).
+**P1** to **P12** mark places where the design allowed two readings or said nothing. All are
+decided. They are listed under [decided points](#decided-points).
 
 ## Rules for the whole document
 
@@ -499,8 +499,10 @@ the upgrade, in this order. So no stranger holds a socket while the relay waits 
 | C4 | The signature is right, over the relay's own name and the fields as they were sent |
 | C5 | This challenge was not used |
 
-A challenge is remembered as used when C0 to C5 have passed, and until its end. One that
-failed an earlier check is not remembered, or strangers could fill the relay's memory.
+A challenge is remembered as used when C0 to C5 have passed, also if the answer is then 409, and
+until its end. One that failed a check is not remembered, or strangers could fill the relay's
+memory. C5 and the remembering are one step with no wait between them, so the same claim sent
+twice at once gives one place.
 
 **The answer to a claim that is refused** has no body. Its status tells the service what to do
 (**P12**):
@@ -511,6 +513,13 @@ failed an earlier check is not remembered, or strangers could fill the relay's m
 | 401 | C2, C3 or C5 failed | Asks for a new challenge after its usual wait, which begins at one second |
 | 409 | All checks passed, but another process holds the room and the claim has no takeover | Waits as a replaced service does |
 
+A 401 carries the line `WWW-Authenticate: AgentRelay-Claim`, because HTTP asks for one.
+
+**Any other answer**, such as 301, 404, 421, 429, 502 or 503, can come from a proxy or the host.
+The service then waits its usual wait, and does the same if the connection fails. It follows no
+redirect with a claim, as with the request for a challenge. A redirect could carry a fresh claim
+to another host, which could use it once at the real relay.
+
 The *usual wait* is 1 second, doubled up to 60, each with a random part of up to half. It begins
 at 1 again after a connection to the relay has held for 60 seconds.
 
@@ -518,7 +527,8 @@ A log or a monitoring library near the relay may record the header. It then hold
 public key, which opens nothing, and a signature over a challenge that was used or has ended. A
 claim that never reached the relay is worth one use within its 30 seconds. Its holder takes the
 place without the room key and reads nothing, and the real service takes it back. Hosts should
-not log this header.
+not log this header. The relay itself writes neither this header nor the offered subprotocols to
+a log or into an error.
 
 ### Asking for a challenge
 
@@ -538,6 +548,11 @@ The relay checks in this order. A refusal has no body.
 | Q1 | There is exactly one `Host`, and it is the relay's name byte by byte | 421 |
 | Q2 | The target is exactly `/challenge`, in lower case and without a query | 404 |
 | Q3 | The method is `GET` | 405 with `Allow: GET`, also for `HEAD` |
+
+**Another name in Q1.** A relay that runs as its own app answers 421 to every other name. A relay
+that is attached to an existing app does not answer requests for other names at all: they belong
+to that app and reach it untouched. There 421 is only for a request without a `Host`, with two of
+them, or with another form of the relay's own name: capitals, a dot at the end or a wrong port.
 
 A relay behind a proxy sends a request that came over http on to https, after Q1. It never reads
 a body of the request. The good answer is:
@@ -570,9 +585,21 @@ A false relay may choose them, but the signature holds the name of the true one.
 Its target is `/`, for a service, a browser and an enrolment alike. Any other target gets 404
 before the relay looks at anything of the request but the `Host`.
 
+At `/` the **first** offered subprotocol alone decides what the request is:
+
+| First name | What else must hold |
+| --- | --- |
+| `agentrelay.room.1` | It is the only name. Then C0 to C5 follow |
+| `agentrelay.channel.1` or `agentrelay.enrol.1` | There are exactly three names and no `x-agentrelay-claim` |
+
+Everything else gets 403, also a request with no name or an unknown first one. A request that
+failed as one kind is not tried as another: a right claim beside the names of a browser gives no
+place.
+
 ### Who holds the room
 
-**When the room is taken.** With takeover the present holder is closed as "replaced".
+**When the room is taken.** With takeover the present holder is closed as "replaced", but only
+once the new claim has passed everything and its socket still lives.
 Without it the claim succeeds only if the room is empty or its holder has the same process
 id. A replaced service does not take over again until it is
 started anew. It claims without takeover after 5, 10, 20, 40 and then every 60 minutes, and
@@ -603,7 +630,8 @@ Nothing reaches the service then. The limits of the relay are checked after that
 503. The step that builds the relay describes them.
 
 The relay tells the service the digest with each new browser. The service knows which browser
-key belongs to which digest, see H4. An enrolment offers `agentrelay.enrol.1` as the first name.
+key belongs to which digest, see H4. An enrolment also offers three names, with
+`agentrelay.enrol.1` as the first.
 
 ## What the relay sees
 
@@ -668,7 +696,8 @@ seen alone, with `lastSeen` as the highest `seen` received before and `sentByRec
 number of frames the receiver had sent. Their age is 0.
 
 **One fault each.** `madeWith` and `signedAs` hold the value with which a bad message or claim
-would have been right. A second value of `serviceEphemeral` is that of the receiving service.
+would have been right. The rows named "Order" have two faults, and the check that comes first must
+be the one that fails. A second value of `serviceEphemeral` is that of the receiving service.
 
 **Claims.** `now` is the relay's steady clock since its start. It is large so that the end needs
 more than four bytes. `holder` is who has the room: nobody, a process, by its id. `status` is the
@@ -712,7 +741,9 @@ The order in which several connections send is no part of the protocol.
 
 | Case | Expected |
 | --- | --- |
-| Q1: no `Host`, where Node does not answer 400 by itself, two of them, another name, capitals, a dot at the end, a wrong port | 421 |
+| Q1: no `Host`, where Node does not answer 400 by itself, two of them, capitals, a dot at the end, a wrong port | 421 |
+| Q1: another name, with the relay as its own app | 421 |
+| Q1: another name, with the relay attached to an app | The app gets the request untouched, and the relay answers nothing |
 | Q2: `/Challenge`, `/challenge/`, `/challenge?`, `/challenge?a=1`, an encoded letter | 404 |
 | Q3: `HEAD`, `POST`, `OPTIONS` | 405 with `Allow: GET`, no body |
 | Q1 before Q2 and Q2 before Q3: two faults at once | The status of the first |
@@ -722,7 +753,14 @@ The order in which several connections send is no part of the protocol.
 | T3: 0, 55 and 57 bytes, and a body without an end | The same. Reading stops at the 57th byte |
 | An answer whose last byte comes after 5,000 ms, one that never begins, and a connection that is never made | The same |
 | An upgrade to `/challenge`, `/x` or `/?a=1` with a right claim or knock | 404, and no place is given |
-| A claim that gets 403, 401 or 409 | No body, and the service waits as the table says |
+| An upgrade at `/` with no name, an unknown first one, `agentrelay.room.1` with a second name, or a browser or an enrolment with two or four names. Each with and without a right claim | 403, and no place is given |
+| A browser or an enrolment with three right names and a right claim | The same |
+| A claim that gets 403, 401 or 409 | No body, and the service waits as the table says. Only the 401 has `WWW-Authenticate: AgentRelay-Claim` |
+| A claim that gets 301 to another host, 404, 421, 429, 502 or 503 | The other host hears nothing. A new try with a new challenge after the usual wait |
+| The same claim twice at once | One place. The other gets 401 |
+| Claims that fail at each of C0 to C4, and one that gets 409 | Only the one with 409 is remembered. The list is empty again after 30 seconds |
+| A claim with takeover that fails a check, and one whose socket closes before it has the place | The present holder stays |
+| Every refusal and error of the relay | The claim header and the offered names are in no log and no error |
 | A restart of the relay between challenge and claim | 401, and the service is back after its usual wait |
 | The sequences of `relay`, with a wall clock that is moved | As in the file |
 | Each reason for which a browser is refused | The same 403, and the service hears nothing |
@@ -749,10 +787,10 @@ it writes nothing. Change it from this document and never from the TypeScript co
 `tests/ar11-vectors.test.ts` reads the files and checks them with `node:crypto`. It also
 compares the numbers of this document with `channel.ts`.
 
-## Open and decided points
+## Decided points
 
-The design allowed two readings at these points or said nothing. P1 to P11 are decided as they
-stand above. P12 waits for a review.
+The design allowed two readings at these points or said nothing. They are decided as they stand
+above.
 
 | # | Point | Taken | Turned down |
 | --- | --- | --- | --- |
@@ -767,4 +805,4 @@ stand above. P12 waits for a review.
 | P9 | Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
 | P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms |
 | P11 | Path and form of the answer that gives a challenge, and the target of an upgrade | `/challenge`, 56 raw bytes, and `/` | The design said nothing |
-| P12 | What a refused claim is told | **To be reviewed.** 403, 401 or 409 | One status for all. A service would then wait a minute after a restart of the relay |
+| P12 | What a refused claim is told | 403, 401 or 409 | One status for all. A service would then wait a minute after a restart of the relay |
