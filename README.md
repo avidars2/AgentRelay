@@ -38,7 +38,7 @@ It is tested with simulated clients. In the last two runs, in terminal sessions 
 Claude Code, Codex and Antigravity chats were woken by a message, a Claude Code chat and a Codex chat
 woke each other, and none spent a turn without a message. An earlier run found faults that are fixed. In the VS Code panel the owner
 [first tried it](docs/ar12/evidence.md#the-owners-first-try-in-the-vs-code-panel) with an earlier state, and a Claude Code chat and a Codex chat woke each other. On 2026-12-25 he ran
-[the gate](docs/BUILD-LOG.md) there with new chats of both clients. Each was woken by a message of the other while idle, and after "Freeze all" both said they could not write. **Nobody has tried it with Antigravity
+[the gate](docs/BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) there with new chats of both clients. Each was woken by a message of the other while idle, and after "Freeze all" both said they could not write. **Nobody has tried it with Antigravity
 in the panel**, on Windows, on Linux or with two real computers. The checks on Windows and
 between two real computers, and the further ones in the VS Code panel, follow separately.
 

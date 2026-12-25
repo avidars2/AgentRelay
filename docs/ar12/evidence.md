@@ -9,8 +9,8 @@ later is in [a part of its own](#after-fc35e62).
 **AR12 was accepted for macOS on 2026-12-25, when the owner passed the gate.** The [build log](../BUILD-LOG.md)
 has what he tried there. This page does not cover that run.
 
-- **In the VS Code panel the owner tried the built parts once**, between a Claude Code chat and a Codex
-  chat and with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze.
+- **In the VS Code panel the owner first tried the built parts** between a Claude Code chat and a Codex
+  chat, with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze in that try.
   See [his first try](#the-owners-first-try-in-the-vs-code-panel).
 - **In terminal sessions the built wake-up works in all three clients.** In a first run the plugin
   did not load in Claude Code, and turns were spent with no message waiting. Fixes followed. In a
@@ -891,7 +891,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 **Never tried with a real client:**
 
 - Antigravity with the built parts in the VS Code panel, and for Claude Code and Codex there anything beyond
-  [the owner's first try](#the-owners-first-try-in-the-vs-code-panel),
+  [the owner's first try](#the-owners-first-try-in-the-vs-code-panel) and the [gate run](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos),
 - what came after `6188d4d`: the total of wake-ups and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
   a Codex program that the service found by itself,
 - of the role prompts, the sentences of #95, a reviewer that names the limit unasked, a promoted orchestrator that directs work, and

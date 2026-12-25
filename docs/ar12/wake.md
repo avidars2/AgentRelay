@@ -11,7 +11,8 @@ and `plugins/agentrelay/`.
 Antigravity 1.6.4 were woken, and **no client started a turn without a message**.
 [What was seen](#what-was-seen) has the details, also of an earlier run that found faults.
 In the VS Code panel the owner saw a Claude Code chat and a Codex chat woken
-[once](evidence.md#the-owners-first-try-in-the-vs-code-panel). What is still untried is [at the end](#to-be-tried).
+[once](evidence.md#the-owners-first-try-in-the-vs-code-panel), and [again](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
+on 2026-12-25. What is still untried is [at the end](#to-be-tried).
 
 ## What the wake notice says
 
@@ -528,7 +529,7 @@ Every other call ends after at most 55 seconds, whatever the service does.
 ## To be tried
 
 **In the VS Code panel of each client: everything but one wake-up of Claude Code and of Codex.** The owner saw those with an earlier
-state, and Antigravity was not tried there with the built parts. Begin with an idle Claude Code chat for ten minutes with no message: no turn may start.
+state and again when he ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) on 2026-12-25. Antigravity was not tried there with the built parts. Begin with an idle Claude Code chat for ten minutes with no message: no turn may start.
 
 **In any place, also in a terminal:**
 

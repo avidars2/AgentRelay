@@ -15,9 +15,10 @@ is in the [evidence](evidence.md).
 **How to read this page.** A step marked *seen* was done with a real client, in a
 terminal session on one Mac. A step marked *not tried* follows from the code and
 from tests with simulated clients. In the VS Code panel the owner [tried](evidence.md#the-owners-first-try-in-the-vs-code-panel)
-a join, a working session and messages between a Claude Code chat and a Codex chat, once, with an earlier
-state of the branch. **Nobody has tried the other steps there**, or any step on Windows, on Linux or with
-two real computers.
+the setup prompt, a join, a working session and messages between a Claude Code chat and a Codex chat, first with an
+earlier state and again on 2026-12-25, when he also tried "Freeze all". The [build log](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos)
+names what was not run there. Nothing is recorded about the other steps in the panel, and Antigravity was not tried there.
+**Nobody has tried any step** on Windows, on Linux or with two real computers.
 
 ## Install
 
@@ -270,7 +271,8 @@ Revoking one agent does the same for that one and ends its connection.
 A role prompt tells a chat what its role does with the messages it receives. There is one for each role: orchestrator,
 builder and reviewer. AgentRelay comes with a default for each. You can edit them in the dashboard and
 bring the default back. Each change is in History. *Tested with simulated clients, and [tried
-three times](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
+three times](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions. The
+owner ran the [gate](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) with the defaults in the VS Code panel.*
 
 **An example.** On 24 December 2026 the owner let a Claude Code chat ask a Codex chat a question in the VS Code
 panel. The message arrived and Codex was woken. It showed him the question and waited, because the connector called every

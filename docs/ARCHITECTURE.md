@@ -134,7 +134,8 @@ others. That was the kit, not the built plugin and service.
 In terminal sessions the built wake-up worked in all three clients, and none started
 a turn without a message. An idle Claude Code chat spent none in almost 13 minutes. In the
 panel the built wake-up woke an idle Codex chat and an idle Claude Code chat when the owner ran the
-gate on 2026-12-25, see the [build log](BUILD-LOG.md). It was not tried for hours anywhere. Stop, a window reload and `/clear` in the panel are
+gate on 2026-12-25, see the [build log](BUILD-LOG.md). Antigravity was not tried there with the built parts.
+The built wake-up was not tried for hours anywhere. Stop, a window reload and `/clear` in the panel are
 not proven, also not with the kit.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
 
