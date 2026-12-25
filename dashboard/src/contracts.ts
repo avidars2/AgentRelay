@@ -270,8 +270,14 @@ export type Machine = {
   // as far as this service knows. It stays so while that machine is not linked.
   // tasks: whether its chats can take tasks of this one. false: an older AgentRelay is
   // there, which takes none. Absent: that computer has not confirmed both marks yet.
-  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean };
+  // differing: only while the approval of its key is lost. Chats for which the operator had
+  // set something stricter than what held when it was lost. version is another one after
+  // each change of the list and each loss. See currentSettings of the device intent.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean; differing?: { version: string; chats: DifferingSetting[] } };
 };
+// before: what was kept from an earlier working session of this chat. now: what its working
+// session had when the approval was lost.
+export type DifferingSetting = { name: string | null; before: { tierA: boolean; paused: boolean }; now: { tier: Tier; paused: boolean } };
 
 export type TaskView = {
   id: string;
@@ -562,8 +568,12 @@ export type IntentBody =
   // own marks a paired machine as the operator's own computer, and names the
   // approved fingerprint too. disown takes that back, which is never refused as
   // stale. The sessions of the chats of that machine end with it.
+  // currentSettings is the version of own.differing that was on screen. It only goes with an
+  // accept_change that approves the recorded key again. The settings of now then hold for
+  // those chats. With another list by now it is refused as stale, and nothing changes. The
+  // service reads the chats from its store. Absent: the stricter settings hold.
   | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget" | "own" | "disown";
-      fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
+      fingerprint: string | null; warning?: { fingerprint: string; firstAt: number }; currentSettings?: string };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
   // Reuse only to retry the identical intent.
@@ -624,7 +634,8 @@ export type Connection =
   | { state: "online" }
   // tabs: the service answers, but gives this tab no live connection.
   // view: it answers, but cannot send its view. Without a cause it is silent.
-  | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view" }
+  // connected: the connection stands and only the view is missing or old, so there is nothing to try.
+  | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view"; connected?: true }
   | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
   | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };

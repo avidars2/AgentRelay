@@ -133,19 +133,20 @@ export class DeviceRecords {
   }
 
   // The change and its receipt commit together or not at all. Returns the
-  // new device revision. change must not await. commit runs the writes in a
-  // transaction of the caller, which then holds or undoes them with its own.
-  confirm(operation: string, request: string, summary: string, at: number, change: () => void,
+  // new device revision and the summary. change must not await. commit runs the writes in a
+  // transaction of the caller, which then holds or undoes them with its own. What change
+  // returns is added to the summary, so the receipt has it too.
+  confirm(operation: string, request: string, text: string, at: number, change: () => string | void,
     commit: Commit = write => this.atomic(write)) {
     return commit(() => {
-      change();
+      const summary = text + (change() ?? "");
       const { revision } = this.statement("UPDATE dash_device_self SET revision=revision+1 RETURNING revision")
         .get() as { revision: number };
       const { lastInsertRowid } = this.run(
         "INSERT INTO dash_device_receipts(operation, request, version, summary, at) VALUES(?,?,?,?,?)",
         operation, request, revision, summary, at);
       this.run("DELETE FROM dash_device_receipts WHERE sequence<=?", Number(lastInsertRowid) - keptReceipts);
-      return revision;
+      return { version: revision, summary };
     });
   }
 
