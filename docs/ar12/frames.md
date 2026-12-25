@@ -240,7 +240,7 @@ No other fields. Answer: `role`, with
 | `tier` | Its permission tier |
 | `tierMeans` | What the tier asks of it, in fixed words |
 | `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it does not direct the work here, before its role prompt. When this connection was told another place before, also that the place has changed since it connected and that this replaces the earlier words |
-| `workingSession` | That the operator has started a working session for this agent and that it has not ended, in fixed words |
+| `workingSession` | That this agent has a working session now, started by the operator, and that an earlier answer which said that it has none is out of date, in fixed words |
 | `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 2,000 characters |
 | `replaces` | Only after this connection was told another prompt before. Fixed words which say that this prompt replaces every earlier one, and that what only an earlier one asked for no longer holds |
 

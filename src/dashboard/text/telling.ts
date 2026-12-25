@@ -24,10 +24,10 @@ const replaces = "This role prompt replaces every role prompt that you were told
 // against the earlier words and went on as before.
 const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
 
-// A chat that joined before it had a session was told that the tools are refused until
-// then, and no other answer says in words that this is over. It stays with every full
+// A chat that joined before it had a session was told that it has none, and small
+// models repeated that. No other answer says in words that this is over. It stays with every full
 // prompt, so that a chat that lost the first one still hears it.
-const started = "The operator has started a working session for this agent, and it has not ended. If you were told before that there is none, that no longer holds.";
+const started = "You have a working session now. The operator has started it, so no tool is refused any more for lack of one. If an earlier answer said that you have none, it is out of date, so do not repeat it.";
 
 // A task to spend or upload never starts without a profile, at any tier. A request in a
 // message has no such check, so the words name the operator also where the tier does not.
