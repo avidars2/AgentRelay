@@ -88,6 +88,26 @@ test("the mark can be removed while pairing is off, and none can be set", async 
   expect(sent).toHaveLength(1);
 });
 
+test("while this computer has no connection to others the mark is still shown, says what it does now, and can be removed", async () => {
+  const user = userEvent.setup();
+  const off = { available: false, reason: "Machine pairing is off." } as const;
+  const { sent } = await open(viewWith(view => {
+    view.capabilities.device = off;
+    Object.assign(machineOf(view, "mobile"), { connected: null, own: { here: true, agreed: false, there: null, counts: false } });
+  }), <MachineDetail machineId="mobile" />);
+  expect(screen.getByText("Marked here")).toBeVisible();
+  expect(screen.getByText("This computer has no connection to other machines now, so the wider rights of Build laptop do not work. " +
+    "They can come back when AgentRelay starts with --lan, unless you remove the mark or the trust.")).toBeVisible();
+  expect(screen.queryByText(/Not marked|somebody else/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Mark Build laptop as my own computer" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Remove trust in Build laptop" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Your mark for Build laptop as your own computer ends too.");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Remove the mark of Build laptop as my own computer" }));
+  await user.click(dialog().getByRole("button", { name: "Remove the mark" }));
+  expect(sent).toMatchObject([{ kind: "device", action: "disown", machineId: "mobile", fingerprint: null }]);
+});
+
 test("a chat of an own computer is shown as such, and its home decides about role, end and tier", async () => {
   const user = userEvent.setup();
   location.hash = "";

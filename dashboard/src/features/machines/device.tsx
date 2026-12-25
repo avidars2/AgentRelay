@@ -178,6 +178,7 @@ function RemoveTrust({ machine }: { machine: Machine }) {
           <Secret name={machine.name} />
         </> : <li>{machine.name} is no longer trusted and is disconnected.</li>}
         <Ended seen={seen} machine={machine} />
+        {find(seen, machine)?.own?.here && <li>Your mark for {machine.name} as your own computer ends too.</li>}
         {find(seen, machine)?.identityWarning && <li>Both keys are refused from then on, the trusted one and the
           other one that was shown. The warning ends.</li>}
         <li>It cannot return until you forget it and pair it again.</li>

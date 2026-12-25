@@ -58,6 +58,9 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // approved key counts, or null. unmark ends it, inside a transaction of the caller.
   mark(machineId: string): string | null;
   unmark(machineId: string): void;
+  // Whether that mark is stored, also while nothing says that the key counts, as
+  // without --lan. Only for the page: such a mark allows nothing.
+  marked(machineId: string): boolean;
   // Records what another computer of the operator changed here, for the history.
   note(machineId: string, summary: string): void;
   list(): DeviceMachine[];
@@ -455,6 +458,11 @@ class Devices implements DeviceService {
     return row?.fingerprint && this.approved(row) ? this.records.mark(row.id, row.fingerprint) : null;
   }
 
+  marked(machineId: string) {
+    const row = this.rows.get(machineId);
+    return !!row?.fingerprint && this.records.mark(row.id, row.fingerprint) !== null;
+  }
+
   unmark(machineId: string) {
     this.records.clearMark(machineId);
   }
@@ -816,8 +824,10 @@ class Devices implements DeviceService {
     if (outcome.status === "confirmed") return this.cleaned(row, outcome);
     this.log({ event: "not_saved", machine: row.id });
     this.notify();
-    return denied("failed", `${row.name} is disconnected and stays refused while AgentRelay runs, ` +
-      "but this could not be saved. Remove trust again.");
+    // The secret may still be stored as well, so the approval can count again after a start.
+    return denied("failed", `Trust in ${row.name} was not removed, because this could not be saved. ` + (this.links
+      ? `${row.name} is disconnected and stays refused while AgentRelay runs, but it stays paired and may connect again after a restart.`
+      : `${row.name} stays paired and may connect again when AgentRelay starts with --lan.`) + " Remove trust again.");
   }
 
   // In line with the other store calls, so it cannot remove the secret of a

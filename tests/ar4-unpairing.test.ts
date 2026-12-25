@@ -2,16 +2,19 @@
 // else about machines is possible. The network stays closed, and the credential
 // store is used only by those two actions. Loopback only, in-memory store.
 import assert from "node:assert/strict";
+import { Socket as DatagramSocket } from "node:dgram";
 import { once } from "node:events";
-import { connect } from "node:net";
+import { connect, Server, Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { AssemblyOptions } from "../src/dashboard/assembly.js";
+import { platformCredentialStore } from "../src/dashboard/devices/credentials.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour } from "./ar4-assembly-fixture.js";
-import { loopback, station, until } from "./ar4-devices-kit.js";
-import { grant, marked } from "./ar12-own-liar-kit.js";
+import { device, loopback, pair, scripted, station, until } from "./ar4-devices-kit.js";
+import { ownOf } from "./ar12-own-kit.js";
+import { grant, marked, open } from "./ar12-own-liar-kit.js";
 import type { Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 60_000 };
@@ -209,9 +212,206 @@ test("own marks, what was set for the chats there and their sessions end the sam
     confirmed(await f.submit({ kind: "device", machineId: other.id, action: "forget", fingerprint: null }));
     return { before, revoked, forgotten: totals(), secrets: [...f.vault.kept.keys()].filter(name => name.startsWith("peer.")).length };
   };
-  const [open, closed] = [await left(true), await left(false)];
-  assert.deepEqual(closed, open);
+  const [before, closed] = [await left(true), await left(false)];
+  assert.deepEqual(closed, before);
   // The mark, the chats and what was set aside are gone with the trust.
   assert.deepEqual([closed.revoked[0], closed.revoked[3], closed.revoked[4]], [0, 0, 0]);
   assert.deepEqual([closed.forgotten[1], closed.secrets], [0, 0]);
+});
+
+// The database takes no change of a machine until the answer is called.
+function refusing(f: Service) {
+  const run = (sql: string) => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    try { db.exec(sql); } finally { db.close(); }
+  };
+  run("CREATE TRIGGER broken BEFORE UPDATE ON dash_device_machines BEGIN SELECT RAISE(ABORT, 'broken'); END");
+  return () => run("DROP TRIGGER broken");
+}
+
+for (const kind of ["works", "fails", "lies"]) {
+  test(`trust that the database keeps is not shown as removed, while the store ${kind}`, slow, async t => {
+    const { f, laptop, act, told } = await paired(t);
+    const { reopen } = await close(f);
+    if (kind === "lies") await f.restart(() => { f.setup.unpairing = { delete: async () => {} }; });
+    f.vault.state.broken = kind === "fails";
+    const free = refusing(f);
+    assert.equal(refused(await act("revoke"), "failed").message, "Trust in Laptop was not removed, because this could not be saved. " +
+      "Laptop stays paired and may connect again when AgentRelay starts with --lan. Remove trust again.");
+    assert.equal(f.machine(laptop.id)!.trust, "paired");
+    assert.equal((await told()).filter(([action]) => action === "revoke").length, 0);
+    refused(await act("forget"), "conflict");
+    free();
+    f.vault.state.broken = false;
+    await reopen();
+    // Only a secret that is really gone ends the approval without the database.
+    assert.deepEqual([f.machine(laptop.id)!.trust, f.app.devices.proven(laptop.id)], kind === "works" ? ["changed", false] : ["paired", true]);
+    // Trying again, as the answer says, removes it.
+    await close(f);
+    confirmed(await act("revoke"));
+    assert.equal(f.machine(laptop.id)!.trust, "revoked");
+  });
+}
+
+test("with --lan the same answer says that the machine is cut off and stays paired", slow, async t => {
+  const { f, laptop, self, act } = await paired(t);
+  const free = refusing(f);
+  assert.equal(refused(await act("revoke"), "failed").message, "Trust in Laptop was not removed, because this could not be saved. " +
+    "Laptop is disconnected and stays refused while AgentRelay runs, but it stays paired and may connect again after a restart. Remove trust again.");
+  await until(() => !laptop.row(self)!.connected, "the closed link");
+  assert.deepEqual([f.machine(laptop.id)!.trust, f.machine(laptop.id)!.connected], ["paired", false]);
+  free();
+  confirmed(await act("revoke"));
+});
+
+test("without --lan the mark of an own computer is shown, allows nothing, and can be removed but not set", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const named = { mark: line.mark, grants: [grant("aa".repeat(16), { left: 8 * hour })] };
+  await line.does(named);
+  const act = (action: string, fingerprint: string | null = null) => f.submit({ kind: "device", machineId: other.id, action, fingerprint });
+  const { fingerprint } = f.machine(other.id)!;
+  const { calls, reopen } = await close(f);
+  const shown = { here: true, agreed: false, there: null, counts: false };
+  assert.deepEqual(ownOf(f, other.id), shown);
+  assert.equal(f.app.devices.mark(other.id), null);
+  assert.deepEqual(f.view().own!.routes, []);
+
+  // Left alone, it counts again once both computers have said it.
+  await reopen();
+  const again = await open(f, other);
+  for (const _ of ["heard", "confirmed"]) await again.inTime(named);
+  assert.equal(ownOf(f, other.id).counts, true);
+  assert.notEqual(f.agent("Mallory").session, null);
+
+  const { calls: later, reopen: last } = await close(f);
+  assert.match(confirmed(await act("disown")).summary, / is not marked as your own computer any more\./);
+  assert.deepEqual(ownOf(f, other.id), { ...shown, here: false });
+  assert.equal(count(f, "dash_device_own"), 0);
+  assert.equal(f.agent("Mallory")?.session ?? null, null);
+  assert.equal(f.machine(other.id)!.trust, "paired");
+  refused(await act("own", fingerprint), "unavailable");
+  assert.equal(count(f, "dash_device_own"), 0);
+  assert.deepEqual([calls, later], [[], []]);
+  await last();
+  assert.deepEqual([ownOf(f, other.id).here, ownOf(f, other.id).agreed], [false, false]);
+});
+
+test("without --lan another key is refused by the provider itself while a warning is open", slow, async t => {
+  const { f, laptop, act } = await paired(t);
+  const other = await scripted(f.app.devices.port()!, { machine: laptop.id });
+  await (await other.open()).closed;
+  await until(() => f.machine(laptop.id)!.identityWarning, "the warning");
+  const { fingerprint, firstAt } = f.machine(laptop.id)!.identityWarning!;
+  const { calls } = await close(f);
+  // This one passes the action layer, which lets an answer to a warning through.
+  assert.match(refused(await act("accept_change", other.fingerprint, { warning: { fingerprint, firstAt } }), "unavailable").message, /^Machine pairing is off\./);
+  assert.notEqual(f.machine(laptop.id)!.identityWarning, null);
+  assert.deepEqual(calls, []);
+});
+
+test("the two actions open nothing to the network, and an unknown machine reaches no store", slow, async t => {
+  const { f, self, act } = await paired(t);
+  const { calls } = await close(f);
+  const seen: unknown[] = [];
+  const watch = (target: object, name: string, note: (first: unknown) => unknown) => {
+    const kept = Reflect.get(target, name) as (...args: unknown[]) => unknown;
+    Reflect.set(target, name, function (this: unknown, ...args: unknown[]) { seen.push(note(args[0])); return kept.apply(this, args); });
+    t.after(() => { Reflect.set(target, name, kept); });
+  };
+  watch(Socket.prototype, "connect", first => (Array.isArray(first) ? first[0] as { port?: number } : first as { port?: number })?.port);
+  watch(Server.prototype, "listen", () => "listen");
+  watch(DatagramSocket.prototype, "bind", () => "bind");
+  for (const [machineId, code] of [["d".repeat(32), "unknown_target"], ["x' -a", "invalid"], ["../identity", "invalid"]] as const) for (const action of ["revoke", "forget"]) {
+    refused(await f.submit({ kind: "device", machineId, action, fingerprint: null }), code);
+  }
+  for (const action of ["revoke", "forget"]) refused(await f.submit({ kind: "device", machineId: self, action, fingerprint: null }), "forbidden");
+  assert.deepEqual(calls, []);
+  confirmed(await act("revoke"));
+  confirmed(await act("forget"));
+  // Only the page of this test itself, which sends each action to the service.
+  assert.ok(seen.length > 0);
+  assert.deepEqual([...new Set(seen)], [f.app.port]);
+});
+
+test("the store of macOS gets one exact delete for each action and nothing at the start", slow, async t => {
+  const { f, act, secret } = await paired(t);
+  const runs: unknown[] = [];
+  const store = platformCredentialStore({ platform: "darwin", run: async (...call) => { runs.push(call); return { code: 44, stdout: "" }; } });
+  await close(f);
+  await f.restart(() => { f.setup.unpairing = store; });
+  assert.deepEqual(runs, []);
+  const removal = ["/usr/bin/security", ["delete-generic-password", "-a", secret, "-s", "agentrelay.devices"], ""];
+  confirmed(await act("revoke"));
+  assert.deepEqual(runs, [removal]);
+  confirmed(await act("forget"));
+  assert.deepEqual(runs, [removal, removal]);
+});
+
+test("a store that answers too late still forgets the machine, and the history says so", slow, async t => {
+  const { f, laptop, act, told } = await paired(t);
+  await close(f);
+  confirmed(await act("revoke"));
+  const release = f.vault.hold();
+  // Not through submit() of the fixture: its page would give up before the service does.
+  const outcome = await f.app.actions.submit({ kind: "device", machineId: laptop.id, action: "forget", fingerprint: null,
+    operationId: "late", expectedVersion: f.view().version });
+  assert.equal(outcome.status, "unknown");
+  assert.match((outcome as { message: string }).message, /^Machine pairing did not answer\./);
+  assert.equal(f.machine(laptop.id)!.trust, "revoked");
+  release();
+  await until(() => !f.machine(laptop.id), "the late end");
+  assert.equal((await told()).filter(([action]) => action === "forget").length, 1);
+});
+
+test("the same action twice at once is done once", slow, async t => {
+  const { f, laptop, act } = await paired(t);
+  await close(f);
+  for (const [action, code] of [["revoke", "unavailable"], ["forget", "unknown_target"]] as const) {
+    const both = await Promise.all([act(action), act(action)]);
+    assert.deepEqual(both.map(item => item.status).sort(), ["confirmed", "denied"]);
+    refused(both.find(item => item.status === "denied")!, code);
+  }
+  assert.equal(f.machine(laptop.id), undefined);
+});
+
+test("with --lan and a store that is locked at the start trust can be removed, and forgetting waits for the store", slow, async t => {
+  const { f, laptop, act } = await paired(t);
+  f.vault.state.broken = true;
+  await f.restart();
+  assert.equal(f.view().capabilities.device!.available, false);
+  assert.match(confirmed(await act("revoke")).summary, /not known yet/);
+  refused(await act("forget"), "unavailable");
+  assert.equal(f.machine(laptop.id)!.trust, "revoked");
+  f.vault.state.broken = false;
+  confirmed(await act("forget"));
+});
+
+test("a stop while the store still works on a forget keeps the machine listed without trust", slow, async t => {
+  const a = await station(t, "Studio").open(), b = await station(t, "Laptop").open();
+  await pair(a, b);
+  const { id } = b;
+  confirmed(await a.devices.act(device(id, "revoke")));
+  const release = a.vault.hold();
+  const forgetting = a.devices.act(device(id, "forget"));
+  await until(() => a.vault.state.waiting === 1, "the busy store");
+  a.shut();
+  release();
+  refused(await forgetting, "failed");
+  await a.open();
+  assert.equal(a.row(id)!.trust, "revoked");
+  confirmed(await a.devices.act(device(id, "forget")));
+  assert.equal(a.row(id), undefined);
+});
+
+test("a secret that the store says it deleted and kept gives a forgotten machine nothing", slow, async t => {
+  const { f, laptop, act, secret } = await paired(t);
+  const { reopen } = await close(f);
+  await f.restart(() => { f.setup.unpairing = { delete: async () => {} }; });
+  confirmed(await act("revoke"));
+  confirmed(await act("forget"));
+  assert.ok(f.vault.kept.has(secret));
+  await reopen();
+  assert.equal(laptop.devices.dial(loopback, f.app.devices.port()!), true);
+  await until(() => f.machine(laptop.id), "the stranger");
+  assert.deepEqual([f.machine(laptop.id)!.trust, f.app.devices.proven(laptop.id)], ["unpaired", false]);
 });
