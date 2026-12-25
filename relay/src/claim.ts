@@ -4,10 +4,30 @@ import { createHash, createHmac, createPublicKey, timingSafeEqual, verify } from
 import {
   challengeMs, challengeSizes, claimSizes, labels
 } from "../../dashboard/src/live/contracts/channel.js";
+import { relayLimits } from "./wire.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
-export type Claim = { workspace: string; process: Uint8Array; version: number; takeover: boolean };
-export type Check = "C0" | "C1" | "C2" | "C3" | "C4" | "C5";
+// `at` is the time of its checks, so nobody has to ask the clock a second time.
+export type Claim = { workspace: string; process: Uint8Array; version: number; takeover: boolean; at: number };
+// "often" is no check of the document's list: too many right claims for one room.
+export type Check = "C0" | "C1" | "C2" | "C3" | "C4" | "C5" | "often";
+
+// Fills evenly up to `most`. A clock that gives no number earns nothing and gives nothing.
+export type Store = { take(amount: number, now: number): boolean };
+export function createStore(most: number, perSecond: number, start: number): Store {
+  let level = most;
+  let at = start;
+  return {
+    take(amount, now) {
+      if (!Number.isFinite(now)) return false;
+      level = Math.min(most, level + Math.max(0, now - at) * perSecond / 1000);
+      at = now;
+      if (level < amount) return false;
+      level -= amount;
+      return true;
+    }
+  };
+}
 export type ClaimsOptions = {
   // The relay's name, as the service signs it.
   name: string;
@@ -40,20 +60,28 @@ export function createClaims(options: ClaimsOptions) {
   const macOf = (start: Uint8Array) => createHmac("sha256", key).update(start).digest();
   // Used challenges, and the timer that forgets each at its end.
   const used = new Map<string, unknown>();
+  // Right claims of each room. Whoever has a stolen room key fills neither the list nor the log.
+  const rates = new Map<string, Store>([...rooms].map(id => [id, createStore(relayLimits.claimsAtOnce, relayLimits.claimsPerSecond, 0)]));
 
   function challenge(): Uint8Array | null {
     const time = now();
-    if (!Number.isFinite(time)) return null;
+    // Neither without a number nor with one that has no whole milliseconds.
+    if (!Number.isSafeInteger(Math.floor(time) + challengeMs)) return null;
     const start = Buffer.alloc(startBytes);
     start.set(drawn(challengeSizes.random));
     start.writeBigUInt64BE(BigInt(Math.floor(time) + challengeMs), challengeSizes.random);
     return new Uint8Array(Buffer.concat([start, macOf(start)]));
   }
 
-  function remember(id: string, end: number) {
-    const left = end - now();
-    // A timer may run a little early. Forgotten before its end, a challenge would be new again.
-    used.set(id, timers.set(() => { if (now() < end) remember(id, end); else used.delete(id); }, Math.max(1, Math.ceil(left))));
+  function remember(id: string, end: number, wait: number) {
+    used.set(id, timers.set(() => {
+      const time = now();
+      // Forgotten before its end, a challenge would be new again. A timer may run a little
+      // early, and a clock without a number does not say that the end has come.
+      if (!Number.isFinite(time)) remember(id, end, challengeMs);
+      else if (time < end) remember(id, end, Math.ceil(end - time));
+      else used.delete(id);
+    }, Math.max(1, wait)));
   }
 
   // Everything happens in this one turn, the remembering too. So the same claim cannot
@@ -66,7 +94,7 @@ export function createClaims(options: ClaimsOptions) {
     const roomPublic = next(claimSizes.roomPublic);
     const given = next(claimSizes.challenge);
     const signature = next(claimSizes.signature);
-    const process = next(claimSizes.process);
+    const processId = next(claimSizes.process);
     const version = next(claimSizes.version);
     const takeover = next(claimSizes.takeover);
     if (takeover[0]! > 1) return "C0";
@@ -78,18 +106,20 @@ export function createClaims(options: ClaimsOptions) {
     const start = given.subarray(0, startBytes);
     if (!timingSafeEqual(macOf(start), given.subarray(startBytes))) return "C2";
     const end = Number(start.readBigUInt64BE(challengeSizes.random));
-    if (!(now() < end)) return "C3";
+    const time = now();
+    if (!(time < end)) return "C3";
 
     const length = Buffer.alloc(2);
     length.writeUInt16BE(name.length);
     const signed = Buffer.concat([Buffer.alloc(64, " "), Buffer.from(`${labels.claim}\0`), length, Buffer.from(name, "latin1"),
-      id, given, process, version, takeover]);
+      id, given, processId, version, takeover]);
     if (!signedBy(roomPublic, signed, signature)) return "C4";
 
     const challengeId = start.toString("hex");
     if (used.has(challengeId)) return "C5";
-    remember(challengeId, end);
-    return { workspace, process: new Uint8Array(process), version: version[0]!, takeover: takeover[0] === 1 };
+    if (!rates.get(workspace)!.take(1, time)) return "often";
+    remember(challengeId, end, Math.ceil(end - time));
+    return { workspace, process: new Uint8Array(processId), version: version[0]!, takeover: takeover[0] === 1, at: time };
   }
 
   return {

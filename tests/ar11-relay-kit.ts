@@ -55,26 +55,32 @@ export class TestSocket implements Socket {
   closedWith: { code: number; reason?: string } | null = null;
   wasCut = false;
   isGone = false;
+  // Runs inside the named call of the core, as a socket that answers in the same turn.
+  within: Partial<Record<"send" | "pause" | "resume" | "close" | "cut", () => void>> = {};
   constructor(readonly protocol: string, readonly receiver: Receiver) {}
   send(bytes: Uint8Array, left: () => void) {
     allowed(!this.over && !this.isGone, "sent after the end");
     this.sent.push(bytes);
     if (this.held) this.lefts.push(left);
     else left();
+    this.within.send?.();
   }
   pause() { this.flow(true); }
   resume() { this.flow(false); }
   private flow(paused: boolean) {
     allowed(!this.over && !this.isGone && this.paused !== paused, paused ? "paused for nothing" : "resumed for nothing");
     this.paused = paused;
+    this.within[paused ? "pause" : "resume"]?.();
   }
   close(code: number, reason?: string) {
     allowed(!this.over && !this.isGone, "closed after the end");
     this.closedWith = reason === undefined ? { code } : { code, reason };
+    this.within.close?.();
   }
   cut() {
     allowed(!this.wasCut && !this.isGone, "cut after the end");
     this.wasCut = true;
+    this.within.cut?.();
   }
   drain(count = Infinity) {
     for (let i = 0; i < count && this.lefts.length > 0; i++) this.lefts.shift()!();

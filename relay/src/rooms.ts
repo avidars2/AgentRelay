@@ -3,32 +3,16 @@
 // forwards. It sees sizes, numbers and times.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { channelVersion, subprotocols } from "../../dashboard/src/live/contracts/channel.js";
-import { exactBytes, type Claim, type Timers } from "./claim.js";
+import { createStore, exactBytes, type Claim, type Store, type Timers } from "./claim.js";
+import { createLines, type Accept, type Line } from "./socket.js";
 import {
   closeCodes, digestBytes, encode, lastNumber, readFromService, relayLimits as limits, replacedReason,
   type FromRelay, type KnockEntry, type Purpose
 } from "./wire.js";
 
-// One open WebSocket, as the core needs it. Whoever joins the core to a server makes it.
-export type Socket = {
-  // One binary message. left() runs once, when the bytes have left this process.
-  send(bytes: Uint8Array, left: () => void): void;
-  // No message comes after this but those that were read already.
-  pause(): void;
-  resume(): void;
-  // Closes after everything that was sent before has left.
-  close(code: number, reason?: string): void;
-  // Ends the socket at once and drops what waits in it.
-  cut(): void;
-};
-export type Receiver = { message(bytes: Uint8Array, binary: boolean): void; closed(): void };
-// Answers the upgrade with 101 and this one subprotocol. It does so in the same turn, or
-// gives null because the socket has closed meanwhile. No extension may be agreed.
-export type Accept = (protocol: string, receiver: Receiver) => Socket | null;
-
 // Kinds of refusals and of ends that the log counts. None names a room, a browser or a value.
 export type Refused = "names" | "origin" | "noService" | "knock" | "limit" | "otherVersion" | "socketGone"
-  | "claim" | "oldClaim" | "roomHeld"
+  | "claim" | "oldClaim" | "claimsTooOften" | "roomHeld"
   | "notAdmitted" | "badMessage" | "tooFast" | "noPlace" | "slow" | "waiting";
 export type LinkEnd = "replaced" | "closed" | "badEnvelope" | "silent" | "numbersUsed" | "relayStops";
 export type LogEntry =
@@ -42,50 +26,39 @@ export type RoomsOptions = {
   origin: string;
   now(): number;
   timers: Timers;
+  // Runs the work now, or after what is under way. So nothing changes in the middle of it.
+  event(work: () => void): void;
   log(entry: LogEntry): void;
   count(kind: Refused): void;
   // The highest number of a browser on one link. Tests lower it.
   lastNumber?: number;
 };
 
-// Fills evenly up to `most`. A clock that gives no number earns nothing.
-type Store = { take(amount: number, now: number): boolean };
-function createStore(most: number, perSecond: number, start: number): Store {
-  let level = most;
-  let at = start;
-  return {
-    take(amount, now) {
-      if (!Number.isFinite(now)) return false;
-      level = Math.min(most, level + Math.max(0, now - at) * perSecond / 1000);
-      at = now;
-      if (level < amount) return false;
-      level -= amount;
-      return true;
-    }
-  };
-}
-
-type Knock = { digest: Uint8Array; purpose: Purpose; waiting: number; admitted: number; opens: Store };
+// `id` names the digest also after the list was sent anew.
+type Knock = { id: string; digest: Uint8Array; purpose: Purpose; waiting: number; admitted: number; opens: Store };
 type Item = { bytes: Uint8Array; kind: "open" | "data" | "closed"; cost: number };
 type Browser = {
-  room: Room; link: Link; knock: Knock; n: number; socket: Socket;
+  room: Room; link: Link; knock: Knock; n: number; line: Line;
   // Messages pass in both directions. False once either side or the relay has ended it.
   live: boolean;
   admitted: boolean;
   // The service may still name it. It keeps its place so long.
   placed: boolean;
-  socketOver: boolean;
+  // "closed" is on its way to the service or not needed.
+  reported: boolean;
   opened: number;
   // Waits for its turn on the way to the service, and the cost of the data in it.
   queue: Item[]; queued: number;
   // Cost of what waits in its own socket.
   down: number;
   paused: boolean;
-  messages: Store; volume: Store;
+  // Messages before it was admitted, and the rates that hold from then on.
+  early: number;
+  messages: Store | null; volume: Store | null;
   timer: unknown;
 };
 type Link = {
-  room: Room; socket: Socket; process: Uint8Array; version: number;
+  room: Room; line: Line; process: Uint8Array; version: number;
   over: boolean;
   heardAt: number;
   // Highest number that was given, and the highest that the service was told.
@@ -94,7 +67,7 @@ type Link = {
   knocks: Knock[]; digests: Buffer;
   browsers: Map<number, Browser>;
   admitted: Record<Purpose, number>;
-  turns: Browser[]; ahead: number; pumping: boolean;
+  turns: Browser[]; ahead: number;
   beatWaits: boolean;
   beat: unknown; silence: unknown;
 };
@@ -108,41 +81,12 @@ const largestCost = limits.fromBrowser + limits.messageCost;
 export type BrowserAnswer = 403 | 503 | null;
 
 export function createRooms(options: RoomsOptions) {
-  const { now, timers, count } = options;
+  const { now, timers, count, event } = options;
   const highest = Math.min(options.lastNumber ?? lastNumber, lastNumber);
   const rooms = new Map<string, Room>([...options.rooms].map(id => [id, { link: null, browsers: new Set(), held: 0 }]));
   let held = 0;
 
-  // --- Sockets ---
-
-  function take(accept: Accept, protocol: string, receiver: Receiver): Socket | null {
-    let ready = false;
-    let early = false;
-    let socket: Socket | null = null;
-    try {
-      socket = accept(protocol, {
-        message: (bytes, binary) => { if (ready) receiver.message(bytes, binary); else early = true; },
-        closed: () => { if (ready) receiver.closed(); else early = true; }
-      });
-    } catch {
-      // The upgrade failed. What was thrown may hold the request, so nobody gets it.
-    }
-    if (socket && early) cut(socket);
-    if (!socket || early) {
-      count("socketGone");
-      return null;
-    }
-    ready = true;
-    return socket;
-  }
-  function cut(socket: Socket) {
-    try { socket.cut(); } catch { /* It is over either way. */ }
-  }
-  // Closes with a code, and cuts a socket that has not closed in time. Gives the timer.
-  function shut(socket: Socket, code: number, ms: number, after: () => void, reason?: string): unknown {
-    try { socket.close(code, reason); } catch { /* The timer cuts it. */ }
-    return timers.set(after, ms);
-  }
+  const lines = createLines({ timers, event });
 
   // --- Memory ---
 
@@ -150,20 +94,27 @@ export function createRooms(options: RoomsOptions) {
     room.held += cost;
     held += cost;
   }
-  // Above a limit the browser that holds most is cut, in the room that holds most.
+  // Above a limit the knock that holds most pays with its largest connection, in the room that
+  // holds most. All connections of a knock count together, also those that are ending. So
+  // two browsers with many of them cannot bring down a third one with a single large one.
   function relieve(room: Room) {
     while (room.held > limits.waitingRoom) free(largest(room));
     while (held > limits.waitingRelay) {
       free(largest([...rooms.values()].reduce((most, other) => other.held > most.held ? other : most)));
     }
   }
-  const largest = (room: Room) =>
-    [...room.browsers].reduce((most, other) => other.down + other.queued > most.down + most.queued ? other : most);
+  function largest(room: Room): Browser {
+    const sums = new Map<string, number>();
+    const holds = (browser: Browser) => browser.down + browser.queued;
+    for (const browser of room.browsers) sums.set(browser.knock.id, (sums.get(browser.knock.id) ?? 0) + holds(browser));
+    const [most] = [...sums].reduce((one, other) => other[1] > one[1] ? other : one);
+    return [...room.browsers].filter(browser => browser.knock.id === most).reduce((one, other) => holds(other) > holds(one) ? other : one);
+  }
   function free(browser: Browser) {
     count("waiting");
     dropData(browser);
-    if (browser.live) endBrowser(browser, null);
-    else overAtOnce(browser);
+    endBrowser(browser, null);
+    browser.line.cut();
   }
 
   // --- One browser ---
@@ -173,25 +124,27 @@ export function createRooms(options: RoomsOptions) {
     hold(browser.room, -browser.queued);
     browser.queued = 0;
   }
+  // Its socket has ended, whoever ended it. What it had sent still goes to the service.
   function socketEnded(browser: Browser) {
-    browser.socketOver = true;
+    browser.live = false;
     timers.clear(browser.timer);
     hold(browser.room, -browser.down);
     browser.down = 0;
     tidy(browser);
-  }
-  function overAtOnce(browser: Browser) {
-    if (browser.socketOver) return;
-    socketEnded(browser);
-    cut(browser.socket);
+    report(browser);
   }
   function tidy(browser: Browser) {
-    if (browser.socketOver && !browser.placed) browser.room.browsers.delete(browser);
+    if (browser.line.over && !browser.placed) browser.room.browsers.delete(browser);
+  }
+  function report(browser: Browser) {
+    if (browser.reported) return;
+    browser.reported = true;
+    enqueue(browser, "closed");
   }
   // The service cannot name it any more, so its place is free.
   function giveUpPlace(browser: Browser) {
-    if (!browser.placed) return;
     browser.placed = false;
+    browser.reported = true;
     const { link, knock } = browser;
     link.browsers.delete(browser.n);
     if (browser.admitted) {
@@ -205,16 +158,16 @@ export function createRooms(options: RoomsOptions) {
   function stopHearing(browser: Browser, code: number | null, ms: number = limits.closeMs) {
     browser.live = false;
     timers.clear(browser.timer);
-    if (code === null) overAtOnce(browser);
-    else browser.timer = shut(browser.socket, code, ms, () => overAtOnce(browser));
+    if (code === null) browser.line.cut();
+    else browser.line.close(code, ms);
   }
   // The relay ends it, with a code or at once. The service hears "closed". What the browser
   // had sent and what still waits here is dropped.
   function endBrowser(browser: Browser, code: number | null) {
     if (!browser.live) return;
-    stopHearing(browser, code);
     dropData(browser);
-    enqueue(browser, "closed");
+    stopHearing(browser, code);
+    report(browser);
   }
   function toBrowser(browser: Browser, bytes: Uint8Array) {
     const cost = bytes.length + limits.messageCost;
@@ -224,18 +177,11 @@ export function createRooms(options: RoomsOptions) {
     }
     browser.down += cost;
     hold(browser.room, cost);
-    let gone = false;
-    try {
-      // A copy. The message may be a small part of a large buffer, and would keep all of it.
-      browser.socket.send(new Uint8Array(bytes), () => {
-        if (gone || browser.socketOver) return;
-        gone = true;
-        browser.down -= cost;
-        hold(browser.room, -cost);
-      });
-    } catch {
-      return endBrowser(browser, null);
-    }
+    // A copy. The message may be a small part of a large buffer, and would keep all of it.
+    browser.line.send(new Uint8Array(bytes), () => {
+      browser.down -= cost;
+      hold(browser.room, -cost);
+    });
     relieve(browser.room);
   }
 
@@ -243,7 +189,6 @@ export function createRooms(options: RoomsOptions) {
 
   function enqueue(browser: Browser, kind: Item["kind"], bytes?: Uint8Array) {
     const { link, n, knock } = browser;
-    if (link.over || !browser.placed) return;
     const item: FromRelay = kind === "data" ? { kind, n, bytes: bytes! } : kind === "open" ? { kind, n, digest: knock.digest } : { kind, n };
     const cost = kind === "data" ? bytes!.length + limits.messageCost : 0;
     if (browser.queue.length === 0) link.turns.push(browser);
@@ -254,8 +199,6 @@ export function createRooms(options: RoomsOptions) {
   }
   // One message of each browser in turn, while the socket holds little.
   function pump(link: Link) {
-    if (link.pumping) return;
-    link.pumping = true;
     while (!link.over && link.ahead < limits.linkAhead && link.turns.length > 0) {
       const browser = link.turns.shift()!;
       const item = browser.queue.shift();
@@ -269,36 +212,23 @@ export function createRooms(options: RoomsOptions) {
       toLink(link, item.bytes);
       flow(browser);
     }
-    link.pumping = false;
   }
   function toLink(link: Link, bytes: Uint8Array, after?: () => void) {
     const cost = bytes.length + limits.messageCost;
     link.ahead += cost;
-    let gone = false;
-    try {
-      link.socket.send(bytes, () => {
-        if (gone) return;
-        gone = true;
-        link.ahead -= cost;
-        after?.();
-        pump(link);
-      });
-    } catch {
-      cut(link.socket);
-      endLink(link, "closed", null);
-    }
+    link.line.send(bytes, () => {
+      link.ahead -= cost;
+      after?.();
+      pump(link);
+    });
   }
   // Reading stops while the next message might not fit.
   function flow(browser: Browser) {
     const full = browser.queued + largestCost > limits.waitingService;
     if (!browser.live || full === browser.paused) return;
     browser.paused = full;
-    try {
-      if (full) browser.socket.pause();
-      else browser.socket.resume();
-    } catch {
-      endBrowser(browser, null);
-    }
+    if (full) browser.line.pause();
+    else browser.line.resume();
   }
 
   // --- The link ---
@@ -316,35 +246,39 @@ export function createRooms(options: RoomsOptions) {
       if (live) stopHearing(browser, browserCode);
     }
     // Without a code its socket has ended already.
-    if (code !== null) link.silence = shut(link.socket, code, limits.closeMs, () => cut(link.socket), reason);
+    if (code !== null) link.line.close(code, limits.closeMs, reason);
     options.log({ event: "roomLost", by });
   }
-  const silent = (link: Link) => !(now() - link.heardAt < limits.silenceMs);
+  const silent = (link: Link, time: number) => !(time - link.heardAt < limits.silenceMs);
   function watch(link: Link, wait: number) {
-    link.silence = timers.set(() => {
-      if (silent(link)) endLink(link, "silent", closeCodes.silent);
-      else watch(link, Math.max(1, Math.ceil(link.heardAt + limits.silenceMs - now())));
-    }, wait);
+    link.silence = timers.set(() => event(() => {
+      if (link.over) return;
+      const time = now();
+      if (silent(link, time)) endLink(link, "silent", closeCodes.silent);
+      else watch(link, Math.ceil(link.heardAt + limits.silenceMs - time));
+    }), wait);
   }
   function beat(link: Link) {
-    link.beat = timers.set(() => {
+    link.beat = timers.set(() => event(() => {
+      if (link.over) return;
       beat(link);
       // A second one in a socket that does not move would say nothing new.
       if (link.beatWaits) return;
       link.beatWaits = true;
       toLink(link, encode({ kind: "beat" }), () => { link.beatWaits = false; });
-    }, limits.beatMs);
+    }), limits.beatMs);
   }
 
   function fromService(link: Link, bytes: Uint8Array, binary: boolean) {
     if (link.over) return;
-    if (silent(link)) return endLink(link, "silent", closeCodes.silent);
+    const time = now();
+    if (silent(link, time)) return endLink(link, "silent", closeCodes.silent);
     const bad = () => endLink(link, "badEnvelope", closeCodes.badEnvelope);
     const item = binary ? readFromService(bytes) : null;
     if (!item) return bad();
-    link.heardAt = now();
+    link.heardAt = time;
     if (item.kind === "beat") return;
-    if (item.kind === "knocks") return setKnocks(link, item.entries);
+    if (item.kind === "knocks") return setKnocks(link, item.entries, time);
     if (item.n > link.told) return bad();
     const browser = link.browsers.get(item.n);
     // It has ended here, and the service did not know yet.
@@ -356,13 +290,13 @@ export function createRooms(options: RoomsOptions) {
       return;
     }
     if (!browser.live) return;
+    if (late(browser, time)) return notAdmitted(browser);
     if (item.kind === "data") return toBrowser(browser, item.bytes);
     if (browser.admitted) return bad();
-    admit(browser);
+    admit(browser, time);
   }
-  function admit(browser: Browser) {
+  function admit(browser: Browser, time: number) {
     const { link, knock } = browser;
-    if (!(now() - browser.opened < limits.admitMs)) return notAdmitted(browser);
     if (knock.admitted >= admittedOf[knock.purpose] || link.admitted[knock.purpose] >= placesOf[knock.purpose]) {
       count("noPlace");
       return endBrowser(browser, closeCodes.noPlace);
@@ -372,6 +306,18 @@ export function createRooms(options: RoomsOptions) {
     knock.waiting--;
     knock.admitted++;
     link.admitted[knock.purpose]++;
+    browser.messages = createStore(2 * limits.messagesPerSecond, limits.messagesPerSecond, time);
+    browser.volume = createStore(2 * limits.bytesPerSecond, limits.bytesPerSecond, time);
+  }
+  // Looked at wherever the connection is used, because a timer may come late.
+  const late = (browser: Browser, time: number) => !browser.admitted && !(time - browser.opened < limits.admitMs);
+  function waitForAdmit(browser: Browser, wait: number) {
+    browser.timer = timers.set(() => event(() => {
+      if (!browser.live || browser.admitted) return;
+      const time = now();
+      if (late(browser, time)) notAdmitted(browser);
+      else waitForAdmit(browser, Math.ceil(browser.opened + limits.admitMs - time));
+    }), wait);
   }
   function notAdmitted(browser: Browser) {
     count("notAdmitted");
@@ -380,11 +326,12 @@ export function createRooms(options: RoomsOptions) {
 
   // The whole list. A knock that stays keeps its counts, so sending the list again gives
   // nobody new places. The browsers of one that is gone are closed.
-  function setKnocks(link: Link, entries: readonly KnockEntry[]) {
+  function setKnocks(link: Link, entries: readonly KnockEntry[], time: number) {
     const before = link.knocks;
     link.knocks = entries.map(({ digest, purpose }) =>
       before.find(knock => knock.purpose === purpose && Buffer.compare(knock.digest, digest) === 0)
-      ?? { digest, purpose, waiting: 0, admitted: 0, opens: createStore(limits.opensAtOnce, limits.opensPerSecond, now()) });
+      ?? { id: Buffer.from(digest).toString("hex"), digest, purpose, waiting: 0, admitted: 0,
+        opens: createStore(limits.opensAtOnce, limits.opensPerSecond, time) });
     link.digests = Buffer.alloc(emptyPlaces.length);
     link.knocks.forEach((knock, i) => link.digests.set(knock.digest, i * digestBytes));
     for (const browser of [...link.browsers.values()]) {
@@ -409,20 +356,17 @@ export function createRooms(options: RoomsOptions) {
       const holder = room.link;
       if (holder && !claim.takeover && Buffer.compare(holder.process, claim.process) !== 0) return false;
       let link: Link | null = null;
-      const socket = take(accept, subprotocols.room, {
+      const line = lines.take(accept, subprotocols.room, {
         message: (bytes, binary) => fromService(link!, bytes, binary),
-        closed: () => {
-          if (link!.over) timers.clear(link!.silence);
-          else endLink(link!, "closed", null);
-        }
+        over: () => endLink(link!, "closed", null)
       });
       // Its socket has closed meanwhile, so the present holder stays.
-      if (!socket) return true;
+      if (!line) { count("socketGone"); return true; }
       if (room.link) endLink(room.link, "replaced", closeCodes.replaced, replacedReason(claim.process));
       room.link = link = {
-        room, socket, process: claim.process, version: claim.version, over: false, heardAt: now(), last: 0, told: 0,
+        room, line, process: claim.process, version: claim.version, over: false, heardAt: claim.at, last: 0, told: 0,
         knocks: [], digests: emptyPlaces, browsers: new Map(), admitted: { browser: 0, enrol: 0 },
-        turns: [], ahead: 0, pumping: false, beatWaits: false, beat: null, silence: null
+        turns: [], ahead: 0, beatWaits: false, beat: null, silence: null
       };
       watch(link, limits.silenceMs);
       beat(link);
@@ -457,38 +401,31 @@ export function createRooms(options: RoomsOptions) {
         return refuse("noService");
       }
       if (link.version !== channelVersion) {
-        let timer: unknown;
-        const socket = take(accept, protocol!, { message: () => {}, closed: () => timers.clear(timer) });
-        if (socket) {
-          count("otherVersion");
-          timer = shut(socket, closeCodes.otherVersion + link.version, limits.closeMs, () => cut(socket));
-        }
+        let early = 0;
+        const line = lines.take(accept, protocol!, {
+          // It may have sent its first message already. A flood costs it the code.
+          message: () => { if (++early > limits.earlyMessages) line!.cut(); },
+          over: () => {}
+        });
+        count(line ? "otherVersion" : "socketGone");
+        line?.close(closeCodes.otherVersion + link.version, limits.closeMs);
         return null;
       }
 
       let browser: Browser | null = null;
-      const socket = take(accept, protocol!, {
+      const line = lines.take(accept, protocol!, {
         message: (bytes, binary) => fromBrowser(browser!, bytes, binary),
-        closed: () => {
-          browser!.live = false;
-          socketEnded(browser!);
-          // What it had sent still goes to the service, and "closed" after it. If one waits
-          // there already, the first gives up the place and drops the second.
-          enqueue(browser!, "closed");
-        }
+        over: () => socketEnded(browser!)
       });
-      if (!socket) return null;
+      if (!line) { count("socketGone"); return null; }
       browser = {
-        room, link, knock, n: ++link.last, socket, live: true, admitted: false, placed: true, socketOver: false, opened: time,
-        queue: [], queued: 0, down: 0, paused: false, timer: null,
-        messages: createStore(2 * limits.messagesPerSecond, limits.messagesPerSecond, time),
-        volume: createStore(2 * limits.bytesPerSecond, limits.bytesPerSecond, time)
+        room, link, knock, n: ++link.last, line, live: true, admitted: false, placed: true, reported: false, opened: time,
+        queue: [], queued: 0, down: 0, paused: false, early: 0, messages: null, volume: null, timer: null
       };
-      const opened = browser;
       knock.waiting++;
       link.browsers.set(browser.n, browser);
       room.browsers.add(browser);
-      browser.timer = timers.set(() => notAdmitted(opened), limits.admitMs);
+      waitForAdmit(browser, limits.admitMs);
       enqueue(browser, "open");
       return null;
     },
@@ -498,25 +435,41 @@ export function createRooms(options: RoomsOptions) {
       // Places that the service can still name, and connections with those that are ending.
       places: [...rooms.values()].reduce((sum, room) => sum + (room.link?.browsers.size ?? 0), 0),
       browsers: [...rooms.values()].reduce((sum, room) => sum + room.browsers.size, 0),
+      sockets: lines.open(),
       waitingBytes: held
     }),
     stop() {
       for (const { link } of rooms.values()) {
         if (link) endLink(link, "relayStops", closeCodes.relayStops, undefined, closeCodes.relayStops);
       }
+      // Nothing is waited for: not the codes, not a goodbye under way.
+      lines.cutAll();
     }
   };
 
   function fromBrowser(browser: Browser, bytes: Uint8Array, binary: boolean) {
-    if (!browser.live) return;
-    if (!binary || bytes.length === 0 || bytes.length > limits.fromBrowser) {
+    const time = now();
+    const wrong = !binary || bytes.length === 0 || bytes.length > (browser.admitted ? limits.fromBrowser : limits.earlyBytes);
+    const inRate = () => browser.admitted
+      ? browser.messages!.take(1, time) && browser.volume!.take(bytes.length, time)
+      : ++browser.early <= limits.earlyMessages;
+    if (!browser.live) {
+      // It is ending and nobody hears it, but what it sends still costs work.
+      if (wrong || !inRate()) browser.line.cut();
+      return;
+    }
+    if (late(browser, time)) return notAdmitted(browser);
+    if (wrong) {
       count("badMessage");
       return endBrowser(browser, closeCodes.badMessage);
     }
-    const time = now();
-    if (!browser.messages.take(1, time) || !browser.volume.take(bytes.length, time)) {
+    if (!inRate()) {
       count("tooFast");
       return endBrowser(browser, closeCodes.tooFast);
+    }
+    if (browser.queued + bytes.length + limits.messageCost > limits.waitingServiceMost) {
+      count("waiting");
+      return endBrowser(browser, null);
     }
     enqueue(browser, "data", bytes);
     flow(browser);

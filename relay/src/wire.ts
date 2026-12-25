@@ -1,7 +1,7 @@
 // The envelope between relay and service, the close codes and the limits of the relay.
 // docs/ar11/channel.md explains each of them, and tests/ar11-relay-wire.test.ts compares
 // the two. The service will import this file too, so it holds nothing of the relay itself.
-import { claimSizes, sizes } from "../../dashboard/src/live/contracts/channel.js";
+import { claimSizes, handshakeSizes, sizes } from "../../dashboard/src/live/contracts/channel.js";
 
 // First byte of each message. n is the number of a browser on this link, in 4 bytes.
 export const linkKinds = {
@@ -33,6 +33,14 @@ export const relayLimits = {
   admitted: 4,
   waitingForAdmit: 4,
   admitMs: 10_000,
+  // Right claims for one room.
+  claimsAtOnce: 8,
+  claimsPerSecond: 0.2,
+  // Characters of all offered names together. The longest right offer has 110.
+  offered: 512,
+  // Before admission a browser sends messages 1 and 3 of the handshake and nothing else.
+  earlyMessages: 2,
+  earlyBytes: handshakeSizes[2],
   // New connections of one knock.
   opensAtOnce: 8,
   opensPerSecond: 1,
@@ -51,7 +59,9 @@ export const relayLimits = {
   waitingRoom: 16_777_216,
   waitingRelay: 67_108_864,
   // From one browser for the service. Above it the relay stops reading from that browser.
+  // What was read already still comes, up to the second value.
   waitingService: 131_072,
+  waitingServiceMost: 262_144,
   // What the socket to the service holds before the next browser gets its turn.
   linkAhead: 65_536,
   // From a close code until the socket is cut. The longer one is for a browser that the
@@ -173,8 +183,8 @@ function knocksOf(list: Uint8Array): FromService | null {
 }
 
 // "Replaced" names the process of the new holder: 16 bytes as the reason of the close.
-export const replacedReason = (process: Uint8Array) => Buffer.from(process).toString("base64url");
+export const replacedReason = (processId: Uint8Array) => Buffer.from(processId).toString("base64url");
 export function replacedBy(reason: string): Uint8Array | null {
-  const process = Buffer.from(reason, "base64url");
-  return process.length === claimSizes.process && process.toString("base64url") === reason ? new Uint8Array(process) : null;
+  const processId = Buffer.from(reason, "base64url");
+  return processId.length === claimSizes.process && processId.toString("base64url") === reason ? new Uint8Array(processId) : null;
 }

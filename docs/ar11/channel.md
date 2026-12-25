@@ -511,9 +511,15 @@ the upgrade, in this order. So no stranger holds a socket while the relay waits 
 | C5 | This challenge was not used |
 
 A challenge is remembered as used when C0 to C5 have passed, also if the answer is then 409, and
-until its end. One that failed a check is not remembered, or strangers could fill the relay's
+until its end. Only an answer of 429 leaves it unused. One that failed a check is not remembered, or strangers could fill the relay's
 memory. C5 and the remembering are one step with no wait between them, so the same claim sent
 twice at once gives one place.
+
+A room takes 8 right claims at once and one more for every 5 seconds. Beyond that the answer is 429,
+nothing is remembered, and the present holder stays. Like a claim that never reached the relay, such
+a claim is good until its challenge ends. Claims that fail a check do not count here, so nobody without the room key
+can use this up. Whoever has stolen the key fills neither the memory of the relay nor its log: at
+most 14 challenges of one room are remembered at any time, and one place taken makes two lines.
 
 **The answer to a claim that is refused** has no body. Its status tells the service what to do
 (**P12**):
@@ -523,6 +529,7 @@ twice at once gives one place.
 | 403 | C0, C1 or C4 failed | Reports that the room was refused, and waits a minute |
 | 401 | C2, C3 or C5 failed | Asks for a new challenge after its usual wait, which begins at one second |
 | 409 | All checks passed, but another process holds the room and the claim has no takeover | Waits as a replaced service does |
+| 429 | All checks passed, but there were too many right claims for this room | Its usual wait, as after any other answer |
 
 A 401 carries the line `WWW-Authenticate: AgentRelay-Claim`, because HTTP asks for one.
 
@@ -564,8 +571,16 @@ The relay checks in this order. A refusal has no body.
 that is attached to an existing app does not answer requests for other names at all: they belong
 to that app and reach it untouched. There 421 is only for a request without a `Host`, with two of
 them, or with another form of the relay's own name: capitals, a dot at the end or a wrong port.
-A relay that runs as its own app answers `GET /health` with 200 and a fixed body on any name, and
-every other path on another name with 421. **This is an assumption that the owner still confirms.**
+
+**`GET /health`** is the one exception for a relay that runs as its own app. **It is an assumption
+that the owner still confirms.** With exactly one `Host`, whatever name that is, the target exactly
+`/health` without a query and the method `GET`, the answer is 200. Its body is the two bytes `ok`,
+with `Content-Type: text/plain`, `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. It
+is the same whether or not a service is connected. A request over http gets it too and is not sent
+on to https, because the address would hold a name that somebody else chose. No `Host` or two of
+them give 421, as everywhere. Under the relay's own name `/health` with a query gives 404, and
+another method 405 with `Allow: GET`, also `HEAD`. Under another name everything but this one
+request gives 421. An attached relay has no `/health`: under its name that is a 404.
 
 A relay behind a proxy sends a request that came over http on to https, after Q1. It never reads
 a body of the request. The good answer is:
@@ -609,6 +624,9 @@ Everything else gets 403, also a request with no name or an unknown first one. A
 failed as one kind is not tried as another: a right claim beside the names of a browser gives no
 place.
 
+If all offered names together, with the commas and spaces between them, have more than 512
+characters, the answer is 403 before the relay looks at any of them. The longest right offer has 110.
+
 ### Who holds the room
 
 **When the room is taken.** With takeover the present holder is closed as "replaced", but only
@@ -650,7 +668,9 @@ key belongs to which digest, see H4. An enrolment also offers three names, with
 for an enrolment. With the first name of the other kind a knock counts as unknown.
 
 The relay's WebSocket server offers no extension and accepts none, because both ends of the channel
-close when one was agreed.
+close when one was agreed. Its own limit for a message is one byte above the relay's, 33,814 for a
+browser and 65,541 for a service, so that the relay decides and the close code is the one
+[below](#close-codes) and not the 1009 of a library.
 
 ## Between relay and service
 
@@ -680,7 +700,9 @@ relay does with it is noticed by the sealed frames.
   was waiting is dropped.
 - **`knocks`** is the whole list each time. The service sends it when it has taken the room and after
   each change. Until the first one no browser gets in. A digest that stays keeps its counts. The
-  browsers of one that is gone are closed, so the service sends a goodbye before the new list.
+  browsers of one that is gone are closed. So for each of them the service sends its goodbye, then
+  `close`, and then the new list. Without the `close` a goodbye has 5 seconds to leave and not 30.
+  An `open` that was on its way may still name a digest that is gone. That is no fault.
 - **Crossing.** The service may name a browser that has ended without its knowing. The relay ignores
   that. A number that it never told the service ends the link.
 - **Faults.** A text message, an unknown kind, a kind of the other side, a wrong length, another
@@ -691,7 +713,8 @@ relay does with it is noticed by the sealed frames.
 
 **The beat.** Relay and service each send `beat` every 20,000 ms. Either ends the link when nothing
 has come from the other for 60,000 ms, whatever its kind. At exactly 60,000 ms it ends. The relay
-counts by its steady clock. For browsers the sealed beat does this, and the relay takes no part.
+counts by its steady clock. If that gives no number, every bound counts as reached. For browsers the
+sealed beat does this, and the relay takes no part.
 
 When the link ends, all its browsers are closed and the digests are forgotten.
 
@@ -703,7 +726,7 @@ them: only a sealed `bye` is a goodbye of the service.
 | Code | To | Meaning |
 | --- | --- | --- |
 | 1000 | Browser | The service has ended it |
-| 1001 | Both | The relay stops |
+| 1001 | Both | The relay stops. It cuts all sockets right after, so the code may not arrive |
 | 4000 | Service | Replaced. The reason of the close is the process id of the new holder, 22 characters of base64url |
 | 4001 | Service | A fault in the envelope |
 | 4002 | Service | Nothing came for 60 seconds |
@@ -718,40 +741,55 @@ them: only a sealed `bye` is a goodbye of the service.
 | 4500 to 4599 | Browser | Free for the service. None has a meaning yet |
 
 In `close` the service may give 1000 and 4500 to 4599. A browser that is cut for the memory it takes
-gets no code. Where a code is sent, the relay cuts the socket if it is still open 5,000 ms later, or
-30,000 ms later after a `close` of the service, because a goodbye may still be on its way on a slow
-line.
+gets no code. Neither does one that goes on sending after its end, beyond its rate or its sizes.
+Where a code is sent, the relay cuts the socket if it is still open 5,000 ms later, or 30,000 ms
+later after a `close` of the service, because a goodbye may still be on its way on a slow line.
 
 ### Limits of the relay
 
 | Limit | Value | Beyond it |
 | --- | --- | --- |
 | Rooms in the configuration | 1 to 16 | The relay does not start |
+| Offered names of an upgrade | 512 characters together | 403 |
+| Right claims for one room | 8 at once, and one more for every 5 seconds | 429 |
 | Digests in one list | 64 | The link ends |
 | Admitted in one room | 32 browsers and 1 enrolment | 503, or 4104 |
 | Admitted for one knock | 4, for an enrolment 1 | 4104 |
 | Not yet admitted, for one knock | 4 | 503 |
 | Time until `admit` | 10,000 ms. At 10,000 it is over | 4101 |
+| Before `admit`, from one browser | 2 messages of at most 64 bytes | 4103 for a third, 4102 for a longer one |
 | New connections of one knock | 8 at once, and one more for every second | 503 |
-| Message from a browser | 1 to 33,813 bytes | 4102 |
-| Rate from one browser | 120 messages and 524,288 bytes at once, and 60 and 262,144 more for every second | 4103 |
+| Message from an admitted browser | 1 to 33,813 bytes | 4102 |
+| Rate from one admitted browser | 120 messages and 524,288 bytes at once, and 60 and 262,144 more for every second | 4103 |
 | Waiting for one browser | 524,288 bytes, twice the window | That browser is cut |
-| Waiting in one room, in both directions | 16,777,216 bytes | The browser that holds most there is cut |
+| Waiting in one room, in both directions | 16,777,216 bytes | The knock that holds most there loses its largest connection |
 | Waiting in the whole relay, in both directions | 67,108,864 bytes | The same, in the room that holds most |
 | Waiting for the service, from one browser | 131,072 bytes | The relay stops reading from that browser while its next message might not fit |
+| The same, with what was read already | 262,144 bytes | That browser is cut |
 
 **What counts as waiting.** Each message counts 128 bytes more than it is long, or many small ones
 would take memory that no limit sees. A full window of 1,024 small frames still fits. What was
 already handed to the socket of the link does not count.
 
-**A knock whose own places are taken** still gets a connection that is not yet admitted. The
-service then closes the one of that browser that has been silent longest, or refuses the new one with
-a sealed reason. If a room is full with others, that cannot help, and the answer is 503.
+**All connections of one knock count together** when a room or the relay is full, also those that
+are ending. A browser with one large connection does not pay for two others with many small ones.
+
+**Before `admit`** a browser needs messages 1 and 3 of the handshake, and an enrolment has the same
+sizes. So it gets no more, and somebody with a stolen knock but no key sends the service 128 bytes
+for each connection. The rate of an admitted browser begins with its admission.
+
+**A knock whose four places are taken** still gets a fifth to an eighth connection, each not yet
+admitted and with those small limits. Every later one gets 503. When the browser of the new one has
+proven its key (message 3 and H4), the service closes the one of that browser that has been silent
+longest and admits the new one, or refuses it with a sealed reason. If a room is full with others,
+that cannot help, and the answer is 503. **This is a choice that the owner still confirms.** One place
+of the design refused the fifth with 503. A phone that returns would then wait up to a minute for
+its dead tabs.
 
 A place is free again when the service sent `close` or the relay has handed `closed` to the link. All
 rates fill evenly up to their most, by the steady clock. A connection that was refused with 503
-takes nothing from the rate. The relay cannot read frames, so the rate is all that junk costs a
-browser here. The service ends it at the first text that may not come.
+takes nothing from the rate. The relay cannot read frames, so the rate is all that junk costs an
+admitted browser here. The service ends it at the first text that may not come.
 
 ## What the relay sees
 
@@ -876,9 +914,11 @@ The order in which several connections send is no part of the protocol.
 | An upgrade to `/challenge`, `/x` or `/?a=1` with a right claim or knock | 404, and no place is given |
 | An upgrade at `/` with no name, an unknown first one, `agentrelay.room.1` with a second name, or a browser or an enrolment with two or four names. Each with and without a right claim | 403, and no place is given |
 | A browser or an enrolment with three right names and a right claim | The same |
-| A claim that gets 403, 401 or 409 | No body, and the service waits as the table says. Only the 401 has `WWW-Authenticate: AgentRelay-Claim` |
+| A claim that gets 403, 401, 409 or 429 | No body, and the service waits as the table says. Only the 401 has `WWW-Authenticate: AgentRelay-Claim` |
 | A claim that gets 301 to another host, 404, 421, 429, 502 or 503 | The other host hears nothing. A new try with a new challenge after the usual wait |
 | The same claim twice at once | One place. The other gets 401 |
+| Nine right claims for one room at once | The ninth gets 429. It is not remembered, and the present holder stays |
+| Offered names of 513 characters together, and 16,384 that are mostly spaces | 403 |
 | Claims that fail at each of C0 to C4, and one that gets 409 | Only the one with 409 is remembered. The list is empty again after 30 seconds |
 | A claim with takeover that fails a check, and one whose socket closes before it has the place | The present holder stays |
 | Every refusal and error of the relay | The claim header and the offered names are in no log and no error |

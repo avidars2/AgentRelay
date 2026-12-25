@@ -3,11 +3,13 @@
 // The clock, the random bytes, the timers and the log come from outside.
 import { subprotocols } from "../../dashboard/src/live/contracts/channel.js";
 import { createClaims, exactBytes, type Check, type Timers } from "./claim.js";
-import { createRooms, type Accept, type LogEntry, type Refused } from "./rooms.js";
+import { createRooms, type LogEntry, type Refused } from "./rooms.js";
+import type { Accept } from "./socket.js";
 import { relayLimits } from "./wire.js";
 
 export type { Timers } from "./claim.js";
-export type { Accept, LinkEnd, LogEntry, Receiver, Refused, Socket } from "./rooms.js";
+export type { LinkEnd, LogEntry, Refused } from "./rooms.js";
+export type { Accept, Receiver, Socket } from "./socket.js";
 
 export type RelayCoreOptions = {
   // The relay's name: its host in lower case, with :port only if that is not 443.
@@ -35,21 +37,51 @@ export type Upgrade = {
   accept: Accept;
 };
 // What to answer, without a body. Null: accept() was called, and nothing is left to answer.
-export type Answer = { status: 401 | 403 | 409 | 503; headers: Readonly<Record<string, string>> } | null;
+export type Status = 401 | 403 | 409 | 429 | 503;
+export type Answer = { status: Status; headers: Readonly<Record<string, string>> } | null;
 
 export type RelayCore = ReturnType<typeof createRelayCore>;
 
-const statusOf: Record<Check, 401 | 403> = { C0: 403, C1: 403, C2: 401, C3: 401, C4: 403, C5: 401 };
+const statusOf: Record<Check, Status> = { C0: 403, C1: 403, C2: 401, C3: 401, C4: 403, C5: 401, often: 429 };
 
 export function createRelayCore(options: RelayCoreOptions) {
   checkOptions(options);
   const { timers } = options;
-  const started = options.steady();
+  // Infinity for everything that is no number. Each comparison in the relay is written so that
+  // this closes and refuses.
+  const read = () => {
+    try {
+      const time: unknown = options.steady();
+      return typeof time === "number" && Number.isFinite(time) ? time : Infinity;
+    } catch {
+      return Infinity;
+    }
+  };
+  const started = read();
+  if (started === Infinity) throw new Error("The steady clock gives no number.");
   let latest = 0;
   const now = () => {
-    const time = options.steady() - started;
-    if (!Number.isFinite(time)) return Infinity;
-    return latest = Math.max(latest, time);
+    const time = read() - started;
+    return time === Infinity ? time : latest = Math.max(latest, time);
+  };
+
+  // One piece of work at a time. A socket, a timer or the log may call the core from inside a
+  // call of the core. What they tell waits until that is done.
+  let busy = false;
+  const later: (() => void)[] = [];
+  function run<T>(work: () => T): T {
+    busy = true;
+    try {
+      const result = work();
+      for (let next = later.shift(); next; next = later.shift()) next();
+      return result;
+    } finally {
+      busy = false;
+    }
+  }
+  const event = (work: () => void) => {
+    if (busy) later.push(work);
+    else run(work);
   };
   let stopped = false;
 
@@ -67,62 +99,86 @@ export function createRelayCore(options: RelayCoreOptions) {
   }
   function count(kind: Refused) {
     counted.set(kind, (counted.get(kind) ?? 0) + 1);
-    counting ??= timers.set(writeCounts, relayLimits.logMs);
+    counting ??= timers.set(() => event(writeCounts), relayLimits.logMs);
   }
 
   const ids = new Set(options.rooms);
   const claims = createClaims({ name: options.name, rooms: ids, now, random: options.random, timers });
-  const rooms = createRooms({ rooms: ids, origin: options.origin, now, timers, log: write, count,
+  const rooms = createRooms({ rooms: ids, origin: options.origin, now, timers, event, log: write, count,
     ...(options.lastNumber === undefined ? {} : { lastNumber: options.lastNumber }) });
   write({ event: "started" });
 
-  const answer = (status: 401 | 403 | 409 | 503): Answer =>
+  const answer = (status: Status): Answer =>
     ({ status, headers: status === 401 ? { "WWW-Authenticate": "AgentRelay-Claim" } : {} });
 
   return {
     // 56 bytes, or null while the relay can give none. It keeps nothing for them.
     challenge: (): Uint8Array | null => stopped ? null : claims.challenge(),
 
-    // The first offered name alone decides what the request is. One that fails as its kind
-    // is not tried as another.
-    upgrade({ protocols, claims: headers, origins, accept }: Upgrade): Answer {
-      if (stopped) return answer(503);
-      // Several lines of this header mean the same as one with commas.
-      const names = protocols.length === 0 ? [] : protocols.join(",").split(",").map(name => name.replace(/^[ \t]+|[ \t]+$/g, ""));
-      const [first] = names;
-      if (first === subprotocols.room && names.length === 1) {
-        const claim = claims.check(headers);
-        if (typeof claim === "string") {
-          const status = statusOf[claim];
-          count(status === 401 ? "oldClaim" : "claim");
-          return answer(status);
-        }
-        if (rooms.claim(claim, accept)) return null;
-        count("roomHeld");
-        return answer(409);
-      }
-      if ((first === subprotocols.channel || first === subprotocols.enrol) && headers.length === 0) {
-        const status = rooms.browser(names, origins, accept);
-        return status === null ? null : answer(status);
-      }
-      count("names");
-      return answer(403);
+    upgrade(request: Upgrade): Answer {
+      // From inside another call nothing can be decided, and no server asks from there.
+      if (stopped || busy) return answer(503);
+      return run(() => decide(request));
     },
 
     // Numbers for tests and measurements.
     counts: () => ({ ...rooms.counts(), rememberedChallenges: claims.remembered() }),
 
-    // Closes every connection. Sockets that do not close are cut five seconds later.
+    // Closes and cuts every connection. Afterwards no timer and no socket is left. From inside
+    // another call of the core that is so when the outer call has returned.
     stop() {
       if (stopped) return;
       stopped = true;
-      rooms.stop();
-      claims.stop();
-      timers.clear(counting);
-      writeCounts();
-      write({ event: "stopped" });
+      event(() => {
+        rooms.stop();
+        claims.stop();
+        timers.clear(counting);
+        writeCounts();
+        write({ event: "stopped" });
+      });
     }
   };
+
+  // The first offered name alone decides what the request is. One that fails as its kind
+  // is not tried as another.
+  function decide({ protocols, claims: headers, origins, accept }: Upgrade): Answer {
+    const names = namesOf(protocols);
+    const [first] = names;
+    if (first === subprotocols.room && names.length === 1) {
+      const claim = claims.check(headers);
+      if (typeof claim === "string") {
+        const status = statusOf[claim];
+        count(claim === "often" ? "claimsTooOften" : status === 401 ? "oldClaim" : "claim");
+        return answer(status);
+      }
+      if (rooms.claim(claim, accept)) return null;
+      count("roomHeld");
+      return answer(409);
+    }
+    if ((first === subprotocols.channel || first === subprotocols.enrol) && headers.length === 0) {
+      const status = rooms.browser(names, origins, accept);
+      return status === null ? null : answer(status);
+    }
+    count("names");
+    return answer(403);
+  }
+}
+
+// The offered names. Several lines of the header mean the same as one with commas. A text that
+// is longer than any right offer is not looked at: strangers send it, and work on it is theirs
+// to ask for.
+function namesOf(lines: readonly string[]): string[] {
+  const length = lines.reduce((sum, line) => sum + line.length + 1, -1);
+  return lines.length === 0 || length > relayLimits.offered ? [] : lines.join(",").split(",").map(bare);
+}
+// Without the spaces and tabs around it, in one pass from each side.
+function bare(name: string): string {
+  const blank = (at: number) => name[at] === " " || name[at] === "\t";
+  let from = 0;
+  let to = name.length;
+  while (from < to && blank(from)) from++;
+  while (to > from && blank(to - 1)) to--;
+  return name.slice(from, to);
 }
 
 // The errors name the option and not its value.

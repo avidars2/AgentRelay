@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import ts from "typescript";
 import { sizes } from "../dashboard/src/live/contracts/channel.js";
 import {
   closeCodes, encode, lastNumber, linkKinds, purposes, readFromRelay, readFromService, relayLimits, replacedBy,
@@ -17,7 +18,59 @@ import {
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const sources = (folder: string) => readdirSync(folder, { recursive: true, encoding: "utf8" })
   .filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => ({ file: join(folder, file), text: readFileSync(join(folder, file), "utf8") }));
-const importsOf = (text: string) => [...text.matchAll(/\bfrom\s*["']([^"']+)["']|\b(?:import|require)\s*\(?\s*["'`]([^"'`]+)["'`]/g)].map(found => (found[1] ?? found[2])!);
+// Read by the compiler's own parser, so that neither a space nor a comment hides anything.
+const parsed = (text: string) => ts.createSourceFile("file.ts", text, ts.ScriptTarget.Latest, true);
+function importsOf(text: string): string[] {
+  const found: string[] = [];
+  const look = (node: ts.Node) => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) found.push((node.moduleSpecifier as ts.StringLiteral).text);
+    if (ts.isImportTypeNode(node)) found.push(node.argument.getText().slice(1, -1));
+    if (ts.isExternalModuleReference(node)) found.push(node.expression.getText().slice(1, -1));
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText() === "require")) found.push(node.arguments[0]?.getText().slice(1, -1) ?? "");
+    ts.forEachChild(node, look);
+  };
+  look(parsed(text));
+  return found;
+}
+// Names of the surroundings that the relay's files may use. Every other free name is a fault, so
+// a new way to load code, to ask for the time or to reach the network does not need to be known.
+const surroundings = new Set(["Array", "BigInt", "Buffer", "DataView", "Error", "Infinity", "Map", "Math", "Number", "Object", "Set", "URL", "Uint8Array", "undefined"]);
+function forbiddenIn(text: string): string[] {
+  const file = parsed(text);
+  const known = new Set<string>(surroundings);
+  const names: string[] = [];
+  const bad: string[] = [];
+  const bind = (name: ts.Node) => {
+    if (ts.isIdentifier(name)) known.add(name.text);
+    else ts.forEachChild(name, child => { if (ts.isBindingElement(child)) bind(child.name); });
+  };
+  const look = (node: ts.Node) => {
+    if (ts.isTypeNode(node) || ts.isTypeParameterDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node)) return;
+    if (ts.isImportDeclaration(node)) {
+      const names = node.importClause?.namedBindings;
+      if (names && ts.isNamedImports(names)) for (const item of names.elements) known.add(item.name.text);
+      else bad.push(node.getText());
+      return;
+    }
+    if (ts.isImportEqualsDeclaration(node) || ts.isMetaProperty(node) || node.kind === ts.SyntaxKind.ImportKeyword) bad.push(node.getText());
+    if (ts.isExportDeclaration(node)) return;
+    if (ts.isVariableDeclaration(node) || ts.isParameter(node)) bind(node.name);
+    if (ts.isFunctionDeclaration(node) && node.name) bind(node.name);
+    // What hangs on a value leads from there to the constructor of all functions.
+    if (ts.isPropertyAccessExpression(node) && (["constructor", "__proto__"].includes(node.name.text) || node.getText() === "Math.random")) bad.push(node.getText());
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) bad.push(node.getText());
+    if (ts.isIdentifier(node)) {
+      const { parent } = node;
+      const label = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
+        || (ts.isBindingElement(parent) && parent.propertyName === node) || (ts.isMethodDeclaration(parent) && parent.name === node)
+        || (ts.isGetAccessorDeclaration(parent) && parent.name === node);
+      if (!label) names.push(node.text);
+    }
+    ts.forEachChild(node, look);
+  };
+  look(file);
+  return [...bad, ...names.filter(name => !known.has(name))];
+}
 
 test("the document names the kinds, codes and limits of the code", () => {
   const text = readFileSync("docs/ar11/channel.md", "utf8");
@@ -48,13 +101,17 @@ test("the document names the kinds, codes and limits of the code", () => {
     ["Admitted for one knock", `${relayLimits.admitted}, for an enrolment ${relayLimits.enrolments}`],
     ["Not yet admitted, for one knock", `${relayLimits.waitingForAdmit}`],
     ["Time until `admit`", `${n(relayLimits.admitMs)} ms. At ${n(relayLimits.admitMs)} it is over`],
+    ["Offered names of an upgrade", `${relayLimits.offered} characters together`],
+    ["Right claims for one room", `${relayLimits.claimsAtOnce} at once, and one more for every ${1 / relayLimits.claimsPerSecond} seconds`],
+    ["Before `admit`, from one browser", `${relayLimits.earlyMessages} messages of at most ${relayLimits.earlyBytes} bytes`],
     ["New connections of one knock", `${relayLimits.opensAtOnce} at once, and one more for every second`],
-    ["Message from a browser", `1 to ${n(relayLimits.fromBrowser)} bytes`],
-    ["Rate from one browser", `${2 * relayLimits.messagesPerSecond} messages and ${n(2 * relayLimits.bytesPerSecond)} bytes at once, and ${relayLimits.messagesPerSecond} and ${n(relayLimits.bytesPerSecond)} more for every second`],
+    ["Message from an admitted browser", `1 to ${n(relayLimits.fromBrowser)} bytes`],
+    ["Rate from one admitted browser", `${2 * relayLimits.messagesPerSecond} messages and ${n(2 * relayLimits.bytesPerSecond)} bytes at once, and ${relayLimits.messagesPerSecond} and ${n(relayLimits.bytesPerSecond)} more for every second`],
     ["Waiting for one browser", `${n(relayLimits.waitingBrowser)} bytes, twice the window`],
     ["Waiting in one room, in both directions", `${n(relayLimits.waitingRoom)} bytes`],
     ["Waiting in the whole relay, in both directions", `${n(relayLimits.waitingRelay)} bytes`],
-    ["Waiting for the service, from one browser", `${n(relayLimits.waitingService)} bytes`]
+    ["Waiting for the service, from one browser", `${n(relayLimits.waitingService)} bytes`],
+    ["The same, with what was read already", `${n(relayLimits.waitingServiceMost)} bytes`]
   ] as const) assert.ok(row(name).startsWith(`| ${name} | ${value} |`), name);
   assert.equal(relayLimits.opensPerSecond, 1);
   assert.ok(text.includes(`Each message counts ${relayLimits.messageCost} bytes more than it is long`));
@@ -127,22 +184,41 @@ test("the relay takes in one file from outside, asks nobody for time or chance, 
   const shared = "../../dashboard/src/live/contracts/channel.js";
   const outside = new Set<string>();
   const files = sources(join("relay", "src"));
-  assert.deepEqual(files.map(({ file }) => file).sort(), ["claim.ts", "index.ts", "rooms.ts", "wire.ts"].map(file => join("relay", "src", file)));
+  assert.deepEqual(files.map(({ file }) => file).sort(), ["claim.ts", "index.ts", "rooms.ts", "socket.ts", "wire.ts"].map(file => join("relay", "src", file)));
   for (const { file, text } of files) {
     for (const name of importsOf(text)) {
       if (!/^\.\/[a-z]+\.js$/.test(name)) outside.add(name);
     }
-    // Everything of that kind comes in through the options.
-    assert.doesNotMatch(text.replace(/^\s*\/\/.*$/gm, ""), /\bDate\b|\bperformance\b|\bset(Timeout|Interval|Immediate)\b|\bconsole\b|\brandomBytes\b|\bprocess\.(env|std|hrtime|on)|\bimport\(/, file);
+    // Time, chance, timers and sockets come in through the options.
+    assert.deepEqual(forbiddenIn(text), [], file);
   }
   assert.deepEqual([...outside].sort(), [shared, "node:crypto"]);
   assert.deepEqual(importsOf(readFileSync("dashboard/src/live/contracts/channel.ts", "utf8")), []);
   const manifest = JSON.parse(readFileSync("relay/package.json", "utf8")) as Record<string, unknown>;
   assert.equal(manifest.private, true);
-  for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) assert.equal(manifest[field], undefined);
+  // Nothing that npm runs by itself when it installs, packs or publishes.
+  assert.deepEqual(manifest.scripts, { build: "tsc", typecheck: "tsc --noEmit" });
+  for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "bundleDependencies", "bin", "gypfile", "imports"]) assert.equal(manifest[field], undefined);
   for (const { file, text } of [...sources("src"), ...sources(join("dashboard", "src"))]) {
     assert.ok(!importsOf(text).some(name => /(^|\/)relay\/src\/|agentrelay-relay/.test(name)), file);
   }
+});
+
+test("the look at the relay's files finds each way out of them", () => {
+  const outside = "../../src/store.js";
+  for (const text of [`import { a } from "${outside}";`, `import "${outside}";`, `export * from "${outside}";`, `export { a } from "${outside}";`,
+    `import type { a } from "${outside}";`, `import { a } from/* */"${outside}";`, `type A = import("${outside}").A;`, `const a = import("${outside}");`,
+    `const a = import /* */ ("${outside}");`, `import a = require("${outside}");`, `const a = require("${outside}");`]) {
+    assert.ok(importsOf(text).includes(outside), text);
+  }
+  for (const text of ["const name = \"a\"; const a = import(name);", "const name = \"a\"; const a = import (name);", "const name = \"a\"; const a = import/* */(name);",
+    "const a = process.getBuiltinModule(\"fs\");", "const { getBuiltinModule } = process;", "const name = \"a\"; const a = require(name);", "const a = globalThis;",
+    "import * as all from \"node:crypto\";", "import all from \"node:crypto\";", "const a = Math.random();", "const a = fetch(\"x\");", "const a = Date.now();", "const a = performance.now();",
+    "setTimeout(() => {}, 1);", "queueMicrotask(() => {});", "console.log(1);", "const a = eval(\"1\");", "const a = new Function(\"1\");", "const a = (() => {}).constructor(\"1\");",
+    "const a = (() => {})[\"constructor\"](\"1\");", "const a = import.meta.url;", "const a = new WebSocket(\"x\");", "const a = module;"]) {
+    assert.notDeepEqual(forbiddenIn(text), [], text);
+  }
+  assert.deepEqual(forbiddenIn("import { a } from \"node:crypto\"; const b = (c: number) => ({ process: a(c), d: Math.max(b.length, 1) });"), []);
 });
 
 test("the relay's own package builds and runs without the repository", async () => {

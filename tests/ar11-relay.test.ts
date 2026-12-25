@@ -5,7 +5,7 @@ import { afterEach, test } from "node:test";
 import { claimHeader, subprotocols } from "../dashboard/src/live/contracts/channel.js";
 import { closeCodes, encode, relayLimits as limits } from "../relay/src/wire.js";
 import {
-  bytesOf, claimOf, createRig, createTime, entry, faults, made, offer, pageOrigin, roomKey, sha256, statusOf, type Rig, type TestSocket
+  bytesOf, claimOf, createRig, createTime, entry, faults, made, offer, pageOrigin, roomKey, sha256, statusOf, TestSocket, type Rig
 } from "./ar11-relay-kit.js";
 
 afterEach(() => assert.deepEqual(faults.splice(0), []));
@@ -82,7 +82,7 @@ test("a browser that leaves is reported after what it had sent, and one the serv
   service.socket.held = false;
   service.socket.drain();
   assert.deepEqual(service.news(), ["data 1", "data 1", "data 1", "data 1", "data 1", "closed 1"]);
-  assert.deepEqual(rig.core.counts(), { rooms: 1, places: 0, browsers: 0, waitingBytes: 0, rememberedChallenges: 1 });
+  assert.deepEqual(rig.core.counts(), { rooms: 1, places: 0, browsers: 0, sockets: 1, waitingBytes: 0, rememberedChallenges: 1 });
   // The service did not know yet. Nothing of it reaches anybody, and the link stays.
   for (const kind of ["admit", "data", "close"] as const) service.say(kind === "data" ? { kind, n: 1, bytes: bytesOf(5) } : kind === "close" ? { kind, n: 1, code: 1000 } : { kind, n: 1 });
   assert.equal(service.socket.over, false);
@@ -150,10 +150,9 @@ test("a browser that the relay has ended is reported once, without what still wa
 test("bytes that are reported twice as gone count once", () => {
   const { rig, service } = withService();
   const { socket, n } = rig.enter(service, knock);
-  const calls: (() => void)[] = [];
   const twice = (target: TestSocket) => {
     const send = target.send.bind(target);
-    target.send = (bytes, left) => { calls.push(left); send(bytes, () => { left(); left(); }); };
+    target.send = (bytes, left) => { send(bytes, () => { left(); left(); }); };
   };
   twice(socket);
   twice(service.socket);
@@ -257,7 +256,8 @@ test("one knock has four places in a room that is not full", () => {
 
 test("a place is free only when the service has closed it or was told of its end", () => {
   const { rig, service } = withService();
-  const all = Array.from({ length: 4 }, () => rig.enter(service, knock, { admit: false }));
+  const talks = rig.enter(service, knock);
+  const all = [talks, ...Array.from({ length: 4 }, () => rig.enter(service, knock, { admit: false }))];
   assert.equal(statusOf(rig.browser(knock).answer), 503);
   service.socket.held = true;
   // The link stands still after a little more than 64 KiB.
@@ -267,6 +267,89 @@ test("a place is free only when the service has closed it or was told of its end
   assert.equal(statusOf(rig.browser(knock).answer), 503);
   service.socket.drain();
   assert.equal(rig.browser(knock).answer, null);
+
+  // The same for an admitted place.
+  const next = withService();
+  const four = Array.from({ length: 4 }, () => next.rig.enter(next.service, knock));
+  const fifth = next.rig.enter(next.service, knock, { admit: false });
+  next.service.socket.held = true;
+  say(four[0]!.socket, 33_813);
+  say(four[0]!.socket, 33_813);
+  four[1]!.socket.gone();
+  next.service.say({ kind: "admit", n: fifth.n });
+  assert.equal(fifth.socket.closedWith?.code, closeCodes.noPlace);
+  next.service.socket.drain();
+  assert.equal(next.rig.enter(next.service, knock).socket.over, false);
+});
+
+test("before it is admitted a browser sends two messages of at most 64 bytes, the fifth and the eighth too", () => {
+  for (const place of [1, 5, 8]) {
+    const start = () => {
+      const { rig, service } = withService();
+      for (let i = 1; i < Math.min(place, 5); i++) rig.enter(service, knock);
+      for (let i = 5; i < place; i++) rig.enter(service, knock, { admit: false });
+      const entered = rig.enter(service, knock, { admit: false });
+      assert.equal(entered.n, place);
+      service.news();
+      return { rig, service, ...entered };
+    };
+    const a = start();
+    say(a.socket, 64);
+    say(a.socket, 64);
+    assert.equal(a.socket.over, false);
+    say(a.socket, 1);
+    assert.equal(a.socket.closedWith?.code, closeCodes.tooFast);
+    assert.deepEqual(a.service.news(), [`data ${place}`, `data ${place}`, `closed ${place}`]);
+    const b = start();
+    say(b.socket, 65);
+    assert.equal(b.socket.closedWith?.code, closeCodes.badMessage);
+    assert.deepEqual(b.service.news(), [`closed ${place}`]);
+    if (place !== 8) continue;
+    // The ninth is refused, and that takes nothing from the rate: with one more second there is
+    // exactly one place in it again.
+    const c = start();
+    for (let i = 0; i < 50; i++) assert.equal(statusOf(c.rig.browser(knock).answer), 503);
+    c.socket.gone();
+    c.rig.time.advance(1_000);
+    assert.equal(c.rig.browser(knock).answer, null);
+    assert.equal(statusOf(c.rig.browser(knock).answer), 503);
+  }
+  // From its admission on the full sizes and rates hold.
+  const { rig, service } = withService();
+  const { socket } = rig.enter(service, knock, { admit: false });
+  say(socket, 48);
+  say(socket, 64);
+  service.say({ kind: "admit", n: 1 });
+  for (let i = 0; i < 15; i++) say(socket, 33_813);
+  for (let i = 0; i < 105; i++) say(socket, 1);
+  assert.equal(socket.over, false);
+  say(socket, 1);
+  assert.equal(socket.closedWith?.code, closeCodes.tooFast);
+});
+
+test("a connection that is refused with 503 takes nothing from the rate", () => {
+  // Refused because four wait.
+  const { rig, service } = withService();
+  const four = Array.from({ length: 4 }, () => rig.enter(service, knock, { admit: false }));
+  for (let i = 0; i < 20; i++) assert.equal(statusOf(rig.browser(knock).answer), 503);
+  for (const { socket } of four) socket.gone();
+  for (let i = 0; i < 4; i++) assert.equal(rig.browser(knock).answer, null);
+  service.knocks(entry(knock));
+  for (const { n } of service.heard().filter(item => item.kind === "open").slice(4) as { n: number }[]) service.say({ kind: "close", n, code: 1000 });
+  assert.equal(statusOf(rig.browser(knock).answer), 503);
+
+  // Refused because the room is full with others.
+  const knocks = knocksOf(9);
+  const full = withService(knocks);
+  const inside = knocks.slice(0, 8).flatMap(item => Array.from({ length: 4 }, () => full.rig.enter(full.service, item)));
+  for (let i = 0; i < 20; i++) assert.equal(statusOf(full.rig.browser(knocks[8]!).answer), 503);
+  inside[0]!.socket.gone();
+  for (let i = 0; i < 8; i++) {
+    const { socket } = full.rig.enter(full.service, knocks[8]!);
+    assert.equal(socket.over, false);
+    socket.gone();
+  }
+  assert.equal(statusOf(full.rig.browser(knocks[8]!).answer), 503);
 });
 
 test("one knock has four connections that are not admitted, and admitting frees that place", () => {
@@ -298,6 +381,55 @@ test("a browser has 10 seconds until it is admitted, also when the timer is late
   next.rig.time.jump(limits.admitMs);
   next.service.say({ kind: "admit", n: late.n });
   assert.equal(late.socket.closedWith?.code, closeCodes.notAdmitted);
+  // Neither side can use it any longer.
+  for (const use of ["browser", "service"]) {
+    for (const [at, passes] of [[limits.admitMs - 1, true], [limits.admitMs, false]] as const) {
+      const { rig: other, service: its } = withService();
+      const { socket, n } = other.enter(its, knock, { admit: false });
+      its.news();
+      other.time.jump(at);
+      if (use === "browser") say(socket, 48);
+      else its.say({ kind: "data", n, bytes: bytesOf(48) });
+      assert.equal(socket.closedWith?.code, passes ? undefined : closeCodes.notAdmitted);
+      if (use === "browser") assert.deepEqual(its.news(), [passes ? "data 1" : "closed 1"]);
+      else assert.equal(socket.sent.length, passes ? 1 : 0);
+    }
+  }
+});
+
+test("the timer for the admission ends with it, and with the connection", () => {
+  const rig = createRig();
+  const service = rig.service();
+  const knock = made("knock");
+  service.knocks(entry(knock));
+  const before = rig.time.pending();
+  rig.enter(service, knock);
+  assert.equal(rig.time.pending(), before);
+  const leaves = rig.enter(service, knock, { admit: false });
+  const closed = rig.enter(service, knock, { admit: false });
+  assert.equal(rig.time.pending(), before + 2);
+  leaves.socket.gone();
+  assert.equal(rig.time.pending(), before + 1);
+  // Now only the one that cuts it.
+  service.say({ kind: "close", n: closed.n, code: 1000 });
+  assert.equal(rig.time.pending(), before + 1);
+  closed.socket.gone();
+  assert.equal(rig.time.pending(), before);
+});
+
+test("a timer for the admission that runs early ends nobody", () => {
+  const time = createTime();
+  const waits: { run: () => void; ms: number }[] = [];
+  const { rig, service } = withService([knock], { time, timers: { set: (run, ms) => { waits.push({ run, ms }); return time.timers.set(run, ms); }, clear: time.timers.clear } });
+  const a = rig.enter(service, knock, { admit: false });
+  time.jump(limits.admitMs - 1);
+  waits.find(({ ms }) => ms === limits.admitMs)!.run();
+  assert.equal(a.socket.over, false);
+  assert.equal(waits.at(-1)!.ms, 1);
+  service.say({ kind: "admit", n: a.n });
+  time.jump(limits.admitMs);
+  waits.at(-1)!.run();
+  assert.equal(a.socket.over, false);
 });
 
 test("one knock opens eight at once and one more each second, and sending the list again changes nothing", () => {
@@ -398,6 +530,13 @@ test("one browser sends 120 messages at once and 60 more each second", () => {
   assert.equal(socket.closedWith?.code, closeCodes.tooFast);
   assert.equal(service.heard().length, 212);
   assert.deepEqual(service.heard().at(-1), { kind: "closed", n });
+  // Silence saves nothing up beyond 120.
+  const idle = rig.enter(service, knock);
+  rig.time.advance(50_000);
+  for (let i = 0; i < 120; i++) say(idle.socket);
+  assert.equal(idle.socket.over, false);
+  say(idle.socket);
+  assert.equal(idle.socket.closedWith?.code, closeCodes.tooFast);
 });
 
 test("one browser sends 524,288 bytes at once and 262,144 more each second", () => {
@@ -498,29 +637,122 @@ test("16 MiB wait in one room and 64 MiB in the relay, and beyond it the browser
   assert.equal(refusedTimes(rig, "waiting"), 3);
 });
 
-test("what browsers have sent counts for the room too, also after they have gone", () => {
-  const knocks = knocksOf(64);
-  const { rig, service } = withService(knocks);
-  service.socket.held = true;
-  const gone: TestSocket[] = [];
-  // About 97 KiB from each of 4 connections of 64 knocks are more than 16 MiB.
-  for (const item of knocks) {
-    for (let i = 0; i < 4; i++) {
-      const { socket } = rig.browser(item);
-      if (!socket) continue;
-      for (let j = 0; j < 3; j++) say(socket, 33_813);
+test("what browsers have sent counts for the relay too, also after they have gone", () => {
+  const keys = Array.from({ length: 9 }, (_, i) => roomKey(`${i}`));
+  const rig = createRig({ keys });
+  const knocks = knocksOf(8);
+  const services = keys.map(key => {
+    const service = rig.service({ key });
+    service.knocks(...knocks.map(item => entry(item)));
+    return service;
+  });
+  const size = 33_813;
+  let sent = 0;
+  // 288 browsers with about 230 KiB each are a little more than 64 MiB.
+  keys.forEach((key, i) => {
+    const service = services[i]!;
+    const inside = knocks.flatMap(item => Array.from({ length: 4 }, () => rig.enter(service, item, { key }).socket));
+    service.socket.held = true;
+    for (const socket of inside) {
+      for (let j = 0; j < 7; j++) say(socket, size);
+      sent += 7 * (size + cost);
       socket.gone();
-      gone.push(socket);
-      assert.ok(rig.core.counts().waitingBytes <= limits.waitingRoom);
+      assert.ok(rig.core.counts().waitingBytes <= limits.waitingRelay);
     }
+  });
+  assert.ok(sent > limits.waitingRelay);
+  assert.ok(rig.core.counts().waitingBytes > limits.waitingRelay - 300_000);
+  for (const service of services) {
+    service.socket.held = false;
+    service.socket.drain();
   }
-  assert.equal(gone.length, 256);
-  assert.ok(rig.core.counts().waitingBytes > limits.waitingRoom - 200_000);
-  assert.equal(gone.some(socket => socket.wasCut), false);
-  service.socket.held = false;
-  service.socket.drain();
+  assert.deepEqual([rig.core.counts().waitingBytes, rig.core.counts().browsers], [0, 0]);
+});
+
+test("262,144 bytes of one browser wait for the service, and one more message cuts it", () => {
+  const { rig, service } = withService();
+  const { socket } = rig.enter(service, knock);
+  service.socket.held = true;
+  // The first two lie in the socket of the link.
+  for (let i = 0; i < 9; i++) say(socket, 33_813);
+  assert.equal(socket.paused, true);
+  say(socket, limits.waitingServiceMost - 7 * (33_813 + cost) - cost);
+  assert.equal(rig.core.counts().waitingBytes, limits.waitingServiceMost);
+  assert.equal(socket.over, false);
+  say(socket, 1);
+  assert.deepEqual([socket.wasCut, socket.closedWith], [true, null]);
   assert.equal(rig.core.counts().waitingBytes, 0);
-  assert.equal(rig.core.counts().browsers, 0);
+  service.news();
+  service.socket.drain();
+  assert.deepEqual(service.news(), ["closed 1"]);
+});
+
+test("two browsers with many connections do not get a third one cut", () => {
+  const knocks = knocksOf(3);
+  const { rig, service } = withService(knocks);
+  // The third reads slowly and has nearly all that one connection may have.
+  const honest = rig.enter(service, knocks[2]!);
+  fill(service, honest.n, honest.socket);
+  // One of theirs holds next to nothing. The knock pays with its largest, so this one stays.
+  const least = rig.enter(service, knocks[0]!);
+  least.socket.held = true;
+  service.say({ kind: "data", n: least.n, bytes: bytesOf(1) });
+  const theirs: TestSocket[] = [];
+  for (let second = 0; second < 29; second++) {
+    for (const item of knocks.slice(0, 2)) {
+      const { socket, n } = rig.enter(service, item);
+      socket.held = true;
+      // The largest of theirs is smaller than his.
+      for (let i = 0; i < 6; i++) service.say({ kind: "data", n, bytes: bytesOf(65_535) });
+      service.say({ kind: "close", n, code: 1000 });
+      theirs.push(socket);
+    }
+    rig.time.advance(1_000);
+  }
+  // Together they want about 22 MiB, and the room holds 16.
+  assert.equal(theirs.length, 58);
+  assert.equal(theirs.some(socket => socket.wasCut), true);
+  assert.equal(honest.socket.over, false);
+  assert.equal(least.socket.over, false);
+});
+
+test("what a knock has sent counts with what waits for it", () => {
+  const knocks = knocksOf(8);
+  const { rig, service } = withService(knocks);
+  const browsers = knocks.map(item => Array.from({ length: 4 }, () => rig.enter(service, item)));
+  for (const { n, socket } of browsers.slice(0, 7).flat()) fill(service, n, socket);
+  for (const { n, socket } of browsers[7]!) {
+    socket.held = true;
+    for (let i = 0; i < 7; i++) service.say({ kind: "data", n, bytes: bytesOf(65_535) });
+  }
+  service.socket.held = true;
+  for (let i = 0; i < 3; i++) for (const { socket } of browsers[7]!) if (!socket.over) say(socket, 33_813);
+  assert.deepEqual(browsers.map(own => own.filter(({ socket }) => socket.wasCut).length), [0, 0, 0, 0, 0, 0, 0, 1]);
+});
+
+test("what a browser sends after its end is not free", () => {
+  // After a close of the service it has 30 seconds, and the rate goes on.
+  const { rig, service } = withService();
+  const a = rig.enter(service, knock);
+  service.say({ kind: "close", n: a.n, code: 1000 });
+  service.news();
+  for (let i = 0; i < 120; i++) say(a.socket);
+  assert.equal(a.socket.wasCut, false);
+  say(a.socket);
+  assert.equal(a.socket.wasCut, true);
+  const b = rig.enter(service, knock);
+  service.say({ kind: "close", n: b.n, code: 1000 });
+  say(b.socket, 33_814);
+  assert.equal(b.socket.wasCut, true);
+  // One that was never admitted has its two messages.
+  const c = rig.enter(service, knock, { admit: false });
+  service.say({ kind: "close", n: c.n, code: 1000 });
+  say(c.socket, 64);
+  say(c.socket, 64);
+  assert.equal(c.socket.wasCut, false);
+  say(c.socket, 1);
+  assert.equal(c.socket.wasCut, true);
+  assert.deepEqual(service.news(), ["open 2", "open 3"]);
 });
 
 test("the relay stops reading from a browser before 131,072 of its bytes wait, and goes on after", () => {
@@ -648,6 +880,8 @@ test("a fault of the service in the envelope ends its link and all browsers", ()
     ["the number 0", service => service.socket.receiver.message(Uint8Array.of(5, 0, 0, 0, 0), true)],
     ["a second admit", (service, n) => service.say({ kind: "admit", n })],
     ["65,541 bytes", (service, n) => service.socket.receiver.message(encode({ kind: "data", n, bytes: bytesOf(65_536) }), true)],
+    ["the same digest twice", service => service.knocks(entry(knock), entry(knock, "enrol"))],
+    ["a purpose that does not exist", service => service.socket.receiver.message(Uint8Array.of(7, ...sha256(knock), 2), true)],
     ["a code it may not give", (service, n) => service.socket.receiver.message(encode({ kind: "close", n, code: 1006 }), true)]
   ];
   for (const [name, fault] of faults) {
@@ -725,6 +959,13 @@ test("a browser hears the version of a service that has another one, and the ser
   assert.equal(statusOf(rig.browser(made("other")).answer), 403);
   rig.time.advance(limits.closeMs);
   assert.equal(socket!.wasCut, true);
+  // It may have sent its first message in the same moment. A flood is cut.
+  const flood = rig.browser(knock).socket!;
+  say(flood, 48);
+  say(flood, 64);
+  assert.equal(flood.wasCut, false);
+  say(flood, 1);
+  assert.equal(flood.wasCut, true);
   const next = rig.browser(knock).socket!;
   next.gone();
   service.say({ kind: "beat" });
@@ -745,7 +986,11 @@ test("a socket that throws ends its own connection and nothing else", () => {
   assert.deepEqual(service.news(), ["closed 1"]);
   b.socket.close = () => { throw new Error("no"); };
   say(b.socket, 0);
-  b.socket.cut = () => { throw new Error("no"); };
+  // One that cannot be closed is cut at once.
+  assert.equal(b.socket.wasCut, true);
+  const f = rig.enter(service, made("other"));
+  f.socket.cut = () => { throw new Error("no"); };
+  say(f.socket, 0);
   rig.time.advance(limits.closeMs);
   assert.equal(rig.core.counts().browsers, 0);
 
@@ -755,6 +1000,13 @@ test("a socket that throws ends its own connection and nothing else", () => {
   for (let i = 0; i < 6; i++) say(c.socket, 33_813);
   assert.equal(c.socket.wasCut, true);
   service.socket.drain();
+  const e = rig.enter(service, made("other"));
+  e.socket.resume = () => { throw new Error("no"); };
+  for (let i = 0; i < 6; i++) say(e.socket, 33_813);
+  assert.equal(e.socket.paused, true);
+  service.socket.drain();
+  assert.equal(e.socket.wasCut, true);
+  assert.equal(service.news().at(-1), `closed ${e.n}`);
   const d = rig.enter(service, knock);
   service.socket.held = false;
   service.socket.send = () => { throw new Error("no"); };
@@ -865,26 +1117,176 @@ test("a log that throws ends nothing", () => {
   rig.core.stop();
 });
 
-test("a relay that stops closes everything, says so and leaves no timer", () => {
-  const { rig, service } = withService();
+test("a relay that stops closes and cuts every socket at once and leaves no timer", () => {
+  const keys = [roomKey("one"), roomKey("two")];
+  const rig = createRig({ keys });
+  const service = rig.service();
+  service.knocks(entry(knock), entry(made("other")));
   const { socket } = rig.enter(service, knock);
   const waiting = rig.enter(service, knock, { admit: false });
+  // One with a goodbye under way, one that was closed by the relay, one of another version, one that
+  // has gone with messages left, and a replaced service.
+  const goodbye = rig.enter(service, knock);
+  goodbye.socket.held = true;
+  service.say({ kind: "data", n: goodbye.n, bytes: bytesOf(500) });
+  service.say({ kind: "close", n: goodbye.n, code: 1000 });
+  const wrong = rig.enter(service, knock);
+  say(wrong.socket, 0);
+  const old = rig.service({ key: keys[1]!, process: made("old").subarray(0, 16), version: 2 });
+  const second = rig.service({ key: keys[1]!, version: 2, takeover: 1 });
+  second.knocks(entry(knock));
+  const versioned = rig.browser(knock, { key: keys[1]! }).socket!;
+  const gone = rig.enter(service, made("other"));
+  service.socket.held = true;
+  for (let i = 0; i < 4; i++) say(gone.socket, 33_813);
+  gone.socket.gone();
   const claim = claimOf(rig.key, rig.core.challenge()!);
   rig.browser(made("guess"));
+  assert.equal(rig.core.counts().sockets, 8);
   rig.core.stop();
+  assert.equal(rig.time.pending(), 0);
+  assert.deepEqual(rig.core.counts(), { rooms: 0, places: 0, browsers: 0, sockets: 0, waitingBytes: 0, rememberedChallenges: 0 });
+  assert.deepEqual([service.socket, second.socket, socket, waiting.socket].map(item => item.closedWith?.code), [1001, 1001, 1001, 1001]);
+  for (const item of rig.sockets) assert.equal(item.wasCut, item !== gone.socket);
+  assert.equal(old.socket.closedWith?.code, closeCodes.replaced);
+  assert.equal(versioned.closedWith?.code, 4_202);
   rig.core.stop();
-  assert.deepEqual([service.socket, socket, waiting.socket].map(item => item.closedWith?.code), [1001, 1001, 1001]);
   assert.equal(rig.core.challenge(), null);
   assert.equal(statusOf(rig.upgrade([subprotocols.room], [claim]).answer), 503);
   assert.equal(statusOf(rig.browser(knock).answer), 503);
-  assert.deepEqual(rig.log.slice(-3), [{ event: "roomLost", by: "relayStops" }, { event: "refused", kind: "knock", times: 1 }, { event: "stopped" }]);
-  service.socket.gone();
-  socket.gone();
-  assert.equal(rig.time.pending(), 1);
-  rig.time.advance(limits.closeMs);
-  assert.deepEqual([service.socket.wasCut, socket.wasCut, waiting.socket.wasCut], [false, false, true]);
+  assert.equal(rig.log.at(-1)!.event, "stopped");
+  assert.equal(rig.log.filter(item => item.event === "stopped").length, 1);
+  assert.ok(rig.log.some(item => item.event === "refused" && item.kind === "knock" && item.times === 1));
+  // What sockets still tell changes nothing.
+  for (const item of rig.sockets) {
+    item.drain();
+    say(item);
+    item.receiver.closed();
+  }
   assert.equal(rig.time.pending(), 0);
-  assert.deepEqual(rig.core.counts(), { rooms: 0, places: 0, browsers: 0, waitingBytes: 0, rememberedChallenges: 0 });
+});
+
+test("a socket that tells its end from inside a call is not called again and keeps no timer", () => {
+  for (const call of ["send", "pause", "close", "cut"] as const) {
+    const { rig, service } = withService();
+    const { socket, n } = rig.enter(service, knock);
+    service.news();
+    const before = rig.time.pending();
+    socket.within[call] = () => socket.gone();
+    if (call === "send") service.say({ kind: "data", n, bytes: bytesOf(5) });
+    if (call === "close") say(socket, 0);
+    if (call === "pause") {
+      service.socket.held = true;
+      for (let i = 0; i < 6; i++) say(socket, 33_813);
+      service.socket.held = false;
+      service.socket.drain();
+    }
+    if (call === "cut") {
+      socket.held = true;
+      for (let i = 0; i < 9; i++) service.say({ kind: "data", n, bytes: bytesOf(65_535) });
+    }
+    assert.equal(service.news().at(-1), "closed 1", call);
+    assert.deepEqual([rig.core.counts().sockets, rig.core.counts().waitingBytes], [1, 0], call);
+    // One more at most, for the counts of the log.
+    assert.ok(rig.time.pending() <= before + (call === "close" || call === "cut" ? 1 : 0), call);
+  }
+  // The link, and a browser that is told the other version.
+  const { rig, service } = withService();
+  service.socket.within.close = () => service.socket.gone();
+  service.socket.receiver.message(Uint8Array.of(9), true);
+  // Only the challenge of its claim is still remembered.
+  assert.equal(rig.time.pending(), 1);
+  const other = rig.service({ version: 2 });
+  other.knocks(entry(knock));
+  rig.core.upgrade({ protocols: [offer(rig.key, knock)], claims: [], origins: [pageOrigin], accept: (protocol, receiver) => {
+    const socket = new TestSocket(protocol, receiver);
+    socket.within.close = () => socket.gone();
+    return socket;
+  } });
+  assert.equal(rig.core.counts().sockets, 1);
+  // The link with its two timers, the log, and the challenges of two claims.
+  assert.equal(rig.time.pending(), 2 + 1 + 2);
+});
+
+test("whatever a socket or the log does from inside a call of the core, no count is wrong and nothing is left", () => {
+  const knocks = knocksOf(3);
+  type Core = Rig["core"];
+  // All that anybody outside can call, tried from each place where the core calls out.
+  const actions: Record<string, (world: { rig: Rig; core: Core; sockets: TestSocket[] }) => void> = {
+    upgrade: ({ rig, core }) => {
+      const refused = (protocols: string[], claims: string[]) =>
+        assert.equal(statusOf(core.upgrade({ protocols, claims, origins: [pageOrigin], accept: () => assert.fail("accepted inside") })), 503);
+      refused([subprotocols.room], [claimOf(rig.key, core.challenge() ?? new Uint8Array(56), { takeover: 1 })]);
+      refused([offer(rig.key, knocks[0]!)], []);
+    },
+    messages: ({ sockets }) => {
+      for (const socket of sockets) if (!socket.isGone) socket.receiver.message(encode({ kind: "beat" }), true);
+      for (const socket of sockets) if (!socket.isGone && socket.protocol === subprotocols.room) socket.receiver.message(encode({ kind: "knocks", entries: [entry(knocks[0]!)] }), true);
+    },
+    gone: ({ sockets }) => { for (const socket of sockets) if (!socket.isGone) socket.gone(); },
+    left: ({ sockets }) => { for (const socket of sockets) socket.drain(); },
+    time: ({ rig }) => rig.time.advance(70_000),
+    stop: ({ core }) => core.stop(),
+    asks: ({ core }) => { core.challenge(); core.counts(); }
+  };
+  const places = ["accept", "send", "pause", "resume", "close", "cut", "log"] as const;
+  let reached = 0;
+  for (const [name, action] of Object.entries(actions)) {
+    for (const place of places) {
+      for (let skip = 0; skip < 12; skip++) {
+        const title = `${name} in ${place} ${skip}`;
+        let wait = skip;
+        let done = false;
+        const world: { rig: Rig; core: Core; sockets: TestSocket[] } = { rig: null as unknown as Rig, core: null as unknown as Core, sockets: [] };
+        const at = (here: string) => {
+          if (here !== place || done || !world.rig || wait-- > 0) return;
+          done = true;
+          reached++;
+          action(world);
+        };
+        const rig = world.rig = createRig({ log: () => at("log") });
+        world.core = rig.core;
+        const open = (protocols: string[], claims: string[]) => {
+          let socket = null as TestSocket | null;
+          rig.core.upgrade({ protocols, claims, origins: [pageOrigin], accept: (protocol, receiver) => {
+            socket = new TestSocket(protocol, receiver);
+            for (const call of ["send", "pause", "resume", "close", "cut"] as const) socket.within[call] = () => at(call);
+            world.sockets.push(socket);
+            at("accept");
+            return socket;
+          } });
+          return socket;
+        };
+        const tell = (socket: TestSocket | null, item: Parameters<typeof encode>[0] | number) => {
+          if (socket && !socket.isGone) socket.receiver.message(typeof item === "number" ? bytesOf(item) : encode(item), true);
+        };
+        for (let round = 0; round < 2; round++) {
+          const challenge = rig.core.challenge();
+          if (!challenge) break;
+          const link = open([subprotocols.room], [claimOf(rig.key, challenge, { takeover: 1 })]);
+          tell(link, { kind: "knocks", entries: knocks.map(item => entry(item)) });
+          const browsers = knocks.map(item => open([offer(rig.key, item)], []));
+          for (const n of [1, 2]) tell(link, { kind: "admit", n });
+          if (link) link.held = true;
+          for (let i = 0; i < 6; i++) tell(browsers[0]!, 33_813);
+          tell(browsers[1]!, 0);
+          tell(link, { kind: "data", n: 1, bytes: bytesOf(5) });
+          if (browsers[0]) browsers[0].held = true;
+          for (let i = 0; i < 9; i++) tell(link, { kind: "data", n: 1, bytes: bytesOf(65_535) });
+          link?.drain();
+          tell(link, { kind: "close", n: 3, code: 1000 });
+          const counts = rig.core.counts();
+          assert.ok(counts.waitingBytes >= 0 && counts.places <= 3 && counts.rooms <= 1, title);
+        }
+        rig.core.stop();
+        assert.equal(rig.time.pending(), 0, title);
+        assert.deepEqual(rig.core.counts(), { rooms: 0, places: 0, browsers: 0, sockets: 0, waitingBytes: 0, rememberedChallenges: 0 }, title);
+        for (const socket of world.sockets) assert.ok(socket.wasCut || socket.isGone, title);
+        assert.deepEqual(faults.splice(0), [], title);
+      }
+    }
+  }
+  assert.ok(reached > 250, `${reached}`);
 });
 
 test("a day of comings and goings leaves no timer, no byte and no place behind", () => {
@@ -932,5 +1334,5 @@ test("a day of comings and goings leaves no timer, no byte and no place behind",
   service.socket.gone();
   time.advance(limits.logMs);
   assert.equal(time.pending(), 0);
-  assert.deepEqual(rig.core.counts(), { rooms: 0, places: 0, browsers: 0, waitingBytes: 0, rememberedChallenges: 0 });
+  assert.deepEqual(rig.core.counts(), { rooms: 0, places: 0, browsers: 0, sockets: 0, waitingBytes: 0, rememberedChallenges: 0 });
 });
