@@ -398,7 +398,7 @@ approval was lost, which AgentRelay notices when it starts with `--lan`.
   chats you chose this, and name them. With more than 32 they name the first 32 and say how many more there are.
 
 The choice counts for this approval only and for the list that you saw. When the list changes while the dialog is open, the box is
-clear again. If the service has another list than the page, it refuses the approval and changes nothing. Look at the list and decide again.
+clear again. If the service has another list than the page, it refuses the approval and changes nothing. Look at the machine and decide again.
 
 For a chat that is not in the list the stricter setting holds as well. If its working session had ended when the approval was lost,
 that may not be the last one you set. A chat that you revoked here stays out in any case. *Tested with simulated computers and a simulated credential store.*

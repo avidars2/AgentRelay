@@ -672,8 +672,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     approved(machine: string, version: string) {
       const differs = differing(machine), { aside } = facts();
       if (differs?.version !== version) {
-        throw new NotSettled(`The chats of ${nameOf(machine)} whose settings differ are not the ones that you were shown. ` +
-          "Nothing changed. Look at the list and decide again.");
+        throw new NotSettled(`The list of chats of ${nameOf(machine)} whose settings differ is no longer the one that you were shown. ` +
+          "Nothing changed. Look at the machine and decide again.");
       }
       const told = differs.chats.map(({ key, name, tier, paused }) => {
         const lowered = aside.get(key)?.lowered && tier === "A" ? 1 : 0, held = aside.get(key)?.held && paused ? 1 : 0;

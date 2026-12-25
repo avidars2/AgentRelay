@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Outcome } from "../dashboard/src/contracts.js";
 import { paths, proofHeader } from "../dashboard/src/live/contracts/wire.js";
+import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { scripted, until } from "./ar4-devices-kit.js";
@@ -42,7 +43,7 @@ const current = (f: Service, other: Pick<Other, "id">) => ({ currentSettings: ow
 const list = (f: Service, other: Pick<Other, "id">) => ownOf(f, other.id).differing?.chats;
 const none = "0".repeat(64);
 const onlyAgain = "The current settings can be chosen only when the same key is approved again. Nothing changed.";
-const otherList = /^The chats of .+ whose settings differ are not the ones that you were shown\. Nothing changed\. Look at the list and decide again\.$/;
+const otherList = /^The list of chats of .+ whose settings differ is no longer the one that you were shown\. Nothing changed\. Look at the machine and decide again\.$/;
 
 // Up to the lost approval.
 async function lost(t: TestContext) {
@@ -204,28 +205,29 @@ test("the page names the list that it showed, and never a chat or a value", slow
   confirmed(await again(f, other, key, current(f, other)));
 });
 
-test("no other action takes the choice, and no working session ends by the attempt", slow, async t => {
-  const { f, other, line } = await marked(t);
-  await line.does({ grants: [grant(id(0), { left: 8 * hour })] });
-  const { fingerprint } = f.machine(other.id)!;
-  const { id: agent } = f.agent("Mallory");
-  const machine = f.machine(other.id);
-  const direct = f.app.sessions.guardDevices(f.app.tasks, f.app.devices);
-  const stays = () => {
-    assert.deepEqual([f.agent("Mallory").id, f.agent("Mallory").session !== null, f.machine(other.id)!.trust, ownOf(f, other.id)], [agent, true, "paired", machine!.own]);
-  };
+// Three lines refuse it, and each one does so without the other two.
+for (const line of ["schema", "guard", "provider"]) test(`no other action takes the choice, by the ${line} alone, and no working session ends by the attempt`, slow, async t => {
+  const { f, other, line: link } = await marked(t);
+  await link.does({ grants: [grant(id(0), { left: 8 * hour })] });
+  const machine = f.machine(other.id)!, { id: agent } = f.agent("Mallory");
+  // A provider that takes everything, so only the guard before it can refuse.
+  let reached = 0;
+  const { devices } = f.app;
+  const guard = f.app.sessions.guardDevices(f.app.tasks, { list: () => devices.list(), capability: () => devices.capability(),
+    act: async () => { reached++; return { status: "confirmed", duplicate: false, version: 1, summary: "Done." }; } });
   for (const action of ["trust", "revoke", "forget", "own", "disown"] as const) {
-    refused(await f.submit({ kind: "device", machineId: other.id, action, fingerprint, currentSettings: none }), "invalid");
-    stays();
-    // Nor do the parts behind the schema of the page.
-    const past = { kind: "device", machineId: other.id, action, fingerprint, currentSettings: none, operationId: `past-${action}`, expectedVersion: 0 } as const;
-    refused(await direct.act(past), "invalid");
-    refused(await f.app.devices.act(past), "invalid");
-    stays();
+    const intent = { kind: "device", machineId: other.id, action, fingerprint: machine.fingerprint, currentSettings: none, operationId: `op-${action}`, expectedVersion: 0 } as const;
+    if (line === "schema") assert.deepEqual(parseIntent(intent), { problem: "This action is not valid." });
+    refused(line === "schema" ? await f.submit(intent) : line === "guard" ? await guard.act(intent) : await devices.act(intent), "invalid");
+    assert.deepEqual([f.agent("Mallory").id, f.agent("Mallory").session !== null, f.machine(other.id)!.trust, ownOf(f, other.id)], [agent, true, "paired", machine.own]);
   }
-  // Nothing about its key is open.
-  refused(await again(f, other, fingerprint, { currentSettings: none }), "stale");
-  stays();
+  assert.equal(reached, 0);
+});
+
+test("an approval that is not lost takes no choice", slow, async t => {
+  const { f, other } = await marked(t);
+  refused(await again(f, other, f.machine(other.id)!.fingerprint, { currentSettings: none }), "stale");
+  assert.equal(ownOf(f, other.id).counts, true);
 });
 
 for (const first of ["without", "with"]) test(`a choice counts for one approval, after one ${first} it`, slow, async t => {

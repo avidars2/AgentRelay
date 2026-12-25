@@ -387,11 +387,11 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
         capability: () => devices.capability(),
         async act(intent) {
           const { machineId, action } = intent;
+          // Refused here as well, before a session ends and whatever the provider would say.
+          if (intent.currentSettings && action !== "accept_change") return { status: "denied", code: "invalid", message: "This action is not valid." };
           // The provider refuses to change the machine that runs the service.
           const machine = devices.list().find(item => item.id === machineId);
           if (machine?.host) return devices.act(intent);
-          // Nor does it take this with another action. Asked first, before a session ends.
-          if (intent.currentSettings && action !== "accept_change") return devices.act(intent);
           const open = machine?.identityWarning;
           // A decision about an open warning must name exactly that one. It is
           // checked before any session ends, so a refusal changes nothing.

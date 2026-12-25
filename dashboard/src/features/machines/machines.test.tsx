@@ -704,7 +704,8 @@ test("the choice is off again whenever the list changes while the dialog is open
   expect(dialog().getByRole("region", { name: "Settings that differ" })).toHaveTextContent(/Iris\. Kept/);
   expect(screen.getByRole("dialog")).not.toHaveTextContent("Sable. Kept");
   await user.click(dialog().getByRole("checkbox", { name: /compared this fingerprint/ }));
-  answers.push({ status: "denied", code: "stale", message: "Not the list." }, { status: "denied", code: "stale", message: "Not the list." });
+  const message = "The list of chats of Build laptop whose settings differ is no longer the one that you were shown. Nothing changed. Look at the machine and decide again.";
+  answers.push({ status: "denied", code: "conflict", message: "Not now." }, { status: "denied", code: "stale", message });
   await user.click(dialog().getByRole("button", { name: "Approve again" }));
   expect(sent[0]).not.toHaveProperty("currentSettings");
   // He looks at the new list and decides again.
@@ -712,6 +713,7 @@ test("the choice is off again whenever the list changes while the dialog is open
   expect(dialog().queryByRole("status")).toBeNull();
   await user.click(dialog().getByRole("button", { name: "Approve again" }));
   expect(sent[1]).toMatchObject({ currentSettings: second });
+  expect(dialog().getByRole("alert")).toHaveTextContent(message);
   await show(view());
   expect(dialog().queryByRole("checkbox", { name: "Use the current settings" })).toBeNull();
   expect(screen.getByRole("dialog")).toHaveTextContent("No chat of Build laptop has settings that differ any more, so there is nothing to choose.");
