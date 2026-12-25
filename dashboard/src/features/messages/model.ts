@@ -4,7 +4,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { busyBefore, endedOf, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 import { reachOfYours } from "../../shared/own-text";
-import { plainText } from "../../shared/plain-text";
+import { plainLine } from "../../shared/plain-text";
 
 // One conversation per address. A group is the same in any order.
 export const addressKey = (to: Address) =>
@@ -165,7 +165,4 @@ export const countDeliveries = (messages: Message[], state: Delivery["state"]) =
   messages.reduce((sum, message) => sum + message.deliveries.filter(item => item.state === state).length, 0);
 
 // One line of plain text for lists and quotes.
-export function excerpt(text: string, limit = 90) {
-  const line = text.replace(/\s+/g, " ").trim();
-  return plainText(line.length > limit ? line.slice(0, limit - 1).trimEnd() + "…" : line);
-}
+export const excerpt = (text: string, limit = 90) => plainLine(text, limit);

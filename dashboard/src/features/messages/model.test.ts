@@ -148,10 +148,16 @@ test("characters that hide or turn text around are drawn, and lines, tabs and em
   expect(plainText(whole)).toBe(whole);
   // The same characters where no emoji needs them.
   expect(plainText("pass\u200dword\ufe0f")).toBe("pass\\u200dword\\ufe0f");
-  // A flag and a keycap need it, a digit alone does not, or two names would look the same.
-  for (const emoji of ["\u{1f1e8}\u{1f1ed}\ufe0f", "2\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3"]) expect(plainText(emoji)).toBe(emoji);
+  // A keycap needs it. A digit alone and a flag never do, or two names would look the same.
+  expect(plainText("\u{1f1e8}\u{1f1ed} \u{1f1e8}\u{1f1ed}\ufe0f")).toBe("\u{1f1e8}\u{1f1ed} \u{1f1e8}\u{1f1ed}\\ufe0f");
+  for (const emoji of ["2\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3"]) expect(plainText(emoji)).toBe(emoji);
   for (const sign of ["2", "#", "*"]) expect(plainText(`Builder ${sign}\ufe0f`)).toBe(`Builder ${sign}\\ufe0f`);
   expect(excerpt("a\u202eb")).toBe("a\\u202eb");
+  // These three count as spaces, and still hide something.
+  expect(excerpt("\ufeffone\u2028two\u2029")).toBe("\\ufeffone\\u2028two\\u2029");
+  // A cut leaves no half of a character, and nothing hidden at its end.
+  expect(excerpt("abc\u{1f4bb}def", 5)).toBe("abc\u{1f4bb}…");
+  expect(excerpt("abc\u{1f469}\u200d\u{1f4bb}def", 6)).toBe("abc\u{1f469}\\u200d…");
 });
 
 test("labels name the human, the kind and the address", () => {

@@ -372,7 +372,8 @@ It then says that there is none at that moment, that only `join` and `status` wo
 
 The answer to `send` and `reply` says that `queued` is the state at that moment, as long as the message waits for its reader. The same call again with its `opId` shows the state at that time.
 With `delivered` it says that the reader's chat got the message as the answer to its own `inbox` or `wait` call, and that nothing says whether it was understood. The description
-of `send` says the same, that `acknowledged` means that this chat also called `acknowledge` or `reply`, and that any other state has a reason to read. An answer to the operator is `delivered` at once, which only means that the dashboard shows it.
+of `send` says the same, that `acknowledged` means that this chat also called `acknowledge` or `reply`, and that any other state has a reason to read. For an answer to the operator, `delivered` only means that the dashboard shows it. It is so at once on this computer. When he wrote
+on another computer of his, a second entry in `deliveries` says when the answer is there. Neither gets the words about a chat.
 When a freeze, a pause or used-up usage refuses the message, the answer says that nothing was stored and when to send it again. After used-up usage
 the chat first calls `report_usage`, because only a new report lifts that refusal.
 When `toAgent` names no agent, the answer says that it takes an id and that `status` lists the ids.

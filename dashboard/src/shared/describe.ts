@@ -1,8 +1,8 @@
 import type { Intent, WorkspaceView } from "../contracts";
-import { plainText } from "./plain-text";
+import { plainLine, plainText } from "./plain-text";
 import { secretMessage, secretsIn } from "./secret";
 
-const short = (text: string) => plainText(text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
+const short = (text: string) => plainLine(text, 60);
 
 // The action and its target in a few words, to tell one request from another.
 export function describeIntent(view: WorkspaceView, intent: Intent): string {

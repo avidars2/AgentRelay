@@ -564,13 +564,18 @@ test("his text reaches a chat of the other computer under his name and that comp
   assert.deepEqual([text!.from, text!.kind, text!.ack], [{ agent: "operator", name: null, role: null, tier: null, computer: "Studio", place: "own computer", orchestrator: false, limit: null,
     statement: "The operator sent this message from another computer, which he marked as his own. That computer says that he wrote it there." }, "instruction", true]);
   await becomes(host, "Are you there?", "delivered");
-  await iris.call("reply", { opId: opId(), message: text!.message, text: "Yes" });
+  // The first entry is the operator here, delivered at once. The connector goes by that one.
+  const yes = { opId: opId(), message: text!.message, text: "Yes" };
+  const entries = async () => (await iris.call("reply", yes)).deliveries!.map(({ agent, state }) => [agent, state]);
+  const [first, second] = await entries();
+  assert.deepEqual([first, second![0]], [["operator", "delivered"], `operator@${hostId}`]);
   await until(() => host.view().messages.some(item => item.text === "Yes"), "the answer");
   const [asked, answer] = host.view().messages;
   assert.deepEqual([answer!.sender, answer!.to, answer!.replyTo, answer!.deliveries[0]!.state],
     [irisThere, { kind: "agent", id: "operator" }, asked!.id, "delivered"]);
   await until(() => away.view().messages[1]!.deliveries.every(item => item.state === "delivered"), "both deliveries");
   assert.deepEqual(away.view().messages[1]!.deliveries.map(item => item.agent), ["operator", `operator@${hostId}`]);
+  assert.deepEqual(await entries(), [["operator", "delivered"], [`operator@${hostId}`, "delivered"]]);
   await becomes(host, "Are you there?", "acknowledged");
   // He goes on from the answer, and it is still one conversation there.
   await tell(host, irisThere, "Good", { replyTo: answer!.id });
