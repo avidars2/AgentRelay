@@ -878,7 +878,24 @@ test("a late notice is held while everything is frozen or the agent is paused, a
   }
 });
 
-test("a late notice is dropped with its session, with the message and after an hour", async t => {
+test("a late notice waits while the sender is paused, and comes once after it", async t => {
+  const { service, own, fingerprint } = await owed(t);
+  service.hide(fingerprint, true);
+  let said: string | undefined;
+  const next = own.call("listen").then(({ text }) => said = text);
+  const { length } = service.calls("hello");
+  await until(() => service.calls("hello").length >= length + 3, "a few looks");
+  assert.equal(said, undefined);
+  service.hide(fingerprint, false);
+  assert.equal(await next, notice);
+  const before = service.calls("wait").length;
+  const later = own.call("listen");
+  await until(() => service.calls("wait").length >= before + 2, "the next waits");
+  service.expire(fingerprint);
+  assert.match((await later).text, /has ended/);
+});
+
+test("a late notice is dropped with its session and after an hour, and not given for a withdrawn message", async t => {
   const cases: [string, object, (service: Awaited<ReturnType<typeof fakeChatService>>, fingerprint: string) => void, RegExp][] = [
     ["ended", {}, (service, fingerprint) => service.expire(fingerprint), /has ended/],
     ["a new session", {}, (service, fingerprint) => service.renew(fingerprint), /has ended/],

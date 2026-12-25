@@ -296,7 +296,8 @@ export class Chat {
     const { agent, held, waiting } = answer as { agent?: { id: unknown } | null; held?: unknown; waiting?: unknown };
     const over = performance.now() - this.owed.at >= (this.options.owedMs ?? owedMs) || !agent || agent.id !== this.owed.session;
     if (!over && (held !== null || typeof waiting !== "number")) return false;
-    if (!over && Number(waiting) > 0) return true;
+    // With 0 the message can come back: its sender may only be paused.
+    if (!over) return Number(waiting) > 0;
     this.owed = null;
     return false;
   }

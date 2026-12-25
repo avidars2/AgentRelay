@@ -36,7 +36,7 @@ const frames = z.union([
   call("acknowledge", { message: z.string() })
 ]);
 type Frame = { op: "text"; id: number; call: string; [field: string]: unknown };
-type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged" | "unknown"; repeat: boolean };
+type Text = { message: string; text: string; state: "queued" | "delivered" | "acknowledged" | "unknown" | "hidden"; repeat: boolean };
 export const rolePrompt = { name: "builder", tier: "B", tierMeans: "Ask before work.", prompt: "You are a builder here." };
 type Hold = { id: number; quiet: boolean; end(how: string): void };
 type Client = { fingerprint: string; socket: Socket; hello?: Frame; waits: Hold[]; told: Set<string> };
@@ -220,6 +220,10 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     // A new session of the same key, or a message that no longer waits.
     renew(fingerprint: string) { agents.set(fingerprint, { ...agents.get(fingerprint), id: "a-second" }); },
     withdraw(fingerprint: string) { texts.delete(fingerprint); },
+    // The sender of all that waits is paused, or goes on. Nothing is announced.
+    hide(fingerprint: string, hidden: boolean) {
+      for (const text of box(fingerprint)) if (text.state === (hidden ? "queued" : "hidden")) text.state = hidden ? "hidden" : "queued";
+    },
     // The connection ended while this text was handed over, and its sender is paused.
     lose(fingerprint: string, message: string) { box(fingerprint).find(text => text.message === message)!.state = "unknown"; },
     states: (fingerprint: string) => box(fingerprint).map(text => text.state)
