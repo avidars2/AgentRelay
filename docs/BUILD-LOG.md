@@ -1463,6 +1463,166 @@ Owed by later steps of #49:
 
 Next permitted step: step 4a.
 
+## 2026-12-25 · AR11.3 step 6: the page's side of the sealed channel
+
+Scope: step 6 of #48, on `feat/ar11-step6-browser-side` for `epic/ar11`. A page that a relay serves now
+connects through the sealed channel, shows the view and hands actions over. It needs the record of an
+enrolment, which nothing makes before #49. The service's link to the relay is step 5.
+
+- `remote/keys.ts` reads the record of the browser from IndexedDB. It writes nothing, makes no key and
+  leaves no empty database behind. A record whose private key can be exported is refused.
+- `remote/source.ts` is the live source over the channel. It has the start with its checks, connecting
+  again, the bound of 262,144 bytes, taking an action back after 20 seconds (10 for a freeze and a
+  pause), the states and all texts that the operator can read.
+- `transport.ts` chooses it when the page has the tag of a relay. It is a file of its own in the build,
+  and the local page does not load it.
+- For the frames of #49 there is one listener. Without it such a frame ends the connection.
+- The protocol document has a new section, "What the page does around the channel".
+
+Found while building: a sealed goodbye that comes right before the socket closes was lost, because opening
+a frame takes a moment. The page then waited up to 500 ms for it, and the fix round below removed the cause. An action that was being sealed while the
+tab slept could leave late, so there is a last look at the clocks before a frame leaves.
+
+The test of step 2 that nothing imports the two ends now allows `source.ts` and `keys.ts` to import the
+browser's end. The service's end is still forbidden to every page.
+
+The full root suite passed, 1,628 of 1,628, with 407 of `ar11`. The dashboard has 1,214 unit tests, 60 of them for this
+step, and all passed. Nine browser tests passed in Playwright's headless Chromium 161, on the built page with
+the relay's own policy. Both typechecks and the build are clean. An earlier full run found two mistakes of this step
+against tests of the structure, a test kit in the page's folder and a field named like the door of the relay. Both
+were changed in this step and the tests stayed. In that run one test of `ar12-own.test.ts` also failed after 112
+seconds. It passed with its file alone and in the last run.
+
+In a copy, 103 protections were taken out one by one. Tests catch 95. Tests were extended or added for ten of
+these, and one is caught by a browser test alone. The other eight have a second protection or change nothing that can be seen.
+
+Not run: Safari, Firefox, an iPhone, a real relay with this page, and a slow line.
+
+### For later steps
+
+1. The page has no state for "updating" and none for "waiting for the view". Both are "reconnecting" with
+   the cause `view`, so the page offers no action while it updates. #50 decides what it shows.
+2. The bar and the gate still have texts that say "on this computer" or name the terminal. They are the
+   local page's.
+3. After a sealed goodbye such as `locked` the source clears its view. The app keeps a copy of its own,
+   which #49 has to cover.
+4. A dialog adds a style to the page that the policy stops. The relay's page showed it, and the local
+   service has the same rule for styles. The dialog works. The style should keep the page behind from scrolling, and whether it now scrolls was not tried.
+
+### After the review
+
+A security review said "ready with notes", with two changes before the merge. A second model read the code too. The
+epic with the sign-in of #49 was merged into the branch first.
+
+- What a listener, a watcher or the store throws no longer stops the next connection or the answers to open
+  actions. A `reconnect()` in such a callback gives one connection and no longer two.
+- The page looks at its clocks at least every 5 seconds. After a sleep that only the wall clock saw, an old
+  view was called live for up to a minute.
+- The browser's end opens what has arrived before the socket closed and only then reports the end. Before, it
+  dropped it, so a goodbye was lost. The builder of step 5 found the cause. The wait of 500 ms is gone. The
+  service's end opens each frame when it arrives and does not have this fault.
+- Attempts of one operation that overlap leave it in doubt until the service answers with 200. The name with and
+  without `relay:` is the same operation.
+- A freeze or a pause that was not sent always says to use the computer. A page that has stopped says so.
+- "Try now" is hidden while the connection stands and only the view is missing or old. `Connection` has a new
+  optional field for that, `connected`, which the bar and the gate read.
+- The line for #49 takes only its kinds and never throws. A text that its listener took back no longer ends the
+  connection 20 seconds later. Neither review had this one.
+- A line that stalls counts as held only up to its last message.
+
+Checked after that: both typechecks and the build are clean, the dashboard has 1,236 of 1,236 unit tests, 79 of them for the
+page's side, and the nine browser tests passed. The full root suite ran once: 1,700 of 1,702. Two AR12 tests waited
+too long, one in `ar12-machines-limits.test.ts` and one in `ar12-text-limits.test.ts`. No other assertion failed, and
+both files passed alone, 25 of 25 and 29 of 29. In a copy, 56 faults were planted in what this round added. Tests catch 50.
+The other six have a second guard, or change a moment of less than a millisecond.
+
+Still open for the owner: whether the page should go on slowly after five slow views in place of stopping.
+
+Next permitted step: the merge of this step into the epic.
+
+## 2026-12-25 · AR11.3 step 5: the service's side of the link
+
+Scope: step 5 of #48, on `feat/ar11-step5-service-link` for `epic/ar11`. The service can now hold a
+connection to the relay and serve browsers over it. The shipped program does not do so, and has no
+option for it.
+
+- `src/dashboard/remote/link.ts` is the one connection to the relay: challenge, claim, the list of knocks,
+  the beat, the way back after a loss and the bounds against a relay that keeps to no rule. It also decides
+  whose turn it is to send.
+- `src/dashboard/remote/index.ts` joins the link, the sealed channels of step 2 and the host's door. It checks
+  that the knock and the proven key belong to the same browser, gives out four places for each browser,
+  sends the beats until the door has started, and ends everything within two seconds of a stop.
+- `assemble({ remote })` turns it on. Without the option the folder is not loaded.
+- Of the 8 places for running actions one session has 2 at most. A freeze takes none of them: each session
+  has 2 places of its own for freezes, with no common limit. Ending a freeze counts as any other action.
+- The channel's end of step 2 now also tells how many messages wait and how many have left.
+
+Who may come in is not decided here. `createRemote` is given `arrived`, and without it every browser is
+refused. Enrolments are refused whatever is given. The sign-in of #49 is joined in a later step.
+
+Stricter than the design, or not settled by it:
+
+- An answer to a claim has 10 seconds. A goodbye behind a full window has 10 seconds too. After 429 the
+  service waits at least 5 seconds.
+- A changed list reaches the relay 2 seconds later at the most. In the service it holds at once.
+- A service that was replaced waits 5, 10, 20, 40 and 60 minutes. It never asks for the place of another
+  again until it is started anew. A 409 to a claim with takeover does not count as replaced.
+- The bounds are in the [protocol document](ar11/channel.md), "What the service allows a relay".
+
+A new test starts the built program as a child in every way that starts a service, with a file loaded
+first that makes every program start, outgoing connection, UDP socket and DNS question throw. Each run must
+show that the page and the sign-in work. Then no module of the remote folder may have been loaded, and nothing
+may have been refused. An added connection, an added listener and a loaded remote module each fail it.
+
+Four tests that read the sources changed on purpose, because they said that nothing uses these files yet. They
+now name the files that may.
+
+Checked: both typechecks are clean and `generate.py --check` found the same files. The step has 74 new tests
+in four files. Real sockets are on loopback with a free port. In a copy, 162 changes took out or weakened
+one protection each, and a test fails for 143. For the other 19 a second check stands behind the first, the
+library or Node does the same by itself, or the change cannot be seen from outside.
+
+The full root suite ran once: 1,700 of 1,702 passed. One failure was a new test of this step, over the goodbye
+described below for step 6. The test now gives the browser's end time to open what has arrived, and its file
+passed nine times in a row, four of them with ten busy processes beside it. The other was "a chat can answer
+his text also days later" of AR12, which hit its limit of 60 seconds. Its file alone passed, 43 of 43. The
+full suite was not run again after that change. All `ar11` tests were.
+
+### What the reviews changed
+
+The security review ran a hostile relay and the real one against this step and asked for two changes.
+
+- One enrolled browser could end the link for all others in about a second: nine connections with 120 bad
+  messages each pass 1,000 messages for browsers that are gone. **The bound is now 89,120 and departs from
+  row 6 of E5 of the design, which has 1,000.** It is derived in the code from the relay's own limits, as twice
+  the worst that 8 browsers can bring about. The attack is a test against the real relay.
+- A freeze could get 429 when four other browsers hung, or when two actions of its own browser did. Hence
+  the places for freezes above. The page at this computer is as before, and a test shows 8 at once.
+
+Smaller: the 409 above. A session begun for a line that ended before it came in is given back. A stop that
+runs out of time no longer logs a lost link. New tests cover the certificate and the TLS version of the second
+connection, a new key for a known knock, and a proxy in the environment.
+
+Checked after the merge of `epic/ar11` at abc5022: both typechecks are clean and `generate.py --check` found the
+same files. Nine tests are new. In a copy, 33 changes took out or weakened what this round touched, and a
+test fails for 31. The other two only keep memory from growing. The full root suite ran once: 1,780 of 1,785
+passed, with all of `ar11`. The five others are tests of AR12 in four files that wait for something, and each
+hit its time limit. The run took seven minutes, more than twice the one before it. One after another, the
+four files passed, 84 of 84.
+
+### For later steps
+
+- Step 6: a browser hears `tabs` as its first text when four of its pages are open. It is let in for
+  that goodbye alone.
+- Step 6: the browser's end opens frames in later turns, and its `closed()` drops those that have arrived and
+  are not open yet. So a sealed goodbye is lost when the socket closes right behind it, and the page sees a
+  lost line. A test here failed once in the full suite because of it. Step 6 has to open what has arrived
+  before it reports the close. This step does not change that file.
+- Step 7: the tests' relay in memory and its browser are in `tests/ar11-link-kit.ts`.
+- #49: `arrived` answers in the same turn. An answer that is a promise refuses the browser.
+
+Next permitted step: the review of this one.
+
 ## 2026-12-25 · AR11.5 step 1: the rule for a remote browser
 
 Scope: the first step of #50, on `feat/ar11-50-step1-rule`, for `epic/ar11`. The owner allowed 11.5

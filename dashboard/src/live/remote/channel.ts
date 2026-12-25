@@ -1,6 +1,6 @@
 // The browser's end of the sealed channel, without a network: handshake, frames, parts,
 // reports and the rules on delay of docs/ar11/channel.md. Whoever uses it gives it a
-// socket, both clocks and timers. Nothing uses it yet.
+// socket, both clocks and timers.
 import {
   ageMs, beatText, byeReasons, handshakeMs, headerBytes, kinds, labels, largeAgeMs, lastFrame, pauseMs, reportMs, sizes
 } from "../contracts/channel.js";
@@ -42,7 +42,8 @@ export type BrowserEnd = {
   say(text: string): Said | null;
   // Looks at the clocks. The end has a timer for it. Call it too when the tab wakes.
   look(): void;
-  // The socket closed.
+  // The socket closed. What has arrived before is still opened and handed on, in order, and then
+  // comes the end. Nothing is sent any more, and say() gives null.
   closed(): void;
   // The page ends the connection.
   leave(): void;
@@ -62,6 +63,8 @@ export type BrowserSeams = {
   numbers?: { sent: number; opened: number; heard: number };
 };
 
+// How long what arrived before the close may take. Only Web Crypto that hangs needs so long.
+export const lastWordMs = 2_000;
 // As many windows of frames as unopenedBytes has windows of bytes.
 const unopenedFrames = sizes.unopenedBytes / sizes.windowBytes * sizes.windowFrames;
 
@@ -90,6 +93,8 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   let phase: "handshake" | "welcome" | "open" | "over" = "handshake";
   let ending: Ending | null = null;
   const over = () => phase === "over";
+  // When the socket closed, while something that had arrived still waits to be opened.
+  let shut: Moment | null = null;
   let initiator: ReturnType<typeof createInitiator> | null = createInitiator({ subtle, keys: options.keys,
     servicePublic: options.servicePublic, prologue: join(encoder.encode(labels.channel), new Uint8Array(1), workspace) });
   let keys: TransportKeys | null = null;
@@ -130,7 +135,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     parts = [];
     sentAt.clear();
     timers.clear(timer);
-    if (why.by !== "closed") try { socket.close(); } catch { /* it is over either way */ }
+    if (why.by !== "closed" && !shut) try { socket.close(); } catch { /* it is over either way */ }
     try { options.onEnd(why); } catch { /* it has no other place to go */ }
   }
   function fail(error: unknown) { end(error instanceof Refusal ? error.ending : { by: "failed" }); }
@@ -144,7 +149,8 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   // Looks at the time limit of this moment. False when the connection is over.
   function alive() {
     if (over()) return false;
-    if (phase === "handshake") {
+    if (shut && since(shut) > lastWordMs) end({ by: "closed" });
+    else if (phase === "handshake") {
       if (since(started) > handshakeMs) end({ by: "handshakeMs" });
     } else if (age() > bound()) end({ by: "deadline", check: 6 });
     return !over();
@@ -170,6 +176,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     if (large && large !== "arriving") waits.push(ageMs - since(large));
     const [first] = phase === "open" ? unreported() : [];
     if (first) waits.push(reportMs - since(first.at));
+    if (shut) waits.push(lastWordMs - since(shut) + 1);
     timer = timers.set(look, Math.max(1, Math.ceil(Math.min(...waits))));
   }
   function look() {
@@ -196,10 +203,10 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     if (pumping) return;
     pumping = true;
     try {
-      while (phase === "open" && queue.length) {
+      while (phase === "open" && !shut && queue.length) {
         if (seams.hold) {
           await seams.hold();
-          if (!alive()) return;
+          if (!alive() || shut) return;
         }
         const item = queue[0];
         if (!item) continue;
@@ -213,8 +220,8 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
         new DataView(plain.buffer).setUint32(1, item.seen);
         let sealed: Bytes;
         try { sealed = await sealFrame(subtle, keys!.toService, number, plain); } catch { throw new Refusal("seal"); }
-        // The tab may have slept meanwhile.
-        if (!alive()) return;
+        // The tab may have slept meanwhile, or the socket closed.
+        if (!alive() || shut) return;
         sent = number;
         sentAt.set(number, lastSent = now());
         sentSeen = Math.max(sentSeen, item.seen);
@@ -227,6 +234,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     } catch (error) { fail(error); } finally { pumping = false; }
   }
   function give(message: Bytes) {
+    if (shut) return;
     try { socket.send(message); } catch { throw new Refusal("send"); }
   }
 
@@ -307,7 +315,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   arm();
   return {
     receive(data) {
-      if (!alive()) return;
+      if (shut || !alive()) return;
       const view = data instanceof ArrayBuffer ? new Uint8Array(data) : data instanceof Uint8Array ? new Uint8Array(data) : null;
       if (!view) return end({ by: "text" });
       // An empty message takes memory too.
@@ -323,7 +331,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
       }).catch(fail);
     },
     say(text) {
-      if (phase !== "open" || !alive()) return null;
+      if (phase !== "open" || shut || !alive()) return null;
       const item = enter(text);
       arm();
       return {
@@ -339,7 +347,13 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
       };
     },
     look,
-    closed: () => end({ by: "closed" }),
+    closed() {
+      if (over() || shut) return;
+      if (!unopenedCount) return end({ by: "closed" });
+      shut = now();
+      arm();
+      turn = turn.then(() => end({ by: "closed" }));
+    },
     leave: () => end({ by: "own" }),
     get page() {
       if (phase !== "open") return null;

@@ -473,8 +473,20 @@ test("a remote transport that cannot be created ends the start and leaves no loc
   await (await createHost(options)).stop();
 });
 
+test("the page at this computer has no share of running actions: 8 of one session run at once", async t => {
+  const { host, actions } = await start(t);
+  const page = await signIn(host);
+  const answers: (() => void)[] = [];
+  actions.answer = () => new Promise(done => { answers.push(() => done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." })); });
+  const sent = Array.from({ length: 8 }, (_, i) => call(host, paths.intents, json({ ...freeze, kind: "cancel", operationId: `op-${i}` }, page.write)));
+  for (let i = 0; i < 500 && answers.length < 8; i++) await new Promise(done => setTimeout(done, 10));
+  assert.equal(answers.length, 8);
+  for (const answer of answers) answer();
+  assert.deepEqual((await Promise.all(sent)).map(({ status }) => status), Array(8).fill(200));
+});
+
 // Reads the sources, because a program that does not do something looks like one that failed to.
-test("only proofs.ts makes a proof, and nothing in the service creates a remote transport or takes its door", async t => {
+test("only proofs.ts makes a proof, and only the assembly creates a remote transport, which takes the door it is given", async t => {
   const root = resolve(import.meta.dirname, "../..");
   // Every kind of file that TypeScript or Node would load.
   const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
@@ -486,9 +498,10 @@ test("only proofs.ts makes a proof, and nothing in the service creates a remote 
   // Who names these at all, however the line is written. A file that joins such a list needs a review.
   const naming = (what: RegExp) => [...new Set(places(what))];
   assert.deepEqual(naming(/\bcreateAccess\b/g), host("access", "api", "index"));
+  const [assembly, remote] = [join("src", "dashboard", "assembly.ts"), join("src", "dashboard", "remote", "index.ts")];
   // The sign-in of #49 is given the door. Its rule is the one of proofs.ts, and nothing calls it yet.
   const signIn = join("src", "dashboard", "remote", "browsers.ts");
-  assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), signIn]);
+  assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), signIn, remote]);
   assert.deepEqual(naming(/\bmayAct\b/gi), [...host("access", "index", "requests"), signIn]);
   assert.deepEqual(readFileSync(join(root, signIn), "utf8").match(/.*\bmayAct\b.*/gi),
     ["  const door = options.takeDoor({ mayAct: proofs.allows, history: true, heartbeatMs: beatMs });"]);
@@ -498,10 +511,17 @@ test("only proofs.ts makes a proof, and nothing in the service creates a remote 
   assert.deepEqual(naming(/\bProofNote\b/g), [join("dashboard", "src", "live", "contracts", "service.ts"), ...host("requests")]);
   // The type can only be had by a cast, and there is one.
   assert.deepEqual(places(/\bas\s+(unknown\s+as\s+)?Proof\b|<Proof>/g), [proofs]);
-  // One place takes the door of the relay, for a createRemote that nobody passes. The
-  // text service has a function of the same name.
-  assert.deepEqual(places(/\.relay\b/g).filter(file => file !== join("src", "dashboard", "text", "chats.ts")), host("index"));
-  assert.deepEqual(places(/\bcreateRemote\b/g), host("index", "index"));
+  // One place takes the door of the relay, for a createRemote that only the assembly passes. The
+  // text service has a function of the same name, and remote access an option.
+  assert.deepEqual(places(/(?<!\boptions)\.relay\b/g).filter(file => file !== join("src", "dashboard", "text", "chats.ts")), host("index"));
+  assert.deepEqual(places(/\boptions\.relay\b/g), [remote]);
+  assert.deepEqual(naming(/\bcreateRemote\b/g), [assembly, ...host("index"), remote]);
+  // The assembly loads the folder in one place, only when it is told to, and names its types in another.
+  assert.deepEqual(naming(/["'`][^"'`\n]*\/remote\/[^"'`\n]*["'`]/g).filter(file => file.startsWith("src") && file !== remote), [assembly]);
+  const code = readFileSync(join(root, assembly), "utf8");
+  assert.deepEqual(code.match(/.*\.\/remote\/.*/g)!.map(line => line.trim()), ['import type { Remote, RemoteOptions } from "./remote/index.js";',
+    'const { createRemote } = await import("./remote/index.js");']);
+  assert.match(code, /if \(options\.remote\) \{\n[^}]*const \{ createRemote \} = await import\(/);
   // The host has one rule, the one of this computer: its import and its type.
   assert.deepEqual(places(/\bmayAct\b/gi).filter(file => file === host("index")[0]), host("index", "index"));
   // As a rule of the relay it would allow every action without a proof.

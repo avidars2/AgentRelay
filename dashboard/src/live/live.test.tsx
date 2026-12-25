@@ -33,7 +33,7 @@ afterEach(() => {
 
 function show(hash = "") {
   history.replaceState(null, "", `/${hash}`);
-  const source = connectWorkspace();
+  const source = connectWorkspace() as LiveSource;
   sources.push(source);
   render(<App source={source} />);
   return { source, user: userEvent.setup() };
