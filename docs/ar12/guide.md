@@ -393,6 +393,8 @@ Keep these in mind:
 
 - **No files go along.** The chat works with the files of its own computer. Each computer reserves files only for its own
   tasks, so two tasks can change the same files at the same time. Check that before you hand over a task.
+- **Research and documentation stay on this computer.** Only the owner may check such work, and a chat on the other
+  computer cannot do that. The same holds for a task with text that looks like a password. Give these to a builder here.
 - **Freeze or pause on either computer stops reports too.** The chat reports after you resume.
 - **While the computers are not connected** the chat gets a refusal and tries again later. The task stays with it.
 - **An outcome can be unknown,** for example when the connection ends while the chat starts the task. You settle it on

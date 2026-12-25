@@ -2,12 +2,12 @@
 // are in the field kind. It can be absent for one for a short time, after a crash
 // until the other computer is linked again, so absent never means this computer.
 // elsewhere.test.ts compares the sentences with those of the service.
-import type { Agent, Client, Role, WorkspaceView } from "../contracts";
+import type { Agent, Client, Role, TaskView, WorkspaceView } from "../contracts";
 
 export const ownOperator = "This is a chat on another machine. Its own operator writes to it there. " +
   "Agents here can, where a role communication limit allows it.";
 
-type Known = Pick<Client, "kind" | "machine" | "claims"> | Pick<Agent, "kind" | "machine" | "claims" | "messaging">;
+type Known = Pick<Client, "kind" | "machine" | "claims"> | Pick<Agent, "kind" | "machine" | "claims" | "messaging" | "takesTasks">;
 const machineOf = (view: WorkspaceView, id: string | null) => view.machines.find(item => item.id === id);
 
 // The name of the other computer. Null for every other agent and client, and
@@ -45,12 +45,18 @@ export const onlySupporting: Partial<Record<Role, string>> = {
 // A computer of the operator himself takes tasks, but not at any time.
 export const olderThere = (place: string) => `${place} has an older AgentRelay, which takes no tasks. Update it there first.`;
 export const notReady = (place: string) => `${place} is not connected, or has not said yet that both computers are your own. Try again when it has.`;
-// Why an agent gets no task, or not the primary place of a role. Null if it can.
-export function taskBar(view: WorkspaceView, agent: Known) {
+export const notListed = (place: string) => `${place} does not list this chat as a builder with a working session, so it could do no task. Start its working session there as a builder first.`;
+export const ownerChecks = "Only the owner can check research and documentation, and a chat on another computer cannot do that. Give this task to a builder on this computer.";
+// Why an agent gets no task, this one, or not the primary place of a role. Null if it can.
+export function taskBar(view: WorkspaceView, agent: Known, task?: Pick<TaskView, "check">) {
   const place = elsewhere(view, agent);
   if (place === null) return unsure(view, agent) ? notKnown : null;
   const own = machineOf(view, agent.machine)?.own;
-  return !own?.agreed ? noTasks : !own.counts || own.tasks === undefined ? notReady(place) : own.tasks ? null : olderThere(place);
+  if (!own?.agreed) return noTasks;
+  if (!own.counts || own.tasks === undefined) return notReady(place);
+  if (!own.tasks) return olderThere(place);
+  if ("takesTasks" in agent && agent.takesTasks === false) return notListed(place);
+  return task?.check === "self" ? ownerChecks : null;
 }
 export function primaryBar(view: WorkspaceView, agent: Known, role: Role) {
   const reason = onlySupporting[role];
@@ -69,8 +75,8 @@ export const startsAs = (view: WorkspaceView, agent: Known, role: Role) => prima
 export const filesApart = (place: string) => `No files go to ${place} with a task. Each computer reserves files only for its own tasks, ` +
   "so tasks of the two can change the same files at the same time. Check that yourself.";
 // Why builders are missing from a list of those who can take a task.
-export const leftOut = (view: WorkspaceView) =>
-  [...new Set(view.agents.flatMap(agent => agent.role === "builder" && agent.session && taskBar(view, agent) || []))]
+export const leftOut = (view: WorkspaceView, task?: TaskView) =>
+  [...new Set(view.agents.flatMap(agent => agent.role === "builder" && agent.session && taskBar(view, agent, task) || []))]
     .map(reason => ` ${reason}`).join("");
 
 // writable: the operator can write to it from here, as to a chat of his own computer.

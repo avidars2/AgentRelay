@@ -116,6 +116,8 @@ export function replace({ tx, name }: Step, intent: Body<"replace">, barOf: Task
     try {
       const { job } = seenTask(tx, taskId, taskVersion);
       need((directs ? job.origin : job.owner) === agentId, "forbidden", "It does not belong to that agent.");
+      const unfit = barOf(replacementId, () => job);
+      if (unfit) refuse(...unfit);
       command(tx, {
         op: directs ? "transferOrigin" : "handoff", opId: name(index + 1),
         id: taskId, version: taskVersion, target: replacementId, evidence

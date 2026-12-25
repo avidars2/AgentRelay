@@ -654,9 +654,10 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Linden/ }).first().click();
     await page.getByRole("region", { name: "Details of Linden" }).getByRole("button", { name: "Hand a task to Linden" }).click();
     const hand = page.getByRole("dialog", { name: "Hand a task to Linden" });
-    await hand.getByLabel(/^Task/).selectOption("launch-page");
+    await expect(hand.getByLabel(/^Task/).locator("option[value=launch-page]")).toHaveCount(0);
+    await hand.getByLabel(/^Task/).selectOption("compass-icons");
     await expect(hand).toContainText("Linden works on Design PC. No files go to Design PC with a task.");
-    await hand.getByLabel("What you checked before handing over").fill("Read the notes of Sable.");
+    await hand.getByLabel("What you checked before handing over").fill("Read the notes of Flint.");
     await sound(page);
     await look(page, `${design}-own-hand-over`, true);
     await hand.getByRole("button", { name: "Hand over to Linden" }).click();

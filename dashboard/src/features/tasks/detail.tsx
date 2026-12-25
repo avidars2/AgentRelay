@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Button, Empty, Facts, TaskChip, Unknown } from "../../components/ui";
 import type { TaskView } from "../../contracts";
 import { ago, isOpen, span, type Tone } from "../../shared/format";
-import { elsewhere, filesApart } from "../../shared/elsewhere";
+import { elsewhere, filesApart, ownerChecks, taskBar } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
 import { TaskActions } from "./actions";
 import { checkText, findAgent, findTask, pendingText, waitingOn } from "./model";
@@ -103,6 +103,8 @@ export function TaskDetail() {
   const machine = view.machines.find(item => item.id === findAgent(view, task.owner)?.machine);
   const worker = findAgent(view, task.owner);
   const place = worker && isOpen(task) ? elsewhere(view, worker) : null;
+  const primary = task.owner === null && isOpen(task) ? view.agents.find(agent => agent.role === "builder" && agent.primary) : undefined;
+  const untaken = !!primary && taskBar(view, primary, task) === ownerChecks;
   const waiting = isOpen(task) ? waitingOn(view, task) : [];
   const active = task.activeRevision;
   const person = (agent: string | null, missing: string) => agent === null ? <Unknown>{missing}</Unknown>
@@ -117,6 +119,7 @@ export function TaskDetail() {
     {notes(asOf, task, owner).map(note => <div key={note.title} className="callout" data-tone={note.tone}>
       <strong>{note.title}.</strong> {note.text}
       {note.reason && <p className="task-reason">Recorded reason: {note.reason}</p>}</div>)}
+    {untaken && <div className="callout" data-tone="warn"><strong>The primary builder cannot take it.</strong> {ownerChecks}</div>}
     <Pending task={task} />
     {waiting.length > 0 && active === null && <div className="callout">
       <strong>Waits for {waiting.length === 1 ? "a prerequisite" : `${waiting.length} prerequisites`}.</strong>

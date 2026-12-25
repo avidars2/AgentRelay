@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import type { Claims } from "../contracts";
 import { fixture } from "../fixtures";
-import { elsewhere, notKnown, notReady, noTasks, olderThere, onlySupporting, ownOperator, primaryBar, startsAs, taskBar, unsure } from "./elsewhere";
+import { elsewhere, notKnown, notReady, noTasks, notListed, olderThere, onlySupporting, ownerChecks, ownOperator, primaryBar, startsAs, taskBar, unsure } from "./elsewhere";
 import { extendThere, operatorName, roleThere, tierThere } from "./own";
 
 const source = (name: string) => readFileSync(resolve("../src/dashboard", name), "utf8").replace(/" \+\s*"/g, "");
@@ -24,7 +24,8 @@ test("so are those about a session that another computer of the operator keeps",
   const tier = tierThere({ tier: "${home.tier}" as "B", paused: false }, place);
   for (const sentence of [extendThere(place), roleThere(place), tier]) expect(words).toContain(`\`${sentence}\``);
   // Why such a computer takes no task now.
-  for (const sentence of [olderThere("${to.name}"), notReady("${to.name}")]) expect(words).toContain(`\`${sentence}\``);
+  for (const sentence of [olderThere("${to.name}"), notReady("${to.name}"), notListed("${to.name}")]) expect(words).toContain(`\`${sentence}\``);
+  expect(words).toContain(`"${ownerChecks}"`);
 });
 
 test("a chat of an own computer takes tasks only while both marks count and that computer can", () => {
@@ -34,6 +35,11 @@ test("a chat of an own computer takes tasks only while both marks count and that
   expect([taskBar(view, heron), primaryBar(view, heron, "builder"), primaryBar(view, heron, "reviewer")]).toEqual([null, null, null]);
   expect(primaryBar(view, heron, "orchestrator")).toBe(onlySupporting.orchestrator);
   expect(startsAs(view, heron, "builder")).toMatch(/starts as a supporting builder/);
+  // Not a task that only its owner may check, and none while that computer does not list it.
+  expect([taskBar(view, heron, { check: "self" }), taskBar(view, heron, { check: "review" })]).toEqual([ownerChecks, null]);
+  expect(taskBar(view, { ...heron, takesTasks: false })).toBe(notListed("Build laptop"));
+  expect(primaryBar(view, { ...heron, takesTasks: false }, "builder")).toBe(notListed("Build laptop"));
+  expect(taskBar(view, view.agents.find(item => item.role === "builder" && !elsewhere(view, item))!, { check: "self" })).toBeNull();
   // The other computer has not confirmed the marks yet, so the service refuses still.
   machine.own = { here: true, there: true, counts: true, agreed: true };
   expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([notReady("Build laptop"), notReady("Build laptop")]);

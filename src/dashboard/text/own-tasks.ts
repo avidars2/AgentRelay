@@ -20,7 +20,7 @@ import type { OwnComputers } from "./own.js";
 import type { OwnAnswer, OwnTask } from "./own-frames.js";
 import type { Kinds } from "./router.js";
 import type { Grant, TextRules } from "./rules.js";
-import { outward, shapeOf, taskCodes, textsIn, type BuilderCommand, type TaskCode } from "./task-frames.js";
+import { barredFrom, outward, shapeOf, taskCodes, textsIn, type BuilderCommand, type TaskCode, type TaskJob } from "./task-frames.js";
 
 // Commands of this computer for one other in a minute, below what that one reads.
 export const commandsPerMinute = 60;
@@ -32,7 +32,7 @@ export const answerWithinMs = 8_000;
 export const startsKept = 200;
 
 // Why a command did not leave, or that nobody knows what became of it.
-type HomeCode = "not_own" | "away" | "older_service" | "paused_there" | "frozen_there" | "kept" | "usage" | "busy" | "rate" | "no_answer" | "stopped";
+type HomeCode = "not_own" | "away" | "older_service" | "paused_there" | "frozen_there" | "kept" | "usage" | "busy" | "rate" | "no_answer";
 export type TaskRefusal = TaskCode | HomeCode;
 // The words for the chat are always those of its own service.
 const reasons: Record<TaskRefusal, string> = {
@@ -47,7 +47,6 @@ const reasons: Record<TaskRefusal, string> = {
   busy: "Too many task commands of this chat wait for an answer. Nothing was sent.",
   rate: "Too many task commands for that computer in this minute. Nothing was sent.",
   no_answer: "That computer did not answer.",
-  stopped: "While the command was on its way, this agent or one of the two computers was stopped, its role or tier changed, or its usage was used up. Do no work because of it.",
   invalid: "That computer does not accept this command as written.",
   no_session: "This chat has no working session on that computer.",
   expired: "The working session of this agent has ended. The operator can extend it on this computer.",
@@ -55,7 +54,8 @@ const reasons: Record<TaskRefusal, string> = {
   paused: "The operator paused this agent. No task command passes until it is resumed.",
   untrusted: "The other computer does not trust this one now.",
   not_builder: "Only a builder has tasks on another computer. This agent is none, here or there.",
-  credential: "A text of this command or of the task looks like it holds a password or token. It does not go to another computer.",
+  credential: "A text of this command or of the task looks like it holds a password or token. It does not go to another computer. Tell the user, who can change the task or give it to a builder on its own computer.",
+  owner_checks: "Only the owner can check research and documentation, and that does not work from another computer. Nothing was done. Tell the user, who can give the task to a builder on its own computer.",
   forbidden: "This agent may not do that with this task.",
   held: "The task is on hold. The operator has to resolve that on its computer.",
   terminal: "The task is closed.",
@@ -71,7 +71,10 @@ const reasons: Record<TaskRefusal, string> = {
   unknown_version: "The task has no such version.",
   failed: "That computer met a problem."
 };
-const refusal = (error: TaskRefusal) => ({ error, reason: reasons[error] });
+const refusal = (error: TaskRefusal, reason = reasons[error]) => ({ error, reason });
+// The board may have done it, so for the chat this is no answer either.
+const stopped = () => refusal("no_answer", "While the command was on its way, this agent or one of the two computers was stopped, " +
+  "its role or tier changed, or its usage was used up. Do no work because of it.");
 const lookedAt: Partial<Record<StopCode, TaskCode>> = { expired: "expired", frozen: "frozen", paused: "paused", untrusted: "untrusted" };
 const newWork = ["accept", "start", "acknowledge"];
 // Where each change leads. The board says the same again for a repeat.
@@ -105,6 +108,15 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
 }) {
   // ---- The board: commands of chats of other computers
 
+  // Whether a chat of another computer could never read or never finish this task.
+  function barTo(key: string, id: string): TaskCode | null {
+    let job: TaskJob;
+    try {
+      ({ job } = tasks.request(key, { op: "read", id }) as { job: TaskJob });
+    } catch { return null; } // The command itself is refused for the same reason.
+    return barredFrom(job);
+  }
+
   // Throws nothing. What was not stored is refused, and what was has a receipt.
   function act(machine: string, { from, command }: OwnTask): Pick<OwnAnswer, "error" | "result"> {
     const no = (error: TaskCode) => ({ error, result: null });
@@ -122,6 +134,10 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     // Home lowered it, and that is not done here yet. Or the operator here gave more.
     if (grant.tier > home.tier) return no("not_ready");
     if (textsIn(command).some(hasCredential)) return no("credential");
+    if (newWork.includes(command.op)) {
+      const bar = barTo(key, (command as { id: string }).id);
+      if (bar) return no(bar);
+    }
     let result: Record<string, unknown>;
     try {
       result = tasks.request(key, command);
@@ -190,7 +206,7 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
       if (command.op === "start" && error !== "failed" && !call.again) started.get(session)?.delete(startOf(machine, command.opId));
       return finish(id, refusal(error));
     }
-    if (stoppedMeanwhile(call)) return finish(id, refusal("stopped"));
+    if (stoppedMeanwhile(call)) return finish(id, stopped());
     const parsed = shapeOf(command.op).safeParse(result);
     if (!parsed.success) return finish(id, refusal("failed"));
     const task: Record<string, unknown> = parsed.data;
@@ -246,7 +262,7 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     // Call after each change of a mark, a session, a role, a tier, a pause or a freeze.
     sync() {
       giveUp(call => !own.hears(call.machine));
-      for (const [id, call] of [...open]) if (stoppedMeanwhile(call)) finish(id, refusal("stopped"));
+      for (const [id, call] of [...open]) if (stoppedMeanwhile(call)) finish(id, stopped());
       for (const session of started.keys()) if (!rules.grantOf(session)) started.delete(session);
     },
     close() {

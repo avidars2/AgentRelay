@@ -446,7 +446,7 @@ export const stories: Record<Scenario, Story> = {
   // is marked there, and this computer has no mark for it. Flint is also the primary
   // builder of the Build laptop.
   "Your own computers": {
-    ...pairedComputers, client: "client-maple",
+    ...pairedComputers, client: "client-maple", without: pairedComputers.without?.filter(id => id !== "compass-icons"),
     own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
       here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
     homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
@@ -454,6 +454,8 @@ export const stories: Record<Scenario, Story> = {
       flint: { ...pairedComputers.agents?.flint, worksAt: [{ machine: "mobile", tasks: 2, running: 1, primary: true, paused: false }] } },
     events: [
       ...pairedComputers.events,
+      // One that can be handed to the other computer.
+      ...work("compass-icons", "flint", { deliver: 34, accept: 33 }),
       [22, "operator", "say", "instruction", "heron", "Write down which two zoom levels are wrong.", { got: { heron: "delivered" } }],
       [18, "operator", "say", "instruction", "iris", "Heron has the list of the zoom levels. Ask it for that.",
         { on: "mobile", got: { iris: "delivered" } }],

@@ -4,7 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
-import { elsewhere, filesApart, leftOut, taskBar } from "../../shared/elsewhere";
+import { elsewhere, filesApart, leftOut, ownerChecks, taskBar } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
@@ -170,9 +170,9 @@ function Impact({ action, task, seen, inputs }: {
       will.push(builder ? `Offers ${title}, revision ${task.revision}, to ${builder.name}, the primary builder.`
         : `Offers ${title}, revision ${task.revision}, to the primary builder. No primary builder is in this view, so nobody may take it yet.`);
       const place = builder ? elsewhere(seen, builder) : null;
-      const bar = builder && place !== null && taskBar(seen, builder);
+      const bar = builder && place !== null && taskBar(seen, builder, task);
       if (builder && bar) {
-        will.push(`${builder.name} joined on ${place}. ${bar} This one stays offered until then, or until you make another builder primary.`);
+        will.push(`${builder.name} joined on ${place}. ${bar} This one stays offered until ${bar === ownerChecks ? "you make a builder on this computer primary" : "then, or until you make another builder primary"}.`);
       } else if (builder && builder.state !== "waiting" && builder.state !== "working") {
         will.push(`${builder.name} is “${agentStatus(builder).label}” now and may not answer soon.`);
       }
@@ -274,7 +274,7 @@ function Impact({ action, task, seen, inputs }: {
       if (next && there !== null) will.push(`${next.name} works on ${there}. ${filesApart(there)}`);
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);
       wont.push(`${owner} keeps its role and its other tasks.`);
-      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." + leftOut(seen)}>
+      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." + leftOut(seen, task)}>
         <select required value={inputs.target} onChange={event => inputs.setTarget(event.target.value)}>
           <option value="">Choose a builder</option>
           {targets.map(agent => <option key={agent.id} value={agent.id}>{agentLine(seen, agent)}</option>)}

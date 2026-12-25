@@ -8,12 +8,12 @@ import { fixture, seed } from "../../fixtures";
 import { apply } from "../../preview/engine";
 import { setConnected } from "../../preview/people";
 import type { State } from "../../preview/types";
-import { filesApart, noTasks, notReady } from "../../shared/elsewhere";
+import { filesApart, noTasks, notReady, ownerChecks } from "../../shared/elsewhere";
 import { closeSources, open } from "../machines/harness.test-support";
 import { MachineDetail, SessionList } from "../machines";
 import { TaskDetail } from "../tasks/detail";
 import { sections } from "./index";
-import { replacements } from "./model";
+import { handoffTargets, handoffTasks, moveCaution, replacements } from "./model";
 
 afterEach(() => { cleanup(); closeSources(); location.hash = ""; });
 const Agents = sections!.Agents!;
@@ -32,14 +32,14 @@ const rules = (state: State) => ({ policyVersion: state.view.policyVersion });
 // Linden is a builder on the Design PC. Its computer counts once it is marked here too.
 const marked = () => done(seed(own), { kind: "device", machineId: "remote", action: "own", fingerprint: "2fa9-88c0-5b13" });
 const give = (state: State): IntentBody => {
-  const task = state.view.tasks.find(item => item.id === "launch-page")!;
+  const task = state.view.tasks.find(item => item.id === "compass-icons")!;
   return { kind: "handoff", taskId: task.id, taskVersion: task.version, target: "linden", evidence: "Read the notes" };
 };
 
 test("a builder of an own computer gets a task and the primary place, and a lost link stops both", () => {
   const start = marked();
   const held = done(start, give(start));
-  expect(held.view.tasks.find(item => item.id === "launch-page")).toMatchObject({ owner: "linden", phase: "correction" });
+  expect(held.view.tasks.find(item => item.id === "compass-icons")).toMatchObject({ owner: "linden", phase: "correction" });
   expect(agent(done(start, { kind: "role", agentId: "linden", role: "builder", primary: true, ...rules(start) }), "linden").primary).toBe(true);
   const away = structuredClone(start);
   setConnected(away, "remote", false);
@@ -48,18 +48,37 @@ test("a builder of an own computer gets a task and the primary place, and a lost
   }
   // The task goes nowhere by itself, and without the mark nothing is given.
   const over = done(held, { kind: "device", machineId: "remote", action: "disown", fingerprint: null });
-  expect(over.view.tasks.find(item => item.id === "launch-page")!.owner).toBe("linden");
+  expect(over.view.tasks.find(item => item.id === "compass-icons")!.owner).toBe("linden");
   expect(agent(over, "linden").session).toBeNull();
+});
+
+test("research and documentation go to no builder of another computer, and the page says why", async () => {
+  const state = marked();
+  const guide = state.view.tasks.find(item => item.id === "launch-page")!;
+  expect(run(state, { kind: "handoff", taskId: guide.id, taskVersion: guide.version, target: "linden", evidence: "Read the notes" }).outcome)
+    .toMatchObject({ status: "denied", code: "forbidden", message: ownerChecks });
+  const linden = agent(state, "linden");
+  expect(handoffTargets(state.view, guide)).not.toContain(linden);
+  expect(handoffTasks(state.view, linden).map(item => item.work)).not.toContain("documentation");
+  expect(handoffTasks(state.view, linden).map(item => item.id)).toContain("compass-icons");
+  expect(moveCaution(state.view, guide, linden)).toBe(ownerChecks);
+  // One that is offered while such a builder is primary.
+  const { view } = done(state, { kind: "role", agentId: "linden", role: "builder", primary: true, ...rules(state) });
+  Object.assign(view.tasks.find(item => item.id === "launch-page")!, { owner: null, phase: "delivered" });
+  location.hash = "#task=launch-page";
+  const { workspace } = await open(view, <TaskDetail />);
+  workspace().select({ task: "launch-page" });
+  expect(await screen.findByText("The primary builder cannot take it.")).toBeVisible();
 });
 
 test("the page names the computer of the owner and says that files are reserved on each computer alone", async () => {
   const state = marked();
   const { view } = done(state, give(state));
-  location.hash = "#task=launch-page";
+  location.hash = "#task=compass-icons";
   const { workspace } = await open(view, <><TaskDetail /><SessionList agents={[view.agents.find(item => item.id === "linden")!]} /></>);
   expect(workspace().ownerOf("linden")).toBe("Linden on Design PC");
   expect(workspace().ownerOf("sable")).toBe("Sable");
-  workspace().select({ task: "launch-page" });
+  workspace().select({ task: "compass-icons" });
   const detail = within(await screen.findByRole("region", { name: /^Task: / }));
   expect(detail.getByRole("button", { name: "Linden on Design PC" })).toBeVisible();
   expect(detail.getByText(filesApart("Design PC"))).toBeVisible();

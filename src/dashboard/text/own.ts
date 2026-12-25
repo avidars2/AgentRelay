@@ -242,6 +242,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     return hears(machine) && confirmed?.mark === peer!.mine && confirmed.yours === peer!.theirs && confirmed.grants !== null;
   }
   // What that computer says now that a chat of this one has to do there.
+  // Whether its home lists this chat as a builder whose working session still runs.
+  function buildsAt(machine: string, chat: string) {
+    const grant = links.get(machine)?.heard?.grants?.find(item => item.chat === chat);
+    return !!grant && grant.role === "builder" && grant.left > 0;
+  }
   function workThere(machine: string, session: string) {
     if (!hears(machine)) return null;
     const chat = chatName(session, machine);
@@ -523,10 +528,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     },
     // Whether a task may be given to this chat of another computer now. Null: that
     // computer is not one of the operator's.
-    tasksTo(session: string): { name: string; ready: true | "older" | "away" } | null {
-      const machine = chatOf(session)?.machine;
-      if (!machine || !agreed(machine)) return null;
-      return { name: nameOf(machine), ready: !counts(machine) ? "away" : links.get(machine)!.heard!.work ? true : "older" };
+    tasksTo(session: string): { name: string; ready: true | "older" | "away" | "unlisted" } | null {
+      const { machine, chat } = chatOf(session) ?? {};
+      if (!machine || !chat || !agreed(machine)) return null;
+      return { name: nameOf(machine), ready: !counts(machine) ? "away" : !links.get(machine)!.heard!.work ? "older" : buildsAt(machine, chat) ? true : "unlisted" };
     },
     // Whether any other computer is the operator's now.
     any: () => [...facts().peers.keys()].some(machine => agreed(machine)),
@@ -624,13 +629,15 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
         ...counts(id) && { tasks: !!heard!.work } };
     },
-    agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt"> {
+    agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt" | "takesTasks"> {
       const row = rowOf(session);
       const worksAt = row || !isOwnChat(session) ? [] : [...links.keys()].flatMap(machine => {
         const work = workThere(machine, session);
         return work ? [{ machine, tasks: work.tasks, running: work.running, primary: work.primary, paused: work.paused }] : [];
       });
-      return { ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
+      const of = chatOf(session);
+      const idle = of && counts(of.machine) && rules.grantOf(session)?.role === "builder" && !buildsAt(of.machine, of.chat);
+      return { ...idle && { takesTasks: false as const }, ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
         ...worksAt.length && { worksAt } };
     },
     client: (key: string, joined: string | undefined): Pick<Client, "keptBefore"> =>

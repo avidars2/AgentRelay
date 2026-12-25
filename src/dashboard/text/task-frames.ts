@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { roles } from "../../../dashboard/src/contracts.js";
 import { taskCommand } from "../../task-protocol.js";
+import { hasCredential } from "../messages/redact.js";
 
 export const builderOps = ["status", "list", "read", "accept", "start", "acknowledge", "report", "block", "conflict", "interrupt"] as const;
 export type BuilderOp = typeof builderOps[number];
@@ -14,7 +15,7 @@ export const builderCommand = taskCommand.refine((command): command is BuilderCo
   builderOps.some(op => op === command.op));
 
 // Codes only. No computer chooses words that the other one shows as its own.
-export const taskCodes = ["invalid", "no_session", "expired", "frozen", "paused", "untrusted", "not_builder", "not_ready", "credential",
+export const taskCodes = ["invalid", "no_session", "expired", "frozen", "paused", "untrusted", "not_builder", "not_ready", "credential", "owner_checks",
   "forbidden", "held", "terminal", "stale_version", "approval_required", "profile_required", "prerequisite", "capacity",
   "resource_busy", "invalid_transition", "op_conflict", "unknown_task", "unknown_version", "failed"] as const;
 export type TaskCode = typeof taskCodes[number];
@@ -63,3 +64,9 @@ export function textsIn(value: unknown): string[] {
   if (typeof value === "string") return [value];
   return value && typeof value === "object" ? Object.values(value).flatMap(textsIn) : [];
 }
+
+// Why a chat of another computer gets no part in this task: it could not finish it,
+// because verify does not cross, or not read it.
+export type TaskJob = { check: string };
+export const barredFrom = (job: TaskJob) => job.check === "self" ? "owner_checks" as const
+  : textsIn(job).some(hasCredential) ? "credential" as const : null;

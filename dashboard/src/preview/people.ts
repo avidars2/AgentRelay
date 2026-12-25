@@ -1,8 +1,8 @@
 // Sessions, roles, routes and devices. Every authority change raises the
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
-import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBody, type Machine, type Role } from "../contracts";
-import { elsewhere, noTasks, onlySupporting, primaryBar, taskBar } from "../shared/elsewhere";
+import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBody, type Machine, type Role, type TaskView } from "../contracts";
+import { elsewhere, noTasks, onlySupporting, ownerChecks, primaryBar, taskBar } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { operatorName } from "../shared/own";
 import { wakeSetting } from "./chats";
@@ -157,9 +157,9 @@ function checkPrimary(state: State, role: Role, agent: Agent) {
 }
 
 // A chat on another computer takes a task only where the operator owns both.
-export function checkTaker(state: State, agent: Agent) {
-  const bar = state.away[agent.id] ? taskBar(state.view, agent) : null;
-  need(!bar, bar === noTasks ? "forbidden" : "unavailable", bar!);
+export function checkTaker(state: State, agent: Agent, task?: TaskView) {
+  const bar = state.away[agent.id] ? taskBar(state.view, agent, task) : null;
+  need(!bar, bar === noTasks || bar === ownerChecks ? "forbidden" : "unavailable", bar!);
 }
 
 export function changeRole(state: State, body: Body<"role">) {
@@ -212,6 +212,7 @@ export function replace(state: State, body: Body<"replace">) {
     checkVersion(task, taskVersion);
     need((directs ? task.origin : task.owner) === body.agentId, "forbidden",
       `${name} does not ${directs ? "direct" : "own"} “${task.title}”, so it cannot move.`);
+    checkTaker(state, next, task);
     advance(state, "operator", directs ? "transferOrigin" : "handoff", taskId, taskVersion,
       { target: next.id, text: body.evidence });
   }

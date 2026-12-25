@@ -3,6 +3,7 @@ import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import { restartLimits, type OwnComputers } from "../text/own.js";
 import type { Committed } from "./ledger.js";
 import { checkPolicy, need, type Reading } from "./refusal.js";
+import { barredFrom, type TaskJob } from "../text/task-frames.js";
 import { noTasks, type Body, type Step } from "./tasks.js";
 
 export type OwnControls = Pick<OwnComputers, "keep" | "refuse" | "homeOf" | "setRestarts" | "tasksTo" | "any">;
@@ -31,12 +32,20 @@ export function checkHome(own: OwnControls | undefined, agentId: string, asked: 
 
 // Why this agent gets no task here now, or null when it can. A chat on another computer
 // gets one only while that computer is the operator's as well, is connected and says so.
-export type TaskBar = (agentId: string) => Reading | null;
-export const barOf = (own: OwnControls | undefined, isRemoteChat: (agentId: string) => boolean): TaskBar => agentId => {
+// job: the task, when it is about one that it would own.
+export type TaskBar = (agentId: string, job?: () => TaskJob) => Reading | null;
+export const ownerChecks = "Only the owner can check research and documentation, and a chat on another computer cannot do that. Give this task to a builder on this computer.";
+export const holdsSecret = "This task has text that looks like a password or token, which does not go to another computer. Change the instruction, or give the task to a builder on this computer.";
+export const barOf = (own: OwnControls | undefined, isRemoteChat: (agentId: string) => boolean): TaskBar => (agentId, job) => {
   if (!isRemoteChat(agentId)) return null;
   const to = own?.tasksTo(agentId);
   if (!to) return ["forbidden", noTasks];
-  return to.ready === true ? null : ["unavailable", to.ready === "older"
-    ? `${to.name} has an older AgentRelay, which takes no tasks. Update it there first.`
+  if (to.ready === true) {
+    const bar = job ? barredFrom(job()) : null;
+    return bar && ["forbidden", bar === "credential" ? holdsSecret : ownerChecks];
+  }
+  return ["unavailable", to.ready === "unlisted"
+    ? `${to.name} does not list this chat as a builder with a working session, so it could do no task. Start its working session there as a builder first.`
+    : to.ready === "older" ? `${to.name} has an older AgentRelay, which takes no tasks. Update it there first.`
     : `${to.name} is not connected, or has not said yet that both computers are your own. Try again when it has.`];
 };

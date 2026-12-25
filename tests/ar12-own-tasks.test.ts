@@ -356,6 +356,60 @@ test("a working session that was started by hand takes tasks under both marks, n
   assert.deepEqual([host.row(id).phase, host.agent("Heron").primary], ["uncertain", false]);
 });
 
+test("research and documentation, which only the owner may check, stay with a builder of the board", slow, async t => {
+  const { host, hostId, sable, heron, heronThere } = await boards(t);
+  const checks = denied("forbidden", "Only the owner can check research and documentation, and a chat on another computer cannot do that. Give this task to a builder on this computer.");
+  await makePrimary(host, sable.id);
+  const take = async (work: string) => {
+    const id = await host.delivered({ work });
+    sable.raw({ op: "accept", id, version: host.row(id).version, opId: `take-${id}`.slice(0, 40) });
+    await until(() => host.row(id).phase === "accepted", "the task to be taken");
+    return id;
+  };
+  const [research, edit] = [await take("research"), await take("edit")];
+  assert.deepEqual(await host.operate("handoff", research, { target: heronThere, evidence: "Moves on." }), checks);
+  // One that cannot move holds back the others, and the place.
+  const moved = await host.submit({ kind: "replace", agentId: sable.id, replacementId: heronThere, evidence: "Moves on.", tasks: [seen(host, edit), seen(host, research)] });
+  assert.deepEqual(moved, denied("forbidden", `Task ${research} cannot move. ${checks.message} Nothing was changed.`));
+  assert.deepEqual([host.row(edit).owner, host.agent("Sable").primary], [sable.id, true]);
+  await makePrimary(host, heronThere);
+  // More of them than may run at once, and no place of a running task is lost.
+  for (const work of ["research", "documentation", "research", "documentation"]) {
+    const id = await host.delivered({ work });
+    assert.equal((await does(host, heron, hostId, "accept", id)).error, "owner_checks");
+    assert.equal((await does(host, heron, hostId, "start", id)).error, "owner_checks");
+    assert.deepEqual([host.row(id).phase, host.row(id).owner], ["delivered", null]);
+  }
+  const id = await host.delivered();
+  await does(host, heron, hostId, "accept", id);
+  assert.equal((await does(host, heron, hostId, "start", id)).execute, true);
+});
+
+test("a chat that its own computer does not list as a builder gets no task and no primary place", slow, async t => {
+  const pair = await across(t);
+  const { host, away, hostId, awayId, sable } = pair;
+  await joins(host, "Fable", "orchestrator");
+  const wren = await joins(away, "Wren", "reviewer");
+  await until(() => listed(host, "Wren"), "the chat");
+  const there = await host.start({ fingerprint: listed(host, "Wren")!.id }, "Wren", "builder");
+  await markBoth(pair);
+  await until(() => ownOf(host, awayId).tasks && ownOf(away, hostId).tasks, "both to take tasks");
+  const refused = denied("unavailable",
+    "Laptop does not list this chat as a builder with a working session, so it could do no task. Start its working session there as a builder first.");
+  assert.equal(host.agent("Wren").takesTasks, false);
+  assert.deepEqual(await host.submit({ kind: "role", agentId: there, role: "builder", primary: true }), refused);
+  await makePrimary(host, sable.id);
+  const id = await host.delivered();
+  sable.raw({ op: "accept", id, version: host.row(id).version, opId: "take-it" });
+  await until(() => host.row(id).phase === "accepted", "the task to be taken");
+  assert.deepEqual(await host.operate("handoff", id, { target: there, evidence: "Moves on." }), refused);
+  assert.deepEqual([host.row(id).owner, (await asks(wren, hostId, { op: "list" })).error], [sable.id, "not_builder"]);
+  // Heron joined and is listed.
+  await joins(away, "Heron", "builder");
+  await appears(host, "Heron");
+  assert.equal(host.agent("Heron").takesTasks, undefined);
+});
+
 test("each board has its own reservations, so the same file can be in use on both", slow, async t => {
   const { host, away, hostId, heron, heronThere } = await boards(t);
   await joins(away, "Moss", "orchestrator");
@@ -374,16 +428,28 @@ test("each board has its own reservations, so the same file can be in use on bot
 });
 
 test("a password in a note or in a task does not go to the other computer", slow, async t => {
-  const { host, away, hostId, heron, heronThere } = await boards(t);
+  const { host, away, hostId, sable, heron, heronThere } = await boards(t);
   await makePrimary(host, heronThere);
   const secret = `ghp_${"a1B2".repeat(8)}`;
   const id = await host.delivered({ instruction: `Use ${secret} for it.` });
   const [there, back] = [wire(away), wire(host)];
-  await does(host, heron, hostId, "accept", id);
+  // It could not read it, so it cannot take it either.
   assert.equal((await asks(heron, hostId, { op: "read", id })).error, "credential");
-  await does(host, heron, hostId, "start", id);
-  assert.equal((await does(host, heron, hostId, "report", id, { evidence: `Used ${secret}` })).error, "credential");
-  assert.equal(host.row(id).phase, "running");
+  assert.equal((await does(host, heron, hostId, "accept", id)).error, "credential");
+  assert.equal(host.row(id).phase, "delivered");
+  const clean = await host.delivered();
+  await does(host, heron, hostId, "accept", clean);
+  await does(host, heron, hostId, "start", clean);
+  assert.equal((await does(host, heron, hostId, "report", clean, { evidence: `Used ${secret}` })).error, "credential");
+  assert.equal(host.row(clean).phase, "running");
+  // The operator changes the instruction of one that it has. Nor does he hand one over.
+  const later = await host.delivered();
+  await does(host, heron, hostId, "accept", later);
+  confirmed(await host.operate("correct", later, { instruction: `Use ${secret} for it.` }));
+  assert.equal((await does(host, heron, hostId, "acknowledge", later)).error, "credential");
+  confirmed(await host.operate("handoff", later, { target: sable.id, evidence: "Moves on." }));
+  assert.deepEqual(await host.operate("handoff", later, { target: heronThere, evidence: "Back." }), denied("forbidden",
+    "This task has text that looks like a password or token, which does not go to another computer. Change the instruction, or give the task to a builder on this computer."));
   assert.equal(JSON.stringify([...there.sent, ...back.sent]).includes(secret), false);
 });
 

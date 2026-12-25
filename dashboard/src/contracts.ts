@@ -160,6 +160,9 @@ export type Agent = {
   // can be paused, lowered or revoked. tier: what it has there, the most that it
   // can have here. paused: paused there.
   home?: { tier: Tier; paused: boolean };
+  // Only for a builder of another computer of the operator: that computer does not list
+  // it as a builder with a working session now, so it can do no task.
+  takesTasks?: false;
   // Only for a chat of this machine: the operator keeps it here, so no other
   // machine is told of it.
   keptHere?: true;

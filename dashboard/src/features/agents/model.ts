@@ -4,7 +4,7 @@ import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
 import { describeIntent } from "../../shared/describe";
-import { elsewhere, onlySupporting, primaryBar, taskBar } from "../../shared/elsewhere";
+import { elsewhere, onlySupporting, ownerChecks, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
@@ -153,9 +153,9 @@ export const mayLead = (view: WorkspaceView, agent: Agent, role: Role) =>
 // Never work that the builder directs itself.
 export const handoffTargets = (view: WorkspaceView, task: TaskView) =>
   view.agents.filter(agent => agent.role === "builder" && agent.id !== task.owner &&
-    agent.id !== task.origin && hasActiveSession(view, agent) && !taskBar(view, agent));
+    agent.id !== task.origin && hasActiveSession(view, agent) && !taskBar(view, agent, task));
 export const handoffTasks = (view: WorkspaceView, target: Agent) =>
-  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id);
+  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id && taskBar(view, target, task) !== ownerChecks);
 // Why the service will probably refuse to move this task now. It still decides.
 export function handoffCaution(view: WorkspaceView, task: TaskView) {
   if (view.frozen) return "Everything is frozen. No work is handed over until you resume.";
@@ -168,7 +168,7 @@ export function moveCaution(view: WorkspaceView, task: TaskView, next: Agent) {
   if (next.role === "orchestrator") {
     return task.owner === next.id ? `${next.name} owns this task, so it cannot direct it.` : null;
   }
-  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : handoffCaution(view, task);
+  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : taskBar(view, next, task) ?? handoffCaution(view, task);
 }
 
 // Messages to a role that still wait follow the role to its new primary. What

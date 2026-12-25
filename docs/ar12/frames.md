@@ -492,8 +492,8 @@ nothing or that is not known.
 
 The answer has `task`, or `error` and `reason`. `no_answer` means that nobody knows whether
 the command was recorded. The same command with the same `opId` tells it. A `start` that
-comes back with `duplicate` never has `execute` true. `stopped` means that the agent or one
-of the two computers was stopped after the command had left. It may have been recorded, and
+comes back with `duplicate` never has `execute` true. `no_answer` also comes when the agent
+or one of the two computers was stopped after the command had left. The `reason` says so, and
 the chat does no work because of it.
 
 A service from before these calls refuses them as `invalid`.
@@ -1090,10 +1090,12 @@ agent, as before.
 
 | What happens | What it does |
 | --- | --- |
-| The operator hands a task to such a builder, replaces an agent with it or makes it primary builder | As with a builder of the board, while the link is up and both computers have said their marks. Otherwise it is refused, and the page says why |
+| The operator hands a task to such a builder, replaces an agent with it or makes it primary builder | As with a builder of the board, while the link is up and both computers have said their marks. Otherwise it is refused, and the page says why. The home of the chat must also list it as a builder with a working session |
+| The task is research or documentation | Only its owner may check such work, and `verify` does not cross. So the handover, `accept`, `start` and `acknowledge` are refused, the commands with `owner_checks`. A builder of the board can take it. When a chat of the other computer is primary builder, an offered task of this kind waits, and the page says so |
+| The task has text that looks like a password | The chat cannot read it, so the handover, `accept`, `start` and `acknowledge` are refused, the commands with `credential` |
 | Freeze, on either computer | Stops every task command between the two, reports and reads included. The other computer is told |
 | The chat is paused, on either computer | Stops its commands to the other computer, reports and reads included |
-| One of these happens while a command is on its way, or home changes the role or tier of the chat | Home answers `stopped` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
+| One of these happens while a command is on its way, or home changes the role or tier of the chat | Home answers `no_answer` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
 | The chat says that its usage is used up | It cannot accept, start or acknowledge there. It can still report. Only home knows of the usage |
 | The role is not builder on one of the two | Every command is refused, also a report about a task from before |
 | The link is down | The command is refused with `away`, and nothing is stored to be sent later. The task keeps its owner |
@@ -1212,7 +1214,9 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
 - **Take tasks and report falsely.** Its chats that are builders can accept what the
   operator offers or hands them, and what is offered to the primary builder when one of them has that place. They
   read those tasks, and can say that work is done that nobody did, block it, or never
-  finish it. A report still waits for the check that the task needs.
+  finish it. A report still waits for the check that the task needs. Three tasks that they
+  start and never report fill the places for running work on this computer, and keep their files reserved, until the
+  operator interrupts them and settles the outcome.
 - **Give work to the builders here.** It can offer a task with any instruction and say that the
   operator there approved it. A builder here that asks for its tasks may then do the
   work with the rights that its client has here. A stop on this computer still holds.

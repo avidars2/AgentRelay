@@ -68,7 +68,7 @@ const advised = (answer: Answer): Answer => typeof answer.error === "string" && 
 // repeat safe, so the answer always carries it.
 async function change(id: string, answer: Promise<Answer>): Promise<Answer> {
   const result = await answer;
-  if (![lost, "failed", "unavailable", "no_answer", "stopped"].includes(String(result.error))) return { ...advised(result), opId: id };
+  if (![lost, "failed", "unavailable", "no_answer"].includes(String(result.error))) return { ...advised(result), opId: id };
   return { ...result, opId: id, outcome: "unknown",
     reason: `${result.reason ?? "The service met a problem."} It is not known whether this was recorded. To find out, repeat the same call with this opId.` };
 }

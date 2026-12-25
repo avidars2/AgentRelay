@@ -42,6 +42,9 @@ test("each state of the two marks has its own words", () => {
   expect(at(true, true)).toMatchObject({ label: "Marked on both", tone: "neutral" });
   expect(at(true, true, true)).toMatchObject({ label: "Your own computer", tone: "ok" });
   expect(at(true, null)!.detail).toContain("older AgentRelay");
+  // Not said yet is not older.
+  expect(at(true, true, true)!.detail).not.toContain("older AgentRelay");
+  expect(ownStatus({ ...machineOf(fixture(own), "mobile"), own: { here: true, there: true, counts: true, agreed: true, tasks: false } })!.detail).toContain("older AgentRelay");
   expect(at(true, null, false, false)!.detail).toContain("not connected");
   expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "revoked", own: { here: false, there: true, counts: false, agreed: false } })).toBeNull();
 });

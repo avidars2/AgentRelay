@@ -10,6 +10,7 @@ import { until } from "./ar4-devices-kit.js";
 import { freeze, joins, liar, meanwhile, token } from "./ar12-machines-kit.js";
 import { appears, mark, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open } from "./ar12-own-liar-kit.js";
+import { outward } from "../src/dashboard/text/task-frames.js";
 import { asks, computers, makePrimary, type Told } from "./ar12-own-tasks-kit.js";
 import { settle } from "./ar12-text-kit.js";
 
@@ -285,7 +286,7 @@ test("work that this computer stopped while a start was on its way is not allowe
     await stop();
     tell(frame.id, { result: row });
     const answer = await call.answer() as unknown as { error?: string; task?: Told };
-    assert.deepEqual([answer.error, answer.task], ["stopped", undefined], what);
+    assert.deepEqual([answer.error, answer.task], ["no_answer", undefined], what);
     await resume();
     await synced();
   }
@@ -304,7 +305,8 @@ test("a stop there while a start was on its way counts at home too", slow, async
   const first = await sent(move("start"));
   await line.does({ work: paused });
   tell(first.frame.id, { result: row });
-  assert.equal((await first.call.answer()).error, "stopped");
+  const answer = await first.call.answer();
+  assert.deepEqual([answer.error, /Do no work because of it/.test(String(answer.reason))], ["no_answer", true]);
   // Now it is known here, and nothing more is sent.
   const before = asked(line).length;
   const refused = async (code: string) => {
@@ -443,6 +445,45 @@ test("the limit of a minute is one for all chats of a home, and used up usage re
     if ((await call.answer()).error === "rate") refused[count % 2]!++;
   }
   assert.deepEqual([asked(line).length - before, refused], [60, [5, 5]]);
+});
+
+test("each chat of a home has its own four open commands", slow, async t => {
+  const { sable, f, line, other } = await home(t);
+  const wren = await joins(f, "Wren", "builder");
+  for (let turns = 0; !(await computers(wren))[0]?.ready; turns++) {
+    assert.ok(turns < 50, "Timed out waiting for the chat to be ready");
+    await line.does({ work: [] });
+    await settle();
+  }
+  const ask = (chat: typeof sable) => chat.start("task", { computer: other.id, command: { op: "list" } });
+  const open = [...Array.from({ length: 4 }, () => ask(sable)), ask(wren)];
+  assert.equal((await asks(sable, other.id, { op: "list" })).error, "busy");
+  assert.equal(open.at(-1)!.done, false);
+  line.say({ mark: null, grants: null, work: [] });
+  for (const call of open) assert.equal((await call.answer()).error, "no_answer");
+});
+
+test("a computer hears only of the work of its own chats", slow, async t => {
+  const { f, line, malloryId } = await board(t);
+  await makePrimary(f, malloryId);
+  const third = await liar(f, "d".repeat(32));
+  confirmed(await mark(f, third.id));
+  const other = await open(f, third);
+  await other.agree();
+  const nora = "bb".repeat(16);
+  await other.does({ grants: [grant(nora, { name: "Nora" })], work: [] });
+  confirmed(await f.submit({ kind: "pause", agentId: (await appears(f, "Nora")).id, paused: true }));
+  type Work = { work?: { chat: string }[] };
+  const work = (from: typeof line) => (from.heard() as unknown as Work).work!.map(item => item.chat);
+  await until(() => work(other).length > 0 && work(line).length > 0, "the work");
+  assert.deepEqual([work(line), work(other)], [[mallory], [nora]]);
+});
+
+test("whether a task is somebody else's is all that is said of its owner", () => {
+  const job = { version: 1, revision: 1, activeRevision: null, phase: "accepted", work: "edit", instruction: "Paint it.", resources: [], requires: [],
+    timeoutMs: 1, changedAt: 1 };
+  const owner = (of: string | null) => outward("read", { job: { ...job, owner: of }, check: "review" }, "mine", 2).job as { owner: string | null };
+  assert.deepEqual([owner("mine").owner, owner("theirs").owner, owner(null).owner], ["you", "other", null]);
 });
 
 test("the page offers no task before the other computer has confirmed the marks", slow, async t => {

@@ -156,7 +156,7 @@ function summary(intent: Body<TaskKind>, result: Record<string, unknown>) {
 // The service checks the version, ownership, holds, freeze and the state of
 // the attempt. This only names its command and explains its answer.
 export function advance({ tx, name }: Step, intent: Body<TaskKind>, barOf: TaskBar): Committed {
-  const bar = intent.kind === "handoff" ? barOf(intent.target) : null;
+  const bar = intent.kind === "handoff" ? barOf(intent.target, () => readTask(tx, intent.taskId).job) : null;
   if (bar) refuse(...bar);
   const op = intent.kind === "retire" ? (intent.outcome === "failed" ? "fail" : "supersede") : intent.kind;
   const result = command(tx, {
