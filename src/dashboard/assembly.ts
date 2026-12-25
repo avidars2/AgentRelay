@@ -34,9 +34,12 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   name: string;
   // This computer as the operator and other machines see it.
   machine: { name: string; platform: Machine["platform"] };
-  // Absent: no listener for other machines and no credential store at all. The
-  // store has no default here, so only a caller that names one can reach it.
+  // Absent: no listener for other machines, and no credential store but for unpairing.
+  // The store has no default here, so only a caller that names one can reach it.
   pairing?: { address: string; credentials: CredentialStore; discover?: Discover; log?: (entry: DeviceLog) => void };
+  // Without pairing: deletes the stored secret of a machine when the operator removes
+  // trust in it or forgets it. It can read and write nothing, and no start uses it.
+  unpairing?: Pick<CredentialStore, "delete">;
   // The Codex program that wakes a chat of Codex, by name or absolute path. It
   // has no default here, so only a caller that names one, or says how to find
   // one, can start it.
@@ -78,7 +81,7 @@ const systemTimers: Timers = {
 };
 
 export async function assemble(options: AssemblyOptions) {
-  const { stateDirectory, pairing, timers = systemTimers } = options;
+  const { stateDirectory, pairing, unpairing, timers = systemTimers } = options;
   // What was started, in order. A stop and a failed start undo it backwards.
   // Only the identity of this computer stays in the credential store when a
   // first start with pairing fails later on. The next start uses it.
@@ -112,7 +115,8 @@ export async function assemble(options: AssemblyOptions) {
 
     // Built before any client can connect, so each one gets its machine.
     const devices = createDeviceProvider({
-      db, self: options.machine, address: pairing?.address ?? loopback, credentials: pairing?.credentials ?? noStore,
+      db, self: options.machine, address: pairing?.address ?? loopback,
+      credentials: pairing?.credentials ?? { ...noStore, ...unpairing && { delete: (name: string) => unpairing.delete(name) } },
       clock, discover: pairing?.discover, log: pairing?.log,
       schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
     });
