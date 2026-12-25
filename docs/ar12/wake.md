@@ -13,7 +13,7 @@ Antigravity 1.6.4 were woken, and **no client started a turn without a message**
 In the VS Code panel the owner saw a Claude Code chat and a Codex chat woken
 [once](evidence.md#the-owners-first-try-in-the-vs-code-panel). What is still untried is [at the end](#to-be-tried).
 
-## What a wake-up is
+## What the wake notice says
 
 One fixed sentence, `notice` in `src/connector/chat.ts`:
 
@@ -50,11 +50,11 @@ last route and follows the same rules, but the dashboard promises nothing for it
   longer be woken, and when the service stops. A launcher that ends before its program leaves
   that running, because the service then takes both for ended. The launcher of the npm package waits
   for its program.
-- **Limit.** 30 wake-ups in any 60 minutes for each agent at first. The operator can
+- **Wake limit.** 30 wake-ups in any 60 minutes for each agent at first. The operator can
   set 1 to 120 for each agent, for example for an orchestrator that hears from many builders. A
   wake-up costs the chat a turn of two or three model calls and covers all messages that wait. The plugin of
   Claude Code submits one notice a minute at most, so such a chat is woken about 60 times an hour at most,
-  whatever its limit. The page says so.
+  whatever its wake limit. The page says so.
 - **Limit of the workspace.** 100 wake-ups in any 60 minutes for all agents together at first.
   The operator can set 1 to 600. See [below](#the-limit-of-the-workspace).
 - **A message of the operator is not held back by the two limits.** See [below](#the-operators-own-message). One that he writes on
@@ -70,7 +70,7 @@ last route and follows the same rules, but the dashboard promises nothing for it
   it ends with one notice. See [connector.md](connector.md#tools).
 - **Never a chat that is in doubt.** See below.
 - **Only by the machine where the chat joined.** A message from a chat of a paired machine
-  wakes its reader like any other, within the reader's limit and switches there, and
+  wakes its reader like any other, within the reader's wake limit and switches there, and
   not while the sender's machine holds it or has taken it back. The notice does not
   say where the message comes from. A chat of another machine cannot be woken from here,
   and a setting for waking it is refused. Its claims never name a target.
@@ -91,9 +91,9 @@ sliding hour. So it survives a restart too.
 | Any other `inbox` that gets a message, once for each call | An `inbox` that is held back at a limit |
 | Wake-ups of an agent whose access was revoked since | A `listen` that ended for another reason, see [Known points](#known-points) |
 
-- **When it is reached** no wake-up starts for a message of an agent, and such messages wait as they do at the limit of an agent. The page
+- **When it is reached** no wake-up starts for a message of an agent, and such messages wait as they do at the wake limit of an agent. The page
   names the number and the time of day at which there is room again. A `listen` stays open.
-- **Order.** The reasons before it stay first: freeze, pause, the switches and the limit of the agent.
+- **Order.** The reasons before it stay first: freeze, pause, the switches and the wake limit of the agent.
   Then this limit, then what holds only for Codex.
 - **When room comes back** each agent whose message still waits gets one wake-up at most, whatever the
   room is. When there is less room than agents, those with the fewest wake-ups in the last hour go
@@ -103,8 +103,8 @@ sliding hour. So it survives a restart too.
   message it has not read, is answered at once when there is room. So after a start of the service the
   first chat to connect again gets the room, and not the one with the fewest wake-ups. An agent with a
   message of the operator goes before all of them, because that one is not held back and takes room.
-- **1 to 600.** 600 is twenty agents at the start value, or five at the highest limit of an agent. A
-  total stops nothing when it is as high as the limits of all agents that may be woken now, added up. The
+- **1 to 600.** 600 is twenty agents at the start value, or five at the highest wake limit of an agent. A
+  total stops nothing when it is as high as the wake limits of all agents that may be woken now, added up. The
   page says so, also before it is saved, but not while the total is reached. Five agents at 120 make 600, so
   above that sum even the highest total still holds.
 - **Only the operator** changes it, with the action `wake_total` on the page. It is no authority over
@@ -114,8 +114,8 @@ sliding hour. So it survives a restart too.
 
 ## The operator's own message
 
-A message that the operator writes on the signed-in page wakes its chat even when the limit of
-the agent or that of the workspace is reached. That is the owner's choice.
+A message that the operator writes on the signed-in page wakes its chat even when the wake limit of
+the agent or the total of the workspace is reached. That is the owner's choice.
 
 - **What counts as his.** Only a message that came through the action `message` of the page, to one
   agent, to several or to a role. The service knows it by the name under which it stored the message, which only
@@ -173,7 +173,7 @@ message is only its word: whoever takes it over can write in his name. So the ow
 A chat that does not end its turn but calls `wait` again and again gets its messages without a notice. Each still
 costs its usage, so the owner chose that such a call counts like a wake-up.
 
-- **One `wait` call that hands messages over is one wake-up**, however many messages are in it, ten at most. It is in both counts and in the
+- **One `wait` call that hands messages over counts as one wake-up**, however many messages are in it, ten at most. It is in both counts and in the
   same table, with the route `wait` and the outcome `read`. It says nothing about an earlier notice. That
   one still needs a look at the inbox to count as read.
 - **When a limit is reached** the call hands nothing over and stays open for its full time, 45 seconds at most and 25 in
@@ -212,7 +212,7 @@ that the user asked for in the chat, and that look must work at a limit too. So 
 - **The time is a setting of the operator,** 5 to 60 minutes, under "Waking and chains" on the page, action `inbox_hold`. It trades one thing for
   another: "look now" in a chat always works at least this often, and a chat that loops gets at most this many extra
   hand-overs, six an hour with ten minutes. **They take room from others:** they count in the total of the workspace, so when that is reached the messages of agents
-  wake no other chat either. **Why not less than 5:** each extra one is a wake-up of the workspace too. With five
+  wake no other chat either. **Why not less than 5:** each extra one counts as a wake-up of the workspace too. With five
   minutes one loop takes 12 of its 100, with one minute it would take 60, and two such loops would keep all other chats
   from being woken. **Why not more than 60:** a message that waits fails after the time that the
   operator sets, two hours at the start and one hour at least. A look must come around before that.

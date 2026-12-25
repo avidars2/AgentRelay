@@ -152,7 +152,7 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
     : !wake.enabled ? wakeReasons.agent
     : agent.wakeShared ? wakeReasons.shared : null;
   if (stop) return told(stop);
-  const limit = (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its limit.`
+  const limit = (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its wake limit.`
     : noRoom(view.waking!.total);
   const way = told(rivals(state, agent).length ? wakeReasons.contested
     : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null);

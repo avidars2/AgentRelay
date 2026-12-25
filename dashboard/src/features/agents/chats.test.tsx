@@ -498,13 +498,13 @@ test("the total of the workspace shows what is spent, until when it is full, and
   const why = "The whole workspace had 100 wake-ups in the last hour, and its limit is 100. There is room again at 14:32.";
   const { user, later } = show();
   expect(panelText()).toHaveTextContent("The whole workspace had 3 of its 100 wake-ups in the last hour");
-  expect(panelText()).not.toHaveTextContent(/reached its limit on wake-ups|stops nothing/);
+  expect(panelText()).not.toHaveTextContent(/reached its total of wake-ups|stops nothing/);
   expect(details("Iris").getByText("The whole workspace had 3 of its 100 wake-ups in the last hour")).toBeVisible();
   later(view => {
     Object.assign(view.waking!.total, { lastHour: 100, roomAt });
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why };
   });
-  expect(panelText()).toHaveTextContent("The workspace reached its limit on wake-ups for this hour. Messages of agents wait. There is room again at 14:32. Your own message still wakes its chat, and counts.");
+  expect(panelText()).toHaveTextContent("The workspace reached its total of wake-ups for this hour. Messages of agents wait. There is room again at 14:32. Your own message still wakes its chat, and counts.");
   expect(panelText()).toHaveTextContent("Messages wait for 3 chats now.");
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
   expect(details("Sable").getByText(`No wake-up for a message of an agent now: ${why}`)).toBeVisible();
@@ -518,7 +518,7 @@ test("the total is changed for the whole workspace, and the dialog says when a n
   expect(submit).not.toHaveBeenCalled();
   await user.type(field, "600");
   expect(dialog.getByText("Up to 600 turns an hour may start without you.")).toBeVisible();
-  expect(dialog.getByText(/^This total stops nothing now: the limits of the 5 agents that may be woken allow 122 together\. Only their own/)).toBeVisible();
+  expect(dialog.getByText(/^This total stops nothing now: the wake limits of the 5 agents that may be woken allow 122 together\. Only their own/)).toBeVisible();
   await user.clear(field);
   await user.type(field, "2");
   expect(dialog.queryByText(/stops nothing/)).toBeNull();
@@ -552,7 +552,7 @@ test("the time between two looks at a limit is shown with what it trades, and ch
 });
 
 test("a limit is said not to hold back the operator's own text, and another rule is named when it does", async () => {
-  const why = "It had 30 wake-ups in the last hour, which is its limit.", other = "This chat did not read its last two wake-ups.";
+  const why = "It had 30 wake-ups in the last hour, which is its wake limit.", other = "This chat did not read its last two wake-ups.";
   const { user, later } = show(view => {
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why, yours: { way: "wakes", reason: null } };
   });
@@ -622,16 +622,16 @@ test("a folder where a chat worked is removed after a warning to look at the pro
 
 test("a total above the limits of all agents is called idle, and a limit above the total comes second", async () => {
   show(view => { view.waking!.total.perHour = 122; });
-  expect(panelText()).toHaveTextContent("This total stops nothing now: the limits of the 5 agents that may be woken allow 122 together.");
+  expect(panelText()).toHaveTextContent("This total stops nothing now: the wake limits of the 5 agents that may be woken allow 122 together.");
   cleanup();
   // Wakes of agents that are gone can fill it all the same. Then it does stop something.
   show(view => { Object.assign(view.waking!.total, { perHour: 122, lastHour: 122, roomAt: view.now }); });
-  expect(panelText()).toHaveTextContent("The workspace reached its limit on wake-ups for this hour.");
+  expect(panelText()).toHaveTextContent("The workspace reached its total of wake-ups for this hour.");
   expect(panelText()).not.toHaveTextContent("stops nothing");
   cleanup();
   const { user } = show(view => { view.waking!.total.perHour = 10; });
   const dialog = await openText(user, "Change waking");
-  const first = /^This limit is above the total of all agents together: the workspace total of 10 is reached first\./;
+  const first = /^This wake limit is above the total of all agents together: the workspace total of 10 is reached first\./;
   expect(dialog.getByText(first)).toBeVisible();
   await user.clear(dialog.getByLabelText(/Most wake-ups in one hour/));
   await user.type(dialog.getByLabelText(/Most wake-ups in one hour/), "10");
@@ -642,7 +642,7 @@ test("a total above the limits of all agents is called idle, and a limit above t
   const total = await openText(all.user, "Change the total");
   const field = total.getByLabelText(/Most wake-ups in one hour, all agents together/);
   await all.user.type(field, "119");
-  expect(total.getByText("Iris has a limit above this: the workspace total of 119 is reached first.")).toBeVisible();
+  expect(total.getByText("Iris has a wake limit above this: the workspace total of 119 is reached first.")).toBeVisible();
   await all.user.clear(field);
   await all.user.type(field, "120");
   expect(total.queryByText(/reached first/)).toBeNull();
@@ -863,7 +863,7 @@ test("the overview lists each chat with what waits, what failed and why nothing 
   expect(chat("Sable")).toHaveTextContent("1 message waits, the oldest from 12 min ago");
   expect(chat("Sable")).toHaveTextContent("2 messages of other agents failed");
   expect(chat("Sable")).toHaveTextContent("This chat did not read its last two wake-ups.");
-  expect(chat("Flint")).toHaveTextContent("It had 2 wake-ups in the last hour, which is its limit.");
+  expect(chat("Flint")).toHaveTextContent("It had 2 wake-ups in the last hour, which is its wake limit.");
   expect(chat("Moss")).toHaveTextContent("Another agent names the same Codex chat, so neither is woken");
 });
 

@@ -432,7 +432,7 @@ test("the revoke of a chat of an own computer says that a new session there brin
 });
 
 test("one that he wrote on his other computer says why it wakes nobody at a limit, and his own from this page does not", async () => {
-  const why = "It had 30 wake-ups in the last hour, which is its limit.";
+  const why = "It had 30 wake-ups in the last hour, which is its wake limit.";
   const at = seedTime + 60_000 * 20;
   const spent = `Your messages from your other computers have lifted limits here as often as you allow in one hour, and that is 15. The next one can at ${clockFrom(at)}.`;
   for (const full of [true, false]) {
@@ -462,7 +462,7 @@ test("one that he wrote on his other computer says why it wakes nobody at a limi
 });
 
 test("what holds his message back whatever the limits are comes before the used-up number, on both pages", async () => {
-  const limit = "It had 30 wake-ups in the last hour, which is its limit.";
+  const limit = "It had 30 wake-ups in the last hour, which is its wake limit.";
   const paused = "Waking is turned off for this agent.";
   const at = seedTime + 60_000 * 20;
   for (const [blocked, full] of [[true, false], [false, true], [true, true]]) {
@@ -490,7 +490,7 @@ test("what holds his message back whatever the limits are comes before the used-
 });
 
 test("a message that had its wake names no time for the next one, on both pages", async () => {
-  const limit = "It had 30 wake-ups in the last hour, which is its limit.";
+  const limit = "It had 30 wake-ups in the last hour, which is its wake limit.";
   const used = `Your message wakes nobody now: ${limit} It has woken this chat already, and a message passes a limit only once.`;
   for (const at of [null, seedTime + 60_000 * 20]) {
     const change = (view: WorkspaceView) => {
@@ -513,7 +513,7 @@ test("a message that had its wake names no time for the next one, on both pages"
 });
 
 test("the reason is there also when his message is not among those that the page holds", async () => {
-  const limit = "It had 30 wake-ups in the last hour, which is its limit.";
+  const limit = "It had 30 wake-ups in the last hour, which is its wake limit.";
   const at = seedTime + 60_000 * 20;
   for (const fromOwn of [undefined, 1]) {
     const view = viewWith(next => {

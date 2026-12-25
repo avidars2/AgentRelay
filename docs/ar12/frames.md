@@ -386,7 +386,7 @@ Every end but `"texts"` has an empty `texts`. The answer also has `waiting`,
 `unacknowledged` and at times `role`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
 the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
 
-**A `wait` that hands messages over counts like a wake-up** in the limit of the agent and in that of the
+**A `wait` that hands messages over counts like a wake-up** in the wake limit of the agent and in the total of the
 workspace, once for each call, see [wake.md](wake.md#a-message-for-a-chat-that-waits). When one of them is reached and
 the operator wrote none of the messages that wait, the call stays open. It hands them over as soon as there is room.
 Otherwise it ends with `"time"` after its `ms`, and the answer has `reason` too, a sentence for the
@@ -423,7 +423,7 @@ with `"waiting"`. The end of the working session ends it with `"expired"`. The e
 a model turn, so a program should not end its call for something that passes.
 
 Each such answer counts as a wake-up. While the operator has turned waking off, or
-the agent has reached its limit for the hour, a message does not end the wait. It
+the agent has reached its wake limit for the hour, a message does not end the wait. It
 ends when a wake-up is allowed again. See [wake.md](wake.md).
 
 It tells about each waiting message once, also over a new connection and a restart of
@@ -849,7 +849,7 @@ same. What differs is in [For the chat](#for-the-chat).
 - Client, version and the name of the folder cross the link, as claims. Of the
   path only the last name does, cut to 200 characters, and nothing when it is the
   home folder itself. The id of a working session, a thread, a conversation, a key, a task or a
-  message never does. The route of a wake-up does not either.
+  message never does. The route for waking does not either.
 - The other machine proves which machine it is. Which of its chats wrote is its
   own word. It can speak for each of its chats, and for no other.
 

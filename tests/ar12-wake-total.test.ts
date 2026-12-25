@@ -165,7 +165,7 @@ test("what an agent may not do comes before the total, and its own limit stays b
   await codex.ran(1);
   await sable.who.reads();
   const why = (name: string) => wayOf(f, name).reason!;
-  assert.match(why("Sable"), /^It had 1 wake-up in the last hour, which is its limit/);
+  assert.match(why("Sable"), /^It had 1 wake-up in the last hour, which is its wake limit/);
   assert.match(why("Iris"), /^The whole workspace had 1 wake-up in the last hour, and its limit is 1\./);
   await act(f, { kind: "freeze", enabled: true });
   assert.match(why("Iris"), /frozen/);
@@ -184,7 +184,7 @@ test("what an agent may not do comes before the total, and its own limit stays b
   await quill.writes(sable.id, "Two");
   await limit(f, 600);
   await codex.ran(1);
-  assert.match(why("Sable"), /which is its limit/);
+  assert.match(why("Sable"), /which is its wake limit/);
   // Below what is spent already: no wake before enough of them are an hour old.
   await limit(f, 2);
   await quill.writes(iris.id, "One");

@@ -59,7 +59,7 @@ export function OwnRestarts() {
         <label className="check"><input type="checkbox" checked={always} onChange={event => setAlways(event.target.checked)} />
           No limit</label>
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents
-          here running in a loop and wake your chats without end, whatever the limits on wake-ups say. Each wake-up uses up turns of your
+          here running in a loop and wake your chats without end, whatever the limits on wake-ups say. Each wake-up costs turns of your
           subscription. Then only a pause, turning waking off, removing the mark, or Freeze stop that.</p>
           : <Field label="Most times in one hour" hint={`From 1 to ${own.mostRestarts}. A new workspace starts with 15.`}>
             <input inputMode="numeric" value={text} maxLength={4} required autoComplete="off"

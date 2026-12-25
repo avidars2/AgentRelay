@@ -251,7 +251,7 @@ test("after a start of the service the operator's own text waits as every Codex 
   await tell(f, sable.id, "Mine");
   await codex.ran(1);
   const { reason, yours } = wayOf(f, "Sable");
-  assert.match(reason!, /which is its limit/);
+  assert.match(reason!, /which is its wake limit/);
   assert.match(yours!.reason!, /^After its start, the service wakes no Codex chat/);
   await chat(f, quill.who.identity);
   await codex.ran(2);

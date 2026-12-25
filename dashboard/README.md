@@ -90,7 +90,7 @@ client. The page then shows, for each chat,
 - how many messages wait, and its wake-ups of the last days with their outcome.
 
 "Waking and chains" in Agents has the switch for all chats, the limit of a chain and
-"Let them go on". Each agent has a switch and a limit of its own. A wake-up is a model
+"Let them go on". Each agent has a switch and a wake limit of its own. A wake-up is a model
 turn on the subscription of that client.
 
 The scenario "Joined chats" of the preview shows all of it with invented data. The

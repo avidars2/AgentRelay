@@ -180,7 +180,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText("On request");
-    await expect(detail).toContainText("Not woken for messages of agents: It had 30 wake-ups in the last hour, which is its limit.");
+    await expect(detail).toContainText("Not woken for messages of agents: It had 30 wake-ups in the last hour, which is its wake limit.");
     await expect(detail.getByRole("list", { name: "Wake-ups of Iris by day" })).toContainText("14 Sept 30 wake-ups: 30 read, 1 refused");
     await sound(page);
     await look(page, `${design}-refused`, true);
@@ -338,7 +338,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(panel).toContainText("Found in the Codex extension of VS Code. Version 0.180.0.");
     await simulate(page, /^Use up the wake-ups of the workspace/);
     await simulate(page, /^Send a message from Sable to Iris/);
-    await expect(panel).toContainText(/reached its limit on wake-ups for this hour\..* There is room again at \d\d:\d\d\. Your own message still wakes its chat/);
+    await expect(panel).toContainText(/reached its total of wake-ups for this hour\..* There is room again at \d\d:\d\d\. Your own message still wakes its chat/);
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText(/No wake-up for a message of an agent now: The whole workspace had 100 wake-ups in the last hour, and its limit is 100\./);
@@ -364,7 +364,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(dialog).toHaveCount(0);
     // There is room now, so the text that waited wakes its chat.
     await expect(panel).toContainText("The whole workspace had 101 of its 110 wake-ups in the last hour");
-    await expect(panel).not.toContainText("reached its limit on wake-ups");
+    await expect(panel).not.toContainText("reached its total of wake-ups");
   });
 
   test("a chat that looks at a limit gets texts once in the time that is set here", async ({ page }) => {

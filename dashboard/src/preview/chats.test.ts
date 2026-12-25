@@ -44,7 +44,7 @@ test("the scenario shows what the service sends for each kind of chat", () => {
   expect(agent(state, "iris")).toMatchObject({ reach: { way: "wakes", reason: null }, textsWaiting: 0, wakes: { lastHour: 1 } });
   expect(daysOf(state, "iris")).toEqual({ "14 read": 1, "13 read": 1, "13 unread": 1 });
   expect(agent(state, "flint")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 2 },
-    reach: { way: "on request", reason: "It had 2 wake-ups in the last hour, which is its limit." } });
+    reach: { way: "on request", reason: "It had 2 wake-ups in the last hour, which is its wake limit." } });
   expect(daysOf(state, "flint")).toEqual({ "14 read": 2, "14 refused": 1 });
   expect(agent(state, "sable")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 0 }, reach: { way: "on request", reason: wakeReasons.ignored } });
   expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 1 });
@@ -53,7 +53,7 @@ test("the scenario shows what the service sends for each kind of chat", () => {
   expect(wakesIn(state)).toHaveLength(10);
   expect(state.view.textWait).toEqual({ hours: 2, mostHours: 48, waitingSince: [75, 12, 6].map(ago => state.view.now - ago * 60_000) });
   expect(wakesIn(state).at(-1)).toMatchObject({ actor: "service", action: "wake refused", important: true,
-    summary: "Flint: No wake-up through its open listen call. It had 2 wake-ups in the last hour, which is its limit." });
+    summary: "Flint: No wake-up through its open listen call. It had 2 wake-ups in the last hour, which is its wake limit." });
 });
 
 test("other scenarios report nothing about chats, like a service that does not know them", () => {
@@ -94,7 +94,7 @@ test("a chat that used up its hour is refused once for each text, and woken when
   spendWakes(state, "iris");
   state = settled(state);
   expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 30 },
-    reach: { way: "on request", reason: "It had 30 wake-ups in the last hour, which is its limit." } });
+    reach: { way: "on request", reason: "It had 30 wake-ups in the last hour, which is its wake limit." } });
   expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
   spendWakes(state, "iris");
   expect(daysOf(state, "iris")).toMatchObject({ "14 refused": 1 });
@@ -130,7 +130,7 @@ test("the switches and the limit of an hour stop a wake with their reason", () =
   expect(reason(done(all, { kind: "wake_all", enabled: true, ...rules(all) }))).toBeNull();
   expect(reason(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 5, policyVersion: 1 }))).toMatch(/this agent/);
   const few = done(start, { kind: "wake", agentId: "iris", enabled: true, perHour: 1, ...rules(start) });
-  expect(reason(few)).toBe("It had 1 wake-up in the last hour, which is its limit.");
+  expect(reason(few)).toBe("It had 1 wake-up in the last hour, which is its wake limit.");
   expect(reason(done(few, { kind: "freeze", enabled: true, ...rules(few) }))).toMatch(/frozen/);
   // The number that goes with it never stops turning waking off.
   expect(agent(done(start, { kind: "wake", agentId: "iris", enabled: false, perHour: 900, policyVersion: 1 }), "iris").wake)

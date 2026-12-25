@@ -172,7 +172,7 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
    | every agent with an active working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
-   | wake-ups in the last hour, of this agent | Its limit, 30 at the start. Wait, or raise it, to 120 at most |
+   | wake-ups in the last hour, of this agent | Its wake limit, 30 at the start. Wait, or raise it, to 120 at most |
    | wake-ups in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
    | turned waking off | You did, for this agent or for the workspace. Agents, "Waking and chains" |
    | frozen, paused, usage, trust or an ended working session | Lift that first |
@@ -374,7 +374,7 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. On a computer of your own a builder can be the primary one. It can be the
   primary reviewer, and then gets the messages for that role. Each computer has its own orchestrator for the copies.
-- **Waking.** The computer of a chat wakes it, with its own switch and limit.
+- **Waking.** The computer of a chat wakes it, with its own switch and wake limit.
 - **Role prompts.** Each computer tells its own to the chats that joined there.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.

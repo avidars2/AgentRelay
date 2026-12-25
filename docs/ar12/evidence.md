@@ -67,7 +67,7 @@ MCP clients, a stand-in for the Codex program and the clock are simulated.
 2. Each writes to the other while that one is idle. Codex is woken by its program,
    Claude Code by the mod. Each gets the fixed notice, reads, and the wake-up counts as read.
 3. They answer each other until the chain ends at 10 messages. "Let them go on" lifts it.
-4. One agent writes 30 messages and reaches its own limit. The hourly limit of wake-ups refuses.
+4. One agent writes 30 messages and reaches its own limit. The hourly wake limit refuses.
    The test sets 10 and 30 itself. A new workspace starts at 50 and 200.
 5. "Freeze all" stops messages and wake-ups. After a resume a message arrives again.
 
@@ -492,17 +492,17 @@ closed before its issue was merged, and has a test that passes. What was left op
 | What was possible | Test |
 | --- | --- |
 | The program behind the Codex launcher outlived the time limit and a freeze, and so did an earlier one | wake: "the launcher of Codex and its program both end at a freeze, a pause, a second wake and the end of the service", "a Codex program that hangs ends at its own time limit, with its child" |
-| A Codex chat that listened used up its wakes without a turn | wake: "a Codex chat is woken through Codex also while it listens or waits without a handover", connector: "in Codex listen answers at once, and a wait ends before Codex lets go of it" |
+| A Codex chat that listened used up its wake-ups without a turn | wake: "a Codex chat is woken through Codex also while it listens or waits without a handover", connector: "in Codex listen answers at once, and a wait ends before Codex lets go of it" |
 | Notices piled up behind a long Codex turn | wake: "a Codex chat in a turn collects no notices" |
 | Notices piled up in a Codex chat after Stop | wake: "a Codex chat that leaves two wakes in a row unread gets no more before it looks" |
 | One key could name many private chats, one after the other | wake: "a key that names a second Codex chat does not have that one woken" |
-| Naming the chat of another agent for a moment ended the wakes of its owner | wake: "an agent that named the thread of another one later does not keep its owner from waking" |
+| Naming the chat of another agent for a moment ended the wake-ups of its owner | wake: "an agent that named the thread of another one later does not keep its owner from waking" |
 | A chat that resumed under a new key was not woken until the service restarted | wake: "a chat that resumed under a new key is woken once the old key has no access" |
 | After a restart of the service a chat was out of reach until somebody typed | joined: "after a restart of the service a joined chat comes back alone and is woken, with no tool call in between" |
 | One refused key ended that return for good | connector: "a chat whose key is refused once comes back" |
 | A message could be told to a listening chat again and again | joined: "old texts again are no look at what waits, so a chat that listens is told once", wake: "a chat that listens hears of one text twice at most" |
-| A listen that the client had cut off took the wake | plugin: "the mod calls again at once after a long call, and pauses after a short one", "a listen of Claude Code takes over from one that was cut off, and ends by itself" |
-| The mod could submit three times for one wake, or long after Stop | plugin: "a submit that throws is not tried again", "a notice that Stop holds back is dropped after an hour" |
+| A listen that the client had cut off took the wake-up | plugin: "the mod calls again at once after a long call, and pauses after a short one", "a listen of Claude Code takes over from one that was cut off, and ends by itself" |
+| The mod could submit three times for one wake-up, or long after Stop | plugin: "a submit that throws is not tried again", "a notice that Stop holds back is dropped after an hour" |
 | After `/clear` in Antigravity the hidden conversation went on listening | connector: "a join of another conversation ends the listen of the earlier one, and no other tool does" |
 | The installer followed a link and wrote into the user's own folders | plugin: "the plugin can be written into a folder, and never over something else" |
 | `--codex` took a relative path | `tests/ar4-host-launch.test.ts`: "the launch refuses to start away from a terminal" |
@@ -516,8 +516,8 @@ which only have tests.
 | --- | --- |
 | Claude Code refused the mod of the plugin and showed nothing of it | plugin: "Claude Code can load the mod: `$` goes only to functions at the top of the file" |
 | An idle Claude Code chat spent a turn about every two minutes | connector: "only Antigravity holds listen without an end, and a new call takes over elsewhere", plugin: "a call of listen is over before the plugin gives it up, also when the service does not answer", "a call that does not end is given up before 100 seconds, and its late notice still counts" |
-| A freeze, a pause and a stop of the service ended the listening of Antigravity, cost a turn, and no wake came after it | joined: "one open listen of antigravity lasts through a freeze, a pause and restarts, and tells of a text after each", connector: "listen goes on through whatever passes, and tells of the text after it" |
-| One chat that was closed for good held back all Codex wakes after a start | wake: "a chat that was closed for good holds back Codex for ten minutes after a start, and not longer" |
+| A freeze, a pause and a stop of the service ended the listening of Antigravity, cost a turn, and no wake-up came after it | joined: "one open listen of antigravity lasts through a freeze, a pause and restarts, and tells of a text after each", connector: "listen goes on through whatever passes, and tells of the text after it" |
+| One chat that was closed for good held back all Codex wake-ups after a start | wake: "a chat that was closed for good holds back Codex for ten minutes after a start, and not longer" |
 | A Codex chat could be named by its title, which is no proof | wake: "a chat cannot name a Codex thread by its name" |
 | Found by the review of these fixes: a connector that hangs collected calls that could each start a turn | plugin: "a connector that is stuck collects few calls in the background of the client" |
 
@@ -587,7 +587,7 @@ Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [fra
   stopped, in the operator's own terminal. There he can still hand a task to such a chat or make it primary.
 - The page says "On another computer" at such a chat, with the name of the machine. A machine chooses its own name.
 
-Three points that stood here are closed. The workspace has a limit of wake-ups since #84. The dialog of "Freeze all"
+Three points that stood here are closed. The workspace has a total of wake-ups since #84. The dialog of "Freeze all"
 now says that messages and wake-ups stop too, and the one of "Resume" names the messages that wait.
 
 ## Measures
@@ -792,7 +792,7 @@ and 18 in Codex.
 | A turn without a message | One. A notice that was already handed over started it after waking had been turned off |
 | The reviewer role, a second computer, Antigravity, long conversations, larger models | Not tried |
 
-Changes followed for the first answer, the restored default, the line with a wake and the words about a supporting
+Changes followed for the first answer, the restored default, the line with a wake-up and the words about a supporting
 orchestrator. The advice on [which tools to allow](connector.md#join-a-chat) changed too.
 
 **A second try at `64a600c`**, with the same versions and models, again only in terminal sessions. 11 turns in Claude Code and 12 in Codex. `inbox`, `status`,
@@ -848,7 +848,7 @@ The [role prompts](guide.md#role-prompts) of #81 came from this try. They were n
 
 ### The routes for waking, in the VS Code panel
 
-**With a test kit**, and not with the built service, connector or plugin. Four wakes for each client, and all
+**With a test kit**, and not with the built service, connector or plugin. Four wake-ups for each client, and all
 worked. The time is from the trigger to the chat's own `inbox` call:
 
 | Client | Version | Idle for | Seconds to `inbox` |
@@ -859,7 +859,7 @@ worked. The time is from the trigger to the chat's own `inbox` call:
 
 The records of the test for [Claude Code](wake-probe-claude.md), [Codex](wake-probe-codex.md) and
 [Antigravity](wake-probe-antigravity.md) have the details. **Stop, a window reload and `/clear` in the panel are
-still not proven**, also not with the kit. A wake cost two or three model calls in
+still not proven**, also not with the kit. A wake-up cost two or three model calls in
 the terminal tests of the kit. After Esc no route woke a chat there until its user wrote again.
 
 What is left to try is in [wake.md](wake.md#to-be-tried) and [connector.md](connector.md#to-be-tried).
@@ -903,7 +903,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 - an Antigravity chat whose working session ran out and was extended. Its listening has ended by then, and the chat must be
   asked to listen again. That follows from the code,
 - the install for one user, the task tools and `report_usage`,
-- the limits of chains and "Let them go on", and the hourly limit of wake-ups,
+- the limits of chains and "Let them go on", and the hourly wake limit,
 - a window reload and a resume, and the question before `inbox` when it is not allowed,
 - an outage of the service longer than about a minute,
 - a message exactly between two calls of `listen` in Claude Code, and a message during a long turn there,

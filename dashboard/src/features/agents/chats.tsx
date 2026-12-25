@@ -122,7 +122,7 @@ export function WakeFields({ draft, change, most, claims, total }: {
       <input inputMode="numeric" value={draft.perHour} maxLength={5} required autoComplete="off"
         onChange={event => change({ ...draft, perHour: event.target.value })} /></Field>}
     {draft.enabled && total !== null && (wholeNumber(draft.perHour) ?? 0) > total &&
-      <p className="agent-why">This limit is above the total of all agents together: {totalFirst(total)}. To use it in full, raise the total too.</p>}
+      <p className="agent-why">This wake limit is above the total of all agents together: {totalFirst(total)}. To use it in full, raise the total too.</p>}
   </div>;
 }
 
@@ -299,8 +299,8 @@ function limitsOfAgents({ agents, now }: WorkspaceView) {
 function idleTotal(view: WorkspaceView, perHour: number) {
   const { agents, sum } = limitsOfAgents(view);
   return perHour < sum ? null : agents === 0 ? "No agent may be woken now, so this total stops nothing."
-    : `This total stops nothing now: ${agents === 1 ? `the only agent that may be woken has a limit of ${sum}.`
-      : `the limits of the ${agents} agents that may be woken allow ${sum} together.`}`;
+    : `This total stops nothing now: ${agents === 1 ? `the only agent that may be woken has a wake limit of ${sum}.`
+      : `the wake limits of the ${agents} agents that may be woken allow ${sum} together.`}`;
 }
 
 function WakeTotalRow() {
@@ -312,7 +312,7 @@ function WakeTotalRow() {
   const idle = idleTotal(view, total.perHour);
   return <span className="agent-stack">
     <span>{spentText(total)}</span>
-    {total.roomAt !== null && <span className="agent-why"><strong>The workspace reached its limit on wake-ups for this hour.</strong> Messages of
+    {total.roomAt !== null && <span className="agent-why"><strong>The workspace reached its total of wake-ups for this hour.</strong> Messages of
       agents wait. There is room again at {clockFrom(total.roomAt)}. Your own message still wakes its chat, and counts.{chats > 0 &&
         ` Messages wait for ${count(chats, "chat")} now. Those with the fewest wake-ups go first.`}</span>}
     {/* A revoked agent leaves its wakes in the count and its limit out of the sum. */}
@@ -323,7 +323,7 @@ function WakeTotalRow() {
         const above = next === null ? [] : seen.agents.filter(({ wake }) => wake?.enabled && wake.perHour > next);
         const useless = next === null ? null : idleTotal(seen, next);
         return <>
-          <p>All chats of this workspace together may be woken this many times in an hour. The limit of each agent stays.
+          <p>All chats of this workspace together may be woken this many times in an hour. The wake limit of each agent stays.
             Now it is {now.perHour}, and {now.lastHour} {now.lastHour === 1 ? "was" : "were"} spent in the last hour.</p>
           <Field label="Most wake-ups in one hour, all agents together" hint={`Each wake-up is a turn of that chat and costs a few model calls. One notice also pays for the first look at the inbox after it. Messages that a chat takes with the tool wait, or by looking without a notice, count as a wake-up too. The service accepts up to ${now.most}.`}>
             <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
@@ -333,9 +333,9 @@ function WakeTotalRow() {
             <ul>
               <li>When the total is reached, messages of agents wait until there is room. Your own message still wakes its chat, and counts.</li>
               {next !== null && next <= now.lastHour && <li>That many are spent already, so messages of agents wake no chat at first.</li>}
-              {next !== null && above.length > 0 && <li><strong>{above.map(agent => agent.name).join(", ")} {above.length === 1 ? "has" : "have"} a limit
+              {next !== null && above.length > 0 && <li><strong>{above.map(agent => agent.name).join(", ")} {above.length === 1 ? "has" : "have"} a wake limit
                 above this: {totalFirst(next)}.</strong></li>}
-              {useless && <li>{useless} Only their own limits, Freeze and the switches do.</li>}
+              {useless && <li>{useless} Only their own wake limits, Freeze and the switches do.</li>}
             </ul>
           </section>
           <Outdated seen={seen} />

@@ -123,7 +123,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // The limits on wakes. They hold back texts of agents only. See barred().
   function overLimit(agent: string): string | null {
     const { perHour } = store.setting(agent);
-    if (store.lastHour(agent, clock()) >= perHour) return `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its limit.`;
+    if (store.lastHour(agent, clock()) >= perHour) return `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its wake limit.`;
     const total = store.total(clock());
     return total.roomAt === null ? null
       : `The whole workspace had ${total.lastHour} ${total.lastHour === 1 ? "wake-up" : "wake-ups"} in the last hour, and its limit is ${total.perHour}. ` +
