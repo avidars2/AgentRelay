@@ -1,5 +1,6 @@
 // A stand-in for the Codex program, and chats that can be woken. No real
 // client is started and no model answers.
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

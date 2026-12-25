@@ -1,3 +1,4 @@
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -11,6 +12,8 @@ import { createPlaceholderProviders } from "../src/dashboard/host/placeholders.j
 import { cleanupChild, installedPackages } from "./helpers.js";
 import { call, fakeTime, json, place, signIn, tab, within } from "./ar4-host-support.js";
 
+// These are refused. If one is not, it still finds no client and no state of this user: the
+// import has replaced the home folder and the PATH that a child gets.
 const launch = (...args: string[]) =>
   spawnSync(process.execPath, ["dist/src/dashboard.js", ...args], { encoding: "utf8", timeout: 10_000 });
 

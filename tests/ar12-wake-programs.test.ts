@@ -1,10 +1,11 @@
 // How the service finds the Codex program that wakes a chat (#62). Everything is
 // in temporary folders, with stand-ins. No real Codex is looked for or started.
+import { nodeFolder } from "./no-client.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
@@ -52,6 +53,12 @@ function place(t: TestContext) {
       home, platform, arch: "arm64", written });
   return { home, put, extension, npm, look };
 }
+
+test("no search from this test process can reach a real client", () => {
+  assert.notEqual(homedir(), userInfo().homedir);
+  assert.deepEqual([process.env.PATH, fs.readdirSync(nodeFolder), fs.readdirSync(homedir())], [nodeFolder, [process.platform === "win32" ? "node.exe" : "node"], []]);
+  assert.deepEqual(findCodex({ written: [] }), { programs: [], refused: [], path: nodeFolder, ...process.platform === "win32" && { unchecked: true } });
+});
 
 test("the program on the PATH comes first, then that of the newest Codex extension, each with its version", slow, t => {
   const { look, extension, npm, put } = place(t);
@@ -361,7 +368,7 @@ const used = (f: Service, name: string) => (f.agent(name) as unknown as Agent).w
 // Two programs, and a finder that a test can change.
 function two(t: TestContext) {
   const [first, second] = [fakeCodex(t), fakeCodex(t)];
-  const found: Found = { refused: [], path: dirname(process.execPath), programs: [
+  const found: Found = { refused: [], path: nodeFolder, programs: [
     { program: first.program, from: "path", version: "0.179.0" }, { program: second.program, from: "vscode", version: "0.180.0-alpha.5.1" }] };
   return { first, second, now: { found }, all: found };
 }
@@ -492,7 +499,7 @@ function planted(t: TestContext) {
   const program = put("tools/codex", readFileSync(real.program, "utf8").replace(/^.*\n/, "#!/usr/bin/env node\n"));
   const plant = (path: string) => put(path, `#!/bin/sh\necho ran >> "${log}"\n`);
   plant("work/bin/node");
-  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
   const found: Found = { refused: [], path, written: [], programs: [{ program, from: "path", version: null }] };
   return { home, real, program, found, plant, ran: () => existsSync(log) };
 }
@@ -505,7 +512,7 @@ test("a found program is not run by a node from the folder of a chat, also after
   await tell(f, sable.id, "One");
   await real.ran(1);
   assert.equal(ran(), false);
-  assert.ok(!real.runs()[0]!.env.PATH!.includes("work"));
+  assert.ok(!real.runs()[0]!.env.PATH!.split(delimiter).some(folder => folder.startsWith(join(home, "work"))));
   const iris = await joins("Iris", says("iris"), "reviewer");
   await sable.who.leave();
   quiet(f);
@@ -543,7 +550,7 @@ test("a named script takes node from no written folder, also when no chat has na
   await tell(f, sable.id, "Two");
   await real.ran(2);
   assert.equal(ran(), false);
-  assert.equal(real.runs()[1]!.env.PATH, dirname(process.execPath));
+  assert.equal(real.runs()[1]!.env.PATH, nodeFolder);
   // Without the real one nothing is started.
   process.env.PATH = found.path!.split(delimiter).slice(0, 2).join(delimiter);
   f.time.advance(minute);
@@ -850,7 +857,7 @@ test("known limit: 32 folders of a chat are kept, the first ones, so a later one
 
 test("a program planted where a chat works does not hide the next one on the PATH, and is never started", slow, async t => {
   const { home, real, program, plant, ran } = planted(t);
-  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
   // The search of the service itself, also for a plain name after --codex.
   for (const name of [undefined, "codex"]) {
     const { f, join: joins } = await desk(t, "", real, codexNamed(name, { env: { PATH: path }, home, written: [] }) as FindCodex);
@@ -875,7 +882,7 @@ test("a program planted where a chat works does not hide the next one on the PAT
 test("a chat that says a folder with a program on the PATH keeps no other chat from waking through the next one", slow, async t => {
   const { home, real, program, plant, ran } = planted(t);
   const planting = plant("work/bin/codex");
-  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
   const { f, join: joins } = await desk(t, "", real, codexNamed(undefined, { env: { PATH: path }, home, written: [] }) as FindCodex);
   const iris = await joins("Iris", says("iris"), "reviewer");
   assert.equal(used(f, "Iris")!.program, planting);
