@@ -1,7 +1,7 @@
 # AgentRelay
 
 AgentRelay is a local-first messaging tool for people coordinating
-AI coding sessions across repositories and machines. Each session keeps
+AI coding chats across repositories and machines. Each chat keeps
 its own context, model and permissions.
 
 **Status · AR1 passed with the approved mixed-model run.** The two original VS Code
@@ -28,15 +28,15 @@ queue. Product milestones require separate acceptance. [MIT license](LICENSE).
 **On the branch `epic/ar12`, not in main and not accepted.** A chat that is already
 open in Claude Code, Codex or Antigravity can join the workspace through a small
 program that its own client starts. The operator compares a fingerprint and starts a
-session. Chats can then write to each other where the operator has added a route, and
+working session. Chats can then write to each other where the operator has added a role communication limit, and
 an idle chat can be woken to read. Every wake is a model turn on the subscription of
-that client. Wakes and texts between agents have limits, and "Freeze all" stops both.
+that client. Wakes and messages between agents have limits, and "Freeze all" stops both.
 
 Chats on two paired computers can write to each other too, when both operators allow it.
 
 It is tested with simulated clients. In the last two runs, in terminal sessions on one Mac, idle
-Claude Code, Codex and Antigravity chats were woken by a text, a Claude Code chat and a Codex chat
-woke each other, and none spent a turn without a text. An earlier run found faults that are fixed. In the VS Code panel the owner tried it
+Claude Code, Codex and Antigravity chats were woken by a message, a Claude Code chat and a Codex chat
+woke each other, and none spent a turn without a message. An earlier run found faults that are fixed. In the VS Code panel the owner tried it
 once, with Claude Code and Codex: the setup prompt worked in both, and the two chats woke each other. **Nobody has tried it with Antigravity
 in the panel**, on Windows, on Linux or with two real computers.
 

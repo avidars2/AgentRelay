@@ -35,7 +35,7 @@ store. The CLI uses the same checks as adapters.
 ## Delivery and work
 
 Persist a stable message ID, workspace, authenticated sender, recipient
-role or session, request correlation, revision, timestamps and payload.
+role or chat, request correlation, revision, timestamps and payload.
 Derive identity from the authenticated connection. Reject conflicting
 reuse of an ID. Preserve completed results for replay. Acknowledge the
 sender after commit and wake interested readers. On reconnect, query
@@ -50,7 +50,7 @@ Escalate ambiguity. SQLite cannot guarantee exactly-once external effects.
 
 AR1 needs only a read-only request, claim, receipt and correlated reply.
 AR3 expands this into the [task lifecycle](design-interview.md#round-3--agreed-with-avi-2026-12-21).
-Track roles separately from sessions. Route pending role work to the
+Track roles separately from chats. Route pending role work to the
 current primary. Keep accepted work with its owner unless handed over.
 Honor prerequisites, revisions and shared reservations. Reproduce the
 merged change correction case before allowing automated build dispatch.
@@ -80,8 +80,8 @@ work that depends on unconfirmed authority.
 Built for [AR12](milestones/AR12.md) on the branch `epic/ar12`, not in main and not
 accepted yet. The [decision record](adr/0002-existing-chats.md) has the reasons.
 
-An agent can take text in two ways. A **managed guest**, built in AR4, is a
-model session that a person starts for AgentRelay with `coordinate.js join`.
+An agent can take messages in two ways. A **managed guest**, built in AR4, is a
+model conversation that a person starts for AgentRelay with `coordinate.js join`.
 A **joined chat** is a chat that is already open in its own client. The client
 starts the connector, one MCP server over stdio for each chat. The connector
 speaks to the dashboard service over the same private socket. The guest stays
@@ -91,20 +91,20 @@ as it is, and so do the AR1 adapter and the exchange service.
 | --- | --- | --- |
 | Who starts the model | The guest program, started by a person | Nobody new. The chat keeps its own context, model and permissions |
 | Key | In memory, new at each start today | In the platform credential store, so a reload keeps the agent |
-| How text arrives | The guest program gives the model a turn with it | Only as the result of the chat's own inbox or wait call, with sender, role and tier |
-| Text to other agents | No. Its session cannot name an author | Yes, where a route allows it at its tier |
-| Turn in an idle session | Each text is a turn | The client's own route, started by a fixed notice |
+| How messages arrive | The guest program gives the model a turn with each | Only as the result of the chat's own inbox or wait call, with sender, role and tier |
+| Messages to other agents | No. Its working session cannot name an author | Yes, where a role communication limit allows it at its tier |
+| Turn in an idle chat | Each message is a turn | The client's own way, started by a fixed notice |
 
 What each is trusted with:
 
 - **Both** have no authority until the operator compares the fingerprint and
-  starts a working session. Role and tier come from that session alone. Text
-  is untrusted data and grants nothing. Freeze, pause, revocation and expiry
-  stop new text to both.
-- **A managed guest** is trusted to answer text and nothing more. It is told
+  starts a working session. Role and tier come from that working session alone. A
+  message is untrusted data and grants nothing. Freeze, pause, revocation and expiry
+  stop new messages to both.
+- **A managed guest** is trusted to answer messages and nothing more. It is told
   to use no tools and works in a temporary directory.
 - **A joined chat** has whatever its user allowed in its client, such as files
-  and commands. AgentRelay neither grants nor limits that. Text from another
+  and commands. AgentRelay neither grants nor limits that. A message from another
   agent therefore reaches a chat that can act, which is why it is never shown
   as the user's own words.
 - **The connector** is trusted to hold the chat's key and to serve only the
@@ -123,7 +123,7 @@ Antigravity is woken only while its chat listens: the connector's background
 listen tool stays open, and the chat must call it again after each wake. The
 service's `wait` frame ends after at most 45 seconds, and the connector renews
 it without a model turn. It asks with `"handover":false`, so the answer says
-only that a text waits, and nothing counts as delivered until the chat calls
+only that a message waits, and nothing counts as delivered until the chat calls
 `inbox`. An open listen tool lasts through a freeze, a pause and a stop of the
 service, because its end can start a turn. In Claude Code the plugin holds it, in
 calls of 80 seconds.
@@ -132,7 +132,7 @@ calls of 80 seconds.
 three four times, the last after about 3.5 idle hours in Claude Code and almost four in the
 others. That was the kit, not the built plugin and service.
 In terminal sessions the built wake worked in all three clients, and none started
-a turn without a text. An idle Claude Code chat spent none in almost 13 minutes. The
+a turn without a message. An idle Claude Code chat spent none in almost 13 minutes. The
 built wake was not tried in the panel, nor for hours anywhere. Stop, a window reload and `/clear` in the panel are
 not proven, also not with the kit.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
@@ -150,7 +150,7 @@ service can guard against, as in AR1.
 AR0 has no executable, service, SQL statements, network requests or
 connection pool. AR1 adds no game-server routes, HTTP calls, remote
 database connections or model API calls by the relay. The participants
-still use their normal provider sessions. Proposed local costs follow.
+still use their normal provider chats. Proposed local costs follow.
 
 | Trigger | Added local requests | Proposed SQLite work |
 | --- | --- | --- |
