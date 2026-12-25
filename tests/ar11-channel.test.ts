@@ -4,6 +4,7 @@
 // channel here is an object in memory. Nothing leaves the process.
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import type { Outcome } from "../dashboard/src/contracts.js";
@@ -11,9 +12,9 @@ import type { ActionOrigin, DeviceProvider } from "../dashboard/src/live/contrac
 import {
   limits, paths, type BeatFrame, type ReplyFrame, type ServerFrame
 } from "../dashboard/src/live/contracts/wire.js";
-import { createAccess, type DoorOptions } from "../src/dashboard/host/access.js";
+import { createAccess, type DoorOptions, type RelayDoor } from "../src/dashboard/host/access.js";
 import { requestFrameSize, type Channel, type Connection, type Ending } from "../src/dashboard/host/channels.js";
-import { createHost, defaults, type HostOptions, type OpenHost } from "../src/dashboard/host/index.js";
+import { createHost, defaults, type HostOptions } from "../src/dashboard/host/index.js";
 import type { Session } from "../src/dashboard/host/sessions.js";
 import { openLedger } from "../src/dashboard/actions/ledger.js";
 import { confirmed, refused, workspace } from "./ar4-actions-fixture.js";
@@ -58,14 +59,20 @@ function line() {
 const kinds = (frames: Frame[]) => frames.map(frame => frame.type === "delta" ? `delta ${frame.delta.from}>${frame.delta.to}`
   : frame.type === "snapshot" ? `snapshot ${frame.view.version}` : frame.type === "bye" ? `bye ${frame.reason}` : frame.type);
 
-async function relayed(t: TestContext, options: { host?: Partial<HostOptions>; door?: DoorOptions } = {}) {
-  let begin!: () => Session;
-  const service = await start(t, { ...options.host, forTests: give => { begin = give; } });
+// A browser that some relay has recognised.
+const beginner = (door: RelayDoor, clock: () => number) => () => {
+  const session = door.begin({ id: randomUUID(), expires: clock() + defaults.sessionMs });
+  assert.ok(session);
+  return session;
+};
+
+async function relayed(t: TestContext, options: { host?: Partial<HostOptions>; door?: Partial<DoorOptions> } = {}) {
+  let take!: (options: DoorOptions) => RelayDoor;
+  const service = await start(t, { ...options.host, createRemote: give => { take = give; } });
   const origins: (ActionOrigin | undefined)[] = [];
   const { submit } = service.actions.provider;
   service.actions.provider.submit = (input, origin) => { origins.push(origin); return submit(input, origin); };
-  const host = service.host as OpenHost;
-  const door = host.access.door("relay", { requests: true, ...options.door });
+  const door = take({ mayAct: () => true, history: true, ...options.door });
   const open = (session: Session) => {
     const made = line();
     const connection = made.joined(door.open(made.channel, session));
@@ -73,7 +80,7 @@ async function relayed(t: TestContext, options: { host?: Partial<HostOptions>; d
     connection.start();
     return made;
   };
-  return { ...service, host, door, open, origins, begin };
+  return { ...service, take, door, open, origins, begin: beginner(door, service.time.clock) };
 }
 
 test("a second transport gets the snapshot, ordered deltas, one snapshot per pause and the reason of its end", async t => {
@@ -118,9 +125,10 @@ test("a session counts on its own transport only and ends there by sign-out, by 
   const page = await signIn(host);
   const near = await tab(host, page);
   await near.next();
-  // More sign-ins than one transport may have. They push out each other and never the page.
-  const sessions = Array.from({ length: defaults.maxSessions + 1 }, begin);
-  assert.deepEqual([door.history(sessions[0]!, "").status, door.history(sessions[1]!, "").status], [401, 200]);
+  // As many as the relay may have. One more gets no place and pushes nobody out, also not the page.
+  const sessions = Array.from({ length: defaults.relaySessions }, begin);
+  assert.equal(door.begin({ id: "one-more", expires: time.clock() + 1_000 }), null);
+  assert.deepEqual(sessions.map(session => door.history(session, "").status), sessions.map(() => 200));
   assert.equal((await call(host, paths.session, { headers: page.read })).status, 200);
   state.queries.length = 0;
 
@@ -129,6 +137,7 @@ test("a session counts on its own transport only and ends there by sign-out, by 
   door.end(first);
   assert.deepEqual([kinds(far.frames), far.ended], [["snapshot 1", "bye expired"], ["expired"]]);
   far.hangUp();
+  for (const session of sessions) door.end(session);
   assert.equal((await call(host, paths.session, { headers: page.read })).status, 200);
   const other = open(begin());
   await call(host, paths.session, { method: "DELETE", headers: page.write });
@@ -156,22 +165,24 @@ test("a session counts on its own transport only and ends there by sign-out, by 
   late.hangUp();
 });
 
-test("the session of one transport gets nothing at the door of another", async t => {
+test("the session of one transport gets nothing at the door of another", async () => {
   // The local door of a real host cannot be reached from here, so this one is built by hand.
   const time = fakeTime();
   const state = stateDouble(time.clock);
   const { calls, provider } = actionDouble(state);
-  const access = createAccess({ state: state.provider, actions: provider, clock: time.clock, timers: time.timers, bounds: defaults });
-  const ways = { local: access.door("local"), relay: access.door("relay") };
+  const service = () => createAccess({ state: state.provider, actions: provider, clock: time.clock, steady: time.steady, timers: time.timers, bounds: defaults });
+  const access = service();
+  const ways = { local: access.local(() => true), relay: access.relay({ mayAct: () => true }) };
   const { proof, session: near } = access.exchange(access.mint())!;
-  const far = access.beginRelayed();
+  const begin = beginner(ways.relay, time.clock);
+  const far = begin();
   assert.equal(access.find(proof), near);
   // The id is random and opens nothing.
   assert.match(near.id, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
   assert.equal(access.find(near.id), null);
   for (const [door, session] of [[ways.local, far], [ways.relay, near]] as const) {
     assert.equal(door.open(line().channel, session), null);
-    assert.equal((await door.submit(session, { value: freeze }, () => {})).status, 401);
+    assert.equal((await door.submit(session, { value: freeze }, () => {}, null)).status, 401);
     assert.equal(door.history(session, "").status, 401);
     door.end(session);
   }
@@ -182,30 +193,31 @@ test("the session of one transport gets nothing at the door of another", async t
   const origins: ActionOrigin[] = [];
   const { submit } = provider;
   provider.submit = (input, origin) => { origins.push(origin); return submit(input, origin); };
-  assert.equal((await ways.local.submit(near, { value: freeze }, () => {})).status, 200);
-  assert.equal((await ways.relay.submit(far, { value: freeze }, () => {})).status, 200);
+  assert.equal((await ways.local.submit(near, { value: freeze }, () => {}, null)).status, 200);
+  assert.equal((await ways.relay.submit(far, { value: freeze }, () => {}, null)).status, 200);
   assert.deepEqual(origins, [{ transport: "local", session: near.id }, { transport: "relay", session: far.id }]);
   calls.length = 0;
   // After a stop every door refuses everything, also what signs in later.
   const link = access.mint();
   access.stop();
+  assert.equal(ways.relay.begin({ id: "late", expires: time.clock() + 1_000 }), null);
   assert.deepEqual([access.exchange(link), access.exchange(access.mint())], [null, null]);
-  for (const [door, session] of [[ways.local, near], [ways.relay, far], [ways.relay, access.beginRelayed()]] as const) {
+  for (const [door, session] of [[ways.local, near], [ways.relay, far]] as const) {
     assert.equal(door.open(line().channel, session), null);
     // The session comes before the body, and the connection of such a request is closed.
-    assert.deepEqual(await door.submit(session, { status: 413 }, () => {}), { status: 401, body: { error: "session" }, last: true });
-    assert.equal((await door.submit(session, { value: freeze }, () => {})).status, 401);
+    assert.deepEqual(await door.submit(session, { status: 413 }, () => {}, null), { status: 401, body: { error: "session" }, last: true });
+    assert.equal((await door.submit(session, { value: freeze }, () => {}, null)).status, 401);
     assert.equal(door.history(session, "").status, 401);
   }
   assert.deepEqual([calls, time.pending], [[], 0]);
   for (const heartbeatMs of [0, -1, 1.5, NaN, Infinity, 2_147_483_648]) {
-    const fresh = createAccess({ state: state.provider, actions: provider, clock: time.clock, timers: time.timers, bounds: defaults });
-    assert.throws(() => fresh.door("relay", { heartbeatMs }), /heartbeat/);
-    fresh.door("relay", { heartbeatMs: 2_147_483_647 });
+    const fresh = service();
+    assert.throws(() => fresh.relay({ mayAct: () => true, heartbeatMs }), /heartbeat/);
+    fresh.relay({ mayAct: () => true, heartbeatMs: 2_147_483_647 });
   }
-  // What the service hands to another transport has no way to sign in, find or begin a session.
-  const { host } = await start(t);
-  assert.deepEqual(Object.keys((host as OpenHost).access), ["door"]);
+  // The door of another transport has no way to sign in or to find a session.
+  assert.deepEqual(Object.keys(ways.relay).sort(), ["begin", "end", "full", "history", "open", "renew", "submit"]);
+  assert.deepEqual(Object.keys(ways.local).sort(), ["end", "full", "history", "open", "submit"]);
 });
 
 test("a stop lets another transport say goodbye and cuts what does not leave", async t => {
@@ -222,7 +234,7 @@ test("a stop lets another transport say goodbye and cuts what does not leave", a
 });
 
 test("a channel that throws or closes at any moment costs only itself and leaves no place or timer", async t => {
-  const { host, door, open, state, time, begin } = await relayed(t, { host: { bounds: { maxSessionClients: 2 } }, door: { heartbeatMs: 1_000 } });
+  const { host, door, open, state, time, begin } = await relayed(t, { host: { bounds: { relaySessionClients: 2 } }, door: { heartbeatMs: 1_000 } });
   const session = begin();
   const idle = time.pending;
   const fail = () => { throw Error("the line is gone"); };
@@ -321,12 +333,10 @@ test("a request frame gets exactly what the HTTP route answers", async t => {
   assert.deepEqual(far.ended, []);
 });
 
-test("the local event socket and a door without requests still carry no action, history or heartbeat", async t => {
-  let begin!: () => Session;
-  const { host, actions, state } = await start(t, { forTests: give => { begin = give; } });
+test("the local event socket still carries no action, history or heartbeat, and another door only what it was given", async t => {
+  const { host, door, actions, state, begin } = await relayed(t, { door: { history: undefined, mayAct: () => false } });
   const page = await signIn(host);
   const frames = [{ type: "intent", id: 1, body: JSON.stringify(freeze) }, { type: "history", id: 1, query: "" }, { type: "beat" }];
-  const door = (host as OpenHost).access.door("relay");
   for (const frame of frames) {
     const near = await tab(host, page);
     await near.next();
@@ -335,14 +345,15 @@ test("the local event socket and a door without requests still carry no action, 
     const far = line();
     far.joined(door.open(far.channel, begin()))!.start();
     far.say(frame);
-    assert.deepEqual([far.ended, kinds(far.frames)], [["invalid"], ["snapshot 1"]]);
+    if (frame.type === "intent") assert.equal((await far.reply()).status, 403);
+    else assert.deepEqual([far.ended, kinds(far.frames)], [["invalid"], ["snapshot 1"]]);
     far.hangUp();
   }
   assert.deepEqual([actions.calls, state.queries], [[], []]);
 });
 
 test("nothing that the other side sends sets the origin or opens a way round the session", async t => {
-  const { host, door, open, actions, origins, state, begin } = await relayed(t);
+  const { host, door, take, open, actions, origins, state, begin } = await relayed(t);
   const page = await signIn(host);
   const session = begin();
   const id = 1, body = JSON.stringify(freeze);
@@ -389,8 +400,7 @@ test("nothing that the other side sends sets the origin or opens a way round the
   assert.deepEqual(origins.slice(2).map(origin => origin!.session), [second.id, session.id]);
   assert.notEqual(second.id, session.id);
   // Nobody can take the door of another transport.
-  assert.throws(() => host.access.door("local" as "relay"), /already connected/);
-  assert.throws(() => host.access.door("relay"), /already connected/);
+  assert.throws(() => take({ mayAct: () => true }), /already connected/);
 
   // A made-up session, and one that is over, get nothing, also past an open channel.
   const never = line();
@@ -400,7 +410,7 @@ test("nothing that the other side sends sets the origin or opens a way round the
   assert.equal(door.open(never.channel, session), null);
   far.say({ type: "intent", id, body });
   for (const gone of [made, session]) {
-    assert.equal((await door.submit(gone, { value: freeze }, () => {})).status, 401);
+    assert.equal((await door.submit(gone, { value: freeze }, () => {}, null)).status, 401);
     assert.equal(door.history(gone, "").status, 401);
   }
   await turn();
@@ -408,7 +418,7 @@ test("nothing that the other side sends sets the origin or opens a way round the
 });
 
 test("the places of one transport are not those of another", async t => {
-  const { host, door, open, begin } = await relayed(t, { host: { bounds: { maxClients: 4, maxSessionClients: 2 } } });
+  const { host, door, open, begin } = await relayed(t, { host: { bounds: { maxClients: 4, maxSessionClients: 2, relaySessionClients: 2 } } });
   const page = await signIn(host);
   const [first, second] = [begin(), begin()];
   const lines = [open(first), open(first)];
@@ -523,12 +533,12 @@ test("a heartbeat finds a dead line, extends no session and is off unless it is 
 test("receipts of the real service name transport and session, and no transport can name the action of another", async t => {
   const { app, stateDirectory, time } = await assembled(t);
   // A second host over the same providers. The assembly itself gives no way to begin such a session.
-  let begin!: () => Session;
-  const host = await createHost({ state: app.state, actions: app.actions, clock: time.clock, ...place(t), forTests: give => { begin = give; } });
+  let door!: RelayDoor;
+  const host = await createHost({ state: app.state, actions: app.actions, clock: time.clock, ...place(t),
+    createRemote: take => { door = take({ mayAct: () => true, history: true }); } });
   t.after(() => host.stop());
-  const door = host.access.door("relay", { requests: true });
   const page = await signIn(app);
-  const session = begin();
+  const session = beginner(door, time.clock)();
   const far = line();
   far.joined(door.open(far.channel, session))!.start();
   const { version, policyVersion } = app.state.snapshot();

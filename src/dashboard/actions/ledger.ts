@@ -106,7 +106,8 @@ export function openLedger(db: DatabaseSync) {
         .run(intent.operationId, request, at, "operator", intent.kind, done.target,
           JSON.stringify({ ...redact(intent), result: done.result,
             // By name, so nothing else of a session can get in here.
-            ...origin && { origin: { transport: origin.transport, session: origin.session } } }), done.summary.slice(0, 400));
+            ...origin && { origin: { transport: origin.transport, session: origin.session,
+              ...origin.proven && { proven: { method: origin.proven.method, at: origin.proven.at } } } } }), done.summary.slice(0, 400));
     },
 
     // Newest first. Pass the last seq of a page to read the page before it.

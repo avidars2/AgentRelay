@@ -12,23 +12,28 @@ import { createHost, type Host, type HostOptions, type Timers } from "../src/das
 import { applicationData } from "../src/paths.js";
 import { disposable } from "./helpers.js";
 
-// A clock that only moves when the test says so, with the timers it drives.
+// A clock that only moves when the test says so, with the timers it drives. set() moves
+// the clock on the wall alone, as when somebody sets it. steady and the timers do not follow.
 export function fakeTime(start = 1_700_000_000_000) {
-  let now = start;
+  let now = 0;
   let last = 0;
   const waiting = new Map<number, { at: number; run: () => void }>();
   const timers: Timers = {
     set(run, ms) {
+      // Node would fire it after 1 ms, again and again.
+      if (ms > 2_147_483_647) throw RangeError(`A timer cannot wait ${ms} ms`);
       waiting.set(++last, { at: now + ms, run });
       return last;
     },
     clear(handle) { waiting.delete(handle as number); }
   };
   return {
-    clock: () => now,
+    clock: () => start + now,
+    steady: () => now,
     timers,
     get pending() { return waiting.size; },
-    // Moves the clock only, as when a timer fires late.
+    set(ms: number) { start += ms; },
+    // Moves both clocks and no timer, as when a timer fires late.
     jump(ms: number) { now += ms; },
     advance(ms: number) {
       const end = now + ms;
@@ -137,7 +142,7 @@ export async function start(t: TestContext, options: Partial<HostOptions> = {}) 
   const state = stateDouble(time.clock);
   const actions = actionDouble(state);
   const host = await createHost({
-    state: state.provider, actions: actions.provider, clock: time.clock, timers: time.timers,
+    state: state.provider, actions: actions.provider, clock: time.clock, steady: time.steady, timers: time.timers,
     assets: where.assets, stateDirectory: where.stateDirectory, ...options
   });
   t.after(async () => {

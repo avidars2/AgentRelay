@@ -3,14 +3,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Duplex } from "node:stream";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths } from "../../../dashboard/src/live/contracts/wire.js";
-import { createAccess, type Access } from "./access.js";
+import { createAccess, type DoorOptions, type RelayDoor } from "./access.js";
 import { createApi, send } from "./api.js";
 import { loadAssets } from "./assets.js";
 import { createEvents } from "./events.js";
 import { createGate } from "./gate.js";
 import { acquireLock } from "./lock.js";
-import type { Timers } from "./requests.js";
-import type { Session } from "./sessions.js";
+import type { MayAct, Timers } from "./requests.js";
 
 export type { Timers } from "./requests.js";
 
@@ -26,6 +25,11 @@ export const defaults = {
   // One socket per tab. Every session can fill its share at the same time.
   maxClients: 32,
   maxSessionClients: 8,
+  // Of the relay: a session for each browser, its tabs, and how far away its end may be. A
+  // sign-in lasts 30 days. The day more is for clocks that differ a little.
+  relaySessions: 8,
+  relaySessionClients: 4,
+  relaySessionMs: 2_678_400_000,
   maxConnections: 64,
   queueBytes: 2 * limits.frameBytes,
   clientFrameBytes: 1024,
@@ -59,10 +63,12 @@ export type HostOptions = {
   // 0 or absent picks a free port.
   port?: number;
   timers?: Timers;
+  // A clock that nobody can set. Absent: the one of the process.
+  steady?: () => number;
   bounds?: Partial<typeof defaults>;
-  // Gets a function that begins a session of the second transport, because nothing in
-  // the service can do that yet. The assembly does not pass it on.
-  forTests?: (begin: () => Session) => void;
+  // The one function that creates the remote transport. Only it can take the door for
+  // that, once. The service passes none, so no such door exists there.
+  createRemote?: (door: (options: DoorOptions) => RelayDoor) => void;
 };
 
 export type Host = {
@@ -74,8 +80,10 @@ export type Host = {
   launch(): string;
   stop(): Promise<void>;
 };
-// access is for another transport of the same service. stop() ends it too.
-export type OpenHost = Host & { access: Access };
+
+// Whoever signed in at this computer may do everything that the action layer allows.
+// Nothing here makes proofs, so an action that brings one is not from the page.
+export const atThisComputer: MayAct = (_input, _session, proof) => proof === null;
 
 const systemTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms),
@@ -85,7 +93,7 @@ const systemTimers: Timers = {
 // Serves the dashboard and its live API to the local operator. Talks only to
 // the two providers, through access. Owns the listener, access and the lock,
 // and gives them all back in stop().
-export async function createHost(options: HostOptions): Promise<OpenHost> {
+export async function createHost(options: HostOptions): Promise<Host> {
   const { state, clock } = options;
   const bounds = { ...defaults, ...options.bounds };
   const timers = options.timers ?? systemTimers;
@@ -106,7 +114,7 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
     maxHeaderSize: bounds.headerBytes
   });
   server.maxConnections = bounds.maxConnections;
-  let access: ReturnType<typeof createAccess>;
+  let made: ReturnType<typeof createAccess> | undefined;
   try {
     server.listen(port, loopback);
     await once(server, "listening");
@@ -115,22 +123,26 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
       throw Error("The dashboard may only listen on loopback.");
     }
     // Subscribes to the state provider, which may fail.
-    access = createAccess({ state, actions: options.actions, clock, timers, bounds });
+    made = createAccess({ state, actions: options.actions, clock, timers, bounds,
+      steady: options.steady ?? (() => performance.now()) });
+    options.createRemote?.(made.relay);
   } catch (error) {
+    made?.stop();
+    made?.cut();
     server.close();
     server.closeAllConnections();
     release();
     if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") throw Error(`Port ${port} is already in use.`);
     throw error;
   }
+  const access = made;
 
   const origin = `http://${loopback}:${(server.address() as { port: number }).port}`;
   const authority = new URL(origin).host;
   let stopped: Promise<void> | undefined;
-  options.forTests?.(access.beginRelayed);
   // No actions in frames and no heartbeat: on loopback the HTTP routes carry the
   // actions, and an idle service sends nothing.
-  const door = access.door("local");
+  const door = access.local(atThisComputer);
   const events = createEvents({ door, clientFrameBytes: bounds.clientFrameBytes });
   const gate = createGate(origin, access);
   const api = createApi({ gate, exchange: access.exchange, door });
@@ -212,7 +224,6 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
     origin,
     port: Number(new URL(origin).port),
     launch: () => `${origin}/#launch=${access.mint()}`,
-    access: { door: access.door },
     stop: () => stopped ??= stop()
   };
 }

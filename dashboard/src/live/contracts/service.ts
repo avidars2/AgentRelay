@@ -25,7 +25,10 @@ export type Transport = "local" | "relay";
 // session is the id of the operator session, never its proof. The operation id of an
 // action from another transport than "local" begins with the transport and a colon, as in
 // "relay:1", and that of a local one must not. So no transport can name what another did.
-export type ActionOrigin = { readonly transport: Transport; readonly session: string };
+// proven is there when the operator proved for this one action who is at the browser.
+export type ActionOrigin = { readonly transport: Transport; readonly session: string; readonly proven?: ProofNote };
+// How the operator proved it, and when. It opens nothing.
+export type ProofNote = { readonly method: "passkey" | "password"; readonly at: number };
 
 // #36. Input is untrusted. The actor is the authenticated operator.
 export interface ActionProvider {
