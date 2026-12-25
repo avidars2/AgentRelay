@@ -3,6 +3,7 @@ import type { Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
 import { ago } from "../../shared/format";
+import { plainText } from "../../shared/plain-text";
 import { secretMessage, secretsIn } from "../../shared/secret";
 import { useWorkspace, type Notice } from "../../shared/workspace";
 import { AddressFields, Reach } from "./address";
@@ -231,7 +232,7 @@ export function Composer() {
               : seen.tasks.find(item => item.id === draft.taskId)?.title ?? "A task that is not in this view"],
             ["Acknowledgment", draft.ackRequested ? "Requested from every recipient" : "Not requested"]
           ]} />
-          <p className="msg-text msg-preview">{text}</p>
+          <p className="msg-text msg-preview">{plainText(text)}</p>
           {/* The tick is for whoever gets it now, so the list must name the same. */}
           <Reach view={secret ? view : seen} to={address} />
           {secret && !inDialog && <SecretWarning view={view} to={address} text={text} sure={sure} changed={changed}

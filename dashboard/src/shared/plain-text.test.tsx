@@ -160,3 +160,73 @@ test("recorded activity and answers are drawn", () => {
   expect(readableOutcome({ status: "confirmed", duplicate: false, version: 1, summary: `Done${bad}` })).toMatchObject({ summary: `Done${drawn}` });
   expect(readableOutcome({ status: "unknown", message: `Lost${bad}` })).toEqual({ status: "unknown", message: `Lost${drawn}` });
 });
+
+test("older activity is drawn as well", async () => {
+  const { user, source } = await open("Normal day", "A/history");
+  const last = (await source.history({ limit: 1 })).entries[0]!;
+  source.history = async query => query.cursor === undefined ? { entries: [{ ...last, id: "new", summary: "Newest" }], next: "more" }
+    : { entries: [{ ...last, id: "old", summary: `Oldest${bad}` }], next: null };
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search activity" }), { target: { value: "est" } });
+  fireEvent.submit(screen.getByRole("search"));
+  await user.click(await screen.findByRole("button", { name: "Load older activity" }));
+  expect(await screen.findByText(`Oldest${drawn}`)).toBeInTheDocument();
+  expect(leaks()).toEqual([]);
+});
+
+test("a new task is drawn before it is sent and while its answer is missing, and goes out as it was typed", async () => {
+  const { user, submit } = await open("Normal day", "A/tasks");
+  await user.click(screen.getByRole("button", { name: "New task" }));
+  const form = within(screen.getByRole("form", { name: "New task" }));
+  const type = (label: string, value: string) => fireEvent.change(form.getByLabelText(new RegExp(`^${label}`)), { target: { value: `${value}${bad}` } });
+  type("Title", "Map"); type("Instruction", "Look"); type("Repository", "maps"); type("Milestone", "M1");
+  await user.click(form.getByRole("button", { name: "Review and create" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(new RegExp("^Creates “Map"))).toHaveTextContent(`Creates “Map${drawn}”`);
+  for (const text of ["Look", "maps", "M1"]) expect(dialog.getByText(`${text}${drawn}`)).toBeVisible();
+  // The fields keep what was typed as a property, so no attribute or text holds it.
+  const typed = (text: string) => !text.startsWith("input: value=");
+  expect(leaks().filter(typed)).toEqual([]);
+  submit.mockResolvedValueOnce({ status: "unknown", message: "No answer." });
+  await user.click(dialog.getByRole("button", { name: "Create task" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "create", task: { title: `Map${bad}`, instruction: `Look${bad}`,
+    repository: `maps${bad}`, milestone: `M1${bad}` } });
+  expect(await screen.findByText(new RegExp("No answer yet about"))).toHaveTextContent(`“Map${drawn}”`);
+  expect(document.querySelector(`[aria-label*="Create task “Map"]`)!.getAttribute("aria-label")).toContain(`“Map${drawn}”`);
+  expect(leaks().filter(typed)).toEqual([]);
+});
+
+test("the name in a new working session and a message are drawn in the dialog, and go out as they were typed", async () => {
+  const first = await open("Joined chats", "A/agents");
+  await first.user.click(screen.getAllByRole("button", { name: /^Start a working session for client/ })[0]!);
+  const start = within(screen.getByRole("dialog"));
+  fireEvent.change(start.getByLabelText("Name"), { target: { value: `Wren${bad}` } });
+  fireEvent.change(start.getByLabelText("Permission tier"), { target: { value: "C" } });
+  const tick = start.getByRole("checkbox", { name: new RegExp("^I confirm tier C for Wren") });
+  expect(tick).toHaveAccessibleName(expect.stringContaining(`Wren${drawn}`));
+  await first.user.click(tick);
+  expect(leaks().filter(text => !text.startsWith("input: value="))).toEqual([]);
+  // The same words on the screen, and another name.
+  fireEvent.change(start.getByLabelText("Name"), { target: { value: `Wren${drawn}` } });
+  expect(start.getByRole("checkbox", { name: new RegExp("^I confirm tier C for Wren") })).not.toBeChecked();
+  fireEvent.change(start.getByLabelText("Name"), { target: { value: `Wren${bad}` } });
+  await first.user.click(start.getByRole("button", { name: "Start working session" }));
+  expect(first.submit.mock.calls[0]![0]).toMatchObject({ kind: "grant", name: `Wren${bad}` });
+  cleanup();
+  const next = await open("Normal day", "A/messages");
+  await next.user.click(within(screen.getByRole("navigation", { name: "Conversations" })).getAllByRole("button")[0]!);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: `Look${bad}` } });
+  await next.user.click(screen.getByRole("button", { name: "Review and send" }));
+  const send = within(screen.getByRole("dialog"));
+  expect(send.getByText(`Look${drawn}`)).toBeVisible();
+  await next.user.click(send.getByRole("button", { name: /^Send to/ }));
+  expect(next.submit.mock.calls[0]![0]).toMatchObject({ kind: "message", text: `Look${bad}` });
+});
+
+test("a role prompt that holds them shows where, before it can be saved", async () => {
+  const { user } = await open("Joined chats", "A/agents");
+  await user.click(screen.getByRole("button", { name: "Edit the role prompt of the builder" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Role prompt" }), { target: { value: `Build${bad}` } });
+  expect(within(dialog.getByRole("list", { name: "Changed lines" })).getByText(`Build${drawn}`)).toBeVisible();
+  expect(leaks()).toEqual([]);
+});

@@ -148,6 +148,9 @@ test("characters that hide or turn text around are drawn, and lines, tabs and em
   expect(plainText(whole)).toBe(whole);
   // The same characters where no emoji needs them.
   expect(plainText("pass\u200dword\ufe0f")).toBe("pass\\u200dword\\ufe0f");
+  // A flag and a keycap need it, a digit alone does not, or two names would look the same.
+  for (const emoji of ["\u{1f1e8}\u{1f1ed}\ufe0f", "2\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3"]) expect(plainText(emoji)).toBe(emoji);
+  for (const sign of ["2", "#", "*"]) expect(plainText(`Builder ${sign}\ufe0f`)).toBe(`Builder ${sign}\\ufe0f`);
   expect(excerpt("a\u202eb")).toBe("a\\u202eb");
 });
 

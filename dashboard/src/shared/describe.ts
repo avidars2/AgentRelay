@@ -1,7 +1,8 @@
 import type { Intent, WorkspaceView } from "../contracts";
+import { plainText } from "./plain-text";
 import { secretMessage, secretsIn } from "./secret";
 
-const short = (text: string) => text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text;
+const short = (text: string) => plainText(text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text);
 
 // The action and its target in a few words, to tell one request from another.
 export function describeIntent(view: WorkspaceView, intent: Intent): string {
@@ -13,7 +14,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
     case "message": return `${secretsIn(intent.text).length ? `${secretMessage},` : `Message “${short(intent.text)}”`} to ${intent.to.kind === "agent" ? agent(intent.to.id)
       : intent.to.kind === "role" ? `the ${intent.to.role} role` : intent.to.ids.map(agent).join(", ")}`;
     case "create": return `Create task “${short(intent.task.title)}”`;
-    case "grant": return `Start a working session for ${intent.name}`;
+    case "grant": return `Start a working session for ${plainText(intent.name)}`;
     case "role": return `Change the role of ${agent(intent.agentId)} to ${intent.primary ? "primary " : ""}${intent.role}`;
     case "replace": return `Replace ${agent(intent.agentId)} with ${agent(intent.replacementId)}`;
     case "tier": return `Set tier ${intent.tier} for ${agent(intent.agentId)}`;

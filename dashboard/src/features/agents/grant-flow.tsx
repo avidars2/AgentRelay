@@ -5,6 +5,7 @@ import { Facts, Field, Unknown } from "../../components/ui";
 import { aboutTasks, elsewhere, noTasks, onlySupporting, roleTexts, startsAs, unsure } from "../../shared/elsewhere";
 import { span, tierText } from "../../shared/format";
 import { onOwn, operatorName } from "../../shared/own";
+import { plainText } from "../../shared/plain-text";
 import { useWorkspace } from "../../shared/workspace";
 import { approvalsEnd } from "../approvals/parts";
 import type { FlowOf } from "./actions";
@@ -46,11 +47,13 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
   // The exact choice that the operator confirmed for tier C. Any other
   // name, role, position, length or state of the rules needs a new tick.
   const [agreedTo, setAgreedTo] = useState<string>();
-  const shown = name.trim() || "This client";
-  const pledge = (seen: WorkspaceView) => `I confirm tier C for ${name.trim() || "this agent"} as ` +
+  // The name as the dialog shows it. It is sent as it was typed.
+  const typed = plainText(name.trim());
+  const shown = typed || "This client";
+  const pledge = (seen: WorkspaceView) => `I confirm tier C for ${typed || "this agent"} as ` +
     `${position(role, startPosition(seen, role, placeOf(seen) !== null).becomesPrimary)}: ` +
     "it asks only before upload, spend, deploy or destructive work.";
-  const choice = (seen: WorkspaceView) => [pledge(seen), durationMs, seen.policyVersion].join("|");
+  const choice = (seen: WorkspaceView) => [pledge(seen), name.trim(), durationMs, seen.policyVersion].join("|");
   return <ActionDialog kind="grant" title="Start a working session" confirm="Start working session" after={after} {...flow}
     impact={(seen, acted) => {
       const client = waiting(seen);
@@ -92,7 +95,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
         {cameLater(seen) && <p className="callout" data-tone="warn" role="status">This client can be woken now, and you have not
           chosen whether it may be. Close this and open it again.</p>}
         {(client.kind || client.claims) && <LimitsOffer seen={seen} others={others} change={setOthers}
-          self={{ name: name.trim() || "this chat", role, tier, place, mine }} />}
+          self={{ name: typed || "this chat", role, tier, place, mine }} />}
         <section className="agent-preview" aria-label="What changes">
           <p><strong>{shown} starts as {position(role, becomesPrimary)}.</strong>{" "}
             {becomesPrimary

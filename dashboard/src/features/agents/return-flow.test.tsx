@@ -132,6 +132,26 @@ test("an old name that reads as the operator is not used again", async () => {
   expect(start()).toHaveAttribute("aria-disabled", "true");
 });
 
+test("the name goes out as it was given, and hidden characters in it do not hide the operator", async () => {
+  // The page shows it drawn, so the drawn name must neither be sent nor be judged.
+  const named = (name: string) => edit("sable", { name, claims: { client: "codex", version: null, folder: null, name: "sable", wake: "none" } });
+  const { user, client, list, sent } = await page({ change: named("Sa\u200bble") });
+  await user.click(list.getByRole("button", { name: `Give it the working session of Sa\\u200bble, client ${client.fingerprint}` }));
+  const dialog = within(screen.getByRole("dialog"));
+  const start = () => dialog.getByRole("button", { name: "Start working session" });
+  await user.click(dialog.getByRole("checkbox", { name: `The chat shows the fingerprint ${client.fingerprint}.` }));
+  await user.click(start());
+  expect(sent[0]).toMatchObject({ kind: "grant", clientId: client.id, name: "Sa\u200bble" });
+  cleanup();
+  source.close();
+  const other = await page({ change: named("op\u200berator") });
+  await other.user.click(other.list.getByRole("button", { name: `Give it the working session of op\\u200berator, client ${other.client.fingerprint}` }));
+  const refused = within(screen.getByRole("dialog"));
+  expect(refused.getByText(/This one could be read as you, the operator/)).toBeVisible();
+  await other.user.click(refused.getByRole("checkbox", { name: `The chat shows the fingerprint ${other.client.fingerprint}.` }));
+  expect(refused.getByRole("button", { name: "Start working session" })).toHaveAttribute("aria-disabled", "true");
+});
+
 test("without the tick the old agent stays, and the page says that there are two then", async () => {
   const { user, dialog, sent, compare, revoke, go, closed } = await open();
   await user.click(revoke());

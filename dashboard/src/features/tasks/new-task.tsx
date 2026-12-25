@@ -193,7 +193,7 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     {refused !== undefined && <div className="callout" data-tone="danger" role="alert">
       <strong>Not done.</strong> {refused}</div>}
     {pending ? <div className="callout" data-tone="unknown" role="status">
-      <strong>{waiting ? "Waiting for the answer about" : "No answer yet about"} “{pending.draft.title.trim()}”.</strong>
+      <strong>{waiting ? "Waiting for the answer about" : "No answer yet about"} “{plainText(pending.draft.title.trim())}”.</strong>
       {" "}It may already exist. Check the list first.
       {" "}Retrying repeats the same request, so it cannot create a second task. Clear the form to give up on the
       {" "}answer and describe another task.</div>
@@ -229,7 +229,7 @@ function Preview({ seen, task }: { seen: WorkspaceView; task: NewTask }) {
   const required = seen.tasks.filter(item => task.requires.includes(item.id)).map(item => `“${item.title}”`);
   return <div className="task-impact">
     <section><h3>What changes</h3><ul>
-      <li>Creates “{task.title}” as revision 1{by && `, directed by ${by.name}, the primary orchestrator`}.</li>
+      <li>Creates “{plainText(task.title)}” as revision 1{by && `, directed by ${by.name}, the primary orchestrator`}.</li>
       <li>It starts as “Not sent”. Nobody works on it until you send it to the builder and the builder accepts.</li>
       {task.resources.length > 0 && <li>While it runs it reserves: {task.resources.join(", ")}.</li>}
       {required.length > 0 && <li>Work cannot start before these are done: {required.join(", ")}.</li>}
@@ -240,9 +240,9 @@ function Preview({ seen, task }: { seen: WorkspaceView; task: NewTask }) {
         it appears in Approvals.</li>
     </ul></section>
     <Facts rows={[
-      ["Instruction", task.instruction], ["Kind of work", task.work],
-      ["Priority", task.priority ?? "Not set"], ["Repository", task.repository ?? "Not set"],
-      ["Milestone", task.milestone ?? "Not set"]
+      ["Instruction", plainText(task.instruction)], ["Kind of work", task.work],
+      ["Priority", task.priority ?? "Not set"], ["Repository", plainText(task.repository ?? "Not set")],
+      ["Milestone", plainText(task.milestone ?? "Not set")]
     ]} />
   </div>;
 }

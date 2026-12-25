@@ -3,8 +3,9 @@ import type { Agent, Delivery, HistoryEntry, Message, Outcome, WorkspaceView } f
 
 // A text as it can be read. Characters that show nothing or turn the direction around
 // are drawn as escapes, as in the connector, or the operator would read something else
-// than the chat does. Lines and tabs stay, and so do whole emoji.
-const hidden = /(?!\n|\t|\r\n|(?<=\p{Emoji})\ufe0f|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
+// than the chat does. Lines and tabs stay, and so do whole emoji. A digit is part of an
+// emoji only as a keycap.
+const hidden = /(?!\n|\t|\r\n|(?<=[\p{Extended_Pictographic}\p{Regional_Indicator}])\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 export const plainText = (text: string) => text.replace(hidden,
   found => found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
 
@@ -39,7 +40,7 @@ const each = <T extends object>(rows: T[], draw: (row: T) => T) => {
   return drawn.every((row, index) => row === rows[index]) ? rows : drawn;
 };
 // The row of the service behind one that is shown. For what is sent back or compared
-// with a text that somebody typed.
+// with a text that somebody typed. It knows the row itself, so a copy of it gives the drawn text.
 export const asWritten = <T extends object>(row: T): T => (originals.get(row) as T | undefined) ?? row;
 
 const deliveries = (rows: Delivery[]) => each(rows, row => plain(row, "reason"));
