@@ -270,7 +270,7 @@ Revoking one agent does the same for that one and ends its connection.
 A role prompt tells a chat what its role does with the messages it receives. There is one for each role: orchestrator,
 builder and reviewer. AgentRelay comes with a default for each. You can edit them in the dashboard and
 bring the default back. Each change is in History. *Tested with simulated clients, and [tried
-twice](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
+three times](evidence.md#role-prompts-with-real-clients) with Claude Code and Codex in terminal sessions, not in the VS Code panel.*
 
 **An example.** On 24 December 2026 the owner let a Claude Code chat ask a Codex chat a question in the VS Code
 panel. The message arrived and Codex was woken. It showed him the question and waited, because the connector called every
@@ -306,7 +306,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 
 - **It cannot force a chat.** The service can only tell a chat what you want. Whether it follows is up to the model.
   In a try with real clients a builder with a small model once did work for a supporting orchestrator. With clearer words from the service a builder declined it
-  in the second try. The words were changed once more since, so that your role prompt stands above them. Nobody has tried those with a real client yet.
+  in the second try. The words were changed once more since, so that your role prompt stands above them. In the third try a builder declined such work with the
+  default role prompt, and did it after the prompt was edited to allow it.
 - **For a request in a message the tier is an instruction to the chat and no lock.** The chat is told what its tier
   asks of it, and nothing in AgentRelay stops it from doing more. With each message of the primary orchestrator it is also told the
   limit for a request in it: the lowest of the sender's tier, its own tier and the role communication limit between them, the same as for a
