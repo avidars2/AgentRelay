@@ -382,6 +382,23 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
 
+### An own computer needs approval again
+
+This happens when the entry of that computer in the credential store of this one is missing or damaged. Its chats then have no
+working session here until you approve it again, and you mark it as your own once more on both computers.
+
+A tier A and a pause that you had set here for its chats come back with them, when it is the same key. A tier C does not. You may
+have set something stricter for a chat before and then started it here by hand with less. The dialog then lists that chat with
+what was kept from before, what is current, and what it gets in each case. "Current" is what its working session had when the
+approval was lost.
+
+- **With the box "Use the current settings" clear**, as it is at the start, the stricter of the two holds.
+- **With the box ticked** the current settings hold for the chats in the list, and what was kept from before is dropped for them. A
+  chat that had tier C gets tier B at most. The history names the chats.
+
+The choice counts for this approval only. A chat that is not in the list keeps what you set for it. That includes a chat that had
+no running working session when the approval was lost. *Tested with simulated computers and a simulated credential store.*
+
 ### Tasks on two computers of your own
 
 When both computers are marked as your own, a builder on one can do tasks of the other. **This was tested with two
@@ -505,12 +522,13 @@ it again afterwards with the same agents, messages and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Thirty-two tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+- **Thirty-three tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and six that begin with `dash_own_`. They hold settings, counts, times and ids of
-  agents, machines and messages, and no word of a message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
-  `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
-  started with a choice about keeping them on this computer. Leave them. When you come back, the counts
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and seven that begin with `dash_own_`. They hold settings, counts, times and ids of
+  agents, machines and messages, and no word of a message and no secret key. Four hold more: `dash_role_prompts` the role prompts that you edited,
+  `dash_wake_folders` the paths of the folders where chats said they work, `dash_own_kept_keys` the names of chats whose working session you
+  started with a choice about keeping them on this computer, and `dash_own_differs` the names of chats for which you can choose the
+  [current settings](#an-own-computer-needs-approval-again). Leave them. When you come back, the counts
   and switches are as they were.
 - **What the older version does not know:** the limits of chains and of wake-ups, the switches of
   waking, how long you let a message wait, and what a chat said about itself. It has no messages between agents, so

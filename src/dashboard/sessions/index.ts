@@ -46,8 +46,9 @@ export type SessionFacts = {
 
 type Guardable = Pick<DeviceProvider, "capability"> & {
   list(): Machine[];
-  // See DeviceService. approve holds the commit of another key for a machine.
-  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit): Promise<Outcome>;
+  // See DeviceService. approve holds the commit of another key for a machine, and
+  // settle runs in the commit of every approval.
+  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit, settle?: (again: boolean) => string): Promise<Outcome>;
 };
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -378,7 +379,10 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // commit that accepts it, so a decision that is refused changes nothing.
     // chatsOf: the sessions of the chats of that machine. They end with its mark as
     // the operator's own computer, and those of its guests do not.
-    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => []):
+    // approved: runs in the transaction of each approval. See settle in devices/provider.ts.
+    // current: the operator chose the settings of now.
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => [],
+      approved: (machine: string, again: boolean, current: boolean) => string = () => ""):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
@@ -415,7 +419,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           try {
             if (action === "revoke" || (action === "trust" && !trusted(machineId))) ended = endOn(tasks, [machineId]);
             if (action === "revoke") dropFrom(machineId);
-            const outcome = await devices.act(intent, approve);
+            const outcome = await devices.act(intent, approve, again => approved(machineId, again, intent.currentSettings === true));
             // Who arrived while the provider was still at work.
             if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
             // Nothing of a commit that failed has happened.

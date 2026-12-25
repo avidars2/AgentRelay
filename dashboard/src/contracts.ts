@@ -270,8 +270,14 @@ export type Machine = {
   // as far as this service knows. It stays so while that machine is not linked.
   // tasks: whether its chats can take tasks of this one. false: an older AgentRelay is
   // there, which takes none. Absent: that computer has not confirmed both marks yet.
-  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean };
+  // differing: only while the approval of its key is lost. Chats for which the operator had
+  // set something stricter than what held when it was lost. See currentSettings of the
+  // device intent.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean; differing?: DifferingSetting[] };
 };
+// before: what was kept from an earlier working session of this chat. now: what its working
+// session had when the approval was lost.
+export type DifferingSetting = { name: string | null; before: { tierA: boolean; paused: boolean }; now: { tier: Tier; paused: boolean } };
 
 export type TaskView = {
   id: string;
@@ -562,8 +568,11 @@ export type IntentBody =
   // own marks a paired machine as the operator's own computer, and names the
   // approved fingerprint too. disown takes that back, which is never refused as
   // stale. The sessions of the chats of that machine end with it.
+  // currentSettings only goes with an accept_change. When it approves the recorded key
+  // again, the settings of now hold for the chats in own.differing. Absent: the stricter
+  // ones do. The service works out itself which chats those are.
   | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget" | "own" | "disown";
-      fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
+      fingerprint: string | null; warning?: { fingerprint: string; firstAt: number }; currentSettings?: true };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
   // Reuse only to retry the identical intent.

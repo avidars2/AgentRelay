@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { defaultSession, sessionPresets, type WorkspaceView } from "../../contracts";
+import { defaultSession, sessionPresets, type DifferingSetting, type WorkspaceView } from "../../contracts";
 import { fixture } from "../../fixtures";
 import { sectionComponent } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
@@ -638,6 +638,69 @@ test("the same key is approved again without a word about a new or a refused one
   expect(sent).toMatchObject([{ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47" }]);
   // No warning is open, so the service refuses an intent that names one.
   expect(sent[0]).not.toHaveProperty("warning");
+});
+
+const ownWith = (differing?: DifferingSetting[]) => ({ own: { here: false, there: null, counts: false, agreed: false, ...differing && { differing } } });
+const differing: DifferingSetting[] = [
+  { name: "Sable", before: { tierA: true, paused: true }, now: { tier: "B", paused: false } },
+  { name: null, before: { tierA: false, paused: true }, now: { tier: "C", paused: false } },
+  { name: "Iris", before: { tierA: true, paused: false }, now: { tier: "B", paused: true } }
+];
+
+test("an approval for the same key offers the current settings, off each time, and says what differs for each chat", async () => {
+  const user = userEvent.setup();
+  const { sent, answers } = await open(unverified("b83f-1d06-ce47", ownWith(differing)), <Machines />);
+  const toggle = () => dialog().getByRole("checkbox", { name: "Use the current settings" });
+  const approve = async () => {
+    await user.click(dialog().getByRole("checkbox", { name: /compared this fingerprint/ }));
+    await user.click(dialog().getByRole("button", { name: "Approve again" }));
+  };
+  await user.click(pick("Approve Build laptop again"));
+  expect(toggle()).not.toBeChecked();
+  expect(toggle()).toHaveAccessibleDescription(/^The stricter of the two holds for each chat\. This counts once Build laptop is marked as your own computer on both sides again/);
+  expect(dialog().getByRole("region", { name: "Settings that differ" })).toHaveTextContent("For these chats of Build laptop a stricter setting is kept from before than the one that held when the approval was lost:");
+  const lines = within(dialog().getByRole("region", { name: "Settings that differ" })).getAllByRole("listitem").map(item => item.textContent);
+  expect(lines).toEqual([
+    "Sable. Kept from before: tier A, paused. Current: tier B, not paused. With the box clear it comes back with tier A, paused. With the box ticked: tier B at most, not paused.",
+    "A chat without a name. Kept from before: paused. Current: tier C, not paused. With the box clear it comes back with tier B at most, paused. With the box ticked: tier B at most, not paused.",
+    "Iris. Kept from before: tier A. Current: tier B, paused. With the box clear it comes back with tier A, paused. With the box ticked: tier B at most, paused."
+  ]);
+  // The choice alone approves nothing.
+  await user.click(toggle());
+  expect(toggle()).toHaveAccessibleDescription(/^The stricter settings from before are dropped with this approval\./);
+  expect(dialog().getByRole("button", { name: "Approve again" })).toHaveAttribute("aria-disabled", "true");
+  await user.click(dialog().getByRole("button", { name: "Decide later" }));
+  await user.click(pick("Approve Build laptop again"));
+  expect(toggle()).not.toBeChecked();
+  answers.push({ status: "denied", code: "conflict", message: "Not now." });
+  await approve();
+  expect(sent[0]).not.toHaveProperty("currentSettings");
+  await user.click(toggle());
+  await user.click(dialog().getByRole("button", { name: "Approve again" }));
+  // Only the choice goes along, not what the page shows.
+  const { operationId: _, expectedVersion: __, ...body } = sent[1]!;
+  expect(body).toEqual({ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47", currentSettings: true });
+});
+
+test("no choice about settings is shown when nothing differs, for another key or for a new machine", async () => {
+  const user = userEvent.setup();
+  for (const [view, button] of [
+    [unverified("b83f-1d06-ce47", ownWith()), "Approve Build laptop again"],
+    [unverified("b83f-1d06-ce47"), "Approve Build laptop again"],
+    [unverified("aaaa-bbbb-cccc", ownWith(differing)), "Review the new identity of Build laptop"],
+    [unverified("b83f-1d06-ce47", { ...ownWith(differing), trust: "unpaired", fingerprint: null }), "Trust Build laptop"]
+  ] as const) {
+    const { sent } = await open(view, <Machines />);
+    if (!screen.queryByRole("button", { name: button })) await user.click(pick("Build laptop"));
+    await user.click(pick(button));
+    expect(dialog().queryByRole("checkbox", { name: "Use the current settings" })).toBeNull();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent(/kept from before|settings/i);
+    await user.click(dialog().getByRole("checkbox", { name: /compared/ }));
+    await user.click(dialog().getAllByRole("button").at(-1)!);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toHaveProperty("currentSettings");
+    cleanup();
+  }
 });
 
 test("another key without an approval to keep can be accepted or not, never kept", async () => {

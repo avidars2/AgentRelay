@@ -32,6 +32,7 @@ export type DeviceOptions = {
   // How long a link may be quiet before the other end must answer.
   idleMs?: number;
 };
+export type Settle = (again: boolean) => string;
 // Connections turned away since the start, by reason. impostor: another key
 // under the id of a machine whose link is open. revoked: by id or by key.
 // key_in_use: the key of another stored machine.
@@ -40,7 +41,9 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // approve commits a decision that lets another key, or one that did not count
   // any more, into a known machine. Its caller ends the sessions of the key
   // before in the same transaction. A refused decision never calls it.
-  act(intent: DeviceIntent, approve?: Commit): Promise<Outcome>;
+  // settle runs in the transaction of every approval, and what it returns is added to the
+  // summary. again: it is for the key that was recorded already.
+  act(intent: DeviceIntent, approve?: Commit, settle?: Settle): Promise<Outcome>;
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
   start(): Promise<void>;
@@ -137,7 +140,8 @@ const intent = z.object({
   machineId: z.string().min(1).max(64),
   action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]),
   fingerprint: z.string().max(64).nullable(),
-  warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional()
+  warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional(),
+  currentSettings: z.literal(true).optional()
 });
 const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
@@ -684,12 +688,12 @@ class Devices implements DeviceService {
     this.pending = { due, cancel };
   }
 
-  async act(input: unknown, approve?: Commit): Promise<Outcome> {
+  async act(input: unknown, approve?: Commit, settle?: Settle): Promise<Outcome> {
     const parsed = intent.safeParse(input);
     if (!parsed.success) return denied("invalid", "This action is not valid.");
-    const { operationId, machineId, action, fingerprint, warning } = parsed.data;
+    const { operationId, machineId, action, fingerprint, warning, currentSettings } = parsed.data;
     const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint,
-      ...(warning ? [warning.fingerprint, warning.firstAt] : [])]) };
+      ...(warning ? [warning.fingerprint, warning.firstAt] : []), ...(currentSettings ? ["current"] : [])]) };
     const running = this.running.get(operationId) ??
       { body: request.body, machine: machineId, action, calls: 0, withdrawn: false };
     if (running.body !== request.body) return this.reused();
@@ -701,7 +705,7 @@ class Devices implements DeviceService {
       if (action === "revoke") return await this.revoke(request);
       // Taking the mark away does not either, and it stops one that still waits.
       if (action === "disown") return this.disown(request, approve);
-      const result = this.queue.then(() => this.perform(request, running, approve));
+      const result = this.queue.then(() => this.perform(request, running, approve, settle));
       this.queue = result.catch(() => {});
       return await result;
     } catch {
@@ -738,17 +742,17 @@ class Devices implements DeviceService {
   }
 
   // after runs only when the change is saved.
-  private confirm({ operationId, body }: Request, summary: string, change: () => void, after: () => void,
+  private confirm({ operationId, body }: Request, text: string, change: () => string | void, after: () => void,
     commit?: Commit): Outcome {
-    let version: number;
+    let done: { version: number; summary: string };
     try {
-      version = this.records.confirm(operationId, body, summary, this.clock(), change, commit);
+      done = this.records.confirm(operationId, body, text, this.clock(), change, commit);
     } catch {
       return denied("failed", "The change could not be saved. Nothing changed.");
     }
     after();
     this.notify();
-    return { status: "confirmed", duplicate: false, version, summary };
+    return { status: "confirmed", duplicate: false, ...done };
   }
 
   // The operator says that he alone controls this machine. It counts for the key
@@ -875,7 +879,7 @@ class Devices implements DeviceService {
     }
   }
 
-  private async perform(request: Request, running: Running, approve?: Commit): Promise<Outcome> {
+  private async perform(request: Request, running: Running, approve?: Commit, settle?: Settle): Promise<Outcome> {
     const { outcome: earlier, row } = this.target(request);
     if (earlier) return earlier;
     if (request.action === "forget") return this.forget(request, row);
@@ -981,6 +985,7 @@ class Devices implements DeviceService {
       // The mark was given to an approval that ends here.
       this.records.clearMark(row.id);
       this.warn("accepted", row);
+      return settle?.(row.fingerprint === approved);
     },
     () => {
       // A link that is open now was made with the key that this replaces.
