@@ -31,8 +31,9 @@ export function send(res: ServerResponse, status: number, body: unknown, headers
 
 type Body = { value: unknown } | { status: 400 | 413 | 415 };
 
-// JSON only and never more than limit bytes in memory.
-function readJson(req: IncomingMessage, limit: number): Promise<Body> {
+// JSON only and never more than limit bytes in memory. allowed: which value may have more
+// than usual bytes. Any other one is refused as if limit were usual.
+function readJson(req: IncomingMessage, limit: number, usual = limit, allowed = (_: unknown) => false): Promise<Body> {
   const type = (req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
   if (type !== "application/json") return Promise.resolve({ status: 415 });
   if (Number(req.headers["content-length"] ?? 0) > limit) return Promise.resolve({ status: 413 });
@@ -47,11 +48,13 @@ function readJson(req: IncomingMessage, limit: number): Promise<Body> {
       resolve({ status: 413 });
     });
     req.on("end", () => {
+      let body: Body;
       try {
-        resolve({ value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) });
+        body = { value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) };
       } catch {
-        resolve({ status: 400 });
+        body = { status: 400 };
       }
+      resolve(size <= usual || "value" in body && allowed(body.value) ? body : { status: 413 });
     });
     req.on("error", reject);
   });
@@ -60,6 +63,7 @@ function readJson(req: IncomingMessage, limit: number): Promise<Body> {
 const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });
 const unknown = (message: string): Outcome => ({ status: "unknown", message });
 const close = { connection: "close" };
+const isRolePrompt = (value: unknown) => typeof value === "object" && value !== null && "kind" in value && value.kind === "role_prompt";
 
 // The three HTTP endpoints. Every one passes the gate before it reads a
 // body. Nothing from the request but the JSON body reaches a provider.
@@ -121,7 +125,7 @@ export function createApi(options: {
     if (req.method !== "POST") return wrongMethod(res, "POST");
     const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
-    const body = await readJson(req, limits.intentBytes);
+    const body = await readJson(req, limits.rolePromptBytes, limits.intentBytes, isRolePrompt);
     // The body may take its time. The session can end while it arrives.
     if (!sessions.holds(pass.session!)) return send(res, 401, { error: "session" }, close);
     if ("status" in body) {

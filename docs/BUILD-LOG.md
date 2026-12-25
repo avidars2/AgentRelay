@@ -789,3 +789,34 @@ built on the branch `epic/ar11`. Later the same day he allowed part 4
 - **Not allowed yet.** Any deployment, a real host, spending, and parts 5 to 8.
 - **Next permitted step.** Design, review and then build parts 3 and 4 on
   `epic/ar11`.
+
+## 2026-12-25 · Role prompts of up to 10,000 characters
+
+While going through the rulings of AR12, Avi said that a role prompt should
+not be capped at 2,000 characters and asked for at least 10,000. This entry
+records the change that raises it.
+
+- **The number.** A role prompt may have 10,000 characters. The reminder and
+  every other limit stay as they were.
+- **What had to follow.** An action that changes a role prompt may now carry a
+  larger body than other actions. The frame between the service and a chat's
+  connector stays at 32,768 bytes, because connectors of older builds stay in
+  use until their client restarts and cannot read more.
+- **What that means for a chat.** When a long prompt is due and messages wait,
+  the answer may bring the prompt alone. The messages stay waiting and are not
+  marked as handed over. The chat is told how many wait and to call `inbox`
+  again. A look that brings only the prompt counts as no wake-up.
+- **Found in review.** The first build raised the frame instead. A chat with an
+  older connector could then be handed messages it never saw. The rule above
+  replaced that. Later rounds closed a sentence that could say "0 messages
+  wait", a wait that could have spun after a later change of a number, and a
+  prompt counted as told before its answer was sent.
+- **Checks.** Root tests 1,194, dashboard unit tests 1,145 and the browser
+  smoke run 130 at the last commit before main was merged in. A security
+  reviewer checked three rounds and a second reader one.
+- **Not run.** A real client, an old connector in a real client, and whether a
+  model follows the new sentences.
+- **For the owner.** After a role prompt changes, a chat hears it with its next
+  look at messages, its next status or its next answer. Until then it can
+  still send one message or go on with a task under the old prompt. Tiers,
+  pause and freeze hold at once. This was so before the change.

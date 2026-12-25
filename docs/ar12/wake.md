@@ -221,6 +221,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   the look of the ten minutes.
 - **A look that is held back is still a look.** An earlier notice counts as read, because the chat did call `inbox`, and a Codex chat
   that had left two unread may be woken again when there is room.
+- **A look that brings only the role prompt,** because that left no room for a message, counts nothing. The wake-up before it stays
+  open and pays for the next look, so the prompt and the messages cost one wake-up together. A `wait` that ends this way counts nothing either.
 - **Freeze and pause come first.** They refuse an `inbox`, as before.
 - **Waking turned off** does not stop a look, as with `wait`. What it gets is counted, and the limits hold.
 

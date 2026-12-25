@@ -183,7 +183,8 @@ starts one. It covers `agy server run`, `agy server start` and `agy agentview`.
 ### 15. The operator's role prompt says what a chat does with a message
 
 *Answered by the owner, 24 December 2026*, in issue
-[#81](https://github.com/avidars2/AgentRelay/issues/81). Each role has a role prompt of at most 2,000 characters. AgentRelay comes with a
+[#81](https://github.com/avidars2/AgentRelay/issues/81). Each role has a role prompt of at most 10,000 characters. The limit was 2,000 until the owner
+raised it on 25 December 2026, so that somebody who writes his own has room for more. AgentRelay comes with a
 default for each, which the owner has read. The service states it to the chats of that role. Only the operator edits
 it, on the signed-in page. **This changes the rule that a received message is never an instruction.** The connector used to
 call every message data. A builder or a reviewer is now told to work on what the orchestrator asks, as
