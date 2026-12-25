@@ -12,13 +12,14 @@ const passed = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "
   "SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA"];
 
 // Starts the program and returns how to end it early. notStarted is called
-// when it never ran, so nothing was asked.
-export type AskCodex = (id: string, notStarted: () => void) => () => void;
+// when it never ran, so nothing was asked. failed: when it ran and ended by itself with
+// a failure, or by a signal from elsewhere. Not when it was ended here.
+export type AskCodex = (id: string, notStarted: () => void, failed?: () => void) => () => void;
 
 export function codexQueue(program: string, env: NodeJS.ProcessEnv = process.env, limitMs = timeLimitMs,
   // The folders where the program looks for others.
   path = env.PATH): AskCodex {
-  return (id, notStarted) => {
+  return (id, notStarted, failed) => {
     // Checked when the chat named it, and again where it becomes an argument.
     if (!codexThread.test(id)) throw Error("Not a thread id");
     // An installed "codex" can be a launcher with the real program as its child,
@@ -42,7 +43,13 @@ export function codexQueue(program: string, env: NodeJS.ProcessEnv = process.env
     }
     const limit = setTimeout(end, limitMs);
     limit.unref();
-    child.on("exit", () => { over = true; clearTimeout(limit); });
+    child.on("exit", code => {
+      const ended = over;
+      over = true;
+      clearTimeout(limit);
+      // The code is null after a signal.
+      if (!ended && code !== 0) failed?.();
+    });
     child.on("error", () => { if (child.pid === undefined) { clearTimeout(limit); notStarted(); } });
     child.unref();
     return end;

@@ -1,18 +1,23 @@
 // Waking idle chats (#62) on the assembled service: simulated connectors on the
 // private socket and a stand-in for the Codex program. No real client.
 import assert from "node:assert/strict";
+import processes from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
 import { join as path } from "node:path";
 import { test } from "node:test";
 import { notice } from "../src/connector/chat.js";
 import { codexQueue } from "../src/dashboard/wake/codex.js";
+import { openWakeStore } from "../src/dashboard/wake/store.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, settle, tell, type Service } from "./ar12-text-kit.js";
 import { fakeProvider, grant, guest } from "./ar4-assembly-text-kit.js";
-import { claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
+import { alive, claudeHello, codexHello, counts, desk, fakeCodex, launcher, listenHello, quiet, reported, watch, wayOf, writer } from "./ar12-wake-kit.js";
 
 const slow = { timeout: 60_000, skip: process.platform === "win32" && "The stand-in for Codex is a script with a first line" };
 const act = async (f: Service, body: { kind: string; [field: string]: unknown }) => confirmed(await f.submit(body));
@@ -587,19 +592,192 @@ test("the launcher of Codex and its program both end at a freeze, a pause, a sec
     await who.reads();
     quiet(f);
   }
+  // Each was ended by the service, by a stop, by a newer wake or at its own end. That is no failure.
+  await settle(150);
+  assert.equal(failures(f, "Sable"), 0);
   await f.restart();
   await hanging.gone();
+  assert.equal(failures(f, "Sable"), 0);
 });
 
 test("a Codex program that hangs ends at its own time limit, with its child", slow, async t => {
   const hanging = launcher(t);
   // Long enough for both to start on a busy machine first.
   const ask = codexQueue(hanging.codex.program, process.env, 8_000);
-  const end = ask(threadId("1"), () => assert.fail("it did start"));
+  const problems: string[] = [];
+  const end = ask(threadId("1"), () => problems.push("not started"), () => problems.push("failed"));
   await hanging.both(1);
   assert.equal(hanging.living().length, 2);
   await hanging.gone();
   end();
+  await settle(150);
+  assert.deepEqual(problems, []);
+});
+
+// Wakes of this agent whose program ended with a failure.
+const failures = (f: Service, name: string) => reported(f, name).wakes!.days.reduce((sum, row) => sum + (row.failed ?? 0), 0);
+const woke = async (f: Service) => (await f.history("?search=codex")).entries.filter(item => item.action.startsWith("wake "));
+
+test("a wake whose program ends with a failure says so, and changes nothing else", slow, async t => {
+  const { f, codex, join } = await desk(t, "if (process.argv[3]) process.exit(1);");
+  const { who, id } = await join("Sable", codexHello("sable"), "builder", { durationMs: 8 * hour });
+  await tell(f, id, "One");
+  await codex.ran(1);
+  await until(() => failures(f, "Sable") === 1, "the failure");
+  // Still open and counted, and not asked for again.
+  quiet(f);
+  await tell(f, id, "Two");
+  await codex.ran(1);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour, wayOf(f, "Sable").way], [{ "codex asked": 1 }, 1, "wakes"]);
+  let [entry] = await woke(f);
+  assert.deepEqual([entry!.action, entry!.important, entry!.summary],
+    ["wake asked", true, "Sable: Asked for a turn through Codex. The Codex program ended with a failure. The chat was probably not woken."]);
+  assert.equal((await f.history("?importantOnly=true")).entries.some(item => item.id === entry!.id), true);
+  await f.restart();
+  assert.equal(failures(f, "Sable"), 1);
+  // The chat can look by itself. That is no proof that the program did its work.
+  const back = await chat(f, who.identity, codexHello("sable"));
+  await back.reads();
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable")], [{ "codex read": 1 }, 1]);
+  [entry] = await woke(f);
+  assert.deepEqual([entry!.important, entry!.summary],
+    [false, "Sable: Asked for a turn through Codex. The Codex program ended with a failure. The chat looked at its inbox."]);
+});
+
+test("a wake whose program ends without a failure stays as it was", slow, async t => {
+  const { f, codex, join } = await desk(t, "process.exit(0);");
+  const { id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  await settle(300);
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable")], [{ "codex asked": 1 }, 0]);
+  const [entry] = await woke(f);
+  assert.deepEqual([entry!.important, entry!.summary], [false, "Sable: Asked for a turn through Codex. The chat has not looked at its inbox yet."]);
+});
+
+test("a wake whose program is killed from elsewhere counts as failed", slow, async t => {
+  const folder = mkdtempSync(path(tmpdir(), "ar-pid-")), file = path(folder, "pid");
+  const { f, codex, join } = await desk(t, `if (process.argv[3]) {
+    require("node:fs").writeFileSync(${JSON.stringify(file)}, process.pid + "\\n");
+    setInterval(() => {}, 1000);
+  }`);
+  const pid = () => { try { return Number(/^(\d+)\n$/.exec(readFileSync(file, "utf8"))?.[1] ?? 0); } catch { return 0; } };
+  t.after(() => {
+    if (pid() && alive(pid())) process.kill(pid(), "SIGKILL");
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const { id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  await until(pid, "the number of the stand-in", 20_000);
+  assert.equal(failures(f, "Sable"), 0);
+  process.kill(pid(), "SIGTERM");
+  await until(() => failures(f, "Sable") === 1, "the failure");
+  assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
+});
+
+// A stand-in that runs until it is told to end with a failure, and no longer than 30 seconds.
+function untilTold(t: Parameters<typeof fakeCodex>[0]) {
+  const folder = mkdtempSync(path(tmpdir(), "ar-told-")), file = path(folder, "end");
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return { fail: () => writeFileSync(file, ""), body: `if (process.argv[3]) {
+    setInterval(() => { if (require("node:fs").existsSync(${JSON.stringify(file)})) process.exit(1); }, 20);
+    setTimeout(() => process.exit(1), 30_000);
+  }` };
+}
+// Another connection that keeps the service from writing.
+function lockOf(t: Parameters<typeof fakeCodex>[0], f: Service) {
+  const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  return { take: () => db.exec("BEGIN IMMEDIATE"), release: () => db.exec("ROLLBACK") };
+}
+
+test("a failure after the chat has looked is kept too", slow, async t => {
+  const told = untilTold(t);
+  const { f, codex, join } = await desk(t, told.body);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  await who.reads();
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable")], [{ "codex read": 1 }, 0]);
+  told.fail();
+  await until(() => failures(f, "Sable") === 1, "the failure", 20_000);
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+});
+
+test("a failure that cannot be stored leaves the wake counted and the service running", slow, async t => {
+  const told = untilTold(t);
+  const { f, codex, join } = await desk(t, told.body);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  const lock = lockOf(t, f);
+  lock.take();
+  told.fail();
+  // The service tries to write for three seconds, and nothing else runs here meanwhile.
+  let last = performance.now(), longest = 0;
+  await until(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; return longest > 2_000; }, "the try to write", 20_000);
+  lock.release();
+  await settle(100);
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 0, 1]);
+  await who.reads();
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+});
+
+test("a program that cannot start, while that cannot be stored, leaves the wake counted and the service running", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const missing = path(f.stateDirectory, "no-such-program");
+  f.setup.codex = missing;
+  await f.restart();
+  const { who, id } = await join("Sable", codexHello("sable"));
+  // A chat that was just active is woken later, by a timer, so no request of the page is open then.
+  await who.reads();
+  await tell(f, id, "One");
+  const lock = lockOf(t, f), { spawn } = processes;
+  t.after(() => { processes.spawn = spawn; syncBuiltinESMExports(); });
+  // The wake is stored already when the program is started, and that it did not start comes
+  // before anything else that waits.
+  // Nothing but the missing program is ever started here.
+  let tries = 0;
+  processes.spawn = (() => {
+    tries++;
+    if (tries === 1) { lock.take(); setImmediate(lock.release); }
+    return spawn(missing, [], { stdio: "ignore", env: {} });
+  }) as typeof spawn;
+  syncBuiltinESMExports();
+  assert.equal(tries, 0);
+  const before = performance.now();
+  quiet(f);
+  await until(() => tries === 1, "the start");
+  await settle(100);
+  // It did try to write, for the three seconds that the store waits for a lock.
+  assert.ok(performance.now() - before > 2_000);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
+  // It is no second start for this message, also when the program may be tried again.
+  f.time.advance(11 * minute);
+  await settle(100);
+  assert.equal(tries, 1);
+  await codex.ran(0);
+  await who.reads();
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+});
+
+test("a store from before failures were kept opens, and its wakes stay as they were", () => {
+  const db = new DatabaseSync(":memory:");
+  db.function("dash_matches", { varargs: true }, () => 1);
+  db.exec(`CREATE TABLE dash_sessions (session TEXT PRIMARY KEY, name TEXT);
+    INSERT INTO dash_sessions VALUES ('s', 'Sable');
+    CREATE TABLE dash_wakes (seq INTEGER PRIMARY KEY, agent TEXT NOT NULL, at INTEGER NOT NULL, day TEXT NOT NULL, route TEXT NOT NULL,
+      outcome TEXT NOT NULL, reason TEXT);
+    INSERT INTO dash_wakes VALUES (1, 's', 1, '2026-12-24', 'codex', 'refused', 'No.'), (2, 's', 2, '2026-12-24', 'codex', 'asked', NULL)`);
+  const store = openWakeStore(db);
+  const row = { day: "2026-12-24", route: "codex", count: 1 };
+  assert.deepEqual(store.days("s"), [{ ...row, outcome: "asked" }, { ...row, outcome: "refused" }]);
+  // A refused wake never left, so it keeps its own reason.
+  for (const seq of [1, 2]) store.fail(seq);
+  assert.deepEqual(store.days("s"), [{ ...row, outcome: "asked", failed: 1 }, { ...row, outcome: "refused" }]);
+  assert.match(store.history({}).entries[1]!.summary, /No wake through Codex\. No\.$/);
+  db.close();
 });
 
 test("a Codex chat is woken through Codex also while it listens or waits without a handover", slow, async t => {

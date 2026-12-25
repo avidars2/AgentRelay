@@ -257,15 +257,25 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       if (closed) return;
       broken.set(program.program, clock() + tryAgainMs);
       running.delete(agent);
-      store.refuse(seq, reasons.program);
-      if (pass && pass.pays !== null) own.notWoken(pass.pays);
+      // As in failed() below. What cannot be stored leaves the wake asked and counted.
+      try {
+        store.refuse(seq, reasons.program);
+        if (pass && pass.pays !== null) own.notWoken(pass.pays);
+      } catch { return; }
       plan();
       changed();
       // It spent nothing, so another agent may have its place in the total.
       soon();
     };
+    // It stays counted and is not asked again, because nobody knows what the program did.
+    const failed = () => {
+      if (closed) return;
+      // Nobody catches a fault in the event of a program, and it would end the service.
+      try { store.fail(seq); } catch { return; }
+      changed();
+    };
     const askCodex = codexQueue(program.program, process.env, undefined, path);
-    try { running.set(agent, askCodex(thread, notStarted)); } catch { notStarted(); }
+    try { running.set(agent, askCodex(thread, notStarted, failed)); } catch { notStarted(); }
   }
 
   // Looks at every text that waits. Called after anything that may have
