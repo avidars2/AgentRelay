@@ -97,7 +97,7 @@ test("an edit that is stale, too long, hidden or holds a credential changes noth
   refused(await setPrompt(f, "builder", "New", { promptVersion: 2 }), "stale");
   refused(await setReminder(f, "builder", 3, null, { promptVersion: 2 }), "stale");
   const secret = `ghp_${"a1B2".repeat(9)}`;
-  for (const text of ["", " \n ", "x".repeat(2_001), `Go${String.fromCodePoint(0x202e)}on`, `Go${String.fromCodePoint(0)}on`, `Go${String.fromCodePoint(0x200b)}on`, `Use ${secret}`]) {
+  for (const text of ["", " \n ", "x".repeat(10_001), `Go${String.fromCodePoint(0x202e)}on`, `Go${String.fromCodePoint(0)}on`, `Go${String.fromCodePoint(0x200b)}on`, `Use ${secret}`]) {
     const answer = await setPrompt(f, "builder", text);
     refused(answer, "invalid");
     assert.ok(!JSON.stringify(answer).includes(secret));
@@ -107,7 +107,7 @@ test("an edit that is stale, too long, hidden or holds a credential changes noth
   for (const every of [0, -1, 1.5, 1_001]) refused(await setReminder(f, "builder", every), "invalid");
   refused(await f.submit({ kind: "role_prompt", role: "operator", promptVersion: 1, prompt: "New" }), "invalid");
   assert.deepEqual(f.view().rolePrompts!.prompts, defaultRolePrompts());
-  confirmed(await setPrompt(f, "builder", "x".repeat(2_000)));
+  confirmed(await setPrompt(f, "builder", "x".repeat(10_000)));
   // Like the other settings that give no authority, also while everything is frozen.
   confirmed(await f.submit({ kind: "freeze", enabled: true }));
   confirmed(await setPrompt(f, "builder", "Wait for the operator."));
@@ -679,7 +679,7 @@ test("the longest prompt and the longest messages fit in one frame", async t => 
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
-  confirmed(await setPrompt(f, "builder", wide.repeat(2_000)));
+  confirmed(await setPrompt(f, "builder", wide.repeat(10_000)));
   for (let count = 0; count < 9; count++) await tell(f, id, wide.repeat(1_600), { operationId: opId() });
   let got = 0;
   for (let turns = 0; got < 9; turns++) {
@@ -688,20 +688,20 @@ test("the longest prompt and the longest messages fit in one frame", async t => 
     assert.equal(kindOf(answer), turns ? "-" : "prompt");
     got += answer.texts!.length;
   }
-  assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 32_768);
+  assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 56_768);
 });
 
 test("the longest prompt and many medium messages fit in one frame", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
-  confirmed(await setPrompt(f, "builder", wide.repeat(2_000)));
+  confirmed(await setPrompt(f, "builder", wide.repeat(10_000)));
   // About 2,900 bytes each with their fields, so that they fill an answer up to its limit.
   for (let count = 0; count < 10; count++) await tell(f, id, wide.repeat(840));
   const first = await sable.call("inbox");
   assert.equal(kindOf(first), "prompt");
   const { bytes } = sable.frames.at(-1)!;
-  assert.ok(bytes > 28_000 && bytes <= 32_768, String(bytes));
+  assert.ok(bytes > 52_000 && bytes <= 56_768, String(bytes));
   assert.equal(first.texts!.length + (await sable.call("inbox")).texts!.length, 10);
 });
 
@@ -714,7 +714,7 @@ test("the largest answer that a chat can get fits in one frame", async t => {
   const wide = String.fromCodePoint(0x4e00);
   await old.call("inbox");
   // Every field that a role can have, in its longest form: a changed prompt, and a place that was lost.
-  confirmed(await setPrompt(f, "orchestrator", wide.repeat(2_000)));
+  confirmed(await setPrompt(f, "orchestrator", wide.repeat(10_000)));
   confirmed(await f.submit({ kind: "role", agentId: nextId, role: "orchestrator", primary: true }));
   let most = 0;
   for (let units = 700; units <= 860; units += 20) {
@@ -729,7 +729,7 @@ test("the largest answer that a chat can get fits in one frame", async t => {
     f.time.advance(minute);
   }
   // A look at a limit on wakes adds a reason of about 250 bytes, and a name can have 80 characters.
-  assert.ok(most > 30_000 && most <= 32_768 - 600, String(most));
+  assert.ok(most > 54_000 && most <= 56_768 - 600, String(most));
 });
 
 test("an answer without a message brings no reminder, also when the number was lowered", async t => {

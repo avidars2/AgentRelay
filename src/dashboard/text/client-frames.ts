@@ -8,9 +8,11 @@ import type { Sender } from "./sender.js";
 import { builderCommand } from "./task-frames.js";
 
 export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
-// The JSON of the texts in one answer. The frame around them fits in 32,768 bytes,
-// also with a role prompt of 2,000 characters that take three bytes each.
+// The JSON of the texts in one answer.
 export const textBytes = 25_000;
+// The longest answer, and how much a connector reads: the texts, a role prompt of 10,000
+// characters that take three bytes each, and 1,768 bytes for the fields around them.
+export const answerBytes = 56_768;
 
 const id = z.int().min(1).max(2_147_483_647);
 // Begins with a letter or digit, so nothing can read it as an option.

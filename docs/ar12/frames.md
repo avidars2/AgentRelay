@@ -26,7 +26,7 @@ is one connector, one key and one chat.
 | --- | --- |
 | Connector to service, before the key is proven | 8,192 bytes in total |
 | Connector to service, one frame after that | 24,576 bytes |
-| Service to connector, one frame | 32,768 bytes. Read with this limit |
+| Service to connector, one frame | 56,768 bytes. Read with this limit. Until 25 December 2026 it was 32,768, see [below](#role-the-role-prompt-of-this-agent) |
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
@@ -241,13 +241,19 @@ No other fields. Answer: `role`, with
 | `tierMeans` | What the tier asks of it, in fixed words |
 | `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it does not direct the work here, before its role prompt. When this connection was told another place before, also that the place has changed since it connected and that this replaces the earlier words |
 | `workingSession` | That this agent has a working session now, started by the operator, and that an earlier answer which said that it has none is out of date, in fixed words |
-| `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 2,000 characters |
+| `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 10,000 characters |
 | `replaces` | Only after this connection was told another prompt before. Fixed words which say that this prompt replaces every earlier one, and that what only an earlier one asked for no longer holds |
 
 The operator sets one role prompt for each role on the signed-in page. The call has no field for a
 role, so an agent gets its own and cannot ask for another. No call changes one. The call also works
 while everything is frozen. A service from before issue
 [#81](https://github.com/avidars2/AgentRelay/issues/81) refuses it as `invalid`.
+
+A prompt had at most 2,000 characters until 25 December 2026, and a frame at most 32,768 bytes. A connector
+from before that reads no longer frame. When a long prompt and the messages beside it pass that, it ends the
+connection, and the call says `connection_lost`. The messages of that answer count as handed over. The prompt
+alone still fits, so a later call that brings fewer messages works. Only the new connector, after a restart of the
+client, takes every answer.
 
 **The answers to `send`, `reply`, `agents` and `acknowledge` bring the same field when `prompt` is due,** also when they are a
 refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing.

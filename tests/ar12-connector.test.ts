@@ -751,9 +751,9 @@ test("what the service sends cannot replace the caution, the fingerprint or the 
   const inbox = await own.ok("inbox");
   assert.match(String(inbox.note), /only the service says who sent it/);
   // Within the limit of a frame, and over it.
-  service.order.extra = { more: "x".repeat(32_000) };
+  service.order.extra = { more: "x".repeat(56_000) };
   await own.ok("inbox");
-  service.order.extra = { more: "x".repeat(32_800) };
+  service.order.extra = { more: "x".repeat(56_800) };
   assert.equal(await own.refused("inbox"), "connection_lost");
   service.order.extra = {};
   // An answer that nobody asked for ends the connection.
@@ -1028,7 +1028,7 @@ test("an answer that no frame allows ends the connection", async t => {
   const home = disposable(t);
   const path = join(home, "tasks.sock");
   const { taskEndpoint } = await import("../src/dashboard/sessions/ipc.js");
-  for (const first of ["no json\n", '"short"\n', "x".repeat(40_000), '{"workspace":"ar3"}\n']) {
+  for (const first of ["no json\n", '"short"\n', "x".repeat(60_000), '{"workspace":"ar3"}\n']) {
     const server = createServer(socket => { socket.on("error", () => {}); socket.write(first); });
     t.after(() => { server.close(); });
     server.listen(path);

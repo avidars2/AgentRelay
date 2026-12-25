@@ -338,6 +338,25 @@ test("oversized bodies are refused before they reach a provider", async t => {
   assert.deepEqual([streamed.status, streamed.json().code], [413, "invalid"]);
   assert.equal(actions.calls.length, 1);
 
+  // Only a role prompt may be larger. Any other action is refused as before, also one
+  // that names both kinds or is no JSON.
+  assert.equal(limits.rolePromptBytes, 64_384);
+  const padded = (body: string, bytes: number) => body + " ".repeat(bytes - Buffer.byteLength(body));
+  const post = (body: string, headers = {}) => call(host, paths.intents,
+    { method: "POST", body, headers: { ...session.write, "content-type": "application/json", ...headers } });
+  const prompt = JSON.stringify({ kind: "role_prompt", prompt: "x" });
+  for (const other of [JSON.stringify(freeze), '{"kind":"role_reminder"}', '{"kind":"role_prompt","kind":"message"}', '{"kind":["role_prompt"]}', '["role_prompt"]', "null", "{"]) {
+    for (const bytes of [limits.intentBytes + 1, limits.rolePromptBytes]) {
+      const refused = await post(padded(other, bytes));
+      assert.deepEqual([refused.status, refused.json().code, refused.headers.connection], [413, "invalid", "close"], other);
+    }
+  }
+  for (const headers of [{}, { "transfer-encoding": "chunked" }]) {
+    assert.equal((await post(padded(prompt, limits.rolePromptBytes + 1), headers)).status, 413);
+    assert.equal((await post(padded(prompt, limits.rolePromptBytes), headers)).status, 200);
+  }
+  assert.equal(actions.calls.length, 3);
+
   const link = host.launch();
   const big = await call(host, paths.session, json({ token: tokenOf(link), pad: "x".repeat(1024) }, { origin: host.origin }));
   assert.equal(big.status, 413);

@@ -3,6 +3,7 @@
 import { connect, type Socket } from "node:net";
 import { addAbortSignal } from "node:stream";
 import type { Endpoint } from "../dashboard/sessions/ipc.js";
+import { answerBytes } from "../dashboard/text/client-frames.js";
 import { receive, send, type Identity } from "../wire.js";
 import { Problem } from "./problem.js";
 
@@ -16,7 +17,6 @@ export type Place = {
   // How long the service may take for an answer that it need not hold.
   answerMs: number;
 };
-const frameBytes = 32_768;
 const notRunning = () => new Problem("service_off",
   "The AgentRelay service is not running on this computer. Nothing was sent or kept. The user can start it with: npm run dashboard");
 export const lost = "connection_lost";
@@ -89,7 +89,7 @@ export class Link {
         }
         clearTimeout(timer);
         done(link = new Link(socket, identity.fingerprint, place.answerMs));
-      }, frameBytes);
+      }, answerBytes);
     });
   }
 
