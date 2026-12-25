@@ -3,19 +3,21 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, connect, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import type { Outcome } from "../dashboard/src/contracts.js";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assemble } from "../src/dashboard/assembly.js";
 import { linkRequests, requestLink } from "../src/dashboard/host/relaunch.js";
 import { lockName } from "../src/dashboard/host/lock.js";
+import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
-import { loopback } from "./ar4-devices-kit.js";
+import { loopback, station } from "./ar4-devices-kit.js";
 import { call, json, place, signIn, tokenOf, within } from "./ar4-host-support.js";
-import { cleanupChild, installedPackages } from "./helpers.js";
+import { cleanupChild, installedPackages, noStore } from "./helpers.js";
 
 const left = (directory: string) => readdirSync(directory, { recursive: true }).map(String)
   .filter(name => name.endsWith(".sock") || name.endsWith(".lock") || name.endsWith(".takeover")).sort();
@@ -158,9 +160,11 @@ test("silent clients cannot hold the place of one that asks for a link", async t
   assert.equal(await requestLink(f.stateDirectory), true);
 });
 
-test("the real command serves an empty workspace, prints a new link when asked and stops once", { timeout: 60_000 }, async t => {
-  // A copy of the build with a small page, and a home directory of its own.
-  // Without --lan the command opens no credential store and no LAN listener.
+// The built command in a folder of its own, with a small page and a home directory of its
+// own. It starts no program at all: no-store.ts stands in for all of them. noted has every
+// program that it wanted to start, every place where it listens, and "store" for each time
+// that it asked for the credential store of this computer.
+function command(t: TestContext) {
   const { root, assets } = place(t);
   const home = join(root, "home");
   mkdirSync(home, { mode: 0o700 });
@@ -173,9 +177,16 @@ test("the real command serves an empty workspace, prints a new link when asked a
   cpSync(assets, join(root, "dashboard", "dist"), { recursive: true, filter: path => !path.endsWith("leak.txt") });
   symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
+  // Asking for the store starts nothing, so the copy says it itself.
+  const log = join(root, "log"), store = join(root, "dist", "src", "dashboard", "devices", "credentials.js");
+  const source = readFileSync(store, "utf8"), asks = /export function platformCredentialStore\(.*\) \{\n/;
+  assert.match(source, asks);
+  writeFileSync(store, 'import { appendFileSync as noteStore } from "node:fs";\n' +
+    source.replace(asks, line => `${line}noteStore(${JSON.stringify(log)}, '["store"]\\n');\n`));
+  const noted = () => readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
   function run(terminal: boolean, ...args: string[]) {
     // Only the terminal is pretended. It is what lets the link be printed.
-    const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []),
+    const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []), ...noStore(`?all&log=${encodeURIComponent(log)}`),
       join(root, "dist", "src", "dashboard.js"), ...args], { env: { HOME: home, PATH: programs }, stdio: ["ignore", "pipe", "pipe"] });
     cleanupChild(t, child);
     const seen = { text: "", errors: "" };
@@ -193,7 +204,13 @@ test("the real command serves an empty workspace, prints a new link when asked a
     })(), String(what), 20_000);
     return { child, seen, exited, says };
   }
-  const linkText = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}(?=\n)/;
+  return { home, run, noted };
+}
+const linkText = /http:\/\/127\.0\.0\.1:\d+\/#launch=[\w-]{43}(?=\n)/;
+
+test("the real command serves an empty workspace, prints a new link when asked and stops once", { timeout: 60_000 }, async t => {
+  // Without --lan the command opens no credential store and no LAN listener.
+  const { home, run, noted } = command(t);
   const service = run(true);
   const link = (await service.says(linkText))[0];
   await service.says(/Stop with Ctrl\+C/);
@@ -224,5 +241,39 @@ test("the real command serves an empty workspace, prints a new link when asked a
   assert.deepEqual(await within(service.exited, "the end of the service", 10_000), [0, null]);
   assert.equal(service.seen.errors, "");
   assert.deepEqual(left(state), []);
+  assert.deepEqual(noted().filter(([what]) => what !== "listen"), []);
   rmSync(home, { recursive: true });
+});
+
+test("the real command without --lan calls no credential store at its start, and one delete when trust is removed", { timeout: 60_000 }, async t => {
+  // A workspace with a paired machine, and one whose secret could not be deleted.
+  const f = await assembled(t, { pairing: true });
+  const [laptop, old] = [await station(t, "Laptop").open(), await station(t, "Old").open()];
+  await f.pair(laptop);
+  await f.pair(old);
+  f.vault.state.broken = true;
+  confirmed(await f.submit({ kind: "device", machineId: old.id, action: "revoke", fingerprint: null }));
+  const self = f.view().machines.find(item => item.host)!.id;
+  await f.stop();
+  const { home, run, noted } = command(t);
+  const state = join(home, "Library", "Application Support", "AgentRelay", "ar3");
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+  cpSync(join(f.stateDirectory, "tasks.sqlite"), join(state, "tasks.sqlite"));
+  const service = run(true);
+  const link = (await service.says(linkText))[0];
+  await service.says(/Stop with Ctrl\+C/);
+  const { origin } = new URL(link);
+  const host = { origin, port: Number(new URL(origin).port), launch: () => link, stop: async () => {} };
+  const session = await signIn(host);
+  // Only the page and the private sockets. No program, and nothing asked for the store.
+  assert.deepEqual(noted().filter(([what]) => what !== "listen"), []);
+  assert.deepEqual([...new Set(noted().map(([, at]) => at))].sort(), [loopback, "socket"]);
+  const reply = await call(host, paths.intents, json({ operationId: "remove", expectedVersion: 0, kind: "device", machineId: laptop.id,
+    action: "revoke", fingerprint: null }, session.write));
+  assert.match(confirmed(reply.json() as Outcome).summary, /^Removed trust in Laptop\. /);
+  // Only a Mac has this tool.
+  assert.deepEqual(noted().filter(([what]) => what !== "listen"), [["store"], ...(process.platform !== "darwin" ? []
+    : [["/usr/bin/security", "delete-generic-password", "-a", `peer.${self}.${laptop.id}`, "-s", "agentrelay.devices"]])]);
+  service.child.kill("SIGINT");
+  assert.deepEqual(await within(service.exited, "the end of the service", 10_000), [0, null]);
 });

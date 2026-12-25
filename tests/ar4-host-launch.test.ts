@@ -9,13 +9,14 @@ import { test } from "node:test";
 import { eventsProtocol, paths } from "../dashboard/src/live/contracts/wire.js";
 import { createHost } from "../src/dashboard/host/index.js";
 import { createPlaceholderProviders } from "../src/dashboard/host/placeholders.js";
-import { cleanupChild, installedPackages } from "./helpers.js";
+import { cleanupChild, installedPackages, noStore } from "./helpers.js";
 import { call, fakeTime, json, place, signIn, tab, within } from "./ar4-host-support.js";
 
 // These are refused. If one is not, it still finds no client and no state of this user: the
-// import has replaced the home folder and the PATH that a child gets.
+// import has replaced the home folder and the PATH that a child gets. noStore keeps the
+// credential store of this computer away.
 const launch = (...args: string[]) =>
-  spawnSync(process.execPath, ["dist/src/dashboard.js", ...args], { encoding: "utf8", timeout: 10_000 });
+  spawnSync(process.execPath, [...noStore(), "dist/src/dashboard.js", ...args], { encoding: "utf8", timeout: 10_000 });
 
 test("the launch refuses to start away from a terminal", () => {
   const plain = launch();
@@ -48,7 +49,7 @@ test("a second Ctrl+C during the stop changes nothing and the lock is removed", 
   symlinkSync(installedPackages(), join(root, "node_modules"));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   // Only the terminal is pretended. It is what lets the link be printed.
-  const child = spawn(process.execPath, ["--import", "data:text/javascript,process.stdout.isTTY=true",
+  const child = spawn(process.execPath, [...noStore(), "--import", "data:text/javascript,process.stdout.isTTY=true",
     join(root, "dist", "src", "dashboard.js"), "--demo"],
   { env: { ...process.env, TMPDIR: temp }, stdio: ["ignore", "pipe", "inherit"] });
   cleanupChild(t, child);

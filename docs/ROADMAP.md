@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is open.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is open for parts 3 and 4 on `epic/ar11`.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -166,7 +166,7 @@ What was tried is in the [evidence](ar12/evidence.md).
   sees both messages in the dashboard, stops it with freeze and records acceptance.
   He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
-## AR11 · Remote operator access · open
+## AR11 · Remote operator access · open for parts 3 and 4
 
 [Brief](milestones/AR11.md) · [Decision record](adr/0003-remote-operator-access.md) ·
 [Epic #45](https://github.com/avidars2/AgentRelay/issues/45). After AR12, before
@@ -180,7 +180,7 @@ the same day, 11.1 and 11.2 were built there as an early start. Item 11.4 is
 built on the orchestrator's recommendations for the
 [open points](adr/0003-remote-operator-access.md#open) it needs, each marked as
 an assumption that the owner confirms or changes later. Items 11.5 to 11.8, any
-deployment and a merge into main need him.
+deployment, any spending and a merge into main need him.
 
 - [ ] **11.1** #46 record the decisions and update the architecture text.
 - [ ] **11.2** #47 separate the view, the actions and the sign-in from HTTP,

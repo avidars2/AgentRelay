@@ -104,7 +104,8 @@ flowchart LR
   task service.
 - `tasks.js operator` still runs the task service in its own process when the
   dashboard is not running. The two exclude each other.
-- The service uses the credential store and the machine link only with `--lan`.
+- The service uses the machine link only with `--lan`. The same holds for the credential store, with one
+  exception: when the operator removes trust in a machine or forgets it, its secret is deleted there.
   The connector uses the store by itself, and only for a join with a name.
 - Antigravity has no part of its own here. Its chat holds `listen` open, and the
   end of that call starts a turn.

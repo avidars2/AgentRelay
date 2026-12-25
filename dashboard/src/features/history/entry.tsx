@@ -26,7 +26,7 @@ const actions: Record<string, string> = {
   own_restarts: "Limit for your other computers changed",
   chain: "Chain limit changed", write_limit: "Message limit of agents changed", chain_resume: "Chains started again", unattended: "Work without you", text_wait: "Waiting time changed", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
-  forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
+  forget: "Forgotten", not_forgotten: "Not forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
   message: "Message", coordination: "Coordination", correction: "Correction",
   transfer: "Message moved"
 };

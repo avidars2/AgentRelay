@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Capability, DenialCode, HistoryPage, HistoryQuery, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
-import { CredentialFailure, platformCredentialStore, type CredentialStore } from "./credentials.js";
+import { CredentialFailure, pinName, platformCredentialStore, type CredentialStore } from "./credentials.js";
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
@@ -58,6 +58,9 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // approved key counts, or null. unmark ends it, inside a transaction of the caller.
   mark(machineId: string): string | null;
   unmark(machineId: string): void;
+  // Whether that mark is stored, also while nothing says that the key counts, as
+  // without --lan. Only for the page: such a mark allows nothing.
+  marked(machineId: string): boolean;
   // Records what another computer of the operator changed here, for the history.
   note(machineId: string, summary: string): void;
   list(): DeviceMachine[];
@@ -123,7 +126,7 @@ const storeTrouble = "The credential store of this computer did not answer. " +
   "Unlock this computer, then restart AgentRelay to change trust.";
 const damagedTrouble = "The stored identity of this computer is damaged or cannot be decrypted. " +
   "Restart this computer first. If this stays, remove that entry from the credential store, restart AgentRelay and pair each machine again.";
-const secretKept = " Whether its stored secret is gone is not known yet. AgentRelay tries again when it starts.";
+const secretKept = " Whether its stored secret is gone is not known yet. AgentRelay tries again when you forget the machine, or when it starts with --lan.";
 const networkTrouble = "This computer could not open its network address for other machines.";
 const startTrouble = "Device trust could not start on this computer.";
 
@@ -139,7 +142,6 @@ const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
 });
 const denied = (code: DenialCode, message: string): Outcome => ({ status: "denied", code, message });
-const pinName = (self: string, machine: string) => `peer.${self}.${machine}`;
 
 function timer(run: () => void, delayMs: number) {
   const handle = setTimeout(run, delayMs).unref();
@@ -453,6 +455,11 @@ class Devices implements DeviceService {
   mark(machineId: string) {
     const row = this.rows.get(machineId);
     return row?.fingerprint && this.approved(row) ? this.records.mark(row.id, row.fingerprint) : null;
+  }
+
+  marked(machineId: string) {
+    const row = this.rows.get(machineId);
+    return !!row?.fingerprint && this.records.mark(row.id, row.fingerprint) !== null;
   }
 
   unmark(machineId: string) {
@@ -796,7 +803,9 @@ class Devices implements DeviceService {
     this.links?.drop(row.id);
     this.pins.delete(row.id);
     row.blocked = true;
-    const outcome = this.confirm(request, `Removed trust in ${row.name} and disconnected it.`,
+    const outcome = this.confirm(request, this.links ? `Removed trust in ${row.name} and disconnected it.`
+      : `Removed trust in ${row.name}. This computer has no connection to other machines now, so ${row.name} is not told. ` +
+        "It is refused when it next tries to connect.",
       () => {
         this.store({ ...row, ...next });
         this.records.clearMark(row.id);
@@ -814,8 +823,10 @@ class Devices implements DeviceService {
     if (outcome.status === "confirmed") return this.cleaned(row, outcome);
     this.log({ event: "not_saved", machine: row.id });
     this.notify();
-    return denied("failed", `${row.name} is disconnected and stays refused while AgentRelay runs, ` +
-      "but this could not be saved. Remove trust again.");
+    // The secret may still be stored as well, so the approval can count again after a start.
+    return denied("failed", `Trust in ${row.name} was not removed, because this could not be saved. ` + (this.links
+      ? `${row.name} is disconnected and stays refused while AgentRelay runs, but it stays paired and may connect again after a restart.`
+      : `${row.name} stays paired and may connect again when AgentRelay starts with --lan.`) + " Remove trust again.");
   }
 
   // In line with the other store calls, so it cannot remove the secret of a
@@ -983,6 +994,9 @@ class Devices implements DeviceService {
     return outcome;
   }
 
+  // The secret goes first. When the service stops in between, the machine is still
+  // listed without trust and can be forgotten again. It is never gone from the list
+  // while its secret may still be stored.
   private async forget(request: Request, row: Row): Promise<Outcome> {
     if (row.trust !== "revoked" && row.trust !== "unpaired") {
       return denied("conflict", `Remove trust in ${row.name} before you forget it.`);
@@ -991,6 +1005,11 @@ class Devices implements DeviceService {
       try {
         await this.credentials.delete(pinName(this.self.machine, row.id));
       } catch {
+        try {
+          this.warnings.notForgotten(this.clock(), row.id, row.name);
+        } catch {
+          this.log({ event: "not_saved", machine: row.id });
+        }
         return denied("unavailable",
           `The stored secret of ${row.name} could not be removed, so it stays revoked. Try again.`);
       }

@@ -301,6 +301,7 @@ npm run dashboard
 ```
 
 The last command opens the workspace of the signed-in user, not a disposable
-one. Without `--lan` it uses no credential store and serves this computer only.
+one. Without `--lan` it serves this computer only. It uses the credential store then
+only when you remove trust in a machine or forget one, to delete its secret.
 Open the printed link, freeze, resume, reload and stop with Ctrl+C. Record the
 Windows version and what happened in the pull request.

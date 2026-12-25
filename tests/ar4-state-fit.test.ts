@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Message, TaskView, WorkspaceView } from "../dashboard/src/contracts.js";
 import { limits } from "../dashboard/src/live/contracts/wire.js";
+import { defaultRolePrompts, rolePromptBounds } from "../dashboard/src/shared/role-prompts.js";
 import { fit, viewBytes } from "../src/dashboard/state/fit.js";
 import { keys, message, start, world } from "./ar4-state-fixture.js";
 
@@ -108,9 +109,13 @@ test("a view fits one frame at the row limits with text that JSON writes as six 
     assert.equal(shown.tasks.length, limits.openTasks);
     assert.deepEqual(shown.omitted, { tasks: 0, messages: limits.messages });
     assert.ok(shown.tasks.every(task => /\d+ more characters are not shown\]$/.test(task.instruction)));
+    // Also with three role prompts of the most characters and bytes. They are never cut.
+    const rolePrompts = { prompts: defaultRolePrompts().map(row => ({ ...row, prompt: wide(rolePromptBounds.prompt) })), bounds: rolePromptBounds };
+    const prompted = fit({ ...shown, rolePrompts }, viewBytes);
+    assert.deepEqual([prompted.tasks.length, prompted.rolePrompts], [limits.openTasks, rolePrompts]);
     // The store and the history keep the whole text.
     assert.equal(s.state.history({ taskId: name(0), search: "resolve" }).entries[0]!.evidence!.length, 240);
-    t.diagnostic(`${JSON.stringify(unit)}: ${frame} bytes`);
+    t.diagnostic(`${JSON.stringify(unit)}: ${frame} bytes, ${bytes(prompted)} with the longest role prompts`);
   }
 });
 
