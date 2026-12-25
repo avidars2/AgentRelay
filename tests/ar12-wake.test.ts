@@ -2,7 +2,7 @@
 // private socket and a stand-in for the Codex program. No real client.
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as path } from "node:path";
 import { test } from "node:test";
@@ -672,6 +672,54 @@ test("a wake whose program is killed from elsewhere counts as failed", slow, asy
   process.kill(pid(), "SIGTERM");
   await until(() => failures(f, "Sable") === 1, "the failure");
   assert.deepEqual(counts(f, "Sable"), { "codex asked": 1 });
+});
+
+// A stand-in that runs until it is told to end with a failure, and no longer than 30 seconds.
+function untilTold(t: Parameters<typeof fakeCodex>[0]) {
+  const folder = mkdtempSync(path(tmpdir(), "ar-told-")), file = path(folder, "end");
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return { fail: () => writeFileSync(file, ""), body: `if (process.argv[3]) {
+    setInterval(() => { if (require("node:fs").existsSync(${JSON.stringify(file)})) process.exit(1); }, 20);
+    setTimeout(() => process.exit(1), 30_000);
+  }` };
+}
+// Another connection that keeps the service from writing.
+function lockOf(t: Parameters<typeof fakeCodex>[0], f: Service) {
+  const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  return { take: () => db.exec("BEGIN IMMEDIATE"), release: () => db.exec("ROLLBACK") };
+}
+
+test("a failure after the chat has looked is kept too", slow, async t => {
+  const told = untilTold(t);
+  const { f, codex, join } = await desk(t, told.body);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  await who.reads();
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable")], [{ "codex read": 1 }, 0]);
+  told.fail();
+  await until(() => failures(f, "Sable") === 1, "the failure", 20_000);
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+});
+
+test("a failure that cannot be stored leaves the wake counted and the service running", slow, async t => {
+  const told = untilTold(t);
+  const { f, codex, join } = await desk(t, told.body);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await tell(f, id, "One");
+  await codex.ran(1);
+  const lock = lockOf(t, f);
+  lock.take();
+  told.fail();
+  // The service tries to write for three seconds, and nothing else runs here meanwhile.
+  let last = performance.now(), longest = 0;
+  await until(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; return longest > 2_000; }, "the try to write", 20_000);
+  lock.release();
+  await settle(100);
+  assert.deepEqual([counts(f, "Sable"), failures(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 0, 1]);
+  await who.reads();
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
 });
 
 test("a store from before failures were kept opens, and its wakes stay as they were", () => {

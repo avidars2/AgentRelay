@@ -267,7 +267,8 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     // It stays counted and is not asked again, because nobody knows what the program did.
     const failed = () => {
       if (closed) return;
-      store.fail(seq);
+      // Nobody catches a fault in the event of a program, and it would end the service.
+      try { store.fail(seq); } catch { return; }
       changed();
     };
     const askCodex = codexQueue(program.program, process.env, undefined, path);
