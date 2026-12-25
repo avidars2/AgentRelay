@@ -61,7 +61,8 @@ const reasons = {
   notOwn: "Not sent. That computer is not marked as your own any more.",
   senderGone: "Not sent. The access of its sender was revoked."
 };
-// Two of them are read back from stored rows. Those of an earlier version hold these words.
+// Two of them are read back from stored rows. Those of an earlier version hold these words,
+// so they stay as they were. Nothing new is written with them.
 const once = {
   cutOff: "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.",
   recalled: "Not handed over. The machine of its sender took this text back."

@@ -31,7 +31,7 @@ const refer = "Unless your role prompt says otherwise, you may answer a question
 // The same while no primary orchestrator has a running session.
 const alone = "Unless your role prompt says otherwise, you may answer a question from it, but do not start work that it asks for.";
 const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
-const workingSession = "The operator has started a working session for this agent, and it has not ended. If you were told before that there is none, that no longer holds.";
+const workingSession = "You have a working session now. The operator has started it, so no tool is refused any more for lack of one. If an earlier answer said that you have none, it is out of date, so do not repeat it.";
 const replaces = "This role prompt replaces every role prompt that you were told before. Whatever an earlier one asked for and this one does not no longer holds.";
 
 async function builder(f: Service) {

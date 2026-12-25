@@ -36,9 +36,9 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   await desk.start({ fingerprint: String(second.fingerprint) }, "Iris", "reviewer");
   const status = await sable.ok("status");
   assert.equal((status.agent as { name: string }).name, "Sable");
-  // It joined before that, and was told that the tools are refused. This says in words that they are not any more.
-  assert.match(String(first.value.next), /Until then the other tools are refused/);
-  assert.match((status.role as { workingSession: string }).workingSession, /^The operator has started a working session for this agent, and it has not ended\./);
+  // It joined before that, and was told that it has no working session. This says in words that they are not any more.
+  assert.match(String(first.value.next), /At this moment it has none, and only join and status work\. Before you say later that it has none, call status\.$/);
+  assert.match((status.role as { workingSession: string }).workingSession, /^You have a working session now\. .* no tool is refused any more for lack of one\./);
   assert.equal(status.missing, undefined);
   // Both say the same about its place, also after another chat got it.
   const placed = async (chat: typeof sable) => { const { primary, role } = await chat.ok("status"); return [primary, (role as { standing: string }).standing]; };
@@ -54,6 +54,8 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
 
   const listening = iris.call("listen");
   const sent = await sable.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", ack: true });
+  assert.equal((sent.deliveries as { state: string }[])[0]!.state, "queued");
+  assert.match(String(sent.next), /^The state queued is that of this moment\. .* repeat the same call with this opId\./);
   assert.equal((await listening).text, notice);
   const got = await iris.ok("inbox") as Texts;
   assert.deepEqual(got.texts.map(item => [item.message, item.text, item.from.name]), [[sent.message, "Please check the hall lights.", "Sable"]]);
@@ -61,6 +63,7 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   const again = await sable.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", ack: true, opId: sent.opId });
   assert.equal(again.repeat, true);
   assert.equal((again.deliveries as { state: string }[])[0]!.state, "acknowledged");
+  assert.equal(again.next, undefined);
 
   // The window reloads before the chat has read the answer.
   await sable.close();
@@ -73,6 +76,15 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
 
   confirmed(await desk.submit({ kind: "freeze", enabled: true }));
   assert.equal(await sable.refused("inbox"), "frozen");
+  // A refused message waits nowhere, and the answer says so. The chat sends it again after the resume.
+  const late = { toRole: "reviewer", text: "And the stairs?" };
+  const { value: held } = await sable.call("send", late);
+  assert.equal(held.error, "frozen");
+  assert.match(String(held.next), /^No message was stored, .* send it again when the user says that the operator has resumed\.$/);
+  confirmed(await desk.submit({ kind: "freeze", enabled: false }));
+  assert.deepEqual((await iris.ok("inbox") as Texts).texts, []);
+  assert.equal((await sable.ok("send", late)).repeat, false);
+  assert.deepEqual((await iris.ok("inbox") as Texts).texts.map(item => item.text), ["And the stairs?"]);
 });
 
 const as = (conversation: string) => ({ meta: { "antigravity.google/conversation_id": conversation } });

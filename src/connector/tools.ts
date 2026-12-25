@@ -73,6 +73,26 @@ async function change(id: string, answer: Promise<Answer>): Promise<Answer> {
     reason: `${result.reason ?? "The service met a problem."} It is not known whether this was recorded. To find out, repeat the same call with this opId.` };
 }
 
+// Refused before anything was stored. The words of the service also answer a look at the
+// inbox, so only here it is said that this message does not wait for the resume.
+const again = (when: string) => `No message was stored, so this one does not wait. Tell the user, and send it again when the user says that ${when}.`;
+const unsent: Record<string, string> = {
+  frozen: again("the operator has resumed"),
+  paused: again("the operator has resumed this agent"),
+  usage: again("there is usage again")
+};
+
+// A chat took the state in this answer for the state of now, long after the message was read.
+const mayChange = "The state queued is that of this moment. Before you say later that the message still waits, repeat the same call with this opId. " +
+  "That sends nothing new and shows the state at that time.";
+
+async function written(id: string, answer: Promise<Answer>): Promise<Answer> {
+  const result = await change(id, answer);
+  if (typeof result.error === "string") return Object.hasOwn(unsent, result.error) ? { ...result, next: unsent[result.error] } : result;
+  const waits = Array.isArray(result.deliveries) && result.deliveries.some(delivery => delivery?.state === "queued");
+  return waits ? { ...result, next: mayChange } : result;
+}
+
 // First for the reader, and last in effect: no field of the answer replaces it.
 const cautioned = (answer: Answer, note = caution): Answer => Object.assign({ note }, answer, { note });
 
@@ -152,7 +172,8 @@ export const tools: Record<string, Tool> = {
     const joined = await chat.join(who, name);
     return { ...joined, client: who.about.client, texts: reached[who.about.wake.route],
       ...(joined.agent ? await roleOf(chat, who) : { next: "Show the fingerprint to the user. The operator compares it in the dashboard under \"Connected without a " +
-        "working session\" and starts a working session for this chat. Until then the other tools are refused." }) };
+        "working session\" and starts a working session for this chat. At this moment it has none, and only join and status work. Before you say later that it has none, " +
+        "call status." }) };
   }),
 
   status: tool("Show this chat's fingerprint, its working session, its role prompt and the agents it may write to. The operator set the role prompt, in the " +
@@ -174,14 +195,14 @@ export const tools: Record<string, Tool> = {
 
   send: tool("Write a message to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +
     "operator has added a role communication limit from this role to that role with tier B or C. The operator cannot be addressed: use reply to answer a message of the " +
-    "operator. When a message is refused, tell the user the reason and do not try another way. The state queued only means that the message waits. It is no " +
+    "operator. When a message is refused, tell the user the reason and do not try another way. The state queued only means that the message waited at that moment. It is no " +
     "proof that anybody read it, and a message that nobody reads fails after a time that the operator sets, two hours at the start. The operator limits how many messages agents write to each other.",
   z.strictObject({ toRole: roles.optional(), toAgent: z.string().min(1).max(64).optional().describe("The id of an agent, from status"),
     text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the message is about"), ack, opId }),
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {
     if ((toRole === undefined) === (toAgent === undefined)) throw new Problem("invalid", "Give exactly one of toRole and toAgent. Nothing was sent.");
     const link = await chat.joined(who);
-    return change(opId, link.call("send", { opId, to: toRole ? { role: toRole } : { agent: toAgent }, ...rest }).answer);
+    return written(opId, link.call("send", { opId, to: toRole ? { role: toRole } : { agent: toAgent }, ...rest }).answer);
   }),
 
   inbox: tool(`Read the messages that wait for this chat. ${data}`,
@@ -207,7 +228,7 @@ export const tools: Record<string, Tool> = {
     z.strictObject({ message: messageId, text, ack, opId }),
     async ({ opId = randomUUID(), ...rest }, { chat, who }) => {
       const link = await chat.joined(who);
-      return change(opId, link.call("reply", { opId, ...rest }).answer);
+      return written(opId, link.call("reply", { opId, ...rest }).answer);
     }),
 
   acknowledge: tool("Say that this chat has read a message. It has nothing to do with acknowledging a task.",

@@ -367,8 +367,11 @@ prompt again. A supporting orchestrator is told that these words come before its
 asks for. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
 the earlier words. In the third try with real clients a chat that became the primary orchestrator went on as a supporting one.
 
-With the role prompt in full, the field `workingSession` says that the operator has started a working session. The answer to `join` can come before that,
-and then says that the other tools are refused until then.
+With the role prompt in full, the field `workingSession` says that the chat has a working session now and that an earlier answer without one is out of date. The answer to `join` can come before that.
+It then says that there is none at that moment, that only `join` and `status` work, and that the chat calls `status` before it says so later.
+
+The answer to `send` and `reply` says of the state `queued` that it is that of the moment. The same call again with its `opId` shows the state at that time.
+When a freeze, a pause or used-up usage refuses the message, the answer says that nothing was stored and when to send it again.
 
 When the operator has changed the prompt, `role` also has the field `replaces`: fixed words which say that this prompt replaces every
 earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
