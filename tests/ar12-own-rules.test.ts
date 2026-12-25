@@ -589,7 +589,9 @@ test("the routes that it tells open nothing between chats here, and a third comp
   // The third one hears of no mark, no session and no route, and is not told of
   // the chat of the first one.
   other.state();
-  await until(() => other.last("chat_list"), "its list");
+  // The first list can be from before Moss joined.
+  await until(() => (other.last("chat_list")?.chats.length ?? 0) >= 2, "its list");
+  await settle();
   assert.deepEqual(other.last("chat_list")!.chats.map(item => item.claims?.folder).sort(), ["Iris", "Moss"]);
   assert.equal(other.own.length, 0);
   assert.deepEqual(ownOf(f, third.id), { here: false, there: null, counts: false, agreed: false });

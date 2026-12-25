@@ -54,6 +54,8 @@ export async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) 
   }, async agree(before = async () => {}) {
     await before();
     await until(() => last()?.mark, "its mark");
+    // That can still be an earlier mark. What confirms this one was sent after the new one was set.
+    await does();
     line.state();
     await does();
     await until(() => last()!.grants !== null, "what crosses");

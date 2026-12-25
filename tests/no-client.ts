@@ -1,13 +1,14 @@
 // Keeps a test process away from the real clients of this computer. Import it before
 // anything starts. From then on the home folder is a new empty one, and the PATH has one
-// folder with nothing but a link to node. So a search that takes in too much of the PATH
+// folder with nothing but node. So a search that takes in too much of the PATH
 // or of the home folder finds a stand-in or nothing, and no real client. The folder of the
 // running node will not do for that: package managers put clients there.
 // What it does not stop: code that looks beside process.execPath, which is still the real
 // node, code that asks the system for the home folder of the user, and a path written into
 // the code. ar12-wake-programs.test.ts holds that the wake code names neither of the first two.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { refusalOf } from "../src/dashboard/wake/programs.js";
 
 // Beside the build and not in a temporary folder, because the service takes no node from those.
 const place = realpathSync(join(import.meta.dirname, "..")), prefix = "test-home-";
@@ -27,8 +28,23 @@ const home = join(root, "home");
 export const nodeFolder = join(root, "node");
 const tools = join(root, "tools");
 for (const folder of [home, nodeFolder, tools]) mkdirSync(folder);
-if (process.platform === "win32") copyFileSync(process.execPath, join(nodeFolder, "node.exe"));
-else symlinkSync(process.execPath, join(nodeFolder, "node"));
+const node = join(nodeFolder, process.platform === "win32" ? "node.exe" : "node");
+// The service starts no script whose node somebody else could change. On a Linux runner of
+// GitHub the running node is in such a place, because everybody may write to a folder above it.
+// There the tests take the same file under a second name in the folder here, or a copy of it.
+const open = process.platform !== "win32" && refusalOf(process.execPath) !== null;
+function second() {
+  try { linkSync(process.execPath, node); } catch { /* It is on another disk, or the system does not allow it. */ }
+  if (existsSync(node) && refusalOf(node) === null) return;
+  rmSync(node, { force: true });
+  copyFileSync(process.execPath, node);
+  chmodSync(node, 0o755);
+}
+if (process.platform === "win32") copyFileSync(process.execPath, node);
+else if (open) second();
+else symlinkSync(process.execPath, node);
+// The node for the first line of a script that the service is to start.
+export const nodeProgram = open ? node : process.execPath;
 // The PATH for a child that needs Git or Python: node, links to those two and nothing else.
 // Without links, on Windows, it is that of the user.
 const before = process.env.PATH ?? "";

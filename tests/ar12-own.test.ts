@@ -321,6 +321,9 @@ test("one that he starts over an ended one stays his, and what else home says st
   const key = listed(host, "Iris")!.id;
   await markBoth(pair);
   await appears(host, "Iris");
+  // A state that is not confirmed yet is said again when the clock moves, and the answer
+  // would prolong the session that has to end here.
+  await settle(100);
   host.time.advance(2 * hour + minute);
   const id = await host.start({ fingerprint: key }, "Iris by hand", "reviewer");
   // Nor does a start of the service take the ended one for a revoke.
