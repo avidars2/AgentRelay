@@ -380,6 +380,21 @@ test("a text of a sender whose session has ended is handed over", slow, async t 
   assert.deepEqual(await iris.reads(), ["Before the end"]);
 });
 
+test("a text that a pause held back goes on waiting when the session of its reader ends, and arrives once that is extended", slow, async t => {
+  const { f, sable, iris, sableId, irisId } = await pair(t);
+  confirmed(await f.submit({ kind: "text_wait", hours: 12, failing: 0 }));
+  confirmed(await f.submit({ kind: "session", agentId: sableId, durationMs: 168 * hour, confirmed: false }));
+  await pause(f, irisId, true);
+  await write(sable, { agent: irisId }, "Held, then over");
+  f.time.advance(2 * hour + minute);
+  await until(() => f.agent("Iris").state === "expired", "the end");
+  await pause(f, irisId, false);
+  await settle();
+  assert.equal(stateOf(f, "Held, then over").state, "queued");
+  confirmed(await f.submit({ kind: "session", agentId: irisId, durationMs: 8 * hour, confirmed: false }));
+  assert.deepEqual(await iris.reads(), ["Held, then over"]);
+});
+
 test("texts of a session that is over for good fail, and those of one that can be extended wait", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
   await act(f, { kind: "session", agentId: sableId, confirmed: false, durationMs: 8 * hour });

@@ -7,7 +7,7 @@ import { createMessageProvider, TextRefused, type TextTransport, type TransportE
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, becomes, freeze, lied, write } from "./ar12-machines-kit.js";
+import { across, becomes, cut, freeze, lied, meanwhile, write } from "./ar12-machines-kit.js";
 import { pair, settle, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 90_000 };
@@ -302,6 +302,21 @@ test("the window of one machine lifts only its own limit, and with one on each n
   // Only one ends. The chain is long, so that machine takes no more of it.
   confirmed(await work(away, null));
   assert.deepEqual(await toAndFro(both, 20, "One again"), [0, "in a row without the operator there"]);
+});
+
+test("a message that waits here past the end of a window does not carry a chain past the limit of the other machine", slow, async t => {
+  const both = await across(t);
+  const { host, away, awayId, sable, irisThere } = both;
+  for (const f of [host, away]) confirmed(await f.submit({ kind: "chain", limit: 4 }));
+  confirmed(await work(host, 1));
+  assert.deepEqual(await toAndFro(both, 4, "In the window"), [4, null]);
+  await cut(host, away, awayId);
+  assert.equal((await write(sable, irisThere, "Past the end")).error, undefined);
+  assert.equal(host.view().messages.find(item => item.text === "Past the end")!.deliveries[0]!.state, "queued");
+  confirmed(await work(host, null));
+  // It leaves as the first of a new chain, but the other machine knows what it sent there.
+  await meanwhile([host, away], () => /in a row without the operator there/.test(host.view().messages.find(item => item.text === "Past the end")!.deliveries[0]!.reason ?? ""), "the refusal");
+  assert.equal(away.view().messages.some(item => item.text === "Past the end"), false);
 });
 
 test("a depth that another machine reports ends no chain in a window here, and what leaves stays a valid frame", slow, async t => {

@@ -221,6 +221,39 @@ test("a machine that says each text starts a new chain does not get past the lim
   assert.equal(f.view().messages.length, 10);
 });
 
+test("a machine that never says that its chat got a message does not get past the limit", slow, async t => {
+  const { f, line, iris, irisName, mallory, malloryId } = await lied(t);
+  confirmed(await f.submit({ kind: "chain", limit: 6 }));
+  let rounds = 0;
+  for (; rounds < 9; rounds++) {
+    const body = `Quiet ${rounds}`;
+    const id = line.text(mallory, irisName, body);
+    // It says of each answer that it still waits there.
+    line.state({ out: [{ id, want: "go" }], in: line.asked().map(text => ({ id: text.id, state: "waiting", code: null })) });
+    await until(() => bodies(f).includes(body) || line.last("chat_state")!.in.some(item => item.id === id && item.state === "failed"), body);
+    if (!bodies(f).includes(body)) break;
+    await iris.reads();
+    if ((await write(iris, malloryId, `Reply ${rounds}`)).error) break;
+    await until(() => line.asked().length === rounds + 1, "the reply");
+    assert.equal(stateOf(f, `Reply ${rounds}`).state, "queued");
+  }
+  assert.deepEqual([rounds, f.view().messages.length], [3, 6]);
+});
+
+test("a message for a chat whose session has ended here fails at once, is never handed over and counts for its sender", slow, async t => {
+  const { f, line, iris, irisName, mallory, malloryId, said } = await lied(t);
+  confirmed(await f.submit({ kind: "write_limit", limit: 3 }));
+  confirmed(await f.submit({ kind: "session", agentId: malloryId, durationMs: 168 * hour, confirmed: false }));
+  f.time.advance(3 * hour);
+  await until(() => f.agent("Iris").state === "expired", "the end of the session");
+  const codes = [];
+  for (let at = 0; at < 5; at++) codes.push((await said(line.text(mallory, irisName, `Over ${at}`))).code);
+  assert.deepEqual(codes, ["closed", "closed", "closed", "write_limit", "write_limit"]);
+  assert.deepEqual(f.view().messages.map(item => item.deliveries[0]!.state), ["unsupported", "unsupported", "unsupported"]);
+  confirmed(await f.submit({ kind: "session", agentId: iris.id, durationMs: 8 * hour, confirmed: false }));
+  assert.deepEqual(await iris.reads(), []);
+});
+
 test("a flood of texts, names and lists stores no more than one agent may, and does not end the link", slow, async t => {
   const { f, other, line, iris, irisName, mallory } = await lied(t);
   for (let times = 0; times < 400; times++) line.text(mallory, irisName, `Flood ${times}`);

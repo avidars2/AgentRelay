@@ -420,6 +420,24 @@ test("a kept chat stays kept with its next session, whatever way it starts, unti
   assert.equal(waiting(back.fingerprint)!.keptBefore, undefined);
 });
 
+test("a message that waits for a chat is not handed to it once he keeps it with its next session", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await own(t);
+  confirmed(await away.submit({ kind: "text_wait", hours: 12, failing: 0 }));
+  await write(sable, irisThere, "Of an agent");
+  await tell(host, irisThere, "Of the operator");
+  for (const text of ["Of an agent", "Of the operator"]) await waits(away, text);
+  // Only its end. Nobody revoked it, so the messages could wait on for an extension.
+  away.time.advance(2 * hour + minute);
+  await until(() => away.agent("Iris").state === "expired", "the end");
+  assert.deepEqual(["Of an agent", "Of the operator"].map(text => stateOf(away, text).state), ["queued", "queued"]);
+  // Sable has ended too, which is another version of the rules.
+  await settle(100);
+  await away.start(iris, "Iris", "reviewer", { keepHere: true });
+  assert.equal(away.agent("Iris").keptHere, true);
+  assert.deepEqual(await iris.reads(), []);
+  assert.deepEqual(["Of an agent", "Of the operator"].map(text => stateOf(away, text).state), ["failed", "failed"]);
+});
+
 test("a kept chat that was revoked before a restart is kept again in its next session without a choice", slow, async t => {
   const { host, away, awayId } = await own(t);
   const wren = await chat(host);
