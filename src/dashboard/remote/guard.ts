@@ -14,7 +14,8 @@ import type { Browser, Mode } from "./records.js";
 //  3  The first keys: the store. The new entries are deleted.
 //  4  Start over: the store. The new entries are deleted, the browsers stay removed.
 //  5  A changed page address waits for nothing. It makes the others here lose.
-//  6  A password: its place in the line, then the hash. No sign-in. The counted try stays.
+//  6  A password: its place in the line, then the hash. No sign-in. The counted try stays,
+//     unless the password was right.
 //  7  A passkey proof does not wait. It looks all the same, so nobody has to know that.
 //  8  A session that begins or is renewed, and a locked page that goes on: the turn of the
 //     first view. The channel ends with the reason.
@@ -26,13 +27,14 @@ import type { Browser, Mode } from "./records.js";
 // 13  Letting one browser back in later: the store, to read its pin. It stays suspended.
 // 14  Setting or removing the password: the hash and the store. The new entry is deleted
 //     and the old password stays.
-// 15  Deletions that were put off: the store. Nothing to look at, because no later entry has
-//     the name of an earlier one.
+// 15  Deletions that were put off: the store. Directly before each one: is the name still
+//     on the list, and is no entry of that name being made? If not, it is left alone.
 // 16  A revoke, a removal or a lock, after its first turn: the store. It wins over all that
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
 //
-// Built here: 1 to 4, 12, 13, 15 and 16. The others come with the parts that wait there.
+// Built in this folder: 1 to 4, 6, 7, 9 and 12 to 16. The others come with the parts that
+// wait there.
 
 export type Look = { mode: Mode; epoch: number; state(browser: string): Browser["state"] | undefined };
 // True only while everything is as it was. No await may stand between this and what follows it.

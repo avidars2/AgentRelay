@@ -269,7 +269,7 @@ test("what is no frozen proof with a known method and a time is refused before m
 });
 
 test("a proof reaches mayAct as the object it is, and its two fields go into the origin", async () => {
-  // Only a cast makes one here. The product has no code that does.
+  // Only a cast makes one here. In the product proofs.ts has the only one.
   const real = Object.freeze({ method: "passkey", at: 5, secret: "SECRET" }) as unknown as Proof;
   const given: unknown[] = [];
   const { relay, begin, origins } = service({ mayAct: (_, __, proof) => { given.push(proof); return proof === real; } });
@@ -474,7 +474,7 @@ test("a remote transport that cannot be created ends the start and leaves no loc
 });
 
 // Reads the sources, because a program that does not do something looks like one that failed to.
-test("nothing in the service creates a remote transport, takes its door or makes a proof", async t => {
+test("only proofs.ts makes a proof, and nothing in the service creates a remote transport or takes its door", async t => {
   const root = resolve(import.meta.dirname, "../..");
   // Every kind of file that TypeScript or Node would load.
   const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
@@ -488,7 +488,12 @@ test("nothing in the service creates a remote transport, takes its door or makes
   assert.deepEqual(naming(/\bcreateAccess\b/g), host("access", "api", "index"));
   assert.deepEqual(naming(/\bRelayDoor\b/g), host("access", "index"));
   assert.deepEqual(naming(/\bmayAct\b/gi), host("access", "index", "requests"));
-  assert.deepEqual(naming(/\bProof\b/g), host("access", "requests"));
+  const proofs = join("src", "dashboard", "remote", "proofs.ts");
+  assert.deepEqual(naming(/\bProof\b/g), [...host("access", "requests"), proofs]);
+  // The note is what the receipt keeps of one. A file that wrote one by hand would name it.
+  assert.deepEqual(naming(/\bProofNote\b/g), [join("dashboard", "src", "live", "contracts", "service.ts"), ...host("requests")]);
+  // The type can only be had by a cast, and there is one.
+  assert.deepEqual(places(/\bas\s+(unknown\s+as\s+)?Proof\b|<Proof>/g), [proofs]);
   // One place takes the door of the relay, for a createRemote that nobody passes. The
   // text service has a function of the same name.
   assert.deepEqual(places(/\.relay\b/g).filter(file => file !== join("src", "dashboard", "text", "chats.ts")), host("index"));
