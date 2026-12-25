@@ -17,8 +17,9 @@ export function send(res: ServerResponse, status: number, body: unknown, headers
   res.end(text);
 }
 
-// JSON only and never more than limit bytes in memory.
-function readJson(req: IncomingMessage, limit: number): Promise<Body> {
+// JSON only and never more than limit bytes in memory. allowed: which value may have more
+// than usual bytes. Any other one is refused as if limit were usual.
+function readJson(req: IncomingMessage, limit: number, usual = limit, allowed = (_: unknown) => false): Promise<Body> {
   const type = (req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
   if (type !== "application/json") return Promise.resolve({ status: 415 });
   if (Number(req.headers["content-length"] ?? 0) > limit) return Promise.resolve({ status: 413 });
@@ -32,12 +33,16 @@ function readJson(req: IncomingMessage, limit: number): Promise<Body> {
       req.removeAllListeners("data").resume();
       resolve({ status: 413 });
     });
-    req.on("end", () => resolve(parseBody(Buffer.concat(chunks), limit)));
+    req.on("end", () => {
+      const body = parseBody(Buffer.concat(chunks), limit);
+      resolve(size <= usual || "value" in body && allowed(body.value) ? body : { status: 413 });
+    });
     req.on("error", reject);
   });
 }
 
 const close = { connection: "close" };
+const isRolePrompt = (value: unknown) => typeof value === "object" && value !== null && "kind" in value && value.kind === "role_prompt";
 
 // The three HTTP endpoints. Every one passes the gate before it reads a
 // body. Nothing from the request but the JSON body reaches a provider.
@@ -85,7 +90,9 @@ export function createApi(options: {
     if (req.method !== "POST") return wrongMethod(res, "POST");
     const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
-    const body = await readJson(req, limits.intentBytes);
+    // Only this route takes the longer role prompt. An action in a frame stays within intentBytes.
+    const body = await readJson(req, limits.rolePromptBytes, limits.intentBytes, isRolePrompt);
+    // submit looks at the session again first, now that the body is here.
     answer(res, await door.submit(pass.session!, body, stop => res.once("close", stop), null));
   }
 

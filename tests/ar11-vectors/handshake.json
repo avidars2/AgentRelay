@@ -1,0 +1,189 @@
+{
+ "note": "Test data. Every key and text in this file is made up and protects nothing. Made by generate.py, see docs/ar11/channel.md.",
+ "pattern": "Noise_XK_25519_AESGCM_SHA256",
+ "workspace": "78cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a",
+ "prologue": "4167656e7452656c6179206368616e6e656c20310078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a",
+ "scalars": {
+  "serviceStatic": "9313ca8c0544d3ad395b2e22924cacbcfb9b2806671480411f2986ffc54e80a6",
+  "serviceEphemeral": "6d9127f8b0144a12ef8cc90e6fc339096ee998ae42f7a15d5b1dc60f63da6f79",
+  "browserStatic": "29500bcf9f93f11ce62243d34f05a029d81937afd21ef5bad112bcea01daae4d",
+  "browserEphemeral": "c8b591d936ff96f3773a3f587956000ddc05f14f837ab7396b0e45bbff314bfd"
+ },
+ "points": {
+  "serviceStatic": "b05ad058a7848e9b7976eb1d030d9cfafd9a36a3f8219087c205b3ff4adcab35",
+  "serviceEphemeral": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e39906",
+  "browserStatic": "fdbdbb23635cd412d2a1864b20773a314ce29a1b372dfd45978dba8ef4d32a5f",
+  "browserEphemeral": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e"
+ },
+ "messages": [
+  {
+   "number": 1,
+   "from": "browser",
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee1629",
+   "hashAfter": "d3f5a95cc54cd7836139198b0da6cb80a4993f367a07c02a877cff5014d57bab"
+  },
+  {
+   "number": 2,
+   "from": "service",
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e399068568ae1f709a93090059ad7d5e57a262",
+   "hashAfter": "c574d88bf13ca5e09d5cbdec1b1fa0e52c6422a3dd5bb9f285f317fa4489eb81"
+  },
+  {
+   "number": 3,
+   "from": "browser",
+   "bytes": "7a8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d47a",
+   "hashAfter": "6e4bdd7a25ba4796bf4e90133247c2f661db4154ee89e58a6af99474e49ed0c6"
+  }
+ ],
+ "handshakeHash": "6e4bdd7a25ba4796bf4e90133247c2f661db4154ee89e58a6af99474e49ed0c6",
+ "transport": {
+  "toService": "4c294d72159e04345159bdb6a85947517d48743d6056cd65a8265978fc41be5b",
+  "toBrowser": "ae3df80f3decb03e536082b6960cd735358d73e41f9145bbe291f5b26eda0349"
+ },
+ "mustFail": [
+  {
+   "name": "Message 1, one byte short",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee16",
+   "check": "H1"
+  },
+  {
+   "name": "Message 1, one byte long",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee162900",
+   "check": "H1"
+  },
+  {
+   "name": "Message 1, last byte changed",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee1628",
+   "check": "H3"
+  },
+  {
+   "name": "Message 1, first byte changed",
+   "message": 1,
+   "bytes": "6c07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1f49c0ca16658ea1911bb32a86ee1629",
+   "check": "H3"
+  },
+  {
+   "name": "Message 2, one byte short",
+   "message": 2,
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e399068568ae1f709a93090059ad7d5e57a2",
+   "check": "H1"
+  },
+  {
+   "name": "Message 2, one byte long",
+   "message": 2,
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e399068568ae1f709a93090059ad7d5e57a26200",
+   "check": "H1"
+  },
+  {
+   "name": "Message 2, last byte changed",
+   "message": 2,
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e399068568ae1f709a93090059ad7d5e57a263",
+   "check": "H3"
+  },
+  {
+   "name": "Message 2, first byte changed",
+   "message": 2,
+   "bytes": "edddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e399068568ae1f709a93090059ad7d5e57a262",
+   "check": "H3"
+  },
+  {
+   "name": "Message 3, one byte short",
+   "message": 3,
+   "bytes": "7a8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d4",
+   "check": "H1"
+  },
+  {
+   "name": "Message 3, one byte long",
+   "message": 3,
+   "bytes": "7a8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d47a00",
+   "check": "H1"
+  },
+  {
+   "name": "Message 3, last byte changed",
+   "message": 3,
+   "bytes": "7a8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d47b",
+   "check": "H3"
+  },
+  {
+   "name": "Message 3, first byte changed",
+   "message": 3,
+   "bytes": "7b8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d47a",
+   "check": "H3"
+  },
+  {
+   "name": "The browser's ephemeral key is 0. The tag fits a shared secret of zeros",
+   "message": 1,
+   "bytes": "0000000000000000000000000000000000000000000000000000000000000000609e37cec370e03c41163f61b1838328",
+   "check": "H2"
+  },
+  {
+   "name": "The browser's ephemeral key is 1, which gives zeros too",
+   "message": 1,
+   "bytes": "010000000000000000000000000000000000000000000000000000000000000026d727fecb31a71e2d6b08013dc9b24d",
+   "check": "H2"
+  },
+  {
+   "name": "The service's ephemeral key is 0",
+   "message": 2,
+   "bytes": "00000000000000000000000000000000000000000000000000000000000000005168acca18175cf2ec028e1d2ca13d47",
+   "check": "H2"
+  },
+  {
+   "name": "The browser's static key is 0",
+   "message": 3,
+   "bytes": "8737a483f9cc8048ec51197ad58bad349c139c88ad5b3cc85d2418d0d186677ab3ab2783bd7cd8e3565ba995b8b82205c20232accfa23d8527cf49918038400e",
+   "check": "H2"
+  },
+  {
+   "name": "Made with another version in the prologue",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5eb71df9cce8f71ebed225f65b9a574ccc",
+   "check": "H3",
+   "madeWith": {"prologue": "4167656e7452656c6179206368616e6e656c20320078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a"}
+  },
+  {
+   "name": "Made with the label of an enrolment in the prologue",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5ef2cb8d85e3594171e623e3a83864372f",
+   "check": "H3",
+   "madeWith": {"prologue": "4167656e7452656c617920656e726f6c20310078cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a"}
+  },
+  {
+   "name": "Made with another workspace in the prologue",
+   "message": 1,
+   "bytes": "6d07eee9847f3456906ec50ea78980971359a77e89d0f815b80b7602b2195a5e1e8d5ac8755beab1013b532cdc8b8e3b",
+   "check": "H3",
+   "madeWith": {"prologue": "4167656e7452656c6179206368616e6e656c2031003aa445d5f6c117944d331f2d36594a8fc04b9f9154e3630b84e37bd2dcaed86b"}
+  },
+  {
+   "name": "A service that has another static key",
+   "message": 2,
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e39906afa29e7bc7ec0a12900a047c0823d311",
+   "check": "H3",
+   "madeWith": {"serviceStatic": "554f83da8a3dc42ba7ed9a98fb98f1b8292f195fa8af7b8769d51bd24e09b746"}
+  },
+  {
+   "name": "Message 3 of an old connection. This one has a fresh ephemeral key of the service",
+   "message": 3,
+   "bytes": "7a8a1fa09a90545a3ef09f31f5fc9705d0f106939a76c18dcaa9a25e25554d25e0a74e969ba90bffc07639c0ea882da1d49cc687de7aa94e47e325bf3db1d47a",
+   "check": "H3",
+   "serviceEphemeral": "017bfbae7cbfab5c2608a12be6b211218a2dc095aa2e0ed75c0fa79177f675dd"
+  },
+  {
+   "name": "A browser that nobody enrolled. The message opens",
+   "message": 3,
+   "bytes": "c0dee33fd2978a7b41ed9d9bf5a15a1aa6299f9f64215ad7965e9cee4e313f4486f8756b12d3ee3f8f2e28b8e16ffa3091802fe2a34d47b17ba9cebf0e9cd665",
+   "check": "H4"
+  },
+  {
+   "name": "Order: the last tag before the list",
+   "message": 3,
+   "bytes": "c0dee33fd2978a7b41ed9d9bf5a15a1aa6299f9f64215ad7965e9cee4e313f4486f8756b12d3ee3f8f2e28b8e16ffa3091802fe2a34d47b17ba9cebf0e9cd664",
+   "check": "H3"
+  }
+ ],
+ "enrol": {"pattern": "Noise_XKpsk3_25519_AESGCM_SHA256", "label": "AgentRelay enrol 1", "issue": 49, "vectors": []}
+}

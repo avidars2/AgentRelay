@@ -19,7 +19,7 @@ import type { Session } from "../src/dashboard/host/sessions.js";
 import { openLedger } from "../src/dashboard/actions/ledger.js";
 import { confirmed, refused, workspace } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
-import { actionDouble, call, fakeTime, json, openTab, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
+import { actionDouble, call, fakeTime, json, openTab, parked, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
 
 type Frame = ServerFrame | ReplyFrame | BeatFrame;
 const freeze = { operationId: "relay:1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
@@ -331,6 +331,70 @@ test("a request frame gets exactly what the HTTP route answers", async t => {
   assert.deepEqual(await far.reply(), { type: "reply", id: 99, status: 500, body: route.json() });
   assert.equal(route.status, 500);
   assert.deepEqual(far.ended, []);
+});
+
+test("only a role prompt over HTTP may be larger than other actions, and never one in a frame", async t => {
+  const { host, open, actions, begin } = await relayed(t);
+  const page = await signIn(host);
+  const far = open(begin());
+  const sized = (action: object, bytes: number) => {
+    const text = JSON.stringify(action);
+    return text + " ".repeat(bytes - Buffer.byteLength(text));
+  };
+  const prompt = { operationId: "relay:2", kind: "role_prompt", prompt: "x" }, reminder = { ...prompt, kind: "role_reminder" };
+  const large = { status: "denied", code: "invalid", message: "The action is larger than the service accepts." };
+  const sizes = [limits.intentBytes, limits.intentBytes + 1, 2 * limits.intentBytes, limits.rolePromptBytes, limits.rolePromptBytes + 1];
+  const answers = async (action: object) => {
+    const got: number[] = [];
+    for (const bytes of sizes) {
+      const before = actions.calls.length;
+      const route = await call(host, paths.intents, { method: "POST", body: sized(action, bytes),
+        headers: { "content-type": "application/json", ...page.write } });
+      if (route.status === 413) assert.deepEqual([route.json(), route.headers.connection], [large, "close"]);
+      assert.deepEqual(actions.calls.slice(before), route.status === 200 ? [action] : []);
+      got.push(route.status);
+    }
+    return got;
+  };
+  assert.deepEqual(await answers(prompt), [200, 200, 200, 200, 413]);
+  for (const other of [freeze, reminder]) assert.deepEqual(await answers(other), [200, 413, 413, 413, 413], other.kind);
+
+  const before = actions.calls.length;
+  for (const action of [prompt, reminder]) {
+    for (const [at, bytes] of sizes.slice(0, 3).entries()) {
+      far.say({ type: "intent", id: at, body: sized(action, bytes) });
+      const reply = await far.reply();
+      assert.deepEqual([reply.id, reply.status], [at, at ? 413 : 200], `${action.kind} ${bytes}`);
+      if (at) assert.deepEqual(reply.body, large);
+    }
+  }
+  assert.deepEqual([actions.calls.slice(before), far.ended], [[prompt, reminder], []]);
+  // A frame has no room for the largest one at all.
+  for (const bytes of sizes.slice(3)) {
+    const other = open(begin());
+    other.say({ type: "intent", id: 1, body: sized(prompt, bytes) });
+    await turn();
+    assert.deepEqual([other.ended, other.frames.map(frame => frame.type)], [["invalid"], ["snapshot"]]);
+  }
+  assert.equal(actions.calls.length, before + 2);
+});
+
+test("a session that ends while a large body arrives gets 401, whatever the body is", async t => {
+  const { host, actions, time } = await start(t);
+  const sized = (kind: string, bytes: number) => JSON.stringify({ kind, prompt: "x".repeat(bytes - JSON.stringify({ kind, prompt: "" }).length) });
+  const bodies = [sized("role_prompt", limits.intentBytes + 1), sized("role_prompt", limits.rolePromptBytes), sized("freeze", limits.rolePromptBytes)];
+  for (const signsOut of [true, false]) for (const body of bodies) {
+    const page = await signIn(host);
+    const sent = parked(host, paths.intents, { body, headers: { "content-type": "application/json", ...page.write } });
+    // Another request is answered only after the parked one was let in.
+    assert.equal((await call(host, paths.session, { headers: page.read })).status, 200);
+    if (signsOut) assert.equal((await call(host, paths.session, { method: "DELETE", headers: page.write })).status, 200);
+    // The expiry timer is late here, so only the clock can tell.
+    else time.jump(defaults.sessionMs);
+    sent.finish();
+    assert.deepEqual(await sent.reply, { status: 401, body: { error: "session" } }, `${signsOut} ${body.slice(0, 22)} ${body.length}`);
+  }
+  assert.deepEqual(actions.calls, []);
 });
 
 test("the local event socket still carries no action, history or heartbeat, and another door only what it was given", async t => {

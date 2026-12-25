@@ -221,6 +221,8 @@ that the user asked for in the chat, and that look must work at a limit too. So 
   the look of the ten minutes.
 - **A look that is held back is still a look.** An earlier notice counts as read, because the chat did call `inbox`, and a Codex chat
   that had left two unread may be woken again when there is room.
+- **A look that brings only the role prompt,** because that left no room for a message, counts nothing. The wake-up before it stays
+  open and pays for the next look, so the prompt and the messages cost one wake-up together. A `wait` that ends this way counts nothing either.
 - **Freeze and pause come first.** They refuse an `inbox`, as before.
 - **Waking turned off** does not stop a look, as with `wait`. What it gets is counted, and the limits hold.
 
@@ -447,7 +449,8 @@ for a [shortened conversation](connector.md#the-role-prompt). The check accepted
 the notice. Claude Code loaded the last one in a terminal session, and the line came with a wake-up.
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
-own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.
+own `.claude`, `.codex` and `.gemini` folders, and a link: the plugin folder, a folder on the way
+to it from the project folder, or a file that it would write.
 
 ## Known points
 

@@ -189,8 +189,8 @@ export function apply(before: State, intent: Intent): { state: State; outcome: O
   expireWaiting(state);
   try {
     const able = capability(state.view, body.kind);
-    // Keeping an identity or removing a mark needs no pairing. people.device refuses the rest.
-    const answers = body.kind === "device" && (body.action === "disown" || (body.action === "accept_change" && !!body.warning));
+    // Keeping an identity, removing a mark or trust, and forgetting need no pairing. people.device refuses the rest.
+    const answers = body.kind === "device" && (["disown", "revoke", "forget"].includes(body.action) || (body.action === "accept_change" && !!body.warning));
     need(able.available || answers, "unavailable", able.available ? "" : able.reason);
     const summary = perform(state, validate(body as IntentBody));
     // Closing a task can also trim it out of the view. Then nothing is left to follow.

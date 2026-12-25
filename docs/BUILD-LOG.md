@@ -760,3 +760,129 @@ waits for the owner to confirm or turn back.
 Next permitted step: the follow-ups above, and the owner's decision on opening
 AR11. Its items 11.1 and 11.2 were started early on `epic/ar11` with his
 approval, and nothing of them is in main.
+
+## 2026-12-25 · AR11 opened
+
+After he accepted AR12 for macOS, Avi opened AR11 by voice and allowed part 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) to be designed and
+built on the branch `epic/ar11`. Later the same day he allowed part 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) there too.
+
+- **Where the work is.** On the branch `epic/ar11`. Parts 1 and 2 were built
+  there earlier the same day, as an early start with his approval. Nothing
+  built for AR11 on that branch is in main, and nothing is merged into main
+  without his approval.
+- **Part 3.** It starts with a written design proposal for the sealed channel,
+  the relay and the secret that lets only the service claim its room. A
+  security review and a second read come before any code. The relay will run
+  on loopback only. Nothing is deployed.
+- **Part 4.** The open points that it needs are not settled. Three of them are
+  listed in the decision record, `docs/adr/0003-remote-operator-access.md` on
+  that branch, as points 7, 9 and 10. Two more came from building part 2 and
+  are listed in
+  [a comment on #47](https://github.com/avidars2/AgentRelay/issues/47#issuecomment-8061153393):
+  whether remote browsers count toward the limit of sign-ins, and whether a
+  launch link may be used through the relay. Part 4 will be designed and built
+  on the orchestrator's recommendations for these five, each marked as an
+  assumption. Avi confirms or changes them later, and what he changes is
+  redone.
+- **Not allowed yet.** Any deployment, a real host, spending, and parts 5 to 8.
+- **Next permitted step.** Design, review and then build parts 3 and 4 on
+  `epic/ar11`.
+
+## 2026-12-25 · Role prompts of up to 10,000 characters
+
+While going through the rulings of AR12, Avi said that a role prompt should
+not be capped at 2,000 characters and asked for at least 10,000. This entry
+records the change that raises it.
+
+- **The number.** A role prompt may have 10,000 characters. The reminder and
+  every other limit stay as they were.
+- **What had to follow.** An action that changes a role prompt may now carry a
+  larger body than other actions. The frame between the service and a chat's
+  connector stays at 32,768 bytes, because connectors of older builds stay in
+  use until their client restarts and cannot read more.
+- **What that means for a chat.** When a long prompt is due and messages wait,
+  the answer may bring the prompt alone. The messages stay waiting and are not
+  marked as handed over. The chat is told how many wait and to call `inbox`
+  again. A look that brings only the prompt counts as no wake-up.
+- **Found in review.** The first build raised the frame instead. A chat with an
+  older connector could then be handed messages it never saw. The rule above
+  replaced that. Later rounds closed a sentence that could say "0 messages
+  wait", a wait that could have spun after a later change of a number, and a
+  prompt counted as told before its answer was sent.
+- **Checks.** Root tests 1,194, dashboard unit tests 1,145 and the browser
+  smoke run 130 at the last commit before main was merged in. A security
+  reviewer checked three rounds and a second reader one.
+- **Not run.** A real client, an old connector in a real client, and whether a
+  model follows the new sentences.
+- **For the owner.** After a role prompt changes, a chat hears it with its next
+  look at messages, its next status or its next answer. Until then it can
+  still send one message or go on with a task under the old prompt. Tiers,
+  pause and freeze hold at once. This was so before the change.
+
+## 2026-12-25 · Trust can be removed without `--lan`
+
+On 24 December Avi decided that AR4 stays accepted as built, and that removing
+trust from a machine and forgetting it must also work without `--lan`. Both now
+do, on the Machines page.
+
+- **Network.** It stays closed without `--lan`. The other computer is not told.
+  It is refused when it next tries to connect.
+- **Credential store.** Without `--lan` the service uses it only to delete the
+  secret of that machine, when the operator asks for it, and never at a start.
+  It can delete no other kind of entry. If deleting fails, the machine stays listed
+  without trust, and the page and the history say so.
+- **Own computers.** The page also shows the mark of an own computer without
+  `--lan`, and it can be removed there.
+- **Tests.** Every test that runs the real command, the real connector or the
+  assembled service now has a stand-in for the store. Before, wrong code could
+  have reached the real Keychain from a test. During the work this happened a
+  few times with faults put in on purpose. By reading the code, the calls named
+  only entries that do not exist.
+- **Reviews.** A security review and a second read by Gemini are worked in.
+- **Checks on one Mac.** Root tests 1197 of 1197, dashboard unit tests
+  1152 of 1152, e2e smoke 130 of 130, all with a stand-in store.
+- **Not run.** The real Keychain, Windows, and two real computers.
+
+## 2026-12-25 · AR11.3 step 1: the sealed channel written down
+
+Scope: the first step of #48, on `feat/ar11-step1-protocol` for `epic/ar11`. Nothing in
+the product uses it yet, and there is no channel code and no relay code in it.
+
+- The [protocol document](ar11/channel.md) describes the channel between an enrolled
+  browser and the local service, the claim with which the service takes its place at
+  the relay, and what the relay can see. P1 to P12 are the points where the design
+  left room. All are decided there.
+- `dashboard/src/live/contracts/channel.ts` holds the sizes, times, kinds and labels
+  that the page, the service and the relay will share. It imports nothing.
+- `tests/ar11-vectors` holds the test vectors: the two published Noise vectors, one
+  handshake with 23 messages that must fail, 34 frames, 87 sequences for the window,
+  the reports and the delay, 29 claims, and 4 sequences of a relay over time.
+  `tests/ar11-vectors.test.ts` checks them with `node:crypto` in 9 tests.
+
+How the generator was checked: it is Python with the standard library only and shares
+no code with the product. Before it writes, it must reproduce the published examples
+for X25519, Ed25519 and AES-256-GCM and both Noise vectors, and agree with
+`node:crypto` on 1,000 random inputs for each of the three. `--check` compares the
+files without writing. The generator has no model for the 4 relay sequences: their
+expected results are written by hand, and the only model is in the test.
+
+Reviews: a second agent and Gemini read the first commit. What held of their findings
+is fixed in the second. The second agent then checked the second and third commits,
+wrote its own model of the window and delay rules and found no difference on the 87
+sequences. Its verdict was ready with notes. The fourth commit, with this entry, takes
+the notes into the document and has no review of its own.
+
+The full root suite at the third commit (`59c0465`) ran twice. The reviewer's run
+passed 1,196 of 1,196. In the builder's run 1,194 passed and two tests ran into their
+time limits, one in `ar12-own.test.ts` and one in `ar12-text-wait.test.ts`. Alone,
+both files passed. The cause is not known. If it happens again, keep the output of
+the single test and look for what it waits for.
+
+Not run: any browser, Web Crypto, a real proxy, a relay. The document lists the cases
+that need a server for the step that builds the relay. That step also adds the
+envelope between relay and service, the close codes, the relay's limits and the beat
+between the two.
+
+Next permitted step: step 2 of #48, the channel itself.

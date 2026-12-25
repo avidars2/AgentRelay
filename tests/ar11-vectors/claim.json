@@ -1,0 +1,484 @@
+{
+ "note": "Test data. Every key and text in this file is made up and protects nothing. Made by generate.py, see docs/ar11/channel.md.",
+ "relayName": "agents.example.com",
+ "relayMac": "4b98081f4179dab5e655a008650c38767676d0fb60a95a9470ee9570e664842f",
+ "roomSeed": "8e0a15348bc302ee6adec23f35be67d02f6d24ea28d028092d2cf63991fb6d44",
+ "workspace": "78cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6a",
+ "workspaceShown": "eMsCTxpHykB6ATgfNMwzxqyhN5Zpy0fjRO3cpj77Lmo",
+ "signedBytes": "202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020204167656e7452656c617920726f6f6d20636c61696d20310000126167656e74732e6578616d706c652e636f6d78cb024f1a47ca407a01381f34cc33c6aca1379669cb47e344eddca63efb2e6acf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661fd12d7585f914d48fc1d98bff75735ae0100",
+ "knock": "2b57ace15faee8c364fb7d55972e969da1186dc41b8eeba89867bb04a22de8ab",
+ "knockShown": "K1es4V-u6MNk-31Vly6WnaEYbcQbjuuomGe7BKIt6Ks",
+ "knockDigest": "a1fb1043e8e37c04e9566d3e204b337dc3a3fa167af2c4749348aec9d6c7472c",
+ "browserOffers": ["agentrelay.channel.1", "eMsCTxpHykB6ATgfNMwzxqyhN5Zpy0fjRO3cpj77Lmo", "K1es4V-u6MNk-31Vly6WnaEYbcQbjuuomGe7BKIt6Ks"],
+ "claims": [
+  {
+   "name": "The claim",
+   "check": null,
+   "status": 101,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "The last millisecond",
+   "check": null,
+   "status": 101,
+   "now": 1900000029999,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "The claim with takeover",
+   "check": null,
+   "status": 101,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYVvVvgsD4a14FghbtwzlrfGUkwpNSiC10IH-p-J9EI7XZ-zPxqny2pjHp9O3OT-niCkEoCxfWFIx9wMLEgUM9Qf9EtdYX5FNSPwdmL_3VzWuAQE"
+   ]
+  },
+  {"name": "No header", "check": "C0", "status": 403, "now": 1900000000000, "used": false, "holder": null, "headers": []},
+  {
+   "name": "The header twice",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA",
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "One letter short",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQ"
+   ]
+  },
+  {
+   "name": "Padded",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA="
+   ]
+  },
+  {
+   "name": "Another spelling of the same bytes",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQB"
+   ]
+  },
+  {
+   "name": "Takeover is 2",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYS9PvdoCATbCNNbQH4q3lMnyV9nS2bY8tYbEimGU1GiXeEFHS9gXzbiPME19Kt6q-VNSqF0FxuKRTfun8yaJEA79EtdYX5FNSPwdmL_3VzWuAQI"
+   ]
+  },
+  {
+   "name": "Order: the form before the room",
+   "check": "C0",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYeDdMxRSra8uzHFQHq3C4D9xE-8vRBf6vVICRanB7x1Kkyl64_aHN6HuVU86R9pE9GGxql4ZZNvEEdM2bXpsZwP9EtdYX5FNSPwdmL_3VzWuAQI"
+   ]
+  },
+  {
+   "name": "Order: the room before the HMAC",
+   "check": "C1",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYJGOK3uQJHZDAYmTpxFt_kf9RuL2XTTIIdymOqpNtuEZrvVqd11mTC3WRFQKBvHea5TY5b5GOy2hqsEEO_IZewv9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the HMAC before the end",
+   "check": "C2",
+   "status": 401,
+   "now": 1900000030000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYEUG6x4Q-J717y6Y81JOTKX1YG1Vpt4Z9wSLC1XmyNe86gC4e3fz3BdXV7PGf3wIiPokMFc_ZDUE-wZk77LvbgT9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the end before the signature",
+   "check": "C3",
+   "signedAs": {"relayName": "agents.example.org"},
+   "status": 401,
+   "now": 1900000030000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the signature before the list of used ones",
+   "check": "C4",
+   "signedAs": {"relayName": "agents.example.org"},
+   "status": 403,
+   "now": 1900000000000,
+   "used": true,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "A room that is not configured",
+   "check": "C1",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYf0iqCcAT2TLCuHJnRFtHJB9CmOOmk6qyC6HPgR-mlxQbyyp80oXWtrFehVZDea812uofDJTkTBamgNk4g2yow39EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "A challenge with a wrong HMAC",
+   "check": "C2",
+   "status": 401,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYEUG6x4Q-J717y6Y81JOTKX1YG1Vpt4Z9wSLC1XmyNe86gC4e3fz3BdXV7PGf3wIiPokMFc_ZDUE-wZk77LvbgT9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "A challenge with a later end than the relay gave",
+   "check": "C2",
+   "status": 401,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTG_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYes35bjepmbPdtay08M4suGfmMfoAvWdvukrfdqP9gsx7yToaM1X5At3rdhHZ8dPfcJW1-GmZEKIYq5rd8QGIgH9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "The challenge has ended",
+   "check": "C3",
+   "status": 401,
+   "now": 1900000030000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed by another room's owner",
+   "check": "C4",
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYQbtWb5pUCuZtA-JM1qzMG7FEl35m5MM0pzrILbBeGwTfzAkcn14Xl8XrhSn-6BbmjLAjm7QQtXAhFcpFnTDXQf9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed for another name",
+   "check": "C4",
+   "signedAs": {"relayName": "agents.example.org"},
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed for another port",
+   "check": "C4",
+   "signedAs": {"relayName": "agents.example.com:8443"},
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZoCs4bTYgnMM0nEYNlGsnBiZBKU3BCnsgb3mOBixPJjn3j9PSLwnSme4hWW2aFCoW4t2BM1D9MPNozhsp67swH9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed with takeover",
+   "check": "C4",
+   "signedAs": {"takeover": 1},
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYVvVvgsD4a14FghbtwzlrfGUkwpNSiC10IH-p-J9EI7XZ-zPxqny2pjHp9O3OT-niCkEoCxfWFIx9wMLEgUM9Qf9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed for another version",
+   "check": "C4",
+   "signedAs": {"version": 2},
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYcXIsT5Up7ky3ma8NzvV9IOH5E05yHB4hVYBKvyt-4wX5jfqUNhkGv7Svve9Wgjw_sSEQtugiQb4mKyVjRWjoQr9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Signed by another process",
+   "check": "C4",
+   "signedAs": {"process": "b78560e947cd5bed0493c8410884be59"},
+   "status": 403,
+   "now": 1900000000000,
+   "used": false,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYRlVuD74dqz8XWvibz_Sue3aGbY7nIzPOT2xAh4NQBK09Xxee9h98ItZLov45jZh4-RdcGvN01ZHu-qfcgpN3gv9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "A challenge that was used",
+   "check": "C5",
+   "status": 401,
+   "now": 1900000000000,
+   "used": true,
+   "holder": null,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Another process holds the room",
+   "check": null,
+   "status": 409,
+   "now": 1900000000000,
+   "used": false,
+   "holder": "b78560e947cd5bed0493c8410884be59",
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Another process holds the room, with takeover",
+   "check": null,
+   "status": 101,
+   "now": 1900000000000,
+   "used": false,
+   "holder": "b78560e947cd5bed0493c8410884be59",
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYVvVvgsD4a14FghbtwzlrfGUkwpNSiC10IH-p-J9EI7XZ-zPxqny2pjHp9O3OT-niCkEoCxfWFIx9wMLEgUM9Qf9EtdYX5FNSPwdmL_3VzWuAQE"
+   ]
+  },
+  {
+   "name": "The same process holds the room",
+   "check": null,
+   "status": 101,
+   "now": 1900000000000,
+   "used": false,
+   "holder": "fd12d7585f914d48fc1d98bff75735ae",
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the used challenge before the holder",
+   "check": "C5",
+   "status": 401,
+   "now": 1900000000000,
+   "used": true,
+   "holder": "b78560e947cd5bed0493c8410884be59",
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  }
+ ],
+ "relay": [
+  {
+   "name": "A used claim comes back while the wall clock is set back an hour",
+   "events": [
+    {"at": [86400000, 0], "do": "restart", "mac": "0b26c59c49ad55df10f55d249e06e2423e83e472e39a7542e2ec544fd9f6840c", "then": {}},
+    {
+     "at": [86401000, 1000],
+     "do": "ask",
+     "random": "34ced2912ab9210275b14659e18c71ba",
+     "then": {"challenge": "34ced2912ab9210275b14659e18c71ba0000000000007918bbaf78cf8f95fce0087a00adf74b1fc2fa527b7dcca0ebe8e323166e18926e2a"}
+    },
+    {
+     "at": [86402000, 2000],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": null, "status": 101}
+    },
+    {
+     "at": [82800000, 30999],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C5", "status": 401}
+    },
+    {
+     "at": [82800000, 31000],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C3", "status": 401}
+    },
+    {
+     "at": [82800000, 40000],
+     "do": "ask",
+     "random": "0847cad33534649dd379d9ea0e09f955",
+     "then": {"challenge": "0847cad33534649dd379d9ea0e09f955000000000001117056eb530dcbb37cb595002589190995e925b820f9377810c9d379797f76f1a56f"}
+    },
+    {
+     "at": [82800000, 40100],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8gIR8rTNTRkndN52eoOCflVAAAAAAABEXBW61MNy7N8tZUAJYkZCZXpJbgg-Td4EMnTeXl_dvGlb_l1dQARWYc2Csp9n5-KjYO1uVcFuk3hwuy3Cx4SuYL7OKXhUf7U3r6i2PKAvhpJh4G35oF8L0hHFrRUEzhR_wX9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": null, "status": 101}
+    },
+    {
+     "at": [82800000, 40200],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C3", "status": 401}
+    }
+   ]
+  },
+  {
+   "name": "The wall clock is set ahead an hour before the claim",
+   "events": [
+    {"at": [86400000, 0], "do": "restart", "mac": "0b26c59c49ad55df10f55d249e06e2423e83e472e39a7542e2ec544fd9f6840c", "then": {}},
+    {
+     "at": [86401000, 1000],
+     "do": "ask",
+     "random": "34ced2912ab9210275b14659e18c71ba",
+     "then": {"challenge": "34ced2912ab9210275b14659e18c71ba0000000000007918bbaf78cf8f95fce0087a00adf74b1fc2fa527b7dcca0ebe8e323166e18926e2a"}
+    },
+    {
+     "at": [90000000, 30999],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": null, "status": 101}
+    },
+    {
+     "at": [90000000, 30999],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C5", "status": 401}
+    }
+   ]
+  },
+  {
+   "name": "The relay starts anew between challenge and claim",
+   "events": [
+    {"at": [86400000, 0], "do": "restart", "mac": "0b26c59c49ad55df10f55d249e06e2423e83e472e39a7542e2ec544fd9f6840c", "then": {}},
+    {
+     "at": [86401000, 1000],
+     "do": "ask",
+     "random": "34ced2912ab9210275b14659e18c71ba",
+     "then": {"challenge": "34ced2912ab9210275b14659e18c71ba0000000000007918bbaf78cf8f95fce0087a00adf74b1fc2fa527b7dcca0ebe8e323166e18926e2a"}
+    },
+    {"at": [86402000, 0], "do": "restart", "mac": "7d6b9b548bc0e0b45a5717c7450cf95e6b0b9f6de5a75090bf88b7a81b9f7521", "then": {}},
+    {
+     "at": [86402100, 100],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C2", "status": 401}
+    },
+    {
+     "at": [86402500, 500],
+     "do": "ask",
+     "random": "e88cbc1eb86a54ded68fecb7855c8fa3",
+     "then": {"challenge": "e88cbc1eb86a54ded68fecb7855c8fa300000000000077246d18bc5f2f0e6312ab8c1d3c94ef0efe6d37a71db692efcc37e28ceb1a1545d9"}
+    },
+    {
+     "at": [86402600, 600],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jojLweuGpU3taP7LeFXI-jAAAAAAAAdyRtGLxfLw5jEquMHTyU7w7-bTenHbaS78w34ozrGhVF2SdsntJwHHwoeQZwOAW-xgT8o20JzQTdmM8VfnxcSEOlGv16K3KfD95ldNMdbZFx8vvAMmtN9corlH_7qxbVKAj9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": null, "status": 101}
+    }
+   ]
+  },
+  {
+   "name": "The relay starts anew after the claim",
+   "events": [
+    {"at": [86400000, 0], "do": "restart", "mac": "0b26c59c49ad55df10f55d249e06e2423e83e472e39a7542e2ec544fd9f6840c", "then": {}},
+    {
+     "at": [86401000, 1000],
+     "do": "ask",
+     "random": "34ced2912ab9210275b14659e18c71ba",
+     "then": {"challenge": "34ced2912ab9210275b14659e18c71ba0000000000007918bbaf78cf8f95fce0087a00adf74b1fc2fa527b7dcca0ebe8e323166e18926e2a"}
+    },
+    {
+     "at": [86402000, 2000],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": null, "status": 101}
+    },
+    {"at": [86403000, 0], "do": "restart", "mac": "7d6b9b548bc0e0b45a5717c7450cf95e6b0b9f6de5a75090bf88b7a81b9f7521", "then": {}},
+    {
+     "at": [86403100, 100],
+     "do": "claim",
+     "headers": [
+      "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8g0ztKRKrkhAnWxRlnhjHG6AAAAAAAAeRi7r3jPj5X84Ah6AK33Sx_C-lJ7fcyg6-jjIxZuGJJuKkZPKrkzxJwIsYo_qErxNCwTdYrYQWqcJr9ri_g6_UN5A_xN_kGHjPc0qtwCDIjrJ3Vj3GbH8V_IQhZoq6y0uwz9EtdYX5FNSPwdmL_3VzWuAQA"
+     ],
+     "then": {"check": "C2", "status": 401}
+    }
+   ]
+  }
+ ]
+}

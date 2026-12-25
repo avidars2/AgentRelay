@@ -1,0 +1,560 @@
+{
+ "note": "Test data. Every key and text in this file is made up and protects nothing. Made by generate.py, see docs/ar11/channel.md. The transport values are those of handshake.json. A text is given as pieces: each is repeated as often as the number says.",
+ "messages": [
+  {
+   "name": "The welcome",
+   "to": "browser",
+   "seen": 0,
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "pieces": [],
+   "frames": [
+    {
+     "number": 1,
+     "kind": 2,
+     "bodyBytes": 0,
+     "sealedBytes": 21,
+     "sealedSha256": "86c8bc2b036cef6505fc1627c67226694f54f3881a7b1b67dbec2180bd1adba0",
+     "sealed": "769f1df0912ba45ac253b7c89547470aec95149a81"
+    }
+   ]
+  },
+  {
+   "name": "A report of the welcome",
+   "to": "service",
+   "seen": 1,
+   "bytes": 15,
+   "sha256": "c066016748f0fe59e1e3b56cd01bc28d6fa60e535d8e5c8c8416e315aa1871f5",
+   "pieces": [["{\"type\":\"beat\"}", 1]],
+   "frames": [
+    {
+     "number": 1,
+     "kind": 1,
+     "bodyBytes": 15,
+     "sealedBytes": 36,
+     "sealedSha256": "8686a10c27bf48a131386ddffc3af1e832c21f9b2cb9fdb07ce435bfac9b4582",
+     "sealed": "cf73b95ecd5e15e6230312fa19434dd6e647437653e2ffe1767d80e61e8fc714f3f26744"
+    }
+   ]
+  },
+  {
+   "name": "A short text with letters of two, three and four bytes",
+   "to": "browser",
+   "seen": 1,
+   "bytes": 36,
+   "sha256": "194f6e51fbc06a68d4211080eb1598a3bb91512496b1c6bb85f7e10a2660174c",
+   "pieces": [["{\"type\":\"test\",\"text\":\"ü € 𝄞\"}", 1]],
+   "frames": [
+    {
+     "number": 2,
+     "kind": 1,
+     "bodyBytes": 36,
+     "sealedBytes": 57,
+     "sealedSha256": "fd6bd214ecf1b35cb148f6dae2c6790723b1c0be7d2805385391284ac30a6d08",
+     "sealed": "0b8aad6a837ad9cd3c8814a25155f0dce578bc7bf7ab67daee096bebd737b001f695a22ddc327ddf0bee98f7d55d0b7b8574e4aed86b44fba3"
+    }
+   ]
+  },
+  {
+   "name": "An action",
+   "to": "service",
+   "seen": 2,
+   "bytes": 36,
+   "sha256": "9351571e242d85f7fd95a105dd877b002b35946e09b2e8c242c8a0eecaedf44a",
+   "pieces": [["{\"type\":\"intent\",\"id\":1,\"body\":\"{}\"}", 1]],
+   "frames": [
+    {
+     "number": 2,
+     "kind": 1,
+     "bodyBytes": 36,
+     "sealedBytes": 57,
+     "sealedSha256": "a668404e35c143caf6a68a74accd9ab4eea86a8b80246d8db0d30a09006a626d",
+     "sealed": "04ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb61e803dc337f0f91d81fac1ad5bb562d"
+    }
+   ]
+  },
+  {
+   "name": "Two parts, cut inside a letter",
+   "to": "browser",
+   "seen": 2,
+   "bytes": 65618,
+   "sha256": "970ec58616e9b80b92e6dded050359615cd827d8700d300dc71144fdfef0b329",
+   "pieces": [["{\"text\":\"", 1], ["a", 65504], ["€", 1], ["b", 100], ["\"}", 1]],
+   "frames": [
+    {"number": 3, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "99561ec329cdc6d0ba4481a43e5fce46382c14553cb6c892ce88d479fda637db"},
+    {
+     "number": 4,
+     "kind": 1,
+     "bodyBytes": 104,
+     "sealedBytes": 125,
+     "sealedSha256": "3d540864291eb44b85fc40c690b61f2df6fcf7c17afa68472d1e0d3c0a1db01e",
+     "sealed": "55591687dea92406f0e30bb1ef6a939902b968cd78e304e9df811cb34dc6c8de25c90f2ab26aaf307021d86c9edfdc46f3ebef812d8b9734bf71ff52344072f9254f5f83ee10ddb1cb03c3e94d7fb461de87e2bd94240b826e2bb1642394d2798528d6d9dd0fbd4f9bfd91c5309b8eee2bfd5e876100990309cce39553"
+    }
+   ]
+  },
+  {
+   "name": "A report of both parts",
+   "to": "service",
+   "seen": 4,
+   "bytes": 15,
+   "sha256": "c066016748f0fe59e1e3b56cd01bc28d6fa60e535d8e5c8c8416e315aa1871f5",
+   "pieces": [["{\"type\":\"beat\"}", 1]],
+   "frames": [
+    {
+     "number": 3,
+     "kind": 1,
+     "bodyBytes": 15,
+     "sealedBytes": 36,
+     "sealedSha256": "68bc6d4b54a6b74efb82f3846586d8faf593aa710357559079f1ea1b4ff4cd5a",
+     "sealed": "67ed5d04f8c71c5479112f0061d4ca7f3e45a1f8f4d75603438942625da44b9b18ec98cf"
+    }
+   ]
+  },
+  {
+   "name": "The largest message, 1 MiB in 17 parts",
+   "to": "browser",
+   "seen": 3,
+   "bytes": 1048576,
+   "sha256": "d3000e2d3205a006bcabf6968c52251f9e2751435a69134e64674161cb418652",
+   "pieces": [["{\"text\":\"", 1], ["0123456789abcdef", 65535], ["01234", 1], ["\"}", 1]],
+   "frames": [
+    {"number": 5, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "58db2deb09ee2151f3dc769674546dd2c82cde51a303873bc672b875e0782854"},
+    {"number": 6, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "d2d3dcfe499d7726ecfcc06ba559cda7b482fcc5afb524a83516b1af2bd411cc"},
+    {"number": 7, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "09f965d143bd8c90eabb98c7fdc43afb27cb8490da8442cdc8ea6640e6258093"},
+    {"number": 8, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "ecab9ce69818d1aa553f93e5a8d551fe0384cfbf07c0e7c4632b40f5e5314170"},
+    {"number": 9, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "2f200bffdebb4db683f5b75bfaa4cc84dc85855b47d3fb125bb9646d994eaaee"},
+    {"number": 10, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "7346c7210a7442c0ecc05bc21d435235740b3a215d8db98ddcc5ab8602faa4b9"},
+    {"number": 11, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "5d21c39ec682d760b67cc0239936af702c509c6f27e7dc1d52538769f4d06b56"},
+    {"number": 12, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "940fd91e28fcb57aaabc83853def2281e040ac93bf873326ce67ec27eed4f87e"},
+    {"number": 13, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "0b8817ee9f5da25bc2ace3bf39f14cbfb80b525573cea6bb6c231f4b271ee06a"},
+    {"number": 14, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "a8d400efe530681ced065761b2631b4975c220e195d591791a096a847e2308e3"},
+    {"number": 15, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "a67cdbbca5a06d1c1615392ba3a708006818816da1335c59a586341339f7b60f"},
+    {"number": 16, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "b1b36e4d0b03e6e9e3a83799f23cd04f92f9bff414b1c76a3c78c5548be0fe66"},
+    {"number": 17, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "f6087f4f534c27e0d5010bac605092a52800dc78f7cf53f6be598239275cc76e"},
+    {"number": 18, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "46519d1af57d77b5c32b25f25215aa8a3b53eb6cbe529b4cc5de6c0170bddf92"},
+    {"number": 19, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "815c23e3c0bab78bcb7099df2ed33bf7e38d04fd12ce67f58ae47b29357aedd0"},
+    {"number": 20, "kind": 0, "bodyBytes": 65514, "sealedBytes": 65535, "sealedSha256": "a0df31e03645b949b50d0867f184cd78cf022a6603026993c4b622e00309d750"},
+    {
+     "number": 21,
+     "kind": 1,
+     "bodyBytes": 352,
+     "sealedBytes": 373,
+     "sealedSha256": "c5f9521cf927f59764be6d923bc106a031103de733fa685e981254d011a8756e",
+     "sealed": "ea53ddcc24be177be0520283eb13a6d9781ffefe3993232b4875ae643676d2b5c8308764bd294e4d66e33b7cd158eb973dcac1055b00ce1c221ec5bed32572a2ee77c89f9c7246dce3f200a1138c18a313cda041a276ee731ff96ca3db79387a1a30ce88b4387d5724486eaa1083171a9d327436369ce76053d4b8ad4f0a278087018bd3cbee5b799da02f3362a70bc209a45e5e01d203adbe8206b2f733baa010994b4c25806ba58f3f8e649ea414591a493ae921faf71ea1715a5afe3bf13199468223636ac94f2ff3a5f148d897b6d078ee8c9a21ae1810ca71c226b3453bbc883d1d0a6eae9c91e2125700df4582581d3e54dcbd5fecb53d1193984bf9c156292653c76b859ad29876f19726382dd0bb0ac0945cecf1185c30a062a44b7e23aae28ae5a306b67a14e9e153a2f817e0a62ec6a4f1256c090fc588e6b019469a4e2e5b4909bfb9401579509c3755872dbd1141dfae0902f290e53e1775514a2c1411f8fedeee48f4d27b71564a8b43b52d9682cf"
+    }
+   ]
+  },
+  {
+   "name": "A report of all of it",
+   "to": "service",
+   "seen": 21,
+   "bytes": 15,
+   "sha256": "c066016748f0fe59e1e3b56cd01bc28d6fa60e535d8e5c8c8416e315aa1871f5",
+   "pieces": [["{\"type\":\"beat\"}", 1]],
+   "frames": [
+    {
+     "number": 4,
+     "kind": 1,
+     "bodyBytes": 15,
+     "sealedBytes": 36,
+     "sealedSha256": "f2191d7c05b9bc05720990ce82f4a29240d9c57e02be2395a46824fe8cbba5ab",
+     "sealed": "ad5e17ada66bb41dbf9506ecf9903b0b69857d04d326296b87b2bba52bdb2a60385c72c4"
+    }
+   ]
+  },
+  {
+   "name": "The goodbye",
+   "to": "browser",
+   "seen": 4,
+   "bytes": 34,
+   "sha256": "4b5804bb67795c96e862bcfaf36c6b35e1c604a00b4704ad67220fa9e404920e",
+   "pieces": [["{\"type\":\"bye\",\"reason\":\"shutdown\"}", 1]],
+   "frames": [
+    {
+     "number": 22,
+     "kind": 1,
+     "bodyBytes": 34,
+     "sealedBytes": 55,
+     "sealedSha256": "88c9d957c65995457638b58fa698ef69393ba10cb70d5346de2c52a1197c2448",
+     "sealed": "83da4cc7dc5f20941605beeed0b8deda82547ed41d55ace60085e644f4d162fad2a34811e789c39d92d086a90dc557671d4eb2f641263e"
+    }
+   ]
+  }
+ ],
+ "frames": [
+  {
+   "name": "The action as it should arrive",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "a668404e35c143caf6a68a74accd9ab4eea86a8b80246d8db0d30a09006a626d",
+   "sealed": "04ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb61e803dc337f0f91d81fac1ad5bb562d"
+  },
+  {
+   "name": "20 bytes: shorter than header and tag. The tag is right",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 1,
+   "sealedBytes": 20,
+   "sealedSha256": "9d8fc3012ad354c4b59f68df1638d84ee61a9c5655c045a4e3c1e4f191ab77db",
+   "sealed": "04ea878b7c17ce628aeeddb4f617f88f16596417"
+  },
+  {
+   "name": "A body of 33,792 bytes from a browser",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": null,
+   "inside": {"header": "0100000002", "pieces": [["a", 33792]]},
+   "sealedBytes": 33813,
+   "sealedSha256": "d95ed94438abb31ccc7c5c454f711f5883d42ef45fb5ea93bc9d9cf47c3e37b9"
+  },
+  {
+   "name": "A body of 33,793 bytes from a browser",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 1,
+   "inside": {"header": "0100000002", "pieces": [["a", 33793]]},
+   "sealedBytes": 33814,
+   "sealedSha256": "a1c2fc8d73a9f23a7d0e9db83e566d0bf504996c4964467c6845832fe38fac07"
+  },
+  {
+   "name": "65,536 bytes to a browser",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 1,
+   "inside": {"header": "0100000000", "pieces": [["a", 65515]]},
+   "sealedBytes": 65536,
+   "sealedSha256": "dd1d1bdc7d78104009dc2411d3dfe1ec3ff10c344d570723abf8a1d8b0191e52"
+  },
+  {
+   "name": "Last byte of the tag changed",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "49f60d535a11f7ae9dd81f3c2a322cd914026cb8b6dac54d327fd3e625310b30",
+   "sealed": "04ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb61e803dc337f0f91d81fac1ad5bb562c"
+  },
+  {
+   "name": "First byte changed",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "a7bf9db321c45b11cead23b5ffa4fde98864fbdd9d512ce498cf82b091d5f82b",
+   "sealed": "05ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb61e803dc337f0f91d81fac1ad5bb562d"
+  },
+  {
+   "name": "Frame 1 again",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 36,
+   "sealedSha256": "8686a10c27bf48a131386ddffc3af1e832c21f9b2cb9fdb07ce435bfac9b4582",
+   "sealed": "cf73b95ecd5e15e6230312fa19434dd6e647437653e2ffe1767d80e61e8fc714f3f26744"
+  },
+  {
+   "name": "Frame 3 while frame 2 is missing",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 36,
+   "sealedSha256": "68bc6d4b54a6b74efb82f3846586d8faf593aa710357559079f1ea1b4ff4cd5a",
+   "sealed": "67ed5d04f8c71c5479112f0061d4ca7f3e45a1f8f4d75603438942625da44b9b18ec98cf"
+  },
+  {
+   "name": "A frame of the service sent back to it",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "fd6bd214ecf1b35cb148f6dae2c6790723b1c0be7d2805385391284ac30a6d08",
+   "sealed": "0b8aad6a837ad9cd3c8814a25155f0dce578bc7bf7ab67daee096bebd737b001f695a22ddc327ddf0bee98f7d55d0b7b8574e4aed86b44fba3"
+  },
+  {
+   "name": "The same text from another connection",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "167bf7417f13efe0758eafbe21e7aafe488c488b20e3ee21e09f2843aced8a8e",
+   "sealed": "3eda4b002aabcf24da87ae951105fcac0bb80224408561a1e316cfaa109b171b8597c1559a8971368ab9753bb2998bdcf72d186227327e46cc"
+  },
+  {
+   "name": "Frame 1,048,575, the last one",
+   "to": "service",
+   "number": 1048575,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "503c2ee88f7375d22852e3ba39351c99b6cac02e46e2b7f05e35e330061bc623",
+   "sealed": "6ffb46f27294312e62bf8638519affa08b930b3b53d81ac0b7a71e1365f0fb24cd109e898513c2e41d84187673969b2d8d31d199a6f88108b5"
+  },
+  {
+   "name": "Frame 1,048,576. The tag is right",
+   "to": "service",
+   "number": 1048576,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "9438fbc988d15cc8699466b3b7c19305b5a3d508f279959762d2933feff6fb5a",
+   "sealed": "cbc2200760b461245c89b74500ca5353fe3ca76692f4708a3a8ce89d15cb6a6fc8a8f804b1582016c2c6dcdc279375c71d3c369ad56edd8ac3"
+  },
+  {
+   "name": "Frame 1,048,575 to a browser",
+   "to": "browser",
+   "number": 1048575,
+   "lastSeen": 1,
+   "sentByReceiver": 1,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "28c3b904c64c51a62fdfc38f651436a6355750cb55e6b4ed0f1ddc2ec0c802b4",
+   "sealed": "7800e205280834dddf0e319c8e12f3d911f5044cb939e08864a5b4c2ec62561b7c32bc8ac088677cc158a19807dd86dc2ba79f2ad8273ed11b"
+  },
+  {
+   "name": "Frame 1,048,576 to a browser. The tag is right",
+   "to": "browser",
+   "number": 1048576,
+   "lastSeen": 1,
+   "sentByReceiver": 1,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "03368913a650ec9d3943f4b5f26ab97ed66905c82ce53e1c2832cc40e544b838",
+   "sealed": "3f836abda9b35ae2ec3a77ed4bbb13046a2165629ad031480cd6deebf8933e52b608b8dbe7ad6fb9d8f96e57667c8b157f3380c40b5042ea67"
+  },
+  {
+   "name": "The largest message in one frame",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": null,
+   "inside": {"header": "0100000000", "pieces": [["a", 65514]]},
+   "sealedBytes": 65535,
+   "sealedSha256": "a3abadf83c08542c2222943c82673713120ca9b9304b01e4c88cb41e3bf0cc25"
+  },
+  {
+   "name": "seen is 66,051, which is 1, 2, 3 in its lower bytes",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 66050,
+   "sentByReceiver": 66051,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "bc00602ec7dfee65a9ceb6e8d206b93d00bfc309b25d10dc82726159c7e2e811",
+   "sealed": "04ea86896b55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb77d02c197558a68f73ee3a1b6a71c7cf"
+  },
+  {
+   "name": "seen is 2, but for its highest byte",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 4,
+   "sealedBytes": 57,
+   "sealedSha256": "bdfb11185270e062991da13c5a9417c59a83520c4255b572b47df0860feedf80",
+   "sealed": "04eb878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbb82c2717a735114d8ffa317a43679b75"
+  },
+  {
+   "name": "An unknown kind",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 3,
+   "sealedBytes": 57,
+   "sealedSha256": "3b021b2d4417243c6d133aa944faaf4beb08e0613056803d110932ea9a86f822",
+   "sealed": "06ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbaba194f4a742b73e13256d376c21e76c"
+  },
+  {
+   "name": "A part from a browser",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 3,
+   "sealedBytes": 57,
+   "sealedSha256": "98df6178e7a0253f9a9070908b0f0dfdc23e3b2658dbeeef77138bd8a3be2c47",
+   "sealed": "05ea878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbe5ccc8487961d3c63d82cc8c09760e8d"
+  },
+  {
+   "name": "A welcome from a browser",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 3,
+   "sealedBytes": 21,
+   "sealedSha256": "6131245cd7f8e61e72fdbad052c4705711061806cc228e655d437863bbc930ec",
+   "sealed": "07ea878b6adacf3d66823874cf6cd1df5a47110e0f"
+  },
+  {
+   "name": "No body",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 3,
+   "sealedBytes": 21,
+   "sealedSha256": "27cf6b66aef21cedfc459406e126a390af8bd664f28786121791185ddb09b4eb",
+   "sealed": "04ea878b6af04e50a85b1263b55b82b90cdfd236db"
+  },
+  {
+   "name": "The first frame is no welcome",
+   "to": "browser",
+   "number": 1,
+   "lastSeen": 0,
+   "sentByReceiver": 0,
+   "check": 3,
+   "sealedBytes": 57,
+   "sealedSha256": "15bbf90fb8a94ae20344b9e8e83cb86b61ccb4d622624c119c315a6f5ed39f15",
+   "sealed": "759f1df09103143abe59922d6af3d587849eb72491d175800596e514b65884a1fcfde6785d13bde628e6b5eac05a72c3708173684cfa84867f"
+  },
+  {
+   "name": "A welcome with a body",
+   "to": "browser",
+   "number": 1,
+   "lastSeen": 0,
+   "sentByReceiver": 0,
+   "check": 3,
+   "sealedBytes": 23,
+   "sealedSha256": "cce2a6710d29961df5b0b2e887bcc7d0456092018e7b6f736c35e6de0b1f3f28",
+   "sealed": "769f1df091034b12fadfb88c2a8fb79912f8d49d32ae1c"
+  },
+  {
+   "name": "A second welcome",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 3,
+   "sealedBytes": 21,
+   "sealedSha256": "8e46affbb8013503b3260d431ca6dda12f49b12aed4dc6d94d8a4b33c67ac538",
+   "sealed": "088aad6a82d9be4fd6e9a7cc7904d8f9641a368ed6"
+  },
+  {
+   "name": "A last part without a body",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 3,
+   "sealedBytes": 21,
+   "sealedSha256": "d3c06a64ff11cded28fe1b7469706ca981f02b270ce60b0a831848c8790b7b11",
+   "sealed": "0b8aad6a8301eab7ae5e4108a5591a6069fdaa54fc"
+  },
+  {
+   "name": "A part that is one byte short",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 3,
+   "inside": {"header": "0000000001", "pieces": [["a", 65513]]},
+   "sealedBytes": 65534,
+   "sealedSha256": "1dfd587f4cdb277f219d8f70aaa613e98b7e42df18480f36668854bda38da81f"
+  },
+  {
+   "name": "seen falls from 2 to 1",
+   "to": "service",
+   "number": 3,
+   "lastSeen": 2,
+   "sentByReceiver": 2,
+   "check": 4,
+   "sealedBytes": 57,
+   "sealedSha256": "ac55014ce6f7f22dff1770a49c9a7906772ce302e56d2e4cd611c2efa4dbaebd",
+   "sealed": "67ed5d04fdc71c5479112f0061d4c1742b54edf182976d44249615e849b853bd4e60d4c930242c2747c28ef5d11a62d2702eb8bab84a8e667f"
+  },
+  {
+   "name": "seen is 3 and the service sent 2",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 4,
+   "sealedBytes": 57,
+   "sealedSha256": "42cb85abd3b97de764e993c940d2b32d9ba8f6aae37c6f1c859b9ec7331f5101",
+   "sealed": "04ea878b6b55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbe5c93bb5f75bc4059201704d302636bb"
+  },
+  {
+   "name": "seen with the low byte first",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 4,
+   "sealedBytes": 57,
+   "sealedSha256": "6a409eff87ab7ce784077a668b78092141f8bcdffc9f8291f73d23f419edab9d",
+   "sealed": "04e8878b6855040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbda223a9893a2a501e3e92e7433380db1"
+  },
+  {
+   "name": "A welcome with seen 1",
+   "to": "browser",
+   "number": 1,
+   "lastSeen": 0,
+   "sentByReceiver": 0,
+   "check": 4,
+   "sealedBytes": 21,
+   "sealedSha256": "66b92a1b883514037f107c91ad9f6937fb7b0178c0726fac674d89d86a7e3ee8",
+   "sealed": "769f1df0904d94923511942710140413db90941a97"
+  },
+  {
+   "name": "seen is 0 from a browser",
+   "to": "service",
+   "number": 1,
+   "lastSeen": 0,
+   "sentByReceiver": 2,
+   "check": 5,
+   "sealedBytes": 57,
+   "sealedSha256": "59ddb1853832d94fa89c4ea20a9d9da60ce9df49e4a081e5531dbecda47ef262",
+   "sealed": "cf73b95ecc5e15e6230312fa194346ddf3560f7f2a2816fa637dc63d1f468c0c21e735b8f3a542b657c34495679f66a4a4382c3f4311bf81e2"
+  },
+  {
+   "name": "The body is no UTF-8",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 7,
+   "sealedBytes": 25,
+   "sealedSha256": "4e2e5492416604404d8f79a38700ed47836d786b9fd2cb398c9d3849aee6694c",
+   "sealed": "04ea878b6a0ce557daebb59ec79899cd094a700fc70939b040"
+  },
+  {
+   "name": "The body to a browser is no UTF-8",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 7,
+   "sealedBytes": 25,
+   "sealedSha256": "43eaa3afbd27004db5ee04cd4ca49a99618aee55e4408a99826d7654aedf5d63",
+   "sealed": "0b8aad6a8323389167c14588fcc39116dae90fd6bec273d1c8"
+  }
+ ]
+}

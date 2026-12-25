@@ -64,7 +64,7 @@ how to copy it first.
 
 | Command | What it does | What it does not do |
 | --- | --- | --- |
-| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, uses no credential store, starts no model. It can wake a chat that joined, see [below](#existing-chats). |
+| `npm run dashboard` | Serves the page and the task service on this computer, on a free port of 127.0.0.1. | Opens no port to the network, starts no model. Uses the credential store only to delete the secret of a machine when you remove trust in it or forget it. It can wake a chat that joined, see [below](#existing-chats). |
 | `npm run dashboard -- --link` | Asks the running service for a new link, at most once in 30 seconds. The link appears in the terminal **of the service**. An unused older link stops working. | Does not show the link in the terminal where you ask. Does not end a session that is signed in. |
 | `npm run dashboard -- --lan <private IPv4>` | Also turns on pairing with other machines, on this address of this computer. Keeps the identity of this computer in the macOS Keychain or in Windows protected files. | Does not put the page on the network. Does not trust any machine by itself. |
 | `npm run dashboard -- --demo` | Starts the service with placeholder data in a temporary directory. | Does not open the real workspace. |

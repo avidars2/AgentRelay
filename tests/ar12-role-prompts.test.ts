@@ -97,7 +97,7 @@ test("an edit that is stale, too long, hidden or holds a credential changes noth
   refused(await setPrompt(f, "builder", "New", { promptVersion: 2 }), "stale");
   refused(await setReminder(f, "builder", 3, null, { promptVersion: 2 }), "stale");
   const secret = `ghp_${"a1B2".repeat(9)}`;
-  for (const text of ["", " \n ", "x".repeat(2_001), `Go${String.fromCodePoint(0x202e)}on`, `Go${String.fromCodePoint(0)}on`, `Go${String.fromCodePoint(0x200b)}on`, `Use ${secret}`]) {
+  for (const text of ["", " \n ", "x".repeat(10_001), `Go${String.fromCodePoint(0x202e)}on`, `Go${String.fromCodePoint(0)}on`, `Go${String.fromCodePoint(0x200b)}on`, `Use ${secret}`]) {
     const answer = await setPrompt(f, "builder", text);
     refused(answer, "invalid");
     assert.ok(!JSON.stringify(answer).includes(secret));
@@ -107,7 +107,7 @@ test("an edit that is stale, too long, hidden or holds a credential changes noth
   for (const every of [0, -1, 1.5, 1_001]) refused(await setReminder(f, "builder", every), "invalid");
   refused(await f.submit({ kind: "role_prompt", role: "operator", promptVersion: 1, prompt: "New" }), "invalid");
   assert.deepEqual(f.view().rolePrompts!.prompts, defaultRolePrompts());
-  confirmed(await setPrompt(f, "builder", "x".repeat(2_000)));
+  confirmed(await setPrompt(f, "builder", "x".repeat(10_000)));
   // Like the other settings that give no authority, also while everything is frozen.
   confirmed(await f.submit({ kind: "freeze", enabled: true }));
   confirmed(await setPrompt(f, "builder", "Wait for the operator."));
@@ -675,23 +675,24 @@ test("each computer tells its own role prompts to the chats that joined there", 
   assert.ok(!JSON.stringify(iris.frames).includes("Studio."));
 });
 
-test("the longest prompt and the longest messages fit in one frame", async t => {
+test("the longest prompt comes alone, and the longest messages follow, each answer in one frame", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
-  confirmed(await setPrompt(f, "builder", wide.repeat(2_000)));
+  confirmed(await setPrompt(f, "builder", wide.repeat(10_000)));
   for (let count = 0; count < 9; count++) await tell(f, id, wide.repeat(1_600), { operationId: opId() });
   let got = 0;
   for (let turns = 0; got < 9; turns++) {
     assert.ok(turns < 9);
     const answer = await sable.call("inbox");
     assert.equal(kindOf(answer), turns ? "-" : "prompt");
+    if (!turns) assert.deepEqual([answer.texts, answer.waiting], [[], 9]);
     got += answer.texts!.length;
   }
   assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 32_768);
 });
 
-test("the longest prompt and many medium messages fit in one frame", async t => {
+test("a prompt of 2,000 characters leaves the messages all their room", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
@@ -714,7 +715,7 @@ test("the largest answer that a chat can get fits in one frame", async t => {
   const wide = String.fromCodePoint(0x4e00);
   await old.call("inbox");
   // Every field that a role can have, in its longest form: a changed prompt, and a place that was lost.
-  confirmed(await setPrompt(f, "orchestrator", wide.repeat(2_000)));
+  confirmed(await setPrompt(f, "orchestrator", wide.repeat(10_000)));
   confirmed(await f.submit({ kind: "role", agentId: nextId, role: "orchestrator", primary: true }));
   let most = 0;
   for (let units = 700; units <= 860; units += 20) {
@@ -792,8 +793,8 @@ test("messages that are read again after a certain one do not count for the remi
 test("a new working session on the same connection hears the full prompt", () => {
   const kinds = { role: "builder", tier: "B", expires: 9, leads: 1 } as const;
   const telling = createTelling({ of: defaultRolePrompt });
-  const state = nothingTold();
-  const told = (session: string) => { const part = telling.next(state, { ...kinds, session }, 0); return part && "prompt" in part; };
+  let state = nothingTold();
+  const told = (session: string) => { const { role, told } = telling.next(state, { ...kinds, session }, 0); state = told; return role && "prompt" in role; };
   assert.deepEqual([told("a"), told("a"), told("b"), told("b")], [true, null, true, null]);
 });
 
