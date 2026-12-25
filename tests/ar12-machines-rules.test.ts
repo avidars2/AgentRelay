@@ -15,7 +15,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, admits, becomes, freeze, joins, liar, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
-import { chat, opId, route, settle, stateOf, type Chat, type Service } from "./ar12-text-kit.js";
+import { chat, opId, route, settle, stateOf, tell, type Chat, type Service } from "./ar12-text-kit.js";
 
 const slow = { timeout: 90_000 };
 const bodies = (f: Service) => f.view().messages.map(item => item.text);
@@ -337,6 +337,26 @@ test("a depth that only another machine reports is marked, and leaves places in 
   await reader.reads();
   assert.equal((await write(reader, wren.id, "One too many")).error, "chain_ended");
   assert.deepEqual(f.view().chains!.ended.map(item => [item.sender, "reported" in item]), [[iris.id, false]]);
+});
+
+test("a chain that ended only on the word of another machine is cleared when the operator takes part, also after a restart", slow, async t => {
+  const { f, line, iris, irisName, mallory, malloryId } = await lied(t);
+  // No agent has written here, so this record is all there is.
+  const deep = async (body: string) => {
+    line.text(mallory, irisName, body, { depth: 1_000 });
+    await until(() => f.view().chains!.ended.some(item => item.sender === malloryId), "the record");
+  };
+  await deep("First");
+  confirmed(await f.submit({ kind: "chain_resume" }));
+  assert.deepEqual(f.view().chains!.ended, []);
+  await deep("Second");
+  await tell(f, iris.id, "The operator takes part");
+  assert.deepEqual(f.view().chains!.ended, []);
+  await deep("Third");
+  await f.restart();
+  assert.equal(f.view().chains!.ended.length, 1);
+  confirmed(await f.submit({ kind: "chain_resume" }));
+  assert.deepEqual(f.view().chains!.ended, []);
 });
 
 test("reported depths of many chats fill at most half of the record", slow, async t => {
