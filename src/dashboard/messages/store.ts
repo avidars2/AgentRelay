@@ -69,9 +69,10 @@ const schema = `
   CREATE INDEX IF NOT EXISTS dash_deliveries_failed ON dash_deliveries (agent, reason) WHERE state = 'failed';
 `;
 // Why a text that nobody took in time failed. Stored rows are counted by these
-// words, so do not change them. The second ones are from before the operator
-// could set the time.
-export const lapsed = "Not sent. It waited longer than a text may wait. Send it again if it still applies.";
+// words, so words that change stay here for the rows that hold them. The last ones
+// are from before the operator could set the time.
+export const lapsed = "Not sent. It waited longer than a message may wait. Send it again if it still applies.";
+export const lapsedOnce = "Not sent. It waited longer than a text may wait. Send it again if it still applies.";
 const lapsedBefore = "Not sent. It waited longer than two hours. Send it again if it still applies.";
 const problem = "('failed', 'unsupported', 'unknown')";
 // Waiting text for a role: addressed to the role, or the orchestrator's copy.
@@ -156,7 +157,7 @@ export function openStore(db: DatabaseSync) {
   const unconfirmedCount = prepare<{ total: number }>(`SELECT COUNT(*) AS total ${unread}`);
   const lapsedTexts = prepare<{ agent: string; total: number }>(`SELECT d.agent, COUNT(*) AS total
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message
-    WHERE d.state = 'failed' AND d.reason IN (?, ?) AND m.sender <> 'operator' GROUP BY d.agent`);
+    WHERE d.state = 'failed' AND d.reason IN (?, ?, ?) AND m.sender <> 'operator' GROUP BY d.agent`);
   const waitingAgents = prepare<{ agent: string }>(
     "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
   const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
@@ -229,7 +230,7 @@ export function openStore(db: DatabaseSync) {
     // Every waiting text of the workspace, without its body.
     waitingRoutes: () => waitingRoutes.all(),
     // How many texts of agents each agent did not take in time, copies too.
-    lapsed: () => lapsedTexts.all(lapsed, lapsedBefore),
+    lapsed: () => lapsedTexts.all(lapsed, lapsedOnce, lapsedBefore),
     unconfirmed: (agent: string, since: number, after: number, limit: number) => unconfirmed.all(agent, since, after, limit),
     unconfirmedCount: (agent: string, since: number) => unconfirmedCount.get(agent, since)!.total,
     waitingAgents: () => waitingAgents.all().map(row => row.agent),

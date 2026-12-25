@@ -77,8 +77,8 @@ test("a new workspace starts at 50 and 200, and one that stored the earlier star
 
 test("the operator sets both numbers up to the ceilings, and a higher one lets agents go on", slow, async t => {
   const { f, sable, irisId, iris } = await pair(t);
-  assert.match(refused(await set(f, "chain", 501), "invalid").message, /at most 500 texts/);
-  assert.match(refused(await set(f, "write_limit", 2_001), "invalid").message, /at most 2000 texts/);
+  assert.match(refused(await set(f, "chain", 501), "invalid").message, /at most 500 messages/);
+  assert.match(refused(await set(f, "write_limit", 2_001), "invalid").message, /at most 2000 messages/);
   for (const kind of ["chain", "write_limit"] as const) for (const limit of [0, 1.5, "5"]) refused(await set(f, kind, limit), "invalid");
   refused(await f.submit({ kind: "write_limit", limit: 5, policyVersion: f.view().policyVersion - 1 }), "stale");
   // No chat reaches it.
@@ -96,7 +96,7 @@ test("the operator sets both numbers up to the ceilings, and a higher one lets a
   assert.deepEqual([f.view().chains!.limit, f.view().chains!.perAgent], [500, 2_000]);
   const { entries } = await f.history("?limit=50");
   assert.deepEqual(entries.filter(item => item.action === "write_limit").map(item => item.summary), [
-    "One agent may write 2000 texts to agents without you, and as many to you.", "One agent may write 1 text to agents without you, and as many to you."]);
+    "One agent may write 2000 messages to agents without you, and as many to you.", "One agent may write 1 message to agents without you, and as many to you."]);
 });
 
 test("a depth that another machine reports ends the chain here above this limit, whatever that machine allows", slow, async t => {

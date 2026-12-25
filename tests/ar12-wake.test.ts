@@ -514,7 +514,7 @@ test("the settings follow the rules of the page", slow, async t => {
   assert.equal(f.agent("Iris"), undefined);
   const { entries } = await f.history();
   assert.deepEqual(entries.filter(item => item.action.startsWith("wake")).map(item => item.summary),
-    ["AgentRelay wakes no chat any more. Texts wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its texts wait.")]);
+    ["AgentRelay wakes no chat any more. Messages wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its messages wait.")]);
   // The highest value itself is accepted.
   confirmed(await wake({ perHour: 120 }));
   assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 120 });

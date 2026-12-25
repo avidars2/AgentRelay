@@ -74,7 +74,7 @@ test("a text that its machine holds or takes back wakes nobody", slow, async t =
   await write(sable, irisThere, "Taken back");
   await waits(away, "Taken back");
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
-  await becomes(away, "Taken back", "failed", /took this text back/);
+  await becomes(away, "Taken back", "failed", /took this message back/);
   quiet(away);
   await there.ran(1);
 });

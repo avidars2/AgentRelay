@@ -486,7 +486,7 @@ test("a confirmed text waits longer than two hours for a chat when the operator 
   assert.equal(stateOf(f, unread).state, "queued");
   f.time.advance(1);
   assert.deepEqual([stateOf(f, unread).state, stateOf(f, unread).reason],
-    ["failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies."]);
+    ["failed", "Not sent. It waited longer than a message may wait. Send it again if it still applies."]);
   // Stored, and not only shown so.
   const db = store(f);
   t.after(() => db.close());
@@ -504,9 +504,9 @@ test("a shorter time fails a confirmed text with the others, and it counts among
   await tell(f, irisId, young, sure(irisId));
   assert.equal(f.view().textWait!.waitingSince.length, 3);
   const shorter = (failing: number) => f.submit({ kind: "text_wait", hours: 2, failing });
-  assert.match(refused(await shorter(1), "stale").message, /would fail 2 waiting texts now/);
+  assert.match(refused(await shorter(1), "stale").message, /would fail 2 waiting messages now/);
   assert.deepEqual([text, "Hello.", young].map(item => stateOf(f, item).state), ["queued", "queued", "queued"]);
-  assert.equal(confirmed(await shorter(2)).summary, "A text that waits fails after 2 hours. 2 waiting texts failed because of this.");
+  assert.equal(confirmed(await shorter(2)).summary, "A message that waits fails after 2 hours. 2 waiting messages failed because of this.");
   assert.deepEqual([text, "Hello.", young].map(item => stateOf(f, item).state), ["failed", "failed", "queued"]);
   assert.equal(stateOf(f, text).reason, stateOf(f, "Hello.").reason);
   assert.equal(f.view().textWait!.waitingSince.length, 1);

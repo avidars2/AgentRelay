@@ -53,7 +53,7 @@ const reasons = {
     "A new message could be mistaken for an earlier one. Start a new text session, then send again.",
   offline: "The machine of this agent is not connected. It is sent after it reconnects.",
   frozen: "Everything is frozen. It is sent after you resume.",
-  busy: "The session is answering an earlier text. This one waits its turn.",
+  busy: "The text session is answering an earlier message. This one waits its turn.",
   refused: "The text session refused this message.",
   dropped: "The connection ended before the answer arrived. The same request is repeated if the machine " +
     "reconnects before the message is too old. It is not sent as a new message.",

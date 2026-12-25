@@ -100,7 +100,7 @@ test("a text that waits there fails at once when a rule here changes, and one th
   };
   await sendAndWait("Route here");
   confirmed(await host.submit({ kind: "route", from: "builder", to: "reviewer", tier: null }));
-  await becomes(away, "Route here", "failed", /took this text back/);
+  await becomes(away, "Route here", "failed", /took this message back/);
   await becomes(host, "Route here", "failed", /access rules no longer/);
   await route(host, "builder", "reviewer", "B");
 
@@ -111,7 +111,7 @@ test("a text that waits there fails at once when a rule here changes, and one th
 
   await sendAndWait("Role here");
   confirmed(await host.submit({ kind: "role", agentId: irisThere, role: "orchestrator", primary: false }));
-  await becomes(away, "Role here", "failed", /took this text back/);
+  await becomes(away, "Role here", "failed", /took this message back/);
   await becomes(host, "Role here", "failed");
   confirmed(await host.submit({ kind: "role", agentId: irisThere, role: "reviewer", primary: true }));
 
@@ -128,7 +128,7 @@ test("a text that waits there fails at once when a rule here changes, and one th
   await write(sable, again, "For the new session");
   await waits(away, "For the new session");
   confirmed(await host.submit({ kind: "revoke", agentId: sable.id }));
-  await becomes(away, "For the new session", "failed", /took this text back/);
+  await becomes(away, "For the new session", "failed", /took this message back/);
   await becomes(host, "For the new session", "failed", /access of its sender was revoked/);
   await until(() => away.agent("Sable").state === "offline", "the revoked chat");
   assert.equal(away.agent("Sable").id, sableThere);
@@ -294,7 +294,7 @@ test("a text waits two hours over both machines together", slow, async t => {
   await waits(away, "Old already");
   // It spent an hour and a half where it was written.
   away.time.advance(31 * minute);
-  await becomes(away, "Old already", "failed", /longer than a text may wait/);
+  await becomes(away, "Old already", "failed", /longer than a message may wait/);
   await becomes(host, "Old already", "failed", /longer than the limit of that machine allows/);
   assert.deepEqual(await iris.reads(), []);
 });
@@ -345,7 +345,7 @@ test("a role that moves takes its waiting text along, from one machine to the ot
   await waits(away, "For the reviewer");
   const wren = await joins(host, "Wren", "builder");
   confirmed(await host.submit({ kind: "role", agentId: wren.id, role: "reviewer", primary: true }));
-  await becomes(away, "For the reviewer", "failed", /took this text back/);
+  await becomes(away, "For the reviewer", "failed", /took this message back/);
   await until(() => stateOf(host, "For the reviewer").agent === wren.id, "the new holder");
   assert.deepEqual(await wren.reads(), ["For the reviewer"]);
   assert.deepEqual(await iris.reads(), []);

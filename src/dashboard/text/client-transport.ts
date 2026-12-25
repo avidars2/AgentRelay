@@ -11,7 +11,7 @@ export type Asker = { add(text: Outbound): boolean };
 export type Pending = { request: string };
 
 const reasons = {
-  looks: "It waits until this agent looks for its texts.",
+  looks: "It waits until this agent looks for its messages.",
   lost: "The connection ended while the message was handed over. It is not known whether the agent got it. " +
     "It gets it again only when it asks."
 };

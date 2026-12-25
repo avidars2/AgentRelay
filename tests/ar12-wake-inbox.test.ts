@@ -54,7 +54,7 @@ test("a look counts once when it gets a text that nobody was woken for, and not 
   assert.deepEqual(spent(f, "Sable"), [2, 2]);
   await codex.ran(1);
   const { entries } = await f.history("?search=inbox");
-  assert.ok(entries.some(item => item.summary === "Sable: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake."));
+  assert.ok(entries.some(item => item.summary === "Sable: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake."));
   // More than one answer holds: each look that gets some counts.
   await act(f, { kind: "wake_all", enabled: false });
   for (let count = 0; count < 10; count++) await quill.writes(id, `Q${count}`);
@@ -193,7 +193,7 @@ test("the operator alone sets the time between two looks, within its range, and 
   assert.deepEqual((await look()).texts, []);
   await act(f, { kind: "inbox_hold", minutes: 60 });
   assert.ok((await f.history()).entries.some(item => item.action === "inbox_hold" && item.actor === "operator" &&
-    item.summary === "At a limit on wakes, a chat that looks at its inbox gets texts of agents once in 60 minutes."));
+    item.summary === "At a limit on wakes, a chat that looks at its inbox gets messages of agents once in 60 minutes."));
   assert.deepEqual((await look()).texts, []);
   await act(f, { kind: "inbox_hold", minutes: 5 });
   assert.deepEqual((await look()).texts, ["Third"]);

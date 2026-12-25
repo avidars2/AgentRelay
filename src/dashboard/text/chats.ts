@@ -11,7 +11,7 @@ import type { Claims as ShownClaims, Role } from "../../../dashboard/src/contrac
 import type { DeviceService } from "../devices/index.js";
 import { longestHoldMs, MessageRefused, none, TextRefused, type MessageService, type Timers } from "../messages/index.js";
 import { hasCredential } from "../messages/redact.js";
-import { createTables, lapsed } from "../messages/store.js";
+import { createTables, lapsed, lapsedOnce } from "../messages/store.js";
 import type { Barrier, Outbound, Route, RouteRefusal, Submission, TextTransport, TransportEvent } from "../messages/transport.js";
 import {
   chatFrame, chatKey, chatName, deepest, folderLength, framesPerMinute, isChatFrame, maxChats, maxChatsHere, maxListed, maxOpen, paces,
@@ -36,7 +36,7 @@ const keepMs = longestHoldMs + 24 * 60 * 60_000;
 const openMs = longestHoldMs + 60 * 60_000;
 
 const reasons = {
-  operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a route allows it.",
+  operator: "This is a chat on another machine. Its own operator writes to it there. Agents here can, where a role communication limit allows it.",
   relay: "Only a chat that joined on this machine can write to a chat on another one.",
   copy: "A copy never leaves this machine. The orchestrator is a chat on another one.",
   away: "The machine of this chat is not connected now. The message is sent when it is. Until then the limit of this machine says how long it may wait.",
@@ -44,12 +44,12 @@ const reasons = {
   crowded: "Too many messages are open on that machine. This one is sent when some have been read.",
   waiting: "It waits on the machine of this chat until the chat looks for its messages. The limit of that machine says how long it may wait there.",
   lost: "The link to the machine of this chat was lost. It is not known whether the chat got the message. That machine is asked again when it is back.",
-  cutOff: "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.",
+  cutOff: "The connection of this chat ended while the message was handed over there. It is not known whether the chat got it.",
   never: "Not sent. The machine of this chat did not take the message.",
   linkHeld: "The machine of its sender is not connected now. It is handed over when it is.",
   frozenThere: "The machine of its sender is frozen. It is handed over after its operator resumes.",
   heldThere: "The machine of its sender holds this message back now.",
-  recalled: "Not handed over. The machine of its sender took this text back.",
+  recalled: "Not handed over. The machine of its sender took this message back.",
   // Between two computers of one operator. See own.ts.
   kept: "The operator keeps this chat on its own computer. It cannot write to a chat on another one.",
   unsaid: "The other computer has not said over this link that both are your own. The message is sent when it has.",
@@ -59,6 +59,11 @@ const reasons = {
   readerOver: "Not handed over. The working session of this chat has ended on its own computer.",
   notOwn: "Not sent. That computer is not marked as your own any more.",
   senderGone: "Not sent. The access of its sender was revoked."
+};
+// Two of them are read back from stored rows. Those of an earlier version hold these words.
+const once = {
+  cutOff: "The connection of this chat ended while the text was handed over there. It is not known whether the chat got it.",
+  recalled: "Not handed over. The machine of its sender took this text back."
 };
 // What this machine says for each code of the other one.
 const refused: Record<CarriedCode, string> = {
@@ -178,7 +183,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       WHERE m.seq = l.message AND m.sender = 'operator' AND d.state NOT IN ('failed', 'unsupported', 'withdrawn'))`));
   // The other machine is done with these: only a late confirmation can still come.
   // They take no place there, whatever it says how many of them.
-  const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason = '${reasons.cutOff}'))`;
+  const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason IN ('${reasons.cutOff}', '${once.cutOff}')))`;
   // Texts of this machine whose outcome can still change. Open ones come first, then
   // the newest of those that only a confirmation is missing for.
   const openTexts = db.prepare(`SELECT l.id, l.message, l.agent, d.state, d.reason, m.sender, m.at,
@@ -588,7 +593,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         case "delivered": case "acknowledged": case "unknown": return [{ id, state: row.state, code: null }];
         case "accepted": return [{ id, state: "acknowledged", code: null }];
         case "withdrawn": return [{ id, state: "failed", code: "withdrawn" }];
-        default: return [{ id, state: "failed", code: row.reason === reasons.recalled ? "recalled" : row.reason === lapsed ? "old" : "closed" }];
+        default: return [{ id, state: "failed", code: row.reason === reasons.recalled || row.reason === once.recalled ? "recalled"
+          : row.reason === lapsed || row.reason === lapsedOnce ? "old" : "closed" }];
       }
     };
     return { frozen: frozen(), out: texts.map(text => ({ id: text.id, want: text.state === "delivered" ? "go" as const : verdict(text).want })),

@@ -19,8 +19,8 @@ const sent = "Sent. No answer has arrived yet.";
 const none = "No managed text session is connected for this agent. AgentRelay sends messages only through one.";
 const stopped = "The text session of this agent stopped after an unknown outcome and takes no more messages. " +
   "Start a new text session, then send again.";
-const ended = "This agent has no usable text session now. This text waits for a new one, " +
-  "until it is older than a text may be.";
+const ended = "This agent has no usable text session now. This message waits for a new one, " +
+  "until it is older than a message may be.";
 const spent = "This text session has used all 20 turns. Start a new text session, then send again.";
 
 function setup(t: TestContext, orchestrator: string | null = null) {
@@ -105,7 +105,7 @@ test("a lost reply is unknown and resolves by the same request after reconnectin
   // Reconnect during the turn, then lose the answer itself.
   sable.reconnect();
   assert.equal(f.deliveries()[0]!.state, "unknown");
-  assert.equal(f.deliveries()[1]!.reason, "The session is answering an earlier text. This one waits its turn.");
+  assert.equal(f.deliveries()[1]!.reason, "The text session is answering an earlier message. This one waits its turn.");
   sable.drop();
   turn.finish("Done once.");
   await setImmediate();
@@ -127,7 +127,7 @@ test("a failed model turn is unknown, stops the session and nothing is tried ano
   const sable = f.guest("sable", turn.ask);
   await f.provider.send(intent("sable", "First."), ["sable"]);
   await f.provider.send(intent("sable", "Second."), ["sable"]);
-  assert.equal(f.deliveries()[1]!.reason, "The session is answering an earlier text. This one waits its turn.");
+  assert.equal(f.deliveries()[1]!.reason, "The text session is answering an earlier message. This one waits its turn.");
   turn.fail(Error("provider failure"));
   await setImmediate();
   assert.deepEqual(f.deliveries(), [
@@ -318,7 +318,7 @@ test("text older than two hours is not sent when its agent reconnects", async t 
   assert.deepEqual(sable.turns, ["New."]);
   assert.deepEqual(f.stored(), [
     { body: "Old.", agent: "sable", state: "failed",
-      reason: "Not sent. It waited longer than a text may wait. Send it again if it still applies." },
+      reason: "Not sent. It waited longer than a message may wait. Send it again if it still applies." },
     { body: "New.", agent: "sable", state: "delivered", reason: null }]);
 });
 

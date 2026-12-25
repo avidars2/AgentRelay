@@ -265,7 +265,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
 
   function preset(durationMs: number) {
     if (!sessionPresets.some(item => item === durationMs)) {
-      throw new Refusal("invalid", "Choose one of the listed session lengths.");
+      throw new Refusal("invalid", "Choose one of the listed working session lengths.");
     }
   }
 

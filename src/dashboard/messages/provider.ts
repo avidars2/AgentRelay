@@ -162,8 +162,8 @@ const reasons = {
     "It was not sent again.",
   broken: "The text transport stopped while it took this message. It is not known whether the message left. " +
     "It was not sent again.",
-  lost: "This agent has no usable text session now. This text waits for a new one, " +
-    "until it is older than a text may be.",
+  lost: "This agent has no usable text session now. This message waits for a new one, " +
+    "until it is older than a message may be.",
   old: lapsed,
   moving: "This role has another primary now. The message goes to that chat.",
   withdrawn: "Not sent. The operator withdrew this message.",
