@@ -1462,3 +1462,80 @@ Owed by later steps of #49:
   a browser connects again and gets no answer for the ninth.
 
 Next permitted step: step 4a.
+
+## 2026-12-25 · AR11.3 step 6: the page's side of the sealed channel
+
+Scope: step 6 of #48, on `feat/ar11-step6-browser-side` for `epic/ar11`. A page that a relay serves now
+connects through the sealed channel, shows the view and hands actions over. It needs the record of an
+enrolment, which nothing makes before #49. The service's link to the relay is step 5.
+
+- `remote/keys.ts` reads the record of the browser from IndexedDB. It writes nothing, makes no key and
+  leaves no empty database behind. A record whose private key can be exported is refused.
+- `remote/source.ts` is the live source over the channel. It has the start with its checks, connecting
+  again, the bound of 262,144 bytes, taking an action back after 20 seconds (10 for a freeze and a
+  pause), the states and all texts that the operator can read.
+- `transport.ts` chooses it when the page has the tag of a relay. It is a file of its own in the build,
+  and the local page does not load it.
+- For the frames of #49 there is one listener. Without it such a frame ends the connection.
+- The protocol document has a new section, "What the page does around the channel".
+
+Found while building: a sealed goodbye that comes right before the socket closes was lost, because opening
+a frame takes a moment. The page then waited up to 500 ms for it, and the fix round below removed the cause. An action that was being sealed while the
+tab slept could leave late, so there is a last look at the clocks before a frame leaves.
+
+The test of step 2 that nothing imports the two ends now allows `source.ts` and `keys.ts` to import the
+browser's end. The service's end is still forbidden to every page.
+
+The full root suite passed, 1,628 of 1,628, with 407 of `ar11`. The dashboard has 1,214 unit tests, 60 of them for this
+step, and all passed. Nine browser tests passed in Playwright's headless Chromium 161, on the built page with
+the relay's own policy. Both typechecks and the build are clean. An earlier full run found two mistakes of this step
+against tests of the structure, a test kit in the page's folder and a field named like the door of the relay. Both
+were changed in this step and the tests stayed. In that run one test of `ar12-own.test.ts` also failed after 112
+seconds. It passed with its file alone and in the last run.
+
+In a copy, 103 protections were taken out one by one. Tests catch 95. Tests were extended or added for ten of
+these, and one is caught by a browser test alone. The other eight have a second protection or change nothing that can be seen.
+
+Not run: Safari, Firefox, an iPhone, a real relay with this page, and a slow line.
+
+### For later steps
+
+1. The page has no state for "updating" and none for "waiting for the view". Both are "reconnecting" with
+   the cause `view`, so the page offers no action while it updates. #50 decides what it shows.
+2. The bar and the gate still have texts that say "on this computer" or name the terminal. They are the
+   local page's.
+3. After a sealed goodbye such as `locked` the source clears its view. The app keeps a copy of its own,
+   which #49 has to cover.
+4. A dialog adds a style to the page that the policy stops. The relay's page showed it, and the local
+   service has the same rule for styles. The dialog works. The style should keep the page behind from scrolling, and whether it now scrolls was not tried.
+
+### After the review
+
+A security review said "ready with notes", with two changes before the merge. A second model read the code too. The
+epic with the sign-in of #49 was merged into the branch first.
+
+- What a listener, a watcher or the store throws no longer stops the next connection or the answers to open
+  actions. A `reconnect()` in such a callback gives one connection and no longer two.
+- The page looks at its clocks at least every 5 seconds. After a sleep that only the wall clock saw, an old
+  view was called live for up to a minute.
+- The browser's end opens what has arrived before the socket closed and only then reports the end. Before, it
+  dropped it, so a goodbye was lost. The builder of step 5 found the cause. The wait of 500 ms is gone. The
+  service's end opens each frame when it arrives and does not have this fault.
+- Attempts of one operation that overlap leave it in doubt until the service answers with 200. The name with and
+  without `relay:` is the same operation.
+- A freeze or a pause that was not sent always says to use the computer. A page that has stopped says so.
+- "Try now" is hidden while the connection stands and only the view is missing or old. `Connection` has a new
+  optional field for that, `connected`, which the bar and the gate read.
+- The line for #49 takes only its kinds and never throws. A text that its listener took back no longer ends the
+  connection 20 seconds later. Neither review had this one.
+- A line that stalls counts as held only up to its last message.
+
+Checked after that: both typechecks and the build are clean, the dashboard has 1,236 of 1,236 unit tests, 79 of them for the
+page's side, and the nine browser tests passed. The full root suite ran once: 1,700 of 1,702. Two AR12 tests waited
+too long, one in `ar12-machines-limits.test.ts` and one in `ar12-text-limits.test.ts`. No other assertion failed, and
+both files passed alone, 25 of 25 and 29 of 29. In a copy, 56 faults were planted in what this round added. Tests catch 50.
+The other six have a second guard, or change a moment of less than a millisecond.
+
+Still open for the owner: whether the page should go on slowly after five slow views in place of stopping.
+
+Next permitted step: the merge of this step into the epic.

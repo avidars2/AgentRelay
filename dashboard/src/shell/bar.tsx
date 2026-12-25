@@ -65,7 +65,7 @@ export function ShellBar() {
         title={"reason" in connection ? connection.reason : undefined}>
         {label(connection)}
         {"reason" in connection && <span className="connection-reason">: {connection.reason}</span>}</span>
-      {(stuck.includes(connection.state) || ("cause" in connection && connection.cause)) &&
+      {(stuck.includes(connection.state) || ("cause" in connection && connection.cause && !("connected" in connection))) &&
         <button type="button" className="bar-button" onClick={again ? () => again.reconnect() : reloadPage}>
           {again ? "Try now" : "Reload"}</button>}
       {/* One boundary each, so a broken control never hides Freeze all. */}
