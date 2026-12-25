@@ -106,6 +106,12 @@ test("the hints of a send follow its reader and not the copy, and lead out of us
   const sent = await sable.ok("send", call);
   assert.deepEqual(states(sent), ["queued", "queued"]);
   assert.match(String(sent.next), /^queued is the state at this moment\./);
+  // A name is no id. The answer says where the ids are, and names no agent.
+  const { value: named } = await sable.call("send", { toAgent: "Iris", text: "Hello" });
+  assert.equal(named.error, "unknown_agent");
+  assert.match(String(named.next), /^toAgent takes the id of an agent, not its name\. .* call status/);
+  const { id } = ((await sable.ok("status")).agents as { id: string; name: string }[]).find(agent => agent.name === "Iris")!;
+  assert.equal((await sable.ok("send", { toAgent: id, text: "Hello" })).repeat, false);
   await iris.ok("acknowledge", { message: ((await iris.ok("inbox")) as Texts).texts[0]!.message });
   // Only the copy still waits, and that is nothing to tell the user.
   const read = await sable.ok("send", { ...call, opId: sent.opId });

@@ -87,6 +87,9 @@ const unsent: Record<string, string> = {
 const mayChange = "queued is the state at this moment. Before you say later that the message still waits, repeat the same call with this opId. " +
   "That sends nothing new and shows the state at that time.";
 
+// A chat gave the name that the user had said, and did not look for the id by itself.
+const wantsId = "toAgent takes the id of an agent, not its name. If you gave a name, call status, which lists the agents with their ids, and send again with the id.";
+
 async function written(id: string, answer: Promise<Answer>): Promise<Answer> {
   const result = await change(id, answer);
   if (typeof result.error === "string") return Object.hasOwn(unsent, result.error) ? { ...result, next: unsent[result.error] } : result;
@@ -204,7 +207,8 @@ export const tools: Record<string, Tool> = {
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {
     if ((toRole === undefined) === (toAgent === undefined)) throw new Problem("invalid", "Give exactly one of toRole and toAgent. Nothing was sent.");
     const link = await chat.joined(who);
-    return written(opId, link.call("send", { opId, to: toRole ? { role: toRole } : { agent: toAgent }, ...rest }).answer);
+    const answer = await written(opId, link.call("send", { opId, to: toRole ? { role: toRole } : { agent: toAgent }, ...rest }).answer);
+    return toAgent !== undefined && answer.error === "unknown_agent" ? { ...answer, next: wantsId } : answer;
   }),
 
   inbox: tool(`Read the messages that wait for this chat. ${data}`,
