@@ -36,7 +36,7 @@ export function createSessions(options: {
   onEnd: (session: Session) => void;
 }) {
   const { clock, steady, onEnd } = options;
-  let launch: { key: Buffer; expires: number } | null = null;
+  let launch: { key: Buffer; expires: number; ends: number } | null = null;
   let held: Held[] = [];
 
   function drop(gone: Held[]) {
@@ -46,7 +46,8 @@ export function createSessions(options: {
 
   // The time that is left, by the clock that leaves less, so a clock that is set back adds
   // none. Whatever asks if a session is over asks here.
-  const left = (item: Held) => Math.min(item.session.expires - clock(), item.ends - steady());
+  const left = ({ expires, ends }: { expires: number; ends: number }) => Math.min(expires - clock(), ends - steady());
+  const leftOf = ({ session, ends }: Held) => left({ expires: session.expires, ends });
   const on = (transport: Transport) => held.filter(item => item.session.transport === transport);
 
   function hold(session: Session, key: Buffer | null): Session {
@@ -54,7 +55,7 @@ export function createSessions(options: {
     return session;
   }
   function expire() {
-    drop(held.filter(item => left(item) <= 0));
+    drop(held.filter(item => leftOf(item) <= 0));
   }
   const sensible = (expires: number) =>
     Number.isFinite(expires) && expires > clock() && expires - clock() <= options.relayMs;
@@ -64,13 +65,14 @@ export function createSessions(options: {
     // places are taken, when the id names a session already and when the end is not sensible.
     begin(transport: Exclude<Transport, "local">, { id, expires }: Wanted): Session | null {
       expire();
-      if (!/^[\w-]{1,100}$/.test(id) || !sensible(expires) || held.some(item => item.session.id === id)) return null;
+      // A pattern alone would take a number as its text.
+      if (typeof id !== "string" || !/^[\w-]{1,100}$/.test(id) || !sensible(expires) || held.some(item => item.session.id === id)) return null;
       return on(transport).length >= options.relayLimit ? null : hold({ id, transport, expires }, null);
     },
     // Moves the end of a session that is not over, in the object that its channels hold.
     renew(session: Session, expires: number): boolean {
       const item = held.find(item => item.session === session);
-      if (!item || left(item) <= 0 || !sensible(expires)) return false;
+      if (!item || leftOf(item) <= 0 || !sensible(expires)) return false;
       item.session.expires = expires;
       item.ends = steady() + expires - clock();
       return true;
@@ -78,7 +80,7 @@ export function createSessions(options: {
     // Replaces any unused token, so only the newest link works.
     mint(): string {
       const token = secret();
-      launch = { key: digest(token), expires: clock() + options.launchMs };
+      launch = { key: digest(token), expires: clock() + options.launchMs, ends: steady() + options.launchMs };
       return token;
     },
     // Single use. The right token is spent even when it arrives too late.
@@ -86,7 +88,7 @@ export function createSessions(options: {
       const offered = launch;
       if (!offered || !matches(offered.key, token)) return null;
       launch = null;
-      if (offered.expires <= clock()) return null;
+      if (left(offered) <= 0) return null;
       const proof = secret();
       // The oldest session makes room. Its tabs are signed out.
       const near = on("local");
@@ -97,11 +99,11 @@ export function createSessions(options: {
       let found: Held | null = null;
       // Compare against every session. No early exit.
       for (const item of held) if (item.key && matches(item.key, proof)) found = item;
-      return found && left(found) > 0 ? found.session : null;
+      return found && leftOf(found) > 0 ? found.session : null;
     },
     // For work that waited after the gate let it in.
     holds(session: Session): boolean {
-      return held.some(item => item.session === session && left(item) > 0);
+      return held.some(item => item.session === session && leftOf(item) > 0);
     },
     end(session: Session) {
       drop(held.filter(item => item.session === session));
@@ -109,7 +111,7 @@ export function createSessions(options: {
     expire,
     // How long until the next session ends. Null when nobody is signed in.
     nextEnd(): number | null {
-      return held.length ? Math.min(...held.map(left)) : null;
+      return held.length ? Math.min(...held.map(leftOf)) : null;
     },
     // Shutdown. Forgets everything without calling onEnd.
     clear() {

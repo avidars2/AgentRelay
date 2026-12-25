@@ -9,12 +9,13 @@ import type { ActionOrigin } from "../dashboard/src/live/contracts/service.js";
 import { paths, type ServerFrame } from "../dashboard/src/live/contracts/wire.js";
 import { createAccess, longestWait, oneWait, type DoorOptions, type RelayDoor } from "../src/dashboard/host/access.js";
 import type { Channel, Connection } from "../src/dashboard/host/channels.js";
-import { createHost, defaults } from "../src/dashboard/host/index.js";
+import { assemble, type AssemblyOptions } from "../src/dashboard/assembly.js";
+import { atThisComputer, createHost, defaults } from "../src/dashboard/host/index.js";
 import type { MayAct, Proof } from "../src/dashboard/host/requests.js";
 import type { Session } from "../src/dashboard/host/sessions.js";
 import { confirmed, workspace } from "./ar4-actions-fixture.js";
 import { assembled } from "./ar4-assembly-fixture.js";
-import { actionDouble, call, fakeTime, openTab, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
+import { actionDouble, call, fakeTime, json, openTab, place, signIn, start, stateDouble, tab, turn } from "./ar4-host-support.js";
 
 const hour = 3_600_000;
 const day = 24 * hour;
@@ -66,7 +67,7 @@ test("an action runs only when mayAct answers exactly true, and a refusal costs 
     const session = begin("phone");
     const far = connect(relay, session);
     const idle = time.pending;
-    const refusal = { status: 403, body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. Nothing was done." } };
+    const refusal = { status: 403, body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." } };
     assert.deepEqual(await far.ask({ type: "intent", id: 1, body: JSON.stringify(freeze) }), { type: "reply", id: 1, ...refusal }, what);
     assert.deepEqual(await relay.submit(session, { value: freeze }, nobodyLeaves, null), refusal, what);
     assert.deepEqual([calls, time.pending, far.ended], [[], idle, []], what);
@@ -144,18 +145,66 @@ test("before the first view an action runs and is answered, with every check, an
   assert.deepEqual(far.frames.map(frame => frame.type), ["reply", "reply"]);
   far.connection.start();
   assert.deepEqual([far.frames[2]!.type, state.version, "view" in far.frames[2]! && far.frames[2].view.version], ["snapshot", 2, 2]);
-  // A session that is over acts no more, and a channel that hung up hears nothing.
+  // A session that is over acts no more.
   allowed = true;
-  const late = connect(relay, session, false), gone = connect(relay, session, false);
-  void gone.ask(intent(4));
-  gone.connection.closed();
+  const late = connect(relay, session, false);
   time.jump(hour);
   await late.ask(intent(5));
-  assert.deepEqual([calls.length, late.frames.map(frame => frame.type), late.ended, gone.frames], [1, ["bye"], ["expired"], []]);
+  assert.deepEqual([calls.length, late.frames.map(frame => frame.type), late.ended], [1, ["bye"], ["expired"]]);
   // The event socket of the local page carries no action, at no time.
   const near = connect(local as RelayDoor, signIn(), false);
   await near.ask(intent(6));
   assert.deepEqual([near.frames, near.ended, calls.length], [[], [], 1]);
+});
+
+test("a session that is over ends its waiting channel at the first frame, unread, and takes no place of an action", async () => {
+  const { relay, begin, calls, time } = service();
+  const over = begin("over"), other = begin("other", 2 * hour);
+  const busy = connect(relay, over, false), idle = connect(relay, over, false), live = connect(relay, other);
+  time.jump(hour);
+  const intent = { type: "intent", id: 1, body: JSON.stringify(freeze) };
+  // All in one turn, before any answer can free a place.
+  for (let i = 0; i < defaults.maxRunning; i++) busy.connection.receive(JSON.stringify(intent));
+  idle.connection.receive("nonsense");
+  for (const far of [busy, idle]) assert.deepEqual([far.frames, far.ended], [[{ type: "bye", reason: "expired" }], ["expired"]]);
+  assert.equal((await live.ask(intent) as { status: number }).status, 200);
+  assert.equal(calls.length, 1);
+});
+
+test("a channel that left before its first view hears nothing of its action, which goes on", async () => {
+  for (const leave of ["closed", "signed out", "stopped"] as const) {
+    const { access, relay, begin, provider } = service();
+    let finish = () => {}, finished = false;
+    provider.submit = () => new Promise(done => { finish = () => { finished = true; done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." }); }; });
+    const session = begin("phone");
+    const far = connect(relay, session, false);
+    far.connection.receive(JSON.stringify({ type: "intent", id: 1, body: JSON.stringify(freeze) }));
+    await turn();
+    if (leave === "closed") far.connection.closed();
+    else if (leave === "signed out") relay.end(session);
+    else access.stop();
+    finish();
+    await turn();
+    assert.deepEqual([finished, far.frames.map(frame => frame.type)], [true, leave === "closed" ? [] : ["bye"]], leave);
+    if (leave === "closed") assert.equal(relay.history(session, "").status, 200);
+  }
+  // Dismissed for its full queue, while the session goes on.
+  const { relay, begin, provider } = service();
+  const finish: (() => void)[] = [];
+  provider.submit = () => new Promise(done => finish.push(() => done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." })));
+  const frames: string[] = [];
+  const channel = { waiting: 0, send(text: string) { frames.push(JSON.parse(text).type); }, close() {}, cut() {} };
+  const session = begin("phone");
+  const connection = relay.open(channel, session)!;
+  for (const id of [1, 2]) connection.receive(JSON.stringify({ type: "intent", id, body: JSON.stringify(freeze) }));
+  await turn();
+  channel.waiting = defaults.queueBytes;
+  finish[0]!();
+  await turn();
+  channel.waiting = 0;
+  finish[1]!();
+  await turn();
+  assert.deepEqual([frames, relay.history(session, "").status], [["bye"], 200]);
 });
 
 test("an action provider that throws at once leaves the outcome unknown and no timer", async () => {
@@ -179,6 +228,41 @@ test("the local door acts because its function says yes", async () => {
   }
 });
 
+test("the rule of this computer allows without a proof only, and the host uses it for an action over HTTP", async t => {
+  const proof = Object.freeze({ method: "passkey", at: 5 }) as unknown as Proof;
+  const session = { id: "s", transport: "local", expires: 1 } as const;
+  assert.deepEqual([null, proof, undefined as never, false as never].map(given => atThisComputer(freeze, session, given)), [true, false, false, false]);
+  const { host, actions } = await start(t);
+  const page = await signIn(host);
+  const reply = await call(host, paths.intents, json(freeze, page.write));
+  assert.deepEqual([reply.status, reply.json().status, actions.calls], [200, "confirmed", [freeze]]);
+});
+
+test("what is no frozen proof with a known method and a time is refused before mayAct sees it", async () => {
+  let asked = 0;
+  const { relay, begin, calls, origins } = service({ mayAct: () => { asked++; return true; } });
+  const session = begin("phone");
+  const good = { method: "passkey", at: 5 };
+  let reads = 0;
+  const tries: [string, unknown][] = [
+    ["nothing", undefined], ["false", false], ["a text", "passkey"], ["a function", Object.freeze(Object.assign(() => {}, good))],
+    ["not frozen", { ...good }], ["from JSON", JSON.parse(JSON.stringify(good))], ["empty", Object.freeze({})],
+    ["inherited", Object.freeze(Object.create(Object.freeze(good)))],
+    ["a getter", Object.freeze({ method: "passkey", get at() { return ++reads; } })],
+    ["a getter that throws", Object.freeze({ get method() { throw Error("SECRET cause"); }, at: 5 })],
+    ["another method", Object.freeze({ method: "word", at: 5 })], ["a list as method", Object.freeze({ method: ["passkey"], at: 5 })],
+    ["no number", Object.freeze({ method: "passkey", at: "5" })],
+    ["NaN", Object.freeze({ method: "passkey", at: NaN })], ["Infinity", Object.freeze({ method: "passkey", at: Infinity })],
+    ["a proxy that throws", new Proxy({}, { isExtensible() { throw Error("SECRET cause"); } })]
+  ];
+  for (const [what, proof] of tries) {
+    assert.equal((await relay.submit(session, { value: freeze }, nobodyLeaves, proof as Proof)).status, 403, what);
+    assert.deepEqual([asked, calls, reads], [0, [], 0], what);
+  }
+  await relay.submit(session, { value: freeze }, nobodyLeaves, Object.freeze({ method: "password", at: 6 }) as unknown as Proof);
+  assert.deepEqual([asked, origins[0]!.proven, Object.isFrozen(origins[0]!.proven)], [1, { method: "password", at: 6 }, true]);
+});
+
 test("a proof reaches mayAct as the object it is, and its two fields go into the origin", async () => {
   // Only a cast makes one here. The product has no code that does.
   const real = Object.freeze({ method: "passkey", at: 5, secret: "SECRET" }) as unknown as Proof;
@@ -186,7 +270,7 @@ test("a proof reaches mayAct as the object it is, and its two fields go into the
   const { relay, begin, origins } = service({ mayAct: (_, __, proof) => { given.push(proof); return proof === real; } });
   const session = begin("phone");
   const act = async (proof: Proof | null) => (await relay.submit(session, { value: freeze }, nobodyLeaves, proof)).status;
-  assert.deepEqual([await act(real), await act({ ...real }), await act(null)], [200, 403, 403]);
+  assert.deepEqual([await act(real), await act(Object.freeze({ ...real })), await act(null)], [200, 403, 403]);
   assert.equal(given[0], real);
   assert.deepEqual([given.length, origins], [3, [{ transport: "relay", session: "phone", proven: { method: "passkey", at: 5 } }]]);
 });
@@ -210,7 +294,7 @@ test("begin refuses an id in use, an end that makes no sense and a ninth session
   for (const expires of [now, now - 1, 0, -1, NaN, Infinity, -Infinity, now + 31 * day + 1, Number.MAX_SAFE_INTEGER, String(now + hour) as never]) {
     assert.equal(relay.begin({ id: "phone", expires }), null, String(expires));
   }
-  for (const id of ["", "a b", "a\n", "é", "x".repeat(101)]) assert.equal(relay.begin({ id, expires: now + hour }), null, id);
+  for (const id of ["", "a b", "a\n", "é", "x".repeat(101), 12 as never, null as never, undefined as never, ["phone"] as never]) assert.equal(relay.begin({ id, expires: now + hour }), null, id);
   assert.equal(time.pending, 0);
   const phone = relay.begin({ id: "phone", expires: now + 31 * day })!;
   assert.deepEqual(phone, { id: "phone", transport: "relay", expires: now + 31 * day });
@@ -218,6 +302,9 @@ test("begin refuses an id in use, an end that makes no sense and a ninth session
   for (const { id } of [phone, signIn()]) assert.equal(relay.begin({ id, expires: now + hour }), null);
   const others = Array.from({ length: defaults.relaySessions - 1 }, (_, i) => begin(`browser-${i}`));
   assert.equal(relay.begin({ id: "ninth", expires: now + hour }), null);
+  for (const session of [phone, ...others]) assert.equal(relay.history(session, "").status, 200);
+  // Nor does the local page, however often somebody signs in there.
+  for (let i = 0; i < defaults.maxSessions + 2; i++) signIn();
   for (const session of [phone, ...others]) assert.equal(relay.history(session, "").status, 200);
   // An id and a place are free again after the end, also when the timer is late.
   relay.end(phone);
@@ -304,6 +391,38 @@ test("the end by the steady clock holds for the relay too, at the start and afte
   assert.equal(relay.history(other, "").status, 401);
 });
 
+test("a clock that is set back lengthens neither a new session of the relay nor a launch link", () => {
+  const { access, relay, begin, time } = service();
+  const session = begin("phone");
+  const first = access.mint();
+  time.set(-10 * day);
+  time.jump(defaults.launchMs - 1);
+  assert.ok(access.exchange(first));
+  const second = access.mint();
+  time.set(-10 * day);
+  time.jump(defaults.launchMs);
+  assert.equal(access.exchange(second), null);
+  // It still ends by the clock on the wall.
+  const third = access.mint();
+  time.set(defaults.launchMs);
+  assert.equal(access.exchange(third), null);
+  time.jump(hour - 2 * defaults.launchMs);
+  assert.equal(relay.history(session, "").status, 200);
+  time.jump(1);
+  assert.equal(relay.history(session, "").status, 401);
+});
+
+test("the timer follows the steady clock, also when it is set anew after the clock was set back", () => {
+  const { relay, begin, time } = service();
+  const far = connect(relay, begin("phone"));
+  time.set(-9 * hour);
+  begin("laptop", 5 * hour);
+  time.advance(hour - 1);
+  assert.deepEqual(far.ended, []);
+  time.advance(1);
+  assert.deepEqual([far.frames.at(-1), far.ended], [{ type: "bye", reason: "expired" }, ["expired"]]);
+});
+
 test("one timer waits in parts for an end that is further away than a timer can wait", () => {
   assert.deepEqual([-1, 0, 0.2, longestWait, longestWait + 1, 30 * day].map(oneWait), [0, 0, 1, longestWait, longestWait, longestWait]);
   const { relay, begin, time } = service();
@@ -357,12 +476,35 @@ test("nothing in the service creates a remote transport, takes its door or makes
   const places = (what: RegExp) => files.flatMap(file => (readFileSync(join(root, file), "utf8").match(what) ?? []).map(() => file)).sort();
   const host = (...names: string[]) => names.map(name => join("dashboard", "host", `${name}.ts`));
   assert.ok(files.length > 50);
-  // One place takes the door of the relay, for a createRemote that nobody passes.
-  assert.deepEqual(places(/\b(access|made)\.relay\b/g), host("index"));
+  // Who names these at all, however the line is written. A file that joins such a list needs a review.
+  const naming = (what: RegExp) => [...new Set(places(what))];
+  assert.deepEqual(naming(/\bcreateAccess\b/g), host("access", "api", "index"));
+  assert.deepEqual(naming(/\bRelayDoor\b/g), host("access", "index"));
+  assert.deepEqual(naming(/\bmayAct\b/gi), host("access", "index", "requests"));
+  assert.deepEqual(naming(/\bProof\b/g), host("access", "requests"));
+  // One place takes the door of the relay, for a createRemote that nobody passes. The
+  // text service has a function of the same name.
+  assert.deepEqual(places(/\.relay\b/g).filter(file => file !== join("dashboard", "text", "chats.ts")), host("index"));
   assert.deepEqual(places(/\bcreateRemote\b/g), host("index", "index"));
-  // One place makes a rule, and it is the one of the local page. #49 adds the one of the relay.
-  assert.deepEqual(places(/: MayAct =|\bmayAct: (?!MayAct\b)/g), host("index"));
-  assert.deepEqual(places(/\bas (unknown as )?(Proof|MayAct)\b/g), []);
+  // The host has one rule, the one of this computer: its import and its type.
+  assert.deepEqual(places(/\bmayAct\b/gi).filter(file => file === host("index")[0]), host("index", "index"));
   const { app } = await assembled(t);
   assert.ok(!("access" in app));
+});
+
+test("the assembled service does not pass createRemote on", async t => {
+  const time = fakeTime();
+  const { assets, stateDirectory } = place(t);
+  let called = 0;
+  const createRemote = () => { called++; };
+  // No pairing and no Codex program: no credential store, and nothing that it could start.
+  const app = await assemble({ assets, stateDirectory, name: "Studio", machine: { name: "Studio desk", platform: "macOS" },
+    clock: time.clock, timers: time.timers, createRemote } as AssemblyOptions);
+  const stopped = app.stop();
+  time.advance(5_000);
+  await stopped;
+  assert.equal(called, 0);
+  // The host itself would call it.
+  await start(t, { createRemote });
+  assert.equal(called, 1);
 });

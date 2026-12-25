@@ -6,13 +6,14 @@ import type { Session } from "./sessions.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 
-// Stands for one proof that the operator gave for one action. Its two fields are labels for
-// the receipt. Without a cast no code can make one yet. #49 adds the one file that does, and
-// only that file knows whether an object is a real one.
+// Stands for one proof that the operator gave for one action: a frozen object with the two
+// fields of its note. Nothing makes one yet. #49 adds the one file that does, and only that
+// file knows whether an object is a real one. The host checks the form alone.
 declare const mark: unique symbol;
 export type Proof = ProofNote & { readonly [mark]: true };
 // Whether this session may do this now. Only exactly true allows it. input is the object
-// that the action layer gets. Null: the action came without a proof.
+// that the action layer gets. Null: the action came without a proof. A rule must refuse a
+// proof that it did not verify, or the receipt names one that nobody gave.
 export type MayAct = (input: object, session: Session, proof: Proof | null) => boolean;
 
 const historyQuery = z.strictObject({
@@ -43,8 +44,17 @@ export type Answer = { status: number; body: Outcome | HistoryPage | { error: st
 
 const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });
 const notAllowed = (): Answer => ({ status: 403,
-  body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. Nothing was done." } });
+  body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." } });
 const unknown = (message: string): Outcome => ({ status: "unknown", message });
+
+const proofNote = z.object({ method: z.enum(["passkey", "password"]), at: z.number() });
+// Throws unless the proof has the right form. A frozen field with a value can never read
+// differently, so mayAct sees in the proof itself what stands here.
+function noteOf(proof: Proof): ProofNote {
+  if (typeof proof !== "object" || !Object.isFrozen(proof)) throw Error("The proof is not frozen.");
+  const field = (name: keyof ProofNote) => Object.getOwnPropertyDescriptor(proof, name)?.value;
+  return Object.freeze(proofNote.parse({ method: field("method"), at: field("at") }));
+}
 
 export type Requests = ReturnType<typeof createRequests>;
 
@@ -62,19 +72,20 @@ export function createRequests(options: {
   const { holds, mayAct, state, actions, timers } = options;
   const ended = (): Answer => ({ status: 401, body: { error: "session" }, last: true });
 
-  // A function that is missing, throws or answers later refuses.
-  function allows(input: object, session: Session, proof: Proof | null) {
+  // What the receipt will say about this action, or null when it may not run. A rule that is
+  // missing, throws or answers later refuses.
+  function allow(input: object, session: Session, proof: Proof | null): ActionOrigin | null {
+    const origin = { transport: session.transport, session: session.id };
     try {
+      const proven = proof === null ? null : noteOf(proof);
       const answer: unknown = mayAct(input, session, proof);
       // Refused already. If it fails later, that must not end the service.
       if (answer instanceof Promise) answer.catch(() => {});
-      return answer === true;
+      return answer === true ? { ...origin, ...proven && { proven } } : null;
     } catch {
-      return false;
+      return null;
     }
   }
-  const originOf = (session: Session, proof: Proof | null): ActionOrigin => ({ transport: session.transport, session: session.id,
-    ...proof && { proven: { method: proof.method, at: proof.at } } });
 
   // No answer in time is reported as unknown, never as a refusal.
   function decide(input: object, session: Session, proof: Proof | null, onGone: (stop: () => void) => void): Promise<Answer> {
@@ -85,8 +96,9 @@ export function createRequests(options: {
       Promise.resolve().then(async (): Promise<Answer> => {
         // The last look, after every wait. Put nothing that waits between it and the action.
         if (!holds(session)) return ended();
-        if (!allows(input, session, proof)) return notAllowed();
-        return { status: 200, body: await actions.submit(input, originOf(session, proof)) };
+        const origin = allow(input, session, proof);
+        if (!origin) return notAllowed();
+        return { status: 200, body: await actions.submit(input, origin) };
       }).then(resolve, () => resolve({ status: 500, body: unknown("The service could not confirm the action.") }))
         .finally(() => timers.clear(timer));
     });

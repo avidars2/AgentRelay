@@ -250,7 +250,9 @@ export function createChannels(options: {
   function receive(client: Client, data: string | null) {
     const early = client.phase === "joining";
     const refuse = (why: Ending) => { if (!early) dismiss(client, why); };
-    if (client.phase === "leaving" || (!early && expired(client))) return;
+    // Nothing of a session that is over is read or counted.
+    if (client.phase === "leaving" || expired(client)) return;
+    if (early && !client.ways.submit) return;
     if (data === null) return refuse("binary");
     if (Buffer.byteLength(data) > requestFrameSize) return refuse("invalid");
     let read: unknown = null;

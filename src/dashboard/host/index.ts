@@ -83,7 +83,7 @@ export type Host = {
 
 // Whoever signed in at this computer may do everything that the action layer allows.
 // Nothing here makes proofs, so an action that brings one is not from the page.
-const atThisComputer: MayAct = (_input, _session, proof) => proof === null;
+export const atThisComputer: MayAct = (_input, _session, proof) => proof === null;
 
 const systemTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms),
