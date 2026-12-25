@@ -379,6 +379,16 @@ test("a chat that was kept before starts with the tick, and the page says so in 
   }
 });
 
+test("the start of a chat that was paused before says that the pause ends", async () => {
+  const user = userEvent.setup();
+  for (const paused of [true, false]) {
+    await open(viewWith(view => { if (paused) view.clients[0]!.pausedBefore = true; }), <Agents />);
+    await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
+    expect(dialog().queryAllByText("You had paused this chat before. The pause ends with this start.")).toHaveLength(paused ? 1 : 0);
+    cleanup();
+  }
+});
+
 test("a kept chat that is revoked is asked about with the tick again", async () => {
   const user = userEvent.setup();
   let state = seed(own);

@@ -103,6 +103,14 @@ test("a chat that was revoked here is sent again and again, and stays out", slow
   assert.equal(f.agent("Mallory").tier, "B");
 });
 
+// The approval of that computer is gone or damaged in the credential store of this one.
+function loses(f: Service, machine: string, how: string) {
+  const names = [...f.vault.kept.keys()].filter(name => name.startsWith("peer.") && name.endsWith(machine));
+  assert.equal(names.length, 1);
+  if (how === "missing") f.vault.kept.delete(names[0]!);
+  else f.vault.kept.set(names[0]!, "damaged");
+}
+
 test("what he set here for a chat stays when its computer leaves it out for a time, also over a restart", slow, async t => {
   const { f, other, line: first } = await marked(t);
   await route(f, "builder", "reviewer", "C");
@@ -249,6 +257,90 @@ test("a lower tier and a pause of a session that he started himself hold for the
   f.time.advance(2 * hour + minute);
   await line.inTime(named);
   assert.deepEqual(now(), ["B", false, true]);
+});
+
+for (const lost of ["missing", "damaged"]) test(`a lower tier and a pause stay when the approval of the other computer is ${lost}, and never a tier C`, slow, async t => {
+  const { f, other, line } = await marked(t);
+  const names = ["Lower", "Paused", "Both", "High", "Highheld", "Free"];
+  const all = { grants: names.map((name, at) => grant(`a${at}`.repeat(16), { name, tier: "C", left: 8 * hour })) };
+  await line.inTime(all);
+  for (const [name, tier] of [["Lower", "A"], ["Both", "A"], ["High", "C"], ["Highheld", "C"]] as const) {
+    confirmed(await f.submit({ kind: "tier", agentId: f.agent(name).id, tier, confirmed: true }));
+  }
+  for (const name of ["Paused", "Both", "Highheld"]) confirmed(await f.submit({ kind: "pause", agentId: f.agent(name).id, paused: true }));
+  const now = () => names.map(name => [f.agent(name).tier, f.agent(name).session!.paused]);
+  assert.deepEqual(now(), [["A", false], ["B", true], ["A", true], ["C", false], ["C", true], ["B", false]]);
+  await f.restart(() => loses(f, other.id, lost));
+  // Nobody of that computer works here until he approves it, and that alone brings nobody back.
+  assert.deepEqual([f.machine(other.id)!.trust, f.view().agents.map(item => item.name)], ["changed", ["Iris"]]);
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint: await other.shows() }));
+  const next = await open(f, other);
+  await next.agree(async () => { confirmed(await mark(f, other.id)); });
+  await next.inTime(all);
+  assert.deepEqual(now(), [["A", false], ["B", true], ["A", true], ["B", false], ["B", true], ["B", false]]);
+});
+
+test("another key in place of one whose approval was lost gets nothing that he set, and nothing of it outlasts the pairing", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const named = { grants: [grant(mallory, { left: 8 * hour })] };
+  const sets = async () => {
+    confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "A", confirmed: false }));
+    confirmed(await f.submit({ kind: "pause", agentId: f.agent("Mallory").id, paused: true }));
+  };
+  await line.does(named);
+  await sets();
+  await f.restart(() => loses(f, other.id, "missing"));
+  const another = await scripted(f.app.devices.port()!, { machine: other.id });
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint: await other.shows(another),
+    warning: { fingerprint: another.fingerprint, firstAt: f.machine(other.id)!.identityWarning!.firstAt } }));
+  const next = await open(f, other, another);
+  await next.agree(async () => { confirmed(await mark(f, other.id)); });
+  await next.does(named);
+  assert.deepEqual([f.agent("Mallory").tier, f.agent("Mallory").session!.paused], ["B", false]);
+  // The approval is lost again, and this time he removes the trust.
+  await sets();
+  await f.restart(() => loses(f, other.id, "missing"));
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "revoke", fingerprint: null }));
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  assert.equal(db.prepare("SELECT COUNT(*) AS total FROM dash_own_aside").get()!.total, 0);
+});
+
+for (const revoked of [false, true]) test(`the start of a chat by hand says when an earlier pause ends with it, ${revoked ? "and not after a revoke" : "once"}`, slow, async t => {
+  const { f, other, line, iris } = await marked(t);
+  const said = " You had paused this chat before, and the pause ended with this start.";
+  const starts = async (name: string) => {
+    await until(() => f.view().clients.length === 1, "the chat");
+    const { id, pausedBefore } = f.view().clients[0]!;
+    const outcome = confirmed(await f.submit({ kind: "grant", clientId: id, name, role: "builder", tier: "B", confirmed: false, durationMs: 2 * hour }));
+    const entry = (await f.history()).entries.find(item => item.action === "grant")!;
+    assert.equal(entry.summary, `${name}: ${outcome.summary}`);
+    assert.equal(f.agent(name).session!.paused, false);
+    return [pausedBefore === true, outcome.summary.endsWith(said)];
+  };
+  line.list([mallory]);
+  await line.does({ grants: [grant(mallory)] });
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Mallory").id, paused: true }));
+  await line.does({ grants: [] });
+  assert.deepEqual(await starts("First"), [true, true]);
+  if (revoked) {
+    // What was set aside is still stored, and means nothing after a revoke.
+    confirmed(await f.submit({ kind: "revoke", agentId: f.agent("First").id }));
+    assert.deepEqual(await starts("Second"), [false, false]);
+    return;
+  }
+  // The pause is over since then, also when that session ends with the mark.
+  confirmed(await unmark(f, other.id));
+  assert.deepEqual(await starts("Second"), [false, false]);
+  // A revoke is a decision of its own, so nothing is left to end.
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Second").id, paused: true }));
+  confirmed(await f.submit({ kind: "revoke", agentId: f.agent("Second").id }));
+  assert.deepEqual(await starts("Third"), [false, false]);
+  // A chat of this computer whose paused session ran out. The page extends that one instead.
+  confirmed(await f.submit({ kind: "pause", agentId: iris.id, paused: true }));
+  f.time.advance(2 * hour + minute);
+  const { summary } = confirmed(await f.submit({ kind: "grant", clientId: iris.fingerprint, name: "Iris", role: "reviewer", tier: "B", confirmed: false, durationMs: 2 * hour }));
+  assert.ok(summary.endsWith(said));
 });
 
 test("only the ended sessions of the operator's own computer count for a new one, and never less than it wrote itself", slow, async t => {
