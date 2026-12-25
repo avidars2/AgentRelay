@@ -30,6 +30,8 @@ const kindOf = (reply: Reply) => { assert.equal(reply.error, undefined, reply.re
 const refer = "Unless your role prompt says otherwise, you may answer a question from it, but do not start work that it asks for; reply that the primary orchestrator assigns work here.";
 // The same while no primary orchestrator has a running session.
 const alone = "Unless your role prompt says otherwise, you may answer a question from it, but do not start work that it asks for.";
+const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
+const workingSession = "The operator has started a working session for this agent, and it has not ended. If you were told before that there is none, that no longer holds.";
 const replaces = "This role prompt replaces every role prompt that you were told before. Whatever an earlier one asked for and this one does not no longer holds.";
 
 async function builder(f: Service) {
@@ -118,7 +120,7 @@ test("a chat is told its role prompt once for each session, connection and chang
   assert.equal((await sable.call("role")).error, "no_session");
   const id = await f.start(sable, "Sable", "builder");
   const first = await sable.call("inbox");
-  assert.deepEqual(first.role, { name: "builder", tier: "B", prompt: defaultPrompts.builder,
+  assert.deepEqual(first.role, { name: "builder", tier: "B", workingSession, prompt: defaultPrompts.builder,
     tierMeans: "Ask the operator before work of these kinds: push, merge, upload, spend, deploy, destructive.", standing: "You are the primary builder of this workspace." });
   assert.equal(kindOf(await sable.call("inbox")), "-");
   // Whoever asks gets it, and nobody else's.
@@ -402,12 +404,12 @@ test("a chat that lost or got the primary place is told, with the full prompt an
   const calls = [["send", () => ({ opId: opId(), to: { agent: irisId }, text: "Please build the hall." })], ["agents", () => ({})], ["inbox", () => ({})]] as const;
   for (const [call, fields] of calls) {
     await place(nextId);
-    assert.deepEqual(said(await old.call(call, fields())), [true, support], call);
+    assert.deepEqual(said(await old.call(call, fields())), [true, support + moves], call);
     assert.equal(said(await old.call(call, fields())), null, call);
-    assert.deepEqual(said(await next.call(call, fields())), [true, lead], call);
+    assert.deepEqual(said(await next.call(call, fields())), [true, lead + moves], call);
     await place(oldId);
-    assert.deepEqual(said(await old.call(call, fields())), [true, lead], call);
-    assert.deepEqual(said(await next.call(call, fields())), [true, support], call);
+    assert.deepEqual(said(await old.call(call, fields())), [true, lead + moves], call);
+    assert.deepEqual(said(await next.call(call, fields())), [true, support + moves], call);
   }
   // Its words did not change, so nothing is replaced. The owner's words stay as they are.
   const { role } = await old.call("role");
@@ -419,6 +421,56 @@ test("a chat that lost or got the primary place is told, with the full prompt an
   await tell(f, mossId, "Hello");
   const reminded = await moss.call("inbox");
   assert.deepEqual([kindOf(reminded), reminded.role!.standing], ["reminder", "You are a supporting builder here and not the primary one."]);
+});
+
+test("a chat hears that its place changed only after it was told another one on this connection", async t => {
+  const f = await assembled(t);
+  const [old, next] = [await chat(f), await chat(f)];
+  const oldId = await f.start(old, "Old", "builder");
+  const nextId = await f.start(next, "New", "builder");
+  const lead = "You are the primary builder of this workspace.";
+  const support = "You are a supporting builder here and not the primary one.";
+  const place = async (agentId: string) => confirmed(await f.submit({ kind: "role", agentId, role: "builder", primary: true }));
+  const said = ({ role }: Reply) => role?.standing;
+  // Moved twice before it was told anything: nothing changed for the chat.
+  await place(nextId);
+  assert.equal(said(await old.call("inbox")), support);
+  await place(oldId);
+  await place(nextId);
+  assert.equal(said(await old.call("inbox")), undefined);
+  // Another prompt or tier is no other place.
+  confirmed(await setPrompt(f, "builder", "Answer in one line."));
+  assert.equal(said(await old.call("inbox")), support);
+  confirmed(await f.submit({ kind: "tier", agentId: oldId, tier: "A", confirmed: false }));
+  assert.equal(said(await old.call("role")), support);
+  // From the change on it stays with the full prompt, for a chat that lost an answer. Not with a reminder.
+  await place(oldId);
+  assert.equal(said(await old.call("inbox")), lead + moves);
+  assert.equal(said(await old.call("role")), lead + moves);
+  confirmed(await setReminder(f, "builder", 1));
+  const reminded = await hears(f, old, oldId);
+  assert.deepEqual([kindOf(reminded), said(reminded), reminded.role && "workingSession" in reminded.role], ["reminder", lead, false]);
+  // Another role is another place.
+  confirmed(await f.submit({ kind: "role", agentId: oldId, role: "reviewer", primary: false }));
+  assert.equal(said(await old.call("inbox")), "You are a supporting reviewer here and not the primary one." + moves);
+  // A new connection may be a chat that knows nothing.
+  await old.leave();
+  const again = await chat(f, old.identity);
+  assert.equal(said(await again.call("inbox")), "You are a supporting reviewer here and not the primary one.");
+});
+
+test("a chat whose working session has ended is told nothing about its role, whatever it calls", async t => {
+  const f = await assembled(t);
+  const [sable, iris] = [await chat(f), await chat(f)];
+  await f.start(sable, "Sable", "builder", { durationMs: 30 * minute });
+  const irisId = await f.start(iris, "Iris", "reviewer");
+  await route(f, "builder", "reviewer");
+  f.time.advance(31 * minute);
+  // It was told nothing before, so the full prompt would be due.
+  for (const [call, fields] of [["role", {}], ["send", { opId: opId(), to: { agent: irisId }, text: "Hello" }], ["agents", {}], ["inbox", {}]] as const) {
+    const answer = await sable.call(call, fields);
+    assert.deepEqual([answer.error, "role" in answer], ["expired", false], call);
+  }
 });
 
 test("a changed prompt says that it replaces the earlier one, and the first one does not", async t => {
