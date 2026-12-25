@@ -288,6 +288,18 @@ test("every refusal of the contract reaches the chat with its reason", async t =
   }
 });
 
+test("no answer to the operator gets the words about a chat, wherever he wrote", async t => {
+  const { service, own } = await joined(t);
+  const next = async (...entries: [string, string][]) => {
+    service.order.extra = { deliveries: entries.map(([agent, state]) => ({ agent, state, reason: null })) };
+    return (await own.ok("reply", valid.reply)).next;
+  };
+  const elsewhere = `operator@${"a".repeat(32)}`;
+  assert.equal(await next(["operator", "delivered"]), undefined);
+  for (const state of ["queued", "delivered"]) assert.equal(await next(["operator", "delivered"], [elsewhere, state]), undefined);
+  assert.match(String(await next(["a-lead", "delivered"])), /^delivered means that the reader's chat got the message/);
+});
+
 test("a change without an answer is reported as unknown and is safe to repeat", async t => {
   const { service, own } = await joined(t);
   for (const [name, silent] of [["send", "send"], ["reply", "reply"], ["task_update", "accept"], ["task_create", "create"]] as const) {

@@ -100,7 +100,8 @@ async function written(id: string, answer: Promise<Answer>): Promise<Answer> {
   // The reader comes first. The copy for the orchestrator may wait long after the reader has read.
   const reader = Array.isArray(result.deliveries) ? result.deliveries[0] : undefined;
   if (reader?.state === "queued") return { ...result, next: mayChange };
-  // For the operator it is set at once, and only means that the dashboard shows it.
+  // For the operator it is set at once, and only means that the dashboard shows it. His entry
+  // is "operator" also when he wrote on another computer: that one, operator@, is the second.
   return reader?.state === "delivered" && reader.agent !== "operator" ? { ...result, next: handed } : result;
 }
 

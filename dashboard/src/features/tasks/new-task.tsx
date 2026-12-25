@@ -94,7 +94,9 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     : pending ? connection.state === "online" ? undefined
       : { available: false, reason: "Reconnect to the workspace service first." }
     : !allowed.available ? allowed : wrong ? { available: false, reason: wrong } : undefined;
-  const names = (values: (string | null)[]) => [...new Set(values.filter(value => value !== null))].sort();
+  // The browser shows a suggestion as it is, so one that holds hidden characters is left out.
+  const names = (key: "repository" | "milestone") => [...new Set(view.tasks.map(task => asWritten(task)[key])
+    .filter((name): name is string => name !== null && plainText(name) === name))].sort();
 
   useEffect(() => {
     if (created === undefined) return;
@@ -173,10 +175,10 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
       <Field label="Milestone">
         <input maxLength={80} list={`${lists}m`} value={draft.milestone}
           onChange={event => set({ milestone: event.target.value })} /></Field>
-      <datalist id={`${lists}r`}>{names(view.tasks.map(task => asWritten(task).repository)).map(name =>
-        <option key={name} value={name} label={plainText(name)} />)}</datalist>
-      <datalist id={`${lists}m`}>{names(view.tasks.map(task => asWritten(task).milestone)).map(name =>
-        <option key={name} value={name} label={plainText(name)} />)}</datalist>
+      <datalist id={`${lists}r`}>{names("repository").map(name =>
+        <option key={name} value={name} />)}</datalist>
+      <datalist id={`${lists}m`}>{names("milestone").map(name =>
+        <option key={name} value={name} />)}</datalist>
     </div>
     <Field label="Reserved resources"
       hint="Names that no other running task may use, separated by spaces or commas. A build needs at least one.">
