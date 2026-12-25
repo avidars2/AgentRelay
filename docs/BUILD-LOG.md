@@ -763,28 +763,29 @@ approval, and nothing of them is in main.
 
 ## 2026-12-25 · AR11 opened
 
-After he accepted AR12 for macOS, Avi opened AR11 and allowed part 3
-([#48](https://github.com/avidars2/AgentRelay/issues/48)) to start. He said so
-by voice, and later the same day chose that part 4
-([#49](https://github.com/avidars2/AgentRelay/issues/49)) may be designed and
-built on the branch too.
+After he accepted AR12 for macOS, Avi opened AR11 by voice and allowed part 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) to be designed and
+built on the branch `epic/ar11`. Later the same day he allowed part 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) there too.
 
 - **Where the work is.** On the branch `epic/ar11`. Parts 1 and 2 were built
-  there earlier the same day as a marked early start. Nothing built for AR11 on
-  that branch is in main, and nothing is merged into main without him.
+  there earlier the same day, as an early start with his approval. Nothing
+  built for AR11 on that branch is in main, and nothing is merged into main
+  without his approval.
 - **Part 3.** It starts with a written design proposal for the sealed channel,
-  the relay and the secret that lets only the service take its room. A security
-  review and a second read come before any code. The relay runs on loopback
-  only. Nothing is deployed.
-- **Part 4.** The open points that it needs are not settled. Three of them
-  stand in the decision record, `docs/adr/0003-remote-operator-access.md` on
+  the relay and the secret that lets only the service claim its room. A
+  security review and a second read come before any code. The relay will run
+  on loopback only. Nothing is deployed.
+- **Part 4.** The open points that it needs are not settled. Three of them are
+  listed in the decision record, `docs/adr/0003-remote-operator-access.md` on
   that branch, as points 7, 9 and 10. Two more came from building part 2 and
-  stand in the last comment on
-  [#47](https://github.com/avidars2/AgentRelay/issues/47): whether remote
-  browsers count toward the limit of sign-ins, and whether a launch link may be
-  used through the relay. Part 4 is designed and built on the orchestrator's
-  recommendations for these five, each marked as an assumption. Avi confirms or
-  changes them later, and what he changes is redone.
+  are listed in
+  [a comment on #47](https://github.com/avidars2/AgentRelay/issues/47#issuecomment-8061153393):
+  whether remote browsers count toward the limit of sign-ins, and whether a
+  launch link may be used through the relay. Part 4 will be designed and built
+  on the orchestrator's recommendations for these five, each marked as an
+  assumption. Avi confirms or changes them later, and what he changes is
+  redone.
 - **Not allowed yet.** Any deployment, a real host, spending, and parts 5 to 8.
 - **Next permitted step.** Design, review and then build parts 3 and 4 on
   `epic/ar11`.
