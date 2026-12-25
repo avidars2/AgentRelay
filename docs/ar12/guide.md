@@ -9,7 +9,7 @@ to the version before AR12. Where to look for the rest:
   tools, the name and the key.
 - [Waking](wake.md): how an idle chat is woken and the rules for it.
 
-**AR12 is on the branch `epic/ar12` and is not accepted.** What was tested and how
+**AR12 is in main and was accepted for macOS on 2026-12-25.** What was tested and how
 is in the [evidence](evidence.md).
 
 **How to read this page.** A step marked *seen* was done with a real client, in a

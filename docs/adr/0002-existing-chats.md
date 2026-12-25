@@ -8,7 +8,8 @@ The brief has the parts, the threats and the checklist.
 
 **Status.** Avi answered decisions 1 to 15 on 24 December 2026. He went through the written record of 1 to 14 the
 same day and confirmed 1 to 13. He gave decision 3 new numbers. Decision 14 stands, and he wants to look at it
-again later. Items 12.3 to 12.7 and 12.9 are built on the branch `epic/ar12`, not in main and not accepted yet.
+again later. Items 12.3 to 12.7 and 12.9 are built and in main. He accepted AR12 for macOS on 25 December 2026.
+Two real computers, Windows and the further checks in the VS Code panel are not run and follow separately.
 The
 [wake-up test](#wake-up-test-result) with a test kit covers all three clients in
 terminal sessions and similar hosts, and in the real VS Code panel four wake-ups of each

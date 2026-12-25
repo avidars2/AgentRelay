@@ -77,8 +77,8 @@ work that depends on unconfirmed authority.
 
 ## Chats that join through the connector
 
-Built for [AR12](milestones/AR12.md) on the branch `epic/ar12`, not in main and not
-accepted yet. The [decision record](adr/0002-existing-chats.md) has the reasons.
+Built for [AR12](milestones/AR12.md) and merged into main. The owner accepted it
+for macOS on 2026-12-25. The [decision record](adr/0002-existing-chats.md) has the reasons.
 
 An agent can take messages in two ways. A **managed guest**, built in AR4, is a
 model conversation that a person starts for AgentRelay with `coordinate.js join`.

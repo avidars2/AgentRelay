@@ -6,7 +6,8 @@ the plugin and messages between two machines (#64) together, on the branch `epic
 `fc35e62`. The runs on this page are of that commit where nothing else is said. What was merged
 later is in [a part of its own](#after-fc35e62).
 
-**AR12 is not accepted, and its gate is not met.**
+**AR12 was accepted for macOS on 2026-12-25, when the owner passed the gate.** The [build log](../BUILD-LOG.md)
+has what he tried there. This page does not cover that run.
 
 - **In the VS Code panel the owner tried the built parts once**, between a Claude Code chat and a Codex
   chat and with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze.
@@ -953,7 +954,8 @@ total of wake-ups, 100 an hour at the start. How long a message waits is a setti
 
 From the [brief](../milestones/AR12.md#proposed-checklist). The owner set it for macOS, in the VS Code panel. Windows is a quick
 follow-up that does not gate AR12. The gate is for the finished state, and his [first try](#the-owners-first-try-in-the-vs-code-panel)
-was with an earlier one. So no line is met yet.
+was with an earlier one. So no line was met when this table was written.
+He passed the gate later, on 2026-12-25. The [build log](../BUILD-LOG.md) has that run.
 
 | Line | State |
 | --- | --- |

@@ -81,7 +81,7 @@ the last view, marks it as old and sends no action.
 
 ## Existing chats
 
-**On the branch `epic/ar12`, not accepted yet.** Chats that are already open in Claude
+**In main, and accepted for macOS on 2026-12-25.** Chats that are already open in Claude
 Code, Codex or Antigravity can join. Agents has "Add an agent" with the steps for each
 client. The page then shows, for each chat,
 
