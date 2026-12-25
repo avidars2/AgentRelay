@@ -348,8 +348,11 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     return ids.length;
   }
 
-  function endOn(tasks: Pick<TaskService, "batch">, machines: string[]) {
-    const ended = tasks.batch(tx => revokeOn(tx, machines));
+  function endOn(tasks: Pick<TaskService, "batch">, machines: string[], before = (_machine: string) => {}) {
+    const ended = tasks.batch(tx => {
+      for (const machine of machines) before(machine);
+      return revokeOn(tx, machines);
+    });
     if (ended) {
       dropRevoked();
       changed();
@@ -437,11 +440,12 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
 
     // Call once at start, after device trust has loaded and not before. Ends
     // what an interrupted service left on machines without trust.
-    endUntrusted(tasks: Pick<TaskService, "batch">) {
+    // before: runs for each of them in the same transaction, while its sessions are still there.
+    endUntrusted(tasks: Pick<TaskService, "batch">, before?: (machine: string) => void) {
       const stored = db.prepare("SELECT DISTINCT machine FROM dash_sessions JOIN task_grants USING (session) " +
         "WHERE machine IS NOT NULL").all().map(row => String(row.machine));
       const here = [...links.values()].flatMap(link => link.machine ?? []);
-      return endOn(tasks, [...new Set([...stored, ...here])].filter(machine => !trusted(machine)));
+      return endOn(tasks, [...new Set([...stored, ...here])].filter(machine => !trusted(machine)), before);
     },
     // For the operator input of the task service, which has no names or presets.
     grant: (tx: OperatorConsole, input: { fingerprint: string }) => grant(tx, input, null),

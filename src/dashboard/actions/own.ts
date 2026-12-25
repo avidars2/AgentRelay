@@ -6,7 +6,7 @@ import { checkPolicy, need, type Reading } from "./refusal.js";
 import { barredFrom, type TaskJob } from "../text/task-frames.js";
 import { noTasks, type Body, type Step } from "./tasks.js";
 
-export type OwnControls = Pick<OwnComputers, "keep" | "refuse" | "homeOf" | "setRestarts" | "tasksTo" | "any">;
+export type OwnControls = Pick<OwnComputers, "keep" | "pausedBefore" | "refuse" | "homeOf" | "setRestarts" | "tasksTo" | "any">;
 export const noOwn = "Other computers of yours are not connected to this workspace service.";
 
 // How often messages of the operator from there may lift a limit here. The

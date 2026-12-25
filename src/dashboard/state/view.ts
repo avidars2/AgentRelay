@@ -114,7 +114,7 @@ export function people(
     claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
     kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
     awaySince?: (fingerprint: string) => number | null; own?: (agent: string) => Pick<Agent, "home" | "keptHere">;
-    ownClient?: (fingerprint: string, joined: string | undefined) => Pick<Client, "keptBefore"> } = {}
+    ownClient?: (fingerprint: string, joined: string | undefined, remote: boolean) => Pick<Client, "keptBefore" | "pausedBefore"> } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -178,7 +178,7 @@ export function people(
   const clients = connected.filter(link => !keys.has(link.fingerprint)).map((link): Client => ({
     id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt,
     ...link.remoteChat ? { kind: "remote" as const } : claims?.has(link.fingerprint) ? { kind: "client" as const } : {},
-    ...said(link.fingerprint), ...!link.remoteChat && ownClient?.(link.fingerprint, claims?.get(link.fingerprint)?.name)
+    ...said(link.fingerprint), ...ownClient?.(link.fingerprint, claims?.get(link.fingerprint)?.name, !!link.remoteChat)
   }));
   return { agents, clients };
 }

@@ -87,6 +87,10 @@ const unsent: Record<string, string> = {
 const mayChange = "queued is the state at this moment. Before you say later that the message still waits, repeat the same call with this opId. " +
   "That sends nothing new and shows the state at that time.";
 
+// A chat took delivered for a message that nobody had read. The service sets it once the
+// answer to the reader's own inbox or wait call, with the message in it, has left.
+const handed = "delivered means that the reader's chat got the message as the answer to its own inbox or wait call. Nothing here says whether it was understood.";
+
 // A chat gave the name that the user had said, and did not look for the id by itself.
 const wantsId = "toAgent takes the id of an agent, not its name. If you gave a name, call status, which lists the agents with their ids, and send again with the id.";
 
@@ -95,7 +99,9 @@ async function written(id: string, answer: Promise<Answer>): Promise<Answer> {
   if (typeof result.error === "string") return Object.hasOwn(unsent, result.error) ? { ...result, next: unsent[result.error] } : result;
   // The reader comes first. The copy for the orchestrator may wait long after the reader has read.
   const reader = Array.isArray(result.deliveries) ? result.deliveries[0] : undefined;
-  return reader?.state === "queued" ? { ...result, next: mayChange } : result;
+  if (reader?.state === "queued") return { ...result, next: mayChange };
+  // For the operator it is set at once, and only means that the dashboard shows it.
+  return reader?.state === "delivered" && reader.agent !== "operator" ? { ...result, next: handed } : result;
 }
 
 // First for the reader, and last in effect: no field of the answer replaces it.
@@ -200,8 +206,9 @@ export const tools: Record<string, Tool> = {
 
   send: tool("Write a message to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +
     "operator has added a role communication limit from this role to that role with tier B or C. The operator cannot be addressed: use reply to answer a message of the " +
-    "operator. When a message is refused, tell the user the reason and do not try another way. The state queued only means that the message waited at that moment. It is no " +
-    "proof that anybody read it, and a message that nobody reads fails after a time that the operator sets, two hours at the start. The operator limits how many messages agents write to each other.",
+    "operator. When a message is refused, tell the user the reason and do not try another way. The state is that of the moment: queued, the message waits; " +
+    "delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply. None of these says that it was understood. For any other state, read its " +
+    "reason. A message that nobody reads fails after a time that the operator sets, two hours at the start. An answer comes to the inbox of this chat, so call inbox before you say that there is none.",
   z.strictObject({ toRole: roles.optional(), toAgent: z.string().min(1).max(64).optional().describe("The id of an agent, from status"),
     text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the message is about"), ack, opId }),
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {
@@ -230,7 +237,9 @@ export const tools: Record<string, Tool> = {
   z.strictObject({}), (_, { chat, who, signal }) => chat.listen(who, signal)),
 
   reply: tool("Answer a message that this chat received. The answer goes to its sender and acknowledges the message. It does not accept or finish a task. " +
-    "An answer to another agent needs a role communication limit in this direction too, one to the operator does not.",
+    "An answer to another agent needs a role communication limit in this direction too, one to the operator does not. " +
+    "What you write only in this conversation is not sent to the sender, also not when the sender is the operator. " +
+    "The states are those of send. For an answer to the operator, delivered only means that the dashboard shows it.",
     z.strictObject({ message: messageId, text, ack, opId }),
     async ({ opId = randomUUID(), ...rest }, { chat, who }) => {
       const link = await chat.joined(who);
