@@ -92,10 +92,11 @@ function windows(directory: string, env: NonNullable<Host["env"]>, run: Run, pip
   function noDirectory() {
     try { lstatSync(directory); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT"; }
   }
-  // Windows always has pipes of its own, so an empty list says nothing.
+  // Windows always has pipes of its own, so an empty list says nothing. As far as is known
+  // it opens a pipe whatever the case of its name, so one in other case is there too.
   function noPipe() {
     const names = pipes();
-    return names.length > 0 && !names.includes(name);
+    return names.length > 0 && !names.some(item => item.toLowerCase() === name);
   }
   return {
     address: `\\\\.\\pipe\\${name}`,

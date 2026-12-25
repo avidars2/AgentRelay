@@ -27,7 +27,8 @@ Do the first four steps once. They are the same for every client. On Windows rea
    and the page with `npm --prefix dashboard ci --ignore-scripts` and
    `npm --prefix dashboard run build`.
 2. Start the dashboard in a terminal: `npm run dashboard`. Leave it running. When
-   it does not run, no chat can join and no message moves.
+   it does not run, no chat can join and no message moves. For the command on
+   Windows, see [On Windows](#on-windows).
 
    **For Codex** the service itself starts a Codex program to wake a chat. It looks for one on the PATH and in the newest
    Codex extension of VS Code, and prefers the one with the version of the chat. The page shows it under Agents, "Waking and

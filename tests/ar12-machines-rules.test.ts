@@ -509,9 +509,11 @@ test("the home folder is known by its name as the system compares names", () => 
     assert.equal(folderOf(path, "win32", home), name);
   }
   const share = "\\\\server\\share\\Someone";
-  for (const path of [share, "\\\\?\\UNC\\server\\share\\Someone", "\\\\.\\unc\\SERVER\\share\\someone"]) assert.equal(folderOf(path, "win32", share), null, path);
-  // Known gap: only Windows can tell what a short name stands for.
-  assert.equal(folderOf("C:\\Users\\SOMEON~1", "win32", home), "SOMEON~1");
+  for (const path of [share, "\\\\?\\UNC\\server\\share\\Someone", "\\\\.\\unc\\SERVER\\share\\someone", "\\\\server\\share\\..\\Someone", "\\\\?\\UNC\\server\\share\\..\\..\\Someone"]) assert.equal(folderOf(path, "win32", share), null, path);
+  // Known gaps. Only Windows can tell what a short name stands for, and which drive or share is meant.
+  for (const [path, name] of [["C:\\Users\\SOMEON~1", "SOMEON~1"], ["\\Users\\Someone", "Someone"], ["/mnt/c/Users/Someone", "Someone"], ["\\\\localhost\\C$\\Users\\Someone", "Someone"]] as const) {
+    assert.equal(folderOf(path, "win32", home), name);
+  }
   // Elsewhere exact, but for dots on the way to the home folder. Its name crossed with them.
   for (const platform of ["darwin", "linux"] as const) {
     assert.equal(folderOf("/home/Someone/", platform, "/home/Someone"), null);
@@ -536,7 +538,7 @@ test("no other name of a folder crosses than with an exact comparison, and on ma
   const pick = <T>(items: readonly T[]) => items[(seed = (seed * 48271) % 2147483647) % items.length]!;
   const parts = ["Users", "users", "home", "Someone", "someone", "SOMEON~1", "Someone.", "C:", "c:", "C", "c", "d", "D:", "mnt", "?", ".", "..", "Site", "\u0130", "\ud83d", "x".repeat(201)];
   const starts = ["", "/", "\\", "//", "\\\\", "\\\\?\\", "/c/", "C:\\", "c:/"], between = ["/", "\\", "//"];
-  const homes = ["C:\\Users\\Someone", "/home/Someone", "/Users/Someone", "\\\\?\\C:\\Users\\Someone"];
+  const homes = ["C:\\Users\\Someone", "/home/Someone", "/Users/Someone", "\\\\?\\C:\\Users\\Someone", "\\\\server\\share\\Someone"];
   const made = () => {
     // Some are a home folder with something between its parts.
     if (pick([0, 1, 2, 3]) === 0) return pick(homes).replace(/(?<=\w)[\\/]/g, sign => sign + pick(["", "", "./", ".\\", "Site/../", "/"]));

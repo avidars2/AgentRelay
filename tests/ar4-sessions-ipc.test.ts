@@ -115,13 +115,17 @@ test("on Windows a refusal says that there is nothing only where that is known, 
   const before = process.cwd();
   process.chdir(disposable(t));
   t.after(() => process.chdir(before));
-  const refused = (pipes: () => string[]) => taskEndpoint("C:\\nowhere", { platform: "win32", env: { SystemRoot: "C:\\Windows" }, pipes, run: () => ({ code: 3, stdout: "" }) });
+  const refused = (pipes: () => string[], directory = "C:\\nowhere") => taskEndpoint(directory, { platform: "win32", env: { SystemRoot: "C:\\Windows" }, pipes, run: () => ({ code: 3, stdout: "" }) });
   const none = { code: "ENOENT", message: /^Private user-owned (directory|pipe) required\. There is none/ };
   const one = (what: string) => (error: NodeJS.ErrnoException) => error.code === undefined && error.message === `Private user-owned ${what} required`;
   assert.throws(() => refused(() => ["x"]).channel("client"), none);
   assert.throws(() => refused(() => ["x"]).directory(false), none);
   assert.throws(() => refused(() => ["x"]).directory(true), one("directory"));
   assert.throws(() => refused(() => ["x"]).channel("service"), one("pipe"));
+  // A pipe whose name has another case is there, and so may be a folder that cannot be looked at.
+  const { address } = refused(() => []);
+  assert.throws(() => refused(() => ["x", address.split("\\").at(-1)!.toUpperCase()]).channel("client"), one("pipe"));
+  assert.throws(() => refused(() => ["x"], "C:\\no\0where").directory(false), one("directory"));
   for (const pipes of [() => [], () => { throw Error("No list"); }]) assert.throws(() => refused(pipes).channel("client"), one("pipe"));
 });
 

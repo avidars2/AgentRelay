@@ -100,9 +100,11 @@ function partsOf(names: string[], platform: NodeJS.Platform) {
     if (/^[?.]$/.test(parts[0] ?? "")) parts = parts.slice(parts[1] === "unc" ? 2 : 1);
     parts = parts.map((part, index) => index === 0 && /^[a-z]$/.test(part) ? part + ":" : part);
   }
+  // Above a drive, or a server and its share, Windows goes no further up.
+  const top = !windows ? 0 : /^[a-z]:$/.test(parts[0] ?? "") ? 1 : 2;
   const way: string[] = [];
   for (const part of parts) {
-    if (part === "..") { if (way.length > (windows ? 1 : 0)) way.pop(); }
+    if (part === "..") { if (way.length > top) way.pop(); }
     else if (part !== ".") way.push(windows ? part.replace(/[. ]+$/, "") : part);
   }
   return way.join("/");
