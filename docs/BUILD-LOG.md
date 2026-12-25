@@ -820,3 +820,27 @@ records the change that raises it.
   look at messages, its next status or its next answer. Until then it can
   still send one message or go on with a task under the old prompt. Tiers,
   pause and freeze hold at once. This was so before the change.
+
+## 2026-12-25 · Trust can be removed without `--lan`
+
+On 24 December Avi decided that AR4 stays accepted as built, and that removing
+trust from a machine and forgetting it must also work without `--lan`. Both now
+do, on the Machines page.
+
+- **Network.** It stays closed without `--lan`. The other computer is not told.
+  It is refused when it next tries to connect.
+- **Credential store.** Without `--lan` the service uses it only to delete the
+  secret of that machine, when the operator asks for it, and never at a start.
+  It can delete no other kind of entry. If deleting fails, the machine stays listed
+  without trust, and the page and the history say so.
+- **Own computers.** The page also shows the mark of an own computer without
+  `--lan`, and it can be removed there.
+- **Tests.** Every test that runs the real command, the real connector or the
+  assembled service now has a stand-in for the store. Before, wrong code could
+  have reached the real Keychain from a test. During the work this happened a
+  few times with faults put in on purpose. By reading the code, the calls named
+  only entries that do not exist.
+- **Reviews.** A security review and a second read by Gemini are worked in.
+- **Checks on one Mac.** Root tests 1197 of 1197, dashboard unit tests
+  1152 of 1152, e2e smoke 130 of 130, all with a stand-in store.
+- **Not run.** The real Keychain, Windows, and two real computers.

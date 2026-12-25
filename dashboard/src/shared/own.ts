@@ -22,6 +22,10 @@ export function ownStatus({ name, own, trust, connected }: Machine): OwnStatus |
   if (own.there) return { label: "Marked on both", tone: "neutral", detail: "The two computers are still telling each other. It counts in a moment." };
   if (own.there === false) return { label: "Marked here only", tone: "warn",
     detail: `${name} has no mark for this computer, so nothing has changed. Open the dashboard on ${name}, go to Machines and mark this computer there too.` };
+  // This computer listens to no other and calls none, as without --lan.
+  if (connected === null) return { label: "Marked here", tone: "warn",
+    detail: `This computer has no connection to other machines now, so the wider rights of ${name} do not work. ` +
+      "They can come back when AgentRelay starts with --lan, unless you remove the mark or the trust." };
   return connected
     ? { label: "Marked here", tone: "warn", detail: `${name} has said nothing about its mark. It may have an older AgentRelay. Then the rules for any paired computer hold.` }
     : { label: "Marked here", tone: "neutral", detail: `${name} is not connected, so its side is not known now. Nothing passes until it is connected and says that it has the mark.` };

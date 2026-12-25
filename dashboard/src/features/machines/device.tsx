@@ -4,7 +4,7 @@ import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
-import { agentsOn, identityCase, trustStop, type IdentityCase } from "./status";
+import { agentsOn, closedOff, identityCase, trustStop, type IdentityCase } from "./status";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 
@@ -160,13 +160,25 @@ function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean
     }} />;
 }
 
+// Without pairing AgentRelay uses the credential store for nothing else, so the
+// question of the system would come as a surprise.
+const Secret = ({ name }: { name: string }) => <li>AgentRelay also deletes the stored secret of {name} from the credential
+  store of this computer. The system may ask you to unlock it.</li>;
+
 function RemoveTrust({ machine }: { machine: Machine }) {
-  return <GatedAction kind="device" triggerTone="danger" tone="danger"
+  // It only takes trust away, so the service takes it also while pairing is off.
+  return <GatedAction kind="device" always triggerTone="danger" tone="danger"
     label={`Remove trust in ${machine.name}`} title={`Remove trust in ${machine.name}`} confirm="Remove trust"
     impact={seen => {
+      const closed = closedOff(seen, find(seen, machine) ?? machine);
       return <ul>
-        <li>{machine.name} is no longer trusted and is disconnected.</li>
+        {closed ? <>
+          <li>{machine.name} is no longer trusted. This computer has no connection to other machines now, so {machine.name} is
+            not told and still lists this one as paired. It is refused when it next tries to connect.</li>
+          <Secret name={machine.name} />
+        </> : <li>{machine.name} is no longer trusted and is disconnected.</li>}
         <Ended seen={seen} machine={machine} />
+        {find(seen, machine)?.own?.here && <li>Your mark for {machine.name} as your own computer ends too.</li>}
         {find(seen, machine)?.identityWarning && <li>Both keys are refused from then on, the trusted one and the
           other one that was shown. The warning ends.</li>}
         <li>It cannot return until you forget it and pair it again.</li>
@@ -177,7 +189,7 @@ function RemoveTrust({ machine }: { machine: Machine }) {
 
 function Forget({ machine }: { machine: Machine }) {
   const trusted = machine.trust === "paired" || machine.trust === "changed";
-  return <GatedAction kind="device" triggerTone="danger" tone="danger"
+  return <GatedAction kind="device" always triggerTone="danger" tone="danger"
     label={`Forget ${machine.name}`} title={`Forget ${machine.name}`} confirm="Forget machine"
     gate={trusted ? { available: false, reason: `Remove trust in ${machine.name} before you forget it.` } : undefined}
     impact={seen => {
@@ -188,6 +200,10 @@ function Forget({ machine }: { machine: Machine }) {
           those that you revoked here before.</li>}
         {machine.trust === "revoked" && <li>The block on its key ends. The same key can ask again under any name
           and could then be approved again.</li>}
+        {machine.trust === "revoked" && <>
+          {closedOff(seen, find(seen, machine) ?? machine) && <Secret name={machine.name} />}
+          <li>If its stored secret cannot be deleted, {machine.name} stays listed without trust, and you can try again.</li>
+        </>}
         {agents.length > 0 && <li>{names(agents)} {agents.length === 1 ? "stays" : "stay"} listed without a
           machine. Their tasks stay assigned until you move them.</li>}
         <li>Pairing it again later restores no working session.</li>
@@ -203,15 +219,17 @@ export function DeviceActions({ machine }: { machine: Machine }) {
     const reason = trustStop(view);
     return <>
       <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>
-      {reason !== null && <p className="callout" data-tone="warn"><strong>You cannot change trust in other machines
-        now.</strong> {reason}</p>}
+      {reason !== null && <p className="callout" data-tone="warn"><strong>You cannot trust other machines
+        now.</strong> {reason} You can still remove trust in a machine and forget it.</p>}
     </>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
   const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));
   return <div className="device-actions">
-    <Reasons kinds={["device"]} except={connection.state === "online" && machine.identityWarning
-      ? "You can still keep the current identity." : undefined} />
+    <Reasons kinds={["device"]} except={connection.state !== "online" ? undefined
+      : !trusted ? "You can still forget this machine."
+      : machine.identityWarning ? "You can still keep the current identity, or remove trust and then forget this machine."
+      : "You can still remove trust and then forget this machine."} />
     <div className="session-actions">
       {machine.trust === "unpaired" && <Approve machine={machine} as="trust" offered />}
       {trusted && <KeepIdentity machine={machine} offered={is("new", "returned")} />}

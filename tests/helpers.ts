@@ -26,6 +26,12 @@ export function installedPackages() {
   }
 }
 
+// The first arguments of node for a program that could reach the credential store of this
+// computer: no-store.ts runs in it before anything else.
+export function noStore(query = "") {
+  return ["--import", new URL("./no-store.js" + query, import.meta.url).href];
+}
+
 // Limit cleanup to the child this test spawned. An unresponsive service
 // must not keep the runner alive after a failed assertion or timeout.
 export function cleanupChild(t: TestContext, child: ChildProcess) {
