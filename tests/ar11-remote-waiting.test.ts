@@ -1,14 +1,14 @@
 // #49, step 3. The waiting room: what may come on a locked page and before the first view,
 // how long it lasts, the line that a revoke takes away from the door, and the whole on the
 // real service's end of the sealed channel. Also what a remote browser can do to the log.
-import { action, freeze, laptopId, phoneId, right, sha256, signInKit, thaw, turn, wrong, type Tab } from "./ar11-remote-sign-in-kit.js";
+import { action, factsFrom, freeze, laptopId, phoneId, right, sha256, signInKit, thaw, turn, wrong, type Tab } from "./ar11-remote-sign-in-kit.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { beforeFirstView, earlyTexts } from "../dashboard/src/live/contracts/channel.js";
 import type { ServiceEnd } from "../src/dashboard/remote/channel.js";
 import type { Page } from "../src/dashboard/remote/browsers.js";
 import { keep, keptEvents, keptOfOne, type Entry } from "../src/dashboard/remote/records.js";
-import { mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
+import { enrolFrame, mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
 import { wrap, type Line } from "../src/dashboard/remote/wrapper.js";
 import { service, shake } from "./ar11-ends-kit.js";
 import { id, minute, type World } from "./ar11-remote-kit.js";
@@ -26,6 +26,12 @@ test("one list has the kinds before the first view, and it is the one of the cha
   assert.deepEqual(kinds("signed_in"), [...beforeFirstView]);
   assert.deepEqual(kinds("signed_in", "door"), ["intent"]);
   assert.deepEqual(kinds("locked"), ["revoke_all", "prove_begin", "prove"]);
+  // Those of an enrolment pass nowhere else, and nothing else passes there.
+  assert.deepEqual([kinds("enrolment"), kinds("enrolment", "enrol")], [["enrol_key", "enrol_proof", "enrol_cancel"], ["enrol_key", "enrol_proof", "enrol_cancel"]]);
+  for (const type of ["enrol_key", "enrol_proof", "enrol_cancel"]) {
+    assert.deepEqual([mayWait("enrolment", sized({ type }, 8_192)), mayWait("enrolment", sized({ type }, 8_193)), ownFrame(text({ type })), enrolFrame(text({ type }))?.type], [true, false, null, type]);
+  }
+  for (const type of [...beforeFirstView, "beat", "toString"]) assert.deepEqual([mayWait("enrolment", text({ type, purpose: "sign_in" })), enrolFrame(text({ type }))], [false, null], type);
   assert.deepEqual(earlyTexts, { most: 32, bodyBytes: 8_192 });
 });
 
@@ -340,8 +346,11 @@ test("on the real channel the size, the number and the kinds hold before the fir
     await many.say(signIn);
     assert.equal(many.end.ending!.by, "early");
     const plain = await sealed(t, signedIn);
-    await plain.say({ type: "intent", id: 1, body: freeze() });
-    assert.deepEqual([plain.end.ending?.by, plain.texts().at(-1)!.type, plain.kit.acts.calls], signedIn ? [undefined, "reply", []] : ["early", "account", []]);
+    // Freezing is free for a signed-in browser. A locked page has no door.
+    const body = freeze();
+    await plain.say({ type: "intent", id: 1, body });
+    assert.deepEqual([plain.end.ending?.by, plain.texts().at(-1)!.type, plain.kit.acts.calls],
+      signedIn ? [undefined, "reply", [JSON.parse(body)]] : ["early", "account", []]);
   }
   // A goodbye in the turn of the arrival goes after the welcome.
   for (const signedIn of [true, false]) {
@@ -381,7 +390,7 @@ test("a revoke in any turn between the write of a proof and its answer is a chan
 async function proving(of: World, browser: string) {
   const { createProofs } = await import("../src/dashboard/remote/proofs.js");
   const { parseIntent } = await import("../src/dashboard/actions/schema.js");
-  const proofs = createProofs({ state: of.state, read: parseIntent, working: () => null, clock: () => of.clock.now, steady: () => of.steady.now });
+  const proofs = createProofs({ state: of.state, read: parseIntent, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => of.steady.now });
   return { proofs, channel: { browser, handshake: sha256("x"), session: null, isOpen: () => true } };
 }
 
@@ -428,4 +437,7 @@ test("the log has places for what the machine did, and others for what came from
   const one = keep(far.slice(0, 7));
   assert.deepEqual(one.map(({ at }) => at), [2, 3, 4, 5, 6]);
   assert.deepEqual(keep(here.slice(0, 3)), here.slice(0, 3));
+  // A watcher that always throws names no browser, and pushes nothing out either.
+  const failed = Array.from({ length: 300 }, (_, i) => entry("watcher_failed", null, i));
+  assert.deepEqual(keep([...here.slice(0, 3), ...failed]), [...here.slice(0, 3), ...failed.slice(-keptOfOne)]);
 });

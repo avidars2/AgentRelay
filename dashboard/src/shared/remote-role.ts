@@ -1,0 +1,183 @@
+import type { Address, IntentBody, Role, Tier, WakeSetting, WorkspaceView } from "../contracts.js";
+import { isHidden } from "./secret.js";
+
+// What a remote browser may do freely, with a proof, or only at the machine (#50). The service
+// asks this with its stored facts and decides. The page asks it with the facts of its view to
+// label its buttons, and that answer decides nothing.
+
+// A proof: the passkey or the password of the operator, for this one action.
+export type Need = "nothing" | "proof" | "machine";
+
+// What is stored now. A missing fact never makes a move free.
+export type Facts = {
+  now: number;
+  // When its working session ends. 0 once it was closed. Null: none is stored.
+  endOf(agentId: string): number | null;
+  // Null once its access was revoked.
+  agentOf(agentId: string): { role: Role; tier: Tier } | null;
+  // Paused here or at its home computer, ended, or on a machine that has no trust, is frozen or
+  // cannot say whether it is. Null: not known.
+  stoppedOf(agentId: string): boolean | null;
+  // Null: no limit is stored.
+  limitOf(from: Role, to: Role): Tier | null;
+  // The newest version. hidden: a text that the approval page shows is masked for a remote browser.
+  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean } | null;
+  // Whether a message goes to another computer of the operator, where it could lift limits.
+  // keeps_limits: it does, and that computer knows how to lift none. "yes" also when nothing
+  // is known, and for a role that nobody holds.
+  elsewhere(to: Address): "no" | "keeps_limits" | "yes";
+  wakeOf(agentId: string): WakeSetting | null;
+  numberOf(name: "wake_total" | "chain" | "write_limit"): number | null;
+  // Null: without a limit. Undefined: not known.
+  restarts(): number | null | undefined;
+};
+
+// A move is one kind of action in one direction. A move that no decision of the operator names
+// is at the machine.
+export const remoteNeeds = {
+  freeze_on: "nothing", freeze_off: "proof",
+  pause_on: "nothing", pause_off: "proof",
+  deny: "nothing", approve: "proof", approve_hidden: "machine",
+  later_end: "proof", earlier_end: "machine", session_unknown: "machine",
+  revoke: "nothing", create: "nothing", correct: "nothing", cancel: "nothing",
+  handoff_same: "nothing", handoff_stopped: "proof", handoff_looser: "proof", handoff_unknown: "machine",
+  // At the machine until a message from afar lifts no limit any more.
+  message: "machine", message_elsewhere: "machine", message_secret: "machine",
+  grant: "machine", tier_higher: "machine", tier_lower: "machine", route_looser: "machine", route_stricter: "machine",
+  role_primary: "machine", role_other: "machine", replace: "machine",
+  deliver: "machine", interrupt: "machine", retire: "machine",
+  // verify must never be free. It runs the command that confirms the operator's own check, which
+  // costs a proof as an approval.
+  verify: "machine",
+  resolve: "machine", reconcile: "machine",
+  wake_less: "machine", wake_more: "machine", wake_all_off: "machine", wake_all_on: "machine",
+  wake_total_less: "machine", wake_total_more: "machine", chain_shorter: "machine", chain_longer: "machine",
+  write_limit_less: "machine", write_limit_more: "machine", own_restarts_less: "machine", own_restarts_more: "machine",
+  unattended_off: "machine", unattended_on: "machine", chain_resume: "machine", inbox_hold: "machine", text_wait: "machine",
+  forget_folder: "machine", role_prompt: "machine", role_reminder: "machine",
+  device_revoke: "machine", device_trust: "machine", device_forget: "machine", device_accept_change: "machine",
+  device_own: "machine", device_disown: "machine"
+} as const satisfies Record<string, Need>;
+export type Move = keyof typeof remoteNeeds;
+
+// The same value again counts as the stricter move, so a retry is judged like the first attempt.
+const notMore = (asked: number, stored: number | null) => stored !== null && asked <= stored;
+
+// No default, so a new kind stops the build. At run time a kind that is not known gives
+// undefined, and whoever asks has to take that as "machine".
+export function moveOf(body: IntentBody, facts: Facts): Move {
+  switch (body.kind) {
+    case "freeze": return body.enabled ? "freeze_on" : "freeze_off";
+    case "pause": return body.paused ? "pause_on" : "pause_off";
+    case "decide": return !body.approved ? "deny" : facts.taskOf(body.taskId)?.hidden === false ? "approve" : "approve_hidden";
+    case "session": {
+      const end = facts.agentOf(body.agentId) ? facts.endOf(body.agentId) : null;
+      return end === null ? "session_unknown" : facts.now + body.durationMs > end ? "later_end" : "earlier_end";
+    }
+    case "handoff": {
+      const owner = facts.taskOf(body.taskId)?.owner, target = facts.agentOf(body.target);
+      if (!owner || target?.role !== "builder") return "handoff_unknown";
+      const from = facts.agentOf(owner);
+      // C is the loosest tier. Without the old owner nothing safe is left to compare with.
+      if (from?.role !== "builder" || target.tier > from.tier) return "handoff_looser";
+      // It starts work that was stopped, as resuming or extending would.
+      return facts.stoppedOf(owner) === false ? "handoff_same" : "handoff_stopped";
+    }
+    case "message": return body.secretConfirmedFor !== undefined ? "message_secret"
+      : facts.elsewhere(body.to) === "no" ? "message" : "message_elsewhere";
+    case "tier": {
+      const held = facts.agentOf(body.agentId);
+      return held && body.tier <= held.tier ? "tier_lower" : "tier_higher";
+    }
+    case "route": {
+      // Without a limit no message passes, as if it were stricter than A. For tasks it is the
+      // other way round, as with C. Stricter is only what is not looser for either.
+      const stored = facts.limitOf(body.from, body.to);
+      return (body.tier === null ? stored === null || stored === "C" : body.tier <= (stored ?? "A")) ? "route_stricter" : "route_looser";
+    }
+    case "role": return body.primary ? "role_primary" : "role_other";
+    case "wake": {
+      // "Off" can carry a higher number, and that number is stored.
+      const stored = facts.wakeOf(body.agentId);
+      return stored && notMore(body.perHour, stored.perHour) && (!body.enabled || stored.enabled) ? "wake_less" : "wake_more";
+    }
+    case "wake_all": return body.enabled ? "wake_all_on" : "wake_all_off";
+    case "wake_total": return notMore(body.perHour, facts.numberOf("wake_total")) ? "wake_total_less" : "wake_total_more";
+    case "chain": return notMore(body.limit, facts.numberOf("chain")) ? "chain_shorter" : "chain_longer";
+    case "write_limit": return notMore(body.limit, facts.numberOf("write_limit")) ? "write_limit_less" : "write_limit_more";
+    case "own_restarts": {
+      // Without a limit is the loosest value, so it counts as more, also when it is stored already.
+      const stored = facts.restarts();
+      return body.perHour !== null && stored !== undefined && (stored === null || body.perHour <= stored) ? "own_restarts_less" : "own_restarts_more";
+    }
+    case "unattended": return body.hours === null ? "unattended_off" : "unattended_on";
+    case "device": return `device_${body.action}`;
+    case "revoke": case "create": case "correct": case "cancel": case "grant": case "replace": case "deliver": case "interrupt":
+    case "retire": case "verify": case "resolve": case "reconcile": case "chain_resume": case "inbox_hold": case "text_wait":
+    case "forget_folder": case "role_prompt": case "role_reminder": return body.kind;
+  }
+}
+
+// The same facts as far as a view has them. The view keeps the last role and tier of an agent
+// whose access was revoked, and gives it no session. Here it counts as unknown, as in the store.
+export function factsOfView(view: WorkspaceView, now: number): Facts {
+  const agent = (id: string | undefined) => view.agents.find(item => item.id === id && item.session !== null);
+  // As the page names somebody, also without access. Without an entry it shows the id.
+  const nameOf = (id: string | null) => view.agents.find(item => item.id === id)?.name ?? id;
+  const place = (id: string | undefined) => {
+    const kind = agent(id)?.kind;
+    return kind === "guest" || kind === "client" ? "no" : "yes";
+  };
+  return {
+    now,
+    endOf(id) { const end = agent(id)?.session?.expires; return end === undefined ? null : end <= now ? 0 : end; },
+    agentOf(id) { const held = agent(id); return held ? { role: held.role, tier: held.tier } : null; },
+    stoppedOf(id) {
+      const held = agent(id);
+      if (!held?.session) return null;
+      const machine = view.machines.find(item => item.id === held.machine);
+      return held.session.expires <= now || held.session.paused || held.home?.paused === true ||
+        // The view does not say yet that another computer is frozen. The service asks for a proof then.
+        (held.machine !== null && !(machine && (machine.host || (machine.trust === "paired" && machine.connected === true))));
+    },
+    limitOf: (from, to) => view.routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null,
+    taskOf(id) {
+      const task = view.tasks.find(item => item.id === id);
+      return task ? { version: task.version, owner: task.owner, hidden: [task.title, task.instruction, task.alternative, task.report, task.evidence,
+        task.repository, task.milestone, ...task.resources, nameOf(task.origin), nameOf(task.owner),
+        nameOf(view.agents.find(item => item.primary && item.role === "builder")?.id ?? null)].some(isHidden) } : null;
+    },
+    // The view does not say which computer knows how to lift no limit.
+    elsewhere: to => to.kind === "agent" ? place(to.id)
+      : to.kind === "group" ? to.ids.every(id => place(id) === "no") ? "no" : "yes"
+        : place(view.agents.find(item => item.primary && item.role === to.role)?.id),
+    wakeOf: id => agent(id)?.wake ?? null,
+    numberOf: name => (name === "wake_total" ? view.waking?.total.perHour
+      : name === "chain" ? view.chains?.limit : view.chains?.perAgent) ?? null,
+    restarts: () => view.own?.restarts
+  };
+}
+
+const tier = "It decides how much agents may do without asking you.", chat = "It decides which chat directs or takes the work.";
+const limits = "These limits hold agents back while you are away.", trust = "Trust in a computer is given, changed and taken away only there.";
+const words = "They tell every chat with that role what to do.", settling = "Settling this task is not open to a remote browser yet.";
+// Why a move is only at the machine, for the page. "There" is the machine. A plain message has
+// no reason, because it stays there only until a message from afar lifts no limit.
+export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
+  grant: "A new working session gives a chat access. Start it there.",
+  tier_higher: tier, tier_lower: tier, route_looser: tier, route_stricter: tier,
+  role_primary: chat, role_other: chat, replace: chat,
+  earlier_end: "From here you can only set a later end. To stop this agent now, pause it or revoke its access.",
+  session_unknown: "This agent has no working session here. A new one starts only there.",
+  approve_hidden: "Part of this request is hidden from a remote browser. Read it there. You can still reject it here.",
+  message_secret: "A message that looks like it holds a secret is confirmed only there.",
+  message_elsewhere: "This agent is on another computer, or it is not known where it is. A message from here could lift limits there.",
+  handoff_unknown: "The task or the new owner is not known here any more.",
+  device_revoke: trust, device_trust: trust, device_forget: trust, device_accept_change: trust, device_own: trust, device_disown: trust,
+  wake_less: limits, wake_more: limits, wake_all_off: limits, wake_all_on: limits, wake_total_less: limits, wake_total_more: limits,
+  chain_shorter: limits, chain_longer: limits, chain_resume: limits, write_limit_less: limits, write_limit_more: limits,
+  own_restarts_less: limits, own_restarts_more: limits, unattended_off: limits, unattended_on: limits,
+  inbox_hold: limits, text_wait: limits, forget_folder: limits,
+  role_prompt: words, role_reminder: words,
+  deliver: settling, interrupt: settling, retire: settling, verify: settling, resolve: settling, reconcile: settling
+};

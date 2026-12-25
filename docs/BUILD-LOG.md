@@ -1623,6 +1623,181 @@ four files passed, 84 of 84.
 
 Next permitted step: the review of this one.
 
+## 2026-12-25 · AR11.5 step 1: the rule for a remote browser
+
+Scope: the first step of #50, on `feat/ar11-50-step1-rule`, for `epic/ar11`. The owner allowed 11.5
+to be designed and built on that branch, and the brief says so now. Nothing in the program reaches
+this code.
+
+- `dashboard/src/shared/remote-role.ts` turns an action and a few facts into one of 61 moves. A
+  table says what each move needs: 8 are free, 6 need one proof and 47 are only at the machine. A
+  move that no decision of the owner names is at the machine.
+- `src/dashboard/remote/role.ts` reads those facts from the store at each question and keeps none.
+  A missing fact never makes a move free.
+- `proofs.ts` asks the rule at `prove_begin` and again at the door. An action without a proof passes
+  only when its move is free. A move that is free or at the machine gets no request for a proof.
+- A handoff names no policy version. So its request keeps the one of `prove_begin`, and any change
+  of a rule until the door ends the proof.
+- `secret.ts` can mask a text as the service masks a message. A request with a hidden part can be
+  rejected from afar and approved only at the machine.
+- Every refusal keeps the one general sentence. The reasons are written and nothing sends them yet.
+
+This takes away one of the four barriers of part 4: until now four actions passed, each with a proof.
+Three stay. The start file passes nothing on, the door has no rule by default, and no stored setting
+turns remote access on.
+
+Two of the facts differ from the prototype of the design, because the page shows more than the newest
+version of a task. The note beside a request can be older than that version, and a task without a
+title is called by its id. The rule looks at both.
+
+Checks on this revision: both typechecks pass, all 474 `ar11` tests, the full root suite with 1,719
+tests and none skipped, and all 1,158 unit tests of the dashboard. 35 faults were planted one at a
+time in copies of the built files, and the 16 new tests saw each of them.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled
+program, because nothing joins them yet.
+
+Until step 3 a resume with a proof still starts the chains again that a limit had stopped. Every
+message stays at the machine until then.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 1: the fixes after the review
+
+Scope: the security review of `cd2bf70` and a second reading by another model, on the same branch,
+after `epic/ar11` with steps 5 and 6 of part 3 was merged into it.
+
+- An approval page names who asks and who gets the task. A name can look like a token, and then it is
+  masked from afar. Such a request is now approved only at the machine, as with a hidden text.
+- A builder whose computer is frozen counts as stopped, so handing its work on needs a proof. The
+  service forgets that freeze when the link to the computer ends. So a computer that is not linked
+  counts as "not known", and that needs a proof too.
+- `prove_begin` always keeps the policy version of that moment. It refuses an action that names
+  another version of the rules or of the task, also one that does not exist yet. A task that changed
+  after the proof is refused at the door.
+- New tests also cover a machine without trust in the view, a result report after an older note with a
+  secret, a session of tier C that ends between the prompt and the door, and a shared file that would
+  hand the rule on.
+- `AGENTS.md` and the roadmap say that part 5 is open as well.
+
+A rule or a task that changes after the proof now gives the general sentence. Before, the action layer
+could say that the rules had changed.
+
+Checks: both typechecks pass, all 561 `ar11` tests and all 1,806 tests of the full root suite, none
+skipped. In the run of the dashboard's unit tests 1,235 of 1,236 passed. The one that failed,
+"a live page never loads the preview", found an empty page after its limit of three seconds. Its file
+alone passes in 1.4 seconds, and no page loads the rule yet. 59 planted faults were each caught, one of
+them only after an assertion was added. Not run: a browser, a real passkey, the browser checks, Windows.
+
+The view has no field for a frozen computer yet, so the page calls such a handoff free and the service
+refuses it. Step 2 adds the field.
+
+Next permitted step: a look at these fixes, then step 2.
+
+## 2026-12-25 · AR11.4 step 4a: enrolling a remote browser, on the service's side
+
+Scope: the first half of the fourth step of #49, on `feat/ar11-49-step4a-enrolment`, for
+`epic/ar11`. It is the service's side only. The local route and the screens are step 5, the page is
+step 6, and the handshake of an enrolment is step 7. Nothing in the product calls it.
+
+- `enrol-link.ts` has what is shown and compared: the one-time link, the two values that both ends
+  derive from its secret, the fingerprint, and the rules for a name.
+- `enrol.ts` has the enrolment itself. The computer makes a link, which lives five minutes until a
+  browser uses it. The first key that completes a handshake with it owns it, and has five minutes
+  more. A new link, a closed dialog and 90 seconds without a look at it end it. It is only in memory.
+- The browser makes a passkey and uses it once, or chooses the password. Then its key and its passkey
+  are fixed, and only then does the computer show three of the five groups of the fingerprint. The
+  operator types the other two. The third wrong try ends the enrolment.
+- Only that confirmation makes a row. `state.ts` writes the browser's secret to the credential store,
+  looks again, and stores the row with both seals in one transaction. A browser that is replaced ends
+  in the same transaction. Whatever fails or happens meanwhile, nothing is added and nothing is left.
+- An enrolment gives no session, no view and no action. A browser with a passkey is signed in when it
+  connects afterwards, because the first use of the passkey counts as its first proof. Its 30 days
+  count from that use. One with the password starts on the locked page.
+- There are at most eight enrolled browsers, suspended ones included. The ninth is refused before
+  there is a link. No browser is enrolled for the password while none can be used.
+- A second key with the right secret ends the enrolment for both. The log gets one entry for each such
+  link and keeps five. The number since the start is counted beside it.
+- A revoke, a lock, "off" and every other change of the state end an enrolment in the same turn, and
+  the browser is told. For this `guard.ts` tells whoever asked that something changed.
+
+Changed in the earlier steps: `waiting.ts` has the three messages of an enrolment in its one list, and
+no enrolled browser may send them. The state now calls `onProven` in the turn in which it stores a
+proof, and `browsers.ts` looks at the sign-in there. So the steady 30 days begin with the write also
+when the page is gone by then. This was open from step 3.
+
+Taken for now, where the design left it open:
+
+- The operator can confirm only while the browser is connected. A phone that slept connects again and
+  the enrolment goes on.
+- Every wrong answer of a browser ends the enrolment. A message of another kind ends only the connection.
+- The first key that completes the handshake keeps the link, also when its line breaks under the first
+  message.
+- The code to type instead of a link is not built. The design recommends "not now", and the owner has
+  not answered.
+
+In copies of the built files, 135 protections were taken out or weakened, one at a time. A test fails for
+123. The other 12 have a second check behind them or only save work or memory.
+
+Root typecheck passed. The full root suite ran twice. In the first run 1,716 of 1,717 tests passed. The
+other one holds that only the two ends of the channel import `seal.ts`, and `enrol-link.ts` did. It now
+derives the two public keys itself, and in the second run all 1,717 passed, 496 of them for `ar11`. The
+two new test files have 39 tests. The dashboard was not touched and its tests were not run.
+
+Not run: a browser, a real passkey, a phone, the real credential store, Windows, and a hostile relay. The
+test on the real channel uses the handshake of an enrolled browser, because that of an enrolment
+does not exist yet.
+
+Owed by later steps of #49:
+
+- Step 4b: `revoke` and `remove` need nothing for an enrolment. A changed page address has to call
+  `guard.rise()`, which ends one. The time of a removal still needs the check `wholeTime`, also when it
+  comes from a replacement.
+- Step 5: the local route calls `start`, `show`, `confirm` and `cancel`. It asks `show` once a second and
+  shows the link only from the answer of `start`.
+- Step 6: the page counts 120 seconds for each question and connects again when they are over. A late
+  answer ends the enrolment. It shows its fingerprint only after `enrol_wait`.
+- Step 7: the handshake with the key that `meet` gives, the list of knocks from `digests` and the state,
+  and `enrolments.stop()` before `browsers.stop()`. Whoever makes the state joins `onLost` and `onProven`.
+- Step 9: the messages, the two labels, the fingerprint and the form of the link belong in the protocol.
+
+A security review said "ready with notes", and another model read the code too. What changed after them:
+
+- What a watcher of `guard.ts` throws no longer stops a revoke, a lock, a removal, a sign-out, "off" or a
+  stop. It cannot happen with the one watcher that there is. The log gets `watcher_failed`, without the
+  words of the error, with the next write or at the stop.
+- While a row of the database is damaged, access is closed until the operator revokes, switches off or
+  starts over. Renaming a browser opened it again at the next start, and so did a removal. Both now
+  answer `damaged`. The removal was a gap of step 2.
+- A name needs a letter, a digit or a picture. Seven characters that show nothing are refused, and so are
+  a mark without a letter and more than three marks in a row. A name with letters of another script that
+  look the same is still possible.
+- A time that is none is refused before anything is written. The key of the handshake is cleared when an
+  enrolment ends. A comment says that a removed key or passkey is refused until 50 more were removed.
+- An enrolment that ends during the first message of a second connection now tells the first one.
+- `channel.md` says that `enrol_done` and `enrol_refused` are the goodbye of an enrolment.
+- Tests hold that neither the five minutes nor the three tries begin anew with a connection. Two weak
+  tests were repaired, and cases that nobody had tested were added.
+
+The fault runs were repeated with these changes. Of the first 135 faults 129 still fit the code, and tests
+catch 117 of them. The same 12 as before are left. Of 47 new ones 45 are caught. One of the other two saves
+a needless write, and the second is the clearing of the key, which no test can see.
+
+With `epic/ar11` merged, both typechecks passed and the full root suite passed with 1,750 tests. After it
+one test of the stored state was made stricter, and the 505 tests for `ar11` passed again.
+
+A check of these changes found one more gap. A damaged row that was found after a revoke, a lock or "off"
+left only starting over, because a second revoke or "off" wrote nothing. Now each of them lifts the lock in
+every mode, and access stays closed. An "i" or a "j" with one more dot counts as the plain letter when two
+names are compared. Two protections of this round that had no test have one. Seven faults were planted in
+what changed, and a test fails for each.
+
+With `epic/ar11` merged again, now with the service's side of the link and the rule for a remote browser,
+both typechecks passed, the full root suite passed with 1,856 tests, 611 of them for `ar11`, and the
+dashboard's 1,236 unit tests passed.
+
+Next permitted step: step 4b.
+
 ## 2026-12-25 · AR11.3 step 7: the attack kit
 
 Scope: step 7 of #48, on `feat/ar11-step7-attack-kit` for `epic/ar11`. Tests only. No product file changed.

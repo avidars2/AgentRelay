@@ -139,18 +139,19 @@ test("a proof on a signed-in page moves the end of the running session, and no p
   assert.deepEqual([page.ends, other.ends], [["expired"], ["expired"]]);
 });
 
-test("a plain action runs in no state, before, during and after a proof for the same text", async t => {
+test("a plain action that needs a proof runs in no state, before, during and after a proof for the same text", async t => {
   const kit = await signInKit(t), { tab, acts } = kit;
   const page = tab(), body = thaw();
   let number = 0;
-  const plain = async (text = body) => {
+  const plain = async (text = body, status = 403) => {
     page.send({ type: "intent", id: ++number, body: text });
     await turn();
-    assert.deepEqual([page.last("reply")!.id, page.last("reply")!.status], [number, 403]);
+    assert.deepEqual([page.last("reply")!.id, page.last("reply")!.status], [number, status]);
   };
   // Also before the first view.
   await plain();
-  await plain(freeze());
+  // One that is free runs, also then.
+  await plain(freeze(), 200);
   page.view();
   await plain();
   kit.ask(page, body);
@@ -159,8 +160,8 @@ test("a plain action runs in no state, before, during and after a proof for the 
   await turn();
   assert.equal(page.last("outcome")!.status, 200);
   await plain();
-  assert.deepEqual([acts.calls.length, page.ends], [1, []]);
-  // An action that needs more than these three kinds is refused before the touch.
+  assert.deepEqual([acts.calls.length, page.ends], [2, []]);
+  // For one that is free no proof is taken, and that is said before the touch.
   kit.ask(page, freeze());
   assert.deepEqual(page.frames.at(-1), refused);
 });

@@ -11,9 +11,10 @@ import type { ProofNote } from "../dashboard/src/live/contracts/service.js";
 import { parseIntent } from "../src/dashboard/actions/schema.js";
 import { createRequests, type MayAct, type Proof } from "../src/dashboard/host/requests.js";
 import type { Session } from "../src/dashboard/host/sessions.js";
-import { createProofs, lifeFrom, requestMs, type Begun, type ProofChannel, type ProofResult, type Working } from "../src/dashboard/remote/proofs.js";
+import { createProofs, lifeFrom, requestMs, type Begun, type ProofChannel, type ProofResult } from "../src/dashboard/remote/proofs.js";
 import { sealHolds } from "../src/dashboard/remote/secrets.js";
 import { device, enrol, id, minute, names, ready, addresses, world, type Making, type World } from "./ar11-remote-kit.js";
+import { factsFrom, type Working } from "./ar11-remote-sign-in-kit.js";
 
 const right = "seven quiet herons at noon", wrong = "seven quiet herons at dusk";
 const [phoneId, laptopId] = [id(1), id(2)];
@@ -33,7 +34,7 @@ async function kit(t: TestContext, count = 2) {
   const of = await ready(t, count, true, { password: right, tries: 0, passkeyOf: number => number === 1 ? phone.row() : device().row() });
   const working = new Map<string, Working>([["builder", { expires: of.clock.now + 60 * minute, tier: "B" }]]);
   const times = { clock: () => of.clock.now, steady: () => of.steady.now };
-  const proofs = createProofs({ state: of.state, read: parseIntent, working: agent => working.get(agent) ?? null, ...times });
+  const proofs = createProofs({ state: of.state, read: parseIntent, facts: factsFrom(times.clock, working), policy: () => 1, ...times });
   const sessions = new Map<string, Session>();
   const sessionOf = (browser: string) => {
     if (!sessions.has(browser)) sessions.set(browser, { id: browser, transport: "relay", expires: of.clock.now + 30 * 24 * 60 * minute });
@@ -188,7 +189,7 @@ test("an action without a proof or with a made-up one does not run", async t => 
 test("the kept action cannot be changed after the touch, at any depth", async t => {
   const { tab, proofs, touch, act, ran, of } = await kit(t);
   const body = approve();
-  const deep = createProofs({ state: of.state, working: () => null, clock: () => of.clock.now, steady: () => of.steady.now,
+  const deep = createProofs({ state: of.state, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => of.steady.now,
     read: input => ({ intent: { ...(input as object), inner: { list: [{ a: 1 }] } } as never }) });
   const on = tab();
   const begun = deep.begin(on, { type: "prove_begin", purpose: "action", body });
@@ -222,7 +223,7 @@ test("what can be refused without a proof is refused before the operator touches
   for (const [why, body] of cases) refused(begin(tab(), body), why);
   // Deeper, and in the name of a field. Nobody reads that action.
   let read = 0;
-  const lax = createProofs({ state: of.state, working: () => null, clock: () => of.clock.now, steady: () => 1,
+  const lax = createProofs({ state: of.state, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => 1,
     read: () => { read++; return { intent: JSON.parse(thaw()) }; } });
   const ask = (body: string) => lax.begin(tab(), { type: "prove_begin", purpose: "action", body });
   for (const body of ['{"a":["\\ud800"]}', '{"a":{"b":"x\\uDC00"}}', '{"\\ud800":1}', '["\\udfff\\ud800"]']) refused(ask(body), "form");
@@ -254,8 +255,8 @@ test("what can be refused without a proof is refused before the operator touches
   assert.equal(begin(tab(), extend(1_800_000)).ok, true);
   working.set("builder", { expires: of.clock.now, tier: "B" });
   assert.equal(begin(tab(), extend(1_800_000)).ok, true);
-  const failing = createProofs({ state: of.state, read: parseIntent, working: () => { throw Error("x"); }, clock: () => 1, steady: () => 1 });
-  refused(failing.begin(tab(), { type: "prove_begin", purpose: "action", body: extend(7_200_000) }), "form");
+  const failing = createProofs({ state: of.state, read: parseIntent, facts: () => { throw Error("x"); }, policy: () => 1, clock: () => 1, steady: () => 1 });
+  refused(failing.begin(tab(), { type: "prove_begin", purpose: "action", body: extend(7_200_000) }), "kind");
   const gone = tab();
   gone.open = false;
   refused(begin(gone, null), "not_now");
@@ -267,7 +268,7 @@ test("what can be refused without a proof is refused before the operator touches
 test("an action of 16,384 bytes may ask for a proof, one byte more is not even parsed", async t => {
   const { of, tab, refused } = await kit(t);
   let read = 0;
-  const proofs = createProofs({ state: of.state, working: () => null, clock: () => of.clock.now, steady: () => of.steady.now,
+  const proofs = createProofs({ state: of.state, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => of.steady.now,
     read: input => { read++; return parseIntent(input); } });
   // Filled up with spaces.
   const sized = (bytes: number) => { const body = thaw(); return body + " ".repeat(bytes - Buffer.byteLength(body)); };
@@ -668,7 +669,7 @@ test("a proof that is stored is answered as one, also when its time runs out in 
   for (const browser of [phoneId, laptopId]) {
     // The clock passes the end as soon as the proof is stored.
     const steady = () => of.state.browser(browser)!.provenAt === of.clock.now ? 200_000 : 0;
-    const proofs = createProofs({ state: of.state, read: parseIntent, working: () => null, clock: () => of.clock.now, steady });
+    const proofs = createProofs({ state: of.state, read: parseIntent, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady });
     pass(of, 1_000);
     const on = tab(browser), body = thaw(), begun = proofs.begin(on, { type: "prove_begin", purpose: "action", body });
     const done = await proofs.prove(on, browser === phoneId ? touch(on, begun, body) : typed(begun));
@@ -682,11 +683,11 @@ test("a proof that is stored is answered as one, also when its time runs out in 
 
 test("whatever throws while the door asks is a no, and uses the proof up", async t => {
   const { of, tab, touch, ran, working } = await kit(t);
-  let broken: "working" | "clock" | null = null;
+  let broken: "facts" | "clock" | null = null;
   const proofs = createProofs({ state: of.state, read: parseIntent, steady: () => of.steady.now,
-    working: agent => { if (broken === "working") throw Error("x"); return working.get(agent) ?? null; },
+    facts: () => { if (broken === "facts") throw Error("x"); return factsFrom(() => of.clock.now, working)(); }, policy: () => 1,
     clock: () => { if (broken === "clock") throw Error("x"); return of.clock.now; } });
-  for (const what of ["working", "clock"] as const) {
+  for (const what of ["facts", "clock"] as const) {
     const on = tab(), body = extend(7_200_000);
     const done = await proofs.prove(on, touch(on, proofs.begin(on, { type: "prove_begin", purpose: "action", body }), body));
     assert.ok(done.ok && done.purpose === "action");
