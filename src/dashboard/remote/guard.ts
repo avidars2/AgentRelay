@@ -61,9 +61,10 @@ export class Guard {
 
   // still is a condition of the caller, such as "the channel is open". Only true counts.
   ticket(browsers: readonly string[] = [], still: () => boolean = () => true): Ticket {
+    const watched = [...browsers];
     const now = () => {
       const { mode, epoch, state } = this.look();
-      return JSON.stringify([this.service, mode, epoch, browsers.map(id => [this.of(id), state(id) ?? null])]);
+      return JSON.stringify([this.service, mode, epoch, watched.map(id => [this.of(id), state(id) ?? null])]);
     };
     const before = now();
     return {

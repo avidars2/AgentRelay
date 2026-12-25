@@ -9,10 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import { spawnRun } from "../src/dashboard/devices/credentials.js";
-import type { RemoteParts } from "../src/dashboard/remote/guard.js";
 import { Permit, permitName } from "../src/dashboard/remote/permit.js";
 import { keptEvents, keptRemoved, RemoteRecords, type Browser } from "../src/dashboard/remote/records.js";
-import { entryNames, knockOf, sealHolds, sealInput, sealOf } from "../src/dashboard/remote/secrets.js";
+import { entryNames, knockOf, pinSealHolds, pinSealOf, sealHolds, sealInput, sealOf } from "../src/dashboard/remote/secrets.js";
 import { addresses, id, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
 
 const both = [id(1), id(2)];
@@ -59,7 +58,7 @@ const sample = (method: Browser["method"]): Browser => ({
   passkey: method === "password" ? null
     : { id: "cred", user: "user", key: "spki", algorithm: -7, counter: 3, eligible: true, backedUp: false },
   enrolledAt: 1, connectedAt: null, usedAt: null, provenAt: method === "password" ? 0 : 1_700_000_000_000,
-  tries: 0, epoch: 7, seal: "", state: "active", removedAt: null
+  tries: 0, epoch: 7, seal: "", pinSeal: "", state: "active", removedAt: null
 });
 const [pin, access] = ["11".repeat(32), "22".repeat(32)];
 const page = "https://agents.example.com";
@@ -69,6 +68,8 @@ test("seal and knock have the fixed form", () => {
   assert.equal(knockOf(pin), "002882fee3214e3ecc9bba21b6999f93ab3c65928f23ddd1bb87abf8d1b44101");
   assert.equal(sealOf(pin, access, page, sample("passkey")), "8da53bee303a4780c58f371decd97a623f7aa7ba3d371a3e6f3c8bcaeca55396");
   assert.equal(sealOf(pin, access, page, sample("password")), "aa3d4f3c03df89a3324b004aa06531b41b11e5482f897bb5a1a84a5d387dc9e2");
+  assert.equal(pinSealOf(pin, page, sample("passkey")), "7c60e3d7ee8aedd294e4b6e736d1eb44efc816a27f9cc206453d3523e53a2e20");
+  assert.equal(pinSealOf(pin, page, sample("password")), "e484932b8dd1a6032b3111cf3f83265aa566e07c4a1497a91ba378a940d2df4e");
 });
 
 test("the seal covers what the operator decided and nothing that changes by itself", () => {
@@ -88,6 +89,19 @@ test("the seal covers what the operator decided and nothing that changes by itse
   assert.equal(sealHolds(pin, access, page, { ...row, seal: "" }), false);
   // The same characters, cut at another place.
   assert.notDeepEqual(sealInput(page, { ...row, passkey: { ...key, id: "cre", user: "duser" } }), sealInput(page, row));
+});
+
+test("the seal of the pin covers the same without the epoch and the proof", () => {
+  const row = sample("passkey");
+  row.pinSeal = pinSealOf(pin, page, row);
+  const key = row.passkey!;
+  for (const change of [{ epoch: 8 }, { provenAt: 0 }, { name: "x" }, { tries: 4 }, { passkey: { ...key, counter: 9 } }]) {
+    assert.equal(pinSealHolds(pin, page, { ...row, ...change }), true, JSON.stringify(change));
+  }
+  assert.equal(pinSealHolds(pin, page, { ...row, id: id(2) }), false);
+  assert.equal(pinSealHolds(pin, page + ":444", row), false);
+  assert.equal(pinSealHolds(access, page, row), false);
+  assert.equal(pinSealHolds(pin, page, { ...row, pinSeal: "" }), false);
 });
 
 test("a permit counts only when every byte is right", t => {
@@ -215,8 +229,9 @@ test("without a right permit nothing is read from the store, and the access secr
     // Not again by itself while it runs. The next start tries once more, from the note.
     await of.pass();
     assert.equal(of.calls.length, 1);
-    if (name !== "no file") assert.deepEqual(await of.restart(), ok);
-    if (name !== "no file") allGone(of);
+    assert.equal(of.timers.size, 0, name);
+    assert.deepEqual(await of.restart(), ok);
+    allGone(of);
   }
 });
 
@@ -351,10 +366,10 @@ test("without its permit access is not switched on", async t => {
 
 test("a commit that fails leaves the database usable", async t => {
   const of = await ready(t);
-  of.commitFails = true;
+  of.commitFails = "before";
   const { permit, database } = of.state.revoke();
   assert.deepEqual([permit, database, of.self().mode], [true, false, "on"]);
-  of.commitFails = false;
+  of.commitFails = null;
   await of.pass();
   allGone(of);
 });
@@ -625,28 +640,34 @@ test("an attempt that failed never shares its names with the next one", async t 
   assert.deepEqual(of.entries("remote.access"), [names.access(of.state.epoch)]);
 });
 
-test("a removal holds when the database or the pin is gone, and else takes the permit", async t => {
+test("a removal holds when the database or the pin is gone, and takes the permit when the database fails", async t => {
   for (const failing of [[], ["database"], ["store"], ["database", "store"], ["permit", "database", "store"]] as Place[][]) {
     const label = failing.join(", ") || "none";
     const of = await ready(t);
     for (const place of failing) of.failing.add(place);
+    const database = !failing.includes("database"), store = !failing.includes("store");
+    const permit = database ? "kept" : failing.includes("permit") ? "failed" : "destroyed";
     const removal = of.state.remove(id(1));
-    // In the same turn. The other one stays.
+    // In the same turn, before the store has answered. The other browser stays.
     assert.deepEqual(of.inside(), [id(2)], label);
+    assert.equal(of.hasPermit(), permit !== "destroyed", label);
     const result = await removal;
-    const lost = failing.length > 1;
-    assert.deepEqual(result, { database: !failing.includes("database"), store: !failing.includes("store"),
-      permit: !lost ? "kept" : failing.includes("permit") ? "failed" : "destroyed" }, label);
-    assert.equal(of.state.unsaved, lost, label);
+    assert.equal(of.state.unsaved, !database && !store, label);
+    if (store && !database) {
+      // The deletion of the pin was followed by a write that failed too.
+      assert.deepEqual(result, { saved: true, database: false, store, permit }, label);
+    } else assert.deepEqual(result, { saved: database || store, database, store, permit }, label);
     assert.deepEqual(of.inside(), [id(2)], label);
     const started = await of.restart();
     if (failing.length === 3) {
       assert.deepEqual(of.inside(), both);
       continue;
     }
-    assert.deepEqual(started, lost ? no("revoked") : ok, label);
-    assert.deepEqual(of.inside(), lost ? [] : [id(2)], label);
-    if (!lost) assert.deepEqual(of.entries("browser"), [names.pin(id(2))]);
+    assert.deepEqual(started, database ? ok : no("revoked"), label);
+    assert.deepEqual(of.inside(), database ? [id(2)] : [], label);
+    if (database) assert.deepEqual(of.entries("browser"), [names.pin(id(2))]);
+    // The list shows a lost removal as a browser that is only suspended.
+    else assert.equal(of.rows()[id(1)], "suspended");
   }
 });
 
@@ -910,8 +931,10 @@ test("wait 2: a start that finds the secret missing writes only over what it rea
 
 test("waits 3 and 4: first keys and new keys are deleted when something else happened", async t => {
   const fresh = async () => { const of = world(t); of.open(); return of; };
-  await everyWait(fresh, of => of.state.setUp(addresses), ["revoke", "lock", "turnOff", "stop"], (of, _, result) => {
+  await everyWait(fresh, of => of.state.setUp(addresses), ["revoke", "lock", "turnOff", "stop"], async (of, what, result) => {
     assert.deepEqual(result, no("changed"));
+    // After a stop the store is left alone. The next start deletes what was noted.
+    if (what === "stop") await of.restart();
     assert.deepEqual(of.entries(), []);
     assert.equal(of.self().keySet, 0);
   });
@@ -932,10 +955,11 @@ test("waits 12 and 13: what happens during a return wins over it", async t => {
     async (of, what, result) => {
       assert.deepEqual(result, no("changed"));
       closed(of);
-      if (what !== "startOver") assert.deepEqual(of.entries("remote.access"), []);
+      if (what !== "startOver" && what !== "stop") assert.deepEqual(of.entries("remote.access"), []);
       assert.equal(of.hasPermit(), false);
       await of.restart();
       closed(of);
+      if (what !== "startOver") assert.deepEqual(of.entries("remote.access"), []);
       if (what === "remove") assert.deepEqual(of.rows(), { [id(1)]: "removed", [id(2)]: "suspended" });
     });
   const one = async () => { const of = await suspended(); assert.deepEqual(await of.state.letBackIn([id(2)]), ok); await of.idle(); return of; };
@@ -1045,6 +1069,21 @@ test("wait 16: a revoke that nobody saved is dropped in the turn of a return", a
 });
 
 test("wait 16: the end of a removal does not take the permit of a later return", async t => {
+  const later = await ready(t);
+  later.failing.add("database");
+  const pin = later.hold();
+  const lost = later.state.remove(id(1));
+  await pin.arrived;
+  later.failing.clear();
+  later.state.revoke();
+  const back = later.state.letBackIn([id(2)]);
+  pin.release(true);
+  assert.deepEqual([(await lost)!.database, await back], [true, ok]);
+  await later.idle();
+  assert.equal(later.hasPermit(), true);
+  assert.deepEqual(await later.restart(), ok);
+  assert.deepEqual(later.inside(), [id(2)]);
+  // The same without a return: the removal is saved by another decision.
   const of = await ready(t);
   of.failing.add("database");
   const { arrived, release } = of.hold();
@@ -1054,10 +1093,13 @@ test("wait 16: the end of a removal does not take the permit of a later return",
   // Another decision saves the removal too, while its pin is still being deleted.
   assert.equal(of.state.signOut(id(2)), true);
   release(true);
-  assert.deepEqual(await removal, { database: true, store: false, permit: "kept" });
-  assert.equal(of.hasPermit(), true);
-  assert.deepEqual(await of.restart(), ok);
-  assert.deepEqual(of.inside(), [id(2)]);
+  assert.deepEqual(await removal, { saved: true, database: true, store: false, permit: "destroyed" });
+  // Nothing that could seal it again is left in its row.
+  const row = of.state.browsers().find(item => item.id === id(1))!;
+  assert.deepEqual([row.seal, row.pinSeal, row.provenAt], ["", "", 0]);
+  // The permit is not written again, so the next start asks the operator to choose.
+  assert.deepEqual(await of.restart(), no("revoked"));
+  assert.deepEqual(of.rows(), { [id(1)]: "removed", [id(2)]: "suspended" });
 });
 
 test("a ticket is lost by everything that it names, and by a condition that is not exactly true", async t => {
@@ -1105,10 +1147,10 @@ test("the epoch rises at a revoke, a lock and a return, also when the database f
 test("the list keeps 50 removed browsers and the log 200 events", t => {
   const of = world(t);
   of.open();
-  const records = new RemoteRecords(of.db, () => 5);
-  const stored = records.load();
+  const records = new RemoteRecords(of.db);
+  const { stored } = records.load();
   for (let turn = 0; turn < 3; turn++) {
-    assert.equal(records.save(stored, 0, Array.from({ length: 90 }, () => ({ event: "enrolled" as const, browser: id(turn) }))), true);
+    assert.equal(records.save(stored, Array.from({ length: 90 }, () => ({ at: 5, event: "enrolled" as const, browser: id(turn) }))), true);
   }
   assert.equal(records.log().length, keptEvents);
   assert.deepEqual(records.log().at(-1), { at: 5, event: "enrolled", browser: id(2) });
@@ -1126,18 +1168,96 @@ test("the oldest removed browser is forgotten first", async t => {
   assert.deepEqual(of.inside(), [id(keptRemoved + 2)]);
 });
 
-test("no number ever goes down in the database", t => {
+test("the database is written only as this object left it, and no number goes down", t => {
   const of = world(t);
   of.open();
-  const records = new RemoteRecords(of.db, () => 0);
-  const stored = records.load();
+  const records = new RemoteRecords(of.db);
+  const { stored } = records.load();
   Object.assign(stored.self, { epoch: 3, lastEpoch: 4, lastKeySet: 2, lastPassword: 2 });
-  assert.equal(records.save(stored, 0), true);
-  for (const lower of [{ lastEpoch: 3 }, { lastKeySet: 1 }, { lastPassword: 1 }]) {
-    assert.equal(records.save({ ...stored, self: { ...stored.self, ...lower } }, 3), false, JSON.stringify(lower));
+  assert.equal(records.save(stored), true);
+  const with_ = (self: object) => ({ ...stored, self: { ...stored.self, ...self } });
+  for (const lower of [{ epoch: 2 }, { lastEpoch: 3 }, { lastKeySet: 1 }, { lastPassword: 1 }]) {
+    assert.equal(records.save(with_(lower)), false, JSON.stringify(lower));
   }
-  assert.equal(records.save({ ...stored, self: { ...stored.self, epoch: 5, lastEpoch: 5 } }, 2), false);
-  assert.deepEqual(records.load(), stored);
+  assert.deepEqual(records.load(), { stored, sound: true, whole: true });
+  // Two that read the same state. The second one lost, at the same epoch and at the next.
+  for (const epoch of [3, 5]) {
+    const [first, second] = [new RemoteRecords(of.db), new RemoteRecords(of.db)];
+    first.load();
+    second.load();
+    assert.equal(first.save(with_({ mode: "revoked", epoch, lastEpoch: 5 })), true);
+    assert.equal(second.save(with_({ mode: "on", epoch, lastEpoch: 5 })), false);
+    assert.equal(first.load().stored.self.mode, "revoked");
+  }
+  // Epoch and mode are the same for both here.
+  const [first, second] = [new RemoteRecords(of.db), new RemoteRecords(of.db)];
+  const { self: now } = first.load().stored;
+  second.load();
+  assert.equal(first.save(with_({ ...now, lastPassword: 3 })), true);
+  assert.equal(second.save(with_({ ...now, lastPassword: 4 })), false);
+  // Written by hand, without the count of writes.
+  for (const change of ["epoch=6, lastEpoch=6", "mode='on'"]) {
+    records.load();
+    of.db.exec("UPDATE dash_remote_self SET " + change);
+    assert.equal(records.save(with_({ mode: "off", epoch: 7, lastEpoch: 7 })), false, change);
+  }
+});
+
+test("a commit that works and still reports an error counts as saved", async t => {
+  const of = await ready(t);
+  of.commitFails = "after";
+  const { database, store } = of.state.revoke();
+  assert.equal(database, true);
+  await store;
+  of.commitFails = null;
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked", "returned", "returned", "returned"]);
+  assert.deepEqual(await of.restart(), ok);
+  assert.deepEqual(of.inside(), both);
+});
+
+test("a commit in doubt counts only when the database has exactly that state", t => {
+  const of = world(t);
+  of.open();
+  // What the next commit and a way back do, and whether anything can be read.
+  let commit: (() => void) | null = null, back = true, reads = true;
+  const db = new Proxy(of.db, { get(target, key) {
+    if (key === "exec") return (sql: string) => {
+      if (sql === "ROLLBACK" && !back) throw Error("Simulated failure of a rollback");
+      if (sql !== "COMMIT" || !commit) return target.exec(sql);
+      const instead = commit;
+      commit = null;
+      instead();
+      throw Error("Simulated error of a commit");
+    };
+    if (key === "prepare" && !reads) throw Error("Simulated failure of a read");
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const records = new RemoteRecords(db);
+  const { stored } = records.load();
+  const next = (lastPassword: number) => ({ ...stored, self: { ...stored.self, lastPassword } });
+  // It worked, and that shows only at the next write.
+  commit = () => { of.db.exec("COMMIT"); reads = false; };
+  assert.throws(() => records.save(next(1)), /error of a commit/);
+  reads = true;
+  assert.equal(records.save(next(2)), true);
+  // Neither the commit nor the way back worked. What is read then was never stored.
+  commit = () => { back = false; };
+  assert.throws(() => records.save(next(3)), /error of a commit/);
+  back = true;
+  of.db.exec("ROLLBACK");
+  assert.equal(of.self().lastPassword, 2);
+  assert.equal(records.save(next(4)), true);
+  // It failed, and somebody else wrote something at that moment.
+  commit = () => {
+    of.db.exec("ROLLBACK");
+    const other = new RemoteRecords(of.db);
+    other.load();
+    assert.equal(other.save(next(5)), true);
+  };
+  assert.throws(() => records.save(next(6)), /error of a commit/);
+  assert.equal(records.save(next(7)), false);
 });
 
 test("no secret shows in the state, an answer, the database or the permit", async t => {
@@ -1162,6 +1282,495 @@ test("a database that already has other tables keeps them", t => {
   assert.deepEqual({ ...of.db.prepare("SELECT * FROM older").get() }, { id: 1, text: "kept" });
   assert.equal(of.db.prepare("PRAGMA user_version").get()!.user_version, 3);
   assert.equal(of.db.prepare("SELECT count(*) AS n FROM dash_remote_self").get()!.n, 1);
+});
+
+// Every end from every mode, with every combination of failures. What the answer calls saved
+// has to hold after a restart, and also when the operator then switches access on.
+test("what is told as saved holds after a restart and switching on, from every mode", async t => {
+  const places = ["permit", "database", "store"] as Place[];
+  const lost: string[] = [];
+  for (const from of ["on", "off", "locked", "revoked"] as const) for (const act of ["revoke", "lock", "turnOff", "remove"] as const) {
+    for (let mask = 0; mask < 8; mask++) {
+      const failing = places.filter((_, index) => mask & (1 << index));
+      const label = `${act} from ${from}, failing: ${failing.join(", ") || "none"}`;
+      const of = await ready(t, 2, from !== "off");
+      if (from === "locked") of.state.lock();
+      if (from === "revoked") of.state.revoke();
+      await of.idle();
+      for (const place of failing) of.failing.add(place);
+      let saved: boolean;
+      if (act === "remove") {
+        const result = (await of.state.remove(id(1)))!;
+        saved = result.saved;
+        assert.equal(result.permit, !failing.includes("database") ? "kept"
+          : from === "on" && !failing.includes("permit") ? "destroyed" : "failed", label);
+      } else {
+        const ended = of.state[act]();
+        const store = await ended.store;
+        saved = ended.permit || ended.database || store;
+      }
+      assert.equal(of.state.unsaved, !saved, label);
+      if (!saved) lost.push(label);
+      await of.restart();
+      if (saved && act === "turnOff") closed(of);
+      if (of.state.mode === "off") await of.state.turnOn();
+      if (saved && (act === "revoke" || act === "lock")) closed(of);
+      if (saved && act !== "turnOff") {
+        assert.ok(!of.inside().includes(id(1)), label);
+        // A removed browser cannot be let back in either.
+        if (act === "remove" && of.rows()[id(1)] === "suspended") {
+          assert.notDeepEqual(await (of.state.open ? of.state.letBackOne(id(1)) : of.state.letBackIn([id(1)])), ok, label);
+        }
+      }
+      of.db.close();
+    }
+  }
+  // Nothing more than these is told as not saved.
+  const both_ = "database, store", all = "permit, database, store";
+  assert.deepEqual(lost, [`revoke from on, failing: ${all}`, `lock from on, failing: ${all}`,
+    `turnOff from on, failing: permit, database`, `turnOff from on, failing: ${all}`,
+    `remove from on, failing: ${both_}`, `remove from on, failing: ${all}`,
+    ...["revoke", "lock"].flatMap(act => [both_, all].map(what => `${act} from off, failing: ${what}`)),
+    ...["off", "locked", "revoked"].flatMap(from => [both_, all].map(what => `remove from ${from}, failing: ${what}`))]
+    .sort((a, b) => lost.indexOf(a) - lost.indexOf(b)));
+});
+
+test("a revoke from off that nobody saved is repeated until one place has it", async t => {
+  const of = await ready(t, 2, false);
+  of.failing.add("database").add("store");
+  const { permit, database, store } = of.state.revoke();
+  assert.deepEqual([permit, database, await store, of.state.unsaved], [false, false, false, true]);
+  await of.pass();
+  assert.equal(of.state.unsaved, true);
+  of.failing.delete("store");
+  await of.pass();
+  assert.equal(of.state.unsaved, false);
+  await of.restart();
+  assert.deepEqual(await of.state.turnOn(), no("revoked"));
+});
+
+test("trying again during a return never deletes its secret", async t => {
+  // An older deletion is still open, and the new name stands behind it in the list.
+  const of = await ready(t);
+  of.failing.add("store");
+  await of.state.revoke().store;
+  of.failing.clear();
+  // Two pins and two keys are read, then the new secret is written.
+  const { arrived, release } = of.hold(5);
+  const back = of.state.letBackIn(both);
+  await arrived;
+  const again = of.state.start();
+  release();
+  assert.deepEqual([await again, await back], [ok, ok]);
+  await of.idle();
+  assert.deepEqual(of.entries("remote.access"), [names.access(3)]);
+  assert.deepEqual(await of.restart(), ok);
+  assert.deepEqual(of.inside(), both);
+});
+
+test("a second revoke deletes the secret of the saved epoch, and only one that can exist", async t => {
+  const of = await ready(t);
+  for (const place of ["permit", "database", "store"] as Place[]) of.failing.add(place);
+  await of.state.revoke().store;
+  of.failing.delete("store");
+  of.calls.length = 0;
+  assert.equal(await of.state.revoke().store, true);
+  assert.equal(of.state.epoch, 3);
+  assert.deepEqual(of.calls, ["delete " + names.access(1)]);
+  assert.deepEqual(of.entries("remote.access"), []);
+  assert.equal(of.state.unsaved, false);
+  // It is gone, and a third one does not forget that, even when the store fails now.
+  of.failing.add("store");
+  const third = of.state.revoke();
+  assert.deepEqual([third.permit, third.database, await third.store, of.state.unsaved], [false, false, true, false]);
+  assert.equal(of.calls.length, 1);
+  of.failing.clear();
+  await of.pass();
+  // The end is stored, so there is nothing left that could be deleted.
+  const [epoch, dump] = [of.state.epoch, of.dump()];
+  for (const end of [of.state.revoke(), of.state.lock(), of.state.turnOff()]) assert.deepEqual([end.database, await end.store], [true, false]);
+  assert.equal(of.calls.length, 1);
+  assert.deepEqual([of.state.epoch, of.dump()], [epoch, dump]);
+  assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);
+  // The same after a lock, although this one is written.
+  const locked = await ready(t);
+  await locked.state.lock().store;
+  locked.calls.length = 0;
+  assert.equal(await locked.state.revoke().store, false);
+  await locked.idle();
+  assert.deepEqual([locked.self().mode, locked.calls], ["revoked", []]);
+});
+
+test("a later lock or off never weakens a revoke, in memory or in what is repeated", async t => {
+  for (const later of ["lock", "turnOff"] as const) {
+    const of = await ready(t);
+    of.failing.add("database");
+    of.state.revoke();
+    of.state[later]();
+    assert.equal(of.state.mode, "revoked");
+    of.failing.clear();
+    await of.pass();
+    assert.equal(of.self().mode, "revoked");
+    of.state[later]();
+    assert.equal(of.self().mode, "revoked");
+  }
+  // The other way round it gets stronger. The lock holds while that is not saved.
+  const of = await ready(t);
+  of.state.lock();
+  await of.idle();
+  of.state.turnOff();
+  assert.equal(of.self().mode, "locked");
+  of.failing.add("database").add("store").add("permit");
+  assert.equal(of.state.revoke().database, true);
+  assert.deepEqual([of.state.mode, of.state.unsaved, of.self().mode], ["revoked", false, "locked"]);
+  of.failing.clear();
+  await of.pass();
+  assert.equal(of.self().mode, "revoked");
+  // From off the permit holds nobody back, so an answer to a later call may not say so.
+  const off = await ready(t, 2, false);
+  off.failing.add("database").add("store");
+  await off.state.revoke().store;
+  const { permit, database } = off.state.turnOff();
+  assert.deepEqual([permit, database, off.state.unsaved], [false, false, true]);
+});
+
+test("a row that was changed between a revoke and a return is not let back in", async t => {
+  const one = `WHERE id='${id(1)}'`;
+  for (const change of ["key='ff'", "passkeyKey='ff'", "passkeyId='ff'", "passkeyUser='ff'", "passkeyAlgorithm=-8",
+    "passkeyEligible=0", "method='password'", "pinSeal=''", `pinSeal=(SELECT pinSeal FROM dash_remote_browsers WHERE id='${id(2)}')`]) {
+    const of = await ready(t);
+    await revoked(of);
+    of.db.exec(`UPDATE dash_remote_browsers SET ${change} ${one}`);
+    await of.restart();
+    assert.deepEqual(await of.state.letBackIn(both), { ok: false, why: "altered", browser: id(1) }, change);
+    assert.deepEqual(of.entries("remote.access"), []);
+    assert.deepEqual(await of.state.letBackIn([id(2)]), ok);
+    assert.deepEqual(await of.state.letBackOne(id(1)), { ok: false, why: "altered", browser: id(1) }, change);
+    assert.deepEqual(of.inside(), [id(2)]);
+    of.db.close();
+  }
+  // What changes without the operator is not in it.
+  const of = await ready(t);
+  await revoked(of);
+  of.db.exec(`UPDATE dash_remote_browsers SET name='New', usedAt=5, provenAt=1, passkeyCounter=9, passkeyBackedUp=1, tries=4 ${one}`);
+  await of.restart();
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  assert.deepEqual(of.inside(), both);
+  // While access is on, the second seal counts as well.
+  of.db.exec(`UPDATE dash_remote_browsers SET pinSeal='' ${one}`);
+  await of.restart();
+  assert.deepEqual(of.inside(), [id(2)]);
+});
+
+test("a secret of the wrong form counts as damaged, and no exception gets out", async t => {
+  for (const wrong of ["", "ab", "g".repeat(64), "A".repeat(64), "11".repeat(33), "11".repeat(32) + "\n"]) {
+    for (const count of [0, 2]) for (const kind of ["access", "key", "room"] as const) {
+      const expected = no(kind === "access" ? "revoked" : "damaged");
+      const running = await ready(t, count);
+      running.vault.set(names[kind](1), wrong);
+      assert.deepEqual(await running.restart(), expected);
+      closed(running);
+      const off = await ready(t, count, false);
+      off.vault.set(names[kind](1), wrong);
+      assert.deepEqual(await off.state.turnOn(), expected);
+      closed(off);
+      if (kind === "access") continue;
+      const back = await ready(t, count);
+      await revoked(back);
+      back.vault.set(names[kind](1), wrong);
+      assert.deepEqual(await back.state.letBackIn([]), expected);
+      closed(back);
+    }
+    const of = await ready(t);
+    of.vault.set(names.pin(id(1)), wrong);
+    assert.deepEqual(await of.restart(), ok);
+    assert.deepEqual(of.inside(), [id(2)]);
+    assert.deepEqual(await of.state.letBackOne(id(1)), { ok: false, why: "no_pin", browser: id(1) });
+    await revoked(of);
+    of.calls.length = 0;
+    assert.deepEqual(await of.state.letBackIn(both), { ok: false, why: "no_pin", browser: id(1) });
+    assert.ok(of.calls.every(call => call.startsWith("get")), "no epoch and no secret is spent");
+  }
+});
+
+test("an id or a number from an edited database never becomes the name of an entry", async t => {
+  const bad = `x remote.key.${self}.1`;
+  const rows = [`UPDATE dash_remote_browsers SET id='${bad}' WHERE id='${id(1)}'`, `UPDATE dash_remote_browsers SET id='../x' WHERE id='${id(1)}'`,
+    "UPDATE dash_remote_browsers SET epoch='x'", "UPDATE dash_remote_browsers SET provenAt=1.5", "UPDATE dash_remote_browsers SET tries=-1"];
+  for (const change of rows) {
+    const of = await ready(t);
+    of.db.exec(change);
+    assert.deepEqual(await of.restart(), no("damaged"), change);
+    closed(of);
+    assert.equal(of.calls.length, 0);
+    assert.deepEqual(await of.state.turnOn(), no("damaged"));
+    assert.deepEqual(await of.state.letBackIn([]), no("damaged"));
+    // The way out.
+    assert.deepEqual(await of.state.startOver(), ok);
+    await of.idle();
+    assert.ok(of.calls.every(call => names.ours(call.split(" ").slice(1).join(" "))));
+    assert.deepEqual(await of.state.turnOn(), ok);
+    assert.deepEqual(of.inside(), []);
+    assert.deepEqual(await of.restart(), ok);
+  }
+  for (const change of ["epoch='x'", "epoch=-1", "epoch=1.5", "keySet='x'", "keySet=1.5", "keySet=2", "lastEpoch=0", "lastPassword='x'", "revision='x'"]) {
+    const of = await ready(t);
+    of.db.exec("UPDATE dash_remote_self SET " + change);
+    assert.deepEqual(await of.restart(), no("damaged"), change);
+    const before = of.dump();
+    for (const result of [await of.state.turnOn(), await of.state.letBackIn([]), await of.state.setUp(addresses), await of.state.startOver()]) {
+      assert.deepEqual(result, no("damaged"), change);
+    }
+    assert.equal(of.state.revoke().database, false);
+    await of.pass();
+    closed(of);
+    assert.equal(of.dump(), before, "nothing is written over it");
+    assert.ok(of.calls.every(call => names.ours(call.split(" ")[1]!)), change);
+    // The revoke has taken the permit, so nothing can come back when somebody repairs the number.
+    assert.equal(of.hasPermit(), false);
+  }
+});
+
+test("a permit that is no regular file is not opened, and nothing else is ever emptied", t => {
+  const { home, permit: path } = world(t);
+  const good = new Permit(home, self);
+  assert.equal(good.write(7), true);
+  const never = () => { throw assert.fail("opened"); };
+  // What a pipe looks like. Opening a real one would wait for its other end.
+  const pipe = new Permit(home, self, { ...fs, openSync: never,
+    lstatSync: (() => ({ isFile: () => false })) as unknown as typeof fs.lstatSync });
+  assert.equal(pipe.allows(7), false);
+  // A large file is not read.
+  fs.writeFileSync(path, fileOf(7) + "x".repeat(100_000));
+  assert.equal(new Permit(home, self, { ...fs, readSync: never }).allows(7), false);
+  // A link that takes the place between the look and the opening, where no flag refuses it.
+  const other = join(home, "other");
+  fs.writeFileSync(other, fileOf(7));
+  assert.equal(good.write(7), true);
+  const follows = new Permit(home, self, { ...fs, unlinkSync: () => { throw Error("Simulated failure"); },
+    openSync: ((name: string, flags: number) => fs.openSync(name === path ? other : name, flags)) as typeof fs.openSync });
+  assert.equal(follows.allows(7), false);
+  assert.equal(follows.destroy(), false);
+  assert.equal(fs.readFileSync(other, "utf8"), fileOf(7));
+  // A directory in its place is no permit, so there is nothing to repeat.
+  fs.rmSync(path);
+  fs.mkdirSync(path);
+  assert.deepEqual([good.allows(7), good.destroy(), good.write(7)], [false, true, false]);
+});
+
+test("a deletion that was not synced does not count at the second try either", t => {
+  const { home } = world(t);
+  let noHandles = true, noSync = true;
+  const permit = new Permit(home, self, { ...fs,
+    openSync: ((name: string, flags: string | number, mode?: number) => {
+      if (noHandles && typeof flags === "number") throw Error("No free handles");
+      if (noSync && flags === "r") throw Error("The directory cannot be synced");
+      return fs.openSync(name, flags, mode);
+    }) as typeof fs.openSync });
+  assert.equal(new Permit(home, self).write(7), true);
+  assert.equal(permit.destroy(), false);
+  noHandles = false;
+  assert.equal(permit.destroy(), false);
+  noSync = false;
+  assert.equal(permit.destroy(), true);
+});
+
+test("an old draft does not keep a permit from being written", t => {
+  const { home, permit: path } = world(t);
+  fs.writeFileSync(path + ".new", fileOf(6));
+  const permit = new Permit(home, self);
+  assert.equal(permit.write(7), true);
+  assert.deepEqual([permit.allows(7), fs.existsSync(path + ".new")], [true, false]);
+});
+
+test("an answer after a stop leaves the permit, the database and the store of the next run alone", async t => {
+  for (const act of ["remove", "revoke"] as const) for (const fails of [true, false]) {
+    const of = await ready(t);
+    of.alone = false;
+    if (act === "remove") of.failing.add("database");
+    const { arrived, release } = of.hold();
+    const late = act === "remove" ? of.state.remove(id(1)) : of.state.revoke().store;
+    await arrived;
+    const stopping = of.state.stop();
+    for (const { delayMs, run } of of.timers) if (delayMs === 3000) run();
+    await stopping;
+    of.failing.clear();
+    // The next run, with a permit of its own.
+    const [old, next] = [of.state, of.open()];
+    await next.start();
+    const back = next.letBackIn([id(2)]);
+    release(fails);
+    await late;
+    assert.deepEqual(await back, ok);
+    await of.idle();
+    const [dump, calls] = [of.dump(), of.calls.length];
+    await old.settled();
+    assert.equal(old.signOut(id(2)), null);
+    old.revoke();
+    await of.idle();
+    assert.equal(of.hasPermit(), true, act);
+    assert.equal(of.dump(), dump, act);
+    assert.equal(of.calls.length, calls);
+    assert.deepEqual(await of.restart(), ok);
+    assert.deepEqual(of.inside(), [id(2)]);
+  }
+});
+
+test("a deletion that ends after a stop writes nothing", async t => {
+  const of = await ready(t);
+  const { arrived, release } = of.hold();
+  const { store } = of.state.revoke();
+  await arrived;
+  const stopping = of.state.stop();
+  for (const { delayMs, run } of of.timers) if (delayMs === 3000) run();
+  await stopping;
+  const before = of.dump();
+  release();
+  assert.equal(await store, true);
+  assert.equal(of.dump(), before);
+});
+
+test("what still stands in the line at a stop does not reach the store", async t => {
+  const of = await ready(t, 2, false);
+  const { arrived, release } = of.hold();
+  const on = of.state.turnOn();
+  await arrived;
+  const removal = of.state.remove(id(1));
+  await of.state.stop();
+  const before = of.dump();
+  release();
+  assert.deepEqual([await on, (await removal)!.store], [no("changed"), false]);
+  assert.deepEqual(of.calls, ["get " + names.access(1)]);
+  assert.equal(of.dump(), before);
+  await of.restart();
+  assert.deepEqual(of.entries("browser"), [names.pin(id(2))]);
+});
+
+test("the repeat of a removal takes a permit that could not be destroyed at first", async t => {
+  const of = await ready(t);
+  for (const place of ["permit", "database", "store"] as Place[]) of.failing.add(place);
+  assert.equal((await of.state.remove(id(1)))!.permit, "failed");
+  of.failing.delete("permit");
+  await of.pass();
+  assert.equal(of.hasPermit(), false);
+  assert.deepEqual(await of.restart(), no("revoked"));
+});
+
+test("one repeat waits for the one before it", async t => {
+  const of = await ready(t);
+  for (const place of ["permit", "database", "store"] as Place[]) of.failing.add(place);
+  await of.state.revoke().store;
+  const { arrived, release } = of.hold();
+  const running = of.pass();
+  await arrived;
+  assert.equal(of.timers.size, 0);
+  // Not by another failure meanwhile either.
+  const removal = of.state.remove(id(1));
+  assert.equal(of.timers.size, 0);
+  release();
+  await Promise.all([running, removal]);
+  assert.equal(of.timers.size, 1);
+});
+
+test("the log has every end and removal once, also when the first write failed", async t => {
+  const of = await ready(t);
+  of.failing.add("database");
+  const at = of.clock.now;
+  await of.state.remove(id(1));
+  of.clock.now += 5;
+  await of.state.lock().store;
+  of.state.revoke();
+  of.state.revoke();
+  await of.pass();
+  assert.deepEqual(of.state.log(), []);
+  of.clock.now += minute;
+  of.failing.clear();
+  await of.pass();
+  await of.pass();
+  assert.deepEqual(of.state.log(), [{ at, event: "removed", browser: id(1) }, { at: at + 5, event: "locked", browser: null },
+    { at: at + 5, event: "revoked", browser: null }]);
+});
+
+test("starting over that fails has done nothing but revoke", async t => {
+  // At the revoke, and at the write after it.
+  for (const commits of [0, 1]) {
+    const of = await ready(t);
+    let left = commits;
+    const real = DatabaseSync.prototype.exec;
+    t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+      if (sql.startsWith("BEGIN") && left-- <= 0) throw Error("Simulated failure of the database");
+      real.call(this, sql);
+    });
+    assert.deepEqual(await of.state.startOver(), no("database"));
+    t.mock.restoreAll();
+    assert.deepEqual([of.state.mode, of.rows()], ["revoked", { [id(1)]: "suspended", [id(2)]: "suspended" }]);
+    await of.pass();
+    assert.deepEqual([of.self().keySet, of.self().mode], [1, "revoked"]);
+    assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);
+    assert.deepEqual(await of.state.startOver(), ok);
+    assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked", "removed", "removed"]);
+  }
+  // A permit that stays does not matter: it names an epoch that never comes back.
+  const of = await ready(t);
+  of.failing.add("permit");
+  assert.deepEqual(await of.state.startOver(), ok);
+  assert.equal(of.timers.size, 1);
+  of.failing.clear();
+  await of.pass();
+  assert.deepEqual([of.timers.size, of.hasPermit()], [0, false]);
+});
+
+test("without a store nothing is set up, and nothing is concluded from it", async t => {
+  const none = world(t);
+  none.hasStore = false;
+  assert.deepEqual(await none.open().setUp(addresses), no("no_store"));
+  assert.equal(none.self().lastEpoch, 0);
+  const of = await ready(t);
+  of.hasStore = false;
+  const before = of.dump();
+  assert.deepEqual(await of.restart(), no("no_store"));
+  assert.deepEqual([of.dump(), of.hasPermit(), of.calls], [before, true, []]);
+  closed(of);
+  of.state.revoke();
+  assert.deepEqual(await of.state.letBackIn(both), no("no_store"));
+});
+
+test("of two calls at once only one counts", async t => {
+  const fresh = world(t);
+  fresh.open();
+  assert.deepEqual(await Promise.all([fresh.state.setUp(addresses), fresh.state.setUp(addresses)]), [ok, no("changed")]);
+  await fresh.idle();
+  assert.equal(fresh.entries().length, 3);
+  const of = await ready(t, 2, false);
+  assert.deepEqual(await Promise.all([of.state.turnOn(), of.state.turnOn()]), [ok, no("changed")]);
+  assert.deepEqual(of.inside(), both);
+  of.abandon();
+  of.open();
+  assert.deepEqual(await Promise.all([of.state.start(), of.state.start()]), [ok, no("changed")]);
+  assert.deepEqual(of.inside(), both);
+  assert.deepEqual(await Promise.all([of.state.startOver(), of.state.startOver()]), [ok, no("changed")]);
+  await of.idle();
+  assert.equal(of.entries().length, 3);
+  assert.deepEqual(await of.state.turnOn(), ok);
+  const one = await ready(t);
+  await revoked(one);
+  await one.state.letBackIn([]);
+  assert.deepEqual(await Promise.all([one.state.letBackOne(id(1)), one.state.letBackOne(id(1))]), [ok, no("changed")]);
+  assert.deepEqual(one.inside(), [id(1)]);
+});
+
+test("nobody can change a row or a ticket from outside", async t => {
+  const of = await ready(t);
+  const rows = of.state.browsers();
+  rows[0]!.key = "ff";
+  rows[0]!.passkey!.key = "ff";
+  rows.pop();
+  assert.deepEqual(of.state.browsers().map(({ key, passkey }) => [key, passkey?.key]), [["aa1", "spki1"], ["aa2", undefined]]);
+  const watched = [id(1)];
+  const ticket = of.state.guard.ticket(watched);
+  watched[0] = id(2);
+  of.state.signOut(id(1));
+  assert.equal(ticket.holds(), false);
 });
 
 // Reads the sources, because a program that does not do something looks like one that failed to.
@@ -1200,10 +1809,10 @@ test("no file of the remote folder gets the action layer or a store of the platf
     assert.doesNotMatch(text, /platformCredentialStore|keychainStore|dpapiStore|spawnRun|child_process/, file);
     assert.doesNotMatch(text, /node:(net|http|https|tls|dgram|http2)|from "ws"|\bfetch\(|\bWebSocket\b|\bconsole\b/, file);
   }
-  // What this folder is given has the one function that can only freeze.
-  const none: "actions" extends keyof RemoteParts ? never : true = true;
-  const freeze: RemoteParts["freezeAll"] = async (browserId: string, requestId: string) => ({ frozen: !!browserId && !!requestId });
-  assert.ok(none && freeze);
+  // What this folder is given, by name. freezeAll can only freeze.
+  const [, parts] = /export type RemoteParts = \{\n([\s\S]*?)\n\};/.exec(code.get(join(folder, "guard.ts"))!)!;
+  assert.deepEqual([...parts!.matchAll(/^  (\w+)[(:?]/gm)].map(([, name]) => name), ["db", "directory", "self", "credentials", "freezeAll"]);
+  assert.match(parts!, /^  freezeAll\(browserId: string, requestId: string\): Promise<\{ frozen: boolean \}>;$/m);
 });
 
 test("only secrets.ts calls the store, and these tests never make the real one", () => {

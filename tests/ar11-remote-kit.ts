@@ -12,7 +12,7 @@ import { CredentialFailure, type CredentialStore } from "../src/dashboard/device
 import { RemoteState } from "../src/dashboard/remote/state.js";
 import { permitName, type Files } from "../src/dashboard/remote/permit.js";
 import { RemoteRecords, type Addresses, type Browser } from "../src/dashboard/remote/records.js";
-import { entryNames, newSecret, sealOf } from "../src/dashboard/remote/secrets.js";
+import { entryNames, newSecret, pinSealOf, sealOf } from "../src/dashboard/remote/secrets.js";
 import { temporaryHome } from "./temp-home.js";
 
 for (const name of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"] as const) {
@@ -53,7 +53,7 @@ export function world(t: TestContext, home = temporaryHome()) {
   };
 
   async function call<T>(what: string, name: string, work: () => T): Promise<T> {
-    assert.equal(busy, false, "two calls to the store at the same time");
+    assert.equal(busy && made.alone, false, "two calls to the store at the same time");
     busy = true;
     try {
       calls.push(`${what} ${name}`);
@@ -72,7 +72,7 @@ export function world(t: TestContext, home = temporaryHome()) {
     }
   }
   const store: CredentialStore = {
-    capability: () => ({ available: true }),
+    capability: () => made.hasStore ? { available: true } : { available: false, reason: "None here" },
     get: name => call("get", name, () => {
       if (damaged.has(name)) throw new CredentialFailure(true);
       return vault.get(name) ?? null;
@@ -92,7 +92,7 @@ export function world(t: TestContext, home = temporaryHome()) {
   const files: Files = {
     ftruncateSync: guarded("ftruncateSync"), fsyncSync: guarded("fsyncSync"), renameSync: guarded("renameSync"),
     unlinkSync: guarded("unlinkSync"), writeFileSync: guarded("writeFileSync"),
-    readFileSync: fs.readFileSync, closeSync: fs.closeSync,
+    readSync: fs.readSync, lstatSync: fs.lstatSync, fstatSync: fs.fstatSync, closeSync: fs.closeSync,
     // Reading works also while the disk refuses every change.
     openSync: ((path: string, flags: string | number, mode?: number) => {
       if (flags !== "r" && ((Number(flags) & fs.constants.O_RDWR) || flags === "wx")) step("permit");
@@ -104,7 +104,11 @@ export function world(t: TestContext, home = temporaryHome()) {
   const made = {
     home, vault, seen, calls, trace, failing, damaged, clock, timers, steps, store, hold,
     permit: join(home, permitName),
-    commitFails: false,
+    // before: the commit fails. after: it works and reports an error all the same.
+    commitFails: null as "before" | "after" | null,
+    hasStore: true,
+    // False while an old run and a new one share the store. Their lines do not know each other.
+    alone: true,
     db: undefined as unknown as DatabaseSync,
     state: undefined as unknown as RemoteState,
     // A handle whose transactions fail or stop on demand.
@@ -113,9 +117,10 @@ export function world(t: TestContext, home = temporaryHome()) {
       return new Proxy(db, { get(target, key) {
         if (key === "exec") return (sql: string) => {
           if (sql.startsWith("BEGIN") || sql === "COMMIT") step("database");
-          if (sql === "COMMIT" && made.commitFails) throw Error("Simulated failure of a commit");
+          if (sql === "COMMIT" && made.commitFails === "before") throw Error("Simulated failure of a commit");
           target.exec(sql);
           if (sql === "COMMIT") trace.push("commit");
+          if (sql === "COMMIT" && made.commitFails === "after") throw Error("Simulated error after a commit");
         };
         const value: unknown = Reflect.get(target, key);
         return typeof value === "function" ? value.bind(target) : value;
@@ -168,7 +173,10 @@ export function world(t: TestContext, home = temporaryHome()) {
     // Everything that the database has about remote access, to see that nothing was written.
     dump: () => JSON.stringify(["dash_remote_self", "dash_remote_browsers", "dash_remote_log"]
       .map(table => made.db.prepare("SELECT * FROM " + table).all())),
-    hasPermit: () => fs.existsSync(made.permit) && fs.readFileSync(made.permit, "utf8") !== ""
+    hasPermit: () => {
+      const found = fs.lstatSync(made.permit, { throwIfNoEntry: false });
+      return found?.isFile() === true && found.size > 0;
+    }
   };
   t.after(() => {
     try { made.db?.close(); } catch { /* Closed by the test. */ }
@@ -180,8 +188,8 @@ export function world(t: TestContext, home = temporaryHome()) {
 // Stands in for the enrolment, which does not exist yet: the pin and a sealed row.
 export function enrol(of: World, count: number) {
   const db = new DatabaseSync(join(of.home, "tasks.sqlite"));
-  const records = new RemoteRecords(db, () => of.clock.now);
-  const stored = records.load();
+  const records = new RemoteRecords(db);
+  const { stored } = records.load();
   const access = of.vault.get(names.access(stored.self.epoch))!;
   for (let number = 1; number <= count; number++) {
     const pin = newSecret();
@@ -189,13 +197,14 @@ export function enrol(of: World, count: number) {
       passkey: number % 2 ? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
         eligible: true, backedUp: false } : null,
       enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number,
-      epoch: stored.self.epoch, seal: "", state: "active", removedAt: null };
+      epoch: stored.self.epoch, seal: "", pinSeal: "", state: "active", removedAt: null };
     row.seal = sealOf(pin, access, stored.self.addresses!.page, row);
+    row.pinSeal = pinSealOf(pin, stored.self.addresses!.page, row);
     of.vault.set(names.pin(row.id), pin);
     of.seen.add(pin);
     stored.browsers.push(row);
   }
-  assert.equal(records.save(stored, stored.self.epoch), true);
+  assert.equal(records.save(stored), true);
   db.close();
 }
 

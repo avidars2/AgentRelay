@@ -4,6 +4,7 @@ import type { Browser } from "./records.js";
 
 export const newSecret = () => randomBytes(32).toString("hex");
 
+const form = /^[a-f0-9]{64}$/;
 const machine = /^[a-f0-9]{32}$/;
 
 // The entries of remote access in the credential store. The numbers only rise and the id of
@@ -31,16 +32,27 @@ export type Read = { secret: string } | { secret: null; why: "missing" | "damage
 // overtake each other. Nothing else in this folder keeps the store.
 export class Secrets {
   readonly #store: CredentialStore;
+  readonly #ours: (name: string) => boolean;
   #line: Promise<unknown> = Promise.resolve();
+  #ended = false;
 
-  constructor(store: CredentialStore) {
+  constructor(store: CredentialStore, ours: (name: string) => boolean) {
     this.#store = store;
+    this.#ours = ours;
   }
 
-  #next<T>(call: () => Promise<T>): Promise<T> {
-    const job = this.#line.then(call);
+  #next<T>(name: string, call: () => Promise<T>): Promise<T> {
+    const job = this.#line.then(() => {
+      if (this.#ended || !this.#ours(name)) throw new CredentialFailure();
+      return call();
+    });
     this.#line = job.catch(() => {});
     return job;
+  }
+
+  // From now on nothing in the line reaches the store. It may belong to the next run.
+  end() {
+    this.#ended = true;
   }
 
   available() {
@@ -50,8 +62,9 @@ export class Secrets {
   // "Missing" is an answer of the store. "Locked" is none, and nothing may be concluded from it.
   async read(name: string): Promise<Read> {
     try {
-      const secret = await this.#next(() => this.#store.get(name));
-      return secret === null ? { secret, why: "missing" } : { secret };
+      const secret = await this.#next(name, () => this.#store.get(name));
+      if (secret === null) return { secret, why: "missing" };
+      return form.test(secret) ? { secret } : { secret: null, why: "damaged" };
     } catch (error) {
       return { secret: null, why: error instanceof CredentialFailure && error.damaged ? "damaged" : "locked" };
     }
@@ -59,11 +72,11 @@ export class Secrets {
 
   // After false the entry may exist all the same. The caller deletes it.
   write(name: string, secret: string): Promise<boolean> {
-    return this.#next(() => this.#store.set(name, secret)).then(() => true, () => false);
+    return this.#next(name, () => this.#store.set(name, secret)).then(() => true, () => false);
   }
 
   delete(name: string): Promise<boolean> {
-    return this.#next(() => this.#store.delete(name)).then(() => true, () => false);
+    return this.#next(name, () => this.#store.delete(name)).then(() => true, () => false);
   }
 
   // Resolves when every call made so far has ended.
@@ -73,7 +86,7 @@ export class Secrets {
 }
 
 const bytes = (secret: string) => {
-  if (!/^[a-f0-9]{64}$/.test(secret)) throw Error("Invalid secret");
+  if (!form.test(secret)) throw Error("Invalid secret");
   return Buffer.from(secret, "hex");
 };
 const derive = (secret: Buffer, label: string) => Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), label, 32));
@@ -82,22 +95,29 @@ const derive = (secret: Buffer, label: string) => Buffer.from(hkdfSync("sha256",
 // that the relay sees is near the key of the seal.
 export const knockOf = (pin: string) => derive(bytes(pin), "knock").toString("hex");
 
-type Sealed = Omit<Browser, "seal">;
+type Sealed = Omit<Browser, "seal" | "pinSeal">;
 
-// Version, then each field with its length in front. Without the lengths two different rows
-// could give the same bytes. Name, last connection, last use, counter, backup state, tries
-// and state are left out on purpose: they change without the operator.
-export function sealInput(page: string, browser: Sealed): Buffer {
-  const { passkey } = browser;
-  const fields = [page, browser.id, browser.key, browser.method, String(browser.epoch), String(browser.provenAt),
-    ...passkey ? [passkey.id, passkey.user, passkey.key, String(passkey.algorithm), passkey.eligible ? "1" : "0"]
-      : ["", "", "", "", ""]];
+function layout(fields: string[]): Buffer {
   return Buffer.concat([Buffer.from([1]), ...fields.flatMap(field => {
     const text = Buffer.from(field, "utf8");
     const length = Buffer.alloc(4);
     length.writeUInt32BE(text.length);
     return [length, text];
   })]);
+}
+const passkeyOf = ({ passkey }: Sealed) => passkey
+  ? [passkey.id, passkey.user, passkey.key, String(passkey.algorithm), passkey.eligible ? "1" : "0"] : ["", "", "", "", ""];
+const equal = (stored: string, right: string) => {
+  const [left, other] = [Buffer.from(stored), Buffer.from(right)];
+  return left.length === other.length && timingSafeEqual(left, other);
+};
+
+// Version, then each field with its length in front. Without the lengths two different rows
+// could give the same bytes. Name, last connection, last use, counter, backup state, tries
+// and state are left out on purpose: they change without the operator.
+export function sealInput(page: string, browser: Sealed): Buffer {
+  return layout([page, browser.id, browser.key, browser.method, String(browser.epoch), String(browser.provenAt),
+    ...passkeyOf(browser)]);
 }
 
 // Ties a row to the pin of its browser and to the access secret of the epoch. So a changed
@@ -108,6 +128,17 @@ export function sealOf(pin: string, access: string, page: string, browser: Seale
 }
 
 export function sealHolds(pin: string, access: string, page: string, browser: Browser): boolean {
-  const [stored, right] = [Buffer.from(browser.seal), Buffer.from(sealOf(pin, access, page, browser))];
-  return stored.length === right.length && timingSafeEqual(stored, right);
+  return equal(browser.seal, sealOf(pin, access, page, browser));
+}
+
+// The seal above ends with its epoch. This one ties what never changes to the pin alone, so
+// that a key which somebody put into the database after a revoke is not let back in. It is
+// made once, at the enrolment, and lets nobody in by itself.
+export function pinSealOf(pin: string, page: string, browser: Sealed): string {
+  return createHmac("sha256", derive(bytes(pin), "pin seal"))
+    .update(layout([page, browser.id, browser.key, browser.method, ...passkeyOf(browser)])).digest("hex");
+}
+
+export function pinSealHolds(pin: string, page: string, browser: Browser): boolean {
+  return equal(browser.pinSeal, pinSealOf(pin, page, browser));
 }
