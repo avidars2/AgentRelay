@@ -694,6 +694,14 @@ test("arrow keys through the address kinds keep the chosen agent", async () => {
   expect(agentField()).toHaveValue("sable");
 });
 
+test("a message of an agent cannot be shown turned around, and one that the operator wrote here stays as written", async () => {
+  show({ messages: [note("m-1", { text: "open \u202etxt.exe" }), note("m-2", { sender: "operator", text: "mine \u202etxt" })] });
+  await choose(userEvent.setup(), /Flint/i);
+  const found = [...document.querySelectorAll(".msg-text")].map(item => item.textContent);
+  expect(found).toContain("open \\u202etxt.exe");
+  expect(found).toContain("mine \u202etxt");
+});
+
 test("the simple reasons for a disabled send are visible next to it", async () => {
   const { user } = await open("Normal day");
   const hint = () => sendButton().parentElement!.querySelector("[aria-hidden=true]");

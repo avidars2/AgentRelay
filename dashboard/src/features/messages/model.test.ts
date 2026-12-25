@@ -3,7 +3,7 @@ import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
 import { held } from "../../shared/held";
 import {
-  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach,
+  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, plainText, reach,
   recipientLabel, roleWait
 } from "./model";
 
@@ -137,6 +137,15 @@ test("only accepted reads as taken on, and a missing reason stays missing", () =
     expect(deliveryText({ state, reason: null }, false).tone).not.toBe("ok");
   }
   expect(deliveryText({ state: "queued", reason: "Flint is offline." }, false).detail).toBe("Flint is offline.");
+});
+
+test("characters that hide or turn text around are drawn, and lines, tabs and emoji stay", () => {
+  expect(plainText("safe\u202e txt.exe\u200b\u{e0041}\u0007")).toBe("safe\\u202e txt.exe\\u200b\\udb40\\udc41\\u0007");
+  const whole = "one\r\n\ttwo \u26a0\ufe0f \u{1f469}\u{1f3fd}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308}";
+  expect(plainText(whole)).toBe(whole);
+  // The same characters where no emoji needs them.
+  expect(plainText("pass\u200dword\ufe0f")).toBe("pass\\u200dword\\ufe0f");
+  expect(excerpt("a\u202eb")).toBe("a\\u202eb");
 });
 
 test("labels name the human, the kind and the address", () => {
