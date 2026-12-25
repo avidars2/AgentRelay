@@ -8,6 +8,7 @@ import {
 } from "../../contracts";
 import { OverlayRoot } from "../../components/overlay";
 import { previewSource } from "../../preview/source";
+import { tierText } from "../../shared/format";
 import type { PreviewSource } from "../../shared/preview";
 import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
 import { App } from "../../shell/app";
@@ -242,6 +243,8 @@ test("Freeze all is in the bar of every section and design, and freezing is one 
   await user.click(bar().getByRole("button", { name: "Freeze all" }));
   expect(screen.getByRole("dialog", { name: "Freeze all" })).toBeVisible();
   expect(dialog().getByText("New dispatch stops.")).toBeVisible();
+  expect(dialog().getByText("Messages and wakes stop too.").parentElement)
+    .toHaveTextContent("No message is handed to an agent and no chat is woken until you resume. New messages wait");
   expect(dialog().getByText("Reporting still works.")).toBeVisible();
   expect(dialog().getByText("Work in flight is not interrupted.").parentElement)
     .toHaveTextContent("The freeze leaves 3 tasks in flight as they are");
@@ -409,6 +412,8 @@ test("tiers show what they ask, B is the default, and raising to C needs a secon
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm);
   expect(sent).toHaveLength(1);
+  // The words that explain tier C everywhere else.
+  expect(dialog().getByRole("checkbox", { name: /Flint may work at tier C/ })).toHaveAccessibleName(expect.stringContaining(tierText.C.slice("Ask ".length)));
   await user.click(dialog().getByRole("checkbox", { name: /Flint may work at tier C/ }));
   await user.click(confirm);
   expect(sent[1]).toMatchObject({ kind: "tier", agentId: "flint", tier: "C", confirmed: true, policyVersion: 12 });
@@ -437,7 +442,7 @@ test("an agent that lost its access says why its tier cannot change", async () =
   await elsewhere(view => ({ kind: "revoke", agentId: "moss", policyVersion: view.policyVersion }));
   const tier = within(screen.getByRole("group", { name: "Tier of Moss" })).getByRole("button", { name: "Tier B" });
   expect(tier).toHaveAttribute("aria-disabled", "true");
-  expect(tier).toHaveAccessibleDescription("Moss no longer has access. Start a new session for it first.");
+  expect(tier).toHaveAccessibleDescription("Moss no longer has access. Start a new working session for it first.");
   await user.click(tier);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(sent).toEqual([]);
@@ -466,7 +471,7 @@ test("limits between roles can be changed, removed and added", async () => {
 
   // A route that has a limit is changed in the list, not added twice.
   const add = main().getByRole("button", { name: "Add limit" });
-  expect(add).toHaveAccessibleDescription("That route already has a limit. Change it in the list.");
+  expect(add).toHaveAccessibleDescription("That direction already has a role communication limit. Change it in the list.");
   await user.click(add);
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.selectOptions(main().getByLabelText("From role"), "reviewer");
@@ -521,4 +526,68 @@ test("without a connection every control explains itself and nothing is sent", a
     expect(screen.queryByRole("dialog")).toBeNull();
   }
   expect(sent).toEqual([]);
+});
+
+test("a limit is explained as the permission for text between agents", async () => {
+  const { user } = await open("Normal day");
+  const block = () => main().getByRole("heading", { name: "Role communication limits" }).closest("section")!;
+  expect(block()).toHaveTextContent("For messages between two agents, a limit is also the permission.");
+  await user.selectOptions(main().getByLabelText("From role"), "reviewer");
+  expect(block()).toHaveTextContent("With this limit: No agent that is a reviewer may write messages to a builder.");
+  // The form starts at the tier that asks about everything, and says what that means for text.
+  expect(main().getByLabelText("Limit")).toHaveValue("A");
+  expect(main().getByLabelText("Limit")).toHaveAccessibleDescription("Tier A refuses messages between agents. For messages choose tier B or C.");
+  await user.selectOptions(main().getByLabelText("Limit"), "B");
+  expect(main().getByLabelText("Limit")).not.toHaveAccessibleDescription();
+  expect(block()).toHaveTextContent("With this limit: An agent that is a reviewer may write messages to a builder, unless its own tier is A.");
+  await user.click(main().getByRole("button", { name: "Add limit" }));
+  expect(dialog().getByText(/The way back needs a limit of its own/)).toBeVisible();
+  await user.click(dialog().getByRole("button", { name: "Keep as is" }));
+  for (const pair of ["orchestrator to builder", "builder to reviewer"]) {
+    await user.click(main().getByRole("button", { name: `Remove the limit from ${pair}` }));
+    expect(dialog().getByText(/One that still waits there fails at once/)).toBeVisible();
+    await user.click(dialog().getByRole("button", { name: "Remove limit" }));
+  }
+  expect(block()).toHaveTextContent("No message passes between agents.");
+});
+
+test("resuming names the texts that wait, also when no task does", async () => {
+  const resume = async (change: (view: WorkspaceView) => void) => {
+    const { source: preview } = source("Joined chats");
+    const view = await preview.snapshot();
+    view.frozen = true;
+    view.tasks = [];
+    change(view);
+    render(<WorkspaceProvider source={preview} view={view} connection={{ state: "online" }}>
+      <OverlayRoot><div className="shell-bar"><FreezeControl /></div></OverlayRoot></WorkspaceProvider>);
+    await userEvent.setup().click(bar().getByRole("button", { name: "Resume work" }));
+    return dialog();
+  };
+  const waiting = await resume(view => { for (const agent of view.agents) agent.textsWaiting = agent.id === "iris" ? 3 : 0; });
+  expect(waiting.getByText("Dispatch starts again.").parentElement).toHaveTextContent("No task is held back now.");
+  const texts = waiting.getByText("Messages go out again.").parentElement!;
+  // The service counts three for Iris. The other three are in the messages of the view.
+  expect(texts).toHaveTextContent("Waiting now: 3 for Iris, 1 for Flint, 1 for Sable, 1 for Moss.");
+  expect(texts).toHaveTextContent("Chats can be woken for them again.");
+  cleanup();
+  const none = await resume(view => {
+    view.messages = [];
+    view.waking!.enabled = false;
+    for (const agent of view.agents) delete agent.textsWaiting;
+  });
+  expect(none.getByText("Messages go out again.").parentElement)
+    .toHaveTextContent("This page knows of no message that waits. Waking stays off for the whole workspace.");
+});
+
+test("the table of the tiers says the same as the words of each tier", async () => {
+  const { user } = await open("Normal day");
+  await user.click(main().getByText("What each tier asks about"));
+  const table = within(main().getByText("What each tier asks about").closest("details")!);
+  const named = { "Push and merge": /push, merge/, "Upload to an approved destination": /upload/, "Spending within an approved budget": /spend/,
+    Deploy: /deploy/, "Destructive work": /destructive/ };
+  for (const [work, words] of Object.entries(named)) {
+    const cells = within(table.getByRole("row", { name: new RegExp(`^${work}`) })).getAllByRole("cell").map(cell => cell.textContent);
+    expect([work, cells]).toEqual([work, ["Asks you", ...(["B", "C"] as const).map(tier => words.test(tierText[tier]) ? "Asks you" : "Allowed")]]);
+  }
+  expect(table.getByText("A task to upload or spend does not start at any tier, because no profile for it can be set up yet.")).toBeVisible();
 });

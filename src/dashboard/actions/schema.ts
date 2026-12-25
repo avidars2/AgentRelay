@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   roles, sessionPresets, workKinds, type Intent
 } from "../../../dashboard/src/contracts.js";
+import { rolePromptBounds } from "../../../dashboard/src/shared/role-prompts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.
 const key = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/);
@@ -18,6 +19,10 @@ const distinct = (items: string[]) => new Set(items).size === items.length;
 const keys = z.array(key).max(8).refine(distinct);
 const task = { taskId: key, taskVersion: version };
 const policy = { policyVersion: version };
+// Only a whole number of a sane size. The highest value of each limit is kept
+// where the limit is, and the refusal names it.
+const amount = z.int().min(1).max(1_000_000);
+const perHour = amount;
 
 const address = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("agent"), id: key }),
@@ -37,7 +42,8 @@ const schema = z.discriminatedUnion("kind", [
   intent("decide", { approvalId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/),
     approved: z.boolean(), note, ...task, ...policy }),
   intent("message", { to: address, text: z.string().trim().min(1).max(1600),
-    taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean() }),
+    taskId: key.nullable(), replyTo: token.nullable(), ackRequested: z.boolean(),
+    secretConfirmedFor: z.array(key).min(1).max(16).refine(distinct).optional() }),
   intent("create", { task: z.strictObject({
     title: z.string().trim().min(1).max(120), instruction: note, work: z.enum(workKinds),
     repository: label, milestone: label, priority: z.literal([1, 2, 3]).nullable(),
@@ -54,7 +60,8 @@ const schema = z.discriminatedUnion("kind", [
   intent("handoff", { target: key, evidence: note, ...task }),
   intent("retire", { outcome: z.enum(["failed", "superseded"]), evidence: note, ...task }),
   intent("grant", { clientId: token, name: z.string().trim().min(1).max(40), role, tier,
-    confirmed: z.boolean(), durationMs: duration, ...policy }),
+    confirmed: z.boolean(), durationMs: duration, ...policy,
+    wake: z.strictObject({ enabled: z.boolean(), perHour }).optional(), keepHere: z.boolean().optional() }),
   intent("role", { agentId: key, role, primary: z.boolean(), ...policy }),
   intent("replace", { agentId: key, replacementId: key, evidence: note, ...policy,
     tasks: z.array(z.strictObject(task)).max(50)
@@ -64,9 +71,24 @@ const schema = z.discriminatedUnion("kind", [
   intent("pause", { agentId: key, paused: z.boolean(), ...policy }),
   intent("session", { agentId: key, confirmed: z.boolean(), durationMs: duration, ...policy }),
   intent("revoke", { agentId: key, ...policy }),
+  intent("wake", { agentId: key, enabled: z.boolean(), perHour, ...policy }),
+  intent("wake_all", { enabled: z.boolean(), ...policy }),
+  intent("wake_total", { perHour, ...policy }),
+  intent("forget_folder", { folder: z.string().min(1).max(4_096), ...policy }),
+  intent("inbox_hold", { minutes: z.int().min(1).max(1_000), ...policy }),
+  intent("chain", { limit: amount, ...policy }),
+  intent("chain_resume", policy),
+  intent("own_restarts", { perHour: z.int().min(1).max(1_000).nullable(), ...policy }),
+  intent("unattended", { hours: amount.nullable(), ...policy }),
+  intent("write_limit", { limit: amount, ...policy }),
+  intent("text_wait", { hours: amount, failing: z.int().min(0).max(1_000_000), ...policy }),
+  // Only so long that the request stays small. The action names what is wrong with a text.
+  intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(6_000).nullable(), ...policy }),
+  intent("role_reminder", { role, promptVersion: version, reminder: z.string().max(6_000).nullable(),
+    every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
-    action: z.enum(["trust", "accept_change", "revoke", "forget"]) })
+    action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]) })
 ]);
 
 // False here stops the build when the schema and the shared contract differ.

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button, Empty, Facts, TaskChip, Unknown } from "../../components/ui";
 import type { TaskView } from "../../contracts";
 import { ago, isOpen, span, type Tone } from "../../shared/format";
+import { elsewhere, filesApart, ownerChecks, taskBar } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
 import { TaskActions } from "./actions";
 import { checkText, findAgent, findTask, pendingText, waitingOn } from "./model";
@@ -80,7 +81,7 @@ const Block = ({ title, children }: { title: string; children: ReactNode }) =>
 
 // Everything about the selected task, with the actions that fit it now.
 export function TaskDetail() {
-  const { view, asOf, selection, nameOf, go } = useWorkspace();
+  const { view, asOf, selection, nameOf, ownerOf, go } = useWorkspace();
   const close = useCloseTask();
   const id = selection.task;
   if (id === null) return null;
@@ -98,12 +99,16 @@ export function TaskDetail() {
       <Button onClick={() => go("History")}>Open History</Button>
     </>);
   }
-  const owner = task.owner === null ? "The owner" : nameOf(task.owner);
+  const owner = task.owner === null ? "The owner" : ownerOf(task.owner);
   const machine = view.machines.find(item => item.id === findAgent(view, task.owner)?.machine);
+  const worker = findAgent(view, task.owner);
+  const place = worker && isOpen(task) ? elsewhere(view, worker) : null;
+  const primary = task.owner === null && isOpen(task) ? view.agents.find(agent => agent.role === "builder" && agent.primary) : undefined;
+  const untaken = !!primary && taskBar(view, primary, task) === ownerChecks;
   const waiting = isOpen(task) ? waitingOn(view, task) : [];
   const active = task.activeRevision;
   const person = (agent: string | null, missing: string) => agent === null ? <Unknown>{missing}</Unknown>
-    : <button type="button" className="task-link" onClick={() => go("Agents", { agent })}>{nameOf(agent)}</button>;
+    : <button type="button" className="task-link" onClick={() => go("Agents", { agent })}>{agent === task.owner ? ownerOf(agent) : nameOf(agent)}</button>;
   return frame(`Task: ${task.title}`, <>
     <header className="task-detail-head">
       <div><h2>{task.title}</h2>
@@ -114,6 +119,7 @@ export function TaskDetail() {
     {notes(asOf, task, owner).map(note => <div key={note.title} className="callout" data-tone={note.tone}>
       <strong>{note.title}.</strong> {note.text}
       {note.reason && <p className="task-reason">Recorded reason: {note.reason}</p>}</div>)}
+    {untaken && <div className="callout" data-tone="warn"><strong>The primary builder cannot take it.</strong> {ownerChecks}</div>}
     <Pending task={task} />
     {waiting.length > 0 && active === null && <div className="callout">
       <strong>Waits for {waiting.length === 1 ? "a prerequisite" : `${waiting.length} prerequisites`}.</strong>
@@ -142,7 +148,8 @@ export function TaskDetail() {
     <Block title="Prerequisites"><Prerequisites task={task} /></Block>
     <Block title="Reserved resources">{task.resources.length
       ? <ul className="task-resources">{task.resources.map(name => <li key={name}><code>{name}</code></li>)}</ul>
-      : <p className="text-muted">None</p>}</Block>
+      : <p className="text-muted">None</p>}
+      {place !== null && <p className="text-muted">{filesApart(place)}</p>}</Block>
     <Block title="Reported result">{task.report === null
       ? <Unknown>No result reported for revision {task.revision}</Unknown>
       : <p className="task-text">{task.report}</p>}</Block>

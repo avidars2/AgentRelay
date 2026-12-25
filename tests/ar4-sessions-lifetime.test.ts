@@ -7,7 +7,7 @@ import { hour, live, minute } from "./ar4-sessions-fixture.js";
 
 test("each preset ends exactly after its length and no other length is accepted", async t => {
   const f = await live(t);
-  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 2 * hour]);
+  assert.deepEqual([[...sessionPresets], defaultSession], [[30 * minute, 2 * hour, 8 * hour, 24 * hour, 7 * 24 * hour], 8 * hour]);
   for (const durationMs of sessionPresets) {
     const client = await f.peer();
     const id = await f.start(client, "reviewer", { durationMs });
@@ -30,8 +30,8 @@ test("each preset ends exactly after its length and no other length is accepted"
     { clientId: client.fingerprint, name: "x", role: "builder", tier: "B", durationMs: hour })), { code: "invalid" });
   assert.throws(() => tasks.batch(tx => sessions.extend(tx, String(before[0]!.session), hour)), { code: "invalid" });
   assert.deepEqual(f.rows("task_grants"), before);
-  // The operator input of the task service still has the default of two hours.
-  assert.equal(f.service.operator({ op: "grant", fingerprint: client.fingerprint, role: "builder" }).expires, f.now + 2 * hour);
+  // The operator input of the task service has the same default.
+  assert.equal(f.service.operator({ op: "grant", fingerprint: client.fingerprint, role: "builder" }).expires, f.now + defaultSession);
 });
 
 test("only an explicit extension moves the end, to now plus the length, and keeps everything else", async t => {
@@ -126,11 +126,13 @@ test("clients without a session are listed until one starts, and the name is onl
   assert.deepEqual(sessions.connected(), [row]);
   refused(await f.submit(f.intent("0".repeat(32), "builder")), "unknown_target");
 
-  const id = await f.start(client, "builder", { name: "operator" });
+  // Since #64 no agent is named like the operator. Any other name may be there twice.
+  refused(await f.submit(f.intent(client.fingerprint, "builder", { name: "operator" })), "invalid");
+  const id = await f.start(client, "builder", { name: "service" });
   const other = await f.peer();
-  const second = await f.start(other, "builder", { name: "operator" });
+  const second = await f.start(other, "builder", { name: "service" });
   assert.notEqual(id, second);
-  assert.deepEqual([f.facts(id).name, f.facts(second).name], ["operator", "operator"]);
+  assert.deepEqual([f.facts(id).name, f.facts(second).name], ["service", "service"]);
   assert.deepEqual([sessions.waiting(), sessions.connected().length], [[], 2]);
   refused(await f.submit(f.intent(client.fingerprint, "builder")), "conflict");
   // An ended agent stays an agent. It does not wait as a new client.

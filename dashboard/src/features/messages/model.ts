@@ -1,7 +1,10 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
-import { usedUp, type Tone } from "../../shared/format";
-import { held } from "../../shared/held";
+import { usedUp, waitLimit, type Tone } from "../../shared/format";
+import { elsewhere } from "../../shared/elsewhere";
+import { busyBefore, endedOf, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
+import { reachOfYours } from "../../shared/own-text";
+import { plainLine } from "../../shared/plain-text";
 
 // One conversation per address. A group is the same in any order.
 export const addressKey = (to: Address) =>
@@ -60,10 +63,13 @@ export function reach(view: WorkspaceView, to: Address): { agents: Agent[]; miss
 // Why an agent cannot be reached now, in the order of the service. Null means
 // that nothing known stops it. never: a message would be refused or fail.
 // Otherwise it waits.
-const holdLimit = " If it still waits after two hours, it fails and is not sent.";
+const holdLimit = (view: WorkspaceView) => ` If it still waits after ${waitLimit(view)}, it fails and is not sent.`;
 export type Barrier = { never: boolean; short: string; text: string };
 export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const { session, messaging } = agent;
+  // Once another computer has the message, the time that is set there counts.
+  const place = elsewhere(view, agent);
+  const limit = place === null ? holdLimit(view) : ` If it waits too long, it fails. Once ${place} has it, the time that is set there counts.`;
   if (!messaging.available) {
     return { never: true, short: "cannot receive messages", text: `Cannot receive messages. ${messaging.reason}` };
   }
@@ -72,36 +78,50 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
       text: "Cannot receive messages. It no longer has a working session." };
   }
   if (session.expires <= view.now) {
-    return { never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` };
+    return { never: true, short: "working session ended", text: `Cannot receive messages. ${endedOf(agent)}` };
   }
   const waits = (short: string, reason: string) => ({ never: false, short: `${short}, a message waits`,
-    text: `A message waits. ${reason}${holdLimit}` });
+    text: `A message waits. ${reason}${limit}` });
   if (view.frozen) return waits("everything is frozen", held.frozen);
   if (session.paused) {
-    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + holdLimit };
+    return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + limit };
   }
+  if (agent.home?.paused) return waits("paused on its own computer", "This agent is paused on its own computer. It reads the message after you resume it there.");
   if (usedUp(agent)) {
     return { never: false, short: "usage used up, a message waits",
-      text: "Its usage is used up, so a message waits until its client reports that there is some again." + holdLimit };
+      text: "Its usage is used up, so a message waits until its client reports that there is some again." + limit };
   }
   const machine = view.machines.find(item => item.id === agent.machine);
   if (machine && !machine.host && machine.trust !== "paired") return waits("machine not trusted", held.untrusted);
   if (machine?.connected === false) return waits("not connected", held.offline);
+  // Where the chat takes a text by itself and at once, nothing has to be said.
+  // This is about a text of the operator, which no limit on wakes holds back.
+  const reach = reachOfYours(agent);
+  if (reach?.way === "on request") {
+    return { never: false, short: "on request, a message waits", text: (reach.reason ? `${reach.reason} ` : "") +
+      `A message waits until the chat looks at its inbox. You can ask it to.${limit}` };
+  }
+  if (reach?.way === "at the next turn") {
+    return { never: false, short: "a message waits for its next turn",
+      text: `A message waits until its next turn starts. You do not have to ask it.${limit}` };
+  }
   // Texts leave in order, so what holds an earlier one holds the next one too.
   // Only its result says so: the view has no field for either case.
   const earlier = new Set(view.messages.flatMap(message => message.deliveries)
     .flatMap(item => item.agent === agent.id && item.state === "queued" ? item.reason ?? [] : []));
   return earlier.has(held.frozenThere) ? waits("its machine is frozen", held.frozenThere)
-    : earlier.has(held.sent) || earlier.has(held.busy) ? waits("an earlier text is not answered yet", held.busy) : null;
+    : [held.sent, held.busy, busyBefore].some(reason => earlier.has(reason)) ? waits("an earlier message is not answered yet", held.busy) : null;
 }
 
 // Why a message to a role waits, and for whom. Null while its primary works.
 export function roleWait(view: WorkspaceView, role: Role): string | null {
   const [primary] = reach(view, { kind: "role", role }).agents;
   if (primary && primary.session!.expires > view.now) return null;
+  // Such a chat never takes that place, so it does not end the wait.
+  const other = role !== "reviewer" && view.agents.some(agent => agent.role === role && agent.session && elsewhere(view, agent) !== null);
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
-      `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
-    holdLimit;
+      `chat becomes primary ${role}.` : `No chat is the primary ${role} now. A message waits for the next one.`) +
+    (other ? ` A chat on another computer does not count: this computer needs a primary ${role} of its own.` : "") + holdLimit(view);
 }
 
 export function recipientLabel(view: WorkspaceView, to: Address, delivery: Delivery, nameOf: (id: string) => string) {
@@ -134,7 +154,7 @@ export function deliveryText({ state, reason }: Pick<Delivery, "state" | "reason
 
 // How often the operator sent exactly this text to this address in the view.
 export const countSent = (view: WorkspaceView, text: string, to: Address) => view.messages.filter(message =>
-  message.sender === "operator" && message.text === text && addressKey(message.to) === addressKey(to)).length;
+  message.sender === "operator" && message.writtenOn === undefined && message.text === text && addressKey(message.to) === addressKey(to)).length;
 
 export const attention = ["failed", "unknown", "unsupported", "queued"] as const;
 export const attentionText: Record<typeof attention[number], [label: string, tone: Tone]> = {
@@ -145,7 +165,4 @@ export const countDeliveries = (messages: Message[], state: Delivery["state"]) =
   messages.reduce((sum, message) => sum + message.deliveries.filter(item => item.state === state).length, 0);
 
 // One line of plain text for lists and quotes.
-export function excerpt(text: string, limit = 90) {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > limit ? line.slice(0, limit - 1).trimEnd() + "…" : line;
-}
+export const excerpt = (text: string, limit = 90) => plainLine(text, limit);

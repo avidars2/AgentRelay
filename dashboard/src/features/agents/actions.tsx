@@ -1,9 +1,12 @@
 import { createContext, useContext, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import type { Agent, Role } from "../../contracts";
 import type { MenuItem } from "../../components/menu";
+import { primaryBar } from "../../shared/elsewhere";
 import { useWorkspace } from "../../shared/workspace";
+import { WakeFlow } from "./chats";
 import { GrantFlow } from "./grant-flow";
 import { findAgent, firstBlock, position, replacements, sessionGate, takeoverGate } from "./model";
+import { ReturnFlow } from "./return-flow";
 import { ReplaceFlow, RoleFlow } from "./role-flow";
 import { HandoffFlow, PauseFlow } from "./work-flow";
 
@@ -15,7 +18,10 @@ export type AgentAction =
   | { kind: "pause"; agentId: string; paused: boolean }
   // One side is given, the other is chosen in the dialog.
   | { kind: "handoff"; taskId: string | null; targetId: string | null }
-  | { kind: "grant"; clientId: string };
+  | { kind: "grant"; clientId: string }
+  // A new session for this client, with what that agent had.
+  | { kind: "return"; clientId: string; agentId: string }
+  | { kind: "wake"; agentId: string };
 export type Flow = { open: boolean; onOpenChange: (open: boolean) => void };
 export type FlowOf<K extends AgentAction["kind"]> = { action: Extract<AgentAction, { kind: K }> } & Flow;
 
@@ -49,6 +55,8 @@ function ActionFlow({ action, ...flow }: { action: AgentAction } & Flow) {
     case "pause": return <PauseFlow action={action} {...flow} />;
     case "handoff": return <HandoffFlow action={action} {...flow} />;
     case "grant": return <GrantFlow action={action} {...flow} />;
+    case "return": return <ReturnFlow action={action} {...flow} />;
+    case "wake": return <WakeFlow action={action} {...flow} />;
   }
 }
 
@@ -84,8 +92,11 @@ export function useAgentMenu(agent: Agent): (MenuItem | "separator")[] {
   const { start } = useAgentActions();
   const active = sessionGate(view, agent);
   const paused = !!agent.session?.paused;
+  const bar = primaryBar(view, agent, agent.role);
   return [
-    { label: `Make ${position(agent.role, !agent.primary)}`, gate: firstBlock(can("role"), active),
+    { label: `Make ${position(agent.role, !agent.primary)}`,
+      gate: firstBlock(can("role"), active, agent.primary || !bar ? { available: true }
+        : { available: false, reason: bar }),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: !agent.primary }) },
     { label: "Change role or position", gate: firstBlock(can("role"), active),
       onSelect: () => start({ kind: "role", agentId: agent.id, role: agent.role, primary: agent.primary }) },

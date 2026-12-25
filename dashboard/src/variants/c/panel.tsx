@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { Section } from "../../contracts";
 import { Button, Chip, Empty, Facts, Progress, TaskChip, TierBadge } from "../../components/ui";
-import { AgentDetail } from "../../features/agents";
+import { AgentChats, AgentDetail } from "../../features/agents";
 import { roleName } from "../../features/agents/model";
 import { ApprovalDetail, FrozenWork } from "../../features/approvals";
 import { MachineDetail, useMachineChoice } from "../../features/machines";
@@ -31,7 +31,7 @@ function placeOf({ target: { section, selection } }: Alert): Place | null {
 // Nothing is selected: every decision first, worst kind on top, then what a freeze holds
 // back and what runs.
 function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
-  const { view, go, nameOf } = useWorkspace();
+  const { view, go, nameOf, ownerOf } = useWorkspace();
   const kinds = [...new Set(alerts.map(alert => alert.kind))];
   const running = view.tasks.filter(task => markerOf(task) === "running");
   const done = deriveCompletions(view).slice(0, 4);
@@ -60,10 +60,11 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
         <button type="button" className="c-item" data-tone="active" data-place={`task:${task.id}`} data-task={task.id}
           onClick={() => focus.open({ kind: "task", id: task.id })}>
           <strong>{task.title}</strong>
-          <span className="c-item-top"><span className="text-muted">{nameOf(task.owner)}</span>
+          <span className="c-item-top"><span className="text-muted">{ownerOf(task.owner)}</span>
             <Progress value={task.progress} label={`Progress of ${task.title}`} /></span>
         </button></li>)}</ul> : <p className="text-muted">No agent reports running work.</p>}
     </section>
+    <AgentChats />
     {!alerts.length && !running.length && done.length > 0 && <section className="c-group" aria-label="Finished">
       <h3>Finished</h3>
       <ul>{done.map(item => <li key={item.key}><button type="button" className="c-item" data-tone="ok"
@@ -100,7 +101,7 @@ function LinkDetail({ link, focus }: { link: Link; focus: Focus }) {
     <Facts rows={[
       ["From", <>{person(from.id)}, {roleName(from).toLowerCase()}</>],
       ["To", <>{person(to.id)}, {roleName(to).toLowerCase()}</>],
-      ["Limit between roles", rule ? <><TierBadge tier={rule.tier} /> · {tierText[rule.tier]}</> : "No extra limit"]
+      ["Role communication limit", rule ? <><TierBadge tier={rule.tier} /> · {tierText[rule.tier]}</> : "No extra limit"]
     ]} />
     <Button onClick={() => go("Approvals", { agent: to.id })}>Change limits in Approvals</Button>
     {!link.tasks.length && <Empty>No open work is on this line.</Empty>}

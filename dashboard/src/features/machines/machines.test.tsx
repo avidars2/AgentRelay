@@ -6,7 +6,7 @@ import { defaultSession, sessionPresets, type WorkspaceView } from "../../contra
 import { fixture } from "../../fixtures";
 import { sectionComponent } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
-import { Machines } from "./index";
+import { MachineDetail, Machines } from "./index";
 import { connection, presetLabel, sessionClock } from "./status";
 import { closeSources, open } from "./harness.test-support";
 
@@ -41,6 +41,15 @@ test("discovered, paired, connected and authorized are separate columns", async 
   const host = within(row("Studio Mac"));
   expect(host.getByText("Hosts this workspace")).toBeVisible();
   expect(host.getByText("This machine")).toBeVisible();
+  // The service lists its own computer as paired, but nobody approved it.
+  expect(host.getByText("No approval needed")).toBeVisible();
+  expect(host.queryByText("Paired")).toBeNull();
+  expect(detail("Studio Mac")).toHaveTextContent("It runs this workspace, so nobody had to approve it.");
+  expect(host.getByText("This computer")).toBeVisible();
+  expect(detail("Studio Mac")).toHaveTextContent("It does not look for itself. Other computers can find it only while pairing is on.");
+  expect(detail("Studio Mac")).not.toHaveTextContent(/dvertise|iscovered/);
+  expect(detail("Studio Mac")).toHaveTextContent("7c1e-40ab-95d2 is its own.");
+  expect(detail("Studio Mac")).not.toHaveTextContent(/You approved this machine|you trusted it/);
   expect(within(detail("Studio Mac")).getByText(/runs this workspace, so its trust cannot change/)).toBeVisible();
   expect(screen.queryByRole("button", { name: /trust in Studio Mac|Forget Studio Mac/ })).toBeNull();
 });
@@ -60,7 +69,7 @@ test("what the service did not report is shown as unknown, never as fine", async
   expect(design.getByText("Paired")).toBeVisible();
   expect(design.getByText("2 active")).toBeVisible();
   await userEvent.setup().click(pick("Design PC"));
-  expect(session("Moss")).toHaveTextContent("It is not known whether Design PC is connected. The session clock keeps running.");
+  expect(session("Moss")).toHaveTextContent("It is not known whether Design PC is connected. The working session clock keeps running.");
   const client = screen.getByText("client-x").closest("li")!;
   expect(client).toHaveTextContent("on a machine that was not reported");
   expect(client).toHaveTextContent("Connected since a time that was not reported.");
@@ -75,7 +84,7 @@ test("Laptop offline: a paired machine can be away while its session clocks keep
   expect(laptop().getByText("38 min ago")).toBeVisible();
   await userEvent.setup().click(pick("Build laptop"));
   expect(session("Flint")).toHaveTextContent("4 h 25 min left");
-  expect(session("Flint")).toHaveTextContent("Build laptop is not connected. The session clock keeps running. It keeps 3 open tasks.");
+  expect(session("Flint")).toHaveTextContent("Build laptop is not connected. The working session clock keeps running. It keeps 3 open tasks.");
   // Simulated return: the connection changes, the session does not.
   act(() => source.setMachineConnected("mobile", true));
   expect(laptop().getByText("Connected")).toBeVisible();
@@ -147,11 +156,11 @@ test("another key for a connected machine warns, blocks no session, and the curr
   for (const text of ["Paired", "Connected", "2 active", "Another key was shown"]) expect(laptop.getByText(text)).toBeVisible();
   // It waits for the operator, so it is shown without being chosen.
   const box = within(detail("Build laptop"));
-  expect(box.getByText("Another key was shown for Build laptop.").closest(".callout")).toHaveTextContent(/The approved connection and its sessions go on/);
+  expect(box.getByText("Another key was shown for Build laptop.").closest(".callout")).toHaveTextContent(/The approved connection and its working sessions go on/);
   expect(box.getByText(/^Other key shown 2 times\. First just now \(\d\d:\d\d\), last just now/)).toBeVisible();
   expect(box.getByText("Stored when you trusted it").parentElement).toHaveTextContent("b83f-1d06-ce47");
   expect(box.getByText("Other key that was shown").parentElement).toHaveTextContent(presentedFingerprint!);
-  expect(pick("Extend the session of Flint")).not.toHaveAttribute("aria-disabled", "true");
+  expect(pick("Extend the working session of Flint")).not.toHaveAttribute("aria-disabled", "true");
   await user.click(pick("Keep current identity"));
   expect(screen.getByRole("dialog")).toHaveTextContent("The other key stays refused.");
   // Leaving must not read like the decision to keep.
@@ -239,7 +248,7 @@ test("removing trust says how many waiting clients it drops", async () => {
 test("an unavailable device action stays reachable and says why", async () => {
   const user = userEvent.setup();
   const { sent } = await open("Overnight", <Machines />);
-  expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of the Studio Mac is locked/)).toBeVisible();
+  expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of this computer did not answer/)).toBeVisible();
   // Keeping the identity approves nothing and needs no credential store.
   expect(pick("Keep current identity")).not.toHaveAttribute("aria-disabled", "true");
   for (const name of ["Review the new identity of Render box", "Remove trust in Render box", "Forget Render box"]) {
@@ -251,6 +260,27 @@ test("an unavailable device action stays reachable and says why", async () => {
   }
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(sent).toEqual([]);
+});
+
+test("the details of this computer say why trust cannot change, also when no other machine is listed", async () => {
+  const view = fixture("Normal day");
+  view.machines = view.machines.filter(machine => machine.host);
+  view.machines[0]!.fingerprint = null;
+  const why = {
+    locked: "The credential store of this computer did not answer. Unlock this computer, then restart AgentRelay to change trust.",
+    off: "Machine pairing is off. Start AgentRelay with --lan and the address of this computer to turn it on."
+  };
+  for (const reason of Object.values(why)) {
+    view.capabilities.device = { available: false, reason };
+    await open(view, <MachineDetail machineId="studio" />);
+    expect(detail("Studio Mac")).toHaveTextContent(`You cannot change trust in other machines now. ${reason}`);
+    expect(detail("Studio Mac")).toHaveTextContent(/The reason is below\./);
+    cleanup();
+  }
+  // Nothing is wrong, so there is nothing to explain.
+  view.capabilities.device = { available: true };
+  await open(view, <MachineDetail machineId="studio" />);
+  expect(detail("Studio Mac")).not.toHaveTextContent(/cannot change trust in other machines|The reason is below/);
 });
 
 test("removing trust previews the sessions it ends, and only then can the machine be forgotten", async () => {
@@ -272,7 +302,7 @@ test("removing trust previews the sessions it ends, and only then can the machin
   for (const text of ["Trust removed", "Not connected", "No working session"]) expect(laptop.getByText(text)).toBeVisible();
   expect(session("Flint")).toHaveTextContent("No working session");
   expect(session("Flint")).toHaveTextContent("It has no access.");
-  expect(pick("Extend the session of Flint")).toHaveAccessibleDescription(/has no working session. Start a new one for it in Agents/);
+  expect(pick("Extend the working session of Flint")).toHaveAccessibleDescription(/has no working session. Start a new one for it in Agents/);
   await user.click(pick("Forget Build laptop"));
   expect(screen.getByRole("dialog")).toHaveTextContent("Flint, Heron stay listed without a machine.");
   await user.click(dialog().getByRole("button", { name: "Forget machine" }));
@@ -282,20 +312,23 @@ test("removing trust previews the sessions it ends, and only then can the machin
     .getByText("Flint")).toBeVisible();
 });
 
-test("a session is extended only by choosing one of five lengths, two hours by default", async () => {
+test("a session is extended only by choosing one of five lengths, eight hours by default", async () => {
   const user = userEvent.setup();
   const { sent, workspace } = await open("Laptop offline", <Machines />);
   await user.click(pick("Build laptop"));
-  await user.click(pick("Extend the session of Flint"));
+  await user.click(pick("Extend the working session of Flint"));
   const lengths = dialog().getAllByRole("radio");
   expect(lengths.map(item => item.closest("label")!.textContent))
-    .toEqual(["30 minutes", "2 hours (default)", "8 hours", "24 hours", "7 days"]);
-  expect(dialog().getByRole("radio", { name: "2 hours (default)" })).toBeChecked();
-  expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
+    .toEqual(["30 minutes", "2 hours", "8 hours (default)", "24 hours", "7 days"]);
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("shorter than the time left");
   expect(screen.getByRole("dialog")).toHaveTextContent("Reconnecting or trusting a machine never does.");
-  dialog().getByRole("radio", { name: "2 hours (default)" }).focus();
+  dialog().getByRole("radio", { name: "8 hours (default)" }).focus();
+  await user.keyboard("{ArrowUp}");
+  expect(dialog().getByRole("radio", { name: "2 hours" })).toBeChecked();
+  expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
   await user.keyboard("{ArrowDown}");
-  expect(dialog().getByRole("radio", { name: "8 hours" })).toBeChecked();
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
   expect(screen.getByRole("dialog")).not.toHaveTextContent("shorter than the time left");
   const { policyVersion } = workspace().view;
   await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
@@ -304,8 +337,8 @@ test("a session is extended only by choosing one of five lengths, two hours by d
   expect(session("Flint")).toHaveTextContent("8 h left");
   // The machine is still away. Extending a session connects nothing.
   expect(within(row("Build laptop")).getByText("Not connected")).toBeVisible();
-  await user.click(pick("Extend the session of Flint"));
-  expect(dialog().getByRole("radio", { name: "2 hours (default)" })).toBeChecked();
+  await user.click(pick("Extend the working session of Flint"));
+  expect(dialog().getByRole("radio", { name: "8 hours (default)" })).toBeChecked();
 });
 
 test("an expired session on a connected machine stops new work and keeps the old", async () => {
@@ -314,12 +347,12 @@ test("an expired session on a connected machine stops new work and keeps the old
   await user.click(pick("Studio Mac"));
   expect(within(row("Studio Mac")).getByText("Connected")).toBeVisible();
   expect(within(row("Studio Mac")).getByText("1 active, 2 expired")).toHaveAttribute("data-tone", "warn");
-  expect(session("Sable")).toHaveTextContent("Session expired 1 h 35 min ago");
+  expect(session("Sable")).toHaveTextContent("Working session expired 1 h 35 min ago");
   expect(session("Sable")).toHaveTextContent(
-    "Studio Mac is still connected, but no new work starts. Unfinished work is kept. Extend the session to continue. It keeps 1 open task.");
+    "Studio Mac is still connected, but no new work starts. Unfinished work is kept. Extend the working session to continue. It keeps 1 open task.");
   // Under the shortest length, so it asks for a look before it ends.
   expect(within(session("Iris")).getByText("22 min left")).toHaveAttribute("data-tone", "warn");
-  await user.click(pick("Extend the session of Sable"));
+  await user.click(pick("Extend the working session of Sable"));
   expect(screen.getByRole("dialog")).toHaveTextContent("Sable can take new work again. Its unfinished work was kept.");
   await user.click(dialog().getByRole("radio", { name: "30 minutes" }));
   await user.click(dialog().getByRole("button", { name: "Set to 30 minutes" }));
@@ -333,32 +366,32 @@ test("only an expired tier C session asks for a second confirmation before it re
   const { sent, workspace } = await open("Overnight", <Machines />);
   await user.click(pick("Studio Mac"));
   // Wren is expired at tier B: the ordinary case has no second question.
-  await user.click(pick("Extend the session of Wren"));
+  await user.click(pick("Extend the working session of Wren"));
   expect(dialog().queryByRole("checkbox")).toBeNull();
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "wren", confirmed: false });
-  expect(session("Wren")).toHaveTextContent("2 h left");
+  expect(session("Wren")).toHaveTextContent("8 h left");
 
   await act(async () => { await workspace().submit({ kind: "tier", agentId: "sable", tier: "C", confirmed: true,
     policyVersion: workspace().view.policyVersion }); });
   expect(within(session("Sable")).getByText("Tier C")).toBeVisible();
-  await user.click(pick("Extend the session of Sable"));
+  await user.click(pick("Extend the working session of Sable"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
-    "Sable works at tier C again: ask only before deploy or destructive work. That needs your explicit confirmation");
-  const confirm = dialog().getByRole("button", { name: "Set to 2 hours" });
+    "Sable works at tier C again: ask only before upload, spend, deploy or destructive work. That needs your explicit confirmation");
+  const confirm = dialog().getByRole("button", { name: "Set to 8 hours" });
   expect(confirm).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm);
   expect(sent.filter(intent => intent.kind === "session")).toHaveLength(1);
-  expect(session("Sable")).toHaveTextContent("Session expired");
+  expect(session("Sable")).toHaveTextContent("Working session expired");
   await user.click(dialog().getByRole("checkbox", { name: "I confirm that Sable may work at tier C again." }));
   await user.click(confirm);
-  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", durationMs: 7_200_000, confirmed: true });
-  expect(session("Sable")).toHaveTextContent("2 h left");
+  expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", durationMs: 28_800_000, confirmed: true });
+  expect(session("Sable")).toHaveTextContent("8 h left");
 
   // Tier C with a session that still runs is the ordinary case again.
-  await user.click(pick("Extend the session of Sable"));
+  await user.click(pick("Extend the working session of Sable"));
   expect(dialog().queryByRole("checkbox")).toBeNull();
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(sent.at(-1)).toMatchObject({ kind: "session", agentId: "sable", confirmed: false });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -380,18 +413,18 @@ test("revoking a session leaves trust and connection alone, and the client waits
   const user = userEvent.setup();
   const { sent } = await open("Normal day", <><Place /><Machines /></>);
   await user.click(pick("Design PC"));
-  await user.click(pick("Revoke the session of Moss"));
+  await user.click(pick("Revoke the working session of Moss"));
   const impact = screen.getByRole("dialog");
   expect(impact).toHaveTextContent("Moss loses access now.");
   expect(impact).toHaveTextContent("1 running task loses contact.");
-  expect(impact).toHaveTextContent("Trust in Design PC does not change. It stays connected, and its client is listed again without a session.");
-  await user.click(dialog().getByRole("button", { name: "Revoke session" }));
+  expect(impact).toHaveTextContent("Trust in Design PC does not change. It stays connected, and its client is listed again without a working session.");
+  await user.click(dialog().getByRole("button", { name: "Revoke working session" }));
   expect(sent[0]).toMatchObject({ kind: "revoke", agentId: "moss" });
   const design = within(row("Design PC"));
   for (const text of ["Paired", "Connected", "1 active"]) expect(design.getByText(text)).toBeVisible();
   expect(session("Moss")).toHaveTextContent("No working session");
   expect(within(detail("Design PC")).getByText("2 clients here are connected without a working session.")).toBeVisible();
-  const grants = screen.getAllByRole("button", { name: /^Grant a session in Agents to client-/ });
+  const grants = screen.getAllByRole("button", { name: /^Grant a working session in Agents to client-/ });
   expect(grants).toHaveLength(2);
   await user.click(grants[0]!);
   expect(screen.getByRole("status")).toHaveTextContent("Agents");
@@ -402,8 +435,8 @@ test("a lost answer is not shown as success and is retried as the same request",
   const { source, sent } = await open("Normal day", <Machines />);
   await user.click(pick("Build laptop"));
   source.failNext("lost_reply");
-  await user.click(pick("Extend the session of Heron"));
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(pick("Extend the working session of Heron"));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(dialog().getByRole("alert")).toHaveTextContent("No answer. It may have happened.");
   expect(dialog().queryByRole("button", { name: /Set to/ })).toBeNull();
   await user.click(dialog().getByRole("button", { name: "Close" }));
@@ -418,15 +451,15 @@ test("access rules that changed meanwhile refuse the extension until the operato
   const user = userEvent.setup();
   const { source, sent } = await open("Normal day", <Machines />);
   await user.click(pick("Build laptop"));
-  await user.click(pick("Extend the session of Heron"));
+  await user.click(pick("Extend the working session of Heron"));
   source.failNext("version_conflict");
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(dialog().getByRole("alert")).toHaveTextContent("Not done. The access rules changed");
   expect(session("Heron")).toHaveTextContent("1 h 58 min left");
   await user.click(dialog().getByRole("button", { name: "Review the latest state" }));
-  await user.click(dialog().getByRole("button", { name: "Set to 2 hours" }));
+  await user.click(dialog().getByRole("button", { name: "Set to 8 hours" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(session("Heron")).toHaveTextContent("2 h left");
+  expect(session("Heron")).toHaveTextContent("8 h left");
   expect((sent[1] as { policyVersion: number }).policyVersion).toBe((sent[0] as { policyVersion: number }).policyVersion + 1);
 });
 
@@ -435,7 +468,7 @@ test("without the workspace service every action explains itself and sends nothi
   const { source, sent } = await open("Normal day", <Machines />);
   await user.click(pick("Build laptop"));
   act(() => source.setService(false));
-  for (const name of ["Extend the session of Flint", "Revoke the session of Flint", "Remove trust in Build laptop"]) {
+  for (const name of ["Extend the working session of Flint", "Revoke the working session of Flint", "Remove trust in Build laptop"]) {
     expect(pick(name)).toHaveAccessibleDescription(/Not connected to the workspace service/);
     await user.click(pick(name));
   }
@@ -477,20 +510,20 @@ test("a row shows its machine also when the selection already names it", async (
 function Sections() {
   const { section, go } = useWorkspace();
   return section === "Machines" ? <Machines />
-    : <button onClick={() => go("Machines", { agent: "flint" })}>Show the session of Flint</button>;
+    : <button onClick={() => go("Machines", { agent: "flint" })}>Show the working session of Flint</button>;
 }
 
 test("arriving from another section lands on the selected session, every time", async () => {
   const user = userEvent.setup();
   const { workspace } = await open("Laptop offline", <Sections />);
-  await user.click(screen.getByRole("button", { name: "Show the session of Flint" }));
+  await user.click(screen.getByRole("button", { name: "Show the working session of Flint" }));
   expect(detail("Build laptop")).toBeVisible();
   expect(session("Flint")).toHaveFocus();
   // Looking at another machine and leaving must not hide Flint next time.
   await user.click(pick("Studio Mac"));
   expect(detail("Studio Mac")).toBeVisible();
   act(() => workspace().go("Overview"));
-  await user.click(screen.getByRole("button", { name: "Show the session of Flint" }));
+  await user.click(screen.getByRole("button", { name: "Show the working session of Flint" }));
   expect(detail("Build laptop")).toBeVisible();
   expect(session("Flint")).toHaveFocus();
 });
@@ -536,7 +569,7 @@ test("an end on another day carries its date", async () => {
   const user = userEvent.setup();
   await open("Normal day", <Machines />);
   await user.click(pick("Build laptop"));
-  await user.click(pick("Extend the session of Heron"));
+  await user.click(pick("Extend the working session of Heron"));
   await user.click(dialog().getByRole("radio", { name: "24 hours" }));
   await user.click(dialog().getByRole("button", { name: "Set to 24 hours" }));
   expect(session("Heron")).toHaveTextContent(/24 h left\s*ends \d\d:\d\d on \d{1,2} \w+/);
@@ -560,11 +593,11 @@ test("session time follows the view clock and the contract lengths", () => {
   vi.spyOn(Date, "now").mockImplementation(() => { throw Error("Use the view clock"); });
   const view = { now: 1_000_000 } as WorkspaceView;
   expect(sessionClock(view, null)).toEqual({ label: "No working session", tone: "neutral" });
-  expect(sessionClock(view, { expires: 1_000_000, paused: false })).toMatchObject({ label: "Session expired just now", tone: "warn" });
+  expect(sessionClock(view, { expires: 1_000_000, paused: false })).toMatchObject({ label: "Working session expired just now", tone: "warn" });
   expect(sessionClock(view, { expires: 1_000_000 + 7_200_000, paused: false })).toEqual({ label: "2 h left", tone: "ok" });
-  expect(sessionClock(view, { expires: 1_000_000 - 60_000, paused: true }).label).toBe("Session expired 1 min ago");
+  expect(sessionClock(view, { expires: 1_000_000 - 60_000, paused: true }).label).toBe("Working session expired 1 min ago");
   expect(sessionPresets.map(presetLabel)).toEqual(["30 minutes", "2 hours", "8 hours", "24 hours", "7 days"]);
-  expect(presetLabel(defaultSession)).toBe("2 hours");
+  expect(presetLabel(defaultSession)).toBe("8 hours");
 });
 
 const unverified = (presentedFingerprint: string | null, more = {}) => {
@@ -665,6 +698,6 @@ test("accepting the other key ends the sessions here, and without a session it c
 test("a machine with an open warning that cannot be reached reads as a problem", () => {
   const view = unverified("aaaa-bbbb-cccc", { identityWarning: { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: 1, lastAt: 1 } });
   expect(connection(other(view, "mobile"))).toMatchObject({ label: "Not connected", tone: "danger",
-    detail: "Not reachable now. Session clocks keep running while it is away." });
+    detail: "Not reachable now. Working session clocks keep running while it is away." });
   expect(connection(other(unverified(null), "mobile")).tone).toBe("neutral");
 });

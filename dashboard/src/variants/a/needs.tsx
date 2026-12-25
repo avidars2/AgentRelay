@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Chip, Empty, TaskChip } from "../../components/ui";
+import { AgentChats } from "../../features/agents";
 import { useMachineChoice } from "../../features/machines";
 import type { Alert } from "../../features/notifications/alerts";
 import { ago } from "../../shared/format";
@@ -53,6 +54,7 @@ export function NeedsYou() {
           <button type="button" className="cc-closed" data-row={task.id} onClick={() => go("Tasks", { task: task.id })}>
             <span className="cc-clip">{task.title}</span><TaskChip task={task} /></button></li>)}</ul>
       </div>}
+      <AgentChats />
     </div>
   </section>;
 }

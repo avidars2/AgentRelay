@@ -27,14 +27,14 @@ export function TierChoice({ label, current, gate, onPick }: {
 }
 
 export function WorkList({ title, tasks, empty }: { title: string; tasks: TaskView[]; empty: string }) {
-  const { go, nameOf } = useWorkspace();
+  const { go, nameOf, ownerOf } = useWorkspace();
   return <div className="ap-work">
     <h3 className="ap-label">{title} ({tasks.length})</h3>
     {tasks.length === 0 ? <p className="text-muted">{empty}</p> : <ul>
       {tasks.map(task => <li key={task.id}>
         <button type="button" className="ap-link" onClick={() => go("Tasks", { task: task.id })}>{task.title}</button>
         <TaskChip task={task} />
-        <span className="text-muted">{task.owner ? nameOf(task.owner) : "No owner yet"}</span>
+        <span className="text-muted">{task.owner ? ownerOf(task.owner) : "No owner yet"}</span>
       </li>)}
     </ul>}
   </div>;

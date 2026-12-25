@@ -30,11 +30,12 @@ export function onboarding(view: WorkspaceView, can: (kind: IntentKind) => Capab
       step("Trust lets the machine connect. It never starts or renews a working session. Continue with the agent steps.")
     ] },
     { title: "Add an agent to this workspace", steps: [
-      step("Start the client of the agent on a paired machine that is connected." +
+      step("In Agents, choose Add an agent. It has the steps for Claude Code, Codex and Antigravity. AgentRelay starts no chat by itself."),
+      step("Open the chat on a paired machine that is connected, and let it join." +
         (ready ? "" : " No paired machine is connected now. Add or reconnect one first.")),
-      step("The client is listed in Machines as connected without a working session. It has no role, tier or work yet."),
+      step("The client is listed in Agents and Machines as connected without a working session. It has no role, tier or work yet."),
       step(`In Agents, grant it a working session. Choose a name, a role, a tier and a length of ${presetList()}.`, "grant"),
-      step("The session ends on time. Reconnecting or trusting a machine never renews it. Extend it in Machines when needed.", "session")
+      step("The working session ends on time. Reconnecting or trusting a machine never renews it. Extend it in Machines when needed.", "session")
     ] }
   ];
 }

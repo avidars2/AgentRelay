@@ -1,0 +1,5 @@
+{
+  "name": "agentrelay-probe",
+  "version": "0.0.1",
+  "description": "AR12.1 probe: joins a chat to a stand-in server and wakes it when a message waits."
+}

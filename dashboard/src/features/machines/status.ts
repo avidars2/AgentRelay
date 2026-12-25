@@ -8,7 +8,11 @@ export type Status = { label: string; tone: Tone; detail: string };
 export const presetLabel = (ms: number) =>
   ms < 3_600_000 ? `${ms / 60_000} minutes` : ms < 172_800_000 ? `${ms / 3_600_000} hours` : `${ms / 86_400_000} days`;
 
-export const discovery = (machine: Machine): Status => machine.discovered
+// The service answers searches on the network from its start with pairing on until it ends.
+// It never finds itself, and the page does not hear whether its answers get through.
+const self: Status = { label: "This computer", tone: "neutral",
+  detail: "It does not look for itself. Other computers can find it only while pairing is on." };
+export const discovery = (machine: Machine): Status => machine.host ? self : machine.discovered
   ? { label: "Discovered", tone: "neutral",
       detail: "Advertises AgentRelay on the local network. Discovery alone grants no access." }
   : { label: "Not discovered", tone: "neutral", detail: "Does not advertise on the local network now." };
@@ -35,7 +39,9 @@ export function identityCase({ trust, fingerprint, presentedFingerprint, identit
   if (identityWarning) return trust === "changed" && fingerprint !== null && presentedFingerprint === fingerprint ? "returned" : "new";
   return trust !== "changed" ? "none" : other ? "different" : "again";
 }
-export const trust = (machine: Machine): Status => !["again", "returned"].includes(identityCase(machine)) ? trustText[machine.trust]
+// The service lists its own computer as paired, but nobody ever approved that one.
+const own: Status = { label: "No approval needed", tone: "ok", detail: "It runs this workspace, so nobody had to approve it." };
+export const trust = (machine: Machine): Status => machine.host ? own : !["again", "returned"].includes(identityCase(machine)) ? trustText[machine.trust]
   : { label: "Needs approval again", tone: "warn",
       detail: "The stored approval could not be confirmed. It cannot connect until you compare and approve it again." };
 // What waits for the operator about the identity. Null when nothing does.
@@ -55,8 +61,14 @@ export const connection = (machine: Machine): Status => machine.connected === nu
   : machine.connected
     ? { label: "Connected", tone: "ok", detail: "Reachable now. Being connected never renews a working session." }
     : { label: "Not connected", tone: expected(machine) ? "danger" : "neutral",
-        detail: expected(machine) ? "Not reachable now. Session clocks keep running while it is away."
+        detail: expected(machine) ? "Not reachable now. Working session clocks keep running while it is away."
           : "Not reachable now." };
+
+// Why no trust can change on this computer now, in the words of the service. Null
+// when it can, and when the service says nothing about it.
+export function trustStop({ capabilities: { device } }: WorkspaceView) {
+  return device && !device.available ? device.reason : null;
+}
 
 export type SessionState = "none" | "expired" | "paused" | "active";
 export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>
@@ -67,7 +79,7 @@ const soon = 1_800_000;
 export function sessionClock(view: WorkspaceView, session: WorkSession | null): Pick<Status, "label" | "tone"> {
   switch (sessionState(view, session)) {
     case "none": return { label: "No working session", tone: "neutral" };
-    case "expired": return { label: `Session expired ${ago(view, session!.expires)}`, tone: "warn" };
+    case "expired": return { label: `Working session expired ${ago(view, session!.expires)}`, tone: "warn" };
     case "paused": return { label: `Paused, ${left(view, session!.expires)}`, tone: "warn" };
     default: return { label: left(view, session!.expires), tone: session!.expires - view.now < soon ? "warn" : "ok" };
   }

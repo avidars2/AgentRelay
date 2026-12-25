@@ -4,7 +4,9 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
+import { elsewhere, filesApart, leftOut, notKnown, ownerChecks, taskBar, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
+import { asWritten } from "../../shared/plain-text";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
   actionLabel, agentLine, checkText, dependents, findAgent, findTask, handoffTargets, offered, offers,
@@ -72,7 +74,7 @@ function TaskActionDialog({ taskId, action, home, open, onOpenChange }: {
   const task = findTask(view, taskId);
   // Kept per task, so a long correction survives a closed dialog.
   const [instruction, setInstruction] = useDraft(`tasks.correct.${taskId}`,
-    task && !isCut(task.instruction) ? task.instruction : "");
+    task && !isCut(task.instruction) ? asWritten(task).instruction : "");
   const [outcome, setOutcome] = useState<ReconcileOutcome | null>(null);
   const [closeAs, setCloseAs] = useState<"failed" | "superseded" | null>(null);
   const [target, setTarget] = useState("");
@@ -115,7 +117,7 @@ function intent(action: TaskAction, task: TaskView, seen: WorkspaceView, evidenc
     case "verify": case "resolve": return { kind: action, evidence, ...at };
     case "correct": {
       const instruction = inputs.instruction.trim();
-      return instruction && instruction !== task.instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
+      return instruction && instruction !== asWritten(task).instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
     }
     case "reconcile": {
       const found = reconcileChoices(task, "").find(choice => choice.outcome === inputs.outcome);
@@ -151,9 +153,9 @@ const Quote = ({ label, children }: { label: string; children: ReactNode }) =>
 function Impact({ action, task, seen, inputs }: {
   action: TaskAction; task: TaskView; seen: WorkspaceView; inputs: Inputs;
 }) {
-  const { nameOf } = useWorkspace();
+  const { ownerOf } = useWorkspace();
   const title = `“${task.title}”`;
-  const owner = task.owner === null ? "the owner" : nameOf(task.owner);
+  const owner = task.owner === null ? "the owner" : ownerOf(task.owner);
   const active = task.activeRevision;
   const titles = (tasks: TaskView[]) => tasks.map(item => `“${item.title}”`).join(", ");
   const held = dependents(seen, task);
@@ -168,9 +170,15 @@ function Impact({ action, task, seen, inputs }: {
       const waiting = waitingOn(seen, task).map(id => findTask(seen, id)?.title ?? id);
       will.push(builder ? `Offers ${title}, revision ${task.revision}, to ${builder.name}, the primary builder.`
         : `Offers ${title}, revision ${task.revision}, to the primary builder. No primary builder is in this view, so nobody may take it yet.`);
-      if (builder && builder.state !== "waiting" && builder.state !== "working") {
+      const place = builder ? elsewhere(seen, builder) : null;
+      const bar = builder && place !== null && taskBar(seen, builder, task);
+      if (builder && bar) {
+        will.push(`${builder.name} joined on ${place}. ${bar} This one stays offered until ${bar === ownerChecks ? "you make a builder on this computer primary" : "then, or until you make another builder primary"}.`);
+      } else if (builder && builder.state !== "waiting" && builder.state !== "working") {
         will.push(`${builder.name} is “${agentStatus(builder).label}” now and may not answer soon.`);
       }
+      if (builder && place !== null && !bar) will.push(`${builder.name} works on ${place}. ${filesApart(place)}`);
+      if (builder && unsure(seen, builder)) will.push(notKnown);
       will.push("The task shows “Offered” until the builder accepts it. Delivery alone is not acceptance.");
       wont.push("No work starts. The builder accepts first, and work that needs approval asks you again.");
       if (waiting.length) wont.push(`Work also waits for: ${waiting.join(", ")}.`);
@@ -194,7 +202,7 @@ function Impact({ action, task, seen, inputs }: {
         {task.alternative !== null && <><Quote label="Competing instruction">{task.alternative}</Quote>
           <Button gate={isCut(task.alternative) ? { available: false,
             reason: "The competing text is not complete here, because it is too long for this view. Write the full instruction." }
-            : undefined} onClick={() => inputs.setInstruction(task.alternative ?? "")}>Use the competing text</Button></>}
+            : undefined} onClick={() => inputs.setInstruction(asWritten(task).alternative ?? "")}>Use the competing text</Button></>}
         {isCut(task.instruction) && <p className="callout" data-tone="warn">The current instruction is longer than this
           view can show, so it is not copied below. Write the full new instruction.</p>}
         <Field label={`New instruction, revision ${task.revision + 1}`}
@@ -264,9 +272,11 @@ function Impact({ action, task, seen, inputs }: {
       will.push(`Moves ${title} from ${owner} to ${next?.name ?? "the builder you choose"}.`);
       will.push("The new owner must acknowledge it before work continues. Until then the task shows “Changed, awaiting owner”.");
       will.push("Approval for the work is asked again.");
+      const there = next ? elsewhere(seen, next) : null;
+      if (next && there !== null) will.push(`${next.name} works on ${there}. ${filesApart(there)}`);
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);
       wont.push(`${owner} keeps its role and its other tasks.`);
-      extra = <Field label="New owner" hint="Builders with a working session, other than the owner and the directing agent.">
+      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." + leftOut(seen, task)}>
         <select required value={inputs.target} onChange={event => inputs.setTarget(event.target.value)}>
           <option value="">Choose a builder</option>
           {targets.map(agent => <option key={agent.id} value={agent.id}>{agentLine(seen, agent)}</option>)}

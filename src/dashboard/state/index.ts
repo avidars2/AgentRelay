@@ -1,10 +1,11 @@
 // #35. One cached workspace view for every tab. A hit runs no SQL. Every
 // rebuild that shows a change raises the version and sends one delta.
 import type { TaskService } from "../../task-service.js";
-import type { Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
+import type { Agent, Client, AgentKind, Claims, Machine, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type {
   ActionProvider, DeviceProvider, MessageProvider, StateProvider
 } from "../../../dashboard/src/live/contracts/service.js";
+import type { Report, Waking } from "../wake/index.js";
 import { diff, limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { fit, viewBytes } from "./fit.js";
 import { createHistory, type EntrySource } from "./history.js";
@@ -26,12 +27,36 @@ const firstRetry = 1_000, longestRetry = 60_000;
 
 export type StateOptions = {
   workspace: { id: string; name: string };
+  runsFrom?: WorkspaceView["runsFrom"];
   tasks: Pick<TaskService, "overview" | "timeline">;
   devices: Pick<DeviceProvider, "list" | "onChange">;
   // count is every message kept. Without it only rows cut here are counted.
-  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number };
-  clients: { list(): Connected[]; onChange(listener: () => void): () => void };
+  messages: Pick<MessageProvider, "list" | "history" | "capability" | "onChange"> & { count?(): number;
+    // How many texts wait, for each agent that any waits for, and since when.
+    waitingTexts?(): { counts: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; since: number[] };
+    // How many texts of agents each agent did not take in time.
+    lapsed?(): ReadonlyMap<string, number>;
+    chains?(): NonNullable<WorkspaceView["chains"]>;
+    textWait?(): Pick<NonNullable<WorkspaceView["textWait"]>, "hours" | "mostHours"> };
+  // What connected clients say about themselves, by key, and the agents that
+  // name the same chat for waking as another one.
+  claims?(): ReadonlyMap<string, Claims>;
+  sharedClaims?(): ReadonlySet<string>;
+  // How each agent takes text, or null while that is not known, and whether the
+  // machine of a chat has dropped it.
+  kindOf?(agent: string): AgentKind | null;
+  isUnlisted?(agent: string): boolean;
+  clients: { list(): Connected[]; onChange(listener: () => void): () => void;
+    // Since when a key has had no connection.
+    awaySince?(fingerprint: string): number | null };
   capabilities: ActionProvider["capabilities"];
+  // Other computers of the operator. See text/own.ts.
+  own?: { machine(id: string): Machine["own"]; agent(id: string): Pick<Agent, "home" | "keptHere">;
+    client(fingerprint: string, joined: string | undefined, remote: boolean): Pick<Client, "keptBefore" | "pausedBefore">; view(): NonNullable<WorkspaceView["own"]> };
+  // How each agent is woken. report() is asked once for each rebuild.
+  wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
+  // The role prompts of now, and their bounds.
+  rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
   // every listed session. Without it names are labels and nobody is paused.
   // Pass it before the pause action is available, or the view would be wrong.
@@ -85,20 +110,32 @@ export function createStateProvider(options: StateOptions): StateProvider {
     });
     deadline = facts.deadline;
     const rows = facts.tasks.map(taskView);
+    const texts = messages.waitingTexts?.();
     const { agents, clients: waiting } = people(facts.sessions, rows, connected, now,
-      agentId => structuredClone(messages.capability(agentId)), sessionFacts);
+      agentId => structuredClone(messages.capability(agentId)), sessionFacts,
+      { waiting: texts?.counts, fromOwn: texts?.fromOwn, lapsed: messages.lapsed?.(), claims: options.claims?.(), shared: options.sharedClaims?.(),
+        wakes: options.wakes?.report(), kindOf: options.kindOf, isUnlisted: options.isUnlisted, awaySince: clients.awaySince, own: options.own?.agent, ownClient: options.own?.client });
     const builder = facts.sessions.find(grant => grant.role === "builder" && grant.primary && grant.expires > now);
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
+    const hadWake = options.wakes?.hadWake?.();
+    const chains = messages.chains?.();
+    const textWait = messages.textWait?.();
+    const until = chains?.unattended?.until ?? null;
+    if (until !== null) deadline = Math.min(deadline ?? until, until);
     return fit({
       id: workspace.id, name: workspace.name, version, policyVersion: facts.policy.version,
-      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(machine),
+      mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(row => ({ ...machine(row), ...options.own && !row.host && { own: options.own.machine(row.id) } })),
       clients: waiting, agents, tasks: rows,
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
-      messages: structuredClone(shown),
+      messages: structuredClone(shown).map(message => message.writtenOn !== undefined && message.deliveries.some(({ agent, state }) =>
+        state === "queued" && hadWake?.(agent, message.id)) ? { ...message, hadWake: true as const } : message),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
-      routes: facts.routes, capabilities: structuredClone(capabilities())
+      routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
+      ...options.rolePrompts && { rolePrompts: options.rolePrompts() },
+      ...options.runsFrom && { runsFrom: { ...options.runsFrom } },
+      capabilities: structuredClone(capabilities())
     }, viewBytes);
   }
 

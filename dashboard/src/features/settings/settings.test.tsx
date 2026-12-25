@@ -31,7 +31,7 @@ test("workspace facts name the mode, the host, both versions and the freeze", as
   expect(facts).toHaveTextContent("Preview Synthetic data only.");
   expect(facts).toHaveTextContent("Studio Mac, macOS");
   expect(facts).toHaveTextContent("Not frozen");
-  expect(facts).toHaveTextContent(`Version ${view.policyVersion}. It rises when sessions, tiers, routes or the freeze change.`);
+  expect(facts).toHaveTextContent(`Version ${view.policyVersion}. It rises when working sessions, tiers, role communication limits or the freeze change.`);
   expect(facts).toHaveTextContent(`Version ${view.version}. It rises with every visible change`);
 });
 
@@ -68,11 +68,11 @@ test("the host links to its machine, also after an agent elsewhere was selected"
   expect(screen.queryByRole("region", { name: "Build laptop" })).toBeNull();
 });
 
-test("session lengths are the five presets with two hours as the default", async () => {
+test("session lengths are the five presets with eight hours as the default", async () => {
   await open("Normal day", <Settings />);
   const lengths = panel("Working session length");
   expect(lengths.getAllByRole("listitem").map(item => item.textContent))
-    .toEqual(["30 minutes", "2 hours (default)", "8 hours", "24 hours", "7 days"]);
+    .toEqual(["30 minutes", "2 hours", "8 hours (default)", "24 hours", "7 days"]);
   expect(lengths.getByText(/Being connected or trusted never renews it/)).toBeVisible();
 });
 
@@ -89,7 +89,7 @@ test.each(scenarios)("%s: onboarding text carries no name, fingerprint, identifi
   for (const value of privateValues) expect(text).not.toContain(value);
   expect(text).not.toMatch(addressLike);
   expect(text).toContain("Add a machine to this workspace");
-  expect(text).toContain("30 minutes, 2 hours (default), 8 hours, 24 hours or 7 days");
+  expect(text).toContain("30 minutes, 2 hours, 8 hours (default), 24 hours or 7 days");
   expect(text).toContain("It never starts or renews a working session.");
   expect(text).toContain("These steps reach no real machine or agent.");
 });
@@ -115,7 +115,7 @@ test("a step that cannot be done now is marked in the copied text and explained 
 
   const { source } = await open("Overnight", <Settings />);
   const steps = panel("Add a machine or an agent");
-  expect(steps.getByText("Unavailable now: The credential store of the Studio Mac is locked. Unlock that computer to change trust."))
+  expect(steps.getByText("Unavailable now: The credential store of this computer did not answer. Unlock this computer, then restart AgentRelay to change trust."))
     .toBeVisible();
   act(() => source.setService(false));
   expect(steps.getAllByText(/^Unavailable now: Not connected to the workspace service/)).toHaveLength(3);

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
+import { plainText } from "../../shared/plain-text";
 import { held } from "../../shared/held";
 import {
   addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach,
@@ -63,7 +64,9 @@ test("a revoked agent holds no role and is never reachable, and an ended session
   expect(reach(without, { kind: "role", role: "builder" }).agents).toEqual([]);
   expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
   const ended = { ...flint, session: { expires: view.now, paused: false } };
-  expect(barrier(view, ended)).toEqual({ never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` });
+  expect(barrier(view, ended)).toEqual({ never: true, short: "working session ended", text: `Cannot receive messages. ${held.ended}` });
+  // Only a guest has a text session to connect again.
+  for (const kind of ["client", "remote"] as const) expect(barrier(view, { ...ended, kind })!.text).toBe(`Cannot receive messages. ${held.over}`);
   // What the client cannot do comes first. No session changes that.
   expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
     .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
@@ -78,19 +81,37 @@ test("a message to a paused or used-up agent waits, and an ended session or no i
   // A limit that is not reported stops nothing.
   expect(barrier(near, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
   expect(barrier(view, { ...paused, session: { expires: view.now, paused: true } }))
-    .toMatchObject({ never: true, short: "session ended" });
+    .toMatchObject({ never: true, short: "working session ended" });
   expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
+});
+
+test("for an agent on another computer no time of this computer is promised", () => {
+  const paired = fixture("Paired computers");
+  const heron = { ...paired.agents.find(agent => agent.id === "heron")!, messaging: { available: true } as const };
+  const barred = barrier({ ...paired, frozen: true }, heron)!;
+  expect(barred.text).toMatch(/If it waits too long, it fails\. Once Build laptop has it, the time that is set there counts\.$/);
+  expect(barred.text).not.toMatch(/hour/);
 });
 
 test("a role without a working primary makes a message wait, and says for whom", () => {
   expect(roleWait(view, "builder")).toBeNull();
   const flint = (change: object) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint" ? { ...agent, ...change } : agent) });
   for (const without of [flint({ primary: false }), flint({ session: null })]) {
-    expect(roleWait(without, "builder")).toBe("No session is the primary builder now. A message waits for the next one. " +
+    expect(roleWait(without, "builder")).toBe("No chat is the primary builder now. A message waits for the next one. " +
       "If it still waits after two hours, it fails and is not sent.");
   }
   expect(roleWait(flint({ session: { expires: view.now, paused: false } }), "builder"))
-    .toMatch(/session of Flint has ended.*until you extend it or another session becomes primary builder.*after two hours/);
+    .toMatch(/session of Flint has ended.*until you extend it or another chat becomes primary builder.*after two hours/);
+});
+
+test("a chat of another computer does not end the wait for a primary builder or orchestrator", () => {
+  const paired = fixture("Paired computers");
+  const vacate = (role: string) => ({ ...paired, agents: paired.agents.map(agent => agent.role === role ? { ...agent, primary: false } : agent) });
+  // Moss is a builder and Heron a reviewer, both on other computers.
+  expect(roleWait(vacate("builder"), "builder"))
+    .toMatch(/primary builder now\..*A chat on another computer does not count: this computer needs a primary builder of its own\. If it still waits/);
+  expect(roleWait(vacate("orchestrator"), "orchestrator")).not.toMatch(/another computer/);
+  expect(roleWait(vacate("reviewer"), "reviewer")).not.toMatch(/another computer/);
 });
 
 test("a former holder is not named as the recipient of what waits for its role", () => {
@@ -119,6 +140,24 @@ test("only accepted reads as taken on, and a missing reason stays missing", () =
     expect(deliveryText({ state, reason: null }, false).tone).not.toBe("ok");
   }
   expect(deliveryText({ state: "queued", reason: "Flint is offline." }, false).detail).toBe("Flint is offline.");
+});
+
+test("characters that hide or turn text around are drawn, and lines, tabs and emoji stay", () => {
+  expect(plainText("safe\u202e txt.exe\u200b\u{e0041}\u0007")).toBe("safe\\u202e txt.exe\\u200b\\udb40\\udc41\\u0007");
+  const whole = "one\r\n\ttwo \u26a0\ufe0f \u{1f469}\u{1f3fd}\u200d\u{1f4bb} \u{1f3f3}\ufe0f\u200d\u{1f308}";
+  expect(plainText(whole)).toBe(whole);
+  // The same characters where no emoji needs them.
+  expect(plainText("pass\u200dword\ufe0f")).toBe("pass\\u200dword\\ufe0f");
+  // A keycap needs it. A digit alone and a flag never do, or two names would look the same.
+  expect(plainText("\u{1f1e8}\u{1f1ed} \u{1f1e8}\u{1f1ed}\ufe0f")).toBe("\u{1f1e8}\u{1f1ed} \u{1f1e8}\u{1f1ed}\\ufe0f");
+  for (const emoji of ["2\ufe0f\u20e3 #\ufe0f\u20e3 *\ufe0f\u20e3"]) expect(plainText(emoji)).toBe(emoji);
+  for (const sign of ["2", "#", "*"]) expect(plainText(`Builder ${sign}\ufe0f`)).toBe(`Builder ${sign}\\ufe0f`);
+  expect(excerpt("a\u202eb")).toBe("a\\u202eb");
+  // These three count as spaces, and still hide something.
+  expect(excerpt("\ufeffone\u2028two\u2029")).toBe("\\ufeffone\\u2028two\\u2029");
+  // A cut leaves no half of a character, and nothing hidden at its end.
+  expect(excerpt("abc\u{1f4bb}def", 5)).toBe("abc\u{1f4bb}…");
+  expect(excerpt("abc\u{1f469}\u200d\u{1f4bb}def", 6)).toBe("abc\u{1f469}\\u200d…");
 });
 
 test("labels name the human, the kind and the address", () => {
@@ -150,6 +189,9 @@ test("the reason that the service gives first is told first", () => {
   // Nothing is claimed about a contact that is not known.
   expect(barrier(there({ connected: null }), flint)).toBeNull();
   expect(barrier(queued(held.sent), flint)).toMatchObject(waits(held.busy));
+  expect(barrier(queued(held.busy), flint)).toMatchObject(waits(held.busy));
+  // A row from before the update holds the old words, and the hint says the new ones.
+  expect(barrier(queued("The session is answering an earlier text. This one waits its turn."), flint)).toMatchObject(waits(held.busy));
   expect(barrier(queued(held.sent, held.frozenThere), flint)).toMatchObject(waits(held.frozenThere));
   expect(barrier(queued(null), flint)).toBeNull();
   expect(barrier(queued(held.sent), { ...flint, id: "somebody" })).toBeNull();

@@ -7,13 +7,18 @@ import type {
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
+import type { MessageService } from "../messages/index.js";
+import { chain, chainResume, textWait, unattended, writeLimit } from "./chains.js";
 import { freeze, replace, revoke, role, route, tier } from "./authority.js";
 import { openLedger, type Ledger } from "./ledger.js";
 import { createActionHistory, type ActionHistory } from "./history.js";
-import { command, explain, nothingChanged, refusalOf } from "./refusal.js";
+import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
+import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
+import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
 import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
+import { forgetFolder, inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
 
 export { Refusal } from "./refusal.js";
 export { approvalId } from "./tasks.js";
@@ -26,7 +31,7 @@ export type Messaging = Pick<MessageProvider, "send" | "freeze"> & {
   // the queued deliveries that were addressed to that role. from is null when
   // nobody held the role, for example after its primary was made supporting.
   primaryChanged?(role: Role, from: string | null, to: string): void;
-};
+} & Partial<Pick<MessageService, "setTextLimit" | "letGoOn" | "tooOldAfter" | "followTextWait" | "letWork">>;
 
 export type ActionOptions = {
   // The one shared handle. The task service must use the same one.
@@ -39,16 +44,26 @@ export type ActionOptions = {
   messages?: Messaging;
   devices?: Pick<DeviceProvider, "act" | "capability">;
   sessions?: WorkingSessions;
+  waking?: WakeControls;
+  // Other computers of the operator. See text/own.ts.
+  own?: OwnControls;
+  prompts?: RolePromptControls;
+  // Whether this agent is a chat on another machine. Such a one is never the primary
+  // orchestrator. It gets tasks, and can be the primary builder, only while own says
+  // so. Without it no agent is one.
+  isRemoteChat?(agentId: string): boolean;
   // How long a message or device action may take to answer.
   timeoutMs?: number;
 };
 
 type Delegated = Body<"message"> | Body<"device">;
 type Local = Exclude<Intent, Delegated>;
+type Effect = { run: () => void; goesOn?: string | null };
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
 const lookAgain = "Check what the current view shows, then retry this same action.";
+const notFollowed = " The message service did not follow. Check Messages.";
 const reused = "This action was already used for something else. Start it again.";
 const denied = (code: Extract<Outcome, { status: "denied" }>["code"], message: string): Outcome =>
   ({ status: "denied", code, message });
@@ -70,21 +85,37 @@ function sent(deliveries: Delivery[]) {
       `${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
+
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
 export function createActionProvider(options: ActionOptions): ActionProvider & {
   audit: Ledger["page"]; history: ActionHistory;
 } {
-  const { db, tasks, messages, devices, sessions, timeoutMs = 10_000 } = options;
+  const { db, tasks, messages, devices, sessions, waking, own, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
   if (devices && sessions?.guards && !sessions.guards(devices)) {
     throw Error("The device provider must come from guardDevices, or sessions could outlive the trust in their machine");
   }
   const ledger = openLedger(db);
+  const taskBar = barOf(own, isRemoteChat);
+  // A freeze or a pause also stops the reports of a chat on another computer.
+  const alsoSilent = (done: Done, words: string): Done => ({ ...done, summary: `${done.summary} ${words}` });
+  const isFrozen = db.prepare("SELECT frozen FROM task_policy");
   const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
+  // What the message service still owes a stored action, by operation, because it failed
+  // then. A repeat of that action does it, and its receipt alone would not. In memory:
+  // a start reads the freeze, the waiting time and the holders of the roles anyway.
+  // goesOn: it only starts the chains again, for this agent or for nobody in particular.
+  const owed = new Map<string, Effect>();
 
   function capabilities() {
     const yes: Capability = { available: true };
+    const noMessages: Capability = { available: false, reason: "Messaging is not connected to this workspace service." };
+    const chains = messages?.setTextLimit && messages.letGoOn ? yes : noMessages;
+    const windows = messages?.letWork ? yes : noMessages;
+    const textWaits = messages?.setTextLimit && messages.tooOldAfter && messages.followTextWait ? yes : noMessages;
     const session: Capability = sessions ? yes : { available: false, reason: noSessions };
+    const wakes: Capability = waking ? yes : { available: false, reason: noWaking };
+    const prompting: Capability = prompts ? yes : { available: false, reason: noPrompts };
     let device: Capability = { available: false, reason: "Machine pairing is not connected to this workspace service." };
     try {
       if (devices) device = devices.capability();
@@ -95,9 +126,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       freeze: yes, decide: yes, create: yes, deliver: yes, correct: yes, cancel: yes, interrupt: yes,
       verify: yes, resolve: yes, reconcile: yes, handoff: yes, retire: yes, role: yes, replace: yes,
       tier: yes, route: yes, revoke: yes, grant: session, pause: session, session,
-      message: messages ? yes
-        : { available: false, reason: "Messaging is not connected to this workspace service." },
-      device
+      message: messages ? yes : noMessages, chain: chains, chain_resume: chains, unattended: windows, write_limit: chains, text_wait: textWaits,
+      wake: wakes, wake_all: wakes, wake_total: wakes, inbox_hold: wakes, forget_folder: wakes,
+      own_restarts: own ? yes : { available: false, reason: noOwn },
+      role_prompt: prompting, role_reminder: prompting, device
     } satisfies Record<IntentKind, Capability>;
   }
 
@@ -131,20 +163,90 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   function perform(tx: OperatorConsole, intent: Local): Done {
     const step = { tx, name: commandIds(intent.operationId) };
     switch (intent.kind) {
-      case "freeze": return freeze(step, intent);
+      case "freeze":
+        // Together with the freeze, so that no crash leaves the window open.
+        if (intent.enabled) messages?.letWork?.(null);
+        return intent.enabled && own?.any() ? alsoSilent(freeze(step, intent), "Chats on another computer of yours cannot report before you resume.")
+          : freeze(step, intent);
       case "decide": return decide(step, intent);
       case "create": return create(step, intent, taskIdFor(intent.operationId));
-      case "role": return role(step, intent);
-      case "replace": return replace(step, intent);
-      case "tier": return tier(step, intent);
+      case "role": {
+        checkHome(own, intent.agentId, { role: intent.role, now: () => tx.session(intent.agentId)?.role });
+        return role(step, intent, taskBar, isRemoteChat);
+      }
+      case "replace": return replace(step, intent, taskBar, isRemoteChat);
+      case "tier": checkHome(own, intent.agentId, { tier: intent.tier }); return tier(step, intent);
       case "route": return route(step, intent);
-      case "revoke": return revoke(step, intent);
+      // In the same transaction, so a revoke never happened without being remembered.
+      case "revoke": own?.refuse(intent.agentId); return revoke(step, intent);
       // capabilities() refused these three already when nothing is injected.
-      case "grant": return grant(step, intent, sessions!, db);
-      case "session": return extend(step, intent, sessions!);
-      case "pause": return pause(step, intent, sessions!);
-      default: return advance(step, intent);
+      case "grant": {
+        need(!intent.wake || waking, "unavailable", noWaking);
+        const paused = own?.pausedBefore(intent.clientId);
+        const done = grant(step, intent, sessions!, db);
+        if (paused) done.summary += " You had paused this chat before, and the pause ended with this start.";
+        if (intent.wake) setWake(done.target!, intent.wake, waking!);
+        need(own || !intent.keepHere, "unavailable", noOwn);
+        if (own?.keep({ session: done.target!, key: intent.clientId, name: intent.name, keepHere: intent.keepHere })) {
+          done.summary += " No other computer is told of it.";
+        }
+        return done;
+      }
+      case "own_restarts": return ownRestarts(step, intent, own!);
+      case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!);
+      case "pause": {
+        const done = pause(step, intent, sessions!);
+        // Not isRemoteChat(), which refuses an agent whose kind is not known. A pause always works.
+        return intent.paused && own?.tasksTo(intent.agentId)?.ready === true
+          ? { ...done, summary: "Paused the agent. It takes no new work, and it cannot report before you resume it." } : done;
+      }
+      // The same holds for these.
+      case "chain": return chain(step, intent, messages!.setTextLimit!);
+      case "chain_resume": return chainResume(step, intent);
+      case "unattended": return unattended(step, intent, messages!.letWork!);
+      case "write_limit": return writeLimit(step, intent, messages!.setTextLimit!);
+      case "text_wait": return textWait(step, intent, messages as Required<Messaging>);
+      case "wake": return wake(step, intent, waking!);
+      case "wake_all": return wakeAll(step, intent, waking!);
+      case "wake_total": return wakeTotal(step, intent, waking!);
+      case "inbox_hold": return inboxHold(step, intent, waking!);
+      case "forget_folder": return forgetFolder(step, intent, waking!);
+      case "role_prompt": return rolePrompt(step, intent, prompts!);
+      case "role_reminder": return roleReminder(step, intent, prompts!);
+      default: return advance(step, intent, taskBar);
     }
+  }
+
+  // What the message service does after the commit. A repeat can come after another action.
+  // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
+  // stored to go by, so forgive() drops what a later action has overtaken.
+  function effectOf(intent: Local, primary: Done["primary"]): Effect | null {
+    switch (intent.kind) {
+      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0) };
+      // The operator takes part again: agents may write to each other from the start.
+      case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
+      case "pause": return intent.paused ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
+      case "text_wait": return { run: () => messages!.followTextWait!() };
+      default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
+    }
+  }
+
+  // The chains that an earlier action should have started again stay as they are now:
+  // for this agent, or for all when none is named.
+  function forgive(agentId?: string) {
+    for (const [operationId, { goesOn }] of owed) {
+      if (goesOn !== undefined && (agentId === undefined || goesOn === agentId)) owed.delete(operationId);
+    }
+  }
+
+  // Returns what to add to the summary.
+  function follow(operationId: string, effect: Effect | null): string {
+    if (!effect) return "";
+    if (tell(effect.run)) {
+      owed.delete(operationId);
+      if (effect.goesOn !== undefined) forgive();
+    } else owed.set(operationId, effect);
+    return owed.has(operationId) ? notFollowed : "";
   }
 
   function local(intent: Local, request: string): Outcome {
@@ -158,20 +260,25 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     } catch (error) {
       return refusal(error);
     }
-    let { summary } = done;
-    if (intent.kind === "freeze" && messages && !tell(() => messages.freeze(intent.enabled))) {
-      summary += " The message service did not follow. Check Messages.";
-    }
-    const { primary } = done;
-    if (primary) tell(() => messages?.primaryChanged?.(primary.role, primary.from, primary.to));
+    // Stopped again, or started again by this action. A resume of everything and work
+    // without the operator start all chains.
+    if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
+    if (intent.kind === "revoke" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
+    const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);
   }
 
-  function within<T>(work: () => Promise<T>): Promise<T> {
+  // late: gets an answer that came after the deadline.
+  function within<T>(work: () => Promise<T>, late: (answer: T) => void): Promise<T> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error("No answer in time")), timeoutMs);
-      Promise.resolve().then(work).then(resolve, reject).finally(() => clearTimeout(timer));
+      let over = false;
+      const timer = setTimeout(() => {
+        over = true;
+        reject(Error("No answer in time"));
+      }, timeoutMs);
+      Promise.resolve().then(work).then(answer => { if (over) late(answer); else resolve(answer); })
+        .catch(reject).finally(() => clearTimeout(timer));
     });
   }
 
@@ -179,10 +286,6 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   // treat a repeated operationId as the same action.
   async function delegated(intent: Delegated, request: string): Promise<Outcome> {
     const unknown = (who: string): Outcome => ({ status: "unknown", message: `${who} did not answer. ${lookAgain}` });
-    let summary: string;
-    let target: string | null = null;
-    let result: Record<string, unknown>;
-    let duplicate = false;
     if (intent.kind === "message") {
       let to: string[];
       try {
@@ -193,44 +296,64 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       } catch (error) {
         return refusal(error);
       }
-      let deliveries: Delivery[];
+      const finish = (deliveries: Delivery[]) => deliveries.length
+        ? store(intent, request, { summary: sent(deliveries), target: null,
+          result: { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) } }, false)
+        : denied("failed", "The message service recorded nothing. Nothing was sent.");
       try {
-        deliveries = await within(() => messages!.send(intent, to));
+        return finish(await within(() => messages!.send(intent, to), finish));
       } catch (error) {
         const refused = refusalOf(error);
         return refused ? denied(refused.code, refused.message) : unknown("The message service");
       }
-      if (!deliveries.length) return denied("failed", "The message service recorded nothing. Nothing was sent.");
-      summary = sent(deliveries);
-      result = { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) };
-    } else {
-      let outcome: Outcome;
-      try {
-        outcome = await within(() => devices!.act(intent));
-      } catch {
-        return unknown("Machine pairing");
-      }
-      if (outcome.status !== "confirmed") return outcome;
-      ({ summary, duplicate } = outcome);
-      target = intent.machineId;
-      result = {};
     }
+    // The provider ends these itself, so afterwards nobody could name them.
+    const before = sessionsOn(intent);
+    const finish = (outcome: Outcome) => outcome.status !== "confirmed" ? outcome
+      : store(intent, request, { summary: outcome.summary, target: intent.machineId, result: {} }, outcome.duplicate, before);
     try {
-      tasks.batch(tx => {
+      return finish(await within(() => devices!.act(intent), finish));
+    } catch {
+      return unknown("Machine pairing");
+    }
+  }
+
+  // The sessions that end when this machine loses its trust. To take trust away must
+  // always work, also when they cannot be read.
+  function sessionsOn(intent: Body<"device">): string[] {
+    if (intent.action !== "revoke" || !sessions) return [];
+    try {
+      return tasks.batch(tx => sessions.onMachine(tx, intent.machineId));
+    } catch {
+      return [];
+    }
+  }
+
+  // The receipt of something that a provider did. Also after the deadline: the operator
+  // was told that the outcome is unknown, and the history then says what happened.
+  function store(intent: Delegated, request: string, done: Done, duplicate: boolean, before: string[] = []): Outcome {
+    let known;
+    try {
+      known = tasks.batch(tx => {
+        // A repeat and an answer that came late can both arrive here.
+        const receipt = ledger.find(intent.operationId);
+        if (receipt) return receipt;
         if (intent.kind === "device" && intent.action === "revoke" && sessions) {
-          const ended = sessions.onMachine(tx, intent.machineId);
-          for (const session of ended) command(tx, { op: "revoke", session });
-          if (ended.length) summary += ` ${ended.length} working ${ended.length === 1 ? "session" : "sessions"} ended.`;
-          result.ended = ended;
+          const left = sessions.onMachine(tx, intent.machineId);
+          for (const session of left) command(tx, { op: "revoke", session });
+          if (left.length) done.summary += ` ${left.length} working ${left.length === 1 ? "session" : "sessions"} ended.`;
+          done.result.ended = [...new Set([...before, ...left])];
         }
-        ledger.record(intent, request, tx.now, { summary, target, result });
+        ledger.record(intent, request, tx.now, done);
+        return null;
       });
     } catch {
       // It happened, but no receipt says so. A retry reaches the provider again.
       return { status: "unknown", message: `It was done, but the workspace service could not record it. ${lookAgain}` };
     }
+    if (known) return known.request === request ? confirmed(intent, known.summary, true) : denied("op_conflict", reused);
     tell(() => options.invalidate());
-    return confirmed(intent, summary, duplicate);
+    return confirmed(intent, done.summary, duplicate);
   }
 
   async function handle(input: unknown): Promise<Outcome> {
@@ -241,15 +364,22 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // The receipt comes first, before any version or rule is checked.
     const receipt = ledger.find(intent.operationId);
     if (receipt) {
-      return receipt.request === request ? confirmed(intent, receipt.summary, true) : denied("op_conflict", reused);
+      if (receipt.request !== request) return denied("op_conflict", reused);
+      const effect = owed.get(intent.operationId);
+      if (!effect) return confirmed(intent, receipt.summary, true);
+      const note = follow(intent.operationId, effect);
+      tell(() => options.invalidate());
+      return confirmed(intent, receipt.summary + note, true);
     }
     const able = capabilities()[intent.kind];
     // An answer to an identity warning goes to the provider in any case. To
-    // keep the current key needs no credential store. It refuses the rest.
-    const answers = intent.kind === "device" && intent.action === "accept_change" && !!intent.warning && !!devices;
+    // keep the current key needs no credential store. It refuses the rest. To take
+    // back the mark of an own computer needs none either.
+    const answers = intent.kind === "device" && !!devices &&
+      (intent.action === "disown" || (intent.action === "accept_change" && !!intent.warning));
     if (!answers && !able.available) return denied("unavailable", able.reason);
-    if (intent.kind === "device" && (intent.action === "revoke" || intent.action === "accept_change") && !sessions) {
-      return denied("unavailable", `Sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
+    if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
+      return denied("unavailable", `Working sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
     if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
 

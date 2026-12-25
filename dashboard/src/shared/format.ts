@@ -18,8 +18,17 @@ export function left(view: WorkspaceView, at: number) {
   const hours = Math.floor(Math.round((at - view.now) / 60_000) / 60);
   return (hours >= 48 && hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : span(at - view.now)) + " left";
 }
+// How long a text may wait here. Two hours where the service does not say it,
+// because no other time was possible before it did.
+export const waitLimit = ({ textWait }: WorkspaceView) => {
+  const hours = textWait?.hours ?? 2;
+  return hours === 1 ? "one hour" : hours === 2 ? "two hours" : `${hours} hours`;
+};
 export const clock = (at: number) =>
   new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// Up to the full minute, for a time at which something is allowed again. The
+// service writes it like this too, so a page and its reasons name one time.
+export const clockFrom = (at: number) => clock(Math.ceil(at / 60_000) * 60_000);
 // Local time of day, with the date once that is not today.
 export function clockOn(view: WorkspaceView, at: number) {
   const day = (time: number) => new Date(time).toDateString();
@@ -55,7 +64,7 @@ const agentText: Record<Agent["state"], [string, Tone]> = {
   waiting: ["Available", "neutral"], working: ["Working", "active"], offline: ["Offline", "danger"],
   "busy externally": ["Busy elsewhere", "neutral"], unresponsive: ["Not responding", "danger"],
   "usage limited": ["Out of quota", "warn"], paused: ["Paused", "warn"],
-  expired: ["Session expired", "warn"], unknown: ["Status unknown", "unknown"]
+  expired: ["Working session expired", "warn"], unknown: ["Status unknown", "unknown"]
 };
 export function agentStatus(agent: Pick<Agent, "state">) {
   const [label, tone] = agentText[agent.state];
@@ -66,7 +75,7 @@ export const isOpen = (task: Pick<TaskView, "phase">) =>
 export const tierText: Record<Tier, string> = {
   A: "Ask before any work",
   B: "Ask before push, merge, upload, spend, deploy or destructive work",
-  C: "Ask only before deploy or destructive work"
+  C: "Ask only before upload, spend, deploy or destructive work"
 };
 export const usageText = (agent: Agent) => !agent.usage ? "Usage not reported"
   : agent.usage.limit === null ? `${agent.usage.used} ${agent.usage.unit} used, limit not reported`

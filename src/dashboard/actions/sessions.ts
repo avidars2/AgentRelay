@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import { readsAsOperator, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole } from "../../task-service.js";
 import { activeSessions } from "./authority.js";
 import type { Committed } from "./ledger.js";
@@ -64,6 +64,7 @@ function checkReplaced(db: DatabaseSync, before: string[]) {
 export function grant({ tx }: Step, intent: Body<"grant">, sessions: WorkingSessions, db: DatabaseSync): Done {
   const { clientId, name, role, tier, durationMs } = intent;
   checkPolicy(tx, intent.policyVersion);
+  need(!readsAsOperator(name), "invalid", "Choose another name. This one could be read as you, the operator.");
   need(tier !== "C" || intent.confirmed, "confirmation_required",
     "Confirm that this agent may work with few questions.");
   const from = tx.holder(role);
@@ -85,7 +86,7 @@ export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingS
   need(held, "unknown_target", "That agent has no working session in this workspace.");
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
-    "This session has ended. Confirm that the agent may work with few questions again.");
+    "This working session has ended. Confirm that the agent may work with few questions again.");
   sessions.extend(tx, intent.agentId, intent.durationMs);
   const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
   if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");

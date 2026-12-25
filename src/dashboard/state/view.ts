@@ -3,15 +3,17 @@
 import { isTerminal } from "../../task-lifecycle.js";
 import type { TaskService } from "../../task-service.js";
 import type {
-  Agent, Approval, Capability, Client, Role, RouteRule, TaskView, Tier, Work
+  Agent, AgentKind, Approval, Capability, Claims, Client, Role, RouteRule, TaskView, Tier, Work
 } from "../../../dashboard/src/contracts.js";
-
+import type { Report } from "../wake/index.js";
 type Overview = ReturnType<TaskService["overview"]>;
 type TaskRow = Overview["tasks"][number];
 
 // An authenticated connection, with or without a working session. The owner
 // of the client socket reports these. The task service only knows grants.
-export type Connected = { fingerprint: string; machine: string | null; connectedAt: number | null };
+export type Connected = { fingerprint: string; machine: string | null; connectedAt: number | null;
+  // Another machine speaks for this chat.
+  remoteChat?: true };
 
 // What the owner of working sessions knows about them. Null means that it
 // does not know. An id without an entry is not known at all.
@@ -106,7 +108,13 @@ const label = (role: Role, session: string) =>
 export function people(
   sessions: Overview["sessions"], tasks: TaskView[], connected: Connected[], now: number,
   messaging: (agentId: string) => Capability,
-  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>
+  known: (agentIds: readonly string[]) => ReadonlyMap<string, SessionFacts>,
+  // Each part is absent when nobody reports it.
+  { waiting, fromOwn, lapsed, claims, shared, wakes, kindOf, isUnlisted, awaySince, own, ownClient }: { waiting?: ReadonlyMap<string, number>; fromOwn?: ReadonlyMap<string, number>; lapsed?: ReadonlyMap<string, number>;
+    claims?: ReadonlyMap<string, Claims>; shared?: ReadonlySet<string>; wakes?: (agent: string) => Report;
+    kindOf?: (agent: string) => AgentKind | null; isUnlisted?: (agent: string) => boolean;
+    awaySince?: (fingerprint: string) => number | null; own?: (agent: string) => Pick<Agent, "home" | "keptHere">;
+    ownClient?: (fingerprint: string, joined: string | undefined, remote: boolean) => Pick<Client, "keptBefore" | "pausedBefore"> } = {}
 ): { agents: Agent[]; clients: Client[] } {
   const links = new Map(connected.map(link => [link.fingerprint, link]));
   // Facts from unfinished tasks: who is working, who directs whom, and the
@@ -127,6 +135,16 @@ export function people(
   const ended = [...held].filter(([session]) => !granted.has(session)).sort(([a], [b]) => a < b ? -1 : 1);
   const facts = known([...granted, ...ended.map(([session]) => session)]);
   const nameOf = (role: Role, session: string) => facts.get(session)?.name ?? label(role, session);
+  const texts = (session: string) => ({ ...waiting && { textsWaiting: waiting.get(session) ?? 0 }, ...fromOwn?.has(session) && { textsFromOwn: fromOwn.get(session)! },
+    ...lapsed && { textsLapsed: lapsed.get(session) ?? 0 } });
+  const said = (fingerprint: string) => claims ? { claims: claims.get(fingerprint) ?? null } : {};
+  // The key of a chat that joined on this computer, and since when it is away.
+  const key = (session: string, fingerprint: string) => {
+    if (kindOf?.(session) !== "client") return {};
+    const since = awaySince?.(fingerprint) ?? null;
+    return { fingerprint, ...since !== null && { awaySince: since } };
+  };
+  const kind = (session: string) => { const kind = kindOf?.(session); return kind ? { kind } : {}; };
   // Not reported by any client yet.
   const unknown = { provider: null, model: null } as const;
   const agents = sessions.map((grant): Agent => {
@@ -141,7 +159,9 @@ export function people(
       state: !link ? "offline" : grant.expires <= now ? "expired"
         : paused ? "paused" : known?.limited ? "usage limited" : working.has(grant.session) ? "working" : "waiting",
       ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(grant.session)?.origin ?? null,
-      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session)
+      session: { expires: known?.expires ?? grant.expires, paused }, messaging: messaging(grant.session),
+      ...kind(grant.session), ...key(grant.session, grant.fingerprint), ...isUnlisted?.(grant.session) && { unlisted: true as const }, ...own?.(grant.session),
+      ...texts(grant.session), ...said(grant.fingerprint), ...shared?.has(grant.session) && { wakeShared: true as const }, ...wakes?.(grant.session)
     };
   });
   for (const [session, guess] of ended) {
@@ -151,12 +171,14 @@ export function people(
     agents.push({
       id: session, name: nameOf(role, session), machine: known?.machine ?? null, role, primary: false, tier,
       state: "expired", ...unknown, usage: known?.usage ?? null, reportsTo: latest.get(session)?.origin ?? null,
-      session: null, messaging: messaging(session)
+      session: null, messaging: messaging(session), ...kind(session), ...texts(session)
     });
   }
   const keys = new Set(sessions.map(grant => grant.fingerprint));
   const clients = connected.filter(link => !keys.has(link.fingerprint)).map((link): Client => ({
-    id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt
+    id: link.fingerprint, machine: link.machine, fingerprint: link.fingerprint, connectedAt: link.connectedAt,
+    ...link.remoteChat ? { kind: "remote" as const } : claims?.has(link.fingerprint) ? { kind: "client" as const } : {},
+    ...said(link.fingerprint), ...ownClient?.(link.fingerprint, claims?.get(link.fingerprint)?.name, !!link.remoteChat)
   }));
   return { agents, clients };
 }

@@ -2,6 +2,7 @@
 // HTTP, the event socket, the private agent socket and its own counters. The
 // measurements and the browser tests share it. Real time, a temporary
 // directory, loopback only, no pairing and so no credential store.
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
@@ -28,10 +29,10 @@ export function workspaceDirectory() {
 
 export type Service = Awaited<ReturnType<typeof openService>>;
 // The child gets a home of its own, so nothing can reach the operator's state.
-export async function openService(options: { home: string; stateDirectory: string; assets?: string; port?: number }) {
-  const { home, stateDirectory, assets = builtDashboard, port = 0 } = options;
+export async function openService(options: { home: string; stateDirectory: string; assets?: string; port?: number; codex?: string }) {
+  const { home, stateDirectory, assets = builtDashboard, port = 0, codex = "" } = options;
   const child = fork(fileURLToPath(new URL("ar4-integration-service.js", import.meta.url)),
-    [stateDirectory, assets, String(port)], { env: { HOME: home }, execArgv: ["--expose-gc"] });
+    [stateDirectory, assets, String(port), codex], { env: { HOME: home }, execArgv: ["--expose-gc"] });
   const exited = once(child, "exit");
   // One question at a time, so the next message is always its answer.
   async function answer<T>(): Promise<T> {

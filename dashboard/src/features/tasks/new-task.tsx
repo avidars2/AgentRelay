@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
 import { workKinds, type Capability, type Intent, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
+import { asWritten, plainText } from "../../shared/plain-text";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { detailId } from "./parts";
 
@@ -18,8 +19,11 @@ type Sent = { draft: Draft; before: string[] };
 // The one create that was sent and has no known result. It holds its own
 // operation, so it can be repeated also after its notice is gone.
 type Pending = Sent & { intent: Intent };
-const isResult = (task: TaskView, { draft, before }: Sent) => !before.includes(task.id) && task.revision === 1 &&
-  task.title === draft.title.trim() && task.instruction === draft.instruction.trim() && task.work === draft.work;
+const isResult = (task: TaskView, { draft, before }: Sent) => {
+  const { title, instruction } = asWritten(task);
+  return !before.includes(task.id) && task.revision === 1 && title === draft.title.trim() &&
+    instruction === draft.instruction.trim() && task.work === draft.work;
+};
 
 // The bounds of the service, so a mistake shows before the request is sent.
 const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
@@ -90,7 +94,9 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     : pending ? connection.state === "online" ? undefined
       : { available: false, reason: "Reconnect to the workspace service first." }
     : !allowed.available ? allowed : wrong ? { available: false, reason: wrong } : undefined;
-  const names = (values: (string | null)[]) => [...new Set(values.filter(value => value !== null))].sort();
+  // The browser shows a suggestion as it is, so one that holds hidden characters is left out.
+  const names = (key: "repository" | "milestone") => [...new Set(view.tasks.map(task => asWritten(task)[key])
+    .filter((name): name is string => name !== null && plainText(name) === name))].sort();
 
   useEffect(() => {
     if (created === undefined) return;
@@ -169,9 +175,9 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
       <Field label="Milestone">
         <input maxLength={80} list={`${lists}m`} value={draft.milestone}
           onChange={event => set({ milestone: event.target.value })} /></Field>
-      <datalist id={`${lists}r`}>{names(view.tasks.map(task => task.repository)).map(name =>
+      <datalist id={`${lists}r`}>{names("repository").map(name =>
         <option key={name} value={name} />)}</datalist>
-      <datalist id={`${lists}m`}>{names(view.tasks.map(task => task.milestone)).map(name =>
+      <datalist id={`${lists}m`}>{names("milestone").map(name =>
         <option key={name} value={name} />)}</datalist>
     </div>
     <Field label="Reserved resources"
@@ -189,7 +195,7 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
     {refused !== undefined && <div className="callout" data-tone="danger" role="alert">
       <strong>Not done.</strong> {refused}</div>}
     {pending ? <div className="callout" data-tone="unknown" role="status">
-      <strong>{waiting ? "Waiting for the answer about" : "No answer yet about"} “{pending.draft.title.trim()}”.</strong>
+      <strong>{waiting ? "Waiting for the answer about" : "No answer yet about"} “{plainText(pending.draft.title.trim())}”.</strong>
       {" "}It may already exist. Check the list first.
       {" "}Retrying repeats the same request, so it cannot create a second task. Clear the form to give up on the
       {" "}answer and describe another task.</div>
@@ -225,7 +231,7 @@ function Preview({ seen, task }: { seen: WorkspaceView; task: NewTask }) {
   const required = seen.tasks.filter(item => task.requires.includes(item.id)).map(item => `“${item.title}”`);
   return <div className="task-impact">
     <section><h3>What changes</h3><ul>
-      <li>Creates “{task.title}” as revision 1{by && `, directed by ${by.name}, the primary orchestrator`}.</li>
+      <li>Creates “{plainText(task.title)}” as revision 1{by && `, directed by ${by.name}, the primary orchestrator`}.</li>
       <li>It starts as “Not sent”. Nobody works on it until you send it to the builder and the builder accepts.</li>
       {task.resources.length > 0 && <li>While it runs it reserves: {task.resources.join(", ")}.</li>}
       {required.length > 0 && <li>Work cannot start before these are done: {required.join(", ")}.</li>}
@@ -236,9 +242,9 @@ function Preview({ seen, task }: { seen: WorkspaceView; task: NewTask }) {
         it appears in Approvals.</li>
     </ul></section>
     <Facts rows={[
-      ["Instruction", task.instruction], ["Kind of work", task.work],
-      ["Priority", task.priority ?? "Not set"], ["Repository", task.repository ?? "Not set"],
-      ["Milestone", task.milestone ?? "Not set"]
+      ["Instruction", plainText(task.instruction)], ["Kind of work", task.work],
+      ["Priority", task.priority ?? "Not set"], ["Repository", plainText(task.repository ?? "Not set")],
+      ["Milestone", plainText(task.milestone ?? "Not set")]
     ]} />
   </div>;
 }

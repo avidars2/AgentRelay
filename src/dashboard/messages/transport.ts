@@ -1,3 +1,5 @@
+import type { Role } from "../../../dashboard/src/contracts.js";
+
 // One text for one recipient. delivery never changes, so a transport can
 // recognise a repeat. sender and copy are attribution, never part of the text.
 // After expires a transport neither hands the text over nor repeats it.
@@ -19,11 +21,24 @@ export type TransportEvent =
   | { type: "route"; agent: string }
   | { type: "outcome"; request: string; state: "delivered"; reply: string | null }
   | { type: "outcome"; request: string; state: "acknowledged" | "accepted" }
+  // Another machine has the text now, and its reader has not looked yet. How
+  // long it may wait there is set on that machine.
+  | { type: "outcome"; request: string; state: "waiting"; reason: string }
+  // It never arrived, or was taken back before its reader saw it. It waits here
+  // again and is offered with the next route event.
+  | { type: "outcome"; request: string; state: "returned" }
   // unknown can still be followed by the real outcome of the same request.
   | { type: "outcome"; request: string; state: "failed" | "unknown"; reason: string };
 
 // What submit() would answer now, whatever the text says.
 export type RouteRefusal = { state: "failed" | "unsupported"; reason: string };
+
+// One text and its reader. role: the role whose primary it is for, or null.
+// origin: the operator wrote it on that other computer of his.
+export type Route = { sender: string; agent: string; copy: boolean; role: Role | null; origin?: string | null };
+// failed: no such text can ever be handed to that reader now. held: it waits,
+// whatever the reader does, and does not hold back the texts behind it.
+export type Barrier = { state: "failed" | "held"; reason: string };
 
 // Carries text and nothing else. A transport never runs, parses or expands it.
 export interface TextTransport {
@@ -31,8 +46,11 @@ export interface TextTransport {
   // carries text for this agent, so a text that already waits is kept for the
   // next one. "failed" means that this session is used up, so nothing is kept.
   refusal(agent: string): RouteRefusal | null;
-  // Why no session of this transport can ever carry text of this sender, or null.
-  senderRefusal(sender: string): RouteRefusal | null;
+  // Why no text of this sender can ever be carried to this agent, or null.
+  senderRefusal(sender: string, agent: string): RouteRefusal | null;
+  // What stands between a stored text and its reader at this moment, or null.
+  // Asked before each submit(). Such a text counts nowhere as waiting.
+  barrier?(route: Route): Barrier | null;
   submit(text: Outbound): Submission;
   // While frozen nothing new leaves and nothing is sent again. Outcomes of
   // texts that already left are still reported.

@@ -3,11 +3,15 @@
 import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
+import { describeIntent } from "../../shared/describe";
+import { elsewhere, onlySupporting, ownerChecks, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const roleName = (agent: Pick<Agent, "role" | "primary">) => capital(position(agent.role, agent.primary));
+// Whose request in a message counts as one from the orchestrator. The rule of the service.
+export const whoDirects = "In messages only the primary orchestrator directs work. A supporting one does not.";
 export const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export const findAgent = (view: WorkspaceView, id: string | null | undefined) =>
@@ -38,9 +42,11 @@ export function sessionGate(view: WorkspaceView, agent: Agent): Capability {
   }
   return { available: true };
 }
-// Only a builder owns handed-over work.
-export const takeoverGate = (view: WorkspaceView, agent: Agent): Capability => agent.role === "builder"
-  ? sessionGate(view, agent) : { available: false, reason: "Only a builder can take over a task." };
+// Only a builder owns handed-over work: of this computer, a guest, or of another computer of the operator.
+export function takeoverGate(view: WorkspaceView, agent: Agent): Capability {
+  const reason = taskBar(view, agent) ?? (agent.role === "builder" ? null : "Only a builder can take over a task.");
+  return reason ? { available: false, reason } : sessionGate(view, agent);
+}
 export const firstBlock = (...gates: Capability[]): Capability =>
   gates.find(gate => !gate.available) ?? { available: true };
 
@@ -113,8 +119,10 @@ export function roleImpact(view: WorkspaceView, agent: Agent, role: Role, primar
 }
 
 // A new session becomes primary only when no primary of its role has an
-// active session.
-export function startPosition(view: WorkspaceView, role: Role) {
+// active session. A chat on another computer starts as primary only as reviewer:
+// whoever holds another place keeps it, also after an ended session.
+export function startPosition(view: WorkspaceView, role: Role, away = false) {
+  if (away && onlySupporting[role]) return { becomesPrimary: false, demoted: null, stays: holder(view, role, "") };
   const stays = activePrimary(view, role);
   return { becomesPrimary: !stays, demoted: stays ? null : holder(view, role, ""), stays };
 }
@@ -131,16 +139,23 @@ export function promotion(view: WorkspaceView, role: Role, replaced: Agent) {
 
 // Agents of the same role. An agent that changed its role can still direct or
 // own open tasks from before, so whoever may take those over is listed too.
+// A chat on another computer directs nothing here, and it takes tasks only from
+// another computer of the operator. Otherwise it is listed only where it can take
+// the primary place.
 export const replacements = (view: WorkspaceView, agent: Agent) =>
-  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) &&
-    (other.role === agent.role || transferable(view, agent, other.role).length > 0));
+  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) && (taskBar(view, other) || (other.role === "orchestrator" && elsewhere(view, other) !== null)
+    ? other.role === agent.role && mayLead(view, other, other.role) && !!promotion(view, other.role, agent).becomesPrimary
+    : other.role === agent.role || transferable(view, agent, other.role).length > 0));
+// Whether the operator can make this agent the primary one of a role.
+export const mayLead = (view: WorkspaceView, agent: Agent, role: Role) =>
+  !primaryBar(view, agent, role);
 
 // Never work that the builder directs itself.
 export const handoffTargets = (view: WorkspaceView, task: TaskView) =>
   view.agents.filter(agent => agent.role === "builder" && agent.id !== task.owner &&
-    agent.id !== task.origin && hasActiveSession(view, agent));
+    agent.id !== task.origin && hasActiveSession(view, agent) && !taskBar(view, agent, task));
 export const handoffTasks = (view: WorkspaceView, target: Agent) =>
-  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id);
+  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id && taskBar(view, target, task) !== ownerChecks);
 // Why the service will probably refuse to move this task now. It still decides.
 export function handoffCaution(view: WorkspaceView, task: TaskView) {
   if (view.frozen) return "Everything is frozen. No work is handed over until you resume.";
@@ -153,7 +168,7 @@ export function moveCaution(view: WorkspaceView, task: TaskView, next: Agent) {
   if (next.role === "orchestrator") {
     return task.owner === next.id ? `${next.name} owns this task, so it cannot direct it.` : null;
   }
-  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : handoffCaution(view, task);
+  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : taskBar(view, next, task) ?? handoffCaution(view, task);
 }
 
 // Messages to a role that still wait follow the role to its new primary. What
@@ -165,7 +180,7 @@ export const waitingFor = (view: WorkspaceView, role: Role, next: string | null)
 // Agents and clients named by an action. Used to mark an unconfirmed change.
 export function touched(view: WorkspaceView, intent: Intent): string[] {
   switch (intent.kind) {
-    case "role": case "pause": case "tier": case "session": case "revoke": return [intent.agentId];
+    case "role": case "pause": case "tier": case "session": case "revoke": case "wake": return [intent.agentId];
     case "replace": return [intent.agentId, intent.replacementId];
     case "handoff": {
       const owner = view.tasks.find(task => task.id === intent.taskId)?.owner;
@@ -183,7 +198,18 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "replace": return `Replace ${name(intent.agentId)} with ${name(intent.replacementId)}`;
     case "pause": return `${intent.paused ? "Pause" : "Resume"} ${name(intent.agentId)}`;
     case "handoff": return `Hand “${view.tasks.find(task => task.id === intent.taskId)?.title ?? intent.taskId}” to ${name(intent.target)}`;
-    case "grant": return `Start a working session for ${intent.name}`;
+    case "wake": return `Turn waking ${intent.enabled ? "on" : "off"} for ${name(intent.agentId)}`;
+    case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} for the whole workspace`;
+    case "wake_total": return `Allow up to ${intent.perHour} wakes an hour in the whole workspace`;
+    case "inbox_hold": return `Let a look at the inbox get messages once in ${intent.minutes} minutes at a limit`;
+    case "forget_folder": return "Remove a remembered folder of a chat";
+    case "chain": return `Set the limit of a chain to ${intent.limit}`;
+    case "chain_resume": return "Let agents go on writing to each other";
+    case "own_restarts": return "Change how often your messages from your other computers lift a limit here";
+    case "unattended": return intent.hours === null ? "Stop chains at their limit again" : `Let agents work without you for ${count(intent.hours, "hour")}`;
+    case "write_limit": return `Let one agent write up to ${count(intent.limit, "message")}`;
+    case "text_wait": return `Let a message wait up to ${count(intent.hours, "hour")}`;
+    case "grant": case "role_prompt": case "role_reminder": return describeIntent(view, intent);
     default: return null;
   }
 }

@@ -1,8 +1,9 @@
 import type { Connection, HistoryPage, HistoryQuery, Intent, Outcome, Scenario, WorkspaceView } from "../contracts";
 import { seed } from "../fixtures";
+import { fillCopies, readWaiting, spendTotal, spendWakes, textBetween, writeToOperator } from "./chats";
 import { apply, changeTarget, namesVersion, step } from "./engine";
 import { page } from "./history";
-import { presentOtherKey, setConnected } from "./people";
+import { comeBack, presentOtherKey, setConnected } from "./people";
 import type { PreviewSource, State } from "./types";
 
 // Real waiting time only makes the simulated answers visible. The view clock
@@ -40,6 +41,12 @@ export function previewSource(first: Scenario): PreviewSource {
     schedule();
     show();
   }
+  // Something that nobody in this workspace asked for.
+  function happen(change: (draft: State) => void) {
+    const next = structuredClone(state);
+    change(next);
+    if (next.view.version !== state.view.version) commit(next);
+  }
   function connection(next: Connection) {
     for (const call of [...connections]) call(next);
   }
@@ -59,16 +66,15 @@ export function previewSource(first: Scenario): PreviewSource {
     get scenario() { return scenario; },
     load,
     reset: () => load(scenario),
-    setMachineConnected(machineId, connected) {
-      const next = structuredClone(state);
-      setConnected(next, machineId, connected);
-      if (next.view.version !== state.view.version) commit(next);
-    },
-    presentOtherKey(machineId) {
-      const next = structuredClone(state);
-      presentOtherKey(next, machineId);
-      if (next.view.version !== state.view.version) commit(next);
-    },
+    setMachineConnected: (machineId, connected) => happen(next => setConnected(next, machineId, connected)),
+    presentOtherKey: machineId => happen(next => presentOtherKey(next, machineId)),
+    textBetween: (from, to) => happen(next => textBetween(next, from, to)),
+    spendWakes: agentId => happen(next => spendWakes(next, agentId)),
+    spendTotal: () => happen(spendTotal),
+    readWaiting: agentId => happen(next => readWaiting(next, agentId)),
+    writeToOperator: agentId => happen(next => writeToOperator(next, agentId)),
+    comeBack: agentId => happen(next => comeBack(next, agentId)),
+    fillCopies: agentId => happen(next => fillCopies(next, agentId)),
     failNext(next) { failure = next; },
     get failure() { return failure; },
     setService(next) {

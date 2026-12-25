@@ -10,9 +10,10 @@ import type { TestContext } from "node:test";
 import { connect, type TLSSocket } from "node:tls";
 import type { Intent, Outcome } from "../dashboard/src/contracts.js";
 import {
-  CredentialFailure, createDeviceProvider, type CredentialStore, type DeviceIntent, type DeviceLog, type DeviceMachine, type DeviceOptions,
+  CredentialFailure, createDeviceProvider, type DeviceIntent, type DeviceLog, type DeviceMachine, type DeviceOptions,
   type DeviceService
 } from "../src/dashboard/devices/index.js";
+import type { SharedStore } from "../src/dashboard/devices/credentials.js";
 import { deviceIdentity, newIdentitySecret, protocol, shortFingerprint } from "../src/dashboard/devices/identity.js";
 import { temporaryHome } from "./temp-home.js";
 
@@ -32,10 +33,16 @@ export function memoryCredentials(entries: Record<string, string> = {}) {
     state.waiting--;
     if (state.broken) throw new CredentialFailure();
   };
-  const store: CredentialStore = {
+  const store: SharedStore = {
     capability: () => ({ available: true }),
     async get(name) { await guard(); return kept.get(name) ?? null; },
     async set(name, secret) { await guard(); kept.set(name, secret); seen.add(secret); },
+    async add(name, secret) {
+      await guard();
+      if (!kept.has(name)) kept.set(name, secret);
+      seen.add(secret);
+      return kept.get(name)!;
+    },
     async delete(name) { await guard(); kept.delete(name); }
   };
   const hold = () => {
@@ -198,6 +205,8 @@ export async function scripted(port: number, options: { secret?: string; machine
   const secret = options.secret ?? newIdentitySecret();
   const identity = await deviceIdentity(secret);
   const machine = options.machine ?? "f".repeat(32);
+  // Every line of every connection as it came, also one that no test asked for.
+  const heard: string[] = [];
   async function open(target = port) {
     const socket: TLSSocket = connect({
       host: loopback, port: target, key: identity.key, cert: identity.cert, minVersion: "TLSv1.3",
@@ -206,7 +215,9 @@ export async function scripted(port: number, options: { secret?: string; machine
     socket.on("error", () => {});
     const closed = gone(socket);
     await once(socket, "secureConnect");
-    const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
+    const input = createInterface({ input: socket });
+    input.on("line", line => heard.push(line));
+    const lines = input[Symbol.asyncIterator]();
     const say = (frame: object) => socket.write(JSON.stringify(frame) + "\n");
     const hear = async () => {
       const next = await lines.next();
@@ -216,5 +227,5 @@ export async function scripted(port: number, options: { secret?: string; machine
     const hello = await hear();
     return { socket, say, hear, hello, closed };
   }
-  return { secret, machine, fingerprint: shortFingerprint(identity.fingerprint), open };
+  return { secret, machine, heard, fingerprint: shortFingerprint(identity.fingerprint), open };
 }

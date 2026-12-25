@@ -42,30 +42,30 @@ type Session = { id: string; coordinator: Coordinator; spentWorker?: boolean; ex
   flight?: { id: number; request: string; expires: number } };
 
 const reasons = {
-  none: "No managed text session is connected for this agent. AgentRelay sends text only through one.",
-  stopped: "The text session of this agent stopped after an unknown outcome and takes no more text. " +
-    "Start a new session, then send again.",
-  author: "The text session cannot show who wrote a text. It carries only the operator's own text.",
+  none: "No managed text session is connected for this agent. AgentRelay sends messages only through one.",
+  stopped: "The text session of this agent stopped after an unknown outcome and takes no more messages. " +
+    "Start a new text session, then send again.",
+  author: "The text session cannot show who wrote a message. It carries only the operator's own messages.",
   shape: `The text session carries up to ${limits.input} characters with no white space at either end.`,
   spent: `This text session has used all ${limits.turns} turns. ` +
-    "Start a new session, then send again.",
-  known: "This text session already took texts before the service restarted or its link was replaced. " +
-    "A new text could be mistaken for an earlier one. Start a new session, then send again.",
+    "Start a new text session, then send again.",
+  known: "This text session already took messages before the service restarted or its link was replaced. " +
+    "A new message could be mistaken for an earlier one. Start a new text session, then send again.",
   offline: "The machine of this agent is not connected. It is sent after it reconnects.",
   frozen: "Everything is frozen. It is sent after you resume.",
-  busy: "The session is answering an earlier text. This one waits its turn.",
-  refused: "The text session refused this text.",
+  busy: "The text session is answering an earlier message. This one waits its turn.",
+  refused: "The text session refused this message.",
   dropped: "The connection ended before the answer arrived. The same request is repeated if the machine " +
-    "reconnects within two hours of when the text was written. It is not sent as a new text.",
-  expired: "The machine could take this text again only more than two hours after it was written, so it was " +
-    "not repeated. It is not known whether the text was read.",
-  ended: "The text session of this agent ended because its last text became too old to repeat. " +
-    "Start a new session, then send again.",
-  model: "The model session failed during this turn. It is not known whether it read the text. " +
+    "reconnects before the message is too old. It is not sent as a new message.",
+  expired: "The machine could take this message again only when it was too old, so it was " +
+    "not repeated. It is not known whether the message was read.",
+  ended: "The text session of this agent ended because its last message became too old to repeat. " +
+    "Start a new text session, then send again.",
+  model: "The model session failed during this turn. It is not known whether it read the message. " +
     "It was not sent again.",
-  broken: "The text session stopped before the answer arrived. It is not known whether the text was read. " +
+  broken: "The text session stopped before the answer arrived. It is not known whether the message was read. " +
     "It was not sent again.",
-  closed: "The text session closed before the answer arrived. It is not known whether the text was read. " +
+  closed: "The text session closed before the answer arrived. It is not known whether the message was read. " +
     "It was not sent again."
 };
 
@@ -120,7 +120,9 @@ export function createCoordinationTransport(
 
   function repeatLater(agent: string, session: Session) {
     stopRepeating(session);
-    const wait = repeatAfter[session.repeats];
+    // After the last repeat only its age is left to end a text without an answer. The
+    // guest may be connected all the time, so nothing else would look at that.
+    const wait = repeatAfter[session.repeats] ?? (session.flight && Math.max(1, session.flight.expires + 1 - clock()));
     if (wait === undefined) return;
     session.timer = timers.set(() => {
       session.timer = undefined;

@@ -19,7 +19,10 @@ const expected: Record<Scenario, string[]> = {
     "approval:site-publish:human_check:1", "approval:press-kit:assignment:1"],
   "Conflicting instructions": ["conflict:demo-1", "conflict:seam-fix", "uncertain:canyon-lights",
     "stopping:load-stall", "identity:render"],
-  "Completed": []
+  "Completed": [],
+  "Joined chats": ["approval:seam-merge:work:1"],
+  "Paired computers": ["approval:seam-merge:work:1"],
+  "Your own computers": ["approval:seam-merge:work:1"]
 };
 
 test.each(scenarios)("%s raises one alert for each cause, most pressing first", scenario => {

@@ -4,7 +4,7 @@ import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { EndedWork } from "./sessions";
-import { agentsOn, identityCase, type IdentityCase } from "./status";
+import { agentsOn, identityCase, trustStop, type IdentityCase } from "./status";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 
@@ -145,7 +145,7 @@ function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean
         <Fingerprints machine={now} />
         <Shown machine={now} />
         <ul>
-          <li>{now.name} keeps the key that you trusted. {now.connected ? "Its connection and its sessions go on."
+          <li>{now.name} keeps the key that you trusted. {now.connected ? "Its connection and its working sessions go on."
             : identityCase(now) === "returned" ? "Nothing is approved by this. It cannot connect until you compare that key and approve it again."
             : "It may connect with that key again. If its stored approval could not be confirmed, you must approve it again first."}</li>
           <li>The other key stays refused. The warning ends, and it returns if another key is shown again.</li>
@@ -184,6 +184,8 @@ function Forget({ machine }: { machine: Machine }) {
       const agents = agentsOn(seen, machine.id);
       return <ul>
         <li>{machine.name} is removed from this workspace. It must be paired again to return.</li>
+        {machine.own && <li>Pairing again is a new start. If you then mark it as your own computer, its chats come here as agents, also
+          those that you revoked here before.</li>}
         {machine.trust === "revoked" && <li>The block on its key ends. The same key can ask again under any name
           and could then be approved again.</li>}
         {agents.length > 0 && <li>{names(agents)} {agents.length === 1 ? "stays" : "stay"} listed without a
@@ -195,9 +197,15 @@ function Forget({ machine }: { machine: Machine }) {
 }
 
 export function DeviceActions({ machine }: { machine: Machine }) {
-  const { connection } = useWorkspace();
+  const { connection, view } = useWorkspace();
   if (machine.host) {
-    return <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>;
+    // Also said here, because no other machine may be listed that could show it.
+    const reason = trustStop(view);
+    return <>
+      <p className="text-muted">{machine.name} runs this workspace, so its trust cannot change here.</p>
+      {reason !== null && <p className="callout" data-tone="warn"><strong>You cannot change trust in other machines
+        now.</strong> {reason}</p>}
+    </>;
   }
   const trusted = machine.trust === "paired" || machine.trust === "changed";
   const is = (...cases: IdentityCase[]) => cases.includes(identityCase(machine));

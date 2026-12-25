@@ -226,7 +226,7 @@ what nobody confirmed stays apart from active work.
 ## Decisions to confirm
 
 These were made during the build. Confirm or overrule each one. Decisions 1,
-10, 26 and 27 are answered. The others are still open.
+10, 20, 26 and 27 are answered. The others are still open.
 
 **What the merge changes in AR3**
 
@@ -269,7 +269,8 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
     whose session has expired cannot report either.
 13. A paused agent, or one with used-up quota, takes no new work. It may still
     report.
-14. Sessions last 30 minutes, 2 hours (default), 8 hours, 24 hours or 7 days.
+14. Sessions last 30 minutes, 2 hours, 8 hours (default), 24 hours or 7 days.
+    **Changed by the owner on 24 December 2026**: the default was 2 hours.
 15. If the clock of the computer was set back while the service was down, the
     service accepts the new time.
 
@@ -280,7 +281,15 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 17. While frozen, a message waits and is sent after resume.
 18. A reply does not count as acknowledgment of a task.
 19. Text that looks like a password or token is refused.
+    **Changed by the owner on 24 December 2026** for his own texts: the page warns
+    and he can send that one text anyway. It then stays as it is in the store, on the
+    page and in the history, which says that he confirmed it. It goes only to agents
+    on this computer. Texts of agents are still refused.
 20. Agents cannot write text to each other through AR6 sessions.
+    **Changed by the owner on 24 December 2026** for chats that join through the
+    connector of AR12. Once AR12 is built, they may write to each other where a
+    route allows it. For guests this decision stays. See the
+    [record](../adr/0002-existing-chats.md#1-messages-between-agents-are-allowed-for-joined-chats).
 
 **Text to guests**
 

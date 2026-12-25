@@ -3,11 +3,14 @@ import type { Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
 import { ago } from "../../shared/format";
+import { plainText } from "../../shared/plain-text";
+import { secretMessage, secretsIn } from "../../shared/secret";
 import { useWorkspace, type Notice } from "../../shared/workspace";
 import { AddressFields, Reach } from "./address";
 import { textFieldId, useCompose } from "./compose";
 import { sendGate } from "./gate";
-import { addressKey, addressLabel, countSent, excerpt } from "./model";
+import { addressKey, addressLabel, countSent, excerpt, reach } from "./model";
+import { secretChoice, SecretWarning } from "./secret-warning";
 
 type MessageIntent = Extract<Intent, { kind: "message" }>;
 
@@ -86,7 +89,7 @@ function Unresolved({ lost, onSettled }: {
       // The notice announces its own retry.
       const role = !tried.current.has(id) ? undefined : outcome?.status === "denied" ? "alert" : "status";
       return <li key={id} data-keep="" data-row={id} tabIndex={-1}>
-        <span>“{excerpt(intent.text, 60)}” to {addressLabel(intent.to, nameOf)}</span>
+        <span>{secretsIn(intent.text).length ? `${secretMessage},` : `“${excerpt(intent.text, 60)}”`} to {addressLabel(intent.to, nameOf)}</span>
         {notice ? <div className="msg-lost-do"><Button gate={can("message")} onClick={async () => {
           tried.current.add(id);
           place.current ??= box.current!.getBoundingClientRect().top;
@@ -126,6 +129,20 @@ export function Composer() {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ text: string; refused: boolean }>();
   const text = draft.text.trim();
+  const secret = secretsIn(text).length > 0;
+  // What the operator confirmed although it looks like it holds a secret.
+  const [sureOf, setSureOf] = useState<string>();
+  const sure = !!address && sureOf === secretChoice(view, address, text);
+  // Whom the open dialog showed last. Another agent there needs a new tick, also
+  // when the first one comes back.
+  const reached = address ? JSON.stringify(reach(view, address).agents.map(agent => agent.id)) : "";
+  const [showed, setShowed] = useState(reached);
+  const [changed, setChanged] = useState(false);
+  if (open && showed !== reached) {
+    setShowed(reached);
+    setChanged(true);
+    setSureOf(undefined);
+  }
   const key = address && addressKey(address);
   const lost = notices.flatMap(notice => notice.intent?.kind === "message" ? [{ ...notice, intent: notice.intent }] : []);
   const waiting = lost.some(({ intent }) => intent.text === text && addressKey(intent.to) === key);
@@ -186,6 +203,9 @@ export function Composer() {
       <Button tone="primary" gate={gate} aria-haspopup="dialog" onClick={() => {
         had.current = address ? countSent(view, text, address) : 0;
         setResult(undefined);
+        setSureOf(undefined);
+        setShowed(reached);
+        setChanged(false);
         setOpen(true);
       }}>Review and send</Button>
       {/* The button carries the same words for assistive technology. */}
@@ -193,14 +213,16 @@ export function Composer() {
     </div>
     {address && key && <ActionDialog kind="message" title="Send this instruction" confirm={`Send to ${label}`}
       open={open} onOpenChange={setOpen}
-      body={() => inDialog ? null : { kind: "message", to: address, text, taskId: draft.taskId,
-        replyTo: draft.replyTo, ackRequested: draft.ackRequested }}
+      body={() => inDialog || (secret && !sure) ? null : { kind: "message", to: address, text, taskId: draft.taskId,
+        replyTo: draft.replyTo, ackRequested: draft.ackRequested, ...secret && { secretConfirmedFor: reach(view, address).agents.map(agent => agent.id) } }}
       onDone={outcome => {
         done(text, outcome);
+        // Refused, for example because another agent would read it now.
+        if (outcome.status === "denied") setSureOf(undefined);
         if (outcome.status === "unknown") latest.current.write({ attempt: { text, key, had: had.current } });
       }}
       impact={seen => {
-        const before = seen.messages.findLast(message => message.sender === "operator" &&
+        const before = seen.messages.findLast(message => message.sender === "operator" && message.writtenOn === undefined &&
           message.text === text && addressKey(message.to) === key);
         return <>
           <Facts rows={[
@@ -210,10 +232,13 @@ export function Composer() {
               : seen.tasks.find(item => item.id === draft.taskId)?.title ?? "A task that is not in this view"],
             ["Acknowledgment", draft.ackRequested ? "Requested from every recipient" : "Not requested"]
           ]} />
-          <p className="msg-text msg-preview">{text}</p>
-          <Reach view={seen} to={address} />
+          <p className="msg-text msg-preview">{plainText(text)}</p>
+          {/* The tick is for whoever gets it now, so the list must name the same. */}
+          <Reach view={secret ? view : seen} to={address} />
+          {secret && !inDialog && <SecretWarning view={view} to={address} text={text} sure={sure} changed={changed}
+            change={next => setSureOf(next ? secretChoice(view, address, text) : undefined)} />}
           {inDialog && !inDialog.available && <p className="callout" data-tone="danger">{inDialog.reason}</p>}
-          {before && <p className="callout" data-tone="warn">You already sent this exact text to {label},
+          {before && <p className="callout" data-tone="warn">You already sent this exact message to {label},
             {" "}{ago(seen, before.at)}. Sending records it a second time.</p>}
           <p className="text-muted">Sending records the instruction. Each recipient then reports its own
             result. Delivery is not acceptance.</p>

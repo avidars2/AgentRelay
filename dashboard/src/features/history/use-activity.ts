@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { HistoryEntry, HistoryQuery } from "../../contracts";
+import { readableEntries } from "../../shared/plain-text";
 import { useWorkspace } from "../../shared/workspace";
 
 export type ActivityFilter = { search?: string; taskId?: string; importantOnly?: boolean };
@@ -52,7 +53,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
       if (mine !== ticket.current) return;
       setActivity(old => {
         const have = new Set(old.entries?.map(entry => entry.id));
-        return { ...old, entries: [...old.entries ?? [], ...page.entries.filter(entry => !have.has(entry.id))],
+        return { ...old, entries: [...old.entries ?? [], ...readableEntries(page.entries).filter(entry => !have.has(entry.id))],
           next: page.next, pages: old.pages + 1, more: "idle" };
       });
     }, error => {
@@ -71,7 +72,7 @@ export function useActivity({ search = "", taskId = "", importantOnly = false }:
       flying.current = false;
       const older = wanted.current ? page.next : null;
       wanted.current = false;
-      setActivity({ entries: page.entries, next: page.next, pages: 1, version: asked.version, loadedAt: asked.now,
+      setActivity({ entries: readableEntries(page.entries), next: page.next, pages: 1, version: asked.version, loadedAt: asked.now,
         loading: false, problem: null, more: older === null ? "idle" : "loading" });
       if (older !== null) return loadOlder(older);
       // The workspace moved on while this was on its way.

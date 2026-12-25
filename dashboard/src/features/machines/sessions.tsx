@@ -3,7 +3,9 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
+import { aboutTasks, elsewhere, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
+import { extendThere, onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { GatedAction, Reasons } from "./gated";
 import { openTasksOf, presetLabel, sessionClock, sessionState } from "./status";
@@ -24,17 +26,17 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
   const machine = view.machines.find(item => item.id === agent.machine);
   switch (sessionState(view, agent.session)) {
     case "none":
-      return "It has no access. A connected client can get a new session in Agents.";
+      return "It has no access. A connected client can get a new working session in Agents.";
     case "expired":
       return `${machine?.connected ? `${machine.name} is still connected, but no` : "No"} new work starts. ` +
-        "Unfinished work is kept. Extend the session to continue.";
+        "Unfinished work is kept. Extend the working session to continue.";
     case "paused":
-      return "It takes no new work. It can still report.";
+      return onOwn(view, agent) ? "It takes no new work, and it cannot report before you resume it." : "It takes no new work. It can still report.";
     default:
       return !machine || machine.connected ? ""
         : machine.connected === null
-          ? `It is not known whether ${machine.name} is connected. The session clock keeps running.`
-          : `${machine.name} is not connected. The session clock keeps running.`;
+          ? `It is not known whether ${machine.name} is connected. The working session clock keeps running.`
+          : `${machine.name} is not connected. The working session clock keeps running.`;
   }
 }
 
@@ -60,11 +62,11 @@ function ExtendSession({ agent }: { agent: Agent }) {
   // operator says so again, and in no other case is that question asked.
   const returnsTierC = agent.tier === "C" && sessionState(view, agent.session) === "expired";
   const find = (seen: WorkspaceView) => seen.agents.find(item => item.id === agent.id)?.session ?? null;
-  return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the session of ${agent.name}`}
-    gate={agent.session ? undefined : { available: false,
-      reason: `${agent.name} has no working session. Start a new one for it in Agents.` }}
+  return <GatedAction kind="session" label="Extend" triggerLabel={`Extend the working session of ${agent.name}`}
+    gate={!agent.session ? { available: false, reason: `${agent.name} has no working session. Start a new one for it in Agents.` }
+      : agent.home ? { available: false, reason: extendThere(elsewhere(view, agent) ?? "another computer") } : undefined}
     onOpen={() => setDuration(defaultSession)}
-    title={`Extend the session of ${agent.name}`} confirm={`Set to ${presetLabel(duration)}`}
+    title={`Extend the working session of ${agent.name}`} confirm={`Set to ${presetLabel(duration)}`}
     acknowledge={returnsTierC ? `I confirm that ${agent.name} may work at tier C again.` : undefined}
     impact={seen => {
       const session = find(seen);
@@ -77,10 +79,10 @@ function ExtendSession({ agent }: { agent: Agent }) {
           <li>This sets the time left. It does not add to it.</li>
           {state === "expired" && <li>{agent.name} can take new work again. Its unfinished work was kept.</li>}
           {returnsTierC && <li>{agent.name} works at tier C again: {tierText.C.toLowerCase()}. That needs your
-            explicit confirmation, because the session had ended.</li>}
+            explicit confirmation, because the working session had ended.</li>}
           {state === "paused" && <li>It stays paused.</li>}
           <li>Role, tier and tasks stay as they are.</li>
-          <li>Only this step extends a session. Reconnecting or trusting a machine never does.</li>
+          <li>Only this step extends a working session. Reconnecting or trusting a machine never does.</li>
         </ul>
         {session.expires - seen.now > duration && <p className="callout" data-tone="warn">
           This is shorter than the time left now.</p>}
@@ -89,7 +91,7 @@ function ExtendSession({ agent }: { agent: Agent }) {
     body={(seen, { confirmed }) => find(seen) ? { kind: "session", agentId: agent.id, durationMs: duration,
       confirmed: returnsTierC && confirmed, policyVersion: seen.policyVersion } : null}>
     <fieldset className="presets">
-      <legend>Session length</legend>
+      <legend>Working session length</legend>
       {sessionPresets.map(ms => <label key={ms} className="check">
         <input type="radio" name={group} checked={ms === duration} onChange={() => setDuration(ms)} />
         {presetLabel(ms)}{ms === defaultSession && " (default)"}</label>)}
@@ -97,21 +99,26 @@ function ExtendSession({ agent }: { agent: Agent }) {
   </GatedAction>;
 }
 
-function RevokeSession({ agent }: { agent: Agent }) {
-  return <GatedAction kind="revoke" label="Revoke" triggerLabel={`Revoke the session of ${agent.name}`}
+export function RevokeSession({ agent, label = "Revoke", offered = true }: { agent: Agent; label?: string; offered?: boolean }) {
+  return <GatedAction kind="revoke" label={label} offered={offered} triggerLabel={`Revoke the working session of ${agent.name}`}
     triggerTone="danger" tone="danger"
     gate={agent.session ? undefined : { available: false, reason: `${agent.name} has no working session.` }}
-    title={`Revoke the session of ${agent.name}`} confirm="Revoke session"
+    title={`Revoke the working session of ${agent.name}`} confirm="Revoke working session"
     impact={seen => {
       const now = seen.agents.find(item => item.id === agent.id);
       if (!now?.session) return <p>{agent.name} has no working session any more. There is nothing to revoke.</p>;
       const machine = seen.machines.find(item => item.id === now.machine);
+      const place = elsewhere(seen, now);
       return <ul>
+        {now.unlisted && place !== null && <li>{unlistedText(place)}</li>}
         <li>{now.name} loses access now. It can take no work and can no longer report.</li>
         <EndedWork seen={seen} agents={[now]} />
-        {machine && <li>Trust in {machine.name} does not change.{machine.connected
-          && " It stays connected, and its client is listed again without a session."}</li>}
-        <li>Extending cannot bring it back. A new session must be started in Agents.</li>
+        {machine && <li>Trust in {machine.name} does not change.{machine.connected && !now.unlisted
+          && " It stays connected, and its client is listed again without a working session."}</li>}
+        {place !== null && <li>Messages that wait for it or from it fail.{!now.unlisted && " Its working session on its own computer does not change."}</li>}
+        {place !== null && !now.unlisted && onOwn(seen, now) && <li><strong>This ends its working session here, not on {place}.</strong> With that working session it does not come back here, as long as this pairing lasts. When you start a new working session for it on {place}, it is an agent here again. To prevent that, tick “Keep this chat on this computer only” in the form there, or remove the mark.</li>}
+        <li>{now.unlisted ? "This cannot be undone. A new working session of the chat is a new client, and you start one for it in Agents."
+          : "Extending cannot bring it back. A new working session must be started in Agents."}</li>
       </ul>;
     }}
     body={seen => seen.agents.find(item => item.id === agent.id)?.session
@@ -122,6 +129,7 @@ function SessionRow({ agent }: { agent: Agent }) {
   const { view, selection } = useWorkspace();
   const state = sessionState(view, agent.session);
   const open = openTasksOf(view, agent);
+  const place = elsewhere(view, agent);
   return <li className="session-row" data-agent={agent.id} tabIndex={-1}
     aria-current={selection.agent === agent.id ? "true" : undefined}>
     <div className="session-who">
@@ -133,7 +141,8 @@ function SessionRow({ agent }: { agent: Agent }) {
       <SessionClock agent={agent} />
       {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
-    <p className="session-note">{sessionNote(view, agent)} {open.length
+    <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
+      ? `${unlistedText(place)} You can revoke its working session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
     <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
   </li>;
@@ -163,12 +172,13 @@ export function ClientList({ machineId }: { machineId?: string }) {
       <p className="session-note">
         Fingerprint <code>{client.fingerprint}</code>. Connected {client.connectedAt === null
           ? <Unknown>since a time that was not reported</Unknown> : ago(view, client.connectedAt)}.
-        {" "}It has no role, tier or work until you grant a session.
+        {elsewhere(view, client) !== null && ` This chat joined on ${onOwn(view, client) ? "your other" : "another"} computer.`}
+        {" "}It has no role, tier or work until you grant a working session.
         {machine && machine.trust !== "paired" && ` Trust ${machine.name} first.`}
       </p>
       <div className="session-actions">
-        <Button onClick={() => go("Agents")} aria-label={`Grant a session in Agents to ${client.id}`}>
-          Grant a session in Agents</Button>
+        <Button onClick={() => go("Agents")} aria-label={`Grant a working session in Agents to ${client.id}`}>
+          Grant a working session in Agents</Button>
       </div>
     </li>;
   })}</ul>;

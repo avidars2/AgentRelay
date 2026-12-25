@@ -9,6 +9,7 @@
 //   <SessionList agents/>       session rows with extend and revoke.
 //   <ClientList machineId?/>    connected clients without a session.
 //   <DeviceActions machine/>, <Fingerprints machine/>
+//   <OwnComputer machine/>      whether it is the operator's own computer too.
 //   useMachineFocus()           the machine that selection.agent or
 //                               selection.machine points at, latest wins.
 //   useMachineChoice()          show(id) chooses a machine in place, open(id)
@@ -63,7 +64,7 @@ export function Machines() {
     <section aria-labelledby="clients-waiting">
       <h2 id="clients-waiting">Connected without a working session</h2>
       <p className="text-muted">These clients are connected, but connection is not permission. They have no
-        role, tier or work until you grant a session in Agents.</p>
+        role, tier or work until you grant a working session in Agents.</p>
       <ClientList />
     </section>
   </div>;

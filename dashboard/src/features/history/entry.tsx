@@ -16,9 +16,15 @@ const actions: Record<string, string> = {
   verify: "Checked", correct: "Instruction changed", block: "Blocked", conflict: "Conflict found",
   resolve: "Hold resolved", cancel: "Cancellation", interrupt: "Interrupted", transferOrigin: "Direction passed on",
   handoff: "Handoff", reconcile: "Outcome settled", fail: "Closed as failed", supersede: "Closed as replaced",
-  touch: "Changed elsewhere", freeze: "Frozen", resume: "Resumed", grant: "Session granted", role: "Role changed",
-  replace: "Agent replaced", tier: "Tier changed", route: "Route changed", pause: "Paused", unpause: "Unpaused",
-  session: "Session extended", revoke: "Access removed", trust: "Trusted", accept_change: "Identity decided",
+  touch: "Changed elsewhere", freeze: "Frozen", resume: "Resumed", grant: "Working session granted", role: "Role changed",
+  replace: "Agent replaced", tier: "Tier changed", route: "Role communication limit changed", pause: "Paused", unpause: "Unpaused",
+  session: "Working session extended", revoke: "Access removed", wake: "Waking changed", wake_all: "Waking changed for all", wake_total: "Total of wakes changed",
+  role_prompt: "Role prompt changed", role_reminder: "Reminder changed",
+  inbox_hold: "Looks at a limit changed", forget_folder: "Folder of a chat removed",
+  "wake asked": "Wake asked for", "wake read": "Wake read", "wake unread": "Wake not read", "wake refused": "Wake refused",
+  own: "Marked as your own computer", disown: "Mark removed", own_computer: "Your other computer",
+  own_restarts: "Limit for your other computers changed",
+  chain: "Chain limit changed", write_limit: "Message limit of agents changed", chain_resume: "Chains started again", unattended: "Work without you", text_wait: "Waiting time changed", trust: "Trusted", accept_change: "Identity decided",
   identity_warning: "Another key shown",
   forget: "Forgotten", connect: "Connected", disconnect: "Went offline", instruction: "Instruction",
   message: "Message", coordination: "Coordination", correction: "Correction",
@@ -76,14 +82,14 @@ export function Deliveries({ deliveries, to }: { deliveries: Delivery[]; to?: Ad
 
 // What was passed on and why, with where the work stands now.
 function Handoff({ entry }: { entry: HistoryEntry }) {
-  const { view, nameOf } = useWorkspace();
+  const { view, nameOf, ownerOf } = useWorkspace();
   const task = view.tasks.find(item => item.id === entry.taskId);
   const rows: [string, ReactNode][] = [
     ["Reason given", entry.evidence ?? <Unknown>No reason recorded</Unknown>]
   ];
   if (entry.revision !== null) rows.push(["Revision passed on", entry.revision]);
   if (task) {
-    rows.push(["Owner now", task.owner === null ? "Nobody" : nameOf(task.owner)], ["State now", <TaskChip task={task} />]);
+    rows.push(["Owner now", task.owner === null ? "Nobody" : ownerOf(task.owner)], ["State now", <TaskChip task={task} />]);
   }
   return <div className="history-handoff"><strong>Handoff summary</strong><Facts rows={rows} /></div>;
 }
@@ -96,6 +102,7 @@ export function Entry({ entry }: { entry: HistoryEntry }) {
       {isTime(entry.at) ? <time dateTime={new Date(entry.at).toISOString()}>{moment(entry.at)}</time>
         : <Unknown>Time not known</Unknown>}{" "}
       <strong>{nameOf(entry.actor)}</strong>{" "}
+      {entry.writtenOn !== undefined && <span>on {nameOf(entry.writtenOn)}{" "}</span>}
       <span>{kindText(entry)}</span>{" "}
       {entry.important && <Chip tone="warn">Important</Chip>}
     </p>

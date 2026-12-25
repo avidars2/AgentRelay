@@ -1,6 +1,7 @@
 // The assembled service as the operator runs it: real store, private socket,
 // host and providers in a temporary directory. Only time, the credential store
 // and the page are doubles. Loopback only.
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { connect, type Socket } from "node:net";
@@ -41,8 +42,17 @@ export async function follow(open: Tab) {
   };
 }
 
-export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string } = {}) {
-  const where = place(t);
+export async function assembled(t: TestContext, options: { pairing?: boolean; name?: string; codex?: AssemblyOptions["codex"]; asHome?: boolean;
+  runsFrom?: AssemblyOptions["runsFrom"] } = {}) {
+  // The directory goes last. A service that still stops would write into a
+  // store without its files, for example when a text becomes too old meanwhile.
+  const removals: (() => unknown)[] = [];
+  const where = place({ after: remove => { removals.push(remove as () => unknown); } }, options.asHome);
+  let app!: Assembly;
+  let begun = false;
+  t.after(async () => {
+    try { await stop(); } finally { for (const remove of removals) await remove(); }
+  });
   const time = fakeTime();
   const vault = memoryCredentials();
   // What the service printed in its own terminal.
@@ -51,17 +61,21 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
     stateDirectory: where.stateDirectory, assets: where.assets, name: "Studio",
     machine: { name: options.name ?? "Studio desk", platform: "macOS" }, clock: time.clock, timers: time.timers,
     showLink: link => { terminal.push(link); },
+    ...(options.runsFrom ? { runsFrom: options.runsFrom } : {}),
+    // Without a stand-in no test can start the real program.
+    ...(options.codex === undefined ? {} : { codex: options.codex }),
     ...(options.pairing ? { pairing: { address: loopback, credentials: vault.store } } : {})
   };
-  let app: Assembly = await assemble(setup);
+  app = await assemble(setup);
+  begun = true;
   let session = await signIn(app);
   async function stop() {
+    if (!begun) return;
     const stopped = app.stop();
     // Whatever a test left open is cut off at the end of the grace period.
     time.advance(5_000);
     await within(stopped, "the service to stop");
   }
-  t.after(stop);
 
   // Every commit must have reached the view by itself. Asking for a rebuild
   // now may show nothing new, or some commit path forgot to announce itself.
@@ -75,7 +89,7 @@ export async function assembled(t: TestContext, options: { pairing?: boolean; na
   // Every kind of commit that this test made, to prove that none was left out.
   const committed = new Set<string>();
   const view = () => app.state.snapshot();
-  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke"];
+  const governed = ["freeze", "decide", "grant", "role", "replace", "tier", "route", "pause", "session", "revoke", "chain", "chain_resume", "own_restarts", "unattended", "write_limit", "text_wait", "wake", "wake_all", "wake_total", "inbox_hold", "forget_folder", "role_prompt", "role_reminder"];
   // As the page sends it: over HTTP with the proof, for the view that it shows.
   async function submit(body: { kind: string; [field: string]: unknown }): Promise<Outcome> {
     const { version, policyVersion } = view();

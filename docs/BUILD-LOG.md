@@ -648,3 +648,72 @@ Not run: the credential store, the service and the pipe on Windows, pairing a
 Mac with a Windows computer, a model turn through `coordinate.js join`, and a
 message between two machines. Avi has a Windows computer and does these as a
 follow-up that holds back neither AR4 nor AR12. #34 and #38 stay open until then.
+
+## 2026-12-25 · AR12 built on `epic/ar12`, gate open
+
+Scope: AR12 as planned in the [brief](milestones/AR12.md), items 12.1 to 12.9
+(#58 to #65 and #81), on the branch `epic/ar12`. Nothing of it is in main. A draft
+pull request to main is open (#104) and waits for the owner's gate.
+
+Built and merged into the branch:
+
+- The message transport, the connector with the plugin for Claude Code, the
+  wake, the dashboard and the role prompts.
+- Between two paired machines: messages. Between two computers that the operator
+  marked as his own: his messages (part A of #64) and a builder's work on tasks
+  (part B, #105). A primary orchestrator across them (part C) is not built.
+- A pass over the words of the page, the service and the documents after the
+  [glossary](../CONTEXT.md).
+
+Reviews: each part had a security review by a second instance of the building
+model and a review by a second model. At the end the second model read the whole
+branch in four parts and reported 66 findings. The builders checked each with a
+failing test or the lines that refute it. What held is fixed in #98 to #103.
+Four later changes (#111 to #114) were read the same way: nine findings, five of
+them real in whole or in part, fixed in #115 and #116.
+
+Decided by the owner on 25 December: a CI job may take 20 minutes, and 35 for a
+pull request from a fork (#109). Research and documentation tasks between his own
+computers stay refused.
+
+Checks at `8ccd519`, on one Mac:
+
+- Root and dashboard typecheck: clean.
+- Root tests: 1170 of 1170, run with a PATH that holds only node and with an
+  empty home folder.
+- Dashboard unit tests: 1143 of 1143.
+- Browser tests, full run (`npm run e2e:full`): 304 of 304.
+- CI on #104 passes on the macOS runner and on Linux. Linux ran the AR12 tests
+  for the first time on this pull request.
+
+Real chats: six tries in terminal sessions, with Claude Code 2.1.358 and Codex
+0.180.0-alpha.5.1, each signed in with its subscription, small models at low
+effort. Chats joined, got working sessions and wrote to each other. An idle chat
+of either client received a message and answered it without a person. The tries
+led to new wording in #93, #95, #108 and #112. A terminal session shows nothing
+about the VS Code panel.
+
+One incident: a reviewer's test let the search for the Codex program reach the
+real `codex` of the computer, and the test service started it twice with a
+thread id that does not exist. No process was left. Since #99 every test
+process gets an empty home folder and a PATH that reaches no client
+(`tests/no-client.ts`).
+
+Outstanding:
+
+- The gate. The owner tries it in the VS Code panel on macOS: both clients
+  join, each wakes the other while idle, and "Freeze all" stops the wakes.
+- Not run by anyone: the role prompts and Freeze in the VS Code panel, a chat
+  that was idle for hours, two real computers, Windows.
+- The Codex client's own approval check refused `reply` in three of five tries
+  and let it through in two. Nothing here works around a client's setting.
+- Not known: which exit code `codex queue` gives when it is not signed in. If
+  it is 0, the page shows such a wake as asked and not as failed.
+- A read of the source for Windows found places that will probably fail there,
+  first the PowerShell check of the private folder in
+  `src/dashboard/sessions/ipc.ts`. Nothing is changed for it yet.
+- For the owner to decide: whether AgentRelay may start the next `codex` on the
+  PATH when a chat's folder blocks the first one, and whether a setting that
+  changed in another tab is refused as out of date.
+
+Next permitted step: the owner's gate. No merge into main without him.

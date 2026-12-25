@@ -2,11 +2,15 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode
 } from "react";
 import {
-  capability, scenarios, sections, variations,
+  capability, readsAsOperator, scenarios, sections, variations,
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
+import { elsewhere } from "./elsewhere";
 import { clock } from "./format";
+import { operatorAt } from "./own";
+import { plainText, readable, readableOutcome } from "./plain-text";
+import { settleDrafts } from "./role-prompt-drafts";
 import { isPreview, type PreviewSource } from "./preview";
 
 export type Selection = {
@@ -61,7 +65,11 @@ export type Workspace = {
   can(kind: IntentKind, always?: boolean): Capability;
   // Adds the operation identity. Never throws. Problems also become notices.
   submit(body: IntentBody): Promise<Outcome>;
+  // The newest view, also inside something that waited. For actions that follow each other.
+  latest(): WorkspaceView;
   retry(notice: Notice): Promise<Outcome>;
+  // A notice about something that is no answer to one action.
+  tell(title: string, text: string): void;
   busy: number;
   notices: Notice[];
   dismiss(id: string): void;
@@ -69,6 +77,8 @@ export type Workspace = {
   // while it is waiting or unknown. The newest ones are kept.
   outcomeOf(operationId: string): Settled | undefined;
   nameOf(id: string | null): string;
+  // The same for the owner of a task, with its computer when that is another one.
+  ownerOf(id: string | null): string;
 };
 
 const Context = createContext<Workspace | null>(null);
@@ -103,6 +113,9 @@ export function writeHash(variation: Variation, section: Section, scenario: Scen
   return "#/" + [variation, slug(section), ...scenario ? [slug(scenario)] : []].join("/");
 }
 
+// A session from before the rule for names can still have one that reads like him.
+const agentName = (name: string | undefined) => name !== undefined && readsAsOperator(name) ? `Agent “${name}”` : name;
+
 export function WorkspaceProvider({ source, view, connection, children }: {
   source: WorkspaceSource; view: WorkspaceView; connection: Connection; children: ReactNode;
 }) {
@@ -117,8 +130,10 @@ export function WorkspaceProvider({ source, view, connection, children }: {
   const scenario = preview?.scenario ?? null;
   // Late answers from before a reset belong to a workspace that is gone.
   const generation = useRef(0);
-  const latest = useRef(view);
-  latest.current = view;
+  // What every section, dialog and notice shows. nameOf reads the names as they were given.
+  const shown = useMemo(() => readable(view), [view]);
+  const latest = useRef(shown);
+  latest.current = shown;
   // A tick of the clock changes only `now`. A view that arrived has another
   // version, or at least other rows. See live/clock.ts.
   const arrival = useRef({ view, at: view.now });
@@ -170,12 +185,13 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     setBusy(count => count + 1);
     let outcome: Outcome;
     try {
-      outcome = await source.submit(intent);
+      outcome = readableOutcome(await source.submit(intent));
     } catch {
       outcome = { status: "unknown", message: "The service did not answer." };
     }
     setBusy(count => count - 1);
     if (started !== generation.current) return outcome;
+    if (outcome.status === "confirmed") updateDrafts(all => settleDrafts(all, intent));
     if (outcome.status !== "unknown") {
       const answer = outcome;
       setSettled(all => [[intent.operationId, answer] as [string, Settled],
@@ -204,9 +220,11 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     return outcome;
   }, [source]);
 
+  const tell = useCallback((title: string, text: string) =>
+    setNotices(all => [{ id: crypto.randomUUID(), tone: "danger", title, text }, ...all]), []);
   const dismiss = useCallback((id: string) => setNotices(all => all.filter(item => item.id !== id)), []);
   const value = useMemo<Workspace>(() => ({
-    view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss,
+    view: shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, busy, dismiss, tell,
     outcomeOf: id => settled.find(([known]) => known === id)?.[1],
     variation: place.variation, section: place.section,
     loadScenario: next => restart(target => target.load(next)),
@@ -223,17 +241,25 @@ export function WorkspaceProvider({ source, view, connection, children }: {
       const { [key]: _, ...rest } = old;
       return item === undefined ? rest : { ...rest, [key]: item };
     }),
-    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(view, kind)
+    can: (kind, always) => connection.state === "online" ? always ? { available: true } : capability(shown, kind)
       : { available: false, reason: "Not connected to the workspace service. Nothing can be confirmed." },
     submit: body => send({
       ...body, operationId: crypto.randomUUID(), expectedVersion: latest.current.version
     }),
+    latest: () => latest.current,
     retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
+    ownerOf: id => {
+      const agent = view.agents.find(item => item.id === id);
+      const place = agent ? elsewhere(view, agent) : null;
+      return plainText((agentName(agent?.name) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`));
+    },
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
-      : view.agents.find(item => item.id === id)?.name
-        ?? view.machines.find(item => item.id === id)?.name ?? id
-  }), [view, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss]);
+      // Himself, at another computer of his.
+      : plainText(operatorAt(id) !== null ? `You, on ${view.machines.find(item => item.id === operatorAt(id))?.name ?? "another computer"}`
+      : agentName(view.agents.find(item => item.id === id)?.name)
+        ?? view.machines.find(item => item.id === id)?.name ?? id)
+  }), [view, shown, connection, currentAt, asOf, source, preview, scenario, selection, filters, drafts, notices, settled, busy, place, send, restart, dismiss, tell]);
   return <Context value={value}>{children}</Context>;
 }

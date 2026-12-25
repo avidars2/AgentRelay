@@ -1,6 +1,8 @@
 import type { Intent, WorkspaceView } from "../contracts";
+import { plainLine, plainText } from "./plain-text";
+import { secretMessage, secretsIn } from "./secret";
 
-const short = (text: string) => text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text;
+const short = (text: string) => plainLine(text, 60);
 
 // The action and its target in a few words, to tell one request from another.
 export function describeIntent(view: WorkspaceView, intent: Intent): string {
@@ -9,18 +11,34 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
   switch (intent.kind) {
     case "freeze": return intent.enabled ? "Freeze all" : "Resume all";
     case "decide": return `${intent.approved ? "Approve" : "Reject"} ${task(intent.taskId)}`;
-    case "message": return `Message “${short(intent.text)}” to ${intent.to.kind === "agent" ? agent(intent.to.id)
+    case "message": return `${secretsIn(intent.text).length ? `${secretMessage},` : `Message “${short(intent.text)}”`} to ${intent.to.kind === "agent" ? agent(intent.to.id)
       : intent.to.kind === "role" ? `the ${intent.to.role} role` : intent.to.ids.map(agent).join(", ")}`;
     case "create": return `Create task “${short(intent.task.title)}”`;
-    case "grant": return `Start a working session for ${intent.name}`;
+    case "grant": return `Start a working session for ${plainText(intent.name)}`;
     case "role": return `Change the role of ${agent(intent.agentId)} to ${intent.primary ? "primary " : ""}${intent.role}`;
     case "replace": return `Replace ${agent(intent.agentId)} with ${agent(intent.replacementId)}`;
     case "tier": return `Set tier ${intent.tier} for ${agent(intent.agentId)}`;
-    case "route": return `Set the limit from ${intent.from} to ${intent.to}`;
+    case "route": return `Set the role communication limit from ${intent.from} to ${intent.to}`;
     case "pause": return `${intent.paused ? "Pause" : "Resume"} ${agent(intent.agentId)}`;
-    case "session": return `Extend the session of ${agent(intent.agentId)}`;
-    case "revoke": return `Revoke the session of ${agent(intent.agentId)}`;
-    case "device": return `${{ trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
+    case "session": return `Extend the working session of ${agent(intent.agentId)}`;
+    case "revoke": return `Revoke the working session of ${agent(intent.agentId)}`;
+    case "wake": return intent.enabled ? `Allow up to ${intent.perHour} wakes an hour for ${agent(intent.agentId)}`
+      : `Turn waking off for ${agent(intent.agentId)}`;
+    case "wake_all": return `Turn waking ${intent.enabled ? "on" : "off"} in the whole workspace`;
+    case "wake_total": return `Allow up to ${intent.perHour} wakes an hour in the whole workspace`;
+    case "inbox_hold": return `Let a look at the inbox get messages once in ${intent.minutes} minutes at a limit`;
+    case "forget_folder": return "Remove a remembered folder of a chat";
+    case "chain": return `Set the limit of a chain to ${intent.limit}`;
+    case "chain_resume": return "Let agents go on writing to each other";
+    case "own_restarts": return intent.perHour === null ? "Let your messages from your other computers always lift a limit here"
+      : `Let your messages from your other computers lift a limit here up to ${intent.perHour} ${intent.perHour === 1 ? "time" : "times"} an hour`;
+    case "unattended": return intent.hours === null ? "Stop chains at their limit again"
+      : `Let agents work without you for ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
+    case "write_limit": return `Set the number of messages of one agent to ${intent.limit}`;
+    case "text_wait": return `Let a message wait up to ${intent.hours} ${intent.hours === 1 ? "hour" : "hours"}`;
+    case "role_prompt": return `${intent.prompt === null ? "Restore the default" : "Change the"} role prompt of the ${intent.role}`;
+    case "role_reminder": return `Change the reminder of the ${intent.role}`;
+    case "device": return `${{ own: "Mark as your own computer:", disown: "Remove the mark as your own computer of", trust: "Trust", accept_change: "Accept the change of", revoke: "Revoke trust in",
       forget: "Forget" }[intent.action]} ${view.machines.find(item => item.id === intent.machineId)?.name ?? intent.machineId}`;
     case "handoff": return `Hand ${task(intent.taskId)} to ${agent(intent.target)}`;
     case "deliver": case "correct": case "cancel": case "interrupt": case "verify": case "resolve":

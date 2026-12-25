@@ -1,0 +1,5 @@
+{
+  "name": "agentrelay",
+  "version": "0.1.0",
+  "description": "Joins this chat to the AgentRelay workspace on this computer and wakes it when a message waits."
+}

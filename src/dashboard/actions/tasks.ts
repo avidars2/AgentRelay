@@ -2,7 +2,8 @@ import type { Intent, IntentKind, Role } from "../../../dashboard/src/contracts.
 import { isTerminal, type Task } from "../../task-lifecycle.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
-import { command, need, rulesChanged, taskChanged, type Reading, type Special } from "./refusal.js";
+import type { TaskBar } from "./own.js";
+import { command, need, refuse, rulesChanged, taskChanged, type Reading, type Special } from "./refusal.js";
 
 export type Body<K extends IntentKind> = Extract<Intent, { kind: K }>;
 export type Step = { tx: OperatorConsole; name(step?: number): string };
@@ -18,6 +19,10 @@ type Snapshot = Task & {
 };
 type TaskKind = "deliver" | "correct" | "cancel" | "interrupt" | "verify" | "resolve" |
   "reconcile" | "handoff" | "retire";
+
+// Such a chat can run no task command, so a task would wait there for ever. One on
+// another computer of the operator can, see barOf() in own.ts.
+export const noTasks = "Tasks do not go to a chat on another computer.";
 
 // The view and this module must name an approval in the same way. It names
 // the exact task version, so an approval never outlives the state it was for.
@@ -150,7 +155,9 @@ function summary(intent: Body<TaskKind>, result: Record<string, unknown>) {
 
 // The service checks the version, ownership, holds, freeze and the state of
 // the attempt. This only names its command and explains its answer.
-export function advance({ tx, name }: Step, intent: Body<TaskKind>): Committed {
+export function advance({ tx, name }: Step, intent: Body<TaskKind>, barOf: TaskBar): Committed {
+  const bar = intent.kind === "handoff" ? barOf(intent.target, () => readTask(tx, intent.taskId).job) : null;
+  if (bar) refuse(...bar);
   const op = intent.kind === "retire" ? (intent.outcome === "failed" ? "fail" : "supersede") : intent.kind;
   const result = command(tx, {
     op, opId: name(), id: intent.taskId, version: intent.taskVersion,

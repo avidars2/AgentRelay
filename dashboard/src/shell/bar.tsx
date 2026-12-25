@@ -1,7 +1,7 @@
 import { FlaskConical, RotateCcw } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useId, useReducer, useState } from "react";
-import { scenarios, variations, type Connection, type Scenario } from "../contracts";
+import { scenarios, variations, type Agent, type Connection, type Scenario } from "../contracts";
 import { useOverlay } from "../components/overlay";
 import { clock } from "../shared/format";
 import { isLive, type LiveSource } from "../shared/live";
@@ -123,6 +123,11 @@ function Simulate() {
   const armed = preview.failure ?? null;
   const machines = view.machines.filter(machine => !machine.host &&
     (machine.trust === "paired" || machine.identityWarning !== null));
+  // Chats that joined and work.
+  const chats = view.agents.filter(agent => agent.claims && agent.reach);
+  // Without a route nothing is sent, so there is nothing to choose.
+  const mayWrite = (from: Agent, to: Agent) => from.tier !== "A" &&
+    view.routes.some(rule => rule.from === from.role && rule.to === to.role && rule.tier !== "A");
   const failure = (kind: Failure) => <DropdownMenu.Item className="menu-item" onSelect={() => {
     preview.failNext(armed === kind ? null : kind);
     redraw();
@@ -139,6 +144,26 @@ function Simulate() {
             {machine.connected ? "Disconnect" : "Reconnect"} {machine.name}</DropdownMenu.Item>)}
           {preview.presentOtherKey && machines.map(machine => <DropdownMenu.Item key={machine.id} className="menu-item"
             onSelect={() => preview.presentOtherKey?.(machine.id)}>Show another key for {machine.name}</DropdownMenu.Item>)}
+          {chats.length > 0 && <DropdownMenu.Separator className="menu-line" />}
+          {chats.filter(from => !from.wakeShared).flatMap(from => chats.filter(to => to !== from && !to.wakeShared && mayWrite(from, to)).map(to => <DropdownMenu.Item key={from.id + to.id}
+            className="menu-item" onSelect={() => preview.textBetween?.(from.id, to.id)}>
+            Send a message from {from.name} to {to.name}</DropdownMenu.Item>))}
+          {chats.filter(chat => chat.reach?.reason === null).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
+            onSelect={() => preview.spendWakes?.(chat.id)}>Use up the wakes of {chat.name}
+            <small>The next message for it waits.</small></DropdownMenu.Item>)}
+          {chats.length > 0 && view.waking?.total.roomAt === null && <DropdownMenu.Item className="menu-item"
+            onSelect={() => preview.spendTotal?.()}>Use up the wakes of the workspace
+            <small>By agents that are gone since.</small></DropdownMenu.Item>}
+          {chats.filter(chat => chat.textsWaiting).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
+            onSelect={() => preview.readWaiting?.(chat.id)}>Ask {chat.name} to look</DropdownMenu.Item>)}
+          {chats.filter(chat => !chat.wakeShared).map(chat => chat.role === "orchestrator" && chat.primary
+            ? <DropdownMenu.Item key={chat.id} className="menu-item" onSelect={() => preview.fillCopies?.(chat.id)}>
+              Fill the unread copies of {chat.name}</DropdownMenu.Item>
+            : <DropdownMenu.Item key={chat.id} className="menu-item" onSelect={() => preview.writeToOperator?.(chat.id)}>
+              Let {chat.name} write to you too often</DropdownMenu.Item>)}
+          {chats.filter(chat => chat.kind === "client").map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
+            onSelect={() => preview.comeBack?.(chat.id)}>Let {chat.name} come back as a new chat
+            <small>The old conversation closes. Six minutes later another one joins with its name.</small></DropdownMenu.Item>)}
           <DropdownMenu.Separator className="menu-line" />
           {failure("lost_reply")}
           {failure("version_conflict")}

@@ -2,11 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
 
 // The fields of each intent that the audit record keeps. Instructions,
-// notes, evidence, message text, names and fingerprints are left out.
+// notes, evidence, message text, names, folders and fingerprints are left out.
 const kept = {
   freeze: ["enabled", "policyVersion"],
   decide: ["approvalId", "approved", "taskVersion", "policyVersion"],
-  message: ["to", "taskId", "replyTo", "ackRequested"],
+  message: ["to", "taskId", "replyTo", "ackRequested", "secretConfirmedFor"],
   create: [],
   deliver: ["taskVersion"],
   correct: ["taskVersion"],
@@ -17,7 +17,7 @@ const kept = {
   reconcile: ["taskVersion", "outcome"],
   handoff: ["taskVersion", "target"],
   retire: ["taskVersion", "outcome"],
-  grant: ["role", "tier", "confirmed", "durationMs", "policyVersion"],
+  grant: ["role", "tier", "confirmed", "durationMs", "wake", "keepHere", "policyVersion"],
   role: ["role", "primary", "policyVersion"],
   replace: ["replacementId", "tasks", "policyVersion"],
   tier: ["tier", "confirmed", "policyVersion"],
@@ -25,6 +25,19 @@ const kept = {
   pause: ["paused", "policyVersion"],
   session: ["confirmed", "durationMs", "policyVersion"],
   revoke: ["policyVersion"],
+  wake: ["enabled", "perHour", "policyVersion"],
+  wake_all: ["enabled", "policyVersion"],
+  wake_total: ["perHour", "policyVersion"],
+  inbox_hold: ["minutes", "policyVersion"],
+  forget_folder: ["policyVersion"],
+  chain: ["limit", "policyVersion"],
+  chain_resume: ["policyVersion"],
+  own_restarts: ["perHour", "policyVersion"],
+  unattended: ["hours", "policyVersion"],
+  write_limit: ["limit", "policyVersion"],
+  text_wait: ["hours", "failing", "policyVersion"],
+  role_prompt: ["role", "promptVersion", "policyVersion"],
+  role_reminder: ["role", "every", "promptVersion", "policyVersion"],
   device: ["action"]
 } as const satisfies { [K in IntentKind]: readonly (keyof Extract<Intent, { kind: K }>)[] };
 

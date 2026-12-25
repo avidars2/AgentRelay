@@ -7,6 +7,7 @@ import { TaskService } from "../src/task-service.js";
 import { assembled, minute } from "./ar4-assembly-fixture.js";
 import { confirmed, keys, refused, sessionDouble, workspace } from "./ar4-actions-fixture.js";
 import { station } from "./ar4-devices-kit.js";
+import { chat } from "./ar12-text-kit.js";
 
 test("every action and every agent command reaches the view without being asked", { timeout: 60_000 }, async t => {
   // The fixture asks for a rebuild after each commit and fails if it shows news.
@@ -30,6 +31,26 @@ test("every action and every agent command reaches the view without being asked"
   await agree({ kind: "role", agentId: spareId, role: "builder", primary: false });
   await agree({ kind: "pause", agentId: spareId, paused: true });
   await agree({ kind: "pause", agentId: spareId, paused: false });
+  await agree({ kind: "chain", limit: 12 });
+  await agree({ kind: "chain_resume" });
+  await agree({ kind: "own_restarts", perHour: null });
+  await agree({ kind: "unattended", hours: 2 });
+  await agree({ kind: "unattended", hours: null });
+  await agree({ kind: "write_limit", limit: 40 });
+  await agree({ kind: "text_wait", hours: 3, failing: 0 });
+  await agree({ kind: "text_wait", hours: 2, failing: 0 });
+  await agree({ kind: "wake", agentId: spareId, enabled: true, perHour: 12 });
+  await agree({ kind: "wake_all", enabled: false });
+  await agree({ kind: "wake_all", enabled: true });
+  await agree({ kind: "wake_total", perHour: 40 });
+  await agree({ kind: "inbox_hold", minutes: 15 });
+  await agree({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Build what the orchestrator asks for." });
+  await agree({ kind: "role_reminder", role: "builder", promptVersion: 2, reminder: null, every: 5 });
+  const visitor = await chat(f, undefined, { client: "other", folder: "/work/visitor" });
+  const visitorId = await f.start(visitor, "Fern", "reviewer");
+  await visitor.leave();
+  await agree({ kind: "revoke", agentId: visitorId });
+  await agree({ kind: "forget_folder", folder: "/work/visitor" });
   await agree({ kind: "session", agentId: spareId, confirmed: false, durationMs: 30 * minute });
   await agree({ kind: "message", to: { kind: "role", role: "reviewer" }, text: "Later", taskId: null, replyTo: null, ackRequested: false });
 

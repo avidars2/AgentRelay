@@ -11,6 +11,14 @@
 //                   drop an agent on
 //   AgentClients    connected clients without a working session, with the
 //                   flow that starts one
+//   AgentWaking     waking and the limits for texts of the whole workspace
+//   RolePrompts     what the service tells the chats of each role, with the dialogs
+//                   that change it
+//   RolePromptLink  leads there from another place
+//   AgentChats      short list of the chats that joined, for an overview: how
+//                   text reaches each one and what waits
+//   AddAgent        button that opens the steps for joining a chat. Their text
+//                   is in add-agent.ts
 //   AgentActions    optional wrapper. Parts inside the same wrapper share one
 //                   dialog and one drag, so an agent can be dragged from the
 //                   list onto the roles. A part outside any wrapper works alone.
@@ -19,8 +27,8 @@
 // select({ agent }) and takes no required props. Role change and replacement
 // start from a drag or from the actions menu of an agent. Both open the same
 // ActionDialog with the same preview, and nothing is sent before the operator
-// confirms it. This feature owns the intents grant, role, replace, pause and
-// the agent side of handoff. Tier and routes are in Approvals, session
+// confirms it. This feature owns the intents grant, role, replace, pause, wake,
+// wake_all, chain, chain_resume, unattended, write_limit, text_wait, role_prompt, role_reminder and the agent side of handoff. Tier and routes are in Approvals, session
 // extension and revoke are in Machines. The detail view links to both.
 //
 // Styles are in agents.css, in the components layer, and use only the theme
@@ -31,7 +39,10 @@ import type { FeatureModule } from "../../shared/registry";
 import { Agents } from "./section";
 
 export { AgentActions } from "./actions";
+export { AddAgent } from "./add-agent-dialog";
+export { AgentChats, AgentWaking, EndedChains } from "./chats";
 export { AgentDetail } from "./detail";
+export { RolePromptLink, RolePrompts } from "./role-prompts";
 export { AgentClients, AgentHierarchy, AgentList, AgentRoles } from "./views";
 
 export const sections: FeatureModule["sections"] = { Agents };

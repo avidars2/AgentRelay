@@ -16,15 +16,16 @@ export function asks(tier: Tier, work: Work) {
   const from = freeFrom[work];
   return from === null || tier < from;
 }
-// Rows of the permission defaults in docs/design-interview.md.
-export const matrix: { label: string; work: Work[] }[] = [
+// Rows of the permission defaults in docs/design-interview.md. noProfile: a task of this kind starts
+// at no tier, and a chat is told to ask before it, so no tier shows it as allowed.
+export const matrix: { label: string; work: Work[]; noProfile?: true }[] = [
   { label: "Research, documentation, edits and security reviews", work: ["research", "documentation", "edit", "security"] },
   { label: "Builds and packages", work: ["build"] },
   { label: "Local commits", work: ["commit"] },
   { label: "Assigning tasks to builders", work: ["assign"] },
   { label: "Push and merge", work: ["push", "merge"] },
-  { label: "Upload to an approved destination", work: ["upload"] },
-  { label: "Spending within an approved budget", work: ["spend"] },
+  { label: "Upload to an approved destination", work: ["upload"], noProfile: true },
+  { label: "Spending within an approved budget", work: ["spend"], noProfile: true },
   { label: "Deploy", work: ["deploy"] },
   { label: "Destructive work", work: ["destructive"] }
 ];

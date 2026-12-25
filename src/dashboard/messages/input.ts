@@ -3,8 +3,11 @@ import { roles, type DenialCode, type Role } from "../../../dashboard/src/contra
 
 export const bounds = {
   text: 1_600, reply: 3_200, reason: 240, recipients: 16, operation: 100, request: 200,
-  // Texts that may wait or be under way for one agent at a time.
-  waiting: 50
+  // Texts that may wait or be under way for one agent at a time. The operator,
+  // the other agents and the copies for the orchestrator each have so many.
+  waiting: 50,
+  // The same for texts of the operator from other computers of his, all together.
+  own: 10
 } as const;
 
 // A refusal for the caller to report as { status: "denied", code, message }.
@@ -36,7 +39,9 @@ const body = {
   ackRequested: z.boolean()
 };
 // Strict, so a sender or actor field from a browser is refused, not ignored.
-export const intent = z.strictObject({ ...body, kind: z.literal("message"), expectedVersion: z.number() });
+// secretConfirmedFor exists here alone: what an agent writes has no such field.
+export const intent = z.strictObject({ ...body, kind: z.literal("message"), expectedVersion: z.number(),
+  secretConfirmedFor: z.array(name).min(1).max(bounds.recipients).optional() });
 export const posted = z.strictObject({ ...body, sender: name,
   kind: z.enum(["instruction", "message", "coordination", "correction"]) });
 export type Posted = z.infer<typeof posted>;
@@ -58,7 +63,8 @@ export const transportEvent = z.union([
   z.strictObject({ type: z.literal("outcome"), request, state: z.literal("delivered"),
     reply: z.string().min(1).max(bounds.reply).nullable() }),
   z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["acknowledged", "accepted"]) }),
-  z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["failed", "unknown"]), reason })
+  z.strictObject({ type: z.literal("outcome"), request, state: z.enum(["failed", "unknown", "waiting"]), reason }),
+  z.strictObject({ type: z.literal("outcome"), request, state: z.literal("returned") })
 ]);
 
 export function parse<T>(schema: z.ZodType<T>, input: unknown, what: string): T {

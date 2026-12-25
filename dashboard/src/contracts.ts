@@ -5,7 +5,8 @@ export const variations = ["A", "B", "C", "D"] as const;
 export type Variation = typeof variations[number];
 export const scenarios = [
   "Normal day", "Overnight", "Build failure", "Quota exhausted",
-  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed"
+  "Laptop offline", "Approvals pending", "Conflicting instructions", "Completed", "Joined chats", "Paired computers",
+  "Your own computers"
 ] as const;
 export type Scenario = typeof scenarios[number];
 export const sections = [
@@ -33,15 +34,151 @@ export type Capability = { available: true } | { available: false; reason: strin
 
 // Working session. Separate from device trust and from being connected.
 export const sessionPresets = [1_800_000, 7_200_000, 28_800_000, 86_400_000, 604_800_000] as const;
-export const defaultSession = 7_200_000;
+export const defaultSession = 28_800_000;
 export type WorkSession = {
   expires: number;
   paused: boolean;
 };
 
+// Chats that joined through a connector (AR12). Every field of this part is
+// optional where it is used: a service that does not send it reports nothing.
+export type WakeRoute = "claude-code" | "codex" | "listen";
+// What the connector of a client says about itself. Nobody has checked it, so
+// it is shown as "says it is", never as a fact. It gives no authority.
+export type Claims = {
+  client: "claude-code" | "codex" | "antigravity" | "other";
+  version: string | null;
+  folder: string | null;
+  // The name that it joined with, for its key. Another chat can say the same
+  // one. Absent: it joined without a name, on another computer or did not say it.
+  name?: string;
+  // How it says that it can be woken.
+  wake: WakeRoute | "none";
+};
+// How a waiting text reaches this agent now. The service decides which way
+// applies. In the first two the chat's client starts a turn by itself.
+export const reachWays = ["wakes", "wakes while it listens", "at the next turn", "listens", "on request"] as const;
+export type Reach = {
+  way: typeof reachWays[number];
+  // Why nothing can wake this agent now. Null while something can.
+  reason: string | null;
+  // Only while a limit on wakes is reached. That holds back texts of agents, not
+  // one that the operator writes on this page: how that one reaches the agent.
+  yours?: Omit<Reach, "yours">;
+};
+export type WakeSetting = {
+  enabled: boolean;
+  // Most wakes in one hour. The service enforces it.
+  perHour: number;
+};
+// The limit for all agents of this workspace together, and what is spent of it.
+// Wakes of another paired computer are not in it.
+export type WakeTotal = {
+  // Most wakes in one hour, and the highest value that the service accepts.
+  perHour: number;
+  most: number;
+  lastHour: number;
+  // When a wake is allowed again. Null while there is room.
+  roomAt: number | null;
+};
+// The Codex programs of this computer that can wake a Codex chat. named: the
+// operator named it when he started the dashboard, and then it is the only one.
+// The others were found, in the order in which they are used.
+export type CodexProgram = {
+  program: string;
+  from: "named" | "path" | "vscode" | "vscode-insiders";
+  // From the file beside it. Null: not known. It was not started to ask.
+  version: string | null;
+};
+export type CodexSearch = {
+  // blockedBy: folders where a chat works or has worked, with this program in them or
+  // the one that runs it. It is not started. See folders.
+  programs: (CodexProgram & { blockedBy?: string[] })[];
+  // Those folders, with their chats, also ones whose access was revoked. here: a chat
+  // works there now. Otherwise the operator can remove it. Absent: there is none.
+  // folder: where it is, not a link that the chat named.
+  folders?: { folder: string; here: boolean; chats: { id: string; name: string | null }[] }[];
+  // On Windows nobody can tell here who may change a program.
+  unchecked?: true;
+  // Found and never started, with the reason.
+  refused: (Pick<CodexProgram, "program" | "from"> & { why: string })[];
+};
+export type WakeCount = {
+  // Day of the service's own calendar, as 2026-12-24.
+  day: string;
+  // wait: no wake, but texts handed to a call that the chat held open. It counts
+  // like a wake, because it goes on using the turn that it is in. inbox: the same
+  // for a look at the inbox that got texts and that no notice had paid for.
+  route: WakeRoute | "wait" | "inbox";
+  // read: the chat looked at its inbox afterwards, the only proof of a wake.
+  // asked: no look yet. unread: it did not look within an hour. refused: a rule,
+  // a switch or a limit forbade it, or the Codex program could not be started.
+  // Counted once for each text. It left no notice and spends nothing of the limit.
+  outcome: "read" | "asked" | "unread" | "refused";
+  count: number;
+  // How many of these had a Codex program that ran and ended with a failure.
+  failed?: number;
+};
+export type Wakes = {
+  lastHour: number;
+  // Newest day first, only days and outcomes with a count.
+  days: WakeCount[];
+};
+// A chain of texts between agents that reached the limit. It leaves the list
+// when the operator starts all chains again.
+export type EndedChain = {
+  at: number;
+  // The agent whose text was refused, and whom it was for.
+  sender: string;
+  to: Address;
+  // The text that it answered, if it answered one.
+  replyTo: string | null;
+  // Which limit of chains it reached. Absent: that of a chain. With perAgent
+  // and the operator as reader it is the count of its texts to the operator.
+  limit?: "chain" | "perAgent";
+  // Only another machine says that the chain was so long. This one did not count
+  // it, and a chat there may just have claimed it.
+  reported?: true;
+};
+
+// guest: a program that AgentRelay runs text through. client: a chat that joined
+// on this machine. remote: a chat that joined on another paired machine. It is never
+// the primary orchestrator. A task goes to it, and it can be the primary builder, only
+// while its machine is the operator's own as well.
+export type AgentKind = "guest" | "client" | "remote";
+
 export type Agent = {
   id: string;
+  // Absent: it has not said how it takes text, or it is not reported. The kind
+  // stays, also while the agent is away and once its access was revoked.
+  kind?: AgentKind;
+  // Only for a remote chat whose machine is linked now: that machine does not list
+  // this chat any more, because its session there is over for good. It never comes
+  // back under this name, so the session here can be revoked. Absent: it is
+  // listed, or nothing is known now.
+  unlisted?: true;
+  // Only for a remote chat whose session here comes from its own computer, because
+  // the operator marked both as his. Its role and its end are decided there. Here it
+  // can be paused, lowered or revoked. tier: what it has there, the most that it
+  // can have here. paused: paused there.
+  home?: { tier: Tier; paused: boolean };
+  // Only for a chat of another computer of the operator: that computer does not list it
+  // as a builder with a working session now. As a builder here it could do no task.
+  takesTasks?: false;
+  // Only for a chat of this machine: the operator keeps it here, so no other
+  // machine is told of it.
+  keptHere?: true;
+  // Only for a chat of this machine: what it has to do on other computers of the
+  // operator, as each of them says now. The tasks themselves are only on the page
+  // there. tasks: open ones that it owns. primary: it is the primary builder there.
+  // Absent: nothing, or that computer is not linked.
+  worksAt?: { machine: string; tasks: number; running: number; primary: boolean; paused: boolean }[];
   name: string;
+  // Only of a chat that joined on this computer: the key that has the session.
+  fingerprint?: string;
+  // Only of such a chat while it is not connected: since when, at the latest. The
+  // service forgets it when it stops, and then counts from its next start.
+  awaySince?: number;
   machine: string | null;
   role: Role;
   primary: boolean;
@@ -57,16 +194,53 @@ export type Agent = {
   // Who directs this session's work. Null at the top or when not known.
   reportsTo: string | null;
   session: WorkSession | null;
+  // Whether this agent takes text, and why not.
   messaging: Capability;
+  // How many texts wait in the store for this agent. Absent: not reported.
+  // The texts are the queued deliveries in messages and in history.
+  textsWaiting?: number;
+  // Those of them that the operator wrote on another computer of his. Only when there are any.
+  textsFromOwn?: number;
+  // How many texts of other agents this session did not take in time.
+  // They failed. Counted since the session began.
+  textsLapsed?: number;
+  // Null: nothing is known now, because it is no chat that joined, or its
+  // connection ended and the service forgot what it said.
+  claims?: Claims | null;
+  // Absent or null: how text reaches it is not reported.
+  reach?: Reach | null;
+  // Null: waking does not apply to this agent, for example a managed guest.
+  wake?: WakeSetting | null;
+  wakes?: Wakes;
+  // Only for a Codex chat of this computer that can be woken by a program now.
+  // fits: the chat says that it has the version of this program.
+  wakeProgram?: Omit<CodexProgram, "version"> & { fits: boolean;
+    // The one that would have come first for this chat, but is blocked.
+    insteadOf?: string };
+  // Only for Codex, the one client that is woken by the id of its chat. Another
+  // agent with a running session names the same thread, or did before its
+  // connection ended. The service wakes neither of them until the operator
+  // revokes the access of one. Absent: nobody does, or it is not reported.
+  wakeShared?: true;
 };
 
 // A connected client that has no working session yet. It has no role, tier
 // or work until the operator grants a session.
 export type Client = {
   id: string;
+  // Absent: it is no chat, or has not said so yet. A guest is not reported here.
+  kind?: Exclude<AgentKind, "guest">;
   machine: string | null;
   fingerprint: string;
   connectedAt: number | null;
+  // The operator kept the last session of this chat, or of one with its name, on this
+  // computer. A new session is kept as well unless he says otherwise.
+  keptBefore?: true;
+  // The operator had paused this chat, and its last session ended since, but not because he
+  // revoked it. A new one that he starts is not paused.
+  pausedBefore?: true;
+  // Null: it is connected, but said nothing about itself.
+  claims?: Claims | null;
 };
 
 export type Machine = {
@@ -87,6 +261,15 @@ export type Machine = {
   // settled it yet. Kept while the trusted link works. Never blocks work.
   // fingerprint is the other key's, which a decision must name.
   identityWarning: { fingerprint: string; attempts: number; firstAt: number; lastAt: number } | null;
+  // Whether this paired machine is the operator's own computer as well. Absent for
+  // the machine of the service. here: he marked it here. there: it says over the
+  // link of now that he marked this one there. That alone allows nothing. Null: it
+  // said nothing, or it is not linked. counts: both hold now. Only then does
+  // anything cross that needs it. agreed: both were seen, and neither was taken back
+  // as far as this service knows. It stays so while that machine is not linked.
+  // tasks: whether its chats can take tasks of this one. false: an older AgentRelay is
+  // there, which takes none. Absent: that computer has not confirmed both marks yet.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean };
 };
 
 export type TaskView = {
@@ -140,6 +323,8 @@ export type Address =
   | { kind: "role"; role: Role }
   | { kind: "group"; ids: string[] };
 export type Delivery = {
+  // "operator@" and the id of a machine: the operator at that other computer of
+  // his, for the answer to a text that he wrote there.
   agent: string;
   // Delivered means received. Only accepted means the recipient took it on.
   state: "queued" | "delivered" | "acknowledged" | "accepted" | "failed" | "unsupported" | "unknown";
@@ -157,9 +342,58 @@ export type Message = {
   replyTo: string | null;
   ackRequested: boolean;
   deliveries: Delivery[];
+  // Only for a text of the operator that he wrote on another computer of his: the
+  // id of that machine. This page did not send it.
+  writtenOn?: string;
+  // Only beside writtenOn, while it waits: its chat was woken for it already. Each message
+  // passes a limit on wakes once, so this one wakes nobody any more while one is reached.
+  hadWake?: true;
+  // Only on a text of the operator that looks like it holds a secret, and that he
+  // confirmed. Its text is not masked.
+  secretConfirmed?: true;
 };
 
+// Whether a name could be read as that of the operator. No agent gets such a name.
+// The page calls him “You” and “You, on” another computer, so no name starts with
+// that word either. Accents, capitals, digits, signs, the common letters that look like
+// Latin ones and characters that nobody sees do not hide it. The list is not complete.
+const looksLike: Record<string, string> = { "0": "o", "3": "e", "4": "a", "7": "t", "@": "a",
+  "\u043e": "o", "\u0440": "p", "\u0435": "e", "\u0430": "a", "\u0442": "t", "\u0433": "r",
+  "\u00f8": "o", "\u1d0f": "o", "\u1d18": "p", "\u1d07": "e", "\u0280": "r", "\u1d00": "a", "\u1d1b": "t",
+  "\u03bf": "o", "\u03c1": "p", "\u03b5": "e", "\u03b1": "a", "\u03c4": "t",
+  "\u0443": "y", "\u028f": "y", "\u03c5": "u", "\u1d1c": "u",
+  "\u03a5": "y", "\u03b3": "y", "\u0263": "y", "\u04af": "y", "\u04b1": "y", "\u057d": "u", "\u0585": "o" };
+export function readsAsOperator(name: string) {
+  // A capital can look like another letter than its small form, so it is asked first.
+  const plain = [...name.normalize("NFKD").replace(/[\p{M}\p{C}\p{Default_Ignorable_Code_Point}]/gu, "")]
+    .map(letter => looksLike[letter] ?? looksLike[letter.toLowerCase()] ?? letter.toLowerCase()).join("");
+  return /^[^a-z]*y[^a-z]*o[^a-z]*u(?![a-z])/.test(plain) || plain.replace(/[^a-z]/g, "").includes("operator");
+}
+
 export type RouteRule = { from: Role; to: Role; tier: Tier };
+
+// What the service tells the chats of one role about that role (AR12.9): what to do
+// with a message. It gives no authority. The tier of the chat stays the ceiling. Only
+// this page shows all three. A chat gets the one of its own role, and only from the
+// service of the computer where it joined. shared/role-prompts.ts has the defaults and
+// the check of a text, for the page and the service alike.
+export type RolePrompt = {
+  role: Role;
+  // Increases with each change of anything in this row, and starts at 1. Both actions
+  // name the one that the operator saw. policyVersion does not change with it.
+  version: number;
+  // In full, as a chat is told it. A chat with a running session hears of a change with
+  // the next answer that it gets from status, inbox or wait, and not before.
+  prompt: string;
+  // This is the text that AgentRelay ships. It then follows an update of AgentRelay.
+  promptIsDefault: boolean;
+  // The short text that is repeated between two tellings of the prompt.
+  reminder: string;
+  reminderIsDefault: boolean;
+  // The reminder goes with every so many messages that are handed to a chat since it was
+  // last told the prompt or the reminder. 1: with every hand-over. Null: off.
+  every: number | null;
+};
 
 export type WorkspaceView = {
   id: string;
@@ -187,6 +421,45 @@ export type WorkspaceView = {
   // How many older rows are left out. Show it. Read them through history.
   omitted: { tasks: number; messages: number };
   routes: RouteRule[];
+  // Waking in the whole workspace. perHour is the start value for a new
+  // session, mostPerHour the highest limit that the service accepts.
+  waking?: { enabled: boolean; perHour: number; mostPerHour: number; total: WakeTotal;
+    // While a limit is reached a chat still gets texts of agents when it looks at its
+    // inbox, but only once in so many minutes. least and most: what is accepted.
+    inboxHold: { minutes: number; least: number; most: number };
+    // Paths of this computer. Absent: this service never starts Codex.
+    codex?: CodexSearch };
+  // Once a service has sent waking or chains it keeps sending them: a delta can
+  // change a field of the view, but not take it away.
+  // How many texts agents may write to each other in a row until the operator
+  // takes part again, the highest limit accepted, and what ended there. perAgent:
+  // how many texts one agent may write to agents without it, read or not, and as
+  // many to the operator. copiesFull: agents that cannot write now, because the
+  // orchestrator has too many unread copies. That ends when it reads them.
+  chains?: { limit: number; mostLimit: number; perAgent?: number; mostPerAgent?: number; ended: EndedChain[];
+    copiesFull?: Omit<EndedChain, "limit">[];
+    // until: no chain is stopped before this time, because the operator said so.
+    // null: the limit holds. mostHours: the longest that he can choose.
+    unattended?: { until: number | null; mostHours: number } };
+  // How many hours after it was written a text that still waits fails, and the
+  // most that the service accepts. Sent on once it was sent, like chains.
+  // waitingSince: when each text that waits on this machine was written, oldest
+  // first, once for each reader, at most 500.
+  textWait?: { hours: number; mostHours: number; waitingSince: number[] };
+  // Other computers of the operator. Sent on once it was sent, like chains.
+  // restarts: how often in an hour his messages from there may lift a limit here: let
+  // the chains start again, or wake a chat past the limits on wakes. One message counts
+  // once. Null: always. roomAt: when the next one can, or null while one can now. routes: the limits between roles that each of those
+  // computers has. They count here only for texts between a chat of it and one of
+  // this machine, together with the route here: one is enough, and of two the
+  // stricter. Removing a route here does not close what one of these opens.
+  own?: { restarts: number | null; mostRestarts: number; roomAt: number | null; routes: (RouteRule & { machine: string })[] };
+  // One for each role, in the order of roles. Absent: this service has none. bounds: the
+  // most characters of a prompt and of a reminder, and the highest value of every.
+  rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
+  // The Node and the checkout that the service runs from, for the setup steps.
+  // Only this page gets them: no chat, no other machine, no history and no log.
+  runsFrom?: { node: string; checkout: string };
   // An intent missing here is unavailable.
   capabilities: Partial<Record<IntentKind, Capability>>;
 };
@@ -197,6 +470,7 @@ export type WorkspaceView = {
 // Task intents name the exact version that the operator saw. Authority intents
 // name the policy version. Turning freeze on, turning pause on and revoke are
 // protective. They only take authority away, so they are never refused as stale.
+// The same holds for turning waking off, for one agent and for all.
 type TaskTarget = { taskId: string; taskVersion: number };
 type PolicyTarget = { policyVersion: number };
 export type NewTask = {
@@ -213,7 +487,11 @@ export type IntentBody =
   | ({ kind: "freeze"; enabled: boolean } & PolicyTarget)
   | ({ kind: "decide"; approvalId: string; approved: boolean; note: string } & TaskTarget & PolicyTarget)
   | { kind: "message"; to: Address; text: string; taskId: string | null;
-      replyTo: string | null; ackRequested: boolean }
+      replyTo: string | null; ackRequested: boolean;
+      // The operator was warned that this text looks like it holds a secret, and wants
+      // to send exactly this one to exactly these agents, the ones that the page named.
+      // No agent, guest or other computer has such a field.
+      secretConfirmedFor?: string[] }
   | { kind: "create"; task: NewTask }
   | ({ kind: "deliver" } & TaskTarget)
   | ({ kind: "correct"; instruction: string } & TaskTarget)
@@ -226,8 +504,11 @@ export type IntentBody =
   | ({ kind: "handoff"; target: string; evidence: string } & TaskTarget)
   | ({ kind: "retire"; outcome: "failed" | "superseded"; evidence: string } & TaskTarget)
   // Starts a session for a listed client. confirmed is required for tier C.
+  // Without wake the service uses its start values.
   | ({ kind: "grant"; clientId: string; name: string; role: Role; tier: Tier; confirmed: boolean;
-      durationMs: typeof sessionPresets[number] } & PolicyTarget)
+      durationMs: typeof sessionPresets[number]; wake?: WakeSetting;
+      // Only for a chat of this machine: no other machine is told of it.
+      keepHere?: boolean } & PolicyTarget)
   | ({ kind: "role"; agentId: string; role: Role; primary: boolean } & PolicyTarget)
   // Moves primary and only the listed, still unchanged tasks. All or nothing.
   | ({ kind: "replace"; agentId: string; replacementId: string; evidence: string;
@@ -242,11 +523,45 @@ export type IntentBody =
   | ({ kind: "session"; agentId: string; confirmed: boolean;
       durationMs: typeof sessionPresets[number] } & PolicyTarget)
   | ({ kind: "revoke"; agentId: string } & PolicyTarget)
+  // Waking of one agent, and of the whole workspace.
+  | ({ kind: "wake"; agentId: string } & WakeSetting & PolicyTarget)
+  | ({ kind: "wake_all"; enabled: boolean } & PolicyTarget)
+  // The most wakes in one hour for all agents of this workspace together.
+  | ({ kind: "wake_total"; perHour: number } & PolicyTarget)
+  // How long a chat at a limit waits between two looks that hand it texts.
+  | ({ kind: "inbox_hold"; minutes: number } & PolicyTarget)
+  // A folder where a chat worked keeps no Codex program from being started any more.
+  | ({ kind: "forget_folder"; folder: string } & PolicyTarget)
+  // The limit of a chain, and the step that lets ended chains go on. An operator
+  // text to an agent and a resume of an agent or of everything do that too.
+  | ({ kind: "chain"; limit: number } & PolicyTarget)
+  | ({ kind: "chain_resume" } & PolicyTarget)
+  // See own of the view. Null: without a limit.
+  | ({ kind: "own_restarts"; perHour: number | null } & PolicyTarget)
+  // Stops no chain for this many hours from now. null ends that at once.
+  | ({ kind: "unattended"; hours: number | null } & PolicyTarget)
+  // How many texts one agent may write to agents, and as many to the operator,
+  // until the operator takes part.
+  | ({ kind: "write_limit"; limit: number } & PolicyTarget)
+  // How long a text may wait. failing: how many waiting texts this will fail, as
+  // the page said it. The service refuses as stale when there are more by now.
+  | ({ kind: "text_wait"; hours: number; failing: number } & PolicyTarget)
+  // The role prompt of one role. Null restores the default. promptVersion is version of
+  // the row that the operator saw. With another one now it is refused as stale. Refused
+  // as invalid: too long, empty, a credential, or a control or format character, a mark
+  // that turns the direction of text, or one that Unicode lets a program leave out.
+  | ({ kind: "role_prompt"; role: Role; promptVersion: number; prompt: string | null } & PolicyTarget)
+  // The reminder of one role and how often it is repeated, always both. A null reminder
+  // restores its default text. A null every turns the reminder off.
+  | ({ kind: "role_reminder"; role: Role; promptVersion: number; reminder: string | null; every: number | null } & PolicyTarget)
   // fingerprint is what the operator compared. Required to trust or accept.
   // warning names the identity warning that an accept_change answers: the
   // other key shown and when it was first seen. A decision made on an
   // older display is then refused as stale.
-  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget";
+  // own marks a paired machine as the operator's own computer, and names the
+  // approved fingerprint too. disown takes that back, which is never refused as
+  // stale. The sessions of the chats of that machine end with it.
+  | { kind: "device"; machineId: string; action: "trust" | "accept_change" | "revoke" | "forget" | "own" | "disown";
       fingerprint: string | null; warning?: { fingerprint: string; firstAt: number } };
 export type IntentKind = IntentBody["kind"];
 export type Intent = {
@@ -284,6 +599,8 @@ export type HistoryEntry = {
   evidence: string | null;
   // Per-recipient results. Null for entries that are not messages.
   deliveries: Delivery[] | null;
+  // Only for a message. See Message.
+  writtenOn?: string;
   // Decisions, conflicts, failures and handoffs. Routine progress is false.
   important: boolean;
 };

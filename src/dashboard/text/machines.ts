@@ -1,13 +1,16 @@
 import type { DeviceService } from "../devices/index.js";
 import type { Timers } from "../messages/coordination.js";
+import type { MachineChats } from "./chats.js";
+import type { Answer } from "./client-frames.js";
 import type { createGuests } from "./guests.js";
 import { guestKey, limiter, machineFrame, maxGuests, type MachineFrame, type Online, type Pinned, type Reply, type ServiceFrame } from "./frames.js";
 
 // Registration and text between two paired machines, and nothing else. A guest
 // runs next to the service of its own machine. That service carries it to the
-// one that the guest named, where the operator may grant it a session.
+// one that the guest named, where the operator may grant it a session. Chats
+// that joined their own machine use the same link. See chats.ts.
 
-export type Client = { fingerprint: string; send(frame: ServiceFrame): boolean; end(): void };
+export type Client = { fingerprint: string; send(frame: ServiceFrame | Answer): boolean; end(): void };
 type Connect = (link: { fingerprint: string; machine: string; end(): void }) => () => void;
 
 const seconds = (...list: number[]) => list.map(item => item * 1_000);
@@ -27,9 +30,10 @@ const reasons = {
   removed: "The machine that this guest is for is no longer trusted here, or has another key now. Start a new guest."
 };
 
-export function createMachineText({ devices, guests, connect, frozen, freezeChanged, clock, timers }: {
+export function createMachineText({ devices, guests, chats, connect, frozen, freezeChanged, clock, timers }: {
   devices: DeviceService;
   guests: ReturnType<typeof createGuests>;
+  chats: Pick<MachineChats, "up" | "down" | "receive">;
   connect: Connect;
   // The stored freeze of this workspace, read again for each text.
   frozen(): boolean;
@@ -66,6 +70,12 @@ export function createMachineText({ devices, guests, connect, frozen, freezeChan
 
   // Linked machines whose operator stopped everything there.
   const freezes = new Set<string>();
+  function hear(machine: string, enabled: boolean) {
+    if (enabled === freezes.has(machine)) return;
+    if (enabled) freezes.add(machine);
+    else freezes.delete(machine);
+    freezeChanged();
+  }
   // What the other machines were told last about this one.
   let told = frozen();
   const telling = new Map<string, ReturnType<typeof repeating>>();
@@ -216,6 +226,7 @@ export function createMachineText({ devices, guests, connect, frozen, freezeChan
         // First, so the other end holds its text before it knows the guests.
         if (frozen() || routes.get(id)?.guests.size) tell(id);
         announce(id);
+        chats.up(id);
         // The other end may not have noticed that the link was gone.
         if (missing.has(id)) ask(id);
       } else {
@@ -223,13 +234,16 @@ export function createMachineText({ devices, guests, connect, frozen, freezeChan
         telling.get(id)?.stop();
         telling.delete(id);
         lost(id);
+        chats.down(id);
         // Its text waits for the link now. The freeze is told again with it.
-        if (freezes.delete(id)) freezeChanged();
+        freezes.delete(id);
+        freezeChanged();
       }
     }
   }
 
   const stopListening = [devices.onChange(changed), devices.onMessage((machine, body) => {
+    if (devices.proven(machine) && chats.receive(machine, body, enabled => hear(machine, enabled))) return;
     const parsed = machineFrame.safeParse(body);
     // A link that has just been made can bring a frame before its event.
     if (!parsed.success || !devices.proven(machine)) return;
@@ -239,12 +253,7 @@ export function createMachineText({ devices, guests, connect, frozen, freezeChan
     const frame = parsed.data;
     if (frame.op === "text_guests") return roster(machine, frame.guests);
     if (frame.op === "text_seen") return seen(machine, frame.guests);
-    if (frame.op === "text_frozen") {
-      if (frame.frozen === freezes.has(machine)) return;
-      if (frame.frozen) freezes.add(machine);
-      else freezes.delete(machine);
-      return freezeChanged();
-    }
+    if (frame.op === "text_frozen") return hear(machine, frame.frozen);
     const { guest, packet } = frame;
     if (packet?.kind === "ask") {
       // No new turn here while this machine is frozen, whoever asks. The other

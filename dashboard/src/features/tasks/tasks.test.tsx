@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { OverlayRoot } from "../../components/overlay";
 import type { Connection, Intent, Scenario, WorkspaceView } from "../../contracts";
 import { previewSource } from "../../preview/source";
+import { notKnown } from "../../shared/elsewhere";
 import type { PreviewSource } from "../../shared/preview";
 import { sectionComponent } from "../../shared/registry";
 import { useWorkspace, WorkspaceProvider } from "../../shared/workspace";
@@ -20,7 +21,11 @@ afterEach(() => {
   cleanup();
   for (const source of sources.splice(0)) source.close();
 });
-const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
+// Focus moves a tick or two after a change. On a busy machine 20 ms can be over before
+// those ticks ran, so some follow.
+const settle = () => act(async () => {
+  for (const ms of [20, 0, 0, 0, 0]) await new Promise(done => setTimeout(done, ms));
+});
 
 // The whole preview: shell, registry and the synthetic service.
 async function openPreview(scenario: Scenario) {
@@ -293,6 +298,20 @@ test("a conflict shows both instructions and resolving says which one stands", a
   await user.click(within(detail("Bake the canyon lighting")).getByRole("button", { name: "Reconcile outcome" }));
   expect(within(dialog()).getAllByRole("radio").map(radio => (radio as HTMLInputElement).value))
     .toEqual(["no_effect", "effect_observed", "stopped"]);
+});
+
+test("the dialog that sends a task says when the kind of the primary builder is not known", async () => {
+  const kindOf = (known: boolean) => (view: WorkspaceView) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint"
+    ? { ...agent, kind: known ? "guest" as const : undefined, claims: null, state: "offline" as const, messaging: { available: true } as const } : agent) });
+  for (const known of [false, true]) {
+    const { user } = await openSection("Normal day", kindOf(known));
+    await user.click(card("Review who can read save files"));
+    await user.click(within(detail("Review who can read save files")).getByRole("button", { name: "Send to builder" }));
+    expect(dialog()).toHaveTextContent("Flint is “Offline” now and may not answer soon.");
+    if (known) expect(dialog()).not.toHaveTextContent(notKnown);
+    else expect(dialog()).toHaveTextContent(notKnown);
+    cleanup();
+  }
 });
 
 test("stale, refused and lost answers stay visible and are never shown as done", async () => {

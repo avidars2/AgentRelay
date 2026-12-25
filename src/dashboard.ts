@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { assemble } from "./dashboard/assembly.js";
@@ -8,12 +8,14 @@ import { platformCredentialStore } from "./dashboard/devices/index.js";
 import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
 import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
+import { runsFrom } from "./dashboard/program.js";
+import { codexNamed } from "./dashboard/wake/programs.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
 
 // The live launch of the operator dashboard. Explicit: nothing else starts
 // it and it opens no browser. It never reads stdin. Stop it with a signal.
-const usage = `Usage: npm run dashboard -- [--port NUMBER] [--lan ADDRESS]
+const usage = `Usage: npm run dashboard -- [--port NUMBER] [--lan ADDRESS] [--codex PROGRAM]
        npm run dashboard -- --link
        npm run dashboard -- --demo [--port NUMBER]
 
@@ -26,6 +28,10 @@ served on this computer only.
                  only AgentRelay uses, or leave this out.
   --lan ADDRESS  Turn on pairing with other machines, on this private IPv4 address
                  of this computer. Uses the credential store of this computer.
+  --codex PROGRAM  The Codex program that wakes idle Codex chats, as a full
+                 path, or as a name that is looked up in the PATH. Without it "codex" is looked up in the PATH, then
+                 in the Codex extension of VS Code. The page shows which one is
+                 used. Each wake uses the Codex sign-in of this computer.
   --link         Ask the dashboard that already runs for a new sign-in link. It is
                  printed in the terminal where the dashboard was started, never
                  here. An earlier link that was not used stops working. Browsers
@@ -43,10 +49,13 @@ function readOptions() {
   try {
     const { values } = parseArgs({ options: {
       demo: { type: "boolean", default: false }, link: { type: "boolean", default: false },
-      help: { type: "boolean", default: false }, port: { type: "string" }, lan: { type: "string" }
+      help: { type: "boolean", default: false }, port: { type: "string" }, lan: { type: "string" }, codex: { type: "string" }
     } });
-    const { demo, link, port, lan } = values;
-    if ((demo && (link || lan !== undefined)) || (link && (port !== undefined || lan !== undefined))) return null;
+    const { demo, link, port, lan, codex } = values;
+    // Another path would be looked up from the home folder, where it runs.
+    if (codex !== undefined && !isAbsolute(codex) && !/^[^/\\]+$/.test(codex)) return null;
+    if ((demo && (link || lan !== undefined || codex !== undefined)) ||
+      (link && (port !== undefined || lan !== undefined || codex !== undefined))) return null;
     return { ...values, port: Number(port ?? 0) };
   } catch { return null; }
 }
@@ -74,8 +83,8 @@ async function startDemo(port: number) {
 const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
-const startLive = (port: number, lan: string | undefined) => assemble({
-  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port,
+const startLive = (port: number, lan: string | undefined, codex?: string) => assemble({
+  stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex), runsFrom: runsFrom(),
   ...(lan === undefined ? {} : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
@@ -99,7 +108,7 @@ if (options.link) {
 // The sign-in link must reach the operator's terminal, never a pipe or a file.
 if (!process.stdout.isTTY) refuse("Run this in a terminal. The sign-in link is shown only there.");
 
-const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan);
+const starting = options.demo ? startDemo(options.port) : startLive(options.port, options.lan, options.codex);
 // npm passes on a Ctrl+C that the terminal already delivered. A repeated
 // signal must not end the process before everything has stopped. One that
 // comes during the start waits for it.

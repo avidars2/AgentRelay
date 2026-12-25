@@ -1,8 +1,9 @@
 import type { Role, Tier } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole } from "../../task-service.js";
 import type { Committed } from "./ledger.js";
+import type { TaskBar } from "./own.js";
 import { checkPolicy, command, need, refuse, Refusal } from "./refusal.js";
-import { seenTask, type Body, type Done, type Step } from "./tasks.js";
+import { noTasks, seenTask, type Body, type Done, type Step } from "./tasks.js";
 
 export type ActiveSession = { session: string; role: Role; tier: Tier; expires: number; primary: boolean };
 
@@ -39,17 +40,35 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
   const { from, to } = intent;
   const result = command(tx, { op: "route", from, to, tier: intent.tier });
   return { target: `${from}>${to}`, result: policyOf(result),
-    summary: intent.tier ? `Work from ${from} to ${to} is limited to tier ${intent.tier}.`
-      : `There is no limit on work from ${from} to ${to} now.` };
+    summary: intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`
+      : `There is no role communication limit from ${from} to ${to} now.` };
 }
 
-export function role({ tx }: Step, intent: Body<"role">): Done {
+// The primary orchestrator directs new tasks and gets a copy of the texts between
+// agents. The primary builder is offered the tasks. Neither crosses to another
+// machine, but the tasks do to another computer of the operator, see barOf(). The
+// primary reviewer only gets the texts for its role, and those cross.
+const onlySupporting: Partial<Record<Role, string>> = {
+  orchestrator: "A chat on another computer can only be a supporting orchestrator here.",
+  builder: "A chat on another computer can only be a supporting builder here. Tasks do not go there."
+};
+// Directing stays on this computer in any case.
+const noDirecting = "A chat on another computer cannot direct tasks here.";
+function checkPrimary(role: Role, agentId: string, barOf: TaskBar, isRemoteChat: (agentId: string) => boolean) {
+  const reason = onlySupporting[role];
+  if (!reason || !isRemoteChat(agentId)) return;
+  const bar = role === "builder" ? barOf(agentId) : ["forbidden", reason] as const;
+  if (bar) refuse(bar[0], bar[1] === noTasks ? reason : bar[1]);
+}
+
+export function role({ tx }: Step, intent: Body<"role">, barOf: TaskBar, isRemoteChat: (agentId: string) => boolean): Done {
   checkPolicy(tx, intent.policyVersion);
+  if (intent.primary) checkPrimary(intent.role, intent.agentId, barOf, isRemoteChat);
   const from = intent.primary ? tx.holder(intent.role) : null;
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
   }, code => code === "unpaired" ? ["expired",
-    "That agent has no active working session. Extend its session or start a new one first."] : undefined);
+    "That agent has no active working session. Extend it or start a new one first."] : undefined);
   return {
     target: intent.agentId,
     ...(intent.primary && from !== intent.agentId ? { primary: { role: intent.role, from, to: intent.agentId } } : {}),
@@ -70,7 +89,7 @@ export function revoke({ tx }: Step, intent: Body<"revoke">): Committed {
 }
 
 // All or nothing. The first refusal rolls every earlier step back.
-export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
+export function replace({ tx, name }: Step, intent: Body<"replace">, barOf: TaskBar, isRemoteChat: (agentId: string) => boolean): Done {
   const { agentId, replacementId, evidence, tasks } = intent;
   checkPolicy(tx, intent.policyVersion);
   need(agentId !== replacementId, "invalid", "Choose a different agent as the replacement.");
@@ -88,11 +107,19 @@ export function replace({ tx, name }: Step, intent: Body<"replace">): Done {
     "There is nothing to move. That agent is not primary and no task is listed.");
   need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
   const directs = next.role === "orchestrator";
+  if (takesRole) checkPrimary(next.role, replacementId, barOf, isRemoteChat);
+  const bar = tasks.length ? barOf(replacementId) : null;
+  // What no waiting lifts comes first.
+  if (bar?.[0] === "forbidden") refuse(...bar);
+  need(!tasks.length || !directs || !isRemoteChat(replacementId), "forbidden", noDirecting);
+  if (bar) refuse(...bar);
 
   tasks.forEach(({ taskId, taskVersion }, index) => {
     try {
       const { job } = seenTask(tx, taskId, taskVersion);
       need((directs ? job.origin : job.owner) === agentId, "forbidden", "It does not belong to that agent.");
+      const unfit = barOf(replacementId, () => job);
+      if (unfit) refuse(...unfit);
       command(tx, {
         op: directs ? "transferOrigin" : "handoff", opId: name(index + 1),
         id: taskId, version: taskVersion, target: replacementId, evidence

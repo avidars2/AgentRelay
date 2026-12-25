@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { DenialCode, IntentBody, IntentKind, Outcome, Scenario } from "../contracts";
 import { held } from "../shared/held";
+import { secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
 import { seed } from "../fixtures";
 import { limits } from "../live/contracts/wire";
 import { apply, step } from "./engine";
@@ -41,6 +42,8 @@ const grant = (state: State): Extract<IntentBody, { kind: "grant" }> => ({ kind:
   name: "Juniper", role: "builder", tier: "B", confirmed: false, durationMs: 7_200_000, ...rules(state) });
 const extend = (state: State, agentId: string, confirmed = false): Extract<IntentBody, { kind: "session" }> =>
   ({ kind: "session", agentId, confirmed, durationMs: 7_200_000, ...rules(state) });
+const wake = (state: State, agentId: string, enabled: boolean, perHour: number): IntentBody =>
+  ({ kind: "wake", agentId, enabled, perHour, ...rules(state) });
 const say = (to: string, more = {}): IntentBody =>
   ({ kind: "message", to: { kind: "agent", id: to }, text: "Please check.", taskId: null, replyTo: null, ackRequested: true, ...more });
 
@@ -86,6 +89,32 @@ const cases: Record<IntentKind, { from: Scenario; allow: Make; deny: Make; code:
     deny: s => ({ ...extend(s, "sable"), durationMs: 5 as 7_200_000 }), code: "invalid" },
   revoke: { from: "Normal day", allow: s => ({ kind: "revoke", agentId: "flint", ...rules(s) }),
     deny: s => ({ kind: "revoke", agentId: "nobody", ...rules(s) }), code: "unknown_target" },
+  wake: { from: "Joined chats", allow: s => wake(s, "iris", true, 5),
+    deny: s => wake(s, "iris", true, 121), code: "invalid" },
+  wake_all: { from: "Joined chats", allow: s => ({ kind: "wake_all", enabled: false, ...rules(s) }),
+    deny: () => ({ kind: "wake_all", enabled: true, policyVersion: 1 }), code: "stale" },
+  wake_total: { from: "Joined chats", allow: s => ({ kind: "wake_total", perHour: 40, ...rules(s) }),
+    deny: s => ({ kind: "wake_total", perHour: 601, ...rules(s) }), code: "invalid" },
+  inbox_hold: { from: "Joined chats", allow: s => ({ kind: "inbox_hold", minutes: 20, ...rules(s) }),
+    deny: s => ({ kind: "inbox_hold", minutes: 4, ...rules(s) }), code: "invalid" },
+  forget_folder: { from: "Joined chats", allow: s => ({ kind: "forget_folder", folder: "/work/old-tools", ...rules(s) }),
+    deny: s => ({ kind: "forget_folder", folder: "/work", ...rules(s) }), code: "unknown_target" },
+  chain: { from: "Joined chats", allow: s => ({ kind: "chain", limit: 3, ...rules(s) }),
+    deny: s => ({ kind: "chain", limit: 0, ...rules(s) }), code: "invalid" },
+  chain_resume: { from: "Joined chats", allow: s => ({ kind: "chain_resume", ...rules(s) }),
+    deny: () => ({ kind: "chain_resume", policyVersion: 1 }), code: "stale" },
+  own_restarts: { from: "Your own computers", allow: s => ({ kind: "own_restarts", perHour: null, ...rules(s) }),
+    deny: s => ({ kind: "own_restarts", perHour: 121, ...rules(s) }), code: "invalid" },
+  unattended: { from: "Joined chats", allow: s => ({ kind: "unattended", hours: 24, ...rules(s) }),
+    deny: s => ({ kind: "unattended", hours: 25, ...rules(s) }), code: "invalid" },
+  write_limit: { from: "Joined chats", allow: s => ({ kind: "write_limit", limit: 2_000, ...rules(s) }),
+    deny: s => ({ kind: "write_limit", limit: 2_001, ...rules(s) }), code: "invalid" },
+  text_wait: { from: "Joined chats", allow: s => ({ kind: "text_wait", hours: 1, failing: 1, ...rules(s) }),
+    deny: s => ({ kind: "text_wait", hours: 1, failing: 0, ...rules(s) }), code: "stale" },
+  role_prompt: { from: "Normal day", allow: s => ({ kind: "role_prompt", role: "builder", promptVersion: 1, prompt: "Answer questions.", ...rules(s) }),
+    deny: s => ({ kind: "role_prompt", role: "builder", promptVersion: 2, prompt: null, ...rules(s) }), code: "stale" },
+  role_reminder: { from: "Normal day", allow: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: null, ...rules(s) }),
+    deny: s => ({ kind: "role_reminder", role: "builder", promptVersion: 1, reminder: null, every: 0, ...rules(s) }), code: "invalid" },
   device: { from: "Normal day", allow: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "e410-6a7b-03fd" }),
     deny: () => ({ kind: "device", machineId: "bench", action: "trust", fingerprint: "0000-0000-0000" }), code: "conflict" }
 };
@@ -608,7 +637,7 @@ test("a session of 7 days is allowed at every tier, one moment more is not, and 
     expect(state.history.at(-1)!.summary).toMatch(/for 7 days\.$/);
     refused(state, { ...extend(state, "juniper"), durationMs: week + 1 as typeof week }, "invalid");
     const longer = done(state, { ...extend(state, "juniper"), durationMs: week });
-    expect(longer.history.at(-1)!.summary).toBe("The session of Juniper now ends in 7 days.");
+    expect(longer.history.at(-1)!.summary).toBe("The working session of Juniper now ends in 7 days.");
   }
 });
 
@@ -904,7 +933,7 @@ test("text for a role whose session ended goes to the next primary, or to the sa
   const state = done(seed("Overnight"), say("", { to: { kind: "role", role: "reviewer" } }));
   const sent = (from: State) => from.view.messages.at(-1)!.deliveries;
   expect(sent(settled(state))).toEqual([{ agent: "wren", state: "queued",
-    reason: "The session of Wren has ended. It is sent after you extend it or choose another primary reviewer." }]);
+    reason: "The working session of Wren has ended. It is sent after you extend it or choose another primary reviewer." }]);
   expect(sent(settled(done(state, extend(state, "wren"))))).toMatchObject([{ agent: "wren", state: "acknowledged" }]);
 });
 
@@ -912,7 +941,7 @@ test("a primary that cannot receive text does not end the wait of its role", () 
   let state = done(lead(seed("Normal day"), "flint", "builder"), toBuilders());
   state = settled(lead(state, "heron", "builder", true));
   expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "heron", state: "queued",
-    reason: expect.stringContaining("This text waits for another primary builder.") }]);
+    reason: expect.stringContaining("This message waits for another primary builder.") }]);
   state = settled(lead(state, "sable", "builder", true));
   expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "sable", state: "acknowledged" }]);
 });
@@ -932,7 +961,7 @@ test("text that waited longer than two hours fails visibly and is never sent lat
   const inTime = lead(waited(maxHoldMs - 10_000), "sable", "builder", true);
   expect(sent(step(inTime)!.state)).toMatchObject([{ agent: "sable", state: "delivered" }]);
   const failed = [{ agent: "next primary builder", state: "failed",
-    reason: "Not sent. It waited longer than two hours. Send it again if it still applies." }];
+    reason: "Not sent. It waited longer than a message may wait. Send it again if it still applies." }];
   // It fails by itself, also while everything is frozen.
   for (const state of [waited(maxHoldMs), done(waited(maxHoldMs - 2_000), freeze(start, true))]) {
     const late = step(state)!;
@@ -1124,4 +1153,49 @@ test("a second text to one agent waits its turn, and both arrive in order", () =
   expect(both().map(item => item.state)).toEqual(["delivered", "queued"]);
   state = settled(state);
   expect(both()).toEqual(Array(2).fill({ agent: "sable", state: "acknowledged", reason: null }));
+});
+
+test("a confirmed text that looks like a secret stays on this computer and with its reader, as in the service", () => {
+  const text = "Use gh" + "p_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123";
+  let state = seed("Normal day");
+  const here = state.view.agents.find(item => item.machine === "studio" && item.role === "builder" && item.session)!;
+  const sure = (...ids: string[]) => ({ text, secretConfirmedFor: ids });
+  refused(state, say(here.id, { text }), "invalid");
+  refused(state, say("flint", sure("flint")), "forbidden");
+  refused(state, { ...say("flint", sure("flint", here.id)), to: { kind: "group", ids: ["flint", here.id] } } as IntentBody, "forbidden");
+  const sent = done(state, say(here.id, sure(here.id)));
+  expect(sent.view.messages.at(-1)).toMatchObject({ text, secretConfirmed: true });
+  expect(sent.history.at(-1)).toMatchObject({ summary: text, evidence: secretEvidence });
+  // A confirmation of an ordinary text leaves no trace.
+  expect(done(state, say(here.id, { secretConfirmedFor: [here.id] })).view.messages.at(-1)).not.toHaveProperty("secretConfirmed");
+
+  const lead = (id: string): IntentBody => ({ kind: "role", agentId: id, role: "builder", primary: true, ...rules(state) });
+  state = done(state, lead(here.id));
+  const toRole = (id: string, more = ""): IntentBody => ({ ...say(id, { ...sure(id), text: text + more }), to: { kind: "role", role: "builder" } } as IntentBody);
+  refused(state, toRole("flint"), "stale");
+  expect(run(state, toRole("flint")).outcome).toMatchObject({ message: secretOtherReaders });
+  for (const more of ["", " Two.", " Three."]) state = done(state, toRole(here.id, more));
+  // Any move ends every one of them at once, and the role does not bring them back.
+  const next = state.view.agents.find(item => item.id !== here.id && item.role === "builder" && item.session)!;
+  state = done(state, lead(next.id));
+  const waited = () => state.view.messages.filter(message => message.text.startsWith(text)).map(message => message.deliveries);
+  const failed = Array(3).fill([{ agent: here.id, state: "failed", reason: secretMoved }]);
+  expect(waited()).toEqual(failed);
+  expect(state.history.filter(entry => entry.summary.startsWith(text)).map(entry => entry.important)).toEqual([true, true, true]);
+  state = done(state, lead(here.id));
+  for (let times = 0; times < 3; times++) state = step(state)?.state ?? state;
+  expect(waited()).toEqual(failed);
+  // It waits for the agent that was named, also when nobody holds the role, and never for the next one.
+  state = done(state, toRole(here.id, " Four."));
+  const fourth = () => state.view.messages.find(message => message.text === `${text} Four.`)!.deliveries;
+  // Nobody holds it, so nobody can be named.
+  state = done(state, { kind: "revoke", agentId: here.id, ...rules(state) });
+  for (let times = 0; times < 9; times++) state = step(state)?.state ?? state;
+  expect(fourth()).toEqual([{ agent: here.id, state: "queued", reason: secretWaits("builder") }]);
+  const vacated = state;
+  state = done(state, lead(next.id));
+  expect(fourth()).toEqual([{ agent: here.id, state: "failed", reason: secretMoved }]);
+  state = vacated;
+  refused(state, toRole(here.id), "unavailable");
+  expect(run(state, toRole(here.id)).outcome).toMatchObject({ message: secretNeedsReader("builder") });
 });

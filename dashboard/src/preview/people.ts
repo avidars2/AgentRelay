@@ -1,9 +1,14 @@
 // Sessions, roles, routes and devices. Every authority change raises the
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
-import { capability, sessionPresets, type Agent, type IntentBody, type Machine } from "../contracts";
-import { followRole } from "./messages";
-import { activeAgent, findAgent, holderOf, isActive, isClosed, primaryOf } from "./rules";
+import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBody, type Machine, type Role, type TaskView } from "../contracts";
+import { elsewhere, noTasks, onlySupporting, ownerChecks, primaryBar, taskBar } from "../shared/elsewhere";
+import { held } from "../shared/held";
+import { operatorName } from "../shared/own";
+import { wakeSetting } from "./chats";
+import { followRole, refreshWaiting } from "./messages";
+import { checkHome, clearMark, mark } from "./own";
+import { activeAgent, derive, findAgent, holderOf, isActive, isAway, isClosed, primaryOf } from "./rules";
 import { advance, checkVersion, findTask, record } from "./tasks";
 import { need, type State } from "./types";
 
@@ -17,7 +22,7 @@ export function authority(state: State, action: string, summary: string, evidenc
   return recordAuthority(state, action, summary, evidence, actor);
 }
 
-function recordAuthority(state: State, action: string, summary: string, evidence: string | null, actor = "operator") {
+export function recordAuthority(state: State, action: string, summary: string, evidence: string | null, actor = "operator") {
   return record(state, { actor, category: "authority", action, summary, evidence, important: true });
 }
 
@@ -37,12 +42,12 @@ function withMessages(state: State, agent: Agent, summary: string) {
 function session(state: State, id: string) {
   const agent = findAgent(state.view, id);
   need(agent, "unknown_target", "That agent is not in this workspace.");
-  need(agent.session, "unknown_target", `${agent.name} no longer has access. Start a new session for it instead.`);
+  need(agent.session, "unknown_target", `${agent.name} no longer has access. Start a new working session for it instead.`);
   return { agent, session: agent.session };
 }
 
 function checkDuration(ms: number) {
-  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed session lengths.");
+  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed working session lengths.");
 }
 
 // A session that lost access can no longer report, so its work is unknown. It
@@ -50,6 +55,14 @@ function checkDuration(ms: number) {
 // Revoking was a decision of the operator, so the interrupts are too.
 function endSession(state: State, agent: Agent) {
   agent.session = null;
+  // Nothing is known of its chat any more, and it stands in the way of no other.
+  for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint", "awaySince"] as const) delete agent[key];
+  if (state.away[agent.id]) agent.messaging = { available: false, reason: held.over };
+  delete state.away[agent.id];
+  delete agent.unlisted;
+  delete agent.home;
+  delete agent.keptHere;
+  state.unlisted = state.unlisted.filter(id => id !== agent.id);
   if (agent.primary) state.revokedHolders[agent.role] = agent.id;
   agent.primary = false;
   return interruptRunning(state, agent, "operator");
@@ -62,6 +75,25 @@ function endSessionsOn(state: State, machineId: string) {
   const holders = view.agents.filter(agent => agent.machine === machineId && agent.session);
   for (const agent of holders) endSession(state, agent);
   return holders.length;
+}
+
+// The conversation of this chat is closed, and another one joins with its name. By
+// the rule it has another key, so it is a client without a session. Six minutes pass
+// in between, because the page offers nothing while the old chat may still come back.
+export function comeBack(state: State, id: string) {
+  const { view } = state;
+  const agent = findAgent(view, id);
+  if (agent?.kind !== "client" || !agent.claims || !agent.session) return;
+  const claims = { ...agent.claims, name: agent.claims.name ?? agent.name.toLowerCase() };
+  interruptRunning(state, agent, "service", `The chat of ${agent.name} was closed during the work.`);
+  agent.claims = null;
+  agent.awaySince = view.now;
+  view.now += 6 * 60_000;
+  view.clients.push({ id: `client-${id}-${state.sequence}`, kind: "client", ...agent.keptHere && { keptBefore: true as const }, machine: agent.machine, claims, connectedAt: view.now,
+    fingerprint: `${(Math.imul(state.sequence + 7, 2_654_435_761) >>> 0).toString(16).padStart(8, "0").replace(/^(....)/, "$1-")}-8e02` });
+  view.version++;
+  derive(state);
+  refreshWaiting(state);
 }
 
 // Returns how many tasks have an unknown outcome now.
@@ -85,30 +117,56 @@ export function grant(state: State, body: Body<"grant">) {
   const client = view.clients.find(item => item.id === body.clientId);
   need(client, "unknown_target", "That client is not waiting any more.");
   checkDuration(body.durationMs);
+  const wake = body.wake && wakeSetting(state, body.wake);
   const machine = view.machines.find(item => item.id === client.machine);
-  need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a session on it.`);
+  need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a working session on it.`);
   need(body.tier !== "C" || body.confirmed, "confirmation_required", "Confirm that this agent may work with few questions.");
   const name = body.name.trim();
+  need(!readsAsOperator(name), "invalid", operatorName);
+  // Without a choice the last one goes on.
+  const keepHere = body.keepHere ?? client.keptBefore;
   const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
   const taken = (id: string) => ["operator", "service"].includes(id) || !!findAgent(view, id);
   let id = base;
   for (let count = 2; taken(id); count++) id = `${base}-${count}`;
+  const remote = client.kind === "remote";
   const agent: Agent = {
     id, name, machine: client.machine, role: body.role, primary: false, tier: body.tier, state: "waiting",
     provider: null, model: null, usage: null, reportsTo: null,
-    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true }
+    session: { expires: view.now + body.durationMs, paused: false }, messaging: { available: true },
+    // A chat keeps saying who it is. It starts with the choice of the operator or the start values.
+    ...client.kind && { kind: client.kind }, ...client.kind === "client" && { fingerprint: client.fingerprint }, ...client.claims && { claims: client.claims },
+    ...client.claims && !remote && view.waking && { wake: wake ?? { enabled: true, perHour: view.waking.perHour },
+      wakes: { lastHour: 0, days: [] } },
+    ...keepHere && { keptHere: true as const }
   };
-  const first = !primaryOf(view, body.role);
+  // Copies go to the primary orchestrator and tasks to the primary builder. Neither leaves this computer.
+  const first = !primaryOf(view, body.role) && !(remote && onlySupporting[body.role]);
+  if (remote) state.away[id] = client.claims!;
   view.agents.push(agent);
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
   return withMessages(state, agent, authority(state, "grant",
-    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.`));
+    `Started a working session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.` +
+    (keepHere ? " No other computer is told of it." : "")));
+}
+
+function checkPrimary(state: State, role: Role, agent: Agent) {
+  const bar = state.away[agent.id] ? primaryBar(state.view, agent, role) : null;
+  need(!bar, bar === onlySupporting[role] ? "forbidden" : "unavailable", bar!);
+}
+
+// A chat on another computer takes a task only where the operator owns both.
+export function checkTaker(state: State, agent: Agent, task?: TaskView) {
+  const bar = state.away[agent.id] ? taskBar(state.view, agent, task) : null;
+  need(!bar, bar === noTasks || bar === ownerChecks ? "forbidden" : "unavailable", bar!);
 }
 
 export function changeRole(state: State, body: Body<"role">) {
   const { view } = state;
   const agent = activeAgent(view, body.agentId);
+  checkHome(view, agent, body);
+  if (body.primary) checkPrimary(state, body.role, agent);
   const before = agent.role;
   const wasPrimary = agent.primary;
   // Tier C was confirmed for the old role, so it never follows into another one.
@@ -145,12 +203,16 @@ export function replace(state: State, body: Body<"replace">) {
   // The role of the replacement decides what it takes over, because the
   // replaced agent may have left the role that these tasks came from.
   const directs = next.role === "orchestrator";
+  if (takesOver) checkPrimary(state, next.role, next);
+  if (body.tasks.length) checkTaker(state, next);
+  need(!body.tasks.length || !directs || !state.away[next.id], "forbidden", "A chat on another computer cannot direct tasks here.");
   // The caller drops this draft when any task is refused, so nothing moves alone.
   for (const { taskId, taskVersion } of body.tasks) {
     const task = findTask(state, taskId);
     checkVersion(task, taskVersion);
     need((directs ? task.origin : task.owner) === body.agentId, "forbidden",
       `${name} does not ${directs ? "direct" : "own"} “${task.title}”, so it cannot move.`);
+    checkTaker(state, next, task);
     advance(state, "operator", directs ? "transferOrigin" : "handoff", taskId, taskVersion,
       { target: next.id, text: body.evidence });
   }
@@ -165,6 +227,7 @@ export function replace(state: State, body: Body<"replace">) {
 
 export function changeTier(state: State, body: Body<"tier">) {
   const { agent } = session(state, body.agentId);
+  checkHome(state.view, agent, body);
   need(body.tier !== "C" || body.confirmed, "confirmation_required",
     `Confirm that ${agent.name} may work with few questions.`);
   agent.tier = body.tier;
@@ -174,37 +237,45 @@ export function changeTier(state: State, body: Body<"tier">) {
 export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
   const { view } = state;
   const rest = view.routes.filter(rule => rule.from !== from || rule.to !== to);
-  need(tier || rest.length < view.routes.length, "invalid", "There is no limit on that route.");
+  need(tier || rest.length < view.routes.length, "invalid", "There is no such role communication limit.");
   view.routes = tier ? [...rest, { from, to, tier }] : rest;
-  return authority(state, "route", tier ? `Work from ${from} to ${to} is limited to tier ${tier}.`
-    : `Removed the limit on work from ${from} to ${to}.`);
+  return authority(state, "route", tier ? `The role communication limit from ${from} to ${to} is tier ${tier} now.`
+    : `Removed the role communication limit from ${from} to ${to}.`);
 }
 
 export function pause(state: State, { agentId, paused }: Body<"pause">) {
   const target = session(state, agentId);
   target.session.paused = paused;
   return authority(state, paused ? "pause" : "unpause", paused
-    ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
+    ? `Paused ${target.agent.name}. It takes no new work, ${elsewhere(state.view, target.agent) === null ? "but it can report" : "and it cannot report before you resume it"}.` : `${target.agent.name} can take work again.`);
 }
 
-export function extend(state: State, { agentId, durationMs, confirmed }: Body<"session">) {
+// No scenario has text between agents yet, so only the limit can change. Like
+// the service, this leaves the policy version as it is.
+export function extend(state: State, body: Body<"session">) {
+  const { agentId, durationMs, confirmed } = body;
+  checkHome(state.view, findAgent(state.view, agentId), body);
   checkDuration(durationMs);
   const target = session(state, agentId);
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(target.agent.tier !== "C" || isActive(state.view, target.agent) || confirmed, "confirmation_required",
-    `The session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
+    `The working session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
   target.session.expires = state.view.now + durationMs;
-  return authority(state, "session", `The session of ${target.agent.name} now ends in ${length(durationMs)}.`);
+  return authority(state, "session", `The working session of ${target.agent.name} now ends in ${length(durationMs)}.`);
 }
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {
   const { agent } = session(state, agentId);
   const gap = agent.primary ? ` There is no primary ${agent.role} now.` : "";
+  // A chat that its own computer does not list is no waiting client either.
+  const { claims, kind, keptHere } = agent;
+  const gone = agent.unlisted || isAway(agent);
   const lost = endSession(state, agent);
   const machine = state.view.machines.find(item => item.id === agent.machine);
   // The program still runs. It is a client without a session again.
-  if (machine?.connected) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
-    fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now });
+  if (machine?.connected && !gone) state.view.clients.push({ id: `client-${agent.id}-${state.sequence}`, machine: machine.id,
+    fingerprint: `${agent.id.slice(0, 4).padEnd(4, "0")}-client`, connectedAt: state.view.now,
+    ...claims && { claims }, ...kind && kind !== "guest" && { kind }, ...keptHere && { keptBefore: true as const } });
   return authority(state, "revoke", `Revoked access of ${agent.name}. Its tasks stay assigned until you move them.` +
     (lost ? ` The outcome of ${lost} running ${lost === 1 ? "task" : "tasks"} is unknown now.` +
       " Settle it before the work is repeated." : "") + gap);
@@ -218,6 +289,14 @@ export function device(state: State, { machineId, action, fingerprint, warning }
   const agents = view.agents.filter(agent => agent.machine === machineId);
   const done = (summary: string) => record(state,
     { actor: "operator", category: "device", action, summary, important: true });
+  if (action === "own") return done(mark(state, machine, fingerprint));
+  if (action === "disown") {
+    need(machine.own?.here, "unavailable", `${machine.name} is not marked as your own computer.`);
+    clearMark(state, machine);
+    for (const agent of agents) if (agent.kind === "remote" && agent.session) endSession(state, agent);
+    view.policyVersion++;
+    return done(`${machine.name} is not marked as your own computer any more. The rules for any paired machine hold again.`);
+  }
   if (action === "trust" || action === "accept_change") {
     // The order and the words of src/dashboard/devices.
     const open = action === "accept_change" ? machine.identityWarning : null;
@@ -255,6 +334,7 @@ export function device(state: State, { machineId, action, fingerprint, warning }
     let ended = 0;
     if (action === "accept_change") {
       recordWarning(state, machine, "accepted");
+      clearMark(state, machine);
       ended = endSessionsOn(state, machineId);
       if (ended) view.policyVersion++;
       if (machine.connected) setConnected(state, machineId, false);
@@ -270,10 +350,11 @@ export function device(state: State, { machineId, action, fingerprint, warning }
   if (action === "revoke") {
     need(machine.trust === "paired" || machine.trust === "changed", "unavailable", `${machine.name} is not trusted.`);
     recordWarning(state, machine, "removed");
+    clearMark(state, machine);
     Object.assign(machine, { trust: "revoked", connected: false, presentedFingerprint: null, identityWarning: null });
     endSessionsOn(state, machineId);
     view.policyVersion++;
-    return done(`Removed trust in ${machine.name} and ended every session on it.`);
+    return done(`Removed trust in ${machine.name} and ended every working session on it.`);
   }
   need(machine.trust === "revoked" || machine.trust === "unpaired", "conflict", `Remove trust in ${machine.name} before you forget it.`);
   for (const agent of agents) agent.machine = null;

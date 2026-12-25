@@ -1,12 +1,17 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../contracts";
+import { certainlyHere } from "../shared/elsewhere";
 import { held } from "../shared/held";
-import { canAnswer, deliveryBarrier, findAgent, holderOf, isActive } from "./rules";
+import { sameReaders, secretEvidence, secretMoved, secretNeedsReader, secretOtherReaders, secretStaysHere, secretWaits } from "../shared/secret";
+import { refuseWakes, wakeChat } from "./chats";
+import { canAnswer, deliveryBarrier, findAgent, holderOf, hourMs, isActive, primaryOf, reportReach } from "./rules";
 import { findTask, nameOf, record } from "./tasks";
 import { need, type State } from "./types";
 
-// The rules of src/dashboard/messages: how old a waiting text may be when it leaves.
+// The rules of src/dashboard/messages: how old a waiting text may be when it
+// leaves. The start value, which holds where the scenario has no setting.
 export const maxHoldMs = 2 * 60 * 60_000;
-const tooOld = "Not sent. It waited longer than two hours. Send it again if it still applies.";
+const holdMs = ({ textWait }: WorkspaceView) => textWait ? textWait.hours * hourMs : maxHoldMs;
+const tooOld = "Not sent. It waited longer than a message may wait. Send it again if it still applies.";
 // Stands for the recipient while nobody holds a role. It is no agent id, so
 // nothing can be delivered to it, and every list of recipients can show it.
 const nextPrimary = (role: Role) => `next primary ${role}`;
@@ -31,14 +36,14 @@ const hasWaiting = (view: WorkspaceView, id: string) =>
 
 // Results of the seeds are given. New messages start honestly: waiting, or refused.
 export function send(state: State, sender: string, message: Omit<Message, "id" | "sender" | "at" | "deliveries">,
-  given: Record<string, Delivery["state"]> = {}) {
+  given: Record<string, Delivery["state"]> = {}, named?: readonly string[]) {
   const { view } = state;
   if (message.taskId !== null) findTask(state, message.taskId);
   need(message.replyTo === null || view.messages.some(item => item.id === message.replyTo),
     "unknown_target", "The message that you answer is not in this view any more.");
   const deliveries = recipients(state, message.to).filter(id => id !== sender).map((id): Delivery => {
     const agent = findAgent(view, id);
-    const barrier = barrierTo(view, message.to, agent);
+    const barrier = barrierTo(view, message.to, agent, sender);
     const fixed = given[id];
     if (agent && fixed && fixed !== barrier?.state) return { agent: agent.id, state: fixed, reason:
       fixed === "failed" ? `${agent.name} refused the connection.`
@@ -46,6 +51,11 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
     return { agent: id, ...barrier ?? { state: "queued", reason: hasWaiting(view, id) ? held.busy : null } };
   });
   need(deliveries.length, "invalid", "Choose somebody other than the sender.");
+  need(!message.secretConfirmed || !deliveries.some(item => isAwayFromHere(view, item.agent)), "forbidden", secretStaysHere);
+  if (message.secretConfirmed && message.to.kind === "role") {
+    need(primaryOf(view, message.to.role), "unavailable", secretNeedsReader(message.to.role));
+  }
+  need(!named || sameReaders(named, deliveries.map(item => item.agent)), "stale", secretOtherReaders);
   const id = `m-${state.sequence + 1}`;
   view.messages.push({ ...structuredClone(message), id, sender, at: view.now, deliveries });
   // Never the name of a former holder, because the text does not go there.
@@ -54,12 +64,14 @@ export function send(state: State, sender: string, message: Omit<Message, "id" |
   const waiting = deliveries.filter(item => item.state === "queued").length;
   const refused = deliveries.filter(item => ["unsupported", "failed"].includes(item.state)).length;
   record(state, { id, actor: sender, category: "message", action: message.kind, summary: message.text,
-    taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0 });
+    taskId: message.taskId, deliveries: structuredClone(deliveries), important: refused > 0,
+    ...message.secretConfirmed && { evidence: secretEvidence } });
+  refuseWakes(state, deliveries, sender);
   return refused === deliveries.length ? `Recorded, but it cannot reach ${names}.`
     : `Recorded for ${names}. ${waiting} waiting to be sent${refused ? `, ${refused} cannot be reached` : ""}.`;
 }
 
-function settle(state: State, message: Message, deliveries: Delivery[]) {
+export function settle(state: State, message: Message, deliveries: Delivery[]) {
   message.deliveries = deliveries;
   const entry = state.history.find(item => item.id === message.id);
   if (entry) entry.deliveries = structuredClone(deliveries);
@@ -68,37 +80,53 @@ function settle(state: State, message: Message, deliveries: Delivery[]) {
 // A role message belongs to the working primary session of its role. Without
 // one it waits, whether nobody holds the role, the holder lost its access or its
 // session ended. Whoever is primary next gets it, never a former holder.
-function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
-  if (to.kind !== "role") return deliveryBarrier(view, agent!);
+function barrierTo(view: WorkspaceView, to: Address, agent: Agent | undefined, sender: string): Pick<Delivery, "state" | "reason"> | null {
+  if (to.kind !== "role") return deliveryBarrier(view, agent!, sender);
   if (!agent?.primary || agent.role !== to.role) {
     return { state: "queued", reason: `No agent is the primary ${to.role} now. It is sent after you choose one.` };
   }
   const { name } = agent;
-  return isActive(view, agent) ? deliveryBarrier(view, agent) : { state: "queued", reason:
-    `The session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
+  return isActive(view, agent) ? deliveryBarrier(view, agent, sender) : { state: "queued", reason:
+    `The working session of ${name} has ended. It is sent after you extend it or choose another primary ${to.role}.` };
 }
 
 // The same for a text that waits already. An agent that cannot receive text now
 // does not end its wait, because a new session or another primary still can.
-function barrier(view: WorkspaceView, { to }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
-  const stop = barrierTo(view, to, agent);
-  return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role"
-    ? `${stop.reason} This text waits for another primary ${to.role}.` : held.lost };
+function barrier(view: WorkspaceView, { to, sender, secretConfirmed }: Message, agent: Agent | undefined): Pick<Delivery, "state" | "reason"> | null {
+  // It waits for the agent that was named, and for no other primary.
+  if (secretConfirmed && to.kind === "role" && !(agent?.primary && agent.role === to.role && isActive(view, agent))) {
+    return { state: "queued", reason: secretWaits(to.role) };
+  }
+  const stop = barrierTo(view, to, agent, sender);
+  return stop?.state !== "unsupported" ? stop : { state: "queued", reason: to.kind === "role" && !secretConfirmed
+    ? `${stop.reason} This message waits for another primary ${to.role}.` : held.lost };
 }
 
-// Fails every text that waited too long, before anything else can move or send
+// An agent that is not on this computer for certain. The next one of a role is none yet.
+function isAwayFromHere(view: WorkspaceView, id: string) {
+  const agent = findAgent(view, id);
+  return !!agent && !certainlyHere(view, agent);
+}
+
+// Fails every text that waited too long, and every confirmed secret whose reader is on another computer, before anything else can move or send
 // it. Frozen time counts too. Returns whether there was one.
 export function expireWaiting(state: State) {
   let expired = false;
   for (const message of state.view.messages) {
-    if (state.view.now - message.at <= maxHoldMs || !message.deliveries.some(item => item.state === "queued")) continue;
-    settle(state, message, message.deliveries.map(item => item.state === "queued"
-      ? { ...item, state: "failed", reason: tooOld } : item));
+    const old = state.view.now - message.at > holdMs(state.view);
+    const fails = (item: Delivery) => item.state === "queued" &&
+      (old || (message.secretConfirmed && isAwayFromHere(state.view, item.agent)));
+    if (!message.deliveries.some(fails)) continue;
+    settle(state, message, message.deliveries.map(item => fails(item)
+      ? { ...item, state: "failed", reason: old ? tooOld : secretStaysHere } : item));
     const entry = state.history.find(item => item.id === message.id);
     if (entry) entry.important = true;
     expired = true;
   }
-  if (expired) state.view.version++;
+  if (expired) {
+    reportReach(state);
+    state.view.version++;
+  }
   return expired;
 }
 
@@ -119,10 +147,17 @@ export function followRole(state: State, next: Agent) {
     if (message.to.kind !== "role" || message.to.role !== next.role) continue;
     const from = message.deliveries.find(item => item.state === "queued" && item.agent !== next.id);
     if (!from) continue;
+    // It was confirmed for the agent of then alone.
+    if (message.secretConfirmed) {
+      settle(state, message, message.deliveries.map(item => item !== from ? item : { ...item, state: "failed", reason: secretMoved }));
+      const entry = state.history.find(item => item.id === message.id);
+      if (entry) entry.important = true;
+      continue;
+    }
     // Its own text never comes back to it. Nobody else is left to receive it.
     if (message.sender === next.id) {
       settle(state, message, message.deliveries.map(item => item !== from ? item
-        : { ...item, state: "failed", reason: "Not sent. The role moved to the session that wrote this text." }));
+        : { ...item, state: "failed", reason: "Not sent. The role moved to the chat that wrote this message." }));
       continue;
     }
     settle(state, message, message.deliveries.map(item => item !== from ? item
@@ -139,6 +174,16 @@ export function followRole(state: State, next: Agent) {
 export function moveMessage(state: State): boolean {
   const { view } = state;
   if (expireWaiting(state)) return true;
+  // One wake covers every text that waits for a chat, and the chat reads them all. As in the
+  // service the one with the fewest wakes goes first, then the one whose text is older.
+  const [woken] = view.messages.flatMap(message => message.deliveries.flatMap(item => {
+    const agent = item.state === "queued" ? findAgent(view, item.agent) : undefined;
+    return agent?.claims && !barrier(view, message, agent) ? agent : [];
+  })).sort((a, b) => (a.wakes?.lastHour ?? 0) - (b.wakes?.lastHour ?? 0));
+  if (woken) {
+    wakeChat(state, woken);
+    return true;
+  }
   for (const message of view.messages) {
     const moved = message.deliveries.map((item): Delivery => {
       const agent = findAgent(view, item.agent);
@@ -151,6 +196,7 @@ export function moveMessage(state: State): boolean {
     });
     if (JSON.stringify(moved) === JSON.stringify(message.deliveries)) continue;
     settle(state, message, moved);
+    reportReach(state);
     view.version++;
     return true;
   }

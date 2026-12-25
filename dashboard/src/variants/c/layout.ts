@@ -122,7 +122,8 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
 
   // Ports: a straight line keeps the middle. Others leave and arrive on the
   // side they come from: at even steps out, at odd steps in, so the two never
-  // share an x. Next to a straight line the first step in stays free.
+  // share an x. Next to a straight line the first two steps in stay
+  // free, so a short pill fits on it.
   const middle = (cell: Cell) => x[cell.column]! + agentSize.width / 2;
   const side = (at: Cell, other: Cell, route: Route) =>
     Math.sign((route.gutter === null ? middle(other) : gutterLane(route)) - middle(at)) || 1;
@@ -130,7 +131,7 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
   for (const cell of cells.values()) {
     for (const end of ["exit", "enter"] as const) {
       const here = routes.filter(route => (end === "exit" ? route.from : route.to) === cell);
-      const first = end === "exit" ? 2 : here.some(route => route.straight) ? 3 : 1;
+      const first = end === "exit" ? 2 : here.some(route => route.straight) ? 5 : 1;
       for (const direction of [-1, 1]) {
         here.filter(route => !route.straight && side(cell, end === "exit" ? route.to : route.from, route) === direction)
           .forEach((route, index) => steps.set(`${end} ${route.link.id}`, direction * (first + index * 2)));
@@ -225,6 +226,8 @@ function attempt(chart: Chart, pillText: (link: Link) => string, extra: Room): {
 // Where a line without a place for its pill needs room.
 function growth({ from, to, straight, gutter, exit }: Route) {
   if (straight) return `under ${exit}`;
+  // Left of the first gutter there is only the edge, so the line moves away from it.
+  if (gutter === 0) return "left 0";
   // A line that turns down in a gutter comes to it from the side of its sender.
   if (gutter !== null) return `${from.column < gutter ? "left" : "right"} ${gutter}`;
   return from.column < to.column ? `left ${to.column}` : `right ${to.column + 1}`;
@@ -250,6 +253,8 @@ function places(points: Point[], width: number, agents: Box[], others: Point[][]
       for (const at of away ? [middle - away, middle + away] : [middle]) {
         const box = { width, height: pillHeight, x: start.x + (flat ? at * toward : 0) - width / 2,
           y: start.y + (flat ? 0 : at * toward) - pillHeight / 2 };
+        // Beside the first column a wide pill would leave the map.
+        if (box.x < clear) continue;
         if (agents.some(item => overlaps(box, item, clear - 1)) || near.some(item => overlaps(box, item, clear))) continue;
         // Right above another agent it would read as the work of that one.
         const misread = agents.some(item => item.x < box.x + width && box.x < item.x + item.width &&

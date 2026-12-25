@@ -52,16 +52,26 @@ export function guestKey(machine: string, fingerprint: string, guest: string) {
     .digest("hex").slice(0, 32);
 }
 
-// How many frames of one sender count in a minute.
+// How many frames of one sender count in a minute, wherever that minute starts. One
+// that is refused does not count.
 export function limiter(perMinute: number, clock: () => number) {
-  let start = -Infinity;
-  let used = 0;
+  let times: number[] = [];
   return () => {
     const now = clock();
-    if (now - start >= 60_000) {
-      start = now;
-      used = 0;
-    }
-    return used++ < perMinute;
+    // A clock that was set back must not hold anybody for longer than a minute.
+    times = times.map(at => Math.min(at, now)).filter(at => now - at < 60_000);
+    if (times.length >= perMinute) return false;
+    times.push(now);
+    return true;
+  };
+}
+
+// When the next frame of one kind may leave: some at once, then one after each
+// wait. In no minute more than both together.
+export function pacer(atOnce: number, everyMs: number, clock: () => number) {
+  let due = -Infinity;
+  return {
+    wait: () => Math.max(0, due - (atOnce - 1) * everyMs - clock()),
+    left() { due = Math.max(due, clock()) + everyMs; }
   };
 }

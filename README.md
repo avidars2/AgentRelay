@@ -1,7 +1,7 @@
 # AgentRelay
 
 AgentRelay is a local-first messaging tool for people coordinating
-AI coding sessions across repositories and machines. Each session keeps
+AI coding chats across repositories and machines. Each chat keeps
 its own context, model and permissions.
 
 **Status · AR1 passed with the approved mixed-model run.** The two original VS Code
@@ -9,6 +9,7 @@ chats exchanged live Git revisions, recovered across restart and prevented
 duplicate execution. [Same-window isolation](docs/handoffs/AR1-live.md#remaining-isolation-check)
 passed in both tested windows. The local [AR3 task model](docs/milestones/AR3.md)
 was accepted. AR5 and AR6 were accepted. AR4 is active under [#21](https://github.com/avidars2/AgentRelay/issues/21).
+[AR12](docs/milestones/AR12.md) comes next, see [below](#existing-chats).
 See the [AR1 runbook](docs/handoffs/AR1-live.md) for installation,
 participant instructions, client approval, recovery and rollback.
 The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
@@ -21,6 +22,27 @@ The [build log](docs/BUILD-LOG.md) separates test evidence from live checks.
 
 AR-C1 passed. See the [AR4 handoff](docs/handoffs/AR4-overnight.md). Choose work from the approved
 queue. Product milestones require separate acceptance. [MIT license](LICENSE).
+
+## Existing chats
+
+**On the branch `epic/ar12`, not in main and not accepted.** A chat that is already
+open in Claude Code, Codex or Antigravity can join the workspace through a small
+program that its own client starts. The operator compares a fingerprint and starts a
+working session. Chats can then write to each other where the operator has added a role communication limit, and
+an idle chat can be woken to read. Every wake is a model turn on the subscription of
+that client. Wakes and messages between agents have limits, and "Freeze all" stops both.
+
+Chats on two paired computers can write to each other too, when both operators allow it.
+
+It is tested with simulated clients. In the last two runs, in terminal sessions on one Mac, idle
+Claude Code, Codex and Antigravity chats were woken by a message, a Claude Code chat and a Codex chat
+woke each other, and none spent a turn without a message. An earlier run found faults that are fixed. In the VS Code panel the owner tried it
+once, with Claude Code and Codex: the setup prompt worked in both, and the two chats woke each other. **Nobody has tried it with Antigravity
+in the panel**, on Windows, on Linux or with two real computers.
+
+[Install, recovery and rollback](docs/ar12/guide.md) ·
+[What is proven and what is not](docs/ar12/evidence.md) ·
+[Decisions](docs/adr/0002-existing-chats.md)
 
 ## Test workspace
 
@@ -35,7 +57,7 @@ remained on GPT-6.3 Astra. Unreal read its own checkout once per request
 and replied directly. The all-Astra exchange remains untested.
 
 The exercise demonstrated active listening. Starting a new turn in an
-idle chat remains unverified.
+idle chat was not shown there. [AR12](docs/ar12/evidence.md) tested that later.
 
 ## Start here
 

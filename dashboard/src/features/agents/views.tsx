@@ -1,17 +1,23 @@
+import { ReturnButton, ReturnOffer } from "./return-flow";
 import { roles, type Client, type Role } from "../../contracts";
 import { Button, Chip, Empty, Unknown } from "../../components/ui";
+import { elsewhere } from "../../shared/elsewhere";
+import { onOwn } from "../../shared/own";
 import { ago } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
 import { standalone, useAgentActions } from "./actions";
 import { AgentCard, useDrop, useUnconfirmed } from "./card";
-import { byRank, capital, findAgent, firstBlock, hierarchy, position, type Branch } from "./model";
+import { ClaimFacts, Elsewhere } from "./chats";
+import { RolePromptLink } from "./role-prompts";
+import { byRank, capital, findAgent, firstBlock, hierarchy, mayLead, position, whoDirects, type Branch } from "./model";
 
 // One position of a role. Dropping an agent here opens the role preview.
 function Position({ role, primary }: { role: Role; primary: boolean }) {
   const { view, select } = useWorkspace();
   const { start, dragging } = useAgentActions();
   const dragged = findAgent(view, dragging);
-  const drop = useDrop(!!dragged && !(dragged.role === role && dragged.primary === primary),
+  const drop = useDrop(!!dragged && !(dragged.role === role && dragged.primary === primary) &&
+    (!primary || mayLead(view, dragged, role)),
     () => start({ kind: "role", agentId: dragged!.id, role, primary }));
   const holders = view.agents.filter(agent => agent.role === role && agent.primary === primary);
   return <div className="agent-position" role="group" aria-label={position(role, primary)} {...drop}>
@@ -32,6 +38,7 @@ export const AgentRoles = standalone(function AgentRoles() {
         <h3>{capital(role)}</h3>
         <Position role={role} primary />
         <Position role={role} primary={false} />
+        <RolePromptLink role={role} />
       </div>)}
     </div>
     <p className="agent-hint">Drag an agent onto a position to change its role, or onto another agent of
@@ -59,7 +66,7 @@ export const AgentHierarchy = standalone(function AgentHierarchy() {
   if (!view.agents.length) return <Empty>No agent has a working session in this workspace.</Empty>;
   return <section className="agent-panel" aria-label="Delegation hierarchy">
     <h2>Delegation hierarchy</h2>
-    <p className="agent-hint">Work is directed from each agent to the ones below it.</p>
+    <p className="agent-hint">Tasks go from each agent to the ones below it.{view.rolePrompts && ` ${whoDirects}`}</p>
     <Tree branches={hierarchy(view)} />
   </section>;
 });
@@ -80,15 +87,20 @@ function Waiting({ client }: { client: Client }) {
   const { start } = useAgentActions();
   const unconfirmed = useUnconfirmed().has(client.id);
   const machine = view.machines.find(item => item.id === client.machine);
+  const place = elsewhere(view, client);
   // A session never stands in for trust in the machine.
   const trusted = !machine || machine.trust === "paired" ? { available: true } as const
-    : { available: false, reason: `Trust ${machine.name} in Machines before you start a session on it.` };
+    : { available: false, reason: `Trust ${machine.name} in Machines before you start a working session on it.` };
   return <li className="agent-client">
     <span><code>{client.fingerprint}</code> on {machine ? machine.name : <Unknown>a machine that is not reported</Unknown>}</span>
     <span className="text-muted">
       {client.connectedAt === null ? "Connection time not reported" : `Connected ${ago(view, client.connectedAt)}`}
     </span>
+    {client.claims !== undefined && <span className="agent-claims"><ClaimFacts claims={client.claims} from={place} /></span>}
+    {place !== null && <Elsewhere place={place} mine={onOwn(view, client)} />}
     {unconfirmed && <Chip tone="unknown">Unconfirmed change</Chip>}
+    <ReturnOffer client={client} />
+    <ReturnButton client={client} gate={firstBlock(can("grant"), trusted)} />
     <Button gate={firstBlock(can("grant"), trusted)} aria-haspopup="dialog"
       aria-label={`Start a working session for client ${client.fingerprint}`}
       onClick={() => start({ kind: "grant", clientId: client.id })}>Start a working session</Button>
