@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { CredentialFailure, type CredentialStore } from "../src/dashboard/devices/credentials.js";
-import { RemoteState } from "../src/dashboard/remote/guard.js";
+import { RemoteState } from "../src/dashboard/remote/state.js";
 import { permitName, type Files } from "../src/dashboard/remote/permit.js";
 import { RemoteRecords, type Addresses, type Browser } from "../src/dashboard/remote/records.js";
 import { entryNames, newSecret, sealOf } from "../src/dashboard/remote/secrets.js";
