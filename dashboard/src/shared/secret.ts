@@ -26,6 +26,8 @@ export const secretsIn = (text: string): string[] =>
 // For a sentence: “a GitHub token and a Slack token”.
 export const secretText = (text: string) => secretsIn(text).join(" and ");
 
+// In place of the text, where the page names a message to tell one request from another.
+export const secretMessage = "A message that looks like it holds a secret";
 export const credentialRefusal = "This message looks like it holds a credential. Remove it, then send again.";
 // The operator confirmed it, but one of its readers is not on this computer.
 export const secretStaysHere = "Not sent. A message that looks like it holds a secret goes only to agents on this computer, " +

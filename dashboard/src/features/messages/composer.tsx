@@ -3,7 +3,7 @@ import type { Intent, Outcome } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field } from "../../components/ui";
 import { ago } from "../../shared/format";
-import { secretsIn } from "../../shared/secret";
+import { secretMessage, secretsIn } from "../../shared/secret";
 import { useWorkspace, type Notice } from "../../shared/workspace";
 import { AddressFields, Reach } from "./address";
 import { textFieldId, useCompose } from "./compose";
@@ -88,7 +88,7 @@ function Unresolved({ lost, onSettled }: {
       // The notice announces its own retry.
       const role = !tried.current.has(id) ? undefined : outcome?.status === "denied" ? "alert" : "status";
       return <li key={id} data-keep="" data-row={id} tabIndex={-1}>
-        <span>“{excerpt(intent.text, 60)}” to {addressLabel(intent.to, nameOf)}</span>
+        <span>{secretsIn(intent.text).length ? `${secretMessage},` : `“${excerpt(intent.text, 60)}”`} to {addressLabel(intent.to, nameOf)}</span>
         {notice ? <div className="msg-lost-do"><Button gate={can("message")} onClick={async () => {
           tried.current.add(id);
           place.current ??= box.current!.getBoundingClientRect().top;

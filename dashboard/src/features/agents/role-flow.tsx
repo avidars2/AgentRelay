@@ -21,7 +21,8 @@ export function RoleFlow({ action, ...flow }: FlowOf<"role">) {
   // Fixed when it opens, so the button keeps saying what it sends.
   const [barred] = useState(() => {
     const agent = findAgent(view, action.agentId);
-    return new Map(roles.map(item => [item, agent && primaryBar(view, agent, item)]));
+    // The place that it has now is no new one, so nothing stands in its way.
+    return new Map(roles.map(item => [item, agent && !(agent.primary && agent.role === item) && primaryBar(view, agent, item)]));
   });
   const bar = barred.get(role);
   const primary = chosen && !bar;
@@ -37,7 +38,7 @@ export function RoleFlow({ action, ...flow }: FlowOf<"role">) {
             <select value={role} onChange={event => setRole(event.target.value as Role)}>
               {roles.filter(item => !agent.home || item === agent.role).map(item => <option key={item} value={item}>{capital(item)}</option>)}
             </select></Field>
-          <Field label="Position" hint={bar ?? undefined}>
+          <Field label="Position" hint={bar || undefined}>
             <select value={primary ? "primary" : "supporting"}
               onChange={event => setPrimary(event.target.value === "primary")}>
               {!bar && <option value="primary">Primary</option>}
