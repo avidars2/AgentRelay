@@ -507,7 +507,7 @@ terminal.
 
 The service works all four out when it hands the message over, from the working session of the sender. `orchestrator` is
 `true` only for the primary orchestrator, when it joined on this computer or on an own computer and its working session here is running and not
-paused, here or at home. The marks alone give nothing. No action makes a chat of an own computer primary orchestrator, see
+paused, here or at home. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, but the task console does not check it while the service is stopped, see
 [below](#two-computers-of-one-operator), so today only a chat of this computer directs. A supporting orchestrator does not direct, also one that another chat has replaced, and the statement
 calls it supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine that is not an own computer, whatever role it has
 here. For a message of such a chat, of any sender that did not join through a connector, and of a chat whose access was
@@ -525,7 +525,7 @@ read again is one of any paired machine, and one under his name says that the co
 now. A task from an orchestrator to a builder has the same tier. When the operator has removed that limit since, it is A. Only tiers and role communication limits of this computer count, and nothing that another computer says about its own. When only an own computer has the limit, it is A too.
 At every tier `means` and `tierMeans` leave spending and uploads to the operator, because a task of these kinds never starts without a profile.
 For a copy `orchestrator` is `false` and `limit` is `null`, whoever sent it, and the statement begins by saying that it is a copy of a message to someone else.
-No name, claim or word of the sender or of its computer is part of `statement` or `limit`. The name of an own computer is only in `computer`. `name` is the label that the operator typed.
+No name, claim or word of the sender or of its computer is part of `statement` or `limit`. The name of an own computer is only in `computer`. `name` is the label that the operator typed, and for a chat of an own computer the one that this computer sent.
 
 ## States
 
@@ -1019,6 +1019,7 @@ the machine remove the mark too. Pairing again does not bring it back.
 | Wakes | His message from the other computer wakes a chat past the limits on wakes, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. The computer where he wrote says only that the message waits there. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
 | A chat whose working session has ended | His message to it is refused and not stored. The computer where he wrote says so |
 | Places | 10 of his messages from other computers can wait for one chat, next to those that he wrote here |
+| Stored in an hour | 240 of his messages from one computer, whatever becomes of them. The next ones are refused with `own_limit` and not stored, and the computer where he wrote them says to send them again later. What counts is when they arrived, also over a restart. Ten for each of 16 chats that arrive together after a lost link are 160, so what a person writes does not reach it. Of the 100 newest messages on the page at most 50 are from other computers. The others are in History |
 
 These stay on each computer as before: its freeze, its pauses, its limits of messages
 and wakes with what lifts them, its approvals and settings, and its trust in other machines. Only home
@@ -1099,6 +1100,12 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   stopped chains again and wake chats past the limits on wakes, together as often as
   the operator allows here. With no limit neither stops him, and a pause, waking turned
   off, removing the mark or Freeze must.
+- **Fill the store and push messages off the page.** In the operator's name he can store up to 240 messages an hour, and
+  these take at most half of the 100 places on the page. All own computers share that half. His chats have no such limit
+  for an hour. Only the limits of chains and of each agent stop them, and he can start both again as often as
+  the operator allows here. With eight chats and one role communication limit he can store 50 messages a minute. Answers of his chats to a
+  message of the operator come on top. Messages that the
+  operator wrote here are then not on the page any more. Everything stays in the store, and History shows it all.
 - Read the answers of chats here to such messages.
 - **End approvals that were given here**, 20 times a minute, and a few times more
   for each chat that he has here by taking its tier, its time or its working session away,

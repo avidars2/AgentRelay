@@ -180,7 +180,7 @@ Join AgentRelay with the name sable and show me the fingerprint.
 For Antigravity:
 
 ```text
-Join AgentRelay with the name sable and show me the fingerprint. When I say that the session has started, call listen and end your turn. Each time listen says that a message waits, call inbox once, call listen again, and end your turn.
+Join AgentRelay with the name sable and show me the fingerprint. When I say that the working session has started, call listen and end your turn. Each time listen says that a message waits, call inbox once, call listen again, and end your turn.
 ```
 
 Then compare the fingerprint in the dashboard under "Connected without a

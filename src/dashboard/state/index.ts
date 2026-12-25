@@ -54,7 +54,7 @@ export type StateOptions = {
   own?: { machine(id: string): Machine["own"]; agent(id: string): Pick<Agent, "home" | "keptHere">;
     client(fingerprint: string, joined: string | undefined): Pick<Client, "keptBefore">; view(): NonNullable<WorkspaceView["own"]> };
   // How each agent is woken. report() is asked once for each rebuild.
-  wakes?: { report(): (agent: string) => Report; waking(): Waking };
+  wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // The role prompts of now, and their bounds.
   rolePrompts?(): NonNullable<WorkspaceView["rolePrompts"]>;
   // What the owner of working sessions knows about them. Asked once for each rebuild, with
@@ -119,6 +119,7 @@ export function createStateProvider(options: StateOptions): StateProvider {
     const name = agents.find(agent => agent.id === builder?.session)?.name ?? null;
     const listed = messages.list(limits.messages);
     const shown = listed.slice(-limits.messages);
+    const hadWake = options.wakes?.hadWake?.();
     const chains = messages.chains?.();
     const textWait = messages.textWait?.();
     const until = chains?.unattended?.until ?? null;
@@ -128,7 +129,8 @@ export function createStateProvider(options: StateOptions): StateProvider {
       mode: "live", now, frozen: facts.policy.frozen, machines: devices.list().map(row => ({ ...machine(row), ...options.own && !row.host && { own: options.own.machine(row.id) } })),
       clients: waiting, agents, tasks: rows,
       approvals: rows.flatMap((task, index) => approval(task, facts.tasks[index]!, name, agents, facts.routes) ?? []),
-      messages: structuredClone(shown),
+      messages: structuredClone(shown).map(message => message.writtenOn !== undefined && message.deliveries.some(({ agent, state }) =>
+        state === "queued" && hadWake?.(agent, message.id)) ? { ...message, hadWake: true as const } : message),
       omitted: { tasks: facts.omitted, messages: (messages.count?.() ?? listed.length) - shown.length },
       routes: facts.routes, ...chains && { chains }, ...textWait && { textWait: { ...textWait, waitingSince: texts?.since ?? [] } }, ...options.wakes && { waking: options.wakes.waking() }, ...options.own && { own: options.own.view() },
       ...options.rolePrompts && { rolePrompts: options.rolePrompts() },

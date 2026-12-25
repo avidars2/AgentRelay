@@ -78,7 +78,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   timers: Timers;
   messages: Pick<MessageService, "waiting" | "waitingFor" | "waitingFromOperator" | "waitingFromOwn" | "onChange">;
   // How often his messages from another computer may still pass a limit.
-  own: Pick<OwnComputers, "mayWake" | "hasWoken" | "lift" | "notWoken" | "roomAt">;
+  own: Pick<OwnComputers, "mayWake" | "hasWoken" | "woken" | "lift" | "notWoken" | "roomAt">;
   transport: Pick<ClientTransport, "onWaiting">;
   kinds: Pick<Kinds, "of">;
   stopOf(agent: string): Stop | null;
@@ -465,6 +465,13 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       if (until) return { until: clockOf(until) };
       store.dropFolder(folder);
       return kept[0]!;
+    },
+
+    // Whether a chat was woken for a message already, so that it lifts no limit any more.
+    // Asked once for each view, and the store only when such a message waits.
+    hadWake(): (agent: string, message: string) => boolean {
+      let woken: Set<string> | undefined;
+      return (agent, message) => (woken ??= own.woken()).has(message) || !store.fresh(agent, [message], ["refused"]).length;
     },
 
     // For the view.

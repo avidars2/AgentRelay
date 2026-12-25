@@ -314,7 +314,7 @@ test("a view that leaves out rows says so beside the counts and calls nothing ne
     vi.spyOn(source, "snapshot").mockImplementation(async () => ({ ...await all(), omitted: { tasks: 3, messages: 1 } }));
   });
   await slider();
-  expect(screen.getByText(/leaves out 3 older tasks and 1 older message/)).toBeVisible();
+  expect(screen.getByText(/leaves out 3 older tasks and 1 message/)).toBeVisible();
   expect(bay("Other open work")).toHaveTextContent("this view leaves out older work and messages");
 });
 
