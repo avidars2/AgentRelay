@@ -178,6 +178,14 @@ test("the session of one transport gets nothing at the door of another", async t
   assert.deepEqual([calls, state.queries], [[], []]);
   // Neither was signed out by the other door.
   assert.deepEqual([ways.local.history(near, "").status, ways.relay.history(far, "").status], [200, 200]);
+  // At its own door each one is named as the sender of its action.
+  const origins: ActionOrigin[] = [];
+  const { submit } = provider;
+  provider.submit = (input, origin) => { origins.push(origin); return submit(input, origin); };
+  assert.equal((await ways.local.submit(near, { value: freeze }, () => {})).status, 200);
+  assert.equal((await ways.relay.submit(far, { value: freeze }, () => {})).status, 200);
+  assert.deepEqual(origins, [{ transport: "local", session: near.id }, { transport: "relay", session: far.id }]);
+  calls.length = 0;
   // After a stop every door refuses everything, also what signs in later.
   const link = access.mint();
   access.stop();
@@ -367,7 +375,8 @@ test("nothing that the other side sends sets the origin or opens a way round the
   await far.reply();
   await call(host, paths.intents, json(claimed, { ...page.write, "x-agentrelay-transport": "relay" }));
   assert.deepEqual(actions.calls, [claimed, claimed]);
-  assert.deepEqual(origins, [{ transport: "relay", session: session.id }, { transport: "local", session: origins[1]!.session }]);
+  // The id of the local session cannot be reached from here. The test of the two doors compares it.
+  assert.deepEqual([origins.length, origins[0], origins[1]!.transport], [2, { transport: "relay", session: session.id }, "local"]);
   assert.notEqual(origins[1]!.session, session.id);
   assert.ok(!JSON.stringify(origins).includes(page.proof));
   // Two browsers on one transport keep their own names.
