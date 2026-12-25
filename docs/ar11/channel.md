@@ -9,9 +9,10 @@ Follow the [AR11 brief](../milestones/AR11.md) and the
 
 Nothing in the product uses this yet. There are this document, the shared values in
 [`channel.ts`](../../dashboard/src/live/contracts/channel.ts), the
-[test vectors](#test-vectors), and the code without a network of both ends and of the relay: the
+[test vectors](#test-vectors), the code of both ends without a network, and the relay: the
 browser's end in `dashboard/src/live/remote/`, the service's in `src/dashboard/remote/` and the
-relay's core in `relay/`. No code joins them yet, and nothing listens for a connection.
+relay in `relay/`. The relay can run [as its own app](#the-relay-as-its-own-app). No code joins the
+two ends to it yet, and nothing in the product starts it.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).
@@ -743,7 +744,8 @@ them: only a sealed `bye` is a goodbye of the service.
 | 4500 to 4599 | Browser | Free for the service. None has a meaning yet |
 
 In `close` the service may give 1000 and 4500 to 4599. A browser that is cut for the memory it takes
-gets no code. Neither does one that goes on sending after its end, beyond its rate or its sizes.
+gets no code. Neither does one that goes on sending after its end, beyond its rate or its sizes, or either side
+after [too many pings](#limits-of-the-app).
 Where a code is sent, the relay cuts the socket if it is still open 5,000 ms later, or 30,000 ms
 later after a `close` of the service, because a goodbye may still be on its way on a slow line.
 
@@ -792,6 +794,76 @@ A place is free again when the service sent `close` or the relay has handed `clo
 rates fill evenly up to their most, by the steady clock. A connection that was refused with 503
 takes nothing from the rate. The relay cannot read frames, so the rate is all that junk costs an
 admitted browser here. The service ends it at the first text that may not come.
+
+### The relay as its own app
+
+The relay speaks plain HTTP/1.1. Something in front of it ends TLS. These rules stand beside
+[Q1 to Q3](#asking-for-a-challenge) and those of an [upgrade](#where-an-upgrade-request-goes).
+
+**One connection, one answer.** Every answer also has the line `Connection: close`, and the connection
+ends after it. What else came on it is not looked at. The body of a request is never read. A refusal
+has `Content-Length: 0` and `Cache-Control: no-store`, and besides these only the lines that this
+document names.
+
+**Q1 also covers the target.** One that does not begin with `/` names a host itself, as in
+`GET https://...` or `CONNECT`. It gets 421, whatever `Host` says.
+
+**A request that is no right HTTP** gets 400, also one with a header that is folded over two lines. One
+that is too large gets 431, and one that is too slow 408. No `Host` was looked at then, and the answer
+is as empty as every other refusal.
+
+**An upgrade** is a request with exactly one `Upgrade: websocket`. An upgrade to something else counts as
+an ordinary request. After the target and the method, and before the offered names and the claim, the
+relay checks that there is exactly one right `Sec-WebSocket-Key`, exactly one
+`Sec-WebSocket-Version` with 13, and neither `Content-Length` nor `Transfer-Encoding`. Else the answer is
+400. So nothing of a claim or a rate is used up by a request that could not become a WebSocket.
+The claim and the origin count only when each comes in exactly one line.
+
+**Behind a proxy**, if the configuration says so, a request came over https only when it has exactly
+one `X-Forwarded-Proto` with `https` or `wss`. Every other one gets 308 to `https://` with the relay's
+name, right after Q1, also an upgrade. The address in it has the target of the request only if
+the relay serves that target. Otherwise it is `/`. Without that configuration the relay does not read the
+header. It reads no other header of a proxy. It neither uses nor keeps the address of a client.
+
+**The page.** The relay reads the folder of the built page once, at its start, and serves each file under
+its exact path. The page itself is at `/` only. There is no decoding, no query and no list of files.
+Any other path gets 404, and any other method than `GET` 405. A link, a kind of file that it does not
+know or a page that is no fresh build keeps the relay from starting. Files whose name begins with a
+dot are left out. If the page lies on another host, every path of a page is a 404.
+
+The page names the relay and its rooms in two tags, `agentrelay-relay` with the address of the
+WebSocket and `agentrelay-workspace` with the workspace ids, separated by spaces. Its first tag is its
+policy. Each file comes with these headers:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | `default-src 'none'`, only the own origin for scripts, styles, pictures, fonts and the manifest, no worker, no base, no form, no frame around it, and `connect-src` with the relay's WebSocket alone |
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Strict-Transport-Security` | `max-age=31536000` |
+| `Cache-Control` | `no-store`. For the files under `assets/`, which are named after their content, `private, max-age=31536000, immutable` |
+
+#### Limits of the app
+
+| Limit | Value | Beyond it |
+| --- | --- | --- |
+| Time for the headers of a request | 5,000 ms, looked at every 1,000 ms | 408 |
+| Time for an answer to leave | 30,000 ms | The connection is cut |
+| Target and headers of a request | 24,576 bytes together | 431 |
+| Connections that are no WebSocket | 256 | The oldest of them is cut |
+| WebSockets | 3,840 | 503 |
+| Connections in all | 4,352 | The new one is closed without an answer |
+| Pings and pongs of one WebSocket | 10 at once, and one more for every second | It is cut without a code |
+| Pieces of one message | 64 frames, and 1,024 parts as they come from the network | 4102, or 4001 for the service |
+
+There is no limit for each address. Behind a proxy all clients have the same one, a mobile network
+puts many people behind one, and an attacker can have very many.
+
+A frame that is no right WebSocket frame, and a message above the limit of the library, get the same
+code as a message that is too long. A side that has closed and does not end its connection is cut
+5,000 ms later.
 
 ## What the relay sees
 

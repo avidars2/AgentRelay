@@ -1,0 +1,219 @@
+// #48, step 4a. What the core of the relay relies on in `ws`, and the relay's WebSockets: sizes,
+// pings and ends. Every server and client is on loopback with a free port. No program is started.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { test, type TestContext } from "node:test";
+import { WebSocketServer, type WebSocket } from "ws";
+import { claimHeader, subprotocols } from "../dashboard/src/live/contracts/channel.js";
+import { httpLimits } from "../relay/src/limits.js";
+import { closeCodes, encode, relayLimits } from "../relay/src/wire.js";
+import {
+  arrive, browser, claimFor, dial, eventually, name, pageOrigin, offerOf, pair, requestText, service, startRelay, upgradeLines
+} from "./ar11-relay-app-kit.js";
+import { bytesOf, entry, made } from "./ar11-relay-kit.js";
+
+// A server with nothing but the library.
+async function library(t: TestContext, taken: (socket: WebSocket, inTurn: () => boolean) => void) {
+  const sockets = new WebSocketServer({ noServer: true, perMessageDeflate: false });
+  const server = createServer();
+  server.on("upgrade", (req, socket, head) => {
+    let turn = true;
+    sockets.handleUpgrade(req, socket, head, ws => taken(ws, () => turn));
+    turn = false;
+  });
+  t.after(() => {
+    for (const socket of sockets.clients) socket.terminate();
+    server.closeAllConnections();
+    return new Promise(done => server.close(done));
+  });
+  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
+  return (server.address() as AddressInfo).port;
+}
+// One masked frame of a client. The mask is zero, so the bytes stay as they are.
+function frame(first: number, bytes: Uint8Array = new Uint8Array(0)) {
+  const { length } = bytes;
+  const size = length < 126 ? [0x80 | length] : [0x80 | 126, length >> 8, length & 255];
+  return Buffer.concat([Buffer.from([first, ...size, 0, 0, 0, 0]), bytes]);
+}
+const binary = 0x82;
+const ping = 0x89;
+
+test("the library answers an upgrade in the same turn, and a frame in the same packet comes after it", async t => {
+  const seen: unknown[] = [];
+  const port = await library(t, (socket, inTurn) => {
+    seen.push(inTurn());
+    socket.on("message", data => seen.push(inTurn(), (data as Buffer).toString()));
+  });
+  const one = dial(t, port);
+  await one.open;
+  one.socket.write(Buffer.concat([Buffer.from(requestText("GET / HTTP/1.1", ["Host: a", ...upgradeLines])), frame(binary, Buffer.from("first"))]));
+  await eventually(() => seen.length === 3, "the frame has come");
+  assert.deepEqual(seen, [true, false, "first"]);
+  assert.ok(one.got().startsWith("HTTP/1.1 101 "));
+});
+
+test("after pause() a socket gives at most what was read already", async t => {
+  const size = 1_000;
+  let after = 0;
+  let paused: WebSocket | null = null;
+  const port = await library(t, socket => socket.on("message", data => {
+    if (paused) after += (data as Buffer).length;
+    else (paused = socket).pause();
+  }));
+  const one = dial(t, port, requestText("GET / HTTP/1.1", ["Host: a", ...upgradeLines]));
+  await eventually(() => one.got().includes("\r\n\r\n"), "it is open");
+  const many = Buffer.concat(Array.from({ length: 4_000 }, () => frame(binary, bytesOf(size))));
+  one.socket.write(many);
+  await eventually(() => paused !== null, "it is paused");
+  await new Promise(done => setTimeout(done, 300));
+  assert.ok(one.socket.writableLength > 0, "the rest still waits at the sender");
+  assert.ok(after > 0 && after <= 65_536, `${after}`);
+  // The relay stops reading at 131,072, less one message, so its second limit is not reached.
+  assert.ok(relayLimits.waitingService + 65_536 < relayLimits.waitingServiceMost);
+  paused!.resume();
+  await eventually(() => after === 3_999 * size, "the rest comes after resume()");
+});
+
+test("bytes pass both ways, also when the service reads late and the relay pauses the browser", async t => {
+  const { port, relay } = await startRelay(t);
+  const { home, page, n } = await pair(t, port);
+  page.socket.send(bytesOf(33_813, 9));
+  await home.until(() => home.items().some(item => item.kind === "data"));
+  assert.deepEqual(home.items().find(item => item.kind === "data"), { kind: "data", n, bytes: Buffer.alloc(33_813, 9) });
+  home.say({ kind: "data", n, bytes: bytesOf(65_535, 8) });
+  await page.until(() => page.heard.length === 2);
+  assert.deepEqual(page.heard[1], Buffer.alloc(65_535, 8));
+  home.socket.pause();
+  for (let i = 0; i < 14; i++) page.socket.send(bytesOf(33_000, i));
+  await eventually(() => page.socket.bufferedAmount === 0, "it has left the browser");
+  home.socket.resume();
+  await home.until(() => home.items().filter(item => item.kind === "data").length === 15);
+  assert.deepEqual(home.items().filter(item => item.kind === "data").slice(1).map(item => item.bytes[0]), Array.from({ length: 14 }, (_, i) => i));
+  assert.equal(page.socket.readyState, 1);
+  home.say({ kind: "close", n, code: 1000 });
+  assert.deepEqual(await page.closed, { code: 1000, reason: "" });
+  await eventually(() => relay.counts().browsers === 0 && relay.counts().connections === 1, "its connection is gone");
+});
+
+test("too long, a text, or no right frame: the code is the document's and not the library's", async t => {
+  const raw = (client: { socket: WebSocket }) => (client.socket as unknown as { _socket: { write(bytes: Uint8Array): void } })._socket;
+  const bad: ((client: { socket: WebSocket }, most: number) => void)[] = [
+    ({ socket }, most) => socket.send(bytesOf(most + 1)),
+    ({ socket }, most) => socket.send(bytesOf(most + 2)),
+    ({ socket }) => socket.send(bytesOf(200_000)),
+    ({ socket }) => socket.send("text"),
+    client => raw(client).write(frame(0xc2, bytesOf(4))),
+    client => raw(client).write(frame(0x81, Uint8Array.of(0xff, 0xff))),
+    client => raw(client).write(frame(0x83)),
+    // Without a mask, as only a server may send.
+    client => raw(client).write(Uint8Array.of(binary, 1, 7)),
+    // More pieces than one message may have.
+    client => raw(client).write(Buffer.concat([frame(0x02, bytesOf(1)), ...Array.from({ length: httpLimits.fragments }, () => frame(0x00))]))
+  ];
+  for (const [i, send] of bad.entries()) {
+    const { port, relay } = await startRelay(t);
+    const { page, home } = await pair(t, port);
+    send(page, relayLimits.fromBrowser);
+    assert.deepEqual([i, (await page.closed).code], [i, closeCodes.badMessage]);
+    send(home, relayLimits.fromService);
+    assert.deepEqual([i, (await home.closed).code], [i, closeCodes.badEnvelope]);
+    await eventually(() => relay.counts().connections === 0, "no connection stays");
+  }
+});
+
+test("a message in as many pieces as allowed arrives whole", async t => {
+  const { port } = await startRelay(t);
+  const { home, page } = await pair(t, port);
+  const { _socket: socket } = page.socket as unknown as { _socket: { write(bytes: Uint8Array): void } };
+  const { fragments } = httpLimits;
+  for (let i = 0; i < fragments; i++) socket.write(frame((i === 0 ? 0x02 : 0) | (i === fragments - 1 ? 0x80 : 0), Uint8Array.of(i)));
+  await home.until(() => home.items().some(item => item.kind === "data"));
+  assert.deepEqual(home.items().flatMap(item => item.kind === "data" ? [...item.bytes] : []), Array.from({ length: fragments }, (_, i) => i));
+});
+
+test("a message in too many parts of the network's stream ends the connection", async t => {
+  const { port } = await startRelay(t, {}, { chunks: 4 });
+  const { page } = await pair(t, port);
+  const { _socket: socket } = page.socket as unknown as { _socket: { write(bytes: Uint8Array): void } };
+  socket.write(frame(binary, bytesOf(100)).subarray(0, 20));
+  const drip = setInterval(() => socket.write(Uint8Array.of(7)), 10);
+  const { code } = await page.closed;
+  clearInterval(drip);
+  assert.equal(code, closeCodes.badMessage);
+});
+
+test("ten pings and pongs at once are answered or ignored, and one more cuts either side", async t => {
+  const { port, relay, log } = await startRelay(t);
+  for (const kind of ["ping", "pong"] as const) for (const side of ["home", "page"] as const) {
+    const both = await pair(t, port);
+    const { socket, closed } = both[side];
+    let pongs = 0;
+    socket.on("pong", () => pongs++);
+    for (let i = 0; i < httpLimits.pingsAtOnce; i++) socket[kind]();
+    // What comes after them shows that they were taken.
+    if (side === "home") both.home.say({ kind: "data", n: both.n, bytes: Uint8Array.of(2) });
+    else socket.send(Uint8Array.of(2));
+    if (side === "home") await both.page.until(() => both.page.heard.length === 2);
+    else await both.home.until(() => both.home.items().some(item => item.kind === "data"));
+    if (kind === "ping") await eventually(() => pongs === httpLimits.pingsAtOnce, "each ping has its pong");
+    for (let i = 0; i < 3; i++) socket[kind]();
+    assert.equal((await closed).code, 1006, `${kind} ${side}`);
+    both.home.socket.terminate();
+    await eventually(() => relay.counts().connections === 0, "both are gone");
+  }
+  await relay.stop();
+  assert.ok(log.some(item => item.event === "refused" && item.kind === "tooFast" && item.times === 4));
+});
+
+test("a browser that goes on after its end is cut: by its messages and by its pings", async t => {
+  const { port, relay } = await startRelay(t);
+  for (const send of [(socket: { write(bytes: Uint8Array): void }) => socket.write(frame(binary, bytesOf(1_000))), (socket: { write(bytes: Uint8Array): void }) => socket.write(frame(ping))]) {
+    const knock = made("knock goes on");
+    const home = await service(t, port, entry(knock));
+    // A client that never answers a close and never leaves.
+    let stubborn = dial(t, port);
+    await arrive(async () => {
+      stubborn = dial(t, port, requestText("GET / HTTP/1.1", [`Host: ${name}`, ...upgradeLines, `Origin: ${pageOrigin}`, `Sec-WebSocket-Protocol: ${offerOf(knock).join(", ")}`]));
+      await eventually(() => stubborn.got().includes("\r\n\r\n"), "an answer");
+      return { status: Number(stubborn.got().split(" ")[1]) };
+    });
+    stubborn.socket.removeAllListeners("end");
+    const n = await home.admit(home.opened().length || 1);
+    const before = stubborn.got().length;
+    home.say({ kind: "close", n, code: 1000 });
+    await eventually(() => stubborn.got().length > before, "the close has come");
+    const started = performance.now();
+    const drip = setInterval(() => { for (let i = 0; i < 10 && stubborn.socket.writable; i++) send(stubborn.socket); }, 5);
+    await stubborn.ended;
+    clearInterval(drip);
+    assert.ok(performance.now() - started < 4_000);
+    home.socket.close();
+    assert.equal((await home.closed).code, 1005);
+    await eventually(() => relay.counts().connections === 0, "all are gone");
+  }
+});
+
+test("whoever says goodbye and stays is cut, and its place is free then", async t => {
+  const { port, relay } = await startRelay(t);
+  const home = dial(t, port, requestText("GET / HTTP/1.1", [`Host: ${name}`, ...upgradeLines, `Sec-WebSocket-Protocol: ${subprotocols.room}`, `${claimHeader}: ${await claimFor(t, port)}`]));
+  home.socket.removeAllListeners("end");
+  await eventually(() => home.got().includes("\r\n\r\n"), "it is open");
+  home.socket.write(frame(0x88, Uint8Array.of(3, 232)));
+  const started = performance.now();
+  await eventually(() => relay.counts().connections === 0, "the relay has cut it");
+  const ms = performance.now() - started;
+  assert.ok(ms >= relayLimits.closeMs - 100 && ms < relayLimits.closeMs + 3_000, `${ms}`);
+  assert.equal(relay.counts().rooms, 0);
+});
+
+test("a first frame in the packet of the upgrade reaches the core", async t => {
+  const { port, relay } = await startRelay(t);
+  const one = dial(t, port);
+  await one.open;
+  const text = requestText("GET / HTTP/1.1", [`Host: ${name}`, ...upgradeLines, `Sec-WebSocket-Protocol: ${subprotocols.room}`, `${claimHeader}: ${await claimFor(t, port)}`]);
+  const knock = made("knock early");
+  one.socket.write(Buffer.concat([Buffer.from(text), frame(binary, encode({ kind: "knocks", entries: [entry(knock)] }))]));
+  await eventually(() => relay.counts().rooms === 1, "it has the room");
+  assert.equal((await browser(t, port, knock)).status, 101);
+});

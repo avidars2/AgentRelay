@@ -13,7 +13,9 @@ import {
 // Kinds of refusals and of ends that the log counts. None names a room, a browser or a value.
 export type Refused = "names" | "origin" | "noService" | "knock" | "limit" | "otherVersion" | "socketGone"
   | "claim" | "oldClaim" | "claimsTooOften" | "roomHeld"
-  | "notAdmitted" | "badMessage" | "tooFast" | "noPlace" | "slow" | "waiting";
+  | "notAdmitted" | "badMessage" | "tooFast" | "noPlace" | "slow" | "waiting"
+  // Decided by the server around the core, before it is asked.
+  | "otherName" | "plainHttp" | "path" | "method" | "badRequest" | "connections";
 export type LinkEnd = "replaced" | "closed" | "badEnvelope" | "silent" | "numbersUsed" | "relayStops";
 export type LogEntry =
   | { event: "started" } | { event: "stopped" }
