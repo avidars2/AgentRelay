@@ -39,7 +39,7 @@ export function route({ tx }: Step, intent: Body<"route">): Committed {
   const { from, to } = intent;
   const result = command(tx, { op: "route", from, to, tier: intent.tier });
   return { target: `${from}>${to}`, result: policyOf(result),
-    summary: intent.tier ? `Work from ${from} to ${to} is limited to tier ${intent.tier}.`
+    summary: intent.tier ? `The role communication limit from ${from} to ${to} is tier ${intent.tier} now.`
       : `There is no role communication limit from ${from} to ${to} now.` };
 }
 

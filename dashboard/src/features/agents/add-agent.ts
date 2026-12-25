@@ -113,8 +113,8 @@ const again = (clear: string): SetupStep => ({
 const routes: SetupStep = {
   text: "When you start the working session, “Let it write to and hear from” adds the role communication limits for both directions. To do it later, " +
     "or for two chats that have a working session, open Approvals, go to “Role communication limits” and press “Add limit” once " +
-    "for each direction, from the role of the one to the role of the other, with tier B or C. This is the role communication limit that " +
-    "messages need. Without it, or with tier A, no message goes, and no reply either."
+    "for each direction, from the role of the one to the role of the other, with tier B or C. Messages need this limit. " +
+    "Without it, or with tier A, no message goes, and no reply either."
 };
 // What a person may allow in the client. This is advice, and the owner has yet to confirm
 // it. The guide and connector.md say the same. reads: the tools that only read, wait or say

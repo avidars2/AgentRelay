@@ -18,3 +18,7 @@ export const held = {
   ended: "The working session of this agent has ended. Extend it or start a new one, then connect its text session again.",
   lost: "This agent has no usable text session now. This message waits for a new one, until it is older than a message may be."
 } as const;
+
+// What the service wrote for busy before its words changed. A row that waits
+// keeps it until the service tries again to hand that message over.
+export const busyBefore = "The session is answering an earlier text. This one waits its turn.";

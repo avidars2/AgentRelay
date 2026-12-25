@@ -1,7 +1,7 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
 import { usedUp, waitLimit, type Tone } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
-import { held } from "../../shared/held";
+import { busyBefore, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 import { reachOfYours } from "../../shared/own-text";
 
@@ -109,7 +109,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const earlier = new Set(view.messages.flatMap(message => message.deliveries)
     .flatMap(item => item.agent === agent.id && item.state === "queued" ? item.reason ?? [] : []));
   return earlier.has(held.frozenThere) ? waits("its machine is frozen", held.frozenThere)
-    : earlier.has(held.sent) || earlier.has(held.busy) ? waits("an earlier message is not answered yet", held.busy) : null;
+    : [held.sent, held.busy, busyBefore].some(reason => earlier.has(reason)) ? waits("an earlier message is not answered yet", held.busy) : null;
 }
 
 // Why a message to a role waits, and for whom. Null while its primary works.

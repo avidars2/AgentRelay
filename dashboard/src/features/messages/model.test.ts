@@ -168,6 +168,9 @@ test("the reason that the service gives first is told first", () => {
   // Nothing is claimed about a contact that is not known.
   expect(barrier(there({ connected: null }), flint)).toBeNull();
   expect(barrier(queued(held.sent), flint)).toMatchObject(waits(held.busy));
+  expect(barrier(queued(held.busy), flint)).toMatchObject(waits(held.busy));
+  // A row from before the update holds the old words, and the hint says the new ones.
+  expect(barrier(queued("The session is answering an earlier text. This one waits its turn."), flint)).toMatchObject(waits(held.busy));
   expect(barrier(queued(held.sent, held.frozenThere), flint)).toMatchObject(waits(held.frozenThere));
   expect(barrier(queued(null), flint)).toBeNull();
   expect(barrier(queued(held.sent), { ...flint, id: "somebody" })).toBeNull();
