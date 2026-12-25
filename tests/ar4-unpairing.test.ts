@@ -372,7 +372,7 @@ test("a store that answers too late still forgets the machine, and the history s
 test("the same action twice at once is done once, also while the store keeps the first one waiting", slow, async t => {
   const { f, laptop, act, told } = await paired(t);
   const { calls } = await close(f);
-  const once = (both: Outcome[], code: string) => {
+  const once = (both: Outcome[], code: Parameters<typeof refused>[1]) => {
     assert.deepEqual(both.map(item => item.status).sort(), ["confirmed", "denied"]);
     refused(both.find(item => item.status === "denied")!, code);
   };
