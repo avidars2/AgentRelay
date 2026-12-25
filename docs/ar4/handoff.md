@@ -289,7 +289,7 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
     **Changed by the owner on 24 December 2026** for chats that join through the
     connector of AR12. Once AR12 is built, they may write to each other where a
     route allows it. For guests this decision stays. See the
-    [record](../adr/0002-existing-chats.md#1-text-between-agents-is-allowed-for-joined-chats).
+    [record](../adr/0002-existing-chats.md#1-messages-between-agents-are-allowed-for-joined-chats).
 
 **Text to guests**
 

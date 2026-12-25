@@ -1,7 +1,7 @@
 # Let existing chats join through a connector and be woken by their own client
 
 Avi wants the chats he already has open in VS Code to find the relay and
-message each other, whatever their model provider. AR4 can send text only
+message each other, whatever their model provider. AR4 can send messages only
 to a managed guest. This record holds the decisions for
 [AR12](../milestones/AR12.md), the reasons, and what was turned down.
 The brief has the parts, the threats and the checklist.
@@ -19,9 +19,9 @@ terminal sessions, and by the owner once in the panel.
 ## In short
 
 A chat's own client starts a small program, the connector. The connector
-proves a key to the service and gives the chat tools to send and read text.
-When a text waits for an idle chat, the chat's own client starts the turn.
-It is told only that a message waits. The chat then reads the text with a
+proves a key to the service and gives the chat tools to send and read messages.
+When a message waits for an idle chat, the chat's own client starts the turn.
+It is told only that a message waits. The chat then reads the message with a
 tool call. Its role prompt, which the operator sets, says what it does with it.
 
 ## Decisions
@@ -31,34 +31,34 @@ The reasons and the alternatives were written down afterwards from the brief,
 the issues and the test reports. Where those name no alternative, the plain
 opposite is given. His review should correct any that he sees differently.
 
-### 1. Text between agents is allowed for joined chats
+### 1. Messages between agents are allowed for joined chats
 
 *Answered by the owner, 24 December 2026.* Chats that joined through the
-connector may write to each other where a route allows it.
+connector may write to each other where a role communication limit allows it.
 
 - **Reason.** It is the purpose of the milestone. Decision 20 of the
   [AR4 handoff](../ar4/handoff.md#decisions-to-confirm) forbade it for two
-  reasons. A guest's session has no field for an author, and two agents
+  reasons. A guest's working session has no field for an author, and two agents
   could keep giving each other turns that nobody asked for. The connector
   names the sender, and the limits of decision 3 bound the turns.
-- **Turned down.** Allowing it for guests too. Their session still cannot
+- **Turned down.** Allowing it for guests too. Their working session still cannot
   name an author, so decision 20 stays for them.
 
 ### 2. A wake says one fixed thing
 
 *Answered by the owner, 24 December 2026.* The notice says that a message
-waits. It never holds the sender or the text.
+waits. It never holds the sender or the message.
 
 - **Reason.** Codex shows the notice as if the user had typed it. Whatever
   is in it would carry the user's authority.
-- **Turned down.** Putting the text or the sender's name in the notice. It
+- **Turned down.** Putting the message or the sender's name in the notice. It
   would save a tool call and let a sender speak as the user.
 
 ### 3. Waking is on, with limits
 
 *Answered by the owner, 24 December 2026.* It is on for an agent with a
-running session. The start values are 30 wakes per hour for each agent and
-a chain of at most 10 texts between agents without an action by the
+running working session. The start values are 30 wakes per hour for each agent and
+a chain of at most 10 messages between agents without an action by the
 operator. The primary orchestrator can ask for a budget, the operator sets
 the ceiling and the service enforces it. No agent raises its own limit.
 
@@ -74,7 +74,7 @@ the ceiling and the service enforces it. No agent raises its own limit.
 ### 4. Clients of the first version
 
 *Answered by the owner, 24 December 2026.* Claude Code and Codex with a
-wake. Antigravity joins, exchanges text and is reached by the next best way
+wake. Antigravity joins, exchanges messages and is reached by the next best way
 that item 12.1 finds. The test found one, see decision 11.
 
 - **Reason.** When this was answered, no route was known for Antigravity.
@@ -116,11 +116,11 @@ Codex and Antigravity as much as the test needs. No paid API and no credits.
   one conversation.
 - **Turned down.** Growing the adapter into the connector, or removing it.
 
-### 9. Text between two paired machines stays in AR12, as the last build item
+### 9. Messages between two paired machines stay in AR12, as the last build item
 
 *Answered by the owner, 24 December 2026.* It is item 12.7, issue #64.
 
-- **Reason.** It rests on the text route and the connector, so both come
+- **Reason.** It rests on the message transport and the connector, so both come
   first.
 - **Turned down.** Moving it to a later milestone, or building it earlier.
 
@@ -207,7 +207,7 @@ far as its tier allows, and to answer questions of others.
   each role or turns the reminder off.
 - **What it costs.** For a request in a message the tier is an instruction to the chat and no lock. An orchestrator that was
   misled can pass that on to a builder. The service names with each message of the orchestrator the lowest tier of the two
-  chats and the route between them, as for a task to a builder. *Confirmed by the owner,
+  chats and the role communication limit between them, as for a task to a builder. *Confirmed by the owner,
   24 December 2026.* A task to spend or upload never starts without a profile, so the chat is also told that these two always
   need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wakes and chains and the freeze bound the damage.
 - **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
@@ -218,7 +218,7 @@ far as its tier allows, and to answer questions of others.
 | Way | Why not |
 | --- | --- |
 | Claude Code channels | A research preview that needs a start flag. Not documented for the VS Code panel |
-| The message socket between Claude Code sessions | It exists for every chat, but the format of a message on it is not documented. It could change without notice |
+| The message socket between Claude Code chats | It exists for every chat, but the format of a message on it is not documented. It could change without notice |
 | A second process on an open conversation (`claude -p --resume`, `codex exec resume`, `agy -p --conversation`) | It does not reach the open chat and can lose messages. In the test, the open Antigravity terminal showed nothing of the turn that a second process ran |
 | A Codex server of our own | It cannot reach a chat that the extension holds. The extension starts a private server for each window |
 | Simulated keys, or driving the editor's window | It would act as the user in whatever has the focus, and no program could tell its text from the user's |
@@ -257,7 +257,7 @@ the panel. The longest idle time was about 11 minutes.
 | Claude Code, CLI 2.1.345 and the extension's bundled 2.1.357 | A mod in a plugin calls `$.prompt.submit` | 0.8 to 2.5 | The client refuses. The mod tries again after the user writes |
 | Claude Code, CLI 2.1.345 in a terminal, and the bundled 2.1.357 in a panel-like host | Second choice: a command hook with `asyncRewake` | 0.9 to 1.8 | A turn starts and does not read the inbox |
 | Codex, the extension's bundled 0.180.0-alpha.5.1 and CLI 0.179.0 | `codex queue --thread <id> --message <notice>`, without `--resume` | 2.4 to 11.5 | Not woken. The notice runs after the user's next turn |
-| Antigravity, `agy` 1.6.4 | The chat calls a `listen` tool set to `background: "always"`. Its turn ends. The client starts a turn when the tool returns | 3.4 to 4.8 | Not woken. The chat reads after the user's next text |
+| Antigravity, `agy` 1.6.4 | The chat calls a `listen` tool set to `background: "always"`. Its turn ends. The client starts a turn when the tool returns | 3.4 to 4.8 | Not woken. The chat reads after the user's next message |
 
 ### The built wake
 
@@ -267,11 +267,11 @@ own. [wake.md](../ar12/wake.md#what-was-seen) has the results. The owner then
 woken by the other.
 
 - **A first run found faults.** Claude Code did not load the plugin, and a patched copy of it spent a
-  turn about every two minutes with no text waiting, because the client moves a tool call to the
+  turn about every two minutes with no message waiting, because the client moves a tool call to the
   background after 120 seconds. In Antigravity a freeze, a pause and a stop of the service each
   ended the listening and cost a turn.
 - **A second run with the corrected code found none.** Claude Code loaded the plugin as it is
-  installed. An idle chat spent no turn in almost 13 minutes, and texts woke it in 0.7 to 0.9
+  installed. An idle chat spent no turn in almost 13 minutes, and messages woke it in 0.7 to 0.9
   seconds. Antigravity went on listening through a pause, a freeze and a restart of the service.
   After a restart with another agent away, Codex was held back for ten minutes and then woken.
 - **Still untried**: the built wake in the panel of Antigravity, an hour or a night of idling, sleep of the computer, a
@@ -298,7 +298,7 @@ What follows for the build:
   seconds. The connector's listen tool stays open without a limit in Antigravity, and
   for 80 seconds in Claude Code, where the plugin calls it again. It renews
   that wait by itself, without a model turn. It uses the form of `wait` with
-  `"handover":false`, which ends with `"waiting"` and says only that a text
+  `"handover":false`, which ends with `"waiting"` and says only that a message
   waits. Nothing counts as delivered until the chat calls `inbox`.
 - **Settled while building.** The orchestrator, not the owner, settled three
   points: the Antigravity label, the two time limits, and that item 12.5
