@@ -84,7 +84,7 @@ const schema = z.discriminatedUnion("kind", [
   intent("write_limit", { limit: amount, ...policy }),
   intent("text_wait", { hours: amount, failing: z.int().min(0).max(1_000_000), ...policy }),
   // Only so long that the request stays small. The action names what is wrong with a text.
-  intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(6_000).nullable(), ...policy }),
+  intent("role_prompt", { role, promptVersion: version, prompt: z.string().max(rolePromptBounds.prompt + 4_000).nullable(), ...policy }),
   intent("role_reminder", { role, promptVersion: version, reminder: z.string().max(6_000).nullable(),
     every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),

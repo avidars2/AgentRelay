@@ -17,7 +17,7 @@ import { authenticate, Identity, send } from "../src/wire.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { chat, threadId, type Reply } from "./ar12-connector-kit.js";
 import { fakeChatService, rolePrompt } from "./ar12-fake-chat-service.js";
-import { cleanupChild, disposable } from "./helpers.js";
+import { cleanupChild, disposable, noStore } from "./helpers.js";
 
 const names = ["join", "status", "send", "inbox", "wait", "listen", "reply", "acknowledge",
   "task_list", "task_read", "task_create", "task_update", "report_usage"];
@@ -1053,7 +1053,8 @@ test("a secret of 32 bytes is always the same key", () => {
 });
 
 // The built program as a client starts it: an absolute path, another folder.
-// It joins without a name, so it never touches a credential store.
+// It joins without a name, so it never touches a credential store. If it did, it would
+// end with another exit code.
 test("the built connector works from another folder and ends with its client", async t => {
   const home = disposable(t);
   const state = join(home, "Library/Application Support/AgentRelay/ar3");
@@ -1061,7 +1062,7 @@ test("the built connector works from another folder and ends with its client", a
   const folder = join(home, "project");
   mkdirSync(folder);
   const token = "a-token-that-must-not-appear";
-  const child = spawn(process.execPath, [resolve("dist/src/connector/main.js")], { cwd: folder, stdio: "pipe",
+  const child = spawn(process.execPath, [...noStore(), resolve("dist/src/connector/main.js")], { cwd: folder, stdio: "pipe",
     env: { HOME: home, CLAUDE_CODE_SESSION_ID: "5b1e-77", CLAUDE_CODE_MESSAGING_TOKEN: token } });
   cleanupChild(t, child);
   let output = "";
@@ -1091,7 +1092,7 @@ test("the built connector works from another folder and ends with its client", a
 
   // The client leaves while the service has not answered yet.
   service.order.slowMs = 400;
-  const hasty = spawn(process.execPath, [resolve("dist/src/connector/main.js")], { cwd: folder, stdio: "pipe", env: { HOME: home } });
+  const hasty = spawn(process.execPath, [...noStore(), resolve("dist/src/connector/main.js")], { cwd: folder, stdio: "pipe", env: { HOME: home } });
   cleanupChild(t, hasty);
   hasty.stdin.write([{ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "x", version: "1" } } },
     { method: "notifications/initialized" }, { id: 2, method: "tools/call", params: { name: "join", arguments: {} } }]
@@ -1101,7 +1102,7 @@ test("the built connector works from another folder and ends with its client", a
   hasty.stdin.end();
   assert.deepEqual(await left, [0, null]);
 
-  const wrong = spawn(process.execPath, [resolve("dist/src/connector/main.js"), "--name", "Not A Name"], { cwd: folder, stdio: "ignore", env: { HOME: home } });
+  const wrong = spawn(process.execPath, [...noStore(), resolve("dist/src/connector/main.js"), "--name", "Not A Name"], { cwd: folder, stdio: "ignore", env: { HOME: home } });
   assert.deepEqual(await once(wrong, "exit"), [1, null]);
 });
 

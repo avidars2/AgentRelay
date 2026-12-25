@@ -2,5 +2,5 @@
 // the secrets behind it stay in the credential store of the platform.
 export { createDeviceProvider } from "./provider.js";
 export type { DeviceIntent, DeviceLog, DeviceMachine, DeviceOptions, DeviceService, Discover, IdentityWarning, Refusals } from "./provider.js";
-export { CredentialFailure, platformCredentialStore } from "./credentials.js";
+export { CredentialFailure, platformCredentialStore, removalStore } from "./credentials.js";
 export type { CredentialStore, Run } from "./credentials.js";

@@ -19,7 +19,8 @@ const sentences: Record<WarningEvent, (name: string, approved: string, other: st
   removed: (name, _, other, tries) => `The identity warning of ${name} about ${other} ended after ${tries}, because its trust was removed.`
 };
 
-// The record of identity warnings, for the history. The warning that is open
+// The record of identity warnings, for the history, and of what else the service
+// itself has to tell about a machine. The warning that is open
 // now stays with its machine.
 export function openWarnings(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS dash_device_warnings (
@@ -39,6 +40,12 @@ export function openWarnings(db: DatabaseSync) {
       add.run(at, "service", machine, "own", "", "", 0, summary);
     },
 
+    // The credential store kept the secret of a machine that the operator wanted to forget.
+    notForgotten(at: number, machine: string, name: string) {
+      add.run(at, "service", machine, "not_forgotten", "", "", 0,
+        `${name} was not forgotten. Its stored secret could not be removed. It stays without trust.`);
+    },
+
     // Newest first. The cursor is the number of the last row shown.
     history({ search, taskId, cursor, limit = 20 }: HistoryQuery): HistoryPage {
       if (taskId) return { entries: [], next: null };
@@ -46,14 +53,14 @@ export function openWarnings(db: DatabaseSync) {
       const before = cursor === undefined ? Number.MAX_SAFE_INTEGER : Number(cursor);
       // The task journal adds this function to the shared handle.
       const rows = search
-        ? db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? AND dash_matches(?, summary, CASE event WHEN 'own' THEN 'own_computer' ELSE 'identity_warning' END, actor, machine) " +
+        ? db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? AND dash_matches(?, summary, CASE event WHEN 'own' THEN 'own_computer' WHEN 'not_forgotten' THEN 'not_forgotten' ELSE 'identity_warning' END, actor, machine) " +
           "ORDER BY seq DESC LIMIT ?").all(before, search.toUpperCase().normalize("NFC"), size + 1)
         : db.prepare("SELECT * FROM dash_device_warnings WHERE seq<? ORDER BY seq DESC LIMIT ?").all(before, size + 1);
       const page = rows.slice(0, size);
       return {
         entries: page.map((row): HistoryEntry => ({
           id: `identity-${row.seq}`, at: Number(row.at), actor: String(row.actor), category: "device",
-          action: row.event === "own" ? "own_computer" : "identity_warning",
+          action: row.event === "own" ? "own_computer" : row.event === "not_forgotten" ? "not_forgotten" : "identity_warning",
           summary: String(row.summary), taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
           important: row.event !== "own"
         })),

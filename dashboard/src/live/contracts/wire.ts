@@ -12,7 +12,10 @@ export const paths = {
   history: "/api/history"
 } as const;
 export const proofHeader = "x-agentrelay-proof";
-export const limits = { intentBytes: 16_384, frameBytes: 1_048_576, historyPage: 50,
+export const limits = { intentBytes: 16_384,
+  // The action role_prompt alone. Room for 10,000 characters that JSON writes as six
+  // bytes each, and beside them for as much as intentBytes left beside 2,000 of them.
+  rolePromptBytes: 64_384, frameBytes: 1_048_576, historyPage: 50,
   // Most rows kept in a view. create is refused with capacity at openTasks.
   // Long text can still pass frameBytes. The service then keeps fewer closed
   // tasks and messages, and counts them in omitted.
@@ -45,7 +48,8 @@ export type ServerFrame =
 export type ClientFrame = { type: "resync" };
 // For a transport without HTTP. The event socket of the local page refuses all of these.
 // body is the text that POST of paths.intents takes, and query what paths.history
-// has after "?", so both ways pass the same checks. id joins the reply to its request. The
+// has after "?", so both ways pass the same checks. Only the size differs: body has at most
+// intentBytes here, also for a role prompt. id joins the reply to its request. The
 // operationId in body begins with the transport, see ActionOrigin.
 export type RequestFrame =
   | { type: "intent"; id: number; body: string }
