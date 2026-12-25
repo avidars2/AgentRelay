@@ -264,8 +264,14 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       // It spent nothing, so another agent may have its place in the total.
       soon();
     };
+    // It stays counted and is not asked again, because nobody knows what the program did.
+    const failed = () => {
+      if (closed) return;
+      store.fail(seq);
+      changed();
+    };
     const askCodex = codexQueue(program.program, process.env, undefined, path);
-    try { running.set(agent, askCodex(thread, notStarted)); } catch { notStarted(); }
+    try { running.set(agent, askCodex(thread, notStarted, failed)); } catch { notStarted(); }
   }
 
   // Looks at every text that waits. Called after anything that may have

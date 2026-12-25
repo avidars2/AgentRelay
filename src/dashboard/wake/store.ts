@@ -38,6 +38,8 @@ const outcomes: Record<WakeOutcome, string> = {
   asked: "The chat has not looked at its inbox yet.", read: "The chat looked at its inbox.",
   unread: "The chat did not look at its inbox within an hour.", refused: ""
 };
+// Kept as the reason of a wake that left. Nothing else gives one of those a reason.
+const programFailed = "The Codex program ended with a failure.";
 // The calendar day of this computer.
 function dayOf(at: number) {
   const date = new Date(at);
@@ -109,12 +111,14 @@ export function openWakeStore(db: DatabaseSync) {
   const sinceLook = "outcome='unread' AND route='codex' AND seq>coalesce((SELECT wake FROM dash_wake_looks AS l WHERE l.agent=dash_wakes.agent), 0)";
   const ignored = db.prepare(`SELECT COUNT(*) AS count FROM dash_wakes WHERE agent=? AND ${sinceLook}`);
   const refuseWake = db.prepare("UPDATE dash_wakes SET outcome='refused', reason=? WHERE seq=? AND outcome='asked'");
+  const failWake = db.prepare("UPDATE dash_wakes SET reason=? WHERE seq=? AND outcome<>'refused'");
   const refuseTexts = db.prepare("UPDATE dash_wake_texts SET state='refused' WHERE wake=?");
-  const days = db.prepare(`SELECT day, route, outcome, COUNT(*) AS count FROM dash_wakes WHERE agent=?1 AND day IN (
+  const days = db.prepare(`SELECT day, route, outcome, COUNT(*) AS count,
+      SUM(outcome<>'refused' AND reason IS NOT NULL) AS failed FROM dash_wakes WHERE agent=?1 AND day IN (
       SELECT DISTINCT day FROM dash_wakes WHERE agent=?1 ORDER BY day DESC LIMIT ${daysShown}
     ) GROUP BY day, route, outcome ORDER BY day DESC, route, outcome`);
   const page = db.prepare(`SELECT w.*, s.name FROM dash_wakes AS w LEFT JOIN dash_sessions AS s ON s.session=w.agent
-    WHERE seq<:before AND (:important=0 OR outcome IN ('refused', 'unread'))
+    WHERE seq<:before AND (:important=0 OR outcome IN ('refused', 'unread') OR (outcome='asked' AND reason IS NOT NULL))
       AND (:search IS NULL OR dash_matches(:search, 'wake', w.agent, s.name, route, outcome, reason))
     ORDER BY seq DESC LIMIT :limit`);
 
@@ -270,6 +274,8 @@ export function openWakeStore(db: DatabaseSync) {
     },
     // A wake that never left after all.
     refuse(seq: number, reason: string) { unit(() => { if (refuseWake.run(reason, seq).changes) refuseTexts.run(seq); }); },
+    // The Codex program of a wake ran and ended with a failure. Changes nothing that is counted.
+    fail(seq: number) { unit(() => { failWake.run(programFailed, seq); }); },
     // The chat called its inbox. False when that changes nothing about its wakes.
     read(agent: string) {
       if (!waited.has(agent)) return false;
@@ -308,7 +314,7 @@ export function openWakeStore(db: DatabaseSync) {
     },
     days(agent: string) {
       let rows = counted.get(agent);
-      if (!rows) counted.set(agent, rows = days.all(agent).map(row => ({ ...row })) as WakeCount[]);
+      if (!rows) counted.set(agent, rows = days.all(agent).map(({ failed, ...row }) => ({ ...row, ...failed && { failed } })) as WakeCount[]);
       return rows.map(row => ({ ...row }));
     },
 
@@ -327,9 +333,9 @@ export function openWakeStore(db: DatabaseSync) {
             summary: `${row.name ?? "An agent"}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${row.reason}`
               : route === "wait" ? "Handed the messages that waited to its open wait call. This counts as a wake."
               : route === "inbox" ? "Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake."
-              : `Asked for a turn through ${ways[route]}. ${outcomes[outcome]}`}`,
+              : `Asked for a turn through ${ways[route]}. ${row.reason ? `${row.reason} ` : ""}${row.reason && outcome === "asked" ? "The chat was probably not woken." : outcomes[outcome]}`}`,
             taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
-            important: outcome === "refused" || outcome === "unread"
+            important: outcome === "refused" || outcome === "unread" || (outcome === "asked" && row.reason !== null)
           };
         }),
         next: rows.length > size ? String(shown.at(-1)!.seq) : null
