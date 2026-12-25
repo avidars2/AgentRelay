@@ -38,7 +38,7 @@ test.each(["A", "B", "C", "D"])("design %s tells the days, hours and date of a s
   await user.click(await screen.findByRole("button", { name: "Build laptop" }));
   expect(row()).toHaveTextContent("6 d 23 h left");
   expect(row()).toHaveTextContent(new RegExp(`ends ${dated.source}`));
-  await user.click(within(row()).getByRole("button", { name: "Extend the session of Flint" }));
+  await user.click(within(row()).getByRole("button", { name: "Extend the working session of Flint" }));
   const dialog = within(screen.getByRole("dialog"));
   expect(screen.getByRole("dialog")).toHaveTextContent("6 d 23 h left");
   expect(screen.getByRole("dialog")).toHaveTextContent("This is shorter than the time left now.");
@@ -57,7 +57,7 @@ test.each(["A", "B", "C", "D"])("design %s tells the days, hours and date of a s
   const approvals = await open(design, "approvals");
   await approvals.user.click(within(await screen.findByRole("group", { name: "Tier of Flint" })).getByRole("button", { name: "Tier C" }));
   expect(screen.getByRole("dialog")).toHaveTextContent(
-    new RegExp(`The session has 6 d 23 h left and ends ${dated.source}\\. Tier C ends with it, unless you extend it\\.`));
+    new RegExp(`The working session has 6 d 23 h left and ends ${dated.source}\\. Tier C ends with it, unless you extend it\\.`));
   expect(screen.getByRole("button", { name: "Set tier C" })).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -67,6 +67,6 @@ test("the overview of A gives the days and hours, and B gives them for a paused 
   cleanup();
   const { submit } = await open("B", "overview");
   await act(async () => { await submit({ kind: "pause", agentId: "flint", paused: true }); });
-  expect(await screen.findByText(/Paused\. Session has 6 d 23 h left/)).toBeVisible();
+  expect(await screen.findByText(/Paused\. Working session has 6 d 23 h left/)).toBeVisible();
   expect(left({ now: 0 } as never, week - hour)).toBe("6 d 23 h left");
 });

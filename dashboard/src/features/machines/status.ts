@@ -61,7 +61,7 @@ export const connection = (machine: Machine): Status => machine.connected === nu
   : machine.connected
     ? { label: "Connected", tone: "ok", detail: "Reachable now. Being connected never renews a working session." }
     : { label: "Not connected", tone: expected(machine) ? "danger" : "neutral",
-        detail: expected(machine) ? "Not reachable now. Session clocks keep running while it is away."
+        detail: expected(machine) ? "Not reachable now. Working session clocks keep running while it is away."
           : "Not reachable now." };
 
 // Why no trust can change on this computer now, in the words of the service. Null
@@ -79,7 +79,7 @@ const soon = 1_800_000;
 export function sessionClock(view: WorkspaceView, session: WorkSession | null): Pick<Status, "label" | "tone"> {
   switch (sessionState(view, session)) {
     case "none": return { label: "No working session", tone: "neutral" };
-    case "expired": return { label: `Session expired ${ago(view, session!.expires)}`, tone: "warn" };
+    case "expired": return { label: `Working session expired ${ago(view, session!.expires)}`, tone: "warn" };
     case "paused": return { label: `Paused, ${left(view, session!.expires)}`, tone: "warn" };
     default: return { label: left(view, session!.expires), tone: session!.expires - view.now < soon ? "warn" : "ok" };
   }

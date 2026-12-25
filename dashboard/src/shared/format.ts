@@ -64,7 +64,7 @@ const agentText: Record<Agent["state"], [string, Tone]> = {
   waiting: ["Available", "neutral"], working: ["Working", "active"], offline: ["Offline", "danger"],
   "busy externally": ["Busy elsewhere", "neutral"], unresponsive: ["Not responding", "danger"],
   "usage limited": ["Out of quota", "warn"], paused: ["Paused", "warn"],
-  expired: ["Session expired", "warn"], unknown: ["Status unknown", "unknown"]
+  expired: ["Working session expired", "warn"], unknown: ["Status unknown", "unknown"]
 };
 export function agentStatus(agent: Pick<Agent, "state">) {
   const [label, tone] = agentText[agent.state];

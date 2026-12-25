@@ -325,8 +325,8 @@ export function openWakeStore(db: DatabaseSync) {
           return {
             id: `wake-${row.seq}`, at: Number(row.at), actor: "service", category: "authority", action: `wake ${outcome}`,
             summary: `${row.name ?? "An agent"}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${row.reason}`
-              : route === "wait" ? "Handed the texts that waited to its open wait call. This counts as a wake."
-              : route === "inbox" ? "Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake."
+              : route === "wait" ? "Handed the messages that waited to its open wait call. This counts as a wake."
+              : route === "inbox" ? "Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake."
               : `Asked for a turn through ${ways[route]}. ${outcomes[outcome]}`}`,
             taskId: null, revision: null, taskVersion: null, evidence: null, deliveries: null,
             important: outcome === "refused" || outcome === "unread"

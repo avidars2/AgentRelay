@@ -63,7 +63,7 @@ test("a revoked agent holds no role and is never reachable, and an ended session
   expect(reach(without, { kind: "role", role: "builder" }).agents).toEqual([]);
   expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
   const ended = { ...flint, session: { expires: view.now, paused: false } };
-  expect(barrier(view, ended)).toEqual({ never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` });
+  expect(barrier(view, ended)).toEqual({ never: true, short: "working session ended", text: `Cannot receive messages. ${held.ended}` });
   // What the client cannot do comes first. No session changes that.
   expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
     .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });
@@ -78,7 +78,7 @@ test("a message to a paused or used-up agent waits, and an ended session or no i
   // A limit that is not reported stops nothing.
   expect(barrier(near, { ...used, usage: { ...used.usage, limit: null } })).toBeNull();
   expect(barrier(view, { ...paused, session: { expires: view.now, paused: true } }))
-    .toMatchObject({ never: true, short: "session ended" });
+    .toMatchObject({ never: true, short: "working session ended" });
   expect(barrier(view, { ...paused, messaging: { available: false, reason: "No inbox." } })).toMatchObject({ never: true });
 });
 
@@ -94,11 +94,11 @@ test("a role without a working primary makes a message wait, and says for whom",
   expect(roleWait(view, "builder")).toBeNull();
   const flint = (change: object) => ({ ...view, agents: view.agents.map(agent => agent.id === "flint" ? { ...agent, ...change } : agent) });
   for (const without of [flint({ primary: false }), flint({ session: null })]) {
-    expect(roleWait(without, "builder")).toBe("No session is the primary builder now. A message waits for the next one. " +
+    expect(roleWait(without, "builder")).toBe("No chat is the primary builder now. A message waits for the next one. " +
       "If it still waits after two hours, it fails and is not sent.");
   }
   expect(roleWait(flint({ session: { expires: view.now, paused: false } }), "builder"))
-    .toMatch(/session of Flint has ended.*until you extend it or another session becomes primary builder.*after two hours/);
+    .toMatch(/session of Flint has ended.*until you extend it or another chat becomes primary builder.*after two hours/);
 });
 
 test("a chat of another computer does not end the wait for a primary builder or orchestrator", () => {
@@ -168,6 +168,9 @@ test("the reason that the service gives first is told first", () => {
   // Nothing is claimed about a contact that is not known.
   expect(barrier(there({ connected: null }), flint)).toBeNull();
   expect(barrier(queued(held.sent), flint)).toMatchObject(waits(held.busy));
+  expect(barrier(queued(held.busy), flint)).toMatchObject(waits(held.busy));
+  // A row from before the update holds the old words, and the hint says the new ones.
+  expect(barrier(queued("The session is answering an earlier text. This one waits its turn."), flint)).toMatchObject(waits(held.busy));
   expect(barrier(queued(held.sent, held.frozenThere), flint)).toMatchObject(waits(held.frozenThere));
   expect(barrier(queued(null), flint)).toBeNull();
   expect(barrier(queued(held.sent), { ...flint, id: "somebody" })).toBeNull();

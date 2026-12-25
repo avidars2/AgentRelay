@@ -38,7 +38,7 @@ export function sendGate(view: WorkspaceView, able: Capability, draft: Draft, to
   const secret = secretText(draft.text);
   const far = secret ? agents.filter(agent => !certainlyHere(view, agent)) : [];
   if (far.length) {
-    return { serious: true, gate: blocked(`This text looks like it holds ${secret}. Such a text is never sent to another computer, and ` +
+    return { serious: true, gate: blocked(`This message looks like it holds ${secret}. Such a message is never sent to another computer, and ` +
       `${far.map(agent => agent.name).join(", ")} ${far.length === 1 ? "is" : "are"} not on this one, or that is not known. ` +
       "Remove that part, or write to an agent on this computer.") };
   }

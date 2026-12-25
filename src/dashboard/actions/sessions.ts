@@ -86,7 +86,7 @@ export function extend({ tx }: Step, intent: Body<"session">, sessions: WorkingS
   need(held, "unknown_target", "That agent has no working session in this workspace.");
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(held.tier !== "C" || held.expires > tx.now || intent.confirmed, "confirmation_required",
-    "This session has ended. Confirm that the agent may work with few questions again.");
+    "This working session has ended. Confirm that the agent may work with few questions again.");
   sessions.extend(tx, intent.agentId, intent.durationMs);
   const { expires, role, tier } = confirmSession(tx, intent.agentId, intent.durationMs);
   if (role !== held.role || tier !== held.tier) throw Error("Session does not match the request");

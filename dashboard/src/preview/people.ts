@@ -42,12 +42,12 @@ function withMessages(state: State, agent: Agent, summary: string) {
 function session(state: State, id: string) {
   const agent = findAgent(state.view, id);
   need(agent, "unknown_target", "That agent is not in this workspace.");
-  need(agent.session, "unknown_target", `${agent.name} no longer has access. Start a new session for it instead.`);
+  need(agent.session, "unknown_target", `${agent.name} no longer has access. Start a new working session for it instead.`);
   return { agent, session: agent.session };
 }
 
 function checkDuration(ms: number) {
-  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed session lengths.");
+  need((sessionPresets as readonly number[]).includes(ms), "invalid", "Choose one of the listed working session lengths.");
 }
 
 // A session that lost access can no longer report, so its work is unknown. It
@@ -119,7 +119,7 @@ export function grant(state: State, body: Body<"grant">) {
   checkDuration(body.durationMs);
   const wake = body.wake && wakeSetting(state, body.wake);
   const machine = view.machines.find(item => item.id === client.machine);
-  need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a session on it.`);
+  need(!machine || machine.trust === "paired", "unavailable", `Trust ${machine?.name} before you start a working session on it.`);
   need(body.tier !== "C" || body.confirmed, "confirmation_required", "Confirm that this agent may work with few questions.");
   const name = body.name.trim();
   need(!readsAsOperator(name), "invalid", operatorName);
@@ -147,7 +147,7 @@ export function grant(state: State, body: Body<"grant">) {
   view.clients = view.clients.filter(item => item !== client);
   if (first) makePrimary(state, agent);
   return withMessages(state, agent, authority(state, "grant",
-    `Started a session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.` +
+    `Started a working session for ${name} as ${first ? "primary " : ""}${body.role}, tier ${body.tier}, for ${length(body.durationMs)}.` +
     (keepHere ? " No other computer is told of it." : "")));
 }
 
@@ -228,10 +228,10 @@ export function changeTier(state: State, body: Body<"tier">) {
 export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
   const { view } = state;
   const rest = view.routes.filter(rule => rule.from !== from || rule.to !== to);
-  need(tier || rest.length < view.routes.length, "invalid", "There is no limit on that route.");
+  need(tier || rest.length < view.routes.length, "invalid", "There is no such role communication limit.");
   view.routes = tier ? [...rest, { from, to, tier }] : rest;
-  return authority(state, "route", tier ? `Work from ${from} to ${to} is limited to tier ${tier}.`
-    : `Removed the limit on work from ${from} to ${to}.`);
+  return authority(state, "route", tier ? `The role communication limit from ${from} to ${to} is tier ${tier} now.`
+    : `Removed the role communication limit from ${from} to ${to}.`);
 }
 
 export function pause(state: State, { agentId, paused }: Body<"pause">) {
@@ -250,9 +250,9 @@ export function extend(state: State, body: Body<"session">) {
   const target = session(state, agentId);
   // An ended session gave its authority back. Tier C returns only when asked for.
   need(target.agent.tier !== "C" || isActive(state.view, target.agent) || confirmed, "confirmation_required",
-    `The session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
+    `The working session of ${target.agent.name} has ended. Confirm that it may work with few questions again.`);
   target.session.expires = state.view.now + durationMs;
-  return authority(state, "session", `The session of ${target.agent.name} now ends in ${length(durationMs)}.`);
+  return authority(state, "session", `The working session of ${target.agent.name} now ends in ${length(durationMs)}.`);
 }
 
 export function revoke(state: State, { agentId }: Body<"revoke">) {
@@ -345,7 +345,7 @@ export function device(state: State, { machineId, action, fingerprint, warning }
     Object.assign(machine, { trust: "revoked", connected: false, presentedFingerprint: null, identityWarning: null });
     endSessionsOn(state, machineId);
     view.policyVersion++;
-    return done(`Removed trust in ${machine.name} and ended every session on it.`);
+    return done(`Removed trust in ${machine.name} and ended every working session on it.`);
   }
   need(machine.trust === "revoked" || machine.trust === "unpaired", "conflict", `Remove trust in ${machine.name} before you forget it.`);
   for (const agent of agents) agent.machine = null;

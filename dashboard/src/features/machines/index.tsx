@@ -64,7 +64,7 @@ export function Machines() {
     <section aria-labelledby="clients-waiting">
       <h2 id="clients-waiting">Connected without a working session</h2>
       <p className="text-muted">These clients are connected, but connection is not permission. They have no
-        role, tier or work until you grant a session in Agents.</p>
+        role, tier or work until you grant a working session in Agents.</p>
       <ClientList />
     </section>
   </div>;

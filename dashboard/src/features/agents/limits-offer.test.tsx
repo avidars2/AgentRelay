@@ -44,7 +44,7 @@ async function start({ lateBy = 0, answer, change = same, scenario = "Joined cha
   await user.type(dialog.getByLabelText("Name"), "Juniper");
   return { user, dialog, sent,
     pick: (name: string) => user.click(dialog.getByRole("checkbox", { name })),
-    list: () => dialog.queryByRole("list", { name: "Limits between roles" }),
+    list: () => dialog.queryByRole("list", { name: "Role communication limits" }),
     go: () => user.click(dialog.getByRole("button", { name: "Start working session" })),
     closed: () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 4_000 }) };
 }
@@ -71,7 +71,7 @@ test("the page names each limit before, adds the missing ones at tier B and leav
   await pick("Reviewers");
   // For a builder one direction has a limit already, and that one refuses text.
   expect(list()).toHaveTextContent("There is already a limit from builder to reviewer with tier A. It stays as it is. " +
-    "No agent that is a builder may write text to a reviewer. Tier A refuses text. You can change it in Approvals.");
+    "No agent that is a builder may write messages to a reviewer. Tier A refuses messages. You can change it in Approvals.");
   expect(list()).toHaveTextContent("Adds a limit from reviewer to builder with tier B.");
   // The choice stays when the role changes, and the limits follow the role.
   await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
@@ -79,7 +79,7 @@ test("the page names each limit before, adds the missing ones at tier B and leav
   expect(within(list()!).getAllByRole("listitem").map(item => item.querySelector("strong")!.textContent)).toEqual([
     "Adds a limit from orchestrator to orchestrator with tier B.",
     "Adds role communication limits in both directions between orchestrator and reviewer, with tier B."]);
-  expect(dialog.getByText(/It counts for every agent of the two roles and stays after this session/)).toBeVisible();
+  expect(dialog.getByText(/It counts for every agent of the two roles and stays after this working session/)).toBeVisible();
   expect(sent).toEqual([]);
   await go();
   await closed();
@@ -107,16 +107,16 @@ test("a pair with limits both ways is one line, and different tiers are named by
   const set = (there: Tier, back: Tier) => (view: WorkspaceView) => {
     view.routes = [{ from: "builder", to: "reviewer", tier: there }, { from: "reviewer", to: "builder", tier: back }];
   };
-  const refuses = "Tier A refuses text. You can change it in Approvals.";
+  const refuses = "Tier A refuses messages. You can change it in Approvals.";
   const both = "role communication limits in both directions between builder and reviewer";
   const cases: [(view: WorkspaceView) => void, string[]][] = [
     [set("C", "C"), [`There are already ${both}, with tier C. They stay as they are. An agent of either role may write messages to the other, unless its own tier is A.`]],
     [set("A", "A"), [`There are already ${both}, with tier A. They stay as they are. No agent of one role may write a message to the other. ${refuses}`]],
     [set("B", "A"), [`There are already ${both}. They stay as they are.` +
-      "From builder to reviewer, tier B: An agent that is a builder may write text to a reviewer, unless its own tier is A." +
-      `From reviewer to builder, tier A: No agent that is a reviewer may write text to a builder. ${refuses}`,
-    "From builder to reviewer, tier B: An agent that is a builder may write text to a reviewer, unless its own tier is A.",
-    `From reviewer to builder, tier A: No agent that is a reviewer may write text to a builder. ${refuses}`]],
+      "From builder to reviewer, tier B: An agent that is a builder may write messages to a reviewer, unless its own tier is A." +
+      `From reviewer to builder, tier A: No agent that is a reviewer may write messages to a builder. ${refuses}`,
+    "From builder to reviewer, tier B: An agent that is a builder may write messages to a reviewer, unless its own tier is A.",
+    `From reviewer to builder, tier A: No agent that is a reviewer may write messages to a builder. ${refuses}`]],
     [noLimits, [`Adds ${both}, with tier B. An agent of either role may write messages to the other, unless its own tier is A.`]]
   ];
   for (const [change, wanted] of cases) {
@@ -133,7 +133,7 @@ test("a session at tier A is told that it can write nothing itself", async () =>
   await pick("Reviewers");
   expect(dialog.queryByText(/starts at tier A/)).toBeNull();
   await user.selectOptions(dialog.getByLabelText("Permission tier"), "A");
-  expect(dialog.getByText("This session starts at tier A, so it can hear from others but write no text itself.")).toBeVisible();
+  expect(dialog.getByText("This working session starts at tier A, so it can hear from others but write no messages itself.")).toBeVisible();
 });
 
 test("a limit that somebody else sets meanwhile is not overwritten, and the dialog says so", async () => {
@@ -186,7 +186,7 @@ test("without a confirmed session no limit is added", async () => {
   await lost.pick("Reviewers");
   await lost.go();
   expect(await lost.dialog.findByRole("alert"))
-    .toHaveTextContent("No limit between roles was added. If the session has started, add them in Approvals.");
+    .toHaveTextContent("No role communication limit was added. If the working session has started, add them in Approvals.");
   expect(lost.sent).toHaveLength(1);
 });
 
@@ -328,7 +328,7 @@ test("a session start without an answer tells a closed dialog's operator that no
   await go();
   await user.click(dialog.getByRole("button", { name: "Close" }));
   open();
-  expect(await screen.findByText("No limit between roles was added. If the session has started, add them in Approvals.")).toBeVisible();
+  expect(await screen.findByText("No role communication limit was added. If the working session has started, add them in Approvals.")).toBeVisible();
 });
 
 test("the dialog does not call its own limits a change of somebody else, and still names a real one", async () => {

@@ -59,7 +59,7 @@ test("each wait that hands texts over counts once in both counts, also after a r
   await f.restart();
   assert.deepEqual(spent(f, "Sable"), [3, 3]);
   const { entries } = await f.history("?search=wait");
-  assert.equal(entries.filter(item => item.action === "wake read" && /^Sable: Handed the texts that waited to its open wait call\./.test(item.summary)).length, 2);
+  assert.equal(entries.filter(item => item.action === "wake read" && /^Sable: Handed the messages that waited to its open wait call\./.test(item.summary)).length, 2);
 });
 
 for (const which of ["agent", "workspace"] as const) test(`at the limit of the ${which} a wait holds for its full time, hands nothing over and says why`, slow, async t => {
@@ -79,7 +79,7 @@ for (const which of ["agent", "workspace"] as const) test(`at the limit of the $
   f.time.advance(1_000);
   const answer = await open.answer();
   assert.deepEqual([answer.end, answer.texts, answer.waiting], ["time", [], 2]);
-  assert.match(answer.reason!, /^Texts wait, but the wakes of this hour are used up\. Do not call wait again in this turn\./);
+  assert.match(answer.reason!, /^Messages wait, but the wakes of this hour are used up\. Do not call wait again in this turn\./);
   // Neither the numbers nor whose limit it is.
   assert.doesNotMatch(answer.reason!, /\d|workspace/);
   f.settled("a wait at a limit");

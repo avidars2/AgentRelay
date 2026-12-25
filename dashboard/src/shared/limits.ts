@@ -8,8 +8,8 @@ export const limitOf = (view: WorkspaceView, { from, to }: Direction) =>
 
 export const roleOf = (role: Role) => `${role === "orchestrator" ? "an" : "a"} ${role}`;
 export const textRule = (from: Role, to: Role, tier: Tier | null) => tier === null || tier === "A"
-  ? `No agent that is ${roleOf(from)} may write text to ${roleOf(to)}.`
-  : `An agent that is ${roleOf(from)} may write text to ${roleOf(to)}, unless its own tier is A.`;
+  ? `No agent that is ${roleOf(from)} may write messages to ${roleOf(to)}.`
+  : `An agent that is ${roleOf(from)} may write messages to ${roleOf(to)}, unless its own tier is A.`;
 
 // Both directions between one role and each of the others. A role with itself is one.
 export const directions = (role: Role, others: readonly Role[]): Direction[] => others.flatMap(other =>

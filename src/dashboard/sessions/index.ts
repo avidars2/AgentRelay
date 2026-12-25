@@ -251,7 +251,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     link: Pick<Link, "fingerprint" | "machine" | "remoteChat"> | undefined = links.get(input.fingerprint)) {
     if (!link) throw new Refusal("unknown_target", "That client is not waiting any more.");
     if (!allowed(link.machine)) {
-      throw new Refusal("unavailable", "Trust the machine of this client before you start a session on it.");
+      throw new Refusal("unavailable", "Trust the machine of this client before you start a working session on it.");
     }
     endsMoved();
     const prior = db.prepare("SELECT session, expires FROM task_grants WHERE fingerprint=?").get(link.fingerprint);
@@ -265,7 +265,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
 
   function preset(durationMs: number) {
     if (!sessionPresets.some(item => item === durationMs)) {
-      throw new Refusal("invalid", "Choose one of the listed session lengths.");
+      throw new Refusal("invalid", "Choose one of the listed working session lengths.");
     }
   }
 
@@ -277,7 +277,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     extend(tx, agentId, durationMs) {
       preset(durationMs);
       if (!inspect([agentId]).get(agentId)!.allowed) {
-        throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new session.");
+        throw new Refusal("unavailable", "The machine of this agent is not trusted. Trust it, then start a new working session.");
       }
       endsMoved();
       authority.extend(agentId, tx.now + durationMs);

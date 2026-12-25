@@ -89,8 +89,8 @@ test("a group text has one independent outcome for each recipient", async t => {
     { agent: "moss", state: "unsupported", reason: "No text session is connected." },
     { agent: "wren", state: "failed", reason: "The session refused this text." },
     { agent: "rowan", state: "queued", reason: "The machine is not connected." },
-    { agent: "heron", state: "unknown", reason: "The text transport stopped while it took this text. " +
-      "It is not known whether the text left. It was not sent again." }
+    { agent: "heron", state: "unknown", reason: "The text transport stopped while it took this message. " +
+      "It is not known whether the message left. It was not sent again." }
   ]);
   assert.equal(f.changes(), 1);
   f.emit({ type: "outcome", request: f.request("flint"), state: "delivered", reply: null });
@@ -265,7 +265,7 @@ test("a restart keeps messages and deliveries, and what was under way becomes un
     { agent: "sable", state: "acknowledged", reason: null },
     { agent: "operator", state: "delivered", reason: null },
     { agent: "flint", state: "unknown", reason: "The service restarted before an answer arrived. " +
-      "It is not known whether the text arrived. It was not sent again." },
+      "It is not known whether the message arrived. It was not sent again." },
     { agent: "rowan", state: "queued", reason: "The machine is not connected." }
   ]);
   // Only for the text that still waits: it expires after two hours.
@@ -324,7 +324,7 @@ test("a correction supersedes earlier text for its task and deletes nothing", as
 
   f.provider.post(from("operator", agent("sable"), "Use medium quality, not high.",
     { kind: "correction", taskId: "canyon", ackRequested: true }), ["sable"]);
-  const replaced = { agent: "sable", state: "failed", reason: "Not sent. Correction m-4 replaced this text." };
+  const replaced = { agent: "sable", state: "failed", reason: "Not sent. Correction m-4 replaced this message." };
   assert.deepEqual(f.provider.list(10).map(message => [message.kind, message.text, message.deliveries[0]!.state]), [
     ["instruction", "Use high quality.", "delivered"], ["instruction", "Use high quality.", "failed"],
     ["instruction", "Check the page.", "queued"], ["correction", "Use medium quality, not high.", "queued"]]);
@@ -381,7 +381,7 @@ test("text that waits for a role moves to its new primary and the move stays on 
 
   f.primaries.builder = "moss";
   assert.equal(f.provider.reassign("builder", "flint", "moss"), 1);
-  const moved = "Moved from flint when the role changed its primary session.";
+  const moved = "Moved from flint when the role changed its primary chat.";
   assert.deepEqual(f.provider.list(10).map(message => message.deliveries), [
     [{ agent: "flint", state: "queued", reason: sent }],
     [{ agent: "moss", state: "queued", reason: `${moved} ${sent}` }],
@@ -411,7 +411,7 @@ test("text that waits for a role moves to its new primary and the move stays on 
     [{ agent: "wren", state: "queued", reason: `${moved} ${frozen}` }],
     [{ agent: "wren", state: "queued", reason: frozen },
       { agent: "heron", state: "queued", reason: "Copy for the orchestrator. Moved from iris when the role " +
-        `changed its primary session. ${frozen}` }]]);
+        `changed its primary chat. ${frozen}` }]]);
   assert.equal(f.taken.length, taken);
 });
 
@@ -423,7 +423,7 @@ test("a role text is not doubled when the new primary already has it", async t =
   f.primaries.builder = "iris";
   assert.equal(f.provider.reassign("builder", "flint", "iris"), 0);
   assert.deepEqual(f.provider.list(1)[0]!.deliveries, [
-    { agent: "flint", state: "failed", reason: "Not sent. The role moved to a session that already has this text." },
+    { agent: "flint", state: "failed", reason: "Not sent. The role moved to a chat that already has this message." },
     { agent: "iris", state: "queued", reason: "Copy for the orchestrator. The machine is not connected." }]);
   assert.equal(f.provider.history({}).entries[0]!.important, false);
 
@@ -447,7 +447,7 @@ test("an answer that is late becomes unknown by the one deadline timer and can s
   f.time.advance(answerTimeoutMs - 1_001);
   assert.deepEqual(f.provider.list(10).map(message => message.deliveries[0]!.reason), [sent, sent]);
   f.time.advance(1);
-  const late = "No answer arrived in time. It is not known whether the text arrived. It was not sent again.";
+  const late = "No answer arrived in time. It is not known whether the message arrived. It was not sent again.";
   assert.deepEqual(f.provider.list(10).map(message => message.deliveries[0]),
     [{ agent: "sable", state: "unknown", reason: late }, { agent: "flint", state: "queued", reason: sent }]);
   assert.equal(f.changes(), 3);
@@ -472,7 +472,7 @@ test("waiting text for one agent is bounded", async t => {
   assert.deepEqual(await f.provider.send(intent({ kind: "group", ids: ["rowan", "flint"] }, "One more."),
     ["rowan", "flint"]), [
     { agent: "rowan", state: "failed",
-      reason: "Too many texts already wait for this agent. Send again when some have left." },
+      reason: "Too many messages already wait for this agent. Send again when some have left." },
     { agent: "flint", state: "queued", reason: sent }]);
   assert.equal(f.provider.list(1_000).length, 51);
   assert.equal(f.provider.list(-3).length, 0);

@@ -31,14 +31,14 @@ export function setWake(state: State, { agentId, enabled, perHour }: Body<"wake"
   agent.wake = setting;
   return changed(state, "wake", enabled
     ? `AgentRelay may wake this chat up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
-    : "AgentRelay does not wake this chat any more. Its texts wait.");
+    : "AgentRelay does not wake this chat any more. Its messages wait.");
 }
 
 export function setWakeAll(state: State, { enabled }: Body<"wake_all">) {
   need(state.view.waking, "unavailable", none);
   state.view.waking.enabled = enabled;
   return changed(state, "wake_all", enabled ? "AgentRelay may wake chats again, each within its own setting."
-    : "AgentRelay wakes no chat any more. Texts wait.");
+    : "AgentRelay wakes no chat any more. Messages wait.");
 }
 
 export function setWakeTotal(state: State, { perHour }: Body<"wake_total">) {
@@ -56,7 +56,7 @@ export function setInboxHold(state: State, { minutes }: Body<"inbox_hold">) {
   const { least, most } = waking.inboxHold;
   need(whole(minutes, most) && minutes >= least, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
   waking.inboxHold.minutes = minutes;
-  return changed(state, "inbox_hold", `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.`);
+  return changed(state, "inbox_hold", `At a limit on wakes, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.`);
 }
 
 export function forgetFolder(state: State, { folder }: Body<"forget_folder">) {
@@ -76,21 +76,21 @@ export function forgetFolder(state: State, { folder }: Body<"forget_folder">) {
 export function setChain(state: State, { limit }: Body<"chain">) {
   const { chains } = state.view;
   need(chains, "unavailable", none);
-  need(whole(limit, chains.mostLimit), "invalid", `Choose at most ${chains.mostLimit} texts for a chain.`);
+  need(whole(limit, chains.mostLimit), "invalid", `Choose at most ${chains.mostLimit} messages for a chain.`);
   // Whoever the lower limit had stopped may go on now.
   if (limit > chains.limit) chains.ended = chains.ended.filter(item => item.limit === "perAgent");
   chains.limit = limit;
-  return recordAuthority(state, "chain", `Agents may write ${limit} ${limit === 1 ? "text" : "texts"} in a row without you.`, null);
+  return recordAuthority(state, "chain", `Agents may write ${limit} ${limit === 1 ? "message" : "messages"} in a row without you.`, null);
 }
 
 export function setWriteLimit(state: State, { limit }: Body<"write_limit">) {
   const { chains } = state.view;
   need(chains, "unavailable", none);
   const most = chains.mostPerAgent!;
-  need(whole(limit, most), "invalid", `Choose at most ${most} texts for one agent.`);
+  need(whole(limit, most), "invalid", `Choose at most ${most} messages for one agent.`);
   if (limit > chains.perAgent!) chains.ended = chains.ended.filter(item => item.limit !== "perAgent");
   chains.perAgent = limit;
-  return recordAuthority(state, "write_limit", `One agent may write ${limit} ${limit === 1 ? "text" : "texts"} to agents without you, and as many to you.`, null);
+  return recordAuthority(state, "write_limit", `One agent may write ${limit} ${limit === 1 ? "message" : "messages"} to agents without you, and as many to you.`, null);
 }
 
 // For the next hours no chain is stopped. Null ends that.
@@ -127,11 +127,11 @@ export function setTextWait(state: State, { hours, failing }: Body<"text_wait">)
   need(textWait, "unavailable", none);
   need(whole(hours, textWait.mostHours), "invalid", `Choose at most ${textWait.mostHours} hours.`);
   const old = textWait.waitingSince.filter(at => now - at > hours * hourMs).length;
-  const texts = `${old} waiting ${old === 1 ? "text" : "texts"}`;
+  const texts = `${old} waiting ${old === 1 ? "message" : "messages"}`;
   need(old <= failing, "stale", `This limit would fail ${texts} now. Look at the latest state and decide again.`);
   textWait.hours = hours;
   expireWaiting(state);
-  return recordAuthority(state, "text_wait", `A text that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${
+  return recordAuthority(state, "text_wait", `A message that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${
     old ? ` ${texts} failed because of this.` : ""}`, null);
 }
 
@@ -334,7 +334,7 @@ export function readWaiting(state: State, id: string) {
     count(agent, dayOf(view.now), "inbox", "read", 1);
     (state.woken[id] ??= []).push(view.now);
     record(state, { actor: "service", category: "authority", action: "wake read", important: false,
-      summary: `${agent.name}: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake.` });
+      summary: `${agent.name}: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake.` });
   }
   read(state, id);
 }
