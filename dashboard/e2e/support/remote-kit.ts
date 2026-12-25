@@ -16,6 +16,7 @@ import { fixture } from "../../src/fixtures";
 import { subprotocols } from "../../src/live/contracts/channel";
 import { protocolVersion } from "../../src/live/contracts/wire";
 import { recordPlace } from "../../src/live/remote/keys";
+import { mayComeEarly } from "./remote-tab";
 
 export const dist = fileURLToPath(new URL("../../dist", import.meta.url));
 export const workspace = Buffer.alloc(32, 1).toString("base64url");
@@ -80,7 +81,7 @@ export async function serve(options: Options = {}) {
     sockets.handleUpgrade(request, socket, head, opened => {
       const tab = { socket: opened, browserKey: "", texts: [] } as unknown as Tab;
       tab.end = ends.open({
-        socket: { send: bytes => opened.send(bytes), close: () => opened.close() }, extensions: opened.extensions, early: () => true,
+        socket: { send: bytes => opened.send(bytes), close: () => opened.close() }, extensions: opened.extensions, early: mayComeEarly,
         arrived(browserKey) {
           tab.browserKey = Buffer.from(browserKey).toString("hex");
           tabs.push(tab);

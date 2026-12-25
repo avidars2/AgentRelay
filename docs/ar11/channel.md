@@ -690,17 +690,23 @@ These rules are the page's own. The service and the relay see only their effect.
 - It gives a WebSocket 10,000 ms to open. The 10,000 ms of the handshake begin after that. If the
   relay answered with another name than `agentrelay.channel.1`, the page ends the connection before
   it sends a byte.
-- After every end it connects again. The wait is 1,000 ms, doubles with each end up to 60,000 ms,
+- After every end it connects again, except after the stop below and after a goodbye for which the
+  part of #49 keeps the page from it. The wait is 1,000 ms, doubles with each end up to 60,000 ms,
   and a random part of up to half is added. It begins at 1,000 ms again after a channel was open for
-  60,000 ms. No close code and no status of an answer changes this.
+  60,000 ms, counted up to the last message that arrived. No close code and no status of an answer
+  changes this. When the operator chooses "Try now", the page connects at once, and the next wait is
+  as long as it would have been.
 - After five attempts in a row whose first view missed the deadline or the bound of an age, the page
   stops until the operator asks again. It counts them by its own clocks. A view that was there for
-  60,000 ms sets the count back.
+  60,000 ms, again up to the last message that arrived, sets the count back.
 - What it has sent and what has no answer yet is at most 262,144 bytes, sealed. A text that has no
-  answer of its own counts until a `seen` covers it. Above that the page sends nothing and says so.
-- When the socket closes less than 500 ms after a message came, the page waits until these 500 ms
-  are over before it takes the end, so that a sealed goodbye can still be opened. It sends nothing
-  in that time.
+  answer of its own counts until a `seen` covers it. Above that the page sends beats and
+  no other text, and says so.
+- When the socket closes, the page first opens what has arrived before and hands it on, in order, and
+  then takes the end. So an answer or a sealed goodbye right before the close is not lost. It sends
+  nothing after the close. This may take 2,000 ms by either clock, then the end comes anyway.
+- While a channel is open the page looks at both clocks at least every 5,000 ms and at each event after
+  which the tab may have slept. A computer can sleep without such an event.
 - A text that it does not know ends the connection. So does an answer to nothing that it asked, and
   a change of a view before the first view of this connection.
 

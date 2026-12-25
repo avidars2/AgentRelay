@@ -39,7 +39,7 @@ export function LiveGate({ source, connection }: { source: LiveSource; connectio
     </div>
     {connection.state === "error"
       ? <button type="button" className="btn btn-primary" onClick={reloadPage}>Reload the page</button>
-      : "reason" in connection && <button type="button" className="btn btn-primary"
+      : "reason" in connection && !("connected" in connection) && <button type="button" className="btn btn-primary"
           // Another tab may have signed in, or the service may be back.
           onClick={() => source.reconnect()}>{out ? "Check again" : "Try now"}</button>}
   </main></div>;

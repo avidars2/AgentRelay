@@ -901,6 +901,34 @@ test("a goodbye leaves sealed after everything before it, and the browser knows 
     await page.say(last, 0, bye(reason));
     assert.deepEqual([page.endings, page.texts, page.out.length], [[{ by: "bye", reason }], [], 2]);
   }
+  // Also when the socket closes before the browser has opened it, and with more than one frame before it.
+  const late = await browser();
+  late.end.receive(late.make(last, 0, "before").buffer);
+  late.end.receive(late.make(last, 0, bye("tabs")).buffer);
+  late.end.closed();
+  // What comes after the close, and a second close, change nothing.
+  late.end.receive(spoiled(late.make(last, 0, "after")).buffer);
+  late.end.closed();
+  assert.deepEqual([late.endings, late.end.say("x")], [[], null]);
+  await late.idle();
+  assert.deepEqual([late.texts, late.endings, late.closes, late.out.length], [["before"], [{ by: "bye", reason: "tabs" }], 0, 2]);
+  // Neither the answer to a beat nor a frame that is being sealed leaves after the close.
+  let go = () => {};
+  const busy = await browser({ seal: () => new Promise<void>(done => { go = done; }) });
+  busy.end.say("sealing");
+  busy.end.say("waits");
+  busy.end.receive(busy.make(last, 0, beatText).buffer);
+  busy.end.receive(busy.make(last, 0, bye("busy")).buffer);
+  busy.end.closed();
+  go();
+  await busy.idle();
+  assert.deepEqual([busy.endings, busy.out.length], [[{ by: "bye", reason: "busy" }], 2]);
+  // Nor does the third message of a handshake.
+  const shaking = await browser({ upTo: "start" });
+  shaking.end.receive(hex(shake.messages[1]!.bytes).buffer);
+  shaking.end.closed();
+  await shaking.idle();
+  assert.deepEqual([shaking.endings, shaking.out.length], [[{ by: "closed" }], 1]);
   // A socket that closes is no goodbye.
   const page = await browser();
   page.end.closed();

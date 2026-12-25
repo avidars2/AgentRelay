@@ -113,11 +113,15 @@ test("the private key of a record cannot be exported", async () => {
   }
 });
 
-// What these two files may not do at all. Comments may speak of anything.
+// What these two files may not do at all. Comments on lines of their own may speak of anything.
 test("no code of this step makes, imports or exports a key, writes a storage, or tells another window or the console", () => {
   for (const file of ["keys.ts", "source.ts"]) {
-    const code = readFileSync(`src/live/remote/${file}`, "utf8").replace(/\/\/.*/g, "");
-    expect(code.match(/generateKey|exportKey|importKey|wrapKey|deriveBits\(|\.put\(|\.add\(recordPlace|createObjectStore|deleteDatabase|readwrite|BroadcastChannel|postMessage|localStorage|sessionStorage|cookie|console|location|history\.|onmessage\b(?!:|\s*=)|"message"|hashchange|serviceWorker|SharedWorker|\bfetch\b|XMLHttpRequest|wasClean|onclose = \(\w/g), file)
+    const code = readFileSync(`src/live/remote/${file}`, "utf8").replace(/^\s*\/\/.*$/gm, "");
+    expect(code.match(/generateKey|exportKey|importKey|wrapKey|deriveBits\(|\.put\(|\.add\(recordPlace|createObjectStore|deleteDatabase|readwrite|BroadcastChannel|postMessage|localStorage|sessionStorage|cookie|console|location|history\.|onmessage\b(?!:|\s*=)|"message"|hashchange|serviceWorker|SharedWorker|\bfetch\b|XMLHttpRequest|wasClean|CloseEvent|addEventListener\("close"/g), file)
       .toBeNull();
+    // Its handler takes nothing, so no code of a close can be looked at.
+    for (const line of code.split("\n").filter(text => text.includes("onclose"))) {
+      expect(line.trim()).toMatch(/^(onclose: \(\(event: never\) => void\) \| null;|socket\.onclose = \(\) => \{|socket\.onopen = socket\.onmessage = socket\.onclose = null;)$/);
+    }
   }
 });

@@ -55,6 +55,8 @@ test("an enrolled browser gets the view through the sealed channel under the rel
   expect(policy).toContain("frame-ancestors 'none'");
   expect(await page.locator("meta[http-equiv=Content-Security-Policy]").getAttribute("content")).toBe(policy.replace("; frame-ancestors 'none'", ""));
   await expect(page.getByText("Connected. Waiting for the view.")).toBeVisible();
+  // The connection stands, so there is nothing to try.
+  await expect(page.getByRole("button", { name: "Try now" })).toHaveCount(0);
   // The service knows this browser by the key that lies in its storage.
   expect(served.tabs.map(tab => tab.browserKey)).toEqual([key]);
   served.snapshot(served.tabs[0]!);

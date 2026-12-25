@@ -16,7 +16,8 @@ export const remoteTiming = {
   // Doubles after every end, up to the maximum. A random part of up to half is added.
   backoffMs: 1_000,
   maxBackoffMs: 60_000,
-  // After a channel was open for so long the wait begins at backoffMs again.
+  // After a channel was open for so long the wait begins at backoffMs again. It counts up to the
+  // last message that arrived, so a line that stalls earns nothing.
   heldMs: 60_000,
   // From the call to the open WebSocket. The handshake then has as long again.
   openMs: handshakeMs,
@@ -32,11 +33,11 @@ export const remoteTiming = {
   freshMs: largeAgeMs,
   // While the page is updating it looks so often whether it is live again.
   updatingMs: 1_000,
-  // A goodbye can arrive right before the socket closes, and opening a frame takes a moment.
-  // So after a frame that came so lately the page waits as long before it takes the end.
-  lastWordMs: 500
+  // And at least so often at its clocks. A computer can sleep and wake without any event here.
+  lookMs: 5_000
 } as const;
-// Sealed bytes that may wait for an answer. The relay cuts a browser that sends too much.
+// Sealed bytes that may wait for an answer. This is the page's own bound. The relay has others,
+// for the rate and for what waits for the service.
 const unansweredBytes = sizes.windowBytes;
 // The kinds of #49 that the service sends. They go to its listener.
 export const accountKinds = ["account", "prove_with", "proved", "refused", "outcome", "signed_out"] as const;
@@ -44,10 +45,12 @@ export const accountKinds = ["account", "prove_with", "proved", "refused", "outc
 const place = "the computer that runs AgentRelay";
 const again = "Trying again from time to time.";
 const look = "Look at the fresh view, or retry.";
+const use = `Use ${place} if you can.`;
 export const remoteText = {
   framed: "This page is shown inside another page. It makes no connection there. Open its own address in a tab.",
   tags: "This page does not name its relay and its workspace in the right way, so it makes no connection. Set up the relay again.",
   tooOld: "This browser is too old for remote access.",
+  failed: "This page could not start, so it makes no connection. Reload the page to try again.",
   notEnrolled: "This browser is not enrolled, or it has forgotten its enrolment. Safari deletes it after seven days " +
     "without a visit. You can add it again only at the computer.",
   unreadable: "The enrolment of this browser could not be read, so it makes no connection. Reload the page to try again.",
@@ -58,32 +61,37 @@ export const remoteText = {
   lost: "The connection to the computer was lost. Connecting again.",
   offline: "No connection to the computer. It may be off or without a network, the relay may not answer, or this " +
     `browser was removed at the computer. ${again}`,
-  slow: "This connection is too slow. Five times in a row the view did not arrive in time.",
+  slow: "Five times in a row the view did not arrive in time. The connection may be too slow, or the relay holds " +
+    "the view back. This page has stopped trying. Choose Try now.",
   mismatch: `This page and the workspace service do not match. Reload the page. ${again}`,
+  // What happened, and what the page then does.
   bye: {
-    expired: "The operator session has ended. Connecting again for a new one.",
-    shutdown: `AgentRelay was stopped at the computer. ${again}`,
-    slow: "This page was too slow for the updates of the workspace. Connecting again.",
-    tabs: "Too many tabs of this browser are open. Close one that you do not need, then choose Try now. " +
-      "This tab also tries again from time to time.",
-    busy: `The computer is busy with other pages. ${again}`
-  } as Partial<Record<(typeof byeReasons)[number], string>>,
-  ended: `The computer ended this connection. ${again}`,
+    expired: ["The operator session has ended.", "Connecting again for a new one."],
+    shutdown: ["AgentRelay was stopped at the computer.", again],
+    slow: ["This page was too slow for the updates of the workspace.", "Connecting again."],
+    tabs: ["Too many tabs of this browser are open. Close one that you do not need, then choose Try now.",
+      "This tab also tries again from time to time."],
+    busy: ["The computer is busy with other pages.", again]
+  } as Partial<Record<(typeof byeReasons)[number], readonly [string, string]>>,
+  ended: ["The computer ended this connection.", again] as const,
+  // In place of the second part when the listener keeps the page from connecting.
+  stays: "This page connects again only when you choose Try now.",
   notConnected: "Not connected to the workspace service. Nothing was sent.",
   notSent: "The connection ended before this was sent. Nothing was sent.",
   late: "This could not be sent in time, so it was taken back. Nothing was sent.",
-  lateStop: `This could not be sent in time, so it was taken back. Nothing was sent. Use ${place} if you can.`,
+  // After each of these for a freeze or a pause that was not sent.
+  use,
   full: "Too much is waiting for an answer from the computer. Nothing was sent. Try again in a moment.",
   tooLarge: `This action is larger than ${limits.intentBytes.toLocaleString("en-GB")} bytes, so a remote browser cannot send it. ` +
     `Nothing was sent. You can make this change only at ${place}.`,
   session: "The operator session is no longer valid. Nothing was changed.",
   refused: "The workspace service did not take this action. This attempt did nothing.",
-  uncertain: "This retry was not carried out. The earlier attempt may still have happened. Look at the fresh view, " +
+  uncertain: "This attempt was not carried out. Another attempt of the same action may still have happened. Look at the fresh view, " +
     "then retry this same action.",
   noResult: `The workspace service could not say what came of it. ${look}`,
   noAnswer: "No answer.",
   cut: "The connection ended before an answer came.",
-  notConfirmed: `Not confirmed. Use ${place} if you can.`,
+  notConfirmed: `Not confirmed. ${use}`,
   received: `The computer has received it. What came of it is not known here. ${look}`,
   until: (time: string) => `It can still start until ${time}. After that it has started, or it will not. ${look}`,
   history: "History could not be read from the workspace service.",
@@ -131,8 +139,9 @@ export function readPlace(page: Pick<Document, "querySelectorAll">): Place | nul
   };
   const relay = tag("agentrelay-relay");
   const [, scheme, name] = /^(wss?):\/\/([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::[1-9][0-9]{0,4})?)$/.exec(relay ?? "") ?? [];
-  if (!relay || !name || name.length > 255 || !URL.canParse(relay)) return null;
-  const url = new URL(relay);
+  if (!relay || !name || name.length > 255 || name.includes("..")) return null;
+  let url: URL;
+  try { url = new URL(relay); } catch { return null; }
   // Another spelling of the same address, such as a number for a host or a port that is implied.
   if (url.host !== name) return null;
   if (scheme === "ws" && !["localhost", "127.0.0.1"].includes(url.hostname)) return null;
@@ -154,7 +163,7 @@ export type AccountLine = {
   readonly hash: Bytes;
   // Hands one text over, as say() of the channel does: seen is read and the place is taken
   // in this turn. Null when it was not taken: not connected, too large, too many texts
-  // before the first view, a kind that may not come then, or too much without an answer.
+  // before the first view, a kind that is not one of #49, or too much without an answer.
   say(text: string): Said | null;
 };
 // The seam for #49. Without a listener a frame of its kinds ends the connection, because
@@ -188,7 +197,8 @@ export type Outside = {
   onWake(call: () => void): () => void;
 };
 const browser = (): Outside => ({
-  framed: () => window.top !== window.self,
+  // A browser that does not say counts as a frame.
+  framed: () => { try { return window.top !== window.self; } catch { return true; } },
   able: () => Boolean(globalThis.crypto?.subtle && globalThis.indexedDB),
   page: () => document,
   record: timers => readRecord(indexedDB, timers),
@@ -237,14 +247,18 @@ type Line = {
   asks: Set<Ask>;
   lastId: number;
   mismatch: boolean;
-  // When the last message came, and whether the socket has closed since.
+  // When the last message came, and whether the socket has closed.
   heardAt: Moment | null;
   shut: boolean;
-  // The limit for the open WebSocket, later the wait for the last word.
+  // The limit for the open WebSocket.
   opening: unknown;
   timer: unknown;
 };
 const encoder = new TextEncoder();
+// What a listener, a watcher or the store throws must not stop what comes after it.
+function safely<T>(call: () => T): T | undefined {
+  try { return call(); } catch { return undefined; }
+}
 const timeOf = (wall: number) => new Date(Math.ceil(wall / 1_000) * 1_000).toLocaleTimeString("en-GB");
 
 export function openRemote(store: RemoteStore, listener?: AccountListener, given: Partial<Outside> = {}): RemoteSource {
@@ -262,9 +276,10 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   let step = 0;
   let failures = 0;
   let slow = 0;
-  // Actions that may have happened. Only the service's own answer to the same operation
-  // takes one out.
-  const doubted = new Set<string>();
+  // Each operation with an attempt that is open or may have happened, by its name for the relay.
+  // marked: one may have happened, or a second one began. Only the service's own answer to the
+  // operation takes a marked one out.
+  const operations = new Map<string, { marked: boolean }>();
 
   const now = (): Moment => [clocks.wall(), clocks.steady()];
   // As in the channel: the larger of both clocks, and one without a number has gone too far.
@@ -276,7 +291,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   function report(next: Connection) {
     if (JSON.stringify(next) === JSON.stringify(connection)) return;
     connection = next;
-    for (const call of [...watchers]) call(next);
+    for (const call of [...watchers]) safely(() => call(next));
   }
 
   // --- One connection ---
@@ -286,6 +301,8 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
 
   function connect() {
     timers.clear(waiting);
+    // A callback can ask for a connection while one is being made.
+    if (line || closed) return;
     const { address, record } = ready!;
     const mine: Line = { socket: null, end: null, out: 0, sentAt: new Map(), hash: null, openedAt: 0, viewedAt: null, gapAt: null,
       early: 0, asks: new Set(), lastId: 0, mismatch: false, heardAt: null, shut: false, opening: undefined, timer: undefined };
@@ -321,26 +338,22 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     };
     // The code of the close is not looked at. A relay can forge it.
     socket.onclose = () => {
+      if (mine.shut) return;
       mine.shut = true;
       if (!mine.end) return finish(mine);
-      const rest = mine.heardAt ? remoteTiming.lastWordMs - since(mine.heardAt) : 0;
-      if (rest <= 0) return mine.end.closed();
-      mine.opening = timers.set(() => mine.end!.closed(), rest);
+      mine.end.closed();
     };
   }
 
   // The last look before a frame leaves. A tab can have slept while it was sealed.
   function leave(mine: Line, bytes: Bytes) {
-    // A browser drops such a message without a word. So it does not count as one that left. The
-    // channel goes on, because the goodbye may still wait to be opened.
-    if (mine.shut) return;
     const number = mine.out - 1;
     for (const ask of mine.asks) {
       if (ask.said.number === number && since(ask.at) >= ask.limit) throw Error("Too late");
     }
+    if (number >= 0) mine.sentAt.set(number, now());
     mine.socket!.send(bytes);
     mine.out++;
-    if (number >= 0) mine.sentAt.set(number, now());
     // Not in here: the channel is at work on this frame.
     queueMicrotask(() => tick(mine));
   }
@@ -363,6 +376,9 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       }
     }
     if (mine.gapAt && since(mine.gapAt) >= remoteTiming.freshMs) return mine.end.leave();
+    // The view is too old to be shown as live, and the timer of the channel has not run yet.
+    if (!mine.end.page) mine.end.look();
+    if (line !== mine) return;
     show(mine);
     arm(mine);
   }
@@ -370,14 +386,14 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     if (!mine.hash) return;
     const page = mine.end!.page;
     if (!page) return;
-    if (mine.viewedAt === null || mine.gapAt) report({ state: "reconnecting", cause: "view", reason: remoteText.waiting });
+    if (mine.viewedAt === null || mine.gapAt) report({ state: "reconnecting", cause: "view", connected: true, reason: remoteText.waiting });
     else if (page === "live") report({ state: "online" });
-    else report({ state: "reconnecting", cause: "view", reason: remoteText.updating });
+    else report({ state: "reconnecting", cause: "view", connected: true, reason: remoteText.updating });
   }
   function arm(mine: Line) {
     timers.clear(mine.timer);
     const end = mine.end!;
-    const waits: number[] = [];
+    const waits: number[] = [remoteTiming.lookMs];
     for (const ask of mine.asks) if (!ask.told) waits.push(ask.limit - since(ask.at));
     if (mine.gapAt) waits.push(remoteTiming.freshMs - since(mine.gapAt));
     for (const number of mine.sentAt.keys()) {
@@ -388,9 +404,10 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     if (end.page === "updating") waits.push(remoteTiming.updatingMs);
     // One millisecond after the last at which it may call itself live.
     else if (heard) waits.push(ageMs - since(heard) + 1);
-    if (waits.length) mine.timer = timers.set(() => tick(mine), Math.max(1, Math.ceil(Math.min(...waits))));
+    mine.timer = timers.set(() => tick(mine), Math.max(1, Math.ceil(Math.min(...waits))));
   }
 
+  const connected = () => line !== null;
   // The one way on for every end, whatever the relay says about it.
   function finish(mine: Line, ending?: Ending) {
     if (line !== mine) return;
@@ -402,33 +419,39 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       socket.onopen = socket.onmessage = socket.onclose = null;
       if (!mine.end) try { socket.close(); } catch { /* it is over either way */ }
     }
-    if (mine.hash && clocks.steady() - mine.openedAt >= remoteTiming.heldMs) step = 0;
-    if (mine.viewedAt !== null && clocks.steady() - mine.viewedAt >= remoteTiming.heldMs) slow = 0;
+    const heard = mine.heardAt?.[1] ?? 0;
+    if (mine.hash && heard - mine.openedAt >= remoteTiming.heldMs) step = 0;
+    if (mine.viewedAt !== null && heard - mine.viewedAt >= remoteTiming.heldMs) slow = 0;
     // By the clocks of this page and not by a word of the relay.
     if (mine.hash && mine.viewedAt === null && (ending?.by === "deadline" || ending?.by === "age")) slow++;
     failures++;
-
-    const reason = ending?.by === "bye" ? ending.reason! : null;
-    // What a session showed is not given out again after one of these.
-    if (reason && !(reason in remoteText.bye)) store.clear();
-    const stay = reason !== null && listener?.goodbye(reason) === "stay";
-    const stopped = slow >= remoteTiming.slowAfter;
-    const late = stay || stopped || reason === "shutdown" || failures > remoteTiming.offlineAfter;
-    report({
-      state: late ? "offline" : "reconnecting",
-      reason: stopped ? remoteText.slow : reason ? remoteText.bye[reason] ?? remoteText.ended
-        : mine.mismatch ? remoteText.mismatch : late ? remoteText.offline : remoteText.lost,
-      ...(reason === "tabs" ? { cause: "tabs" } : {})
-    });
-    if (!stay && !stopped && !closed) {
-      const wait = Math.min(remoteTiming.maxBackoffMs, remoteTiming.backoffMs * 2 ** step++);
-      waiting = timers.set(connect, wait * (1 + outside.random() / 2));
-    }
     for (const ask of mine.asks) if (!ask.told) {
       const sent = left(mine, ask);
       ask.told = true;
       ask.fail("ended", sent, sent && received(mine, ask));
     }
+
+    const reason = ending?.by === "bye" ? ending.reason! : null;
+    // What a session showed is not given out again after one of these.
+    if (reason && !(reason in remoteText.bye)) safely(() => store.clear());
+    const stay = reason !== null && safely(() => listener?.goodbye(reason)) === "stay";
+    // The listener can have closed this source, or have made the next connection by itself.
+    if (closed || connected()) return;
+    const stopped = slow >= remoteTiming.slowAfter;
+    const late = stay || stopped || reason === "shutdown" || failures > remoteTiming.offlineAfter;
+    // Before anyone hears of it, so that a reconnect() of a watcher takes the wait away again.
+    if (!stay && !stopped) {
+      const wait = Math.min(remoteTiming.maxBackoffMs, remoteTiming.backoffMs * 2 ** step++);
+      timers.clear(waiting);
+      waiting = timers.set(connect, wait * (1 + outside.random() / 2));
+    }
+    const [what, next] = reason ? remoteText.bye[reason] ?? remoteText.ended : [];
+    report({
+      state: late ? "offline" : "reconnecting",
+      reason: stopped ? remoteText.slow : what ? `${what} ${stay ? remoteText.stays : next}`
+        : mine.mismatch ? remoteText.mismatch : late ? remoteText.offline : remoteText.lost,
+      ...(reason === "tabs" ? { cause: "tabs" } : {})
+    });
   }
 
   // --- What the service sends ---
@@ -462,7 +485,10 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       if (mine.viewedAt === null) return wrong();
       if (store.receive(frame) === "resync" && !mine.gapAt) {
         mine.gapAt = now();
-        if (typeof hand(mine, { type: "resync" } satisfies ClientFrame) === "string") return mine.end!.leave();
+        // Without this text no fresh view comes. After the close only what has arrived is read.
+        const fail = () => mine.end!.leave();
+        const asked = hand(mine, { type: "resync" } satisfies ClientFrame, { fail: (_, sent) => { if (!sent) fail(); } });
+        if (typeof asked === "string" && !mine.shut) return fail();
       }
     } else {
       if (!listener) return wrong();
@@ -493,7 +519,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     const at = now();
     const said = mine.end.say(text);
     // It can end the connection by itself. Then the text has no number and was not sent.
-    if (!said || (said.number === null && line !== mine)) return "closed";
+    if (!said || line !== mine) return "closed";
     if (mine.viewedAt === null) mine.early++;
     const ask: Ask = { ...plain, ...more, bytes, said, at, told: false };
     mine.asks.add(ask);
@@ -501,31 +527,43 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     return ask;
   }
   function account(mine: Line, text: string): Said | null {
-    if (mine.viewedAt === null) {
-      let type: unknown;
-      try { type = fields(JSON.parse(text))?.type; } catch { return null; }
-      if (type === "intent" || !(beforeFirstView as readonly unknown[]).includes(type) ||
-        encoder.encode(text).length > earlyTexts.bodyBytes) return null;
-    }
+    let type: unknown;
+    // It also refuses a byte order mark, at which the channel would throw.
+    try { type = fields(JSON.parse(text))?.type; } catch { return null; }
+    // An action has its own way, with its size, its time limit and its doubt.
+    if (type === "intent" || !(beforeFirstView as readonly unknown[]).includes(type)) return null;
+    if (mine.viewedAt === null && encoder.encode(text).length > earlyTexts.bodyBytes) return null;
     const ask = hand(mine, text);
-    return typeof ask === "string" ? null : ask.said;
+    if (typeof ask === "string") return null;
+    const { said } = ask;
+    return {
+      seen: said.seen,
+      get number() { return said.number; },
+      // One that was taken back here must not count as one that waits.
+      drop: () => said.drop() && mine.asks.delete(ask)
+    };
   }
 
   function submit(intent: Intent): Promise<Outcome> {
-    const { operationId } = intent;
-    const before = doubted.has(operationId);
-    const unknown = (message: string): Outcome => ({ status: "unknown", message });
-    // This attempt did nothing. An earlier one of the same action may have, and then it stays unknown.
-    const refused = (code: DenialCode, message: string): Outcome =>
-      before ? unknown(remoteText.uncertain) : { status: "denied", code, message };
-    const stops = intent.kind === "freeze" || intent.kind === "pause";
     // The service takes an action of a relay only under such a name.
-    const body = JSON.stringify({ ...intent, operationId: operationId.startsWith("relay:") ? operationId : `relay:${operationId}` });
-    if (encoder.encode(body).length > limits.intentBytes) return Promise.resolve(refused("invalid", remoteText.tooLarge));
+    const operationId = intent.operationId.startsWith("relay:") ? intent.operationId : `relay:${intent.operationId}`;
+    const stops = intent.kind === "freeze" || intent.kind === "pause";
+    const known = operations.get(operationId);
+    const unknown = (message: string): Outcome => ({ status: "unknown", message });
+    // This attempt did nothing. Another one of the same action may have, and then it stays unknown.
+    const refused = (doubt: boolean, code: DenialCode, message: string, help = ""): Outcome =>
+      doubt ? unknown(remoteText.uncertain + help) : { status: "denied", code, message: message + help };
+    const unsent = (doubt: boolean, message: string) => refused(doubt, "unavailable", message, stops ? ` ${remoteText.use}` : "");
+    const before = known !== undefined;
+    const body = JSON.stringify({ ...intent, operationId });
+    if (encoder.encode(body).length > limits.intentBytes) return Promise.resolve(refused(before, "invalid", remoteText.tooLarge));
     const mine = line;
     return new Promise(resolve => {
+      const operation = known ?? { marked: false };
       const tell = (outcome: Outcome) => {
-        if (outcome.status !== "unknown") doubted.delete(operationId);
+        // A refusal of a marked one is told as unknown, so it does not come past here.
+        if (outcome.status === "unknown") operation.marked = true;
+        else if (operations.get(operationId) === operation) operations.delete(operationId);
         resolve(outcome);
       };
       const id = mine ? ++mine.lastId : 0;
@@ -533,29 +571,29 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
       const ask = hand(mine, { type: "intent", id, body } satisfies RequestFrame, {
         id, limit: stops ? remoteTiming.stopMs : remoteTiming.requestMs,
         reply(status, answer) {
+          const { marked } = operation;
           if (isOutcome(answer)) {
             // Only with 200 is it the answer to the operation. Any other is about this attempt.
             if (status === 200 || answer.status === "unknown") return tell(answer);
-            if (answer.status === "denied" && status < 500) return tell(refused(answer.code, answer.message));
-          } else if (status === 401) return tell(refused("expired", remoteText.session));
-          else if (status >= 400 && status < 500) return tell(refused("failed", remoteText.refused));
+            if (answer.status === "denied" && status < 500) return tell(refused(marked, answer.code, answer.message));
+          } else if (status === 401) return tell(refused(marked, "expired", remoteText.session));
+          else if (status >= 400 && status < 500) return tell(refused(marked, "failed", remoteText.refused));
           tell(unknown(remoteText.noResult));
         },
         fail(why, sent, known) {
-          if (!sent) {
-            return tell(refused("unavailable", why === "ended" ? remoteText.notSent : stops ? remoteText.lateStop : remoteText.late));
-          }
+          if (!sent) return tell(unsent(operation.marked, why === "ended" ? remoteText.notSent : remoteText.late));
           const start = stops ? remoteText.notConfirmed : why === "ended" ? remoteText.cut : remoteText.noAnswer;
           tell(unknown(known ? stops ? `${remoteText.notConfirmed} ${remoteText.received}` : remoteText.received
             : `${start} ${remoteText.until(timeOf(pressed + ageMs))}`));
         }
       });
       if (typeof ask === "string") {
-        return resolve(ask === "closed" ? refused("unavailable", remoteText.notConnected)
-          : ask === "large" ? refused("invalid", remoteText.tooLarge) : refused("unavailable", remoteText.full));
+        return resolve(ask === "large" ? refused(before, "invalid", remoteText.tooLarge)
+          : unsent(before, ask === "closed" ? remoteText.notConnected : remoteText.full));
       }
       // From here on it may happen.
-      doubted.add(operationId);
+      if (known) known.marked = true;
+      operations.set(operationId, operation);
     });
   }
 
@@ -581,9 +619,9 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
   const stop = (reason: string) => report({ state: "error", reason });
   async function start() {
     if (outside.framed()) return stop(remoteText.framed);
+    if (!outside.able()) return stop(remoteText.tooOld);
     const here = readPlace(outside.page());
     if (!here) return stop(remoteText.tags);
-    if (!outside.able()) return stop(remoteText.tooOld);
     const record = await outside.record(timers);
     if (closed) return;
     if (record === "none") return stop(remoteText.notEnrolled);
@@ -600,7 +638,7 @@ export function openRemote(store: RemoteStore, listener?: AccountListener, given
     mine.end!.look();
     tick(mine);
   });
-  void start();
+  start().catch(() => { if (!connected()) stop(remoteText.failed); });
 
   return {
     snapshot() {

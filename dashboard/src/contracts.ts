@@ -634,7 +634,8 @@ export type Connection =
   | { state: "online" }
   // tabs: the service answers, but gives this tab no live connection.
   // view: it answers, but cannot send its view. Without a cause it is silent.
-  | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view" }
+  // connected: the connection stands and only the view is missing or old, so there is nothing to try.
+  | { state: "reconnecting" | "offline"; reason: string; cause?: "tabs" | "view"; connected?: true }
   | { state: "error"; reason: string }
   // link: nobody signed in here yet, or the link was no longer good.
   | { state: "signed_out"; reason: string; cause?: "link" | "expired" | "operator" };

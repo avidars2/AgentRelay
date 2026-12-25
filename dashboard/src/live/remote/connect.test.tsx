@@ -1,11 +1,14 @@
 // Which source a page gets, by the tag that a relay writes into it, and what the operator then reads.
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Connection } from "../../contracts";
 import type { LiveSource } from "../../shared/live";
+import { fixture } from "../../fixtures";
 import { App } from "../../shell/app";
 import { connectWorkspace } from "../transport";
-import { remoteText } from "./source";
+import { createViewStore } from "../state";
+import { openRemote, remoteText } from "./source";
 
 let made: string[];
 let sources: LiveSource[];
@@ -75,4 +78,49 @@ test("a tag that says something wrong still never leads to the local source", as
   render(<App source={source} />);
   expect(await screen.findByText(remoteText.tags)).toBeInTheDocument();
   expect(made).toEqual([]);
+});
+
+test("each event after which the tab may have slept makes the page look at its clocks", async () => {
+  tag("agentrelay-relay", "wss://agents.example.com");
+  tag("agentrelay-workspace", "A".repeat(43));
+  const look = vi.fn();
+  const socket = { protocol: "agentrelay.channel.1", extensions: "", send() {}, close() {} } as unknown as WebSocket;
+  const source = openRemote(createViewStore(), undefined, {
+    able: () => true, socket: () => socket as never,
+    record: () => Promise.resolve({ keys: {} as never, servicePublic: new Uint8Array(32), workspace: "A".repeat(43), knock: "B".repeat(43) }),
+    open: () => ({ page: "live", heard: 0, ending: null, receive() {}, say: () => null, look, closed() {}, leave() {} })
+  });
+  sources.push(source as LiveSource);
+  await vi.waitFor(() => expect(socket.onopen).toBeTruthy());
+  socket.onopen!({} as never);
+  for (const [target, name] of [[document, "visibilitychange"], [document, "resume"], [window, "pageshow"], [window, "focus"], [window, "online"]] as const) {
+    look.mockClear();
+    target.dispatchEvent(new Event(name));
+    expect(look, name).toHaveBeenCalledTimes(1);
+  }
+  source.close();
+  look.mockClear();
+  window.dispatchEvent(new Event("focus"));
+  expect(look).not.toHaveBeenCalled();
+});
+
+test("Try now is offered only where it does something", async () => {
+  for (const withView of [false, true]) {
+    let tell = (_: Connection) => {};
+    const view = { ...fixture("Normal day"), name: "River Studio", mode: "live" as const };
+    const source = {
+      snapshot: () => withView ? Promise.resolve(view) : new Promise(() => {}), subscribe: () => () => {},
+      watchConnection(call: (connection: Connection) => void) { tell = call; call({ state: "online" }); return () => {}; },
+      submit: () => new Promise(() => {}), history: () => new Promise(() => {}), signOut: () => Promise.resolve(false), reconnect() {}, close() {}
+    } as unknown as LiveSource;
+    render(<App source={source} />);
+    if (withView) await screen.findByText(/^River Studio/);
+    act(() => tell({ state: "reconnecting", cause: "view", connected: true, reason: remoteText.updating }));
+    await vi.waitFor(() => expect(document.body).toHaveTextContent(withView ? "No current view" : remoteText.updating));
+    expect(screen.queryByRole("button", { name: "Try now" })).toBeNull();
+    // The local page says the same cause without a connection, and there it helps.
+    act(() => tell({ state: "reconnecting", cause: "view", reason: "No view." }));
+    expect(screen.getByRole("button", { name: "Try now" })).toBeInTheDocument();
+    cleanup();
+  }
 });

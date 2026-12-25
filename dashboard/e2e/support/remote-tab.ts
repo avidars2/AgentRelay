@@ -4,12 +4,12 @@
 import { createServiceEnds, type ServiceEnd } from "../../../src/dashboard/remote/channel";
 import { privateKeyOf } from "../../../src/dashboard/remote/seal";
 import type { Connection, Intent, WorkspaceView } from "../../src/contracts";
-import { beatMs, beatText, subprotocols } from "../../src/live/contracts/channel";
+import { beatMs, beatText, beforeFirstView, earlyTexts, subprotocols } from "../../src/live/contracts/channel";
 import { protocolVersion } from "../../src/live/contracts/wire";
 import { createViewStore } from "../../src/live/state";
 import { openBrowserEnd } from "../../src/live/remote/channel";
 import type { Found, StoredRecord } from "../../src/live/remote/keys";
-import { openRemote, remoteTiming, type AccountListener, type Outside } from "../../src/live/remote/source";
+import { openRemote, type AccountListener, type Outside } from "../../src/live/remote/source";
 
 export const text43 = (fill: number) => Buffer.alloc(32, fill).toString("base64url");
 export const workspace = text43(1);
@@ -57,17 +57,25 @@ export function twoClocks() {
   };
 }
 
+// What the service lets pass before the first view, by the table of docs/ar11/channel.md.
+export function mayComeEarly(text: string) {
+  const { type } = JSON.parse(text) as { type: (typeof beforeFirstView)[number] };
+  return beforeFirstView.includes(type) && (type === "intent" || Buffer.byteLength(text) <= earlyTexts.bodyBytes);
+}
+
 const turn = () => new Promise<void>(done => { setImmediate(done); });
 // Web Crypto that can be held before it seals a frame.
 export function heldCrypto() {
   let busy = 0;
   let hold: Promise<void> | null = null;
+  let stalled = false;
   let release = () => {};
   const subtle = new Proxy(crypto.subtle, { get(target, name) {
     const method = (target as unknown as Record<PropertyKey, (...args: unknown[]) => Promise<unknown>>)[name]!;
     return async (...args: unknown[]) => {
       const frame = name === "encrypt" && !(args[0] as AesGcmParams).additionalData;
       if (frame && hold) await hold;
+      if (stalled && name === "decrypt") await new Promise(() => {});
       busy++;
       try { return await method.apply(target, args); } finally { busy--; }
     };
@@ -76,6 +84,8 @@ export function heldCrypto() {
     subtle,
     hold() { hold = new Promise(done => { release = done; }); },
     go() { hold = null; release(); },
+    // It opens nothing any more.
+    stall() { stalled = true; },
     async idle() {
       for (let quiet = 0; quiet < 4; quiet++) {
         await turn();
@@ -109,6 +119,8 @@ export class Wire {
   sent: Uint8Array[] = [];
   texts: { [field: string]: unknown }[] = [];
   service: ServiceEnd | null = null;
+  // What the service does as soon as it knows the browser. It leaves behind the welcome.
+  arrived: (() => void) | null = null;
   // The relay holds back what it is given, in one direction or both.
   holds = { up: false, down: false };
   private kept: { up: Uint8Array[]; down: Uint8Array[] } = { up: [], down: [] };
@@ -136,7 +148,7 @@ export class Wire {
       timers: this.time.timers, onRepeatedKey() {} });
     const end = ends.open({
       socket: { send: data => this.pass("down", data), close: () => { if (!this.closed) this.drop(1000); } }, extensions: "",
-      arrived: () => "accept", early: () => true, onText: text => { this.texts.push(JSON.parse(text)); },
+      arrived: () => { this.arrived?.(); return "accept"; }, early: mayComeEarly, onText: text => { this.texts.push(JSON.parse(text)); },
       onReady: () => { while (this.service!.step()); }, onEnd() {}
     });
     this.service = end;
@@ -159,7 +171,7 @@ const tags = (address: string | null, rooms: string | null) => ({ querySelectorA
 } }) as unknown as Document;
 
 export async function tab(given: { outside?: Partial<Outside>; record?: Found; address?: string | null; rooms?: string | null;
-  listener?: AccountListener; random?: number } = {}) {
+  listener?: AccountListener; random?: number; joined?(text: string, seen: number): void } = {}) {
   const time = twoClocks();
   const web = heldCrypto();
   const wires: Wire[] = [];
@@ -169,11 +181,12 @@ export async function tab(given: { outside?: Partial<Outside>; record?: Found; a
   const wakes = new Set<() => void>();
   const store = createViewStore();
   let reads = 0;
+  let fails = false;
   const source = openRemote(store, given.listener, {
     framed: () => false, able: () => true, page: () => tags(given.address === undefined ? relay : given.address, given.rooms === undefined ? workspace : given.rooms),
     record: async () => { reads++; return record; },
-    socket(address, names) { wires.push(new Wire(address, names, time)); return wires.at(-1)!; },
-    open: options => openBrowserEnd(options, { subtle: web.subtle }),
+    socket(address, names) { if (fails) throw Error("no socket"); wires.push(new Wire(address, names, time)); return wires.at(-1)!; },
+    open: options => openBrowserEnd(options, { subtle: web.subtle, joined: given.joined }),
     clocks: time.clocks, timers: time.timers, random: () => given.random ?? 0,
     onWake(call) { wakes.add(call); return () => { wakes.delete(call); }; },
     ...given.outside
@@ -183,6 +196,8 @@ export async function tab(given: { outside?: Partial<Outside>; record?: Found; a
   const kit = {
     time, web, wires, source, store, seen, wakes, record,
     get reads() { return reads; },
+    // From now on no WebSocket can be made.
+    set fails(value: boolean) { fails = value; },
     get wire() { return wires.at(-1)!; },
     get now() { return seen.at(-1)! as { state: string; reason?: string; cause?: string }; },
     idle: web.idle,
@@ -214,10 +229,9 @@ export async function tab(given: { outside?: Partial<Outside>; record?: Found; a
       kit.wire.service!.doorStarted();
       await web.idle();
     },
-    // The relay cuts the connection, and the page has waited for a last word.
     async cut(code?: number) {
       kit.wire.drop(code);
-      await kit.pass(remoteTiming.lastWordMs);
+      await web.idle();
     },
     async answer(status: number, body: unknown, id = kit.wire.last("intent")!.id) {
       kit.wire.say({ type: "reply", id, status, body });
