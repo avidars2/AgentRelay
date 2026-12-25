@@ -302,9 +302,8 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and
   brings one reminder at most.
 
-- It can have 10,000 characters. A chat that was open while you updated AgentRelay still runs the connector from before. If
-  that one took prompts of 2,000 characters only, a longer prompt that comes together with messages can end the call with
-  `connection_lost`. Restart the client of that chat. *Tried with a simulated client.*
+- It can have 10,000 characters. A long one can cost the chat one more call: when it leaves no room for the messages in the same
+  answer, they go on waiting, and the chat is told to call `inbox` again at once. *Tried with a simulated client.*
 
 ### What it cannot do
 
@@ -519,8 +518,9 @@ it again afterwards with the same agents, messages and tasks.
 - **Role prompts.** A build from before them opens a workspace with edited role prompts, leaves the changes to them out of
   History, keeps your edits for the next update, and its chats hear the old fixed line again. *Tried with a build of
   AR12 from before role prompts.* A build that allows only 2,000 characters reads a longer prompt in full. You have to shorten it there
-  before you can save an edit of it, and its chats can lose the connection as [above](#what-a-role-prompt-does). *Tried with the
-  store only.*
+  before you can save an edit of it. That build does not hold messages back when the prompt leaves no room for them. The chat's
+  connection then ends, and messages can be lost, so shorten the prompt before you go back. *Reading was tried with the store only.
+  The loss was tried with a simulated client on a build that did not hold them back either.*
 - Working sessions, tiers, pauses, the freeze and all tasks are as before.
 
 **A paired computer that stays on the new version** shows the chats of this one as not connected. Its messages

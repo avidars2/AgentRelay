@@ -2,7 +2,7 @@
 // the first answer of a connection and again after a change. In between, a short
 // reminder comes with every Nth message handed over. Nothing is stored: a new
 // connection may be a chat that forgot everything, so it is told everything.
-import type { Role, Tier } from "../../../dashboard/src/contracts.js";
+import { roles, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import { needsApproval, workKinds } from "../../task-policy.js";
 import type { RolePart } from "./client-frames.js";
 import type { RolePrompts } from "./role-prompts.js";
@@ -46,6 +46,9 @@ const standing = (role: Role, leads: boolean) => leads ? `You are the primary ${
   : `You are a supporting ${role} here and not the primary one.${role === "orchestrator" ? " This comes before your role prompt: you do not direct the work here, " +
     "and every chat but the primary orchestrator is told not to start work that you ask for, unless its role prompt says otherwise." : ""}`;
 
+// The most that goes with a full prompt: the role, its tier and place, and the fixed words above.
+export const wordsBytes = 1_500;
+
 export function createTelling(prompts: Pick<RolePrompts, "of">) {
   const about = ({ role, tier, leads }: Placed) => ({ name: role, tier, tierMeans: tierMeans(tier), standing: standing(role, !!leads) });
   const keyOf = ({ session, role, tier, leads }: Placed, prompt: string) => JSON.stringify([session, role, tier, leads, prompt]);
@@ -62,6 +65,12 @@ export function createTelling(prompts: Pick<RolePrompts, "of">) {
       state.moved ||= state.place !== null && state.place !== told.standing;
       state.place = told.standing;
       return { ...told, standing: told.standing + (state.moved ? moves : ""), workingSession: started, prompt, ...state.replaced && { replaces } };
+    },
+    // Whether every full prompt takes no more than these bytes, whatever goes with it.
+    within: (bytes: number) => roles.every(role => Buffer.byteLength(JSON.stringify(prompts.of(role).prompt)) + wordsBytes <= bytes),
+    // The full prompt that the next answer brings, or null. Changes nothing.
+    planned(state: Told, grant: Placed, repeat: boolean): RolePart | null {
+      return repeat ? this.full({ ...state }, grant) : this.due({ ...state }, grant);
     },
     // For an answer that hands no message over: the full prompt when it is due, else null.
     due(state: Told, grant: Placed): RolePart | null {

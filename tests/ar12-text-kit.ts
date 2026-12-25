@@ -45,8 +45,7 @@ export async function chat(f: Service, identity = new Identity(), hello: object 
     if (answer.op !== "text") return;
     assert.ok(!answers.has(answer.id), "a call has one answer");
     answers.set(answer.id, answer as Reply);
-  // The limit that docs/ar12/frames.md gives a connector.
-  }, 56_768);
+  }, 32_768);
   await until(() => fingerprint || socket.destroyed, "the private socket");
   let last = 0;
   // Sends a call and does not wait for its answer.

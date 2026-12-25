@@ -117,6 +117,25 @@ test("a text that cannot be saved is named while it is written, with its length"
   expect(sent).toEqual([]);
 });
 
+test("a text that is too long, or has too many lines, is not compared line by line", async () => {
+  const { user } = await show();
+  await openEditor(user);
+  const not = "The changes are not listed, because one of the two texts is too long or has too many lines.";
+  await write(user, editor(), "x\n".repeat(20_000));
+  expect(dialog().getByText(not)).toBeVisible();
+  expect(dialog().queryByRole("list", { name: "Changed lines" })).toBeNull();
+  // The refusal still says why.
+  expect(dialog().getByText("Shorten the role prompt to 10,000 characters. It has 39,999.")).toBeVisible();
+  blocked("Save the role prompt");
+  // Within the length it can be saved without the list.
+  await write(user, editor(), "x\n".repeat(1_001) + "x");
+  expect(dialog().getByText(not)).toBeVisible();
+  expect(save("Save the role prompt")).not.toHaveAttribute("aria-disabled");
+  await write(user, editor(), "One line.");
+  expect(dialog().queryByText(not)).toBeNull();
+  expect(dialog().getByRole("list", { name: "Changed lines" })).toHaveTextContent("One line.");
+});
+
 test("what was written stays when the dialog is closed, and can be discarded", async () => {
   const { user, sent, workspace } = await show();
   await openEditor(user);

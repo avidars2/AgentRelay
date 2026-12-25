@@ -688,20 +688,20 @@ test("the longest prompt and the longest messages fit in one frame", async t => 
     assert.equal(kindOf(answer), turns ? "-" : "prompt");
     got += answer.texts!.length;
   }
-  assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 56_768);
+  assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 32_768);
 });
 
-test("the longest prompt and many medium messages fit in one frame", async t => {
+test("a prompt of 2,000 characters leaves the messages all their room", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
-  confirmed(await setPrompt(f, "builder", wide.repeat(10_000)));
+  confirmed(await setPrompt(f, "builder", wide.repeat(2_000)));
   // About 2,900 bytes each with their fields, so that they fill an answer up to its limit.
   for (let count = 0; count < 10; count++) await tell(f, id, wide.repeat(840));
   const first = await sable.call("inbox");
   assert.equal(kindOf(first), "prompt");
   const { bytes } = sable.frames.at(-1)!;
-  assert.ok(bytes > 52_000 && bytes <= 56_768, String(bytes));
+  assert.ok(bytes > 28_000 && bytes <= 32_768, String(bytes));
   assert.equal(first.texts!.length + (await sable.call("inbox")).texts!.length, 10);
 });
 
@@ -729,7 +729,7 @@ test("the largest answer that a chat can get fits in one frame", async t => {
     f.time.advance(minute);
   }
   // A look at a limit on wakes adds a reason of about 250 bytes, and a name can have 80 characters.
-  assert.ok(most > 54_000 && most <= 56_768 - 600, String(most));
+  assert.ok(most > 30_000 && most <= 32_768 - 600, String(most));
 });
 
 test("an answer without a message brings no reminder, also when the number was lowered", async t => {

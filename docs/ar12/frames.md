@@ -26,7 +26,7 @@ is one connector, one key and one chat.
 | --- | --- |
 | Connector to service, before the key is proven | 8,192 bytes in total |
 | Connector to service, one frame after that | 24,576 bytes |
-| Service to connector, one frame | 56,768 bytes. Read with this limit. Until 25 December 2026 it was 32,768, see [below](#role-the-role-prompt-of-this-agent) |
+| Service to connector, one frame | 32,768 bytes. Read with this limit. The service sends no longer answer to a text call. One that would be longer is replaced by the refusal `failed` |
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
@@ -249,21 +249,22 @@ role, so an agent gets its own and cannot ask for another. No call changes one. 
 while everything is frozen. A service from before issue
 [#81](https://github.com/avidars2/AgentRelay/issues/81) refuses it as `invalid`.
 
-A prompt had at most 2,000 characters until 25 December 2026, and a frame at most 32,768 bytes. A connector
-from before that reads no longer frame. When a long prompt and the messages beside it pass that, it ends the
-connection, and the call says `connection_lost`. The messages of that answer count as handed over. The prompt
-alone still fits, so a later call that brings fewer messages works. Only the new connector, after a restart of the
-client, takes every answer.
+**A long prompt can cost one more call.** The prompt and the messages share one frame. A prompt of 10,000 characters
+that take three bytes each fills nearly all of it. When the prompt is due, `inbox` and `wait` hand over only the
+messages that fit beside it, oldest first, and that can be none. The others go on waiting and do not count as handed over.
+`waiting` counts them, and `reason` says that the prompt left no room and that the chat should call `inbox` now. The next
+answer brings no prompt, so the messages have their usual room.
 
 **The answers to `send`, `reply`, `agents` and `acknowledge` bring the same field when `prompt` is due,** also when they are a
-refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing.
+refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing. When the prompt does not
+fit beside the rest, for example beside a long list of `agents`, the answer goes without it and the prompt stays due.
 
 **The answers to `inbox` and `wait` bring it when `prompt` or a reminder is due.** It then holds either `prompt` in full or
 `reminder`, a text of at most 300 characters, in place of `prompt` and `workingSession`. With a reminder `standing` does not say that the place has changed:
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer. Not when the answer just before brought the prompt and had no room for a message |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 
@@ -355,11 +356,11 @@ Answer:
 
 | Field | Type |
 | --- | --- |
-| `texts` | 0 to 10 [messages](#a-message). Fewer when their JSON would pass 25,000 bytes, which leaves room for the longest role prompt |
+| `texts` | 0 to 10 [messages](#a-message). Fewer when their JSON would pass 25,000 bytes, or the room that is left [beside a long role prompt](#role-the-role-prompt-of-this-agent) |
 | `role` | Only when it is [due](#role-the-role-prompt-of-this-agent): the role prompt or the reminder |
 | `waiting` | How many more messages wait for this agent |
-| `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer |
-| `reason` | Only when a limit on wakes held messages back: a sentence for the chat, with the time of day at which a look gets them |
+| `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer. Absent when a `repeat` brings the role prompt and had no room for a message. `reason` then says how many there are and to call `inbox` with `repeat` again |
+| `reason` | A sentence for the chat. When a limit on wakes held messages back: the time of day at which a look gets them. When the role prompt left no room for them: that it should call `inbox` now |
 
 **A wake that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake was asked for
 counts like a wake,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was
@@ -386,7 +387,7 @@ the call and spends nothing until it ends. It ends exactly once:
 | `"held"` | The agent was paused, its usage is used up or its machine lost its trust |
 | `"expired"` | The working session ended |
 | `"stopped"` | The connector sent `stop` |
-| `"waiting"` | Only with `"handover":false`. A message waits |
+| `"waiting"` | A message waits and was not handed over. With `"handover":false`, or because the role prompt left no room for it |
 
 Every end but `"texts"` has an empty `texts`. The answer also has `waiting`,
 `unacknowledged` and at times `role`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in

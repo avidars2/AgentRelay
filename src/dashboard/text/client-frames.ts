@@ -10,9 +10,12 @@ import { builderCommand } from "./task-frames.js";
 export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
 // The JSON of the texts in one answer.
 export const textBytes = 25_000;
-// The longest answer, and how much a connector reads: the texts, a role prompt of 10,000
-// characters that take three bytes each, and 1,768 bytes for the fields around them.
-export const answerBytes = 56_768;
+// The longest line that the service writes. A connector reads no longer one, also one from
+// before role prompts could have 10,000 characters. A role prompt that takes most of it
+// leaves less room for texts, or none. Those go on waiting.
+export const answerBytes = 32_768;
+// What is kept free beside the prompt and the texts: all other fields, and the reason.
+export const fieldBytes = 500;
 
 const id = z.int().min(1).max(2_147_483_647);
 // Begins with a letter or digit, so nothing can read it as an option.
@@ -92,17 +95,28 @@ export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expire
 // standing: whether it is the primary one of its role, in fixed words. workingSession:
 // that it has one, in fixed words.
 export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: string } & ({ workingSession: string; prompt: string; replaces?: string } | { reminder: string });
-type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged: number };
+// unacknowledged: left out where a repeat brings the role prompt alone. A connector would
+// say otherwise that asking again does not help.
+type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged?: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;
       limits: typeof callLimits; held: "frozen" | "held" | null; waiting: number }
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[]; role?: RolePart }
   | { role: RolePart }
   | { message: string; repeat: boolean; deliveries: Delivery[]; role?: RolePart }
-  // reason: texts wait, and a limit on wakes holds them back.
+  // reason: texts wait, and a limit on wakes holds them back, or the role prompt left no room.
   | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { computers: Board[] } | { task: Record<string, unknown> }
   | { message: string; state: Delivery["state"]; role?: RolePart }
   | { error: RefusalCode; reason: string; role?: RolePart };
 export type Answer = { op: "text"; id: number } & Result;
+
+export const bytesOf = (value: object) => Buffer.byteLength(JSON.stringify(value));
+// Whether this answer and its line break are a line that every connector reads, with any id.
+export const fits = (result: Result) => bytesOf({ op: "text", id: 2_147_483_647, ...result }) < answerBytes;
+// What leaves for an answer. A line that no connector reads would end the connection, and
+// nobody would have seen what is in it, so a refusal goes in its place. No call is known
+// that gets one.
+export const lineOf = (id: number, result: Result): { frame: Answer; whole: boolean } => fits(result) ? { frame: { op: "text", id, ...result }, whole: true }
+  : { frame: { op: "text", id, error: "failed", reason: "The answer is longer than a connector can read, so it was not sent. Tell the user." }, whole: false };

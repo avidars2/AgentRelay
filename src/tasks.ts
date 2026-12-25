@@ -2,7 +2,6 @@ import { createInterface } from "node:readline";
 import { connect } from "node:net";
 import { Identity, receive, send } from "./wire.js";
 import { taskEndpoint } from "./dashboard/sessions/ipc.js";
-import { answerBytes } from "./dashboard/text/client-frames.js";
 import { serveTasks, taskDirectory } from "./task-socket.js";
 
 process.umask(0o077);
@@ -49,7 +48,7 @@ if (mode === "operator") {
       });
       input.on("close", () => socket.end());
     }
-  }, answerBytes);
+  }, 32768);
   socket.once("close", () => {
     input?.close();
     process.stdin.destroy();
