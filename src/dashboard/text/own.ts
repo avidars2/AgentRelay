@@ -342,16 +342,19 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   };
   // Keeps what he set here for a chat whose session here ends, also for one that he started
   // himself. Call it before the revoke. Never a tier C: he confirms it again.
-  function setAside(machine: string, session: string) {
+  // stricter: what is stored for the chat already counts as well.
+  function setAside(machine: string, session: string, stricter = false) {
     const grant = keyOf.get(session), row = rowOf(session);
     if (!grant) return;
-    const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A";
-    const held = pausedHere.get(session) !== undefined;
+    const before = stricter ? facts().aside.get(String(grant.fingerprint)) : undefined;
+    const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A" || before?.lowered === 1;
+    const held = pausedHere.get(session) !== undefined || before?.held === 1;
     read = null;
     // What he chose last counts.
     dropAside.run(grant.fingerprint!);
     if (lowered || held) addAside.run(grant.fingerprint!, machine, Number(lowered), Number(held));
   }
+  const heldAside = (key: string) => facts().aside.get(key)?.held === 1 && !facts().rows.some(row => row.key === key && row.refused);
   // A revoke holds for the pairing that it was made under, and so does what is set aside. Without trust the operator
   // has to pair again, which only he can do, and that is a new start for its chats.
   function forgetUnpaired() {
@@ -615,9 +618,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     notWoken(message: string) { forgetWoke.run(message); },
     roomAt,
 
-    // He removes the mark here, and these sessions of its chats end with it.
-    leave(machine: string, ids: string[]) {
-      for (const session of ids) setAside(machine, session);
+    // He removes the mark here, or the approval of that computer was lost, and these sessions
+    // of its chats end with it. Inside the transaction that ends them. lost: he decided nothing.
+    leave(machine: string, ids: string[], lost = false) {
+      for (const session of ids) setAside(machine, session, lost);
       unsettled();
       return ids;
     },
@@ -640,6 +644,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       if (keep || said || before) addKept.run(key, session, plain(name), joined === undefined ? null : plain(joined), Number(keep));
       unsettled();
       return keep;
+    },
+    // Whether he had paused the chat with this key, so that a session that he starts for it
+    // now ends that pause. A revoke ended it already.
+    pausedBefore(key: string) {
+      const last = rules.grantOfKey(key);
+      return last ? pausedHere.get(last.session) !== undefined : heldAside(key);
     },
     // The operator revokes this session. When it is of a chat on another computer, that
     // chat gets none again from its home, whoever started this one and whether or not
@@ -674,8 +684,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       return { ...idle && { takesTasks: false as const }, ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
         ...worksAt.length && { worksAt } };
     },
-    client: (key: string, joined: string | undefined): Pick<Client, "keptBefore"> =>
-      wasKept(key, joined) ? { keptBefore: true } : {},
+    // For a client, which has no session. remote: it joined on another computer.
+    client: (key: string, joined: string | undefined, remote: boolean): Pick<Client, "keptBefore" | "pausedBefore"> =>
+      ({ ...!remote && wasKept(key, joined) && { keptBefore: true as const }, ...heldAside(key) && { pausedBefore: true as const } }),
     view: (): NonNullable<WorkspaceView["own"]> => ({ restarts: facts().restarts, mostRestarts: restartLimits.most, roomAt: roomAt(),
       routes: [...facts().peers.keys()].flatMap(machine => (agreed(machine)?.rules ?? []).map(route => ({ machine, ...route }))) }),
 

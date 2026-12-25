@@ -52,7 +52,7 @@ export type StateOptions = {
   capabilities: ActionProvider["capabilities"];
   // Other computers of the operator. See text/own.ts.
   own?: { machine(id: string): Machine["own"]; agent(id: string): Pick<Agent, "home" | "keptHere">;
-    client(fingerprint: string, joined: string | undefined): Pick<Client, "keptBefore">; view(): NonNullable<WorkspaceView["own"]> };
+    client(fingerprint: string, joined: string | undefined, remote: boolean): Pick<Client, "keptBefore" | "pausedBefore">; view(): NonNullable<WorkspaceView["own"]> };
   // How each agent is woken. report() is asked once for each rebuild.
   wakes?: { report(): (agent: string) => Report; waking(): Waking; hadWake?(): (agent: string, message: string) => boolean };
   // The role prompts of now, and their bounds.

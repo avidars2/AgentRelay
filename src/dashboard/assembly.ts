@@ -121,8 +121,6 @@ export async function assemble(options: AssemblyOptions) {
     proven = devices.proven.bind(devices);
     const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)));
     await devices.start();
-    // Only once trust is known. Without it nobody there can work anyway.
-    if (devices.capability().available) sessions.endUntrusted(tasks);
 
     const primaryOf = db.prepare("SELECT session FROM task_primaries AS p JOIN task_grants AS g USING (session) " +
       "WHERE p.role=? AND g.role=p.role AND g.expires>?");
@@ -182,6 +180,9 @@ export async function assemble(options: AssemblyOptions) {
       // Its listeners below follow the sessions and build the view again.
       together: sessions.together, changed: sessions.changed
     });
+    // Only once trust is known. Without it nobody there can work anyway. An approval that was
+    // lost can be given again for the same key, so what he set for the chats there is kept.
+    if (devices.capability().available) sessions.endUntrusted(tasks, machine => { own.leave(machine, chats.sessionsOf(machine), true); });
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,

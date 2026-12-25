@@ -110,7 +110,13 @@ export async function liar(f: Service, id = "e".repeat(32)) {
     };
     return { ...line, frames, own, tell, last, list, state, text, asked: () => frames.filter(frame => frame.op === "chat_text") as FrameOf<"chat_text">[] };
   }
-  return { id, open, heard: other.heard };
+  // Shows its key without a link, as when its approval is gone here.
+  async function shows(from = other) {
+    await (await from.open()).closed;
+    await until(() => f.machine(id)!.presentedFingerprint === from.fingerprint, "its key");
+    return from.fingerprint;
+  }
+  return { id, open, shows, heard: other.heard };
 }
 
 // One honest service with a chat, and a paired machine that says what it wants.
