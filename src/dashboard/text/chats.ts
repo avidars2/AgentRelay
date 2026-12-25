@@ -640,7 +640,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     remotes.set(session, { machine, chat });
     kinds.settle(session, "remote");
     // Home can give a chat a new session at any time. That alone is no new count.
-    if (own.homeOf(session)) messages?.countOn(session, chatsOf(machine).filter(earlier => !rules.grantOf(earlier)));
+    if (own.homeOf(session)) messages?.countOn(session, chatsOf(machine).filter(earlier => (rules.grantOf(earlier)?.expires ?? 0) <= clock()));
     // Text for its role may have waited until this was known.
     emit({ type: "route", agent: session });
   }
