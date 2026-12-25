@@ -13,7 +13,6 @@ function lifts(perHour: number) {
   const db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE task_grants (session TEXT, fingerprint TEXT, role TEXT, tier TEXT, expires INTEGER);
     CREATE TABLE dash_sessions (session TEXT, name TEXT, paused INTEGER);
-    CREATE TABLE dash_past_sessions (session TEXT, role TEXT, tier TEXT);
     CREATE TABLE task_routes (sender TEXT, recipient TEXT, tier TEXT);`);
   const time = { now: 1_700_000_000_000 };
   // Nothing here asks the others.

@@ -118,7 +118,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => chats.sessionsOf(machine));
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)));
     await devices.start();
     // Only once trust is known. Without it nobody there can work anyway.
     if (devices.capability().available) sessions.endUntrusted(tasks);

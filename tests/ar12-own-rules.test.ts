@@ -173,8 +173,7 @@ test("a lower tier and a pause that he set here stay over a new mark, whoever en
   assert.deepEqual(now(), kept);
   // Only so many states count in a minute.
   f.time.advance(minute);
-  // The other computer takes its mark back. A chat that is left out then is not forgotten.
-  await line.inTime({ grants: [] });
+  // The other computer takes its mark back while its chats are still here.
   line.say({ mark: null, grants: null });
   await until(() => !ownOf(f, other.id).here, "the end of the mark");
   await line.agree(async () => { confirmed(await mark(f, other.id)); });
@@ -199,6 +198,57 @@ test("a lower tier and a pause that he set here stay over a new mark, whoever en
   assert.equal(left(), 1);
   confirmed(await f.submit({ kind: "device", machineId: other.id, action: "revoke", fingerprint: null }));
   await until(() => left() === 0, "nothing left");
+});
+
+test("a lower tier and a pause of a session that he started himself hold for the next one from home", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const by = async (tier: string) => {
+    confirmed(await f.submit({ kind: "session", agentId: f.agent("Lower").id, durationMs: 2 * hour, confirmed: false }));
+    confirmed(await f.submit({ kind: "tier", agentId: f.agent("Lower").id, tier, confirmed: true }));
+    confirmed(await f.submit({ kind: "pause", agentId: f.agent("Lower").id, paused: tier === "A" }));
+  };
+  const now = () => { const { tier, session, home } = f.agent("Lower"); return [tier, session!.paused, home !== undefined]; };
+  const named = { grants: [grant(mallory, { name: "Lower", tier: "C", left: 8 * hour })] };
+  // Started by hand while home does not name it.
+  line.list([mallory]);
+  await until(() => f.view().clients.length === 1, "the chat");
+  await f.start(f.view().clients[0]!, "Lower", "builder");
+  await by("A");
+  await line.inTime(named);
+  assert.deepEqual(now(), ["A", true, false]);
+  // It ends, and home goes on with one of its own.
+  f.time.advance(2 * hour + minute);
+  await line.inTime(named);
+  assert.deepEqual(now(), ["A", true, true]);
+  // The mark ends while one by hand runs: first by him, then by the other computer.
+  for (const end of ["here", "there"]) {
+    confirmed(await unmark(f, other.id));
+    await until(() => f.view().clients.length === 1, "the chat");
+    await f.start(f.view().clients[0]!, "Lower", "builder");
+    await by("A");
+    f.time.advance(minute);
+    await line.agree(async () => { confirmed(await mark(f, other.id)); });
+    assert.deepEqual(now(), ["A", true, false]);
+    if (end === "here") confirmed(await unmark(f, other.id));
+    else {
+      line.say({ mark: null, grants: null });
+      await until(() => !ownOf(f, other.id).here, "the end of the mark");
+    }
+    f.time.advance(minute);
+    await line.agree(async () => { confirmed(await mark(f, other.id)); });
+    await line.inTime(named);
+    assert.deepEqual(now(), ["A", true, true]);
+  }
+  // What he chose last counts, and a tier C is never taken over.
+  confirmed(await unmark(f, other.id));
+  await until(() => f.view().clients.length === 1, "the chat");
+  await f.start(f.view().clients[0]!, "Lower", "builder");
+  await by("C");
+  f.time.advance(minute);
+  await line.agree(async () => { confirmed(await mark(f, other.id)); });
+  f.time.advance(2 * hour + minute);
+  await line.inTime(named);
+  assert.deepEqual(now(), ["B", false, true]);
 });
 
 test("only the ended sessions of the operator's own computer count for a new one, and never less than it wrote itself", slow, async t => {
