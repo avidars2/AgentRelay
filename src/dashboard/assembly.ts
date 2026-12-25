@@ -8,7 +8,7 @@ import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
 import { Refusal } from "./actions/refusal.js";
-import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
+import { createDeviceProvider, removalStore, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
 import { createCoordinationTransport, createMessageProvider, type Barrier, type Route } from "./messages/index.js";
@@ -68,12 +68,6 @@ const held = {
   untrusted: "The machine of this agent is not trusted now.",
   frozen: "The machine of this agent is frozen. It is sent after its operator resumes."
 };
-const noStore: CredentialStore = {
-  capability: () => ({ available: false, reason: pairingOff }),
-  get: () => Promise.reject(Error(pairingOff)),
-  set: () => Promise.reject(Error(pairingOff)),
-  delete: () => Promise.reject(Error(pairingOff))
-};
 // Nothing that waits may keep a stopping process alive.
 const systemTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms).unref(),
@@ -116,7 +110,7 @@ export async function assemble(options: AssemblyOptions) {
     // Built before any client can connect, so each one gets its machine.
     const devices = createDeviceProvider({
       db, self: options.machine, address: pairing?.address ?? loopback,
-      credentials: pairing?.credentials ?? { ...noStore, ...unpairing && { delete: (name: string) => unpairing.delete(name) } },
+      credentials: pairing?.credentials ?? removalStore(pairingOff, unpairing),
       clock, discover: pairing?.discover, log: pairing?.log,
       schedule(run, ms) { const timer = timers.set(run, ms); return () => timers.clear(timer); }
     });

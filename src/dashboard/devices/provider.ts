@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Capability, DenialCode, HistoryPage, HistoryQuery, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
-import { CredentialFailure, platformCredentialStore, type CredentialStore } from "./credentials.js";
+import { CredentialFailure, pinName, platformCredentialStore, type CredentialStore } from "./credentials.js";
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
@@ -142,7 +142,6 @@ const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
 });
 const denied = (code: DenialCode, message: string): Outcome => ({ status: "denied", code, message });
-const pinName = (self: string, machine: string) => `peer.${self}.${machine}`;
 
 function timer(run: () => void, delayMs: number) {
   const handle = setTimeout(run, delayMs).unref();

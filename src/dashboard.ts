@@ -84,9 +84,12 @@ async function startDemo(port: number) {
 const show = (link: string) =>
   console.log(`Open this link once, within ${defaults.launchMs / 60_000} minutes:\n  ${link}`);
 
+// The store of the platform is not even looked for before the operator removes trust
+// in a machine or forgets one.
+const unpairing = { delete: (name: string) => platformCredentialStore().delete(name) };
 const startLive = (port: number, lan: string | undefined, codex?: string) => assemble({
   stateDirectory: taskDirectory, name: "AgentRelay", machine: thisMachine(), assets, port, codex: codexNamed(codex), runsFrom: runsFrom(),
-  ...(lan === undefined ? { unpairing: platformCredentialStore() } : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
+  ...(lan === undefined ? { unpairing } : { pairing: { address: lan, credentials: platformCredentialStore(), discover } }),
   showLink(link) {
     console.log("A new sign-in link was asked for with --link. The last unused one no longer works.");
     show(link);

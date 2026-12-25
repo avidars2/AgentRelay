@@ -200,9 +200,9 @@ function Forget({ machine }: { machine: Machine }) {
           those that you revoked here before.</li>}
         {machine.trust === "revoked" && <li>The block on its key ends. The same key can ask again under any name
           and could then be approved again.</li>}
-        {machine.trust === "revoked" && closedOff(seen, find(seen, machine) ?? machine) && <>
-          <Secret name={machine.name} />
-          <li>If the secret cannot be deleted, {machine.name} stays listed without trust, and you can try again.</li>
+        {machine.trust === "revoked" && <>
+          {closedOff(seen, find(seen, machine) ?? machine) && <Secret name={machine.name} />}
+          <li>If its stored secret cannot be deleted, {machine.name} stays listed without trust, and you can try again.</li>
         </>}
         {agents.length > 0 && <li>{names(agents)} {agents.length === 1 ? "stays" : "stay"} listed without a
           machine. Their tasks stay assigned until you move them.</li>}

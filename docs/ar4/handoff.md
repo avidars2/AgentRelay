@@ -257,7 +257,8 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
    connect. Removing trust and forgetting delete the secret of that machine from the
    credential store. Nothing else uses the store then, and the start does not touch
    it. If the secret cannot be deleted, the machine stays listed without trust, and
-   the page and the history say so.
+   the page and the history say so. An older version shows that entry of the history
+   under the label "Another key shown", with the right sentence.
 6. A warning about another key does not cut off a machine that proves its old
    key. Only you end the warning.
 7. Accepting another key ends all working sessions of that machine.

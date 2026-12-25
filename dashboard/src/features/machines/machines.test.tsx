@@ -226,6 +226,8 @@ test("removing trust and forgetting say what happens to the keys", async () => {
   await user.click(pick("Forget Build laptop"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
     "The block on its key ends. The same key can ask again under any name and could then be approved again.");
+  // The store can fail with pairing on as well.
+  expect(screen.getByRole("dialog")).toHaveTextContent("If its stored secret cannot be deleted, Build laptop stays listed without trust");
 });
 
 test("removing trust says how many waiting clients it drops", async () => {
@@ -702,7 +704,7 @@ test("while pairing is off trust can be removed and the machine forgotten, and t
   await user.click(pick("Build laptop"));
   expect(detail("Build laptop")).toHaveTextContent("Machine pairing is off. You can still forget this machine.");
   await user.click(pick("Forget Build laptop"));
-  expect(screen.getByRole("dialog")).toHaveTextContent("If the secret cannot be deleted, Build laptop stays listed without trust, and you can try again.");
+  expect(screen.getByRole("dialog")).toHaveTextContent("If its stored secret cannot be deleted, Build laptop stays listed without trust, and you can try again.");
   await user.click(dialog().getByRole("button", { name: "Forget machine" }));
   expect(again.sent).toMatchObject([{ action: "forget", machineId: "mobile", fingerprint: null }]);
 });
