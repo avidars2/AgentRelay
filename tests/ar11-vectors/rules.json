@@ -1,0 +1,601 @@
+{
+ "note": "Test data. Every key and text in this file is made up and protects nothing. Made by generate.py, see docs/ar11/channel.md.",
+ "browser": [
+  {"name": "The welcome is frame 1, with seen 0", "events": [{"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}}]},
+  {"name": "Another first frame", "events": [{"at": [0, 0], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"end": 3, "by": "kind"}}]},
+  {"name": "A welcome with a body", "events": [{"at": [0, 0], "do": "frame", "sealed": 22, "kind": 2, "seen": 0, "then": {"end": 3, "by": "kind"}}]},
+  {
+   "name": "A second welcome",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {"name": "A welcome that has seen something", "events": [{"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 1, "then": {"end": 4, "by": "seen"}}]},
+  {"name": "20 bytes", "events": [{"at": [0, 0], "do": "frame", "sealed": 20, "kind": 2, "seen": 0, "then": {"end": 1, "by": "size"}}]},
+  {
+   "name": "65,536 bytes",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 65536, "kind": 1, "seen": 0, "then": {"end": 1, "by": "size"}}
+   ]
+  },
+  {
+   "name": "A part that is one byte short",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 65534, "kind": 0, "seen": 0, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "A last part without a body",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 21, "kind": 1, "seen": 0, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "An unknown kind",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 22, "kind": 3, "seen": 0, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "Order: size before tag",
+   "events": [{"at": [0, 0], "do": "frame", "sealed": 20, "kind": 2, "seen": 0, "tag": false, "then": {"end": 1, "by": "size"}}]
+  },
+  {
+   "name": "Order: tag before kind",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 22, "kind": 3, "seen": 0, "tag": false, "then": {"end": 2, "by": "tag"}}
+   ]
+  },
+  {
+   "name": "Order: kind before seen",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10, 10], "do": "frame", "sealed": 22, "kind": 3, "seen": 9, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "seen falls",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 22, "kind": 1, "seen": 1, "then": {"page": "live", "message": 1}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "seen runs ahead of what the browser sent",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 22, "kind": 1, "seen": 2, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "One full frame gives no report",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}}
+   ]
+  },
+  {
+   "name": "Two full frames are exactly 131,070 bytes and give one",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live", "reports": [3]}}
+   ]
+  },
+  {
+   "name": "Three full frames give one, after the second",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live", "reports": [3]}},
+    {"at": [10300, 10300], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}}
+   ]
+  },
+  {
+   "name": "131,069 bytes give none, and the next frame does",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 65534, "kind": 1, "seen": 0, "then": {"page": "live", "message": 131027}},
+    {"at": [10300, 10300], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1, "reports": [4]}}
+   ]
+  },
+  {
+   "name": "The welcome counts too",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [200, 200], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live", "reports": [3]}}
+   ]
+  },
+  {
+   "name": "511 frames give none, the 512th does",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "times": 511, "then": {"page": "live", "message": 1}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1, "reports": [513]}}
+   ]
+  },
+  {
+   "name": "9,999 and 10,000 ms, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [9999, 0], "do": "time", "then": {"page": "live"}},
+    {"at": [10000, 0], "do": "time", "then": {"page": "live", "reports": [1]}}
+   ]
+  },
+  {
+   "name": "9,999 and 10,000 ms, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [0, 9999], "do": "time", "then": {"page": "live"}},
+    {"at": [0, 10000], "do": "time", "then": {"page": "live", "reports": [1]}}
+   ]
+  },
+  {
+   "name": "9,999 and 10,000 ms, wall clock set back an hour",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [-3600000, 9999], "do": "time", "then": {"page": "live"}},
+    {"at": [-3600000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}}
+   ]
+  },
+  {
+   "name": "The 10 seconds run from the first unreported frame",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [6000, 6000], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [11000, 11000], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}},
+    {"at": [15000, 15000], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}},
+    {"at": [20999, 20999], "do": "time", "then": {"page": "live"}},
+    {"at": [21000, 21000], "do": "time", "then": {"page": "live", "reports": [4]}}
+   ]
+  },
+  {
+   "name": "An action with the seen of its press leaves newer frames unreported",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10050, 10050], "do": "hold", "then": {"page": "live"}},
+    {"at": [10100, 10100], "do": "say", "name": "action", "then": {"page": "live", "seen": 1}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10300, 10300], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live", "reports": [3]}},
+    {"at": [10400, 10400], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10500, 10500], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live", "reports": [5]}},
+    {"at": [10600, 10600], "do": "release", "then": {"page": "live", "left": [1, 3, 5]}}
+   ]
+  },
+  {
+   "name": "A waiting action counts as a report. Dropped, it does not",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "hold", "then": {"page": "live"}},
+    {"at": [1000, 1000], "do": "say", "name": "action", "then": {"page": "live", "seen": 1}},
+    {"at": [12000, 12000], "do": "time", "then": {"page": "live"}},
+    {"at": [21000, 21000], "do": "drop", "name": "action", "then": {"page": "live", "reports": [1]}},
+    {"at": [21100, 21100], "do": "release", "then": {"page": "live", "left": [1]}}
+   ]
+  },
+  {
+   "name": "Dropped before the 10 seconds are over",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "hold", "then": {"page": "live"}},
+    {"at": [1000, 1000], "do": "say", "name": "action", "then": {"page": "live", "seen": 1}},
+    {"at": [5000, 5000], "do": "drop", "name": "action", "then": {"page": "live"}},
+    {"at": [9999, 9999], "do": "time", "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [60000, 0], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [60001, 0], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [0, 60000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [0, 60001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, wall clock set back an hour",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [-3600000, 60000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [-3600000, 60001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A frame at 60,000 ms passes",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [60000, 60000], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}}
+   ]
+  },
+  {
+   "name": "A frame at 60,001 ms comes too late, also with a newer seen",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [60001, 60001], "do": "frame", "sealed": 22, "kind": 1, "seen": 1, "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A late frame does not move the deadline",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [59000, 59000], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}},
+    {"at": [60001, 60001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A newer seen moves it",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [59000, 59000], "do": "frame", "sealed": 22, "kind": 1, "seen": 1, "then": {"page": "live", "message": 1}},
+    {"at": [60001, 60001], "do": "time", "then": {"page": "live"}},
+    {"at": [70000, 70000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [70001, 70001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A message without its last part: 120,000 and 120,001 ms, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [60001, 50000], "do": "time", "then": {"page": "updating", "reports": [2]}},
+    {"at": [120000, 50000], "do": "time", "then": {"page": "updating"}},
+    {"at": [120001, 50000], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A message without its last part: 120,000 and 120,001 ms, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [50000, 60001], "do": "time", "then": {"page": "updating", "reports": [2]}},
+    {"at": [50000, 120000], "do": "time", "then": {"page": "updating"}},
+    {"at": [50000, 120001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "The first part itself has the bound of 60 seconds",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [60000, 60000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [60001, 60001], "do": "time", "then": {"page": "updating"}}
+   ]
+  },
+  {
+   "name": "A first part at 60,001 ms",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [60001, 60001], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "The longer bound ends with an age above 60 seconds",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [55000, 55000], "do": "frame", "sealed": 100, "kind": 1, "seen": 0, "then": {"page": "live", "message": 65593}},
+    {"at": [65000, 65000], "do": "time", "then": {"page": "updating", "reports": [3]}},
+    {"at": [114999, 65000], "do": "time", "then": {"page": "updating"}},
+    {"at": [115000, 65000], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "The longer bound ends with an age below 60 seconds",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [55000, 55000], "do": "frame", "sealed": 100, "kind": 1, "seen": 0, "then": {"page": "live", "message": 65593}},
+    {"at": [56000, 56000], "do": "say", "name": "answer", "then": {"page": "live", "seen": 3}},
+    {"at": [57000, 57000], "do": "frame", "sealed": 22, "kind": 1, "seen": 2, "then": {"page": "live", "message": 1}},
+    {"at": [115000, 115000], "do": "time", "then": {"page": "live", "reports": [4]}},
+    {"at": [116000, 116000], "do": "time", "then": {"page": "live"}},
+    {"at": [116001, 116001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "1,048,576 bytes in 17 parts",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "times": 16, "then": {"page": "live", "reports": [3, 5, 7, 9, 11, 13, 15, 17]}},
+    {"at": [200, 200], "do": "frame", "sealed": 373, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1048576}}
+   ]
+  },
+  {
+   "name": "One byte more",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "times": 16, "then": {"page": "live", "reports": [3, 5, 7, 9, 11, 13, 15, 17]}},
+    {"at": [200, 200], "do": "frame", "sealed": 374, "kind": 1, "seen": 0, "then": {"end": 7, "by": "messageBytes"}}
+   ]
+  },
+  {
+   "name": "A seventeenth full part",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [100, 100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "times": 16, "then": {"page": "live", "reports": [3, 5, 7, 9, 11, 13, 15, 17]}},
+    {"at": [200, 200], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"end": 7, "by": "messageBytes"}}
+   ]
+  }
+ ],
+ "service": [
+  {
+   "name": "The welcome takes room in the window",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "send", "sealed": 65535, "times": 3, "then": {"sent": true}},
+    {"at": [20, 20], "do": "send", "sealed": 65535, "then": {"wait": true}},
+    {"at": [30, 30], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [40, 40], "do": "send", "sealed": 65535, "then": {"sent": true}},
+    {"at": [50, 50], "do": "send", "sealed": 22, "then": {"wait": true}}
+   ]
+  },
+  {
+   "name": "Exactly 262,144 bytes",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [20, 20], "do": "send", "sealed": 65535, "times": 3, "then": {"sent": true}},
+    {"at": [30, 30], "do": "send", "sealed": 65517, "then": {"sent": true}},
+    {"at": [40, 40], "do": "send", "sealed": 23, "then": {"wait": true}},
+    {"at": [50, 50], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [60, 60], "do": "send", "sealed": 22, "then": {"wait": true}}
+   ]
+  },
+  {
+   "name": "1,024 frames",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [20, 20], "do": "send", "sealed": 22, "times": 1024, "then": {"sent": true}},
+    {"at": [30, 30], "do": "send", "sealed": 22, "then": {"wait": true}},
+    {"at": [40, 40], "do": "frame", "sealed": 36, "kind": 1, "seen": 2, "beat": true, "then": {"pass": true}},
+    {"at": [50, 50], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [60, 60], "do": "send", "sealed": 22, "then": {"wait": true}}
+   ]
+  },
+  {
+   "name": "1,024 frames with the welcome",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [20, 20], "do": "send", "sealed": 22, "times": 1023, "then": {"sent": true}},
+    {"at": [30, 30], "do": "send", "sealed": 22, "then": {"wait": true}}
+   ]
+  },
+  {
+   "name": "The window is full and an action brings an old seen",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [20, 20], "do": "send", "sealed": 65535, "times": 4, "then": {"sent": true}},
+    {"at": [30, 30], "do": "send", "sealed": 65535, "then": {"wait": true}},
+    {"at": [40, 40], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [50, 50], "do": "send", "sealed": 65535, "then": {"wait": true}},
+    {"at": [60, 60], "do": "frame", "sealed": 36, "kind": 1, "seen": 3, "beat": true, "then": {"pass": true}},
+    {"at": [70, 70], "do": "send", "sealed": 65535, "times": 2, "then": {"sent": true}},
+    {"at": [80, 80], "do": "send", "sealed": 65535, "then": {"wait": true}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [60000, 0], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [60001, 0], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [0, 60000], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [0, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms, wall clock set back an hour",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [-3600000, 60000], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [-3600000, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
+   "name": "The age is that of the frame it names",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [50000, 50000], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [60001, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"pass": true}},
+    {"at": [110000, 110000], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"pass": true}},
+    {"at": [110001, 110001], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
+   "name": "seen is 0",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 100, "kind": 1, "seen": 0, "then": {"end": 5, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "seen falls",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [20, 20], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"pass": true}},
+    {"at": [30, 30], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "seen falls to 0",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [20, 20], "do": "frame", "sealed": 100, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [30, 30], "do": "frame", "sealed": 100, "kind": 1, "seen": 0, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "seen runs ahead of what the service sent",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "20 bytes",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 20, "kind": 1, "seen": 1, "then": {"end": 1, "by": "size"}}
+   ]
+  },
+  {
+   "name": "21 bytes, so no body",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 21, "kind": 1, "seen": 1, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "33,813 and 33,814 bytes",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 33813, "kind": 1, "seen": 1, "then": {"pass": true}},
+    {"at": [20, 20], "do": "frame", "sealed": 33814, "kind": 1, "seen": 1, "then": {"end": 1, "by": "size"}}
+   ]
+  },
+  {
+   "name": "A part from a browser",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 100, "kind": 0, "seen": 1, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "A welcome from a browser",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 21, "kind": 2, "seen": 1, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "Order: size before tag",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 33814, "kind": 1, "seen": 1, "tag": false, "then": {"end": 1, "by": "size"}}
+   ]
+  },
+  {
+   "name": "Order: tag before kind",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 100, "kind": 0, "seen": 1, "tag": false, "then": {"end": 2, "by": "tag"}}
+   ]
+  },
+  {
+   "name": "Order: kind before seen",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [10, 10], "do": "frame", "sealed": 100, "kind": 0, "seen": 9, "then": {"end": 3, "by": "kind"}}
+   ]
+  },
+  {
+   "name": "Order: seen of 0 before the age",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [60001, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 0, "then": {"end": 5, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "Order: seen that runs ahead before the age",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [60001, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "Eight beats at once before the door, and the ninth",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
+   ]
+  },
+  {
+   "name": "The ninth after 4,999 ms",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [5999, 5999], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
+   ]
+  },
+  {
+   "name": "The ninth after 5,000 ms, and the tenth too early",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [6000, 6000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [10999, 10999], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
+   ]
+  },
+  {
+   "name": "Only the steady clock earns a beat",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [50000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
+   ]
+  },
+  {
+   "name": "After 40 seconds there are eight again and not more",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [55000, 55000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [55000, 55000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
+   ]
+  },
+  {
+   "name": "No rate once the door has started",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [1100, 1100], "do": "door", "then": {"pass": true}},
+    {"at": [1200, 1200], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 20, "then": {"pass": true}}
+   ]
+  }
+ ]
+}
