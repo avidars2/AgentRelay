@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { StateProvider } from "../../../dashboard/src/live/contracts/service.js";
+import type { StateProvider, Transport } from "../../../dashboard/src/live/contracts/service.js";
 import {
   limits, protocolVersion, type BeatFrame, type ReplyFrame, type RequestFrame, type ServerFrame
 } from "../../../dashboard/src/live/contracts/wire.js";
@@ -28,7 +28,8 @@ export interface Channel {
 }
 // What the transport reports about its channel.
 export type Connection = {
-  // Sends the first snapshot. Call it once, when the other two can be called.
+  // Sends the first snapshot. Call it once, when the other two can be called. An action
+  // that comes before it is carried out and answered like any other.
   start(): void;
   // Null for a message that is not text.
   receive(text: string | null): void;
@@ -37,12 +38,11 @@ export type Connection = {
 };
 // What a transport lets its channels do beyond following the view.
 export type Ways = {
-  transport: string;
-  // Absent: actions and history do not travel this way.
-  requests?: {
-    submit(session: Session, body: string, onGone: (stop: () => void) => void): Promise<Answer>;
-    history(session: Session, query: string): Answer;
-  };
+  transport: Transport;
+  // Absent: actions do not travel this way. One that comes in a frame never has a proof.
+  submit?(session: Session, body: string, onGone: (stop: () => void) => void): Promise<Answer>;
+  // Absent: history does not travel this way.
+  history?(session: Session, query: string): Answer;
   // Absent: no heartbeat, so a channel without news stays silent.
   heartbeatMs?: number;
 };
@@ -82,11 +82,15 @@ const text = (frame: ServerFrame | ReplyFrame | BeatFrame) => JSON.stringify(fra
 export function createChannels(options: {
   state: StateProvider;
   clock: () => number;
+  // Whether the session is not over yet.
+  holds(session: Session): boolean;
   timers: Timers;
   // For each transport, so that one cannot take the places of another.
   maxClients: number;
   // Below maxClients, so one session cannot keep the others out.
   maxSessionClients: number;
+  // The same for a session of the relay.
+  relaySessionClients: number;
   // Bytes one client may have waiting. Past this it is told "slow" and dropped.
   queueBytes: number;
   // Shortest time between two snapshots that one client asks for.
@@ -142,7 +146,7 @@ export function createChannels(options: {
 
   // The deadline timer can fire late, for example after the computer slept.
   function expired(client: Client) {
-    if (client.session.expires > clock()) return false;
+    if (options.holds(client.session)) return false;
     dismiss(client, "expired");
     return true;
   }
@@ -214,16 +218,17 @@ export function createChannels(options: {
     return ++last.pages <= options.maxHistory;
   }
 
-  function serve(client: Client, frame: RequestFrame, requests: NonNullable<Ways["requests"]>) {
+  // Only for a frame that this way carries.
+  function serve(client: Client, frame: RequestFrame) {
     const reply = ({ status, body }: Answer) => {
-      if (client.phase === "live" && !expired(client)) say(client, { type: "reply", id: frame.id, status, body });
+      if (client.phase !== "leaving" && !expired(client)) say(client, { type: "reply", id: frame.id, status, body });
     };
     // Says nothing about the cause. It may hold operator data.
     const internal: Answer = { status: 500, body: { error: "internal" } };
     if (frame.type === "history") {
       if (!mayAsk(client.session)) return reply({ status: 429, body: { error: "busy" } });
       let answer = internal;
-      try { answer = requests.history(client.session, frame.query); } catch { /* internal */ }
+      try { answer = client.ways.history!(client.session, frame.query); } catch { /* internal */ }
       return reply(answer);
     }
     const { transport } = client.ways;
@@ -233,36 +238,42 @@ export function createChannels(options: {
     }
     const action = { transport, stop() {} };
     running.add(action);
-    requests.submit(client.session, frame.body, give => { action.stop = give; })
+    client.ways.submit!(client.session, frame.body, give => { action.stop = give; })
       .catch(() => internal).then(answer => {
         running.delete(action);
         reply(answer);
       });
   }
 
+  // Before the first view only an action counts, so that a freeze need not wait for
+  // it. Anything else is dropped then.
   function receive(client: Client, data: string | null) {
-    if (client.phase !== "live" || expired(client)) return;
-    if (data === null) return dismiss(client, "binary");
-    if (Buffer.byteLength(data) > requestFrameSize) return dismiss(client, "invalid");
+    const early = client.phase === "joining";
+    const refuse = (why: Ending) => { if (!early) dismiss(client, why); };
+    if (client.phase === "leaving" || (!early && expired(client))) return;
+    if (data === null) return refuse("binary");
+    if (Buffer.byteLength(data) > requestFrameSize) return refuse("invalid");
     let read: unknown = null;
     try { read = JSON.parse(data); } catch { /* refused below */ }
     const parsed = clientFrame.safeParse(read);
-    if (!parsed.success) return dismiss(client, "invalid");
+    if (!parsed.success) return refuse("invalid");
     const frame = parsed.data;
-    const { requests, heartbeatMs } = client.ways;
-    if (frame.type === "beat" ? !heartbeatMs : frame.type !== "resync" && !requests) return dismiss(client, "invalid");
+    if (early && frame.type !== "intent") return;
+    const { submit, history, heartbeatMs } = client.ways;
+    if (!{ resync: true, beat: heartbeatMs, intent: submit, history }[frame.type]) return refuse("invalid");
     client.unanswered = 0;
     if (frame.type === "resync") {
       if (client.timer === undefined) resync(client);
       else client.again = true;
-    } else if (frame.type !== "beat") serve(client, frame, requests!);
+    } else if (frame.type !== "beat") serve(client, frame);
   }
 
   return {
-    full(session: Session, transport: string) {
+    full(session: Session, transport: Transport) {
       const near = [...clients].filter(client => client.ways.transport === transport);
       return near.length >= options.maxClients ||
-        near.filter(client => client.session === session).length >= options.maxSessionClients;
+        near.filter(client => client.session === session).length >=
+          (transport === "local" ? options.maxSessionClients : options.relaySessionClients);
     },
     // Call only for a session that holds and while there is room.
     join(channel: Channel, session: Session, ways: Ways): Connection {

@@ -4,10 +4,12 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 // What a request stands for once it presented the proof. The proof itself is
 // handed out once and never kept, only its digest. The id is no secret and
 // says nothing about the proof. Receipts name the session by it. A session
-// counts only on the transport that it began on.
+// counts only on the transport that it began on. Its end can move, see renew().
 export type Session = { readonly id: string; readonly transport: Transport; readonly expires: number };
-// Without a key no proof finds the session.
-type Held = { session: Session; key: Buffer | null };
+// Without a key no proof finds the session. ends is its end by the steady clock.
+type Held = { session: { -readonly [K in keyof Session]: Session[K] }; key: Buffer | null; ends: number };
+// What another transport asks for. The id names the session in receipts.
+export type Wanted = { id: string; expires: number };
 
 // 256 bits from the system generator, safe in a URL, a header and a
 // WebSocket subprotocol.
@@ -21,14 +23,19 @@ export type Sessions = ReturnType<typeof createSessions>;
 // Lives in memory only. A restart signs every operator out.
 export function createSessions(options: {
   clock: () => number;
+  // Milliseconds since some moment. Nobody can set it, but it may stand still while the computer sleeps.
+  steady: () => number;
   launchMs: number;
   sessionMs: number;
-  // For each transport, so that no other one can sign out the local operator.
+  // Of the local page. Those of the relay are counted apart, so none of them can sign it out.
   limit: number;
+  relayLimit: number;
+  // The longest that a session of the relay may last from now.
+  relayMs: number;
   // Called once for every session that stops being valid while the host runs.
   onEnd: (session: Session) => void;
 }) {
-  const { clock, onEnd } = options;
+  const { clock, steady, onEnd } = options;
   let launch: { key: Buffer; expires: number } | null = null;
   let held: Held[] = [];
 
@@ -37,19 +44,37 @@ export function createSessions(options: {
     for (const item of gone) onEnd(item.session);
   }
 
-  function begin(transport: Transport, key: Buffer | null): Session {
-    const near = held.filter(item => item.session.transport === transport);
-    // The oldest session makes room. Its tabs are signed out.
-    if (near.length >= options.limit) drop(near.slice(0, near.length - options.limit + 1));
-    const session = { id: randomUUID(), transport, expires: clock() + options.sessionMs };
-    held.push({ session, key });
+  // The time that is left, by the clock that leaves less, so a clock that is set back adds
+  // none. Whatever asks if a session is over asks here.
+  const left = (item: Held) => Math.min(item.session.expires - clock(), item.ends - steady());
+  const on = (transport: Transport) => held.filter(item => item.session.transport === transport);
+
+  function hold(session: Session, key: Buffer | null): Session {
+    held.push({ session, key, ends: steady() + session.expires - clock() });
     return session;
   }
+  function expire() {
+    drop(held.filter(item => left(item) <= 0));
+  }
+  const sensible = (expires: number) =>
+    Number.isFinite(expires) && expires > clock() && expires - clock() <= options.relayMs;
 
   return {
-    // For a browser that another transport has recognised in its own way. No
-    // such transport exists yet, so only tests call it.
-    begin: (transport: Exclude<Transport, "local">) => begin(transport, null),
+    // For a browser that another transport has recognised in its own way. Null when all
+    // places are taken, when the id names a session already and when the end is not sensible.
+    begin(transport: Exclude<Transport, "local">, { id, expires }: Wanted): Session | null {
+      expire();
+      if (!/^[\w-]{1,100}$/.test(id) || !sensible(expires) || held.some(item => item.session.id === id)) return null;
+      return on(transport).length >= options.relayLimit ? null : hold({ id, transport, expires }, null);
+    },
+    // Moves the end of a session that is not over, in the object that its channels hold.
+    renew(session: Session, expires: number): boolean {
+      const item = held.find(item => item.session === session);
+      if (!item || left(item) <= 0 || !sensible(expires)) return false;
+      item.session.expires = expires;
+      item.ends = steady() + expires - clock();
+      return true;
+    },
     // Replaces any unused token, so only the newest link works.
     mint(): string {
       const token = secret();
@@ -63,28 +88,28 @@ export function createSessions(options: {
       launch = null;
       if (offered.expires <= clock()) return null;
       const proof = secret();
-      return { proof, session: begin("local", digest(proof)) };
+      // The oldest session makes room. Its tabs are signed out.
+      const near = on("local");
+      if (near.length >= options.limit) drop(near.slice(0, near.length - options.limit + 1));
+      return { proof, session: hold({ id: randomUUID(), transport: "local", expires: clock() + options.sessionMs }, digest(proof)) };
     },
     find(proof: string): Session | null {
-      let found: Session | null = null;
+      let found: Held | null = null;
       // Compare against every session. No early exit.
-      for (const item of held) if (item.key && matches(item.key, proof)) found = item.session;
-      return found && found.expires > clock() ? found : null;
+      for (const item of held) if (item.key && matches(item.key, proof)) found = item;
+      return found && left(found) > 0 ? found.session : null;
     },
     // For work that waited after the gate let it in.
     holds(session: Session): boolean {
-      return session.expires > clock() && held.some(item => item.session === session);
+      return held.some(item => item.session === session && left(item) > 0);
     },
     end(session: Session) {
       drop(held.filter(item => item.session === session));
     },
-    expire() {
-      const now = clock();
-      drop(held.filter(item => item.session.expires <= now));
-    },
-    // When the next session ends. Null when nobody is signed in.
-    nextExpiry(): number | null {
-      return held.length ? Math.min(...held.map(item => item.session.expires)) : null;
+    expire,
+    // How long until the next session ends. Null when nobody is signed in.
+    nextEnd(): number | null {
+      return held.length ? Math.min(...held.map(left)) : null;
     },
     // Shutdown. Forgets everything without calling onEnd.
     clear() {

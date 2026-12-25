@@ -1,10 +1,19 @@
 import { z } from "zod";
 import type { HistoryPage, Outcome } from "../../../dashboard/src/contracts.js";
-import type { ActionOrigin, ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
+import type { ActionOrigin, ActionProvider, ProofNote, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Session } from "./sessions.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+
+// Stands for one proof that the operator gave for one action. Its two fields are labels for
+// the receipt. Without a cast no code can make one yet. #49 adds the one file that does, and
+// only that file knows whether an object is a real one.
+declare const mark: unique symbol;
+export type Proof = ProofNote & { readonly [mark]: true };
+// Whether this session may do this now. Only exactly true allows it. input is the object
+// that the action layer gets. Null: the action came without a proof.
+export type MayAct = (input: object, session: Session, proof: Proof | null) => boolean;
 
 const historyQuery = z.strictObject({
   search: z.string().max(200).optional(),
@@ -33,6 +42,8 @@ export function parseBody(bytes: Buffer, limit: number): Body {
 export type Answer = { status: number; body: Outcome | HistoryPage | { error: string }; last?: true };
 
 const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });
+const notAllowed = (): Answer => ({ status: 403,
+  body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. Nothing was done." } });
 const unknown = (message: string): Outcome => ({ status: "unknown", message });
 
 export type Requests = ReturnType<typeof createRequests>;
@@ -42,30 +53,48 @@ export type Requests = ReturnType<typeof createRequests>;
 export function createRequests(options: {
   // Whether this session may ask here now.
   holds(session: Session): boolean;
+  mayAct: MayAct;
   state: StateProvider;
   actions: ActionProvider;
   timers: Timers;
   actionMs: number;
 }) {
-  const { holds, state, actions, timers } = options;
+  const { holds, mayAct, state, actions, timers } = options;
   const ended = (): Answer => ({ status: 401, body: { error: "session" }, last: true });
 
+  // A function that is missing, throws or answers later refuses.
+  function allows(input: object, session: Session, proof: Proof | null) {
+    try {
+      const answer: unknown = mayAct(input, session, proof);
+      // Refused already. If it fails later, that must not end the service.
+      if (answer instanceof Promise) answer.catch(() => {});
+      return answer === true;
+    } catch {
+      return false;
+    }
+  }
+  const originOf = (session: Session, proof: Proof | null): ActionOrigin => ({ transport: session.transport, session: session.id,
+    ...proof && { proven: { method: proof.method, at: proof.at } } });
+
   // No answer in time is reported as unknown, never as a refusal.
-  function decide(input: unknown, origin: ActionOrigin, onGone: (stop: () => void) => void): Promise<Answer> {
+  function decide(input: object, session: Session, proof: Proof | null, onGone: (stop: () => void) => void): Promise<Answer> {
     return new Promise(resolve => {
       const timer = timers.set(
         () => resolve({ status: 504, body: unknown("The service took too long to answer.") }), options.actionMs);
       onGone(() => timers.clear(timer));
-      Promise.resolve().then(() => actions.submit(input, origin)).then(
-        outcome => resolve({ status: 200, body: outcome }),
-        () => resolve({ status: 500, body: unknown("The service could not confirm the action.") })
-      ).finally(() => timers.clear(timer));
+      Promise.resolve().then(async (): Promise<Answer> => {
+        // The last look, after every wait. Put nothing that waits between it and the action.
+        if (!holds(session)) return ended();
+        if (!allows(input, session, proof)) return notAllowed();
+        return { status: 200, body: await actions.submit(input, originOf(session, proof)) };
+      }).then(resolve, () => resolve({ status: 500, body: unknown("The service could not confirm the action.") }))
+        .finally(() => timers.clear(timer));
     });
   }
 
   return {
     // onGone gets what to call when nobody waits for the answer any more.
-    async submit(session: Session, body: Body, onGone: (stop: () => void) => void): Promise<Answer> {
+    async submit(session: Session, body: Body, onGone: (stop: () => void) => void, proof: Proof | null): Promise<Answer> {
       // The body may take its time. The session can end while it arrives.
       if (!holds(session)) return ended();
       if ("status" in body) {
@@ -75,7 +104,7 @@ export function createRequests(options: {
       if (typeof body.value !== "object" || body.value === null || Array.isArray(body.value)) {
         return { status: 400, body: denied("The action must be a JSON object.") };
       }
-      return decide(body.value, { transport: session.transport, session: session.id }, onGone);
+      return decide(body.value, session, proof, onGone);
     },
     // query is the text that the route has after "?".
     history(session: Session, query: string): Answer {

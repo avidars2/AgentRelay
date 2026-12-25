@@ -86,7 +86,7 @@ export function createApi(options: {
     const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
     const body = await readJson(req, limits.intentBytes);
-    answer(res, await door.submit(pass.session!, body, stop => res.once("close", stop)));
+    answer(res, await door.submit(pass.session!, body, stop => res.once("close", stop), null));
   }
 
   function history(req: IncomingMessage, res: ServerResponse, query: string) {
