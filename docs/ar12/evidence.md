@@ -852,7 +852,8 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
   [the owner's first try](#the-owners-first-try-in-the-vs-code-panel),
 - what came after `6188d4d`: the total of wakes and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
   a Codex program that the service found by itself,
-- role prompts, and the plugin's line after a shortened conversation,
+- of the role prompts, the sentences of #95, a reviewer that names the limit unasked, a promoted orchestrator that directs work, and
+  the page's own form by clicks,
 - a join with a name, and so the Keychain or Windows data protection,
 - a second chat with the same name, and the same agent after quit and resume,
 - quit and resume in Claude Code after `/clear`. The key belongs to the conversation that the connector started with, and
