@@ -178,10 +178,11 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     FROM dash_messages m JOIN dash_deliveries d ON d.message = m.seq
     WHERE m.at >= ? AND m.operation LIKE 'own:%' AND NOT EXISTS (SELECT 1 FROM dash_link_in l WHERE l.message = m.seq)`);
   // Not those of his texts: a chat can answer one as long as it has a session, and
-  // the answer must name the text on both computers. One that failed was never read.
+  // the answer must name the text on both computers. One that failed was never read, and
+  // without access nobody answers.
   const prune = (["out", "in"] as const).map(way => db.prepare(`DELETE FROM dash_link_${way} AS l WHERE at < ?
     AND NOT EXISTS (SELECT 1 FROM dash_messages m JOIN dash_deliveries d ON d.message = m.seq AND d.agent = l.${way === "out" ? "agent" : "reader"}
-      WHERE m.seq = l.message AND m.sender = 'operator' AND d.state NOT IN ('failed', 'unsupported', 'withdrawn'))`));
+      JOIN task_grants g ON g.session = d.agent WHERE m.seq = l.message AND m.sender = 'operator' AND d.state NOT IN ('failed', 'unsupported', 'withdrawn'))`));
   // The other machine is done with these: only a late confirmation can still come.
   // They take no place there, whatever it says how many of them.
   const over = `(d.state = 'delivered' OR (d.state = 'unknown' AND d.reason IN ('${reasons.cutOff}', '${once.cutOff}')))`;

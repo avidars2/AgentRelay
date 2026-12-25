@@ -10,7 +10,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { scripted, until } from "./ar4-devices-kit.js";
 import { across, freeze, joins, liar, meanwhile, openRoutes, token, waits, write } from "./ar12-machines-kit.js";
-import { mark, ownOf, unmark } from "./ar12-own-kit.js";
+import { appears, mark, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open, type State } from "./ar12-own-liar-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
@@ -649,6 +649,43 @@ test("the names of his messages that failed are forgotten like others, and those
   next.ownText(irisName, "Later");
   await until(() => names().includes("Later"), "the next one");
   assert.deepEqual(names(), ["Read", "Later"]);
+});
+
+test("the name of a message that he wrote there is forgotten once the access of its reader was revoked", slow, async t => {
+  const { host, away, awayId, iris, irisThere } = await own(t);
+  const moss = await joins(away, "Moss", "reviewer");
+  const mossThere = (await appears(host, "Moss")).id;
+  for (const id of [iris.id, moss.id]) confirmed(await away.submit({ kind: "session", agentId: id, durationMs: 168 * hour, confirmed: false }));
+  const file = (f: Service) => join(f.stateDirectory, "tasks.sqlite");
+  const names = (f: Service, way: string) => {
+    const db = new DatabaseSync(file(f), { readOnly: true });
+    try { return db.prepare(`SELECT m.body FROM dash_link_${way} l JOIN dash_messages m ON m.seq = l.message ORDER BY l.message`).all().map(row => row.body); } finally { db.close(); }
+  };
+  const all = () => [names(host, "out"), names(away, "in")];
+  const his = async (id: string, text: string, reader: { reads(): Promise<string[]> }) => {
+    await tell(host, id, text);
+    await waits(away, text);
+    assert.deepEqual(await reader.reads(), [text]);
+    await until(() => stateOf(host, text).state === "delivered", "the receipt");
+  };
+  const age = (f: Service) => {
+    const db = new DatabaseSync(file(f));
+    try {
+      db.exec("PRAGMA busy_timeout=2000");
+      for (const way of ["in", "out"]) db.exec(`UPDATE dash_link_${way} SET at = at - ${100 * hour}`);
+    } finally { db.close(); }
+  };
+  await his(irisThere, "To Iris", iris);
+  await his(mossThere, "To Moss", moss);
+  for (const f of [host, away]) age(f);
+  // Both have a session, so each can still answer.
+  await his(mossThere, "Next", moss);
+  assert.deepEqual(all(), [["To Iris", "To Moss", "Next"], ["To Iris", "To Moss", "Next"]]);
+  confirmed(await away.submit({ kind: "revoke", agentId: iris.id }));
+  await until(() => !host.agent("Iris"), "the end of Iris on Studio");
+  assert.equal(ownOf(host, awayId).counts, true);
+  await his(mossThere, "Last", moss);
+  assert.deepEqual(all(), [["To Moss", "Next", "Last"], ["To Moss", "Next", "Last"]]);
 });
 
 test("a restart of chains is counted only when one is stopped, and the count outlasts the service", slow, async t => {

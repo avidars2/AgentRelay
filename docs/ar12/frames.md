@@ -523,7 +523,7 @@ wrote on an own computer the statement says that he sent it from there and that 
 text approves nothing. All of this is as the marks are now. When one was taken back since, a text that is
 read again is one of any paired machine, and one under his name says that the computer is not marked as his any more and is data.
 `limit.tier` is the lowest of the tier of the sender, the tier of the reader and the tier of the route between them, all as they are
-now. A task from an orchestrator to a builder has the same tier. When the operator has removed the route since, it is A. Only tiers and routes of this computer count, and nothing that another computer says about its own. When only an own computer has the route, it is A too.
+now. A task from an orchestrator to a builder has the same tier. When the operator has removed the route since, it is A. The tiers and routes of this computer count. For a chat of an own computer the route there counts too, but only where it is stricter. It never raises the limit: when only an own computer has the route, it is A too.
 At every tier `means` and `tierMeans` leave spending and uploads to the operator, because a task of these kinds never starts without a profile.
 For a copy `orchestrator` is `false` and `limit` is `null`, whoever sent it, and the statement begins by saying that it is a copy of a message to someone else.
 No name, claim or word of the sender or of its computer is part of `statement` or `limit`. The name of an own computer is only in `computer`. `name` is the label that the operator typed, and for a chat of an own computer the one that this computer sent.
@@ -965,7 +965,7 @@ It chooses no words that a person or a chat reads as those of the service.
   task commands never cross.
 - `replyTo` names the reader's own text when both machines still know the pair,
   for 72 hours. Otherwise it is `null`. A text of the operator to a chat of his other
-  computer stays known longer, so that the chat can answer it.
+  computer stays known longer, as long as the chat has access, so that it can answer.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task
   to it, are refused, also when it would only direct the task.

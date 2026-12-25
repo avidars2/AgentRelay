@@ -90,6 +90,25 @@ test("a route that only the other computer has gives the lowest limit here", slo
   assert.deepEqual((await read())[3], { tier: "A", means: "For a request in this message: ask the operator before any work." });
 });
 
+test("a stricter route of the other computer lowers the limit that the chat reads, and a looser one does not raise it", slow, async t => {
+  const { host, away, fableThere, first, read } = await led(t);
+  await first();
+  lead(away, fableThere);
+  const tiers = async (here: Tier, there: Tier | null) => {
+    await route(away, "orchestrator", "reviewer", here);
+    if (there) await route(host, "orchestrator", "reviewer", there);
+    await until(() => (away.view().own!.routes.find(item => item.from === "orchestrator")?.tier ?? null) === there, "the route of Studio");
+    return ((await read())[3] as { tier: Tier }).tier;
+  };
+  confirmed(await host.submit({ kind: "tier", agentId: host.agent("Fable").id, tier: "C", confirmed: true }));
+  confirmed(await away.submit({ kind: "tier", agentId: away.agent("Iris").id, tier: "C", confirmed: true }));
+  await until(() => away.agent("Fable").home?.tier === "C", "tier C at home");
+  confirmed(await away.submit({ kind: "tier", agentId: fableThere, tier: "C", confirmed: true }));
+  const seen = [];
+  for (const [here, there] of [["C", null], ["C", "C"], ["C", "B"], ["C", "A"], ["B", "C"], ["A", "C"]] as const) seen.push(await tiers(here, there));
+  assert.deepEqual(seen, ["C", "C", "B", "A", "B", "A"]);
+});
+
 test("one that was revoked here, or paused on either computer, does not direct", slow, async t => {
   const { host, away, fable, fableThere, first, read } = await led(t);
   await first();
