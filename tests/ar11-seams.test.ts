@@ -125,7 +125,7 @@ test("a revoke or a sign-out right after an action was sent still stops it", asy
   assert.deepEqual(calls, []);
 });
 
-test("before the first view an action runs and is answered, with every check, and nothing else passes", async () => {
+test("before the first view an action runs and is answered, with every check, and nothing else passes", async t => {
   let allowed = true;
   const { relay, local, begin, signIn, calls, state, time } = service({ heartbeatMs: 1_000, mayAct: () => allowed });
   const session = begin("phone");
@@ -153,7 +153,12 @@ test("before the first view an action runs and is answered, with every check, an
   assert.deepEqual([calls.length, late.frames.map(frame => frame.type), late.ended], [1, ["bye"], ["expired"]]);
   // The event socket of the local page carries no action, at no time.
   const near = connect(local as RelayDoor, signIn(), false);
-  await near.ask(intent(6));
+  const parse = t.mock.method(JSON, "parse");
+  near.connection.receive(JSON.stringify(intent(6)));
+  // Dropped unread.
+  assert.equal(parse.mock.callCount(), 0);
+  parse.mock.restore();
+  await turn();
   assert.deepEqual([near.frames, near.ended, calls.length], [[], [], 1]);
 });
 
@@ -470,11 +475,13 @@ test("a remote transport that cannot be created ends the start and leaves no loc
 
 // Reads the sources, because a program that does not do something looks like one that failed to.
 test("nothing in the service creates a remote transport, takes its door or makes a proof", async t => {
-  const root = resolve(import.meta.dirname, "../../src");
-  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts"));
+  const root = resolve(import.meta.dirname, "../..");
+  // Every kind of file that TypeScript or Node would load.
+  const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
+    .filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => join(folder, file)));
   // Every place that says it, by file.
   const places = (what: RegExp) => files.flatMap(file => (readFileSync(join(root, file), "utf8").match(what) ?? []).map(() => file)).sort();
-  const host = (...names: string[]) => names.map(name => join("dashboard", "host", `${name}.ts`));
+  const host = (...names: string[]) => names.map(name => join("src", "dashboard", "host", `${name}.ts`));
   assert.ok(files.length > 50);
   // Who names these at all, however the line is written. A file that joins such a list needs a review.
   const naming = (what: RegExp) => [...new Set(places(what))];
@@ -484,10 +491,12 @@ test("nothing in the service creates a remote transport, takes its door or makes
   assert.deepEqual(naming(/\bProof\b/g), host("access", "requests"));
   // One place takes the door of the relay, for a createRemote that nobody passes. The
   // text service has a function of the same name.
-  assert.deepEqual(places(/\.relay\b/g).filter(file => file !== join("dashboard", "text", "chats.ts")), host("index"));
+  assert.deepEqual(places(/\.relay\b/g).filter(file => file !== join("src", "dashboard", "text", "chats.ts")), host("index"));
   assert.deepEqual(places(/\bcreateRemote\b/g), host("index", "index"));
   // The host has one rule, the one of this computer: its import and its type.
   assert.deepEqual(places(/\bmayAct\b/gi).filter(file => file === host("index")[0]), host("index", "index"));
+  // As a rule of the relay it would allow every action without a proof.
+  assert.deepEqual(naming(/\batThisComputer\b/g), host("index"));
   const { app } = await assembled(t);
   assert.ok(!("access" in app));
 });
