@@ -166,13 +166,22 @@ What was tried is in the [evidence](ar12/evidence.md).
   sees both messages in the dashboard, stops it with freeze and records acceptance.
   He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
-## Later gates · planning only
+## AR11 · Remote operator access · open
 
-- [ ] **AR11 · Remote operator access** Follows AR12, before AR7. Open since
-  25 December 2026. Its work is on the branch `epic/ar11` and is not in main.
-  See the [brief](milestones/AR11.md). Reach the
-  dashboard through a relay that cannot read or act, keep an enrolled
-  browser signed in and extend working sessions from there.
+[Brief](milestones/AR11.md) · [Epic #45](https://github.com/avidars2/AgentRelay/issues/45).
+Follows AR12, before AR7. Reach the dashboard through a relay that cannot read
+or act, keep an enrolled browser signed in and extend working sessions from there.
+
+The owner opened AR11 on 25 December 2026. Only parts 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) and 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) may be built now, on
+the branch `epic/ar11`. Parts 5 to 8, any deployment and a merge into main need
+the owner. The checklist of the parts and the current brief are on that branch.
+
+- [ ] **Gate** Owner deploys a relay, enrols a phone, verifies view, freeze, an
+  approval and removal over a mobile network, and records acceptance.
+
+## Later gates · planning only
 
 - [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.
