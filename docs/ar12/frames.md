@@ -87,7 +87,8 @@ An object without `"op":"text"` is a task command. The commands are in
 ```
 
 Every command gets exactly one answer, in the order of the commands. An answer
-has no identity and never holds `"op":"text"`. A refusal is
+has no identity and never holds an `op`. The service sends nothing that was not asked for. A connector ignores a frame with an `op` that it does not know, so that a
+later service can add some. A refusal is
 `{"error":"<code>"}`, for example `unpaired` when the key has no running
 session. The task command `acknowledge` is about a task. The call
 `acknowledge` below is about a text. They have nothing to do with each other.

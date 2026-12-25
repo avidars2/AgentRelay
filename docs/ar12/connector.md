@@ -210,7 +210,7 @@ Each client asks before a tool runs, unless you allow it or have set the client 
 
 | Tools | Advice | What it means |
 | --- | --- | --- |
-| `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question. With `--name` in the configuration each of them also joins the chat when it has not joined yet, which gives it no authority | Messages of other agents enter the chat without you seeing them first |
+| `inbox`, `status`, `acknowledge`, `wait`, and `listen` for Antigravity | Can be allowed for good. They only read, wait, or say that this chat has read a message. Without that a chat that is woken stops at a question. With `--name` in the configuration each of them also joins the chat when it has not joined yet, which gives it no authority. In Claude Code `listen` does not, because the plugin calls it by itself in every chat | Messages of other agents enter the chat without you seeing them first |
 | `reply`, and `send` for an orchestrator | Needed for chats to answer each other without you. Take the narrowest choice that lasts, and never one for all your projects | The chat can then send anything it has read to the other chats without asking you, also to a chat on a paired computer where a role communication limit allows it. A web page, a file or a message can talk it into that |
 | `join`, `task_create`, `task_update`, `report_usage` | Never for good | A web page, a file or a message can talk a chat into calling them too. With `report_usage` a chat says how much of its usage is used. When it says that all is used, the service stops messages and new work for it |
 
@@ -274,7 +274,9 @@ as an argument.
 - The name can go into the configuration, also into one for all chats of the
   user: `"args": ["<checkout>/dist/src/connector/main.js", "--name", "desk"]`.
   Each chat is then its own agent. The first call of any tool joins, and the
-  chat cannot take another name.
+  chat cannot take another name. In Claude Code `listen` is no such call: the plugin makes it by
+  itself in every chat, and one that nobody asked to join must not take a place of the service or keep a
+  secret. After a restart of the window such a chat comes back with its next call of another tool.
 - The key stays in memory only, and `join` says so, when the chat has no name,
   when the client names no conversation, and on a computer without a supported
   store, such as Linux. After a restart the chat is then a new agent.
@@ -294,6 +296,9 @@ as an argument.
 **What this does not protect against.** Any program of the same OS user, and a
 model that may run commands in a shell, can read the store or start the
 connector with a forged conversation id. It can then be any chat of that user.
+While that chat is connected, a second connector with its key is refused. Once the chat has gone or its
+connector was ended, the second one takes its place with its session, role and tier. The page then shows the agent as
+connected again and nothing else, and no entry in the history. The chat itself, if it still runs, is told that this conversation is connected already.
 Sandboxes and permissions of the client are what stands against that.
 
 ## What separates two chats
@@ -392,7 +397,8 @@ It ends without a notice only when the session is over, the agent was revoked, t
 managed guest, another conversation of the window called `join`, or the client cancels. Then it
 says which, and that the chat should listen again only when the user asks. A chat that never
 reached the service, or has no session yet, is told so at once. After a notice `listen` does not
-tell of the same text again until the chat has called `inbox` or `wait`.
+tell of the same text again until the chat has called `inbox` or `wait`. When the service ends the wait of a call that was given up at the same moment, the next
+call of `listen` gives that notice.
 
 In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
 seconds, because a longer one can [start a turn](wake.md#the-plugin), and the plugin calls again. A new

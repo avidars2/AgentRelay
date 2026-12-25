@@ -59,6 +59,8 @@ const returnMs = [5_000, 5 * 60_000] as const;
 // or while the conversation is open in another window. After this many refusals
 // in a row it is asked only at the longest pause.
 const refusalsInARow = 3;
+// The service counts a wake that nobody read as unread by then.
+const owedMs = 60 * 60_000;
 const nothingYet = "AgentRelay: nothing waits yet. In Claude Code the plugin listens again by itself.";
 
 // What the call hello says. The name is a claim like the rest: with it the operator
@@ -81,6 +83,9 @@ export class Chat {
   private readonly place: Place;
   // The chat was told that a text waits and has not looked since.
   private told = false;
+  // When the service ended a wait for a text and counted that as a wake, while the call
+  // that held the wait was given up. The next call tells of it, unless the chat looks first.
+  private owed = -Infinity;
   // The window shows another conversation now. See moveOn().
   private moved = false;
   // It had a working session at some time.
@@ -217,8 +222,9 @@ export class Chat {
   }
 
   // For every tool but join and status.
-  async joined(who: Chatter) {
-    if (!this.key && !this.opening && this.options.name === undefined) {
+  // joins: whether the call may join by itself where the operator chose the name.
+  async joined(who: Chatter, joins = true) {
+    if (!this.key && !this.opening && (this.options.name === undefined || !joins)) {
       // Without the service, joining cannot help either.
       await reach(this.place);
       throw new Problem("not_joined",
@@ -249,7 +255,10 @@ export class Chat {
   }
 
   private looked(answer: Answer) {
-    if (!answer.error) this.told = false;
+    if (!answer.error) {
+      this.told = false;
+      this.owed = -Infinity;
+    }
     return answer;
   }
 
@@ -304,11 +313,17 @@ export class Chat {
   }
 
   private async listenOnce(who: Chatter, until: number, signal: AbortSignal) {
-    // A chat that never joined cannot come back either.
-    if (!this.key) await this.joined(who);
+    // A chat that never joined cannot come back either. In Claude Code the plugin calls
+    // this in every chat by itself, and nobody has asked for those to join.
+    if (!this.key) await this.joined(who, who.about.client !== "claude-code");
+    if (this.ended === undefined && performance.now() - this.owed < owedMs) {
+      this.owed = -Infinity;
+      this.told = true;
+      return notice;
+    }
     // A chat that was told and did not look is not told of the same text again.
     const fields = { handover: false, again: !this.told };
-    let tried = false;
+    let tried = false, known = false;
     while (!signal.aborted && !this.gone.signal.aborted) {
       const left = Math.ceil(until - performance.now());
       if (left <= 0) return nothingYet;
@@ -323,10 +338,20 @@ export class Chat {
         await this.rest(Math.min(left, 60_000), signal);
         continue;
       }
+      // The session may have begun after the join. If the connection is lost during the wait,
+      // only this tells a chat that was revoked meanwhile from one that never had a session.
+      if (!known && !this.hadSession && !link.hadSession) {
+        known = true;
+        await link.call("hello", introduction(who.about, this.name)).answer;
+        continue;
+      }
       const [ms, start] = [Math.min(this.longestWait, left), performance.now()];
       const answer = await this.wait(link, ms, fields, signal);
-      if (signal.aborted) break;
       const end = String(answer.error ?? answer.end);
+      if (signal.aborted) {
+        if (end === "waiting") this.owed = performance.now();
+        break;
+      }
       if (end === "waiting") {
         this.told = true;
         return notice;
