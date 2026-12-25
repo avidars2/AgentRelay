@@ -1894,7 +1894,9 @@ test("only secrets.ts calls the store, and these tests never make the real one",
   for (const file of here.filter(name => !name.endsWith("secrets.ts"))) {
     assert.doesNotMatch(textOf(file), /credentials\s*\??\.\s*(get|set|delete)\b|capability\(/, file);
   }
-  for (const file of ["ar11-remote-kit.ts", "ar11-remote-state.test.ts"]) {
+  const tests = fs.readdirSync(join(root, "tests")).filter(file => file.startsWith("ar11-remote-") && file.endsWith(".ts"));
+  assert.ok(tests.length >= 4);
+  for (const file of tests) {
     assert.doesNotMatch(textOf(join("tests", file)), /platformCredentialStore\(|keychainStore\(|dpapiStore\(/, file);
   }
 });

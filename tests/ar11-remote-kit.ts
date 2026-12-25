@@ -6,12 +6,13 @@ import childProcess from "node:child_process";
 import * as fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
+import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { CredentialFailure, type CredentialStore } from "../src/dashboard/devices/credentials.js";
 import { RemoteState } from "../src/dashboard/remote/state.js";
 import { permitName, type Files } from "../src/dashboard/remote/permit.js";
-import { RemoteRecords, type Addresses, type Browser } from "../src/dashboard/remote/records.js";
+import { RemoteRecords, type Addresses, type Browser, type Passkey } from "../src/dashboard/remote/records.js";
 import { entryNames, newSecret, pinSealOf, sealOf } from "../src/dashboard/remote/secrets.js";
 import { temporaryHome } from "./temp-home.js";
 
@@ -40,6 +41,12 @@ export function world(t: TestContext, home = temporaryHome()) {
   const failing = new Set<Place>();
   const damaged = new Set<string>();
   const clock = { now: 1_700_000_000_000 };
+  // Nobody sets this one. It begins at another number on purpose.
+  const steady = { now: 5_000 };
+  // Stands in for scrypt. A test can hold it at its call number at, counted from now.
+  const hashes = { count: 0, running: 0, most: 0, fails: false };
+  let heldHash: { at: number; reached: () => void; free: Promise<void> } | null = null;
+  const lost: string[][] = [];
   const timers = new Set<{ run: () => void; delayMs: number }>();
   // count goes up at each step that touches a disk or the store. From crashAt on nothing works.
   const steps = { count: 0, crashAt: Infinity };
@@ -87,6 +94,29 @@ export function world(t: TestContext, home = temporaryHome()) {
     return { arrived, release: (fail = false) => { if (held && held.at > 0) held = null; release(fail); } };
   }
 
+  function holdHash(at = 1) {
+    let release = () => {}, reached = () => {};
+    const arrived = new Promise<void>(go => { reached = go; });
+    heldHash = { at, reached, free: new Promise<void>(go => { release = go; }) };
+    return { arrived, release: () => { release(); } };
+  }
+  async function slowHash(password: Buffer, salt: Buffer) {
+    hashes.count++;
+    hashes.most = Math.max(hashes.most, ++hashes.running);
+    try {
+      const now = heldHash;
+      if (now && --now.at === 0) {
+        now.reached();
+        await now.free;
+        heldHash = null;
+      } else await null;
+      if (hashes.fails) throw Error("No memory");
+      return createHash("sha256").update(salt).update(password).digest();
+    } finally {
+      hashes.running--;
+    }
+  }
+
   const guarded = <K extends keyof Files>(name: K): Files[K] =>
     ((...input: unknown[]) => { step("permit"); trace.push(name); return (fs[name] as (...all: unknown[]) => unknown)(...input); }) as unknown as Files[K];
   const files: Files = {
@@ -102,7 +132,7 @@ export function world(t: TestContext, home = temporaryHome()) {
 
   const path = join(home, "tasks.sqlite");
   const made = {
-    home, vault, seen, calls, trace, failing, damaged, clock, timers, steps, store, hold,
+    home, vault, seen, calls, trace, failing, damaged, clock, steady, timers, steps, store, hold, hashes, holdHash, lost,
     permit: join(home, permitName),
     // before: the commit fails. after: it works and reports an error all the same.
     commitFails: null as "before" | "after" | null,
@@ -129,7 +159,7 @@ export function world(t: TestContext, home = temporaryHome()) {
     open(own = self) {
       made.db = made.connect();
       return made.state = new RemoteState({ db: made.db, directory: home, self: own, credentials: store, files,
-        clock: () => clock.now, schedule(run, delayMs) {
+        clock: () => clock.now, slowHash, onLost: browsers => { lost.push([...browsers]); }, schedule(run, delayMs) {
           const entry = { run, delayMs };
           timers.add(entry);
           return () => { timers.delete(entry); };
@@ -186,7 +216,7 @@ export function world(t: TestContext, home = temporaryHome()) {
 }
 
 // Stands in for the enrolment, which does not exist yet: the pin and a sealed row.
-export function enrol(of: World, count: number) {
+export function enrol(of: World, count: number, passkeyOf?: (number: number) => Passkey, tries = 2) {
   const db = new DatabaseSync(join(of.home, "tasks.sqlite"));
   const records = new RemoteRecords(db);
   const { stored } = records.load();
@@ -194,9 +224,9 @@ export function enrol(of: World, count: number) {
   for (let number = 1; number <= count; number++) {
     const pin = newSecret();
     const row: Browser = { id: id(number), name: "Browser " + number, key: "aa" + number, method: number % 2 ? "passkey" : "password",
-      passkey: number % 2 ? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
+      passkey: number % 2 ? passkeyOf?.(number) ?? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
         eligible: true, backedUp: false } : null,
-      enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number,
+      enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number === 2 ? tries : 0,
       epoch: stored.self.epoch, seal: "", pinSeal: "", state: "active", removedAt: null };
     row.seal = sealOf(pin, access, stored.self.addresses!.page, row);
     row.pinSeal = pinSealOf(pin, stored.self.addresses!.page, stored.self.keySet, row);
@@ -209,11 +239,12 @@ export function enrol(of: World, count: number) {
 }
 
 // Remote access that is on, with this many browsers. on = false leaves it switched off.
-export async function ready(t: TestContext, count = 2, on = true) {
+export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number } = {}) {
   const made = world(t);
   assert.deepEqual(await made.open().setUp(addresses), { ok: true });
+  if (more.password) assert.deepEqual(await made.state.setPassword(more.password), { ok: true });
   made.abandon();
-  enrol(made, count);
+  enrol(made, count, more.passkeyOf, more.tries);
   const state = made.open();
   if (on) {
     assert.deepEqual(await state.turnOn(), { ok: true });
@@ -221,6 +252,53 @@ export async function ready(t: TestContext, count = 2, on = true) {
   }
   await made.idle();
   made.calls.length = 0;
-  made.steps.count = 0;
+  made.steps.count = made.hashes.count = made.lost.length = 0;
+  return made;
+}
+
+// A small model of an authenticator and of the browser before it, written from Web
+// Authentication Level 3 (5.8.1, 6.1, 6.5.1) and RFC 9053. It uses nothing of the product.
+export const b64 = (data: Uint8Array | string) => Buffer.from(data).toString("base64url");
+const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).digest();
+const hex = (text: string) => Buffer.from(text, "hex");
+export type Making = {
+  challenge: Uint8Array; origin?: string; party?: string; flags?: number; counter?: number;
+  // Fields of the client data to change. undefined takes one out.
+  client?: Record<string, unknown>; clientText?: string | Uint8Array; tail?: Uint8Array; user?: string | undefined;
+};
+export type Device = ReturnType<typeof device>;
+export function device(algorithm: -7 | -8 | -257 = -7, options: { id?: Uint8Array; keys?: { publicKey: KeyObject; privateKey: KeyObject } } = {}) {
+  const keys = options.keys ?? (algorithm === -7 ? generateKeyPairSync("ec", { namedCurve: "P-256" })
+    : algorithm === -8 ? generateKeyPairSync("ed25519") : generateKeyPairSync("rsa", { modulusLength: 2_048 }));
+  const id = Buffer.from(options.id ?? randomBytes(16)), user = b64(randomBytes(32));
+  const jwk = keys.publicKey.export({ format: "jwk" });
+  const part = (name: string) => Buffer.from(String(jwk[name]), "base64url");
+  const modulus = algorithm === -257 ? part("n") : Buffer.alloc(0);
+  const cose = algorithm === -7 ? [hex("a5010203262001215820"), part("x"), hex("225820"), part("y")]
+    : algorithm === -8 ? [hex("a4010103272006215820"), part("x")]
+      : [hex("a40103033901002059"), Buffer.from([modulus.length >> 8, modulus.length & 255]), modulus, hex("21430100"), hex("01")];
+  const made = { id: b64(id), user, key: b64(keys.publicKey.export({ format: "der", type: "spki" })), algorithm, counter: 7, cose: Buffer.concat(cose),
+    // Present, verified, and one that may be synchronised.
+    flags: 0x0d,
+    party: "agents.example.com", origin: "https://agents.example.com",
+    client: (type: string, of: Making) => of.clientText !== undefined ? Buffer.from(of.clientText)
+      : Buffer.from(JSON.stringify({ type, challenge: b64(of.challenge), origin: of.origin ?? made.origin, crossOrigin: false, ...of.client })),
+    data: (of: Making, flags: number, tail: Uint8Array) => {
+      const counter = Buffer.alloc(4);
+      counter.writeUInt32BE(of.counter ?? made.counter);
+      return Buffer.concat([sha256(of.party ?? made.party), Buffer.from([flags]), counter, tail]);
+    },
+    attested: (name: Uint8Array = id, length = name.length) => Buffer.concat([Buffer.alloc(16), Buffer.from([length >> 8, length & 255]), name, made.cose]),
+    create: (of: Making) => ({ clientData: b64(made.client("webauthn.create", of)), key: made.key, algorithm: algorithm as number, id: made.id,
+      authenticatorData: b64(made.data(of, of.flags ?? made.flags | 0x40, of.tail ?? made.attested())) }),
+    get(of: Making) {
+      made.counter = of.counter ?? made.counter + 1;
+      const client = made.client("webauthn.get", of), data = made.data(of, of.flags ?? made.flags, of.tail ?? Buffer.alloc(0));
+      return { clientData: b64(client), authenticatorData: b64(data), id: made.id,
+        signature: b64(sign(algorithm === -8 ? null : "sha256", Buffer.concat([data, sha256(client)]), keys.privateKey)),
+        ..."user" in of ? of.user === undefined ? {} : { userHandle: of.user } : { userHandle: user } };
+    },
+    row: (): Passkey => ({ id: made.id, user, key: made.key, algorithm, counter: 7, eligible: true, backedUp: false })
+  };
   return made;
 }

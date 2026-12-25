@@ -32,7 +32,8 @@ import type { Browser, Mode } from "./records.js";
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
 //
-// Built here: 1 to 4, 12, 13, 15 and 16. The others come with the parts that wait there.
+// Built in this folder: 1 to 4, 6, 7, 9 and 12 to 16. The others come with the parts that
+// wait there.
 
 export type Look = { mode: Mode; epoch: number; state(browser: string): Browser["state"] | undefined };
 // True only while everything is as it was. No await may stand between this and what follows it.

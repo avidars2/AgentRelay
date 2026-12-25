@@ -1,13 +1,22 @@
 import { Guard, type RemoteParts, type Ticket } from "./guard.js";
+import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, type SlowHash, type Weak } from "./password.js";
 import { Permit, type Files } from "./permit.js";
 import { keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored } from "./records.js";
 import { entryNames, knockOf, newSecret, pinSealHolds, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
+import { checkProof, partyOf, type Asserted } from "./webauthn.js";
 
 export type StateOptions = Omit<RemoteParts, "freezeAll"> & {
   clock?: () => number;
   // Returns what cancels it. The wait does not depend on the clock above.
   schedule?: (run: () => void, delayMs: number) => () => void;
   files?: Files;
+  // Tests hold it or make it fast.
+  slowHash?: SlowHash;
+  // Only for tests: passkeys of a page at http://localhost.
+  localPage?: boolean;
+  // Called in the turn in which browsers lose their place or their sign-in, whatever caused
+  // it. Whoever holds sessions ends theirs here. What it throws goes nowhere.
+  onLost?: (browsers: readonly string[]) => void;
 };
 
 export type Why =
@@ -23,8 +32,15 @@ export type Why =
   | "altered"
   | "database" | "permit"
   // The permit or the access secret was missing, so every browser was suspended.
-  | "revoked";
+  | "revoked"
+  // Five wrong passwords.
+  | "locked"
+  // The proof was wrong, or it is one that this browser does not use.
+  | "refused"
+  | "no_password";
 export type Result = { ok: true } | { ok: false; why: Why; browser?: string };
+// at: when it was proven, as it is stored.
+export type Proven = { ok: true; at: number } | { ok: false; why: Why };
 
 // Where the end of access holds. One of the three is enough after a restart. permit is true
 // only when the missing permit tells the next start something: while the database says "on".
@@ -40,10 +56,14 @@ export type Removed = { saved: boolean; database: boolean; store: boolean; permi
 // database had an earlier lock already. database: it has this end.
 type End = { destroyed: boolean; counts: boolean; held: boolean; database: boolean; gone: boolean; secret: string | null };
 const holds = (end: End) => end.held || end.database || end.gone || (end.destroyed && end.counts);
-type Keys = { key: string; room: string; access: string };
+// pass belongs to the password. Null: there is none, or its entry cannot be used.
+type Keys = { key: string; room: string; access: string; pass: string | null };
+export type PasswordSet = { ok: true } | Failed | { ok: false; why: "weak"; weak: Weak };
 type Loaded = { keys: Keys; pins: Map<string, string>; unusable: string[] };
 type Failed = Extract<Result, { ok: false }>;
 
+// Of all browsers together.
+export const mostTries = 5;
 const repeatMs = 60_000;
 const stopMs = 3_000;
 const done: Result = { ok: true };
@@ -66,6 +86,11 @@ export class RemoteState {
   readonly #names: EntryNames;
   readonly #clock: () => number;
   readonly #schedule: NonNullable<StateOptions["schedule"]>;
+  readonly #slowHash: SlowHash;
+  readonly #localPage: boolean;
+  readonly #onLost: NonNullable<StateOptions["onLost"]>;
+  // One hash at a time, because each takes 128 MiB.
+  #hashes: Promise<unknown> = Promise.resolve();
   // What counts while the service runs, also when the database did not get it.
   #stored: Stored;
   // The numbers in the database are no numbers. Then nothing is opened and nothing is written.
@@ -90,6 +115,9 @@ export class RemoteState {
 
   constructor(options: StateOptions) {
     const { db, directory, self, credentials, clock = Date.now, schedule = timer, files } = options;
+    this.#slowHash = options.slowHash ?? slowHash;
+    this.#localPage = options.localPage === true;
+    this.#onLost = options.onLost ?? (() => {});
     this.#names = entryNames(self);
     this.#records = new RemoteRecords(db);
     this.#secrets = new Secrets(credentials, this.#names.ours);
@@ -115,6 +143,9 @@ export class RemoteState {
   }
   // Copies, so nobody can change a row from outside.
   browsers(): Browser[] { return structuredClone(this.#stored.browsers); }
+  browser(id: string): Browser | null { return structuredClone(this.#find(id) ?? null); }
+  // A password browser can prove nothing without one.
+  get hasPassword() { return this.#stored.self.password !== null; }
   log() { return this.#records.log(); }
   // Null while access is closed.
   serviceKeys() { return this.#keys && { key: this.#keys.key, room: this.#keys.room }; }
@@ -155,6 +186,11 @@ export class RemoteState {
     if (this.#stopped) return no("stopped");
     if (this.open) return done;
     if (this.#unsound || this.#foreign) return no("damaged");
+    // A crash before the fifth answer gives no free try.
+    if (this.mode === "on" && this.#ready && this.#tries >= mostTries) {
+      await this.lock().store;
+      return this.start();
+    }
     if (this.mode !== "on" || !this.#ready) {
       this.#destroyPermit();
       await this.#clean();
@@ -179,6 +215,10 @@ export class RemoteState {
     if (this.#unsound || this.#foreign) return no("damaged");
     if (!this.#ready) return no("not_set_up");
     if (this.mode !== "off") return no("not_now");
+    if (this.#tries >= mostTries) {
+      this.lock();
+      return no("locked");
+    }
     const ticket = this.guard.ticket();
     const loaded = await this.#load(ticket);
     if ("ok" in loaded) return loaded;
@@ -237,6 +277,7 @@ export class RemoteState {
     // or a lock there is none.
     const secret = mode !== "off" && (saved.mode === "on" || saved.mode === "off") ? this.#names.access(saved.epoch) : null;
     this.guard.rise();
+    const inside = [...this.#pins.keys()];
     this.#keys = null;
     this.#pins.clear();
     const next = structuredClone(this.#stored);
@@ -253,6 +294,7 @@ export class RemoteState {
     this.#end = end;
     this.#save(next);
     this.#plan();
+    this.#lost(inside);
     const { database, held } = end;
     const store = secret === null || end.gone ? Promise.resolve(end.gone) : this.#discard(secret).then(gone => end.gone ||= gone);
     return { permit: end.destroyed && end.counts, database: database || held, store };
@@ -294,14 +336,21 @@ export class RemoteState {
     return { keys: { ...keys, access: access.secret }, pins, unusable };
   }
 
-  async #loadKeys(ticket: Ticket): Promise<{ key: string; room: string } | Failed> {
-    const { keySet } = this.#stored.self;
+  async #loadKeys(ticket: Ticket): Promise<Omit<Keys, "access"> | Failed> {
+    const { keySet, password } = this.#stored.self;
     const key = await this.#secrets.read(this.#names.key(keySet));
     if (!ticket.holds()) return no("changed");
     if (key.secret === null) return trouble(key);
     const room = await this.#secrets.read(this.#names.room(keySet));
     if (!ticket.holds()) return no("changed");
-    return room.secret === null ? trouble(room) : { key: key.secret, room: room.secret };
+    if (room.secret === null) return trouble(room);
+    if (!password) return { key: key.secret, room: room.secret, pass: null };
+    const pass = await this.#secrets.read(this.#names.pass(password.number));
+    if (!ticket.holds()) return no("changed");
+    // Without it nobody can prove anything with the password. A new one helps, and the
+    // browsers with a passkey do not need it.
+    if (pass.secret === null && pass.why === "locked") return no("store_locked");
+    return { key: key.secret, room: room.secret, pass: pass.secret };
   }
 
   // The last step of every opening. The permit is on disk by now.
@@ -488,6 +537,7 @@ export class RemoteState {
     this.#strike(next, next.browsers.find(item => item.id === id)!);
     this.#stored = next;
     this.#events.push(this.#entry("removed", id));
+    this.#lost([id]);
     const unsaved = { pin, gone: false };
     let permit: Removed["permit"] = "kept";
     if (!this.#save(next)) {
@@ -524,7 +574,157 @@ export class RemoteState {
     browser.provenAt = 0;
     browser.seal = sealOf(pin, this.#keys.access, next.self.addresses!.page, browser);
     this.#stored = next;
-    return this.#save(next);
+    const saved = this.#save(next);
+    this.#lost([id]);
+    return saved;
+  }
+
+  #lost(browsers: readonly string[]) {
+    if (browsers.length) try { this.#onLost(browsers); } catch { /* It has no other place to go. */ }
+  }
+
+  // Only a password browser has any. They are not sealed, so they can only refuse.
+  get #tries() { return this.#stored.browsers.reduce((sum, item) => sum + item.tries, 0); }
+
+  // Waits for its place, then runs. Whoever comes here looks again first.
+  #inLine<T>(work: () => Promise<T>): Promise<T> {
+    const job = this.#hashes.then(work);
+    this.#hashes = job.catch(() => {});
+    return job;
+  }
+
+  // The place 6. still says whether the request and everything around it is as it was. It is
+  // asked before the work and once more in the turn of the write. The counted try is the
+  // only thing that stays when it says no.
+  provePassword(id: string, password: string, still: () => boolean): Promise<Proven> {
+    // Too long, or no text at all. No work, and nothing that could have been right.
+    const bytes = passwordBytes(password), ticket = this.guard.ticket([id]);
+    if (!bytes) return Promise.resolve(no("refused"));
+    const same = () => ticket.holds() && still() === true;
+    return this.#inLine(async () => {
+      const row = this.#find(id), { password: stored } = this.#stored.self, pass = this.#keys?.pass;
+      if (!this.open || row?.state !== "active" || !same()) return no("changed");
+      // Not compared and not counted, so it tells nothing. [A10]
+      if (row.method !== "password") return no("refused");
+      if (!stored) return no("no_password");
+      if (!pass || !usable(stored)) return no("damaged");
+      if (this.#tries >= mostTries) {
+        this.lock();
+        return no("locked");
+      }
+      const counted = structuredClone(this.#stored);
+      counted.browsers.find(item => item.id === id)!.tries++;
+      if (!this.#save(counted)) {
+        this.#stored = counted;
+        return no("database");
+      }
+      let hash: Buffer;
+      try { hash = await this.#slowHash(bytes, Buffer.from(stored.salt, "hex")); } catch { return no("not_now"); }
+      if (!same()) return no("changed");
+      if (matches(stored, pass, hash)) return this.#prove(id, browser => { browser.tries = 0; });
+      this.#events.push(this.#entry("wrong_password", id));
+      if (this.#tries >= mostTries) {
+        this.lock();
+        return no("locked");
+      }
+      // The try is saved already. When this fails, the next write carries the event.
+      this.#save(this.#stored);
+      return no("refused");
+    });
+  }
+
+  // The place 7. It waits for nothing, and looks all the same.
+  provePasskey(id: string, answer: Asserted, challenge: Uint8Array, still: () => boolean): Proven {
+    const row = this.#find(id), { addresses } = this.#stored.self;
+    if (!this.open || row?.state !== "active" || still() !== true) return no("changed");
+    const party = partyOf(addresses!.page, this.#localPage);
+    if (row.method !== "passkey" || !row.passkey || !party) return no("refused");
+    const checked = checkProof(answer, row.passkey, { ...party, challenge });
+    if (checked.ok) return this.#prove(id, ({ passkey }) => Object.assign(passkey!, { counter: checked.counter, backedUp: checked.backedUp }));
+    if (checked.why === "counter") {
+      this.#events.push(this.#entry("counter_went_back", id));
+      this.#save(this.#stored);
+    }
+    return no("refused");
+  }
+
+  // Every check has passed, in this turn. Not saved means that it did not happen.
+  #prove(id: string, change: (browser: Browser) => void): Proven {
+    const next = structuredClone(this.#stored), at = this.#clock();
+    const browser = next.browsers.find(item => item.id === id)!, pin = this.#pins.get(id);
+    if (pin === undefined) return no("changed");
+    change(browser);
+    browser.provenAt = at;
+    browser.seal = sealOf(pin, this.#keys!.access, next.self.addresses!.page, browser);
+    return this.#save(next) ? { ok: true, at } : no("database");
+  }
+
+  // At the machine only. The database is the only switch: before its write the old password
+  // is whole, after it the new one. Every browser with a password has to prove itself anew.
+  // While access is closed, nothing that a seal is made from is read for that. So they lose
+  // their seal and have to be let back in. [A7]
+  async setPassword(password: string): Promise<PasswordSet> {
+    if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
+    if (!this.#ready) return no("not_set_up");
+    const weak = weakness(password, partyOf(this.#stored.self.addresses!.page, this.#localPage)?.id ?? "");
+    if (weak) return { ok: false, why: "weak", weak };
+    if (!this.#secrets.available()) return no("no_store");
+    const ticket = this.guard.ticket(), salt = newSalt(), secret = newSecret();
+    const hash = await this.#inLine(async () => ticket.holds()
+      ? this.#slowHash(passwordBytes(password)!, Buffer.from(salt, "hex")).catch(() => null) : null);
+    if (!ticket.holds()) return no("changed");
+    if (!hash) return no("not_now");
+    const next = structuredClone(this.#stored);
+    const number = ++next.self.lastPassword, name = this.#names.pass(number);
+    return this.#withEntries(next, [name], async () => {
+      const written = await this.#secrets.write(name, secret);
+      if (!ticket.holds()) return no("changed");
+      if (!written) return no("store_locked");
+      const made = structuredClone(this.#stored), old = made.self.password;
+      made.self.password = entryOf(number, salt, secret, hash);
+      this.#drop(made, [name]);
+      if (old) this.#note(made, this.#names.pass(old.number));
+      const users: string[] = [];
+      for (const browser of made.browsers) {
+        browser.tries = 0;
+        if (browser.method !== "password" || browser.state === "removed") continue;
+        const pin = this.#pins.get(browser.id);
+        if (browser.state === "active") users.push(browser.id);
+        if (this.#keys && browser.state === "active" && pin !== undefined) {
+          browser.provenAt = 0;
+          browser.seal = sealOf(pin, this.#keys.access, made.self.addresses!.page, browser);
+        } else Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
+      }
+      if (!this.#save(made)) return no("database");
+      this.guard.rise();
+      if (this.#keys) this.#keys = { ...this.#keys, pass: secret };
+      this.#lost(users);
+      if (old) void this.#discard(this.#names.pass(old.number));
+      return done;
+    });
+  }
+
+  // At the machine only. Those browsers could never prove anything again. The seal goes in
+  // the same write, because the state is not sealed and an edited row would be back. The
+  // second seal stays, so they can be let back in once there is a new password.
+  removePassword(): Result {
+    if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
+    const next = structuredClone(this.#stored), old = next.self.password;
+    // Something may be under way that would set one.
+    this.guard.rise();
+    if (!old) return no("no_password");
+    next.self.password = null;
+    this.#note(next, this.#names.pass(old.number));
+    const users = next.browsers.filter(item => item.method === "password" && item.state !== "removed");
+    for (const browser of users) Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
+    if (!this.#save(next)) return no("database");
+    for (const { id } of users) this.#pins.delete(id);
+    if (this.#keys) this.#keys = { ...this.#keys, pass: null };
+    this.#lost(users.map(({ id }) => id));
+    void this.#discard(this.#names.pass(old.number));
+    return done;
   }
 
   // Ends this object. What is not saved yet is tried once more, for three seconds at most.

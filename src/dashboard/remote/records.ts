@@ -122,7 +122,9 @@ export class RemoteRecords {
     const { self, browsers } = stored;
     const sound = [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
       ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
-      self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet && (self.mode === "off" || self.epoch > 0);
+      self.lastEpoch >= self.epoch && self.lastKeySet >= self.keySet &&
+      // Otherwise the next password would get the name of this one.
+      (!self.password || (self.password.number > 0 && self.password.number <= self.lastPassword)) && (self.mode === "off" || self.epoch > 0);
     const good = browsers.filter(item => ids.test(item.id) && [item.enrolledAt, item.provenAt, item.tries, item.epoch].every(count) &&
       [item.connectedAt, item.usedAt, item.removedAt].every(at => at === null || count(at)) &&
       (!item.passkey || (Number.isSafeInteger(item.passkey.algorithm) && count(item.passkey.counter))));
