@@ -25,6 +25,10 @@ const poisoned = (view: WorkspaceView): WorkspaceView => ({ ...view,
     ...agent.reach && { reach: { ...agent.reach, reason: add(agent.reach.reason),
       ...agent.reach.yours && { yours: { ...agent.reach.yours, reason: add(agent.reach.yours.reason) } } } },
     ...agent.claims && { claims: { ...agent.claims, folder: add(agent.claims.folder), version: add(agent.claims.version) } } })),
+  clients: view.clients.map(client => ({ ...client,
+    ...client.claims && { claims: { ...client.claims, folder: add(client.claims.folder), version: add(client.claims.version) } } })),
+  ...view.waking && { waking: { ...view.waking, ...view.waking.codex && { codex: { ...view.waking.codex,
+    folders: [{ folder: add("/work"), here: false, chats: [{ id: "x", name: add("Rook") }] }] } } } },
   machines: view.machines.map(machine => ({ ...machine, name: add(machine.name), route: add(machine.route) })),
   messages: view.messages.map(message => ({ ...message, text: message.sender === "operator" && message.writtenOn === undefined ? message.text : add(message.text),
     deliveries: message.deliveries.map(row => ({ ...row, reason: add(row.reason) })) })) });
@@ -53,11 +57,11 @@ async function open(scenario: Scenario, at: string) {
   await act(async () => { await new Promise(done => setTimeout(done, 20)); });
   return { source, submit, user: userEvent.setup() };
 }
-// Each text and attribute that still holds such a character. A field or a suggestion for one
-// holds the text as it was written, because it is sent.
+// Each text and attribute that still holds such a character. A field holds the text
+// as it was written, because it is sent.
 const leaks = () => [...document.querySelectorAll("*")].flatMap(element => [
   ...[...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && element.localName !== "textarea").map(node => node.textContent!),
-  ...[...element.attributes].filter(({ name }) => !(name === "value" && element.closest("datalist"))).map(({ name, value }) => `${name}=${value}`)
+  ...[...element.attributes].map(({ name, value }) => `${name}=${value}`)
 ].filter(text => raw.test(text)).map(text => `${element.localName}: ${text.slice(0, 120)}`));
 
 for (const design of variations) test(`no section of ${design} shows such a character raw`, async () => {
@@ -173,6 +177,24 @@ test("older activity is drawn as well", async () => {
   expect(leaks()).toEqual([]);
 });
 
+test("a name with such a character is not suggested for a new task, and an ordinary one is", async () => {
+  const { user, source } = await open("Normal day", "A/tasks");
+  await user.click(screen.getByRole("button", { name: "New task" }));
+  const options = () => [...document.querySelectorAll<HTMLOptionElement>("datalist option")].map(option => option.value);
+  expect(options()).toEqual([]);
+  cleanup();
+  const view = structuredClone(fixture("Normal day"));
+  Object.assign(view.tasks[0]!, { repository: "maps", milestone: "M1" });
+  Object.assign(view.tasks[1]!, { repository: `maps${bad}`, milestone: `M1${bad}` });
+  source.snapshot = async () => view;
+  source.subscribe = () => () => {};
+  render(<App source={source} />);
+  await screen.findByRole("main");
+  await user.click(await screen.findByRole("button", { name: "New task" }));
+  expect(options()).toEqual(expect.arrayContaining(["maps", "M1"]));
+  expect(options().join()).not.toMatch(raw);
+});
+
 test("a new task is drawn before it is sent and while its answer is missing, and goes out as it was typed", async () => {
   const { user, submit } = await open("Normal day", "A/tasks");
   await user.click(screen.getByRole("button", { name: "New task" }));
@@ -228,5 +250,14 @@ test("a role prompt that holds them shows where, before it can be saved", async 
   const dialog = within(screen.getByRole("dialog"));
   fireEvent.change(dialog.getByRole("textbox", { name: "Role prompt" }), { target: { value: `Build${bad}` } });
   expect(within(dialog.getByRole("list", { name: "Changed lines" })).getByText(`Build${drawn}`)).toBeVisible();
+  expect(leaks()).toEqual([]);
+});
+
+test("what a waiting chat says of itself, and the folders of chats, are drawn where they are shown", async () => {
+  await open("Joined chats", "A/agents");
+  const waiting = within(screen.getByRole("region", { name: "Clients without a working session" }));
+  expect(waiting.getAllByText(new RegExp(drawn.replaceAll("\\", "\\\\"))).length).toBeGreaterThan(0);
+  const folders = screen.getByRole("list", { name: "Folders of chats that keep a program from being started", hidden: true });
+  expect(folders).toHaveTextContent(`/work${drawn}Rook${drawn} said it worked here.`);
   expect(leaks()).toEqual([]);
 });
