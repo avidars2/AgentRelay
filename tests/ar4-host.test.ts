@@ -342,7 +342,7 @@ test("oversized bodies are refused before they reach a provider", async t => {
   // that names both kinds or is no JSON.
   assert.equal(limits.rolePromptBytes, 64_384);
   const padded = (body: string, bytes: number) => body + " ".repeat(bytes - Buffer.byteLength(body));
-  const post = (body: string, headers = {}) => call(host, paths.intents,
+  const post = (body: string | Buffer, headers = {}) => call(host, paths.intents,
     { method: "POST", body, headers: { ...session.write, "content-type": "application/json", ...headers } });
   const prompt = JSON.stringify({ kind: "role_prompt", prompt: "x" });
   for (const other of [JSON.stringify(freeze), '{"kind":"role_reminder"}', '{"kind":"role_prompt","kind":"message"}', '{"kind":["role_prompt"]}', '["role_prompt"]', "null", "{"]) {
@@ -355,6 +355,16 @@ test("oversized bodies are refused before they reach a provider", async t => {
     assert.equal((await post(padded(prompt, limits.rolePromptBytes + 1), headers)).status, 413);
     assert.equal((await post(padded(prompt, limits.rolePromptBytes), headers)).status, 200);
   }
+  for (const bytes of [limits.intentBytes + 1, limits.rolePromptBytes]) {
+    assert.equal((await post(padded(JSON.stringify(freeze), bytes), { "transfer-encoding": "chunked" })).status, 413);
+  }
+  // Bytes that are no text are too large before they are no JSON.
+  const garbled = Buffer.concat([Buffer.from(prompt), Buffer.alloc(limits.intentBytes, 0xff)]);
+  assert.equal((await post(garbled)).status, 413);
+  // Nobody who is not signed in gets that far.
+  const unknown = await call(host, paths.intents, { method: "POST", body: padded(prompt, limits.rolePromptBytes),
+    headers: { origin: host.origin, "content-type": "application/json" } });
+  assert.equal(unknown.status, 401);
   assert.equal(actions.calls.length, 3);
 
   const link = host.launch();

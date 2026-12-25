@@ -259,12 +259,15 @@ answer brings no prompt, so the messages have their usual room.
 refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing. When the prompt does not
 fit beside the rest, for example beside a long list of `agents`, the answer goes without it and the prompt stays due.
 
+The prompt counts as told only when the answer that carries it was sent whole. The refusal `failed` in place of an answer that was
+too long does not count. The answers to `computers` and `task` never bring the prompt.
+
 **The answers to `inbox` and `wait` bring it when `prompt` or a reminder is due.** It then holds either `prompt` in full or
 `reminder`, a text of at most 300 characters, in place of `prompt` and `workingSession`. With a reminder `standing` does not say that the place has changed:
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer. Not when the answer just before brought the prompt and had no room for a message |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer. One that comes right after an answer with the prompt and no room for a message brings the messages without it. Any other call of the chat in between ends that, but not `hello`, `stop` or a `wait` with `"handover":false` |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 
@@ -359,8 +362,8 @@ Answer:
 | `texts` | 0 to 10 [messages](#a-message). Fewer when their JSON would pass 25,000 bytes, or the room that is left [beside a long role prompt](#role-the-role-prompt-of-this-agent) |
 | `role` | Only when it is [due](#role-the-role-prompt-of-this-agent): the role prompt or the reminder |
 | `waiting` | How many more messages wait for this agent |
-| `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer. Absent when a `repeat` brings the role prompt and had no room for a message. `reason` then says how many there are and to call `inbox` with `repeat` again |
-| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them: that it should call `inbox` now |
+| `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer. Absent when a `repeat` brings the role prompt and had no room for a message |
+| `reason` | A sentence for the chat. When a limit on wake-ups held messages back: the time of day at which a look gets them. When the role prompt left no room for them: that it should call `inbox` now. After a `repeat` it says that these messages were handed over before, and to call `inbox` with `repeat` again, with the same `after` |
 
 **A wake-up that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake-up was asked for
 counts like a wake-up,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was

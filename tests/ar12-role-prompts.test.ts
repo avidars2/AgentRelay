@@ -675,7 +675,7 @@ test("each computer tells its own role prompts to the chats that joined there", 
   assert.ok(!JSON.stringify(iris.frames).includes("Studio."));
 });
 
-test("the longest prompt and the longest messages fit in one frame", async t => {
+test("the longest prompt comes alone, and the longest messages follow, each answer in one frame", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
   const wide = String.fromCodePoint(0x4e00);
@@ -686,6 +686,7 @@ test("the longest prompt and the longest messages fit in one frame", async t => 
     assert.ok(turns < 9);
     const answer = await sable.call("inbox");
     assert.equal(kindOf(answer), turns ? "-" : "prompt");
+    if (!turns) assert.deepEqual([answer.texts, answer.waiting], [[], 9]);
     got += answer.texts!.length;
   }
   assert.ok(Math.max(...sable.frames.map(({ bytes }) => bytes)) <= 32_768);
@@ -792,8 +793,8 @@ test("messages that are read again after a certain one do not count for the remi
 test("a new working session on the same connection hears the full prompt", () => {
   const kinds = { role: "builder", tier: "B", expires: 9, leads: 1 } as const;
   const telling = createTelling({ of: defaultRolePrompt });
-  const state = nothingTold();
-  const told = (session: string) => { const part = telling.next(state, { ...kinds, session }, 0); return part && "prompt" in part; };
+  let state = nothingTold();
+  const told = (session: string) => { const { role, told } = telling.next(state, { ...kinds, session }, 0); state = told; return role && "prompt" in role; };
   assert.deepEqual([told("a"), told("a"), told("b"), told("b")], [true, null, true, null]);
 });
 

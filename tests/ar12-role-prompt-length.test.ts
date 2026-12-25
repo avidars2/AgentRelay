@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { paths } from "../dashboard/src/live/contracts/wire.js";
-import { rolePromptBounds } from "../dashboard/src/shared/role-prompts.js";
+import { promptProblem, rolePromptBounds } from "../dashboard/src/shared/role-prompts.js";
 import { taskEndpoint } from "../src/dashboard/sessions/ipc.js";
 import { fit, viewBytes } from "../src/dashboard/state/fit.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
@@ -127,7 +127,8 @@ test("with a long prompt and 25 waiting messages the chat gets each one, and non
   const back = await chat(f, who.identity);
   const alone = await back.call("inbox", { repeat: true });
   assert.deepEqual([roleIn(alone), alone.texts, alone.reason, "unacknowledged" in alone],
-    ["prompt", [], `25 messages wait. ${besidePrompt} them in this answer. Call inbox with repeat true now to get them.`, false]);
+    ["prompt", [], `25 messages that were handed over before are not acknowledged. ${besidePrompt} any of them in this answer. ` +
+      "Call inbox with repeat true now to read them again.", false]);
   const again: string[] = [];
   for (let after: string | undefined; again.length < 25;) {
     const page = await back.call("inbox", { repeat: true, ...after !== undefined && { after } });
@@ -151,7 +152,7 @@ test("through the connector a chat is told to look again, and never that this do
   assert.equal((await own.ok("inbox")).texts instanceof Array && f.view().messages.every(({ deliveries }) => deliveries[0]!.state === "delivered"), true);
   const alone = await own.ok("inbox", { repeat: true });
   assert.deepEqual([alone.texts, "hint" in alone], [[], false]);
-  assert.match(String(alone.reason), /^3 messages wait\. .* Call inbox with repeat true now/);
+  assert.match(String(alone.reason), /^3 messages that were handed over before are not acknowledged\. .* Call inbox with repeat true now/);
   assert.equal(((await own.ok("inbox", { repeat: true })).texts as unknown[]).length, 3);
 });
 
@@ -210,6 +211,199 @@ test("at the wake limit a wait stays open, and the look that follows costs one",
   const end = await open.answer();
   assert.deepEqual([end.end, roleIn(end), end.waiting], ["time", "prompt", 1]);
   assert.match(end.reason!, /the wakes of this hour are used up/);
+  // At a limit a look gets messages once in ten minutes. This is that look, and it counts.
+  assert.deepEqual((await who.reads()).length, 1);
+  assert.deepEqual(counts(f, "Sable"), { "wait read": 1, "wait refused": 1, "inbox read": 1 });
+});
+
+test("at the wake limit a look that brings the prompt alone does not use up the look of the ten minutes", async t => {
+  const { f, who, id } = await crowded(t);
+  const quill = await writer(f);
+  confirmed(await f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 1 }));
+  confirmed(await set(f, "Short."));
+  await quill.writes(id, "One");
+  assert.equal((await who.reads()).length, 1);
+  const before = counts(f, "Sable");
+  confirmed(await set(f, wide.repeat(most)));
+  await quill.writes(id, wide.repeat(840));
+  const alone = await who.call("inbox");
+  assert.deepEqual([roleIn(alone), alone.texts, alone.waiting], ["prompt", [], 1]);
+  assert.match(alone.reason!, /Call inbox now to get it\.$/);
+  assert.deepEqual(counts(f, "Sable"), before);
+  assert.equal((await who.reads()).length, 1);
+  // Now that look is used up. The limit holds the next one back, and the answer names the limit
+  // and not the prompt.
+  confirmed(await set(f, `${wide.repeat(most - 1)}x`));
+  await quill.writes(id, wide.repeat(841));
+  const held = await who.call("inbox");
+  assert.deepEqual([roleIn(held), held.texts, held.waiting], ["prompt", [], 1]);
+  assert.match(held.reason!, /^More messages wait, but /);
+});
+
+// Changes what the service measures, for states that no real text can bring about today.
+function measures(t: TestContext, other: (text: string) => number | null) {
+  const real = Buffer.byteLength;
+  return t.mock.method(Buffer, "byteLength", (text: string, encoding?: BufferEncoding) =>
+    (typeof text === "string" ? other(text) : null) ?? real.call(Buffer, text, encoding)).mock;
+}
+
+test("a wait whose first message has no place ends, also when no prompt is the reason", async t => {
+  const { f, who, id, ended } = await crowded(t);
+  // Long enough that the room is worked out, and short enough to leave 25,000 bytes.
+  confirmed(await set(f, "x".repeat(6_000)));
+  measures(t, text => text.startsWith('{"message":') ? 26_000 : null);
+  await tell(f, id, "No place");
+  const end = await ended(who.call("wait"));
+  assert.deepEqual([end.end, end.texts, end.waiting, end.reason], ["waiting", [], 1, undefined]);
+  assert.deepEqual(states(f), [["No place", "queued"]]);
+  confirmed(await set(f, "y".repeat(6_000)));
+  const open = who.start("wait");
+  await settle();
+  await tell(f, id, "No place either");
+  assert.equal((await ended(open.answer())).end, "waiting");
+});
+
+test("the sentence about the room comes only with the prompt and with a message that waits", async t => {
+  for (const paused of [false, true]) {
+    const { f, who, id } = await crowded(t);
+    const quill = await writer(f);
+    confirmed(await f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 1 }));
+    confirmed(await set(f, "Short."));
+    await quill.writes(id, "One");
+    await who.call("inbox");
+    confirmed(await set(f, wide.repeat(most)));
+    const open = who.start("wait", { ms: 5_000 });
+    await quill.writes(id, wide.repeat(840));
+    await settle();
+    assert.equal(open.done, false);
+    // The message goes while the wait is open: its sender is paused, or the chat reads it
+    // with another call.
+    if (paused) confirmed(await f.submit({ kind: "pause", agentId: quill.id, paused: true }));
+    else {
+      assert.equal(roleIn(await who.call("inbox")), "prompt");
+      assert.equal((await who.reads()).length, 1);
+    }
+    f.time.advance(5_000);
+    const end = await open.answer();
+    assert.deepEqual([end.end, roleIn(end), end.waiting, end.reason], ["time", paused ? "prompt" : undefined, 0, undefined], String(paused));
+  }
+});
+
+test("a wait that ends without the prompt says nothing of its room, also while messages still wait", async t => {
+  const { f, who, id } = await crowded(t);
+  const quill = await writer(f);
+  confirmed(await f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 1 }));
+  confirmed(await set(f, "Short."));
+  await quill.writes(id, "One");
+  await who.call("inbox");
+  confirmed(await set(f, wide.repeat(most)));
+  const open = who.start("wait", { ms: 5_000 });
+  for (let count = 0; count < 8; count++) await quill.writes(id, wide.repeat(1_590 + count));
+  // Two other calls bring the prompt and as many messages as one answer holds.
+  assert.equal(roleIn(await who.call("inbox")), "prompt");
+  assert.ok((await who.reads()).length > 0);
+  assert.equal(open.done, false);
+  f.time.advance(5_000);
+  const end = await open.answer();
+  assert.deepEqual([end.end, roleIn(end), end.waiting! > 0], ["time", undefined, true]);
+  assert.match(end.reason!, /^Messages wait, but /);
+  // That was no answer with the prompt alone.
+  assert.equal(roleIn(await who.call("inbox", { repeat: true })), "prompt");
+});
+
+test("a chat has one connection, so no other wait of it can take the message", async t => {
+  const { f, who } = await crowded(t);
+  await assert.rejects(chat(f, who.identity));
+  assert.equal(roleIn(await who.call("inbox")), "prompt");
+});
+
+test("a prompt that becomes due between two pages of a repeat costs one call, and the sentence names no number", async t => {
+  const { f, who, id } = await crowded(t);
+  for (let count = 0; count < 12; count++) await tell(f, id, `${wide.repeat(840)} ${count}`);
+  for (let got = 0; got < 12;) got += (await who.call("inbox")).texts!.length;
+  const page = await who.call("inbox", { repeat: true });
+  assert.equal(roleIn(page), "prompt");
+  const first = (await who.call("inbox", { repeat: true })).texts!;
+  const after = first.at(-1)!.message;
+  confirmed(await set(f, `${wide.repeat(most - 1)}x`));
+  const alone = await who.call("inbox", { repeat: true, after });
+  assert.deepEqual([roleIn(alone), alone.texts, alone.waiting, "unacknowledged" in alone], ["prompt", [], 0, false]);
+  assert.equal(alone.reason, `Messages after ${after} were handed over before and are not acknowledged. ${besidePrompt} any of them in this answer. ` +
+    `Call inbox with repeat true and after ${after} now to read them again.`);
+  const next = await who.call("inbox", { repeat: true, after });
+  assert.deepEqual([roleIn(next), next.reason, Number(next.texts![0]!.message.slice(2))], [undefined, undefined, Number(after.slice(2)) + 1]);
+});
+
+test("one message that was handed over before has its own sentence", async t => {
+  const { f, who, id } = await crowded(t);
+  await tell(f, id, wide.repeat(1_600));
+  await who.call("inbox");
+  assert.equal((await who.reads()).length, 1);
+  assert.equal((await who.call("inbox", { repeat: true })).reason, `1 message that was handed over before is not acknowledged. ${besidePrompt} it in this answer. ` +
+    "Call inbox with repeat true now to read it again.");
+});
+
+test("a repeat leaves the prompt out only right after an answer that had no room for a message", async t => {
+  const { f, who, id } = await crowded(t);
+  await tell(f, id, wide.repeat(1_600));
+  confirmed(await set(f, "Something."));
+  await who.call("inbox");
+  // The prompt without a message, because none waits: from inbox and from a wait.
+  confirmed(await set(f, "Something else."));
+  assert.deepEqual([roleIn(await who.call("inbox")), roleIn(await who.call("inbox", { repeat: true }))], ["prompt", "prompt"]);
+  confirmed(await set(f, "Something."));
+  const wait = who.start("wait", { ms: 5 });
+  await settle();
+  f.time.advance(5);
+  assert.deepEqual([roleIn(await wait.answer()), roleIn(await who.call("inbox", { repeat: true }))], ["prompt", "prompt"]);
+  // With a message that had no place, and another call of the chat in between.
+  await tell(f, id, wide.repeat(1_600));
+  confirmed(await set(f, wide.repeat(most)));
+  assert.match((await who.call("inbox")).reason!, /left no room/);
+  await who.call("agents");
+  const later = await who.call("inbox", { repeat: true });
+  assert.deepEqual([roleIn(later), later.texts], ["prompt", []]);
+  // What its program does by itself is no call of the chat.
+  const listener = watch(who);
+  await who.call("hello", { client: "other" });
+  await who.call("stop", { wait: listener.id });
+  const again = await who.call("inbox", { repeat: true });
+  assert.deepEqual([roleIn(again), again.texts!.length], [undefined, 1]);
+});
+
+test("a prompt in an answer that was not sent whole is not told", async t => {
+  for (const [name, fields] of [["role", {}], ["inbox", {}], ["wait", {}], ["inbox", { repeat: true }]] as const) {
+    const { f, who, id } = await crowded(t);
+    const label = JSON.stringify([name, fields]);
+    confirmed(await set(f, "First."));
+    await tell(f, id, "Before");
+    await who.call("inbox");
+    confirmed(await set(f, "Second."));
+    if (name !== "role" && !("repeat" in fields)) await tell(f, id, "Lost");
+    // Only what the service measures before it sends has this id.
+    const long = measures(t, text => text.startsWith('{"op":"text","id":2147483647') && text.includes('"prompt":"Second."') ? 40_000 : null);
+    assert.equal((await who.call(name, fields)).error, "failed", label);
+    long.restore();
+    assert.ok(!states(f).some(([text, state]) => text === "Lost" && state !== "unknown"), label);
+    const next = await who.call("inbox");
+    assert.ok(next.role && "prompt" in next.role && next.role.prompt === "Second." && "replaces" in next.role, label);
+    const { texts } = await who.call("inbox", { repeat: true });
+    assert.deepEqual(texts!.map(({ text }) => text), name !== "role" && !("repeat" in fields) ? ["Before", "Lost"] : ["Before"], label);
+  }
+});
+
+test("no character that a role prompt may have takes more than three bytes in JSON", () => {
+  const refusedByCheck = (text: string) => promptProblem("role prompt", `a${text}a`) !== null;
+  for (let code = 0; code < 0x20; code++) if (![10, 13].includes(code)) assert.ok(refusedByCheck(String.fromCharCode(code)), String(code));
+  let widest = 0;
+  for (let code = 0; code <= 0xffff; code++) {
+    const unit = String.fromCharCode(code);
+    if (code >= 0xd800 && code <= 0xdfff) assert.ok(refusedByCheck(unit), String(code));
+    else if (!refusedByCheck(unit)) widest = Math.max(widest, Buffer.byteLength(JSON.stringify(unit)) - 2);
+  }
+  // A pair of halves takes four bytes for two characters. The test of all answers says that three
+  // bytes for each leave room for all else in an answer.
+  assert.deepEqual([widest, Buffer.byteLength(JSON.stringify(emoji)) - 2, promptProblem("role prompt", emoji)], [3, 4, null]);
 });
 
 test("one wake-up brings the prompt and then the message, with no second notice", async t => {
