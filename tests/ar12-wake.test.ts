@@ -339,7 +339,7 @@ test("after a start no Codex chat is woken before every agent with a running ses
   const back = await chat(f, sable.who.identity, codexHello("sable"));
   await tell(f, sable.id, "One");
   await codex.ran(0);
-  assert.match(wayOf(f, "Sable").reason!, /every agent with a running session .* ten minutes at most\. 10 minutes are left\.$/);
+  assert.match(wayOf(f, "Sable").reason!, /every agent with a running working session .* ten minutes at most\. 10 minutes are left\.$/);
   assert.deepEqual(counts(f, "Sable"), {});
   // One that listens is told over its own connection.
   const moss = await chat(f, quiet.who.identity, claudeHello("session-moss"));
@@ -514,7 +514,7 @@ test("the settings follow the rules of the page", slow, async t => {
   assert.equal(f.agent("Iris"), undefined);
   const { entries } = await f.history();
   assert.deepEqual(entries.filter(item => item.action.startsWith("wake")).map(item => item.summary),
-    ["AgentRelay wakes no chat any more. Texts wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its texts wait.")]);
+    ["AgentRelay wakes no chat any more. Messages wait.", ...Array(2).fill("Sable: AgentRelay does not wake this chat any more. Its messages wait.")]);
   // The highest value itself is accepted.
   confirmed(await wake({ perHour: 120 }));
   assert.deepEqual(reported(f, "Sable").wake, { enabled: true, perHour: 120 });

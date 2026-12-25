@@ -146,7 +146,7 @@ test("a refusal of the message service is denied with its reason and a fault sta
   const send = () => f.submit(message({ kind: "agent", id: f.builder }), "m-1");
   const before = f.stored();
   // Only the shape counts, because the class belongs to the other module.
-  const text = "This text looks like it holds a credential. Remove it, then send again.";
+  const text = "This message looks like it holds a credential. Remove it, then send again.";
   control.refusal = Object.assign(Error(text), { code: "invalid" });
   assert.deepEqual(await send(), { status: "denied", code: "invalid", message: text });
   control.refusal = Object.assign(Error("That message is not here."), { code: "unknown_target" });

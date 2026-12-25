@@ -29,7 +29,7 @@ test("a longer time keeps texts that were about to fail, and the page shows what
   await write(sable, irisId, "Nearly too old");
   f.time.advance(2 * hour);
   assert.deepEqual(setting(f), { hours: 2, mostHours: 48, waitingSince: [at] });
-  assert.equal(confirmed(await set(f, 6)).summary, "A text that waits fails after 6 hours.");
+  assert.equal(confirmed(await set(f, 6)).summary, "A message that waits fails after 6 hours.");
   f.time.advance(4 * hour);
   assert.deepEqual([states(f, "Nearly too old"), setting(f).hours, lapsed(f, "Iris")], [["queued"], 6, 0]);
   // Later texts follow it too, and one may be handed over up to the last moment.
@@ -43,7 +43,7 @@ test("a longer time keeps texts that were about to fail, and the page shows what
   f.settled("a text that lapsed");
   const { state, reason } = stateOf(f, "Unread");
   assert.deepEqual([state, reason, lapsed(f, "Iris"), setting(f).waitingSince],
-    ["failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies.", 1, []]);
+    ["failed", "Not sent. It waited longer than a message may wait. Send it again if it still applies.", 1, []]);
 });
 
 test("a longer time does not bring back a text that was too old already, also when its timer is late", () => {
@@ -148,10 +148,10 @@ test("a shorter time fails older texts only once the operator was told how many"
   await write(sable, irisId, "Younger");
   // The text, its copy and that of the operator. Not those of the younger one.
   for (const failing of [0, 2]) {
-    assert.match(refused(await set(f, 2, failing), "stale").message, /would fail 3 waiting texts now/);
+    assert.match(refused(await set(f, 2, failing), "stale").message, /would fail 3 waiting messages now/);
     assert.deepEqual([setting(f).hours, states(f, "Oldest", "Of the operator")], [10, ["queued", "queued"]]);
   }
-  assert.equal(confirmed(await set(f, 2, 3)).summary, "A text that waits fails after 2 hours. 3 waiting texts failed because of this.");
+  assert.equal(confirmed(await set(f, 2, 3)).summary, "A message that waits fails after 2 hours. 3 waiting messages failed because of this.");
   assert.deepEqual(states(f, "Oldest", "Of the operator", "Younger"), ["failed", "failed", "queued"]);
   assert.deepEqual([lapsed(f, "Iris"), lapsed(f, "Fable"), setting(f).waitingSince.length], [1, 1, 2]);
   // It does not come back.
@@ -199,11 +199,13 @@ test("the time survives a restart, and decides about texts that waited meanwhile
   assert.deepEqual([setting(f).hours, states(f, "Early", "Late"), lapsed(f, "Iris")], [6, ["failed", "queued"], 1]);
   f.time.advance(4 * hour);
   assert.deepEqual([states(f, "Late"), lapsed(f, "Iris")], [["failed"], 2]);
-  // Texts that failed before there was a setting are counted as well.
+  // Texts that failed before there was a setting are counted as well, and those with the words of a later version.
   await f.restart(() => {
     const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
     db.exec("UPDATE dash_deliveries SET reason = 'Not sent. It waited longer than two hours. Send it again if it still applies.' " +
       "WHERE message = (SELECT MIN(message) FROM dash_deliveries)");
+    assert.equal(db.prepare("UPDATE dash_deliveries SET reason = 'Not sent. It waited longer than a text may wait. Send it again if it still applies.' " +
+      "WHERE message = (SELECT MAX(message) FROM dash_deliveries)").run().changes, 1);
     db.close();
   });
   assert.equal(lapsed(f, "Iris"), 2);
@@ -273,7 +275,7 @@ test("the limit of the machine that holds a text counts, and the other one learn
   await settle(100);
   assert.deepEqual([states(host, "Held there"), states(away, "Held there")], [["queued"], ["queued"]]);
   for (const f of [host, away]) f.time.advance(hour + minute);
-  await becomes(away, "Held there", "failed", /longer than a text may wait/);
+  await becomes(away, "Held there", "failed", /longer than a message may wait/);
   await becomes(host, "Held there", "failed", /longer than the limit of that machine allows/);
   assert.deepEqual(await iris.reads(), []);
   // One that is still here follows the limit of this machine.
@@ -282,7 +284,7 @@ test("the limit of the machine that holds a text counts, and the other one learn
   await write(sable, irisThere, "Held here");
   await becomes(host, "Held here", "queued", /frozen/);
   for (const f of [host, away]) f.time.advance(hour + minute);
-  await becomes(host, "Held here", "failed", /longer than a text may wait/);
+  await becomes(host, "Held here", "failed", /longer than a message may wait/);
   assert.equal(away.view().messages.some(item => item.text === "Held here"), false);
 });
 
@@ -334,8 +336,8 @@ test("a shorter time that fails very many texts says that there may be more", sl
   await long(f, irisId, sableId);
   const { messages } = f.app;
   messages.tooOldAfter = () => mostSince;
-  assert.match(refused(await set(f, 1, 499), "stale").message, /would fail 500 or more waiting texts now/);
-  assert.match(confirmed(await set(f, 1, 500)).summary, /500 or more waiting texts failed/);
+  assert.match(refused(await set(f, 1, 499), "stale").message, /would fail 500 or more waiting messages now/);
+  assert.match(confirmed(await set(f, 1, 500)).summary, /500 or more waiting messages failed/);
 });
 
 test("a text that arrives older than the other machine allows fails there, and both say so", slow, async t => {
@@ -349,7 +351,7 @@ test("a text that arrives older than the other machine allows fails there, and b
   await becomes(host, "Old on arrival", "queued", /frozen/);
   for (const f of [host, away]) f.time.advance(3 * hour);
   await freeze(away, false);
-  await becomes(away, "Old on arrival", "failed", /longer than a text may wait/);
+  await becomes(away, "Old on arrival", "failed", /longer than a message may wait/);
   await becomes(host, "Old on arrival", "failed", /longer than the limit of that machine allows/);
   assert.deepEqual([await iris.reads(), lapsed(away, "Iris")], [[], 1]);
 });
@@ -371,7 +373,7 @@ test("a text brings its whole age along to a machine where it may still wait", s
   await settle();
   assert.deepEqual(states(away, "Five hours old"), ["queued"]);
   for (const f of [host, away]) f.time.advance(hour + minute);
-  await becomes(away, "Five hours old", "failed", /longer than a text may wait/);
+  await becomes(away, "Five hours old", "failed", /longer than a message may wait/);
 });
 
 test("an outcome after two days and an answer a day later still find their text", slow, async t => {

@@ -38,14 +38,14 @@ export function wake({ tx }: Step, { agentId, enabled, perHour, policyVersion }:
   setWake(agentId, { enabled, perHour }, waking);
   return { target: agentId, result: { enabled, perHour }, summary: enabled
     ? `AgentRelay may wake this chat up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour.`
-    : "AgentRelay does not wake this chat any more. Its texts wait." };
+    : "AgentRelay does not wake this chat any more. Its messages wait." };
 }
 
 export function wakeAll({ tx }: Step, { enabled, policyVersion }: Body<"wake_all">, waking: WakeControls): Committed {
   if (enabled) checkPolicy(tx, policyVersion);
   waking.setAll(enabled);
   return { target: null, result: { enabled }, summary: enabled ? "AgentRelay may wake chats again, each within its own setting."
-    : "AgentRelay wakes no chat any more. Texts wait." };
+    : "AgentRelay wakes no chat any more. Messages wait." };
 }
 
 // The limit for all agents together. It never lifts the limit of one agent.
@@ -64,7 +64,7 @@ export function inboxHold({ tx }: Step, { minutes, policyVersion }: Body<"inbox_
   need(minutes >= least && minutes <= most, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
   waking.setHold(minutes);
   return { target: null, result: { minutes },
-    summary: `At a limit on wakes, a chat that looks at its inbox gets texts of agents once in ${minutes} minutes.` };
+    summary: `At a limit on wakes, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.` };
 }
 
 // A folder where a chat worked keeps programs from being started until the operator

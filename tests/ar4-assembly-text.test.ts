@@ -122,7 +122,7 @@ test("revoking the session during a turn leaves it unknown, and the answer does 
   assert.equal(delivery(f, "Again").state, "unsupported");
   // A new session does not get the old worker, whose answers could be mixed up.
   const next = await grant(f, await neon.registered(2), "Later");
-  assert.match((f.agent("Later").messaging as { reason: string }).reason, /already took texts/);
+  assert.match((f.agent("Later").messaging as { reason: string }).reason, /already took messages/);
   await tell(f, next, "To the old worker");
   assert.equal(delivery(f, "To the old worker").state, "unsupported");
   assert.deepEqual(provider.turns(), ["SLOW one"]);
@@ -176,7 +176,7 @@ test("an expired session gets no turn, and an extension brings back only a worke
   await settle();
   assert.equal(delivery(f, "SLOW at the end").state, "unknown");
   confirmed(await f.submit({ kind: "session", agentId: id, durationMs: 2 * hour, confirmed: false }));
-  assert.match((agent().messaging as { reason: string }).reason, /already took texts/);
+  assert.match((agent().messaging as { reason: string }).reason, /already took messages/);
   await tell(f, id, "After it");
   assert.equal(delivery(f, "After it").state, "unsupported");
   assert.deepEqual(provider.turns(), ["In time", "SLOW at the end"]);
@@ -244,7 +244,7 @@ test("after a service restart the turn stays unknown and the used worker gets no
   await until(() => neon.seen("answered").length, "the late answer");
   await settle();
   assert.equal(delivery(f, "SLOW over the restart").state, "unknown");
-  assert.match((agent().messaging as { reason: string }).reason, /already took texts/);
+  assert.match((agent().messaging as { reason: string }).reason, /already took messages/);
   await tell(f, id, "After the restart");
   assert.equal(delivery(f, "After the restart").state, "unsupported");
   assert.deepEqual(provider.turns(), ["SLOW over the restart"]);
@@ -404,7 +404,7 @@ test("text from an agent stays unsupported, and text that looks like a credentia
   const [row] = f.app.messages.post({ operationId: "a1", sender: lead, kind: "message", to: { kind: "agent", id },
     text: "From an agent", taskId: null, replyTo: null, ackRequested: false }, [id]);
   assert.equal(row!.state, "unsupported");
-  assert.match(row!.reason!, /only the operator's own text/);
+  assert.match(row!.reason!, /only the operator's own messages/);
   refused(await f.submit(text(id, "Use ghp_" + "a1B2".repeat(9))), "invalid");
   // An agent without a text session is as before.
   await tell(f, lead, "To a plain client");

@@ -10,7 +10,7 @@ import type { Body, Step } from "./tasks.js";
 export function chain({ tx }: Step, { limit, policyVersion }: Body<"chain">, setLimit: MessageService["setTextLimit"]): Committed {
   checkPolicy(tx, policyVersion);
   const { most } = textLimits.chain;
-  need(limit <= most, "invalid", `Choose at most ${most} texts for a chain.`);
+  need(limit <= most, "invalid", `Choose at most ${most} messages for a chain.`);
   setLimit("chain", limit);
   return { target: null, result: { limit }, summary: `Agents may write ${limit} ${limit === 1 ? "text" : "texts"} in a row without you.` };
 }
@@ -34,10 +34,10 @@ export function unattended({ tx }: Step, { hours, policyVersion }: Body<"unatten
 export function writeLimit({ tx }: Step, { limit, policyVersion }: Body<"write_limit">, setLimit: MessageService["setTextLimit"]): Committed {
   checkPolicy(tx, policyVersion);
   const { most } = textLimits.perAgent;
-  need(limit <= most, "invalid", `Choose at most ${most} texts for one agent.`);
+  need(limit <= most, "invalid", `Choose at most ${most} messages for one agent.`);
   setLimit("perAgent", limit);
   return { target: null, result: { limit },
-    summary: `One agent may write ${limit} ${limit === 1 ? "text" : "texts"} to agents without you, and as many to you.` };
+    summary: `One agent may write ${limit} ${limit === 1 ? "message" : "messages"} to agents without you, and as many to you.` };
 }
 
 // How long a text may wait. failing: how many waiting texts the operator was told
@@ -48,11 +48,11 @@ export function textWait({ tx }: Step, { hours, failing, policyVersion }: Body<"
   const { most } = textLimits.wait;
   need(hours <= most, "invalid", `Choose at most ${most} hours.`);
   const old = messages.tooOldAfter(hours);
-  const texts = `${old}${old === mostSince ? " or more" : ""} waiting ${old === 1 ? "text" : "texts"}`;
+  const texts = `${old}${old === mostSince ? " or more" : ""} waiting ${old === 1 ? "message" : "messages"}`;
   need(old <= failing, "stale", `This limit would fail ${texts} now. Look at the latest state and decide again.`);
   messages.setTextLimit("wait", hours);
   return { target: null, result: { hours, failed: old },
-    summary: `A text that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${old ? ` ${texts} failed because of this.` : ""}` };
+    summary: `A message that waits fails after ${hours} ${hours === 1 ? "hour" : "hours"}.${old ? ` ${texts} failed because of this.` : ""}` };
 }
 
 // The counts start again after the commit.
