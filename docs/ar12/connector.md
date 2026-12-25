@@ -359,7 +359,11 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 
 `role` also says in fixed words whether the chat is the primary one of its role or a supporting one, in the field `standing`. When that changes, the chat gets the full
 prompt again. A supporting orchestrator is told that these words come before its role prompt, that it does not direct the work here, and that every chat but the primary orchestrator is told not to start work it
-asks for. The field `primary` of `status` says the same.
+asks for. The field `primary` of `status` says the same. A chat that was told another place before is also told that its place has changed since it connected and that this replaces
+the earlier words. In the third try with real clients a chat that became the primary orchestrator went on as a supporting one.
+
+With the role prompt in full, the field `workingSession` says that the operator has started a working session. The answer to `join` can come before that,
+and then says that the other tools are refused until then.
 
 When the operator has changed the prompt, `role` also has the field `replaces`: fixed words which say that this prompt replaces every
 earlier one. In the try with real clients a chat went on following a sentence that the operator had removed.
