@@ -1761,6 +1761,46 @@ test("a name, a removal and a link that was used twice leave the lock of a damag
   }
 });
 
+test("a revoke, a lock and off lead out of a damaged row in every mode, and nobody gets in by that", async t => {
+  const ways = { revoked: (of: World) => of.state.revoke(), locked: (of: World) => of.state.lock(), off: (of: World) => of.state.turnOff() };
+  const strength = ["on", "off", "locked", "revoked"];
+  for (const from of ["on", "off", "locked", "revoked"] as const) for (const way of ["off", "locked", "revoked"] as const) {
+    const of = await ready(t), label = `${way} from ${from}`;
+    if (from !== "on") await ways[from](of).store;
+    await of.idle();
+    of.db.exec(`UPDATE dash_remote_browsers SET provenAt=1.5 WHERE id='${id(1)}'`);
+    assert.deepEqual(await of.restart(), no("damaged"), label);
+    const mode = strength[Math.max(strength.indexOf(from), strength.indexOf(way))];
+    // A database that did not get it leaves the lock where it is.
+    of.failing.add("database");
+    await ways[way](of).store;
+    closed(of);
+    assert.deepEqual(await of.state.remove(id(2)), no("damaged"), label);
+    of.failing.clear();
+    await ways[way](of).store;
+    closed(of);
+    assert.deepEqual([of.state.mode, of.self().mode, of.hasPermit()], [mode, mode, false], label);
+    assert.deepEqual(await of.restart(), ok, label);
+    closed(of);
+    // Only now a removal and a name are possible.
+    assert.deepEqual([of.state.rename(id(2), "Other"), (await of.state.remove(id(2)) as Removed).saved], [ok, true], label);
+    closed(of);
+    assert.deepEqual(await of.restart(), ok, label);
+    closed(of);
+  }
+});
+
+test("a stop with something to say to the log writes nothing over a damaged row", async t => {
+  const of = await ready(t);
+  of.db.exec(`UPDATE dash_remote_browsers SET provenAt=1.5 WHERE id='${id(1)}'`);
+  assert.deepEqual(await of.restart(), no("damaged"));
+  const before = of.dump();
+  of.state.guard.watch(() => { throw Error("x"); });
+  await of.state.stop();
+  assert.equal(of.dump(), before);
+  assert.deepEqual(await of.restart(), no("damaged"));
+});
+
 test("a removal while the numbers of the database are none takes the pin and writes nothing over them", async t => {
   for (const rows of [2, 1]) {
     const of = await ready(t);

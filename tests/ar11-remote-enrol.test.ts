@@ -509,6 +509,10 @@ test("names: what may be stored, what the machine proposes, and no two alike", a
     assert.equal(nameOf(given), stored, JSON.stringify(given));
   }
   assert.deepEqual([alike("My Phone", "my phone"), alike("\uff30hone", "Phone"), alike("Phone", "Phone 2")], [true, true, false]);
+  // The dot of an i or a j is there already, so one more is not seen. Other marks are.
+  for (const [one, other] of [["i\u0307Phone", "iPhone"], ["\u0131\u0307Phone", "iPhone"], ["\u0130phone", "iPhone"], ["Ben\u0307j\u0307i", "Ben\u0307ji"], ["\u0237\u0307", "j"]] as const) assert.equal(alike(one, other), true, one);
+  for (const [one, other] of [["i\u0301Phone", "iPhone"], ["\u0131Phone", "iPhone"], ["e\u0307", "e"]] as const) assert.equal(alike(one, other), false, one);
+  assert.equal(freeName("i\u0307Phone", ["iPhone"]), "i\u0307Phone 2");
   // What the machine proposes is always a name that it would take.
   for (const given of ["Phone\u2800", "q" + "\u0323".repeat(9), "x".repeat(36) + "\u0301y", "\u{1f4f1}".repeat(40), "..."]) {
     const first = freeName(given, []), second = freeName(given, [first]);

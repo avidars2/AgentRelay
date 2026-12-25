@@ -1632,4 +1632,9 @@ a needless write, and the second is the clearing of the key, which no test can s
 With `epic/ar11` merged, both typechecks passed and the full root suite passed with 1,750 tests. After it
 one test of the stored state was made stricter, and the 505 tests for `ar11` passed again.
 
+A check of these changes found one more gap. A damaged row that was found after a revoke, a lock or "off"
+left only starting over, because a second revoke or "off" wrote nothing. Now each of them lifts the lock in
+every mode, and access stays closed. An "i" or a "j" with one more dot counts as the plain letter when two
+names are compared. Two protections of this round that had no test have one. Seven faults were planted in what changed, and a test fails for each.
+
 Next permitted step: step 4b.

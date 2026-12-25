@@ -313,6 +313,8 @@ export class RemoteState {
     const destroyed = this.#destroyPermit();
     if (end) end.destroyed ||= destroyed;
     if (this.#stopped || this.#unsound) return { permit: false, database: false, store };
+    // The operator has answered a damaged row. The mode stays, so this opens nothing.
+    if (this.#foreign) this.#save(this.#stored);
     return { permit: end !== null && end.destroyed && end.counts, database: !end || end.held || end.database, store };
   }
 

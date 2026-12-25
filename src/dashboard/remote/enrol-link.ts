@@ -76,7 +76,9 @@ export function nameOf(text: unknown): string | null {
   return [...name].length <= nameLength && shows.test(name) && !loose.test(name) ? name : null;
 }
 // Two names that a person would read as one.
-const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();
+// A dot above an i or a j takes the place of its own dot, and that of a dotless one gives it one.
+const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/[i\u0131]\u0307/gu, "i").replace(/[j\u0237]\u0307/gu, "j")
+  .replace(/\s+/gu, " ").trim();
 export const alike = (a: string, b: string) => plain(a) === plain(b);
 // What the machine proposes. A browser says its type, and nothing depends on what it says.
 export function freeName(proposed: unknown, taken: readonly string[]): string {

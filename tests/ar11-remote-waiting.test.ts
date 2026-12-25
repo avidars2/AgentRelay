@@ -434,4 +434,7 @@ test("the log has places for what the machine did, and others for what came from
   const one = keep(far.slice(0, 7));
   assert.deepEqual(one.map(({ at }) => at), [2, 3, 4, 5, 6]);
   assert.deepEqual(keep(here.slice(0, 3)), here.slice(0, 3));
+  // A watcher that always throws names no browser, and pushes nothing out either.
+  const failed = Array.from({ length: 300 }, (_, i) => entry("watcher_failed", null, i));
+  assert.deepEqual(keep([...here.slice(0, 3), ...failed]), [...here.slice(0, 3), ...failed.slice(-keptOfOne)]);
 });
