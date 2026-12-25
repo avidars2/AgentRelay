@@ -977,3 +977,76 @@ known, and it needs an issue of its own.
 Not run: any browser. Web Crypto was the one of Node.
 
 Next permitted step: step 3 of #48, the relay.
+
+## 2026-12-25 · AR11.4 steps 1 and 2: the stored state, and proving the operator
+
+Scope: the first two steps of #49, for `epic/ar11`. Step 1 was merged with #136 without an
+entry here, so this one covers both. Step 2 is on `feat/ar11-49-step2-proofs`. Nothing in the
+product imports `src/dashboard/remote/`, and a test reads the sources to keep it so.
+
+Step 1, the stored state:
+
+- Three new tables hold the mode, the enrolled browsers and a log of 200 events. The secrets
+  are numbered entries in the credential store, and the numbers only rise.
+- Each browser has a seal that ties its row to the secret of the running period of access,
+  and a second one that a revoke does not end. An edited row can take trust away and never
+  add it.
+- A small permit file has to be there before remote access starts. A revoke destroys the
+  permit, writes the database and deletes the access secret. While access is on, one of the
+  three is enough to keep every browser out after a restart.
+- `guard.ts` has the rule for every wait: look again afterwards, and a revoke, a removal, a
+  lock or "off" wins over what began before it.
+
+A security review and a second one by Gemini read step 1. Their findings were fixed, except
+one of Gemini's that does not apply to this program. The reviewer then ran 4,000 random
+sequences and found no way in after an end that was told as saved. At the head of step 1 the
+full root suite passed with 1,409 tests, 83 of them for that step.
+
+Step 2, the proofs:
+
+- `webauthn.ts` checks what a passkey answers, at its creation and at each proof, with
+  `node:crypto` alone. It accepts ES256, Ed25519 and RS256 keys. What follows the data that
+  belongs there is refused.
+- `password.ts` has the rules for a new password, the slow hash (scrypt, 128 MiB) and what
+  is stored. The database alone or the credential store alone gives nothing to guess against.
+- `proofs.ts` has the requests. The service keeps the action from the moment it is asked for
+  a proof, and only that object may run, once. A request lives for 120,000 ms by the wall
+  clock and by the steady clock, and it is looked at again directly before the action.
+- A wrong password is counted and saved before its hash is calculated. The fifth of all
+  browsers together locks remote access until the operator lets browsers back in at the
+  machine. A start that finds five tries locks too.
+- A new password signs out every browser that used the old one. While access is off it
+  suspends them, and no pin and no access secret is read for that.
+- Every refusal gives the page the same sentence, the one of the host.
+
+Two implementations made the test data. `tests/ar11-remote-passkeys.py` wrote fixed answers
+of a passkey, good and bad, and the test kit has a model of an authenticator of its own. The
+values for scrypt and the challenge come from Python too.
+
+In a copy of the built files, 182 protections of step 2 were taken out or weakened, one at a
+time. In the first pass a test failed for 162. Twelve more are caught by tests that were added
+then. The other eight have a second check behind them:
+
+- Four in the passkey code: two limits of one length, a length inside an extension, and the
+  curve of an ES256 key, whose size is looked at too.
+- The length of a password in characters, before its bytes are counted.
+- Three looks after a wait or at a suspended browser, where a later look refuses as well.
+
+Root typecheck passed, and the full root suite passed with all 1,466 tests, 57 of them new.
+The dashboard was not touched and its tests were not run.
+
+Not run: a real passkey, any browser, the real credential store, Windows, a power cut. Step 2
+has had no review yet. The owner has not tried the passkey prompt on an iPhone. If connections
+break while it is open, about 40 lines of step 2 change.
+
+Owed by later steps of #49:
+
+- Step 3: the 30 days of a sign-in, sessions, and ending them when `onLost` names a browser.
+  It joins the proofs to the frames of the channel.
+- Step 4a: enrolment. The passkey's creation check is here, but nothing calls it yet.
+- Step 4b: the changed page address, the sync of the folder after an end or a removal, a way
+  back from damaged numbers, a permit with a second name, and a second revoke that reads the
+  stored mode.
+- Step 7: the full credential store for a service without pairing.
+
+Next permitted step: the security review of step 2, then step 3.
