@@ -36,7 +36,7 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   await desk.start({ fingerprint: String(second.fingerprint) }, "Iris", "reviewer");
   const status = await sable.ok("status");
   assert.equal((status.agent as { name: string }).name, "Sable");
-  // It joined before that, and was told that it has no working session. This says in words that they are not any more.
+  // It joined before that, and was told that it has no working session. This says in words that it has one now.
   assert.match(String(first.value.next), /At this moment it has none, and only join and status work\. Before you say later that it has none, call status\.$/);
   assert.match((status.role as { workingSession: string }).workingSession, /^You have a working session now\. .* no tool is refused any more for lack of one\./);
   assert.equal(status.missing, undefined);
@@ -55,7 +55,7 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   const listening = iris.call("listen");
   const sent = await sable.ok("send", { toRole: "reviewer", text: "Please check the hall lights.", ack: true });
   assert.equal((sent.deliveries as { state: string }[])[0]!.state, "queued");
-  assert.match(String(sent.next), /^The state queued is that of this moment\. .* repeat the same call with this opId\./);
+  assert.match(String(sent.next), /^queued is the state at this moment\. .* repeat the same call with this opId\./);
   assert.equal((await listening).text, notice);
   const got = await iris.ok("inbox") as Texts;
   assert.deepEqual(got.texts.map(item => [item.message, item.text, item.from.name]), [[sent.message, "Please check the hall lights.", "Sable"]]);
@@ -85,6 +85,40 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   assert.deepEqual((await iris.ok("inbox") as Texts).texts, []);
   assert.equal((await sable.ok("send", late)).repeat, false);
   assert.deepEqual((await iris.ok("inbox") as Texts).texts.map(item => item.text), ["And the stairs?"]);
+});
+
+test("the hints of a send follow its reader and not the copy, and lead out of used-up usage", async t => {
+  const desk = await assembled(t);
+  const { store } = memoryCredentials();
+  const start = (conversation: string) => chat(t, { endpoint: () => taskEndpoint(desk.stateDirectory), store }, as(conversation));
+  const sable = await start("one");
+  const first = await sable.call("join");
+  if (first.value.error === "no_chats") return t.skip(older);
+  await desk.start({ fingerprint: String(first.value.fingerprint) }, "Sable", "builder");
+  const iris = await start("two");
+  await desk.start({ fingerprint: String((await iris.ok("join")).fingerprint) }, "Iris", "reviewer");
+  const lead = await start("three");
+  await desk.start({ fingerprint: String((await lead.ok("join")).fingerprint) }, "Lead", "orchestrator");
+  confirmed(await desk.submit({ kind: "route", from: "builder", to: "reviewer", tier: "B" }));
+  const states = (answer: Record<string, unknown>) => (answer.deliveries as { state: string }[]).map(item => item.state);
+
+  const call = { toRole: "reviewer", text: "Please check the hall lights." };
+  const sent = await sable.ok("send", call);
+  assert.deepEqual(states(sent), ["queued", "queued"]);
+  assert.match(String(sent.next), /^queued is the state at this moment\./);
+  await iris.ok("acknowledge", { message: ((await iris.ok("inbox")) as Texts).texts[0]!.message });
+  // Only the copy still waits, and that is nothing to tell the user.
+  const read = await sable.ok("send", { ...call, opId: sent.opId });
+  assert.deepEqual(states(read), ["acknowledged", "queued"]);
+  assert.equal(read.next, undefined);
+
+  await sable.ok("report_usage", { used: 10, limit: 10, unit: "%", resetsAt: null });
+  const late = { toRole: "reviewer", text: "And the stairs?" };
+  const { value: held } = await sable.call("send", late);
+  assert.equal(held.error, "usage");
+  assert.match(String(held.next), /call report_usage with the figures that the client shows, then send it again\.$/);
+  await sable.ok("report_usage", { used: 1, limit: 10, unit: "%", resetsAt: null });
+  assert.equal((await sable.ok("send", late)).repeat, false);
 });
 
 const as = (conversation: string) => ({ meta: { "antigravity.google/conversation_id": conversation } });

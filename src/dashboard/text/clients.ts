@@ -32,7 +32,7 @@ const reasons = {
   claim_fixed: "This connection already belongs to another chat.",
   no_session: "The operator has not started a working session for this agent yet.",
   expired: "The working session of this agent has ended. The operator can extend it.",
-  frozen: "The operator froze everything. No agent gets or sends a message until the operator resumes.",
+  frozen: "The operator froze everything. No agent of this computer gets or sends a message until the operator resumes.",
   paused: "The operator paused this agent. It gets and sends no message until the operator resumes it.",
   usage: "This agent reported that its usage is used up. It gets and sends no message until it reports that there is some again.",
   untrusted: "The machine of this agent is not trusted now.",

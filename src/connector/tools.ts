@@ -75,22 +75,24 @@ async function change(id: string, answer: Promise<Answer>): Promise<Answer> {
 
 // Refused before anything was stored. The words of the service also answer a look at the
 // inbox, so only here it is said that this message does not wait for the resume.
-const again = (when: string) => `No message was stored, so this one does not wait. Tell the user, and send it again when the user says that ${when}.`;
+const notStored = "No message was stored, so this one does not wait. Tell the user";
 const unsent: Record<string, string> = {
-  frozen: again("the operator has resumed"),
-  paused: again("the operator has resumed this agent"),
-  usage: again("there is usage again")
+  frozen: `${notStored}, and send it again when the user says that the operator has resumed.`,
+  paused: `${notStored}, and send it again when the user says that the operator has resumed this agent.`,
+  // Only a new report lifts it. The word of the user and the time of the reset do not.
+  usage: `${notStored}. When the user says that there is usage again, call report_usage with the figures that the client shows, then send it again.`
 };
 
 // A chat took the state in this answer for the state of now, long after the message was read.
-const mayChange = "The state queued is that of this moment. Before you say later that the message still waits, repeat the same call with this opId. " +
+const mayChange = "queued is the state at this moment. Before you say later that the message still waits, repeat the same call with this opId. " +
   "That sends nothing new and shows the state at that time.";
 
 async function written(id: string, answer: Promise<Answer>): Promise<Answer> {
   const result = await change(id, answer);
   if (typeof result.error === "string") return Object.hasOwn(unsent, result.error) ? { ...result, next: unsent[result.error] } : result;
-  const waits = Array.isArray(result.deliveries) && result.deliveries.some(delivery => delivery?.state === "queued");
-  return waits ? { ...result, next: mayChange } : result;
+  // The reader comes first. The copy for the orchestrator may wait long after the reader has read.
+  const reader = Array.isArray(result.deliveries) ? result.deliveries[0] : undefined;
+  return reader?.state === "queued" ? { ...result, next: mayChange } : result;
 }
 
 // First for the reader, and last in effect: no field of the answer replaces it.

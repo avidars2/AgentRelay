@@ -268,7 +268,7 @@ test("every refusal of the contract reaches the chat with its reason", async t =
       const next = { chain_ended: /Only the operator can lift this.*do not send or reply/, write_limit: /Only the operator can lift this.*do not send or reply/,
         reader_full: /reader has read.*do not try again/, copy_full: /orchestrator has read.*do not try again/, rate: /for a minute/,
         // A look at the inbox gets no word about a message that was not stored.
-        ...name === "send" || name === "reply" ? { frozen: /^No message was stored.*operator has resumed\.$/, paused: /^No message was stored.*resumed this agent\.$/, usage: /^No message was stored.*usage again\.$/ } : {} }[code];
+        ...name === "send" || name === "reply" ? { frozen: /^No message was stored.*operator has resumed\.$/, paused: /^No message was stored.*resumed this agent\.$/, usage: /^No message was stored.*usage again, call report_usage .* then send it again\.$/ } : {} }[code];
       if (next && name !== "acknowledge") assert.match(String(reply.value.next), next);
       else assert.equal(reply.value.next, undefined);
       // Only then may the text be there already.
