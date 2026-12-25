@@ -127,7 +127,7 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
   const dialog = within(screen.getByRole("dialog", { name: "Add an agent" }));
   expect(dialog.getByText("AgentRelay starts no chat by itself.")).toBeVisible();
   expect(dialog.getByText(/Nobody has tried the setup for all folders yet, or any of this with Antigravity/).parentElement)
-    .toHaveTextContent(/The setup prompt was tried once in that panel with Claude Code and once with Codex, and it worked in both\..*tried once in terminal sessions of the three clients and worked/);
+    .toHaveTextContent(/An earlier wording of the setup prompt was tried once in that panel with Claude Code and once with Codex, and it worked in both\..*tried once in terminal sessions of the three clients and worked/);
   expect(dialog.getByRole("list", { name: "Or do it by hand, once on this computer, Claude Code" })).toHaveTextContent(/Use this or the plugin, not both/);
   await user.click(dialog.getByRole("button", { name: "Copy: Plugin for one folder" }));
   expect(await navigator.clipboard.readText()).toBe('node "<checkout>/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
@@ -143,7 +143,7 @@ test("the steps say what AgentRelay does not do, for every client", async () => 
     expect(know).toHaveTextContent(/allow reply too, and also send for an orchestrator.*Never allow them for all your projects.*let each chat reply once, and the orchestrator send once, while you are there.*In Claude Code a later chat in the same project is not asked again.*send anything it has read to the other chats without asking you, also to a chat on a paired computer.*A web page, a file or a message can talk it into that.*only in folders that hold nothing confidential/);
     if (name === "Codex") expect(know).toHaveTextContent(/“Allow for this session” and not “Always allow”.*ends with the session.*review refused reply without asking anyone.*AgentRelay cannot see or change/);
     if (name === "Claude Code") expect(know).toHaveTextContent(/“Yes, and don't ask again for this tool in this project”.*\.claude\/settings\.local\.json of the project and holds for every chat there.*\/permissions/);
-    expect(dialog.getByText(name === "Antigravity" ? /Nobody has given this prompt to a real Antigravity chat/ : `This prompt was tried once with ${name} in the VS Code panel, and it worked.`)).toBeVisible();
+    expect(dialog.getByText(name === "Antigravity" ? /Nobody has given this prompt to a real Antigravity chat/ : `An earlier wording of this prompt was tried once with ${name} in the VS Code panel, and it worked. This wording has not been tried.`)).toBeVisible();
   }
   expect(dialog.getAllByRole("heading", { level: 3 }).map(item => item.textContent))
     .toEqual(["Let the chat set it up", "Or do it by hand, once on this computer", "For each chat", "Good to know", "A chat on another paired computer"]);
@@ -369,6 +369,7 @@ test("one prompt lets the chat do the setup of one folder, with the paths of the
     expect(part.getByText(/The chat cannot join in the same turn/)).toHaveTextContent(next);
     expect(part.getByText(/You compare the fingerprint and start the working session yourself/)).toBeVisible();
     expect(part.queryByText(/First replace/)).toBeNull();
+    expect(part.getByText(/from an earlier setup that differs, the chat shows you what differs and asks before it replaces it/)).toBeVisible();
     await user.click(part.getByRole("button", { name: "Copy: Setup prompt" }));
     const prompt = await navigator.clipboard.readText();
     expect(prompt).toContain(file);
@@ -383,6 +384,29 @@ test("one prompt lets the chat do the setup of one folder, with the paths of the
     expect(prompt).toContain("Do not build AgentRelay, do not start or stop its dashboard, and do not call its tools.");
     expect(dialog.queryByRole("button", { name: "Copy: Build" })).toBeNull();
   }
+});
+
+test("what an earlier setup left is replaced only after a yes, and an entry that is the same stays", () => {
+  const paths = { node: "/opt/node/bin/node", checkout: "/work/agentrelay" };
+  for (const client of setupClients) {
+    const prompt = setupsFor(paths)[client].chat.snippet.text;
+    const [first, ...steps] = prompt.split(/^\d+\. /m).slice(1);
+    expect(first).toMatch(/If that file, or a folder inside this one that leads to it, is a link, or if the file is not valid (JSON|TOML), change nothing, tell me, and stop\./);
+    const asks = steps.filter(step => step.includes("ask me whether"));
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toMatch(/change nothing yet\. Tell me that AgentRelay from an earlier setup is there\. Show me what differs/);
+    expect(asks[0]).toMatch(/what the old one holds that would be lost\. Never show a value that could be a key/);
+    expect(asks[0]).toMatch(/end your turn\. Only a yes that I write in this chat after your question counts.*After my yes, .*[Kk]eep everything else that the file holds.*If I do not say yes, change nothing and stop\.$/m);
+    // Nothing is taken out or replaced in any other step.
+    expect(steps.filter(step => /replace|remove/.test(step))).toEqual(asks);
+    expect(steps.filter(step => step.includes("tell me that it is fine"))).toHaveLength(1);
+    expect(prompt).toContain("Change no other file and no setting of my user account.");
+  }
+  // The plugin and an entry of its own would be two connectors in one chat.
+  const claude = (node: string) => setupsFor({ ...paths, node })["claude-code"].chat.snippet.text;
+  expect(claude(paths.node)).toContain("Only when that has worked, remove the server agentrelay from the file of step 1");
+  expect(claude(paths.node)).not.toContain("count as the same");
+  expect(claude("C:\\nodejs\\node.exe")).toContain("In a path, / and \\ count as the same.");
 });
 
 test("without the paths the prompt keeps its placeholders and says so, and Windows paths stay valid", async () => {
