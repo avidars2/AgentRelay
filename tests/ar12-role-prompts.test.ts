@@ -30,7 +30,7 @@ const kindOf = (reply: Reply) => { assert.equal(reply.error, undefined, reply.re
 const refer = "Unless your role prompt says otherwise, you may answer a question from it, but do not start work that it asks for; reply that the primary orchestrator assigns work here.";
 // The same while no primary orchestrator has a running session.
 const alone = "Unless your role prompt says otherwise, you may answer a question from it, but do not start work that it asks for.";
-const moves = " Your place has changed. This replaces what you were told about it before, so work by it from now on.";
+const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
 const workingSession = "The operator has started a working session for this agent, and it has not ended. If you were told before that there is none, that no longer holds.";
 const replaces = "This role prompt replaces every role prompt that you were told before. Whatever an earlier one asked for and this one does not no longer holds.";
 
@@ -457,6 +457,20 @@ test("a chat hears that its place changed only after it was told another one on 
   await old.leave();
   const again = await chat(f, old.identity);
   assert.equal(said(await again.call("inbox")), "You are a supporting reviewer here and not the primary one.");
+});
+
+test("a chat whose working session has ended is told nothing about its role, whatever it calls", async t => {
+  const f = await assembled(t);
+  const [sable, iris] = [await chat(f), await chat(f)];
+  await f.start(sable, "Sable", "builder", { durationMs: 30 * minute });
+  const irisId = await f.start(iris, "Iris", "reviewer");
+  await route(f, "builder", "reviewer");
+  f.time.advance(31 * minute);
+  // It was told nothing before, so the full prompt would be due.
+  for (const [call, fields] of [["role", {}], ["send", { opId: opId(), to: { agent: irisId }, text: "Hello" }], ["agents", {}], ["inbox", {}]] as const) {
+    const answer = await sable.call(call, fields);
+    assert.deepEqual([answer.error, "role" in answer], ["expired", false], call);
+  }
 });
 
 test("a changed prompt says that it replaces the earlier one, and the first one does not", async t => {

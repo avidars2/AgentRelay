@@ -22,7 +22,7 @@ const replaces = "This role prompt replaces every role prompt that you were told
 
 // The same for its place. A chat that became the primary one read what it is now, held it
 // against the earlier words and went on as before.
-const moves = " Your place has changed. This replaces what you were told about it before, so work by it from now on.";
+const moves = " Your place has changed since you connected. This replaces what you were told about it before, so work by it from now on.";
 
 // A chat that joined before it had a session was told that the tools are refused until
 // then, and no other answer says in words that this is over. It stays with every full
