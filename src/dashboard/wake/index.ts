@@ -96,9 +96,10 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // What was found, and when it was last looked for.
   let found: Found = { programs: [], refused: [] };
   let lookedAt = 0;
-  // How each program is started. Every rebuild of the view asks. find() forgets it,
-  // also right before a start.
+  // How each program is started, with the folders of chats in startedWith. Every rebuild
+  // of the view asks. find() forgets it, also right before a start.
   const started = new Map<string, ReturnType<typeof startOf>>();
+  let startedWith = "";
   // The Codex programs that still run, by agent.
   const running = new Map<string, () => void>();
   // Those that could not be started, and until when they are not tried again.
@@ -198,7 +199,10 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     return reason;
   }
   function starts(program: CodexProgram, places: readonly Place[]) {
-    const key = JSON.stringify([program, places]);
+    // Only for the folders of now, or it would grow with every chat that comes and goes.
+    const at = JSON.stringify(places), key = JSON.stringify(program);
+    if (at !== startedWith) started.clear();
+    startedWith = at;
     let start = started.get(key);
     if (!start) started.set(key, start = startOf(program.program, found.path ?? process.env.PATH ?? "", places, { named: program.from === "named", ...found.written && { written: found.written } }));
     return start;
@@ -342,6 +346,9 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   }
   function tick() {
     timer = undefined;
+    // This is the look that it stands for. review() does not get to it when no chat is
+    // left to wake, and a time that has passed would set the next timer at once, again and again.
+    if (quietAt !== null && quietAt <= clock()) quietAt = null;
     try {
       store.lapse(clock());
       review();

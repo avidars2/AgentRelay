@@ -1,6 +1,7 @@
 // #41. A task that refers to a repository, from the operator's request to the
 // checked revision, through the composed service. The repository is a
 // disposable one. AgentRelay only carries its name and a commit as text.
+import { toolsPath } from "./no-client.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ import { assembled } from "./ar4-assembly-fixture.js";
 export function gitIn(directory: string, home: string) {
   return (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
     "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args],
-  { cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" } }).trim();
+  { cwd: directory, encoding: "utf8", env: { PATH: toolsPath, HOME: home, GIT_CONFIG_NOSYSTEM: "1" } }).trim();
 }
 
 // repository holds fixtures/message.txt in its HEAD commit and is only read
