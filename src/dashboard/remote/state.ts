@@ -3,6 +3,7 @@ import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, t
 import { Permit, type Files } from "./permit.js";
 import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored } from "./records.js";
 import { entryNames, knockOf, newSecret, pinSealHolds, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
+import { wholeTime } from "./standing.js";
 import { checkProof, partyOf, type Asserted } from "./webauthn.js";
 
 export type StateOptions = Omit<RemoteParts, "freezeAll"> & {
@@ -608,7 +609,7 @@ export class RemoteState {
   // of them. The last use never goes back here. Only a proof sets it anew.
   noteUse(id: string, what: { connected: boolean; used: boolean }) {
     const row = this.#find(id), now = this.#clock();
-    if (!this.open || row?.state !== "active") return;
+    if (!this.open || row?.state !== "active" || !wholeTime(now)) return;
     const connected = what.connected && Math.abs(now - (row.connectedAt ?? -Infinity)) >= useMs;
     const used = what.used && now - (row.usedAt ?? -Infinity) >= useMs;
     if (!connected && !used) return;
@@ -744,6 +745,7 @@ export class RemoteState {
     const next = structuredClone(this.#stored), at = this.#clock();
     const browser = next.browsers.find(item => item.id === id)!, pin = this.#pins.get(id);
     if (pin === undefined) return no("changed");
+    if (!wholeTime(at)) return no("not_now");
     change(browser);
     // Also the last use, whatever it was. When the clock was set back, the old one lies ahead of
     // it and would ask for one proof after another.

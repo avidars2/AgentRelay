@@ -63,32 +63,49 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
   const acts = actionDouble(view), origins: ActionOrigin[] = [];
   const { submit } = acts.provider;
   acts.provider.submit = (input, origin): Promise<Outcome> => { origins.push(origin); return submit(input, origin); };
-  const access = createAccess({ state: view.provider, actions: acts.provider, ...times, timers, bounds: defaults });
   const working = new Map<string, Working>([["builder", { expires: of.clock.now + 60 * minute, tier: "B" }]]);
   const revokes: Parameters<BrowsersOptions["revokeAll"]>[0][] = [];
   const begun: Session[] = [], ended: Session[] = [];
-  let door!: RelayDoor, asked!: DoorOptions;
-  // One object can stand for another state after a restart of the service.
-  const build = (state = of.state) => createBrowsers({
-    state, read: parseIntent, working: agent => working.get(agent) ?? null, ...times, timers, revokeAll: asked => { revokes.push(asked); },
-    takeDoor(options_: DoorOptions) {
-      asked = options_;
-      const real = access.relay(options_);
-      door = { ...real,
-        begin(wanted) { const session = real.begin(wanted); if (session) begun.push(session); return session; },
-        end(session) { ended.push(session); real.end(session); } };
-      return options.doorHas?.(door) ?? door;
-    }, ...options.more
-  });
-  const browsers = build();
-  of.onLost = browsers.lost;
+  let door!: RelayDoor, asked!: DoorOptions, access!: ReturnType<typeof createAccess>, browsers!: ReturnType<typeof createBrowsers>;
+  // Everything of one run of the service that is not stored.
+  function build() {
+    access = createAccess({ state: view.provider, actions: acts.provider, ...times, timers, bounds: defaults });
+    browsers = createBrowsers({
+      state: of.state, read: parseIntent, working: agent => working.get(agent) ?? null, ...times, timers, revokeAll: asked => { revokes.push(asked); },
+      takeDoor(options_: DoorOptions) {
+        asked = options_;
+        const real = access.relay(options_);
+        door = { ...real,
+          begin(wanted) { const session = real.begin(wanted); if (session) begun.push(session); return session; },
+          end(session) { ended.push(session); real.end(session); } };
+        return options.doorHas?.(door) ?? door;
+      }, ...options.more
+    });
+    of.onLost = browsers.lost;
+  }
+  build();
+  // The next start after a crash. The steady clock begins anew, and no timer is left.
+  async function restart() {
+    of.abandon();
+    waiting.clear();
+    of.failing.clear();
+    Object.assign(of.steps, { count: 0, crashAt: Infinity });
+    of.steady.now = 5;
+    of.open();
+    build();
+    const result = await of.state.start();
+    await of.idle();
+    return result;
+  }
 
   let lines = 0;
   // stuck: a goodbye stays behind a full window, so the line does not end by itself.
-  function tab(number = 1, how: { stuck?: boolean; key?: Uint8Array; handshake?: Uint8Array; browser?: string } = {}) {
+  function tab(number = 1, how: { stuck?: boolean; key?: Uint8Array; handshake?: Uint8Array; browser?: string;
+    // From before the arrival on: send() throws, cut() throws, firstView() throws, and what waits.
+    breaks?: boolean; uncut?: boolean; noView?: boolean; waiting?: number } = {}) {
     const handshake = how.handshake ?? sha256("line " + ++lines);
     const made = {
-      frames: [] as Frame[], ends: [] as string[], handshake, browser: id(number), stuck: how.stuck === true, waiting: 0, breaks: false,
+      frames: [] as Frame[], ends: [] as string[], handshake, browser: id(number), stuck: how.stuck === true, waiting: how.waiting ?? 0, breaks: how.breaks === true,
       // Texts that came after the end.
       late: 0,
       page: null as Page | null, open: true, start: null as (() => void) | null,
@@ -121,8 +138,8 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
       },
       goodbye(reason) { made.ends.push(reason); if (made.breaks) throw Error("broken"); if (!made.stuck) made.over(); },
       finish() { made.ends.push("finish"); if (!made.stuck) made.over(); },
-      cut() { made.ends.push("cut"); made.over(); },
-      firstView(start) { made.start = start; }
+      cut() { made.ends.push("cut"); if (how.uncut) throw Error("SECRET cut"); made.over(); },
+      firstView(start) { if (how.noView) throw Error("SECRET view"); made.start = start; }
     };
     made.page = browsers.arrived(line, { browser: how.browser ?? id(number), key: how.key ?? Buffer.from(keyOf(number), "hex"), handshake });
     // The owner of a line that ended in there tells it now.
@@ -163,7 +180,7 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
     ended.pop();
     return false;
   };
-  return { of, phone, browsers, build, access, get door() { return door; }, get asked() { return asked; }, view, acts, origins, working, revokes, begun, ended,
+  return { of, phone, get browsers() { return browsers; }, get access() { return access; }, restart, get door() { return door; }, get asked() { return asked; }, view, acts, origins, working, revokes, begun, ended,
     waiting, move, pass, tab, ask, answer, prove, row, running };
 }
 export const lockAll = async ({ of }: { of: World }) => { for (const { id } of of.state.browsers()) of.state.signOut(id); };

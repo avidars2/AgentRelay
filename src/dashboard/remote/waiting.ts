@@ -35,6 +35,8 @@ function read(text: string): Frame | null {
 
 // Whether this text may come before the first view. The channel ends for a no.
 export function mayWait(place: Place, text: string): boolean {
+  // No kind may be large there, so this needs no parsing.
+  if (place === "locked" && large(text)) return false;
   const frame = read(text);
   if (!frame || !passes[frame.type].in.includes(place)) return false;
   if (large(text)) return passes[frame.type].by === "door";

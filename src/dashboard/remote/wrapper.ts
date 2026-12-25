@@ -23,7 +23,8 @@ const byes = ["expired", "shutdown", "slow"].map(reason => JSON.stringify({ type
 
 // Stands between the door and a line. The door ends all channels of a session with one word,
 // "expired". This leaves the goodbye to whoever knows the reason, and can take one line away
-// from the door, so that it outlives the session.
+// from the door, so that it outlives the session. A line that throws in send() or cut() throws
+// into the door, which catches both and gives its place back.
 export function wrap(line: Line, end: (why: Ending) => void) {
   let connection: Connection | null = null;
   let quiet = false;

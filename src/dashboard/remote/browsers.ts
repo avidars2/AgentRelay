@@ -13,11 +13,15 @@ import { wrap, type Line } from "./wrapper.js";
 
 // The connections of enrolled browsers. A signed-in browser has one session for all its
 // pages, and each of them is at the door. A locked page has no session, so nothing here can
-// lead it to a view. One browser never has both kinds at the same time.
+// lead it to a view. One browser can have both kinds for a while, after a clock went wrong and
+// was put right. The next good proof on a locked page ends its other pages.
 
 // Of one browser, locked ones and those that are ending included. The host has the same
 // number for the pages of one session.
 export const mostPages = 4;
+// Of one browser, with those that were told to go and are not gone yet. channel.md has the
+// same number for one knock, but a hostile relay need not keep to it.
+export const mostLines = 8;
 // For a goodbye that the browser keeps waiting. After it the line is cut.
 const goodbyeMs = 2_000;
 // For a line that "Revoke all" took away from the door: its answer and its goodbye.
@@ -240,13 +244,17 @@ export function createBrowsers(options: BrowsersOptions) {
   function onText(tab: Tab, text: string) {
     if (tab.over) return;
     const signedIn = tab.session !== null;
+    // Every beat comes here once there is a view, so a clock that was set back is noticed soon.
+    const ended = signedIn && !look(tab.browser).signedIn;
     if (!signedIn) {
       if (!tab.fresh()) return leave(tab, "idle");
       // The channel asked early() already. A locked page has no door that could refuse the rest.
       if (!mayWait("locked", text)) return cut(tab);
-    // Every beat comes here once there is a view, so a clock that was set back is noticed soon.
-    } else if (!look(tab.browser).signedIn) return endQuietly(tab.browser, "expired");
+    // Such a browser may still revoke everything, as a locked page may.
+    } else if (ended && ownFrame(text)?.type !== "revoke_all") return endQuietly(tab.browser, "expired");
     take(tab, text);
+    // A line that was taken away for the answer is not touched by this.
+    if (ended) return endQuietly(tab.browser, "expired");
     // Last, because a database that is busy can hold this up, and a revoke must not wait for it.
     if (signedIn && !tab.over) state.noteUse(tab.browser, { connected: false, used: true });
   }
@@ -271,7 +279,8 @@ export function createBrowsers(options: BrowsersOptions) {
     arrived(line: Line, { browser, key, handshake }: Arrival): Page | null {
       const row = state.browser(browser);
       if (stopped || !state.open || row?.state !== "active" || state.knock(browser) === null ||
-        key.length !== 32 || handshake.length !== 32 || Buffer.from(key).toString("hex") !== row.key) return null;
+        key.length !== 32 || handshake.length !== 32 || Buffer.from(key).toString("hex") !== row.key ||
+        of(browser).length >= mostLines) return null;
       const hash = Uint8Array.from(handshake);
       const tab: Tab = {
         browser, line, wrapped: wrap(line, why => doorEnds(tab, why)), session: null, over: false, reason: null, failed: false,
@@ -292,13 +301,17 @@ export function createBrowsers(options: BrowsersOptions) {
         onText: text => onText(tab, text),
         closed: () => forget(tab)
       };
-      const full = of(browser).length >= mostPages;
       const now = look(browser);
       // A session that is still there signs nobody in.
       if (!now.signedIn && sessions.has(browser)) endQuietly(browser, "expired");
+      // Only now, because the pages of that session have made room.
+      const full = of(browser).length >= mostPages, before = sessions.get(browser);
       tabs.add(tab);
       try {
         greet(tab, now);
+        // The line broke or too much waits on it. One that could not be cut is refused, so that
+        // its owner ends it.
+        if (tab.over) return tabs.has(tab) ? page : null;
         if (full) leave(tab, "tabs");
         else if (!now.signedIn) waitLocked(tab);
         else {
@@ -308,6 +321,8 @@ export function createBrowsers(options: BrowsersOptions) {
         }
       } catch {
         forget(tab);
+        // Begun for this page, so nobody else has it.
+        if (sessions.has(browser) && sessions.get(browser) !== before) endQuietly(browser, "expired");
         return null;
       }
       state.noteUse(browser, { connected: true, used: now.signedIn });

@@ -6,10 +6,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { beatMs } from "../dashboard/src/live/contracts/channel.js";
+import type { RelayDoor } from "../src/dashboard/host/access.js";
 import { defaults } from "../src/dashboard/host/index.js";
-import { mostPages } from "../src/dashboard/remote/browsers.js";
+import { mostLines, mostPages } from "../src/dashboard/remote/browsers.js";
 import { createStanding, signInMs, slackMs } from "../src/dashboard/remote/standing.js";
-import { id, minute } from "./ar11-remote-kit.js";
+import { id, keyOf, minute } from "./ar11-remote-kit.js";
 
 const signOut = { type: "sign_out" };
 const refused = { type: "refused", status: 403,
@@ -223,6 +224,7 @@ test("a new password asks its browsers for a proof, and without a password they 
 });
 
 test("what happens in any turn of a proof wins: no session, no action and no renewal", async t => {
+  let compared = 0;
   for (const [label, happen] of events) for (const number of [1, 2]) for (const what of ["sign in", "renew", "act"]) {
     let more = true;
     for (let turns = 0; more; turns++) {
@@ -236,6 +238,8 @@ test("what happens in any turn of a proof wins: no session, no action and no ren
       for (let i = 0; i < turns; i++) await null;
       // As long as there is a turn before the end of it.
       more = !page.frames.some(({ type }) => type === (what === "act" ? "outcome" : "proved"));
+      // The page is told in the turn of the renewal.
+      const renewed = page.types().filter(type => type === "account").length > 1;
       happen(kit, page);
       const [sessions, calls] = [begun.length, kit.acts.calls.length];
       for (let i = 0; i < 4; i++) await turn();
@@ -243,11 +247,16 @@ test("what happens in any turn of a proof wins: no session, no action and no ren
       assert.deepEqual([begun.length, kit.acts.calls.length, page.open], [sessions, calls, false], where);
       if (more && what === "sign in") assert.equal(begun.length, 0, where);
       if (label !== "stop") assert.equal(kit.running(number), false, where);
-      if (what !== "sign in" && more && !page.last("account")!.expires) assert.equal(begun[0]!.expires, before, where);
+      if (what !== "sign in") {
+        assert.equal(begun[0]!.expires, renewed ? before! + minute : before, where);
+        if (!renewed) compared++;
+      }
       await kit.of.idle();
       assert.ok(turns < 60);
     }
   }
+  // At least the turn directly after the text, for each password that renews or acts.
+  assert.ok(compared >= 2 * events.length, String(compared));
 });
 
 test("a session that cannot begin or be renewed ends the page, and its action does not run", async t => {
@@ -338,6 +347,23 @@ test("a clock that is set back adds no time, in a session, over a new connection
   }
   assert.deepEqual([page.ends, next.row(1).usedAt], [["expired"], used]);
   assert.equal(next.tab().frames[0]!.why, "clock");
+  // The service starts again and the steady clock with it. The last use is stored.
+  for (const [back, state] of [[5 * minute, "signed_in"], [5 * minute + 1, "locked"]] as const) {
+    const kit = await signInKit(t);
+    kit.pass(10 * day);
+    kit.tab();
+    const end = kit.row(1).provenAt + signInMs;
+    kit.of.clock.now -= back;
+    assert.deepEqual(await kit.restart(), { ok: true });
+    const { expires, why, ...account } = kit.tab().frames[0]!;
+    assert.deepEqual([account.state, expires, why], state === "locked" ? [state, null, "clock"] : [state, end, null]);
+  }
+  // A known limit: nothing stored tells of the days in which nobody used the browser.
+  const unused = await signInKit(t);
+  unused.pass(10 * day);
+  unused.of.clock.now -= 9 * day;
+  await unused.restart();
+  assert.equal(unused.tab().frames[0]!.expires, unused.row(1).provenAt + signInMs);
 });
 
 test("a session that is over is none for a proof, also before the door has noticed", async t => {
@@ -564,6 +590,37 @@ test("a browser has four pages, locked ones and ending ones included, and the fi
   assert.deepEqual([kit.tab().ends, stuck[0]!.ends], [["tabs"], ["signed_out"]]);
   kit.pass(2_000);
   assert.deepEqual(kit.tab().ends, []);
+  // Those that end because their time is over make room in the same turn.
+  for (const set of [({ move }: Kit) => { move(signInMs); }, ({ of }: Kit) => { of.clock.now -= day; }]) {
+    const kit = await signInKit(t), old = [1, 2, 3, 4].map(() => kit.tab());
+    set(kit);
+    const next = kit.tab();
+    assert.deepEqual([old.map(({ ends }) => ends), next.ends, next.frames[0]!.state], [Array(4).fill(["expired"]), [], "locked"]);
+  }
+});
+
+test("a browser has eight lines, those that are ending included, and the ninth is refused before anything is made", async t => {
+  assert.equal(mostLines, 8);
+  for (const signedIn of [true, false]) {
+    const kit = await signInKit(t);
+    if (!signedIn) kit.of.state.signOut(phoneId);
+    const lines = Array.from({ length: 8 }, () => kit.tab(1, { stuck: true }));
+    assert.deepEqual(lines.map(({ ends }) => ends), [...Array(4).fill([]), ...Array(4).fill(["tabs"])]);
+    const timers = kit.waiting.size, dump = kit.of.dump();
+    kit.move(minute);
+    for (let i = 0; i < 100; i++) {
+      const ninth = kit.tab();
+      assert.deepEqual([ninth.page, ninth.frames, ninth.ends], [null, [], []]);
+    }
+    assert.deepEqual([kit.waiting.size, kit.of.dump()], [timers, dump]);
+    // Another browser is not concerned, and a line that has ended makes room.
+    assert.deepEqual(kit.tab(2).ends, []);
+    lines[7]!.over();
+    assert.deepEqual(kit.tab(1, { stuck: true }).ends, ["tabs"]);
+    kit.pass(2_000);
+    lines[0]!.over();
+    assert.deepEqual(kit.tab().ends, []);
+  }
 });
 
 test("when one locked page signs in, the others connect again and are in", async t => {
@@ -579,7 +636,9 @@ test("when one locked page signs in, the others connect again and are in", async
 test("only an active browser with its own key gets in, and a refusal takes nothing", async t => {
   const kit = await signInKit(t), { of, tab } = kit;
   const key = Buffer.from("02".repeat(32), "hex");
-  for (const how of [{ key }, { browser: id(9) }, { browser: "" }, { key: key.subarray(1) }, { key: new Uint8Array(0) }, { handshake: new Uint8Array(31) }]) {
+  const near = Buffer.from(keyOf(1), "hex");
+  near[31]! ^= 1;
+  for (const how of [{ key }, { key: near }, { browser: id(9) }, { browser: "" }, { key: key.subarray(1) }, { key: new Uint8Array(0) }, { handshake: new Uint8Array(31) }]) {
     const page = tab(1, how);
     assert.deepEqual([page.page, page.frames, page.ends], [null, [], []], JSON.stringify(how));
   }
@@ -589,8 +648,179 @@ test("only an active browser with its own key gets in, and a refusal takes nothi
   assert.equal(tab(1).page, null);
   assert.deepEqual([kit.begun, kit.waiting.size, kit.row(1).connectedAt], [[], 0, null]);
   // What throws on the way is a refusal too, and gives everything back.
-  const other = await signInKit(t, { doorHas: door => ({ ...door, open() { throw Error("x"); } }) });
-  for (let i = 0; i < 6; i++) assert.equal(other.tab().page, null);
+  const broken = () => { throw Error("SECRET"); };
+  const cases: [Partial<RelayDoor>, boolean][] = [[{ open: broken }, false], [{ open: () => null, full: broken }, false], [{}, true]];
+  for (const [has, noView] of cases) {
+    const other = await signInKit(t, { doorHas: door => ({ ...door, ...has }) });
+    for (let i = 0; i < 10; i++) assert.equal(other.tab(1, { noView }).page, null);
+    assert.deepEqual([other.running(1), other.waiting.size, other.begun.length], [false, 0, 10]);
+  }
+  // A session that was there before stays, with its pages.
+  const held = await signInKit(t), first = held.tab();
+  assert.equal(held.tab(1, { noView: true }).page, null);
+  assert.deepEqual([held.running(1), first.ends, held.begun.length], [true, [], 1]);
+});
+
+test("a page that ends under its first message gets no session, no place and no other timer", async t => {
+  const over = 3_000_000;
+  for (const signedIn of [true, false]) {
+    const make = async () => {
+      const kit = await signInKit(t);
+      if (!signedIn) kit.of.state.signOut(phoneId);
+      return kit;
+    };
+    // Too much waits already. It is told so, and cut after two seconds.
+    const slow = await make(), page = slow.tab(1, { waiting: over, stuck: true });
+    assert.deepEqual([page.ends, page.frames, page.start, slow.running(1)], [["slow"], [], null, false]);
+    slow.pass(1_999);
+    assert.deepEqual(page.ends, ["slow"]);
+    slow.pass(1);
+    assert.deepEqual([page.ends, slow.waiting.size, slow.row(1).connectedAt], [["slow", "cut"], 0, null]);
+    // The line breaks, and it cannot be cut either. The owner is refused, so that it ends the line.
+    const broken = await make();
+    for (let i = 0; i < 4; i++) {
+      const gone = broken.tab(1, { breaks: true, uncut: true });
+      assert.deepEqual([gone.page, gone.ends, broken.waiting.size], [null, ["cut"], 0]);
+    }
+    const fifth = broken.tab();
+    assert.deepEqual([fifth.ends, fifth.frames[0]!.state], [[], signedIn ? "signed_in" : "locked"]);
+    fifth.over();
+    let drained = false;
+    void broken.access.drained().then(() => { drained = true; });
+    await turn();
+    assert.equal(drained, true);
+    // It breaks and can be cut.
+    const cut = (await make()).tab(1, { breaks: true });
+    assert.deepEqual([cut.ends, cut.start], [["cut"], null]);
+  }
+});
+
+test("a page whose sign-in has just ended can still revoke all, and nothing else of it counts", async t => {
+  const revoke = { type: "revoke_all", epoch: 1, id: "a", freeze: true };
+  const others = [{ type: "intent", id: 1, body: freeze() }, signOut, { type: "prove_begin", purpose: "sign_in" }, { type: "prove_begin", purpose: "action", body: thaw() },
+    { type: "prove", ref: "a", password: "x" }, { type: "beat" }, { type: "resync" }, { type: "history", id: 1, query: "" }, "rubbish",
+    '{"type":"revoke_all","type":"sign_out"}', JSON.stringify({ ...revoke, pad: "x".repeat(8_192) })];
+  for (const viewed of [true, false]) for (const late of [true, false]) for (const sent of [revoke, ...others]) {
+    const kit = await signInKit(t), page = kit.tab(), other = kit.tab(), { provenAt } = kit.row(1);
+    if (viewed) page.view();
+    // 30 days are over and no timer has fired, or the clock was set back.
+    if (late) kit.move(signInMs);
+    else kit.of.clock.now -= day;
+    const dump = kit.of.dump();
+    page.page!.onText(typeof sent === "string" ? sent : JSON.stringify(sent));
+    await turn();
+    const where = JSON.stringify([viewed, late, sent]).slice(0, 90);
+    assert.deepEqual(kit.revokes.map(({ browser, frame }) => [browser, frame]), sent === revoke ? [[phoneId, revoke]] : [], where);
+    // Handing it on keeps nothing alive.
+    assert.deepEqual([page.ends, other.ends, kit.running(1), kit.acts.calls, kit.row(1).provenAt], [["expired"], ["expired"], false, [], provenAt], where);
+    assert.deepEqual([page.last("reply"), page.last("prove_with"), kit.of.dump()], [undefined, undefined, dump], where);
+  }
+  // The answer still leaves on a line that was taken away in time.
+  const kit: Kit = await signInKit(t, { more: { revokeAll({ loosen }) {
+    const loose = loosen();
+    kit.of.state.revoke();
+    loose.say({ type: "revoked", saved: true });
+    loose.goodbye("revoked");
+  } } });
+  const page = kit.tab(), other = kit.tab();
+  kit.move(signInMs);
+  page.send(revoke);
+  assert.deepEqual([page.last("revoked"), page.ends, other.ends, kit.of.state.mode], [{ type: "revoked", saved: true }, ["revoked"], ["revoked"], "revoked"]);
+  // A browser that is out is not asked any more.
+  const out = await signInKit(t), stuck = out.tab(1, { stuck: true });
+  await out.of.state.remove(phoneId);
+  stuck.page!.onText(JSON.stringify(revoke));
+  assert.deepEqual(out.revokes, []);
+});
+
+test("one broken line at the door stops no other page and no timer", async t => {
+  const kit = await signInKit(t), pages = [kit.tab(), kit.tab(1, { uncut: true }), kit.tab()];
+  for (const page of pages) page.view();
+  pages[1]!.breaks = true;
+  const before = [pages[0]!, pages[2]!].map(({ frames }) => frames.length);
+  kit.view.change({ frozen: true });
+  assert.deepEqual([pages[0]!, pages[2]!].map(({ frames }) => frames.length), before.map(count => count + 1));
+  assert.deepEqual([pages[0]!.ends, pages[2]!.ends, pages[1]!.ends.length > 0], [[], [], true]);
+  kit.pass(20_000);
+  for (const page of [pages[0]!, pages[2]!]) assert.deepEqual([page.last("beat") !== undefined, page.ends], [true, []]);
+  // It keeps no place.
+  const more = [kit.tab(), kit.tab()];
+  assert.deepEqual(more.map(({ ends }) => ends), [[], []]);
+});
+
+test("two pages of one browser that prove at once begin one session, and each action runs once", async t => {
+  for (const number of [1, 2]) {
+    const kit = await signInKit(t);
+    kit.of.state.signOut(id(number));
+    const pages = [kit.tab(number), kit.tab(number)];
+    for (const page of pages) kit.ask(page);
+    for (const page of pages) page.send(kit.answer(page, null));
+    for (let i = 0; i < 4; i++) await turn();
+    // The other one connects again. One password of a browser is looked at at a time.
+    assert.deepEqual([pages[0]!.ends, pages[1]!.ends, kit.begun.length, kit.row(number).tries], [[], ["expired"], 1, 0]);
+    assert.deepEqual([pages[0]!.last("account")!.state, pages[1]!.last("proved"), pages[1]!.last("refused")], ["signed_in", undefined, number === 1 ? undefined : refused]);
+
+    for (const what of ["renew", "act"]) {
+      const kit = await signInKit(t), pages = [kit.tab(number), kit.tab(number)];
+      const bodies = pages.map(() => what === "act" ? thaw() : null);
+      kit.move(minute);
+      pages.forEach((page, i) => { kit.ask(page, bodies[i]); });
+      pages.forEach((page, i) => { page.send(kit.answer(page, bodies[i]!)); });
+      for (let i = 0; i < 4; i++) await turn();
+      const done = what === "act" ? "outcome" : "proved";
+      assert.deepEqual([pages.map(({ ends }) => ends), kit.begun.length, kit.begun[0]!.expires], [[[], []], 1, kit.of.clock.now + signInMs]);
+      assert.equal(pages[0]!.types().filter(type => type === done).length, 1);
+      assert.deepEqual([pages[1]!.types().filter(type => type === done).length, pages[1]!.last("refused")], number === 1 ? [1, undefined] : [0, refused]);
+      assert.deepEqual(kit.acts.calls, what === "act" ? bodies.slice(0, number === 1 ? 2 : 1).map(body => JSON.parse(body!) as unknown) : []);
+    }
+  }
+});
+
+test("a sign-out from a page while a password of that browser is being hashed wins", async t => {
+  for (const same of [true, false]) for (const body of [null, thaw()]) {
+    const kit = await signInKit(t), page = kit.tab(2), asking = same ? page : kit.tab(2);
+    kit.ask(page, body);
+    const { arrived, release } = kit.of.holdHash();
+    page.send(kit.answer(page, body));
+    await arrived;
+    asking.send(signOut);
+    assert.deepEqual([asking.last("signed_out"), asking.ends, page.ends], [{ type: "signed_out", saved: true }, ["signed_out"], ["signed_out"]]);
+    const sent = page.frames.length;
+    release();
+    for (let i = 0; i < 4; i++) await turn();
+    // The try is given back, because the password was right.
+    assert.deepEqual([kit.row(2).provenAt, kit.row(2).tries, kit.running(2), kit.acts.calls, page.frames.length, kit.begun.length], [0, 0, false, [], sent, 1]);
+    assert.equal(kit.tab(2).frames[0]!.why, "no_proof");
+  }
+});
+
+test("a clock that gives no whole number stores no time and throws nowhere", async t => {
+  for (const number of [1, 2]) for (const bad of [0.5, -5, 0, NaN, Infinity]) {
+    const make = async () => {
+      const kit = await signInKit(t);
+      kit.of.state.signOut(id(number));
+      return { kit, page: kit.tab(number) };
+    };
+    // At the request. A fraction only adds to the clock, so the page is still young enough.
+    const { kit, page } = await make(), { now } = kit.of.clock;
+    const at = bad === 0.5 ? now + bad : bad;
+    kit.of.clock.now = at;
+    kit.ask(page);
+    assert.equal(page.last("prove_with"), undefined, `${number} ${bad}`);
+    kit.of.clock.now = now;
+    // At the write, after the request.
+    const late = await make();
+    late.kit.ask(late.page);
+    const sent = late.kit.answer(late.page, null), before = late.kit.row(number);
+    late.kit.of.clock.now = at;
+    late.page.page!.onText(JSON.stringify(sent));
+    for (let i = 0; i < 4; i++) await turn();
+    late.kit.of.state.noteUse(id(number), { connected: true, used: true });
+    late.kit.of.clock.now = now;
+    assert.deepEqual([late.kit.begun, late.page.last("proved"), late.kit.row(number)], [[], undefined, before], `${number} ${bad}`);
+    // The rows can still be read.
+    assert.deepEqual(await late.kit.restart(), { ok: true });
+  }
 });
 
 test("last connection and last use are written once a minute, and a busy database holds up no revoke", async t => {
@@ -641,14 +871,18 @@ test("last connection and last use are written once a minute, and a busy databas
 });
 
 test("a restart ends sessions and no sign-in", async t => {
-  const kit = await signInKit(t), { of, tab } = kit;
-  tab().view();
+  const kit = await signInKit(t), { of } = kit;
+  kit.tab().view();
+  of.state.signOut(laptopId);
+  kit.pass(day);
   const { provenAt } = kit.row(1);
-  const again = await signInKit(t);
-  again.pass(day);
-  assert.equal(again.tab().last("account")!.expires, again.row(1).provenAt + signInMs);
-  assert.deepEqual(await of.restart(), { ok: true });
-  assert.deepEqual([kit.row(1).provenAt, of.inside().length], [provenAt, 2]);
+  assert.deepEqual(await kit.restart(), { ok: true });
+  assert.deepEqual([kit.running(1), kit.row(1).provenAt, of.inside().length], [false, provenAt, 2]);
+  const page = kit.tab();
+  assert.deepEqual([page.last("account")!.expires, kit.begun.length, kit.begun[1]!.expires], [provenAt + signInMs, 2, provenAt + signInMs]);
+  page.view();
+  assert.equal(page.frames.at(-1)!.type, "snapshot");
+  assert.deepEqual([kit.tab(2).frames[0]!.state, kit.begun.length], ["locked", 2]);
 });
 
 test("with the real 30 days no timer waits longer than one can", async t => {

@@ -62,6 +62,13 @@ test("after the first view a large proof is not parsed, and goes where nobody kn
   // The last of two names counts, as at the door.
   assert.equal(ownFrame('{"type":"prove_begin","type":"prove","password":"' + "x".repeat(9_000) + '"}'), null);
   assert.equal(ownFrame('{"type":"prove","type":"intent"}'), null);
+  // Nor on the locked page, where no kind may be large.
+  parsed.length = 0;
+  assert.deepEqual([mayWait("locked", large), mayWait("locked", sized({ type: "intent" }, 8_193)), parsed], [false, false, []]);
+  // Bytes count, and not characters.
+  const letters = { type: "prove", ref: "a", password: "\u00e9".repeat(4_100) };
+  assert.ok(text(letters).length < 8_192 && Buffer.byteLength(text(letters)) > 8_192);
+  assert.deepEqual([ownFrame(text(letters)), mayWait("signed_in", text(letters)), mayWait("locked", text(letters))], [null, false, false]);
 });
 
 test("a locked page ends for everything that is not in its row, and reaches no view and no action", async t => {
@@ -279,9 +286,11 @@ test("a page that does not read ends as slow, and a line that breaks ends", asyn
 });
 
 // The real end of the sealed channel. This file is only the browser and the wire.
-async function sealed(t: Parameters<typeof signInKit>[0], signedIn: boolean) {
+async function sealed(t: Parameters<typeof signInKit>[0], signedIn: boolean, before = 0) {
   const kit = await signInKit(t, { key: number => number === 1 ? shake.points.browserStatic : "02".repeat(32) });
   if (!signedIn) kit.of.state.signOut(phoneId);
+  // Pages that are there already.
+  for (let i = 0; i < before; i++) assert.deepEqual(kit.tab(1, { key: Buffer.from(shake.points.browserStatic, "hex") }).ends, []);
   let page: Page | null = null, end!: ServiceEnd, start: (() => void) | null = null;
   const wire = service({ upTo: "second", options: {
     arrived(key, handshake) {
@@ -335,8 +344,11 @@ test("on the real channel the size, the number and the kinds hold before the fir
     assert.deepEqual([plain.end.ending?.by, plain.texts().at(-1)!.type, plain.kit.acts.calls], signedIn ? [undefined, "reply", []] : ["early", "account", []]);
   }
   // A goodbye in the turn of the arrival goes after the welcome.
-  const kit = await sealed(t, true);
-  assert.equal(kit.kit.tab(1, { key: Buffer.from(shake.points.browserStatic, "hex") }).ends.length, 0);
+  for (const signedIn of [true, false]) {
+    const { wire, texts, end, kit } = await sealed(t, signedIn, 4);
+    assert.deepEqual([wire.left()[0]!.kind, wire.left()[0]!.body.length, texts().map(({ type, reason }) => reason ?? type)], [2, 0, ["account", "tabs"]]);
+    assert.deepEqual([end.ending, kit.begun.length], [{ by: "bye", reason: "tabs" }, signedIn ? 1 : 0]);
+  }
 });
 
 test("a revoke in any turn between the write of a proof and its answer is a change", async t => {

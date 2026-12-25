@@ -4,6 +4,7 @@ import type { Intent } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
+import { wholeTime } from "./standing.js";
 import type { RemoteState, Why } from "./state.js";
 
 // The requests for a proof, what each one is bound to, and the objects that let one kept
@@ -185,6 +186,7 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session);
       const stands = () => ticket.holds();
       const { expires, fresh } = lifeFrom({ clock, steady });
+      if (!wholeTime(expires - requestMs)) return refuse("not_now");
       const challenge = challengeOf({ binding: bytes, browser: row.id, nonce, expires, purpose: data.purpose,
         action: data.purpose === "action" ? data.body : null });
       open.set(owner, { ref, challenge, wanted, stands,
