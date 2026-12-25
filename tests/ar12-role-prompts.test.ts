@@ -473,6 +473,30 @@ test("a chat whose working session has ended is told nothing about its role, wha
   }
 });
 
+test("a chat that heard that its working session has ended is told when the operator extends it", async t => {
+  const f = await assembled(t);
+  const sable = await chat(f);
+  const id = await f.start(sable, "Sable", "builder", { durationMs: 30 * minute });
+  const extend = async () => confirmed(await f.submit({ kind: "session", agentId: id, durationMs: 30 * minute, confirmed: false }));
+  assert.equal(kindOf(await sable.call("inbox")), "prompt");
+  // One that has not ended has nothing new to say.
+  await extend();
+  assert.equal(kindOf(await sable.call("inbox")), "-");
+  // By a refusal, and by the end of a wait that hands messages over.
+  for (const hears of ["inbox", "wait"] as const) {
+    f.time.advance(30 * minute - 1_000);
+    const wait = hears === "wait" ? sable.start("wait") : null;
+    await settle();
+    f.time.advance(1_000);
+    if (wait) assert.equal((await wait.answer()).end, "expired");
+    else assert.equal((await sable.call("inbox")).error, "expired");
+    await extend();
+    const answer = await sable.call("inbox");
+    assert.deepEqual([kindOf(answer), answer.role && "workingSession" in answer.role && answer.role.workingSession], ["prompt", workingSession], hears);
+    assert.equal(kindOf(await sable.call("inbox")), "-", hears);
+  }
+});
+
 test("a changed prompt says that it replaces the earlier one, and the first one does not", async t => {
   const f = await assembled(t);
   const { sable, id } = await builder(f);
@@ -677,6 +701,33 @@ test("the longest prompt and many medium messages fit in one frame", async t => 
   const { bytes } = sable.frames.at(-1)!;
   assert.ok(bytes > 28_000 && bytes <= 32_768, String(bytes));
   assert.equal(first.texts!.length + (await sable.call("inbox")).texts!.length, 10);
+});
+
+test("the largest answer that a chat can get fits in one frame", async t => {
+  const f = await assembled(t);
+  const old = await chat(f), next = await chat(f), sable = await chat(f);
+  const id = await f.start(old, "Old", "orchestrator");
+  const nextId = await f.start(next, "New", "orchestrator");
+  await f.start(sable, "Sable", "builder");
+  const wide = String.fromCodePoint(0x4e00);
+  await old.call("inbox");
+  // Every field that a role can have, in its longest form: a changed prompt, and a place that was lost.
+  confirmed(await setPrompt(f, "orchestrator", wide.repeat(2_000)));
+  confirmed(await f.submit({ kind: "role", agentId: nextId, role: "orchestrator", primary: true }));
+  let most = 0;
+  for (let units = 700; units <= 860; units += 20) {
+    for (let count = 0; count < 10; count++) await tell(f, id, wide.repeat(units));
+    // A repeat brings the prompt each time.
+    for (let turns = 0; turns < 5; turns++) await old.call("inbox");
+    const answer = await old.call("inbox", { repeat: true });
+    assert.equal(kindOf(answer), "prompt");
+    assert.ok(answer.role && "replaces" in answer.role && answer.role.standing.endsWith(moves));
+    most = Math.max(most, old.frames.at(-1)!.bytes);
+    for (const { message } of answer.texts!) await old.call("acknowledge", { message });
+    f.time.advance(minute);
+  }
+  // A look at a limit on wakes adds a reason of about 250 bytes, and a name can have 80 characters.
+  assert.ok(most > 30_000 && most <= 32_768 - 600, String(most));
 });
 
 test("an answer without a message brings no reminder, also when the number was lowered", async t => {

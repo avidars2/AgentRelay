@@ -30,7 +30,7 @@ is one connector, one key and one chat.
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
-| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute |
+| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute, and no 60 seconds hold more, wherever they start. A refused frame does not count |
 
 # Part 1 · What exists today
 
@@ -87,7 +87,8 @@ An object without `"op":"text"` is a task command. The commands are in
 ```
 
 Every command gets exactly one answer, in the order of the commands. An answer
-has no identity and never holds `"op":"text"`. A refusal is
+has no identity and never holds an `op`. The service sends nothing that was not asked for. A connector ignores a frame with an `op` that it does not know, so that a
+later service can add some. A refusal is
 `{"error":"<code>"}`, for example `unpaired` when the key has no running
 working session. The task command `acknowledge` is about a task. The call
 `acknowledge` below is about a message. They have nothing to do with each other.
@@ -208,10 +209,13 @@ Answer:
 | --- | --- |
 | `fingerprint` | As in the join |
 | `agent` | `null` while the key has no running working session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C` |
+| `held` | `"frozen"` while everything is frozen, `"held"` while the agent is paused, has used up its usage or is on a machine without trust, otherwise `null` |
+| `waiting` | How many messages the agent could get now. 0 while `held` says something, and without a running working session |
 | `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one message, longest `wait`, most messages in one answer |
 
 The service does not tell a connector when the operator starts its working session.
-Send `hello` again to look, when the chat asks.
+Send `hello` again to look, when the chat asks. The connector also sends it before it
+passes on a notice late, because `held` and `waiting` say whether a wake is still allowed and of any use.
 
 ## `agents`: whom this agent may write to
 
@@ -224,7 +228,7 @@ running working session:
 | `name` | String or `null`. A label for people. It identifies nobody |
 | `role` | As above |
 | `primary` | Whether it holds that role now |
-| `mayWrite` | Whether a role communication limit allows a message from this agent to it now, and it takes messages from agents |
+| `mayWrite` | Whether a role communication limit allows a message from this agent to it now, and it takes messages from agents. `false` for a chat of another computer when the operator keeps this agent on its own |
 
 ## `role`: the role prompt of this agent
 
@@ -253,7 +257,7 @@ refusal, because such a call can be the first one of a chat. They bring no remin
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 
@@ -426,8 +430,9 @@ It tells about each waiting message once, also over a new connection and a resta
 the service, so a watcher can renew it at once without being told of the same unread
 message over and over. The next answer with `"waiting"` means that another message
 came. With `"again":true` it also ends at once for messages that it told about
-before, but no message is told of more than twice. Use that when the chat itself starts
-to listen, and not when a watcher renews its wait. For a chat with the route `claude-code`, whose plugin starts by
+before, but no message is told of more than twice. The connector sends it with every wait of a `listen`
+until it has told the chat of a message, also when it only renews the wait. It has to: when a freeze, a pause or a limit held back a
+message that was told of before, only a wait with `again` tells of it afterwards. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for messages that waited when the chat last called
 `inbox`.
 

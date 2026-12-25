@@ -114,8 +114,9 @@ export function openChains(db: DatabaseSync) {
   // last, because they say below that there is something to reset.
   const forget = ["ended", "agents", "texts", "written", "answers"].map(table => db.prepare(`DELETE FROM dash_chain_${table}`));
   const forgetDepths = ["agents", "texts"].map(table => db.prepare(`DELETE FROM dash_chain_${table}`));
-  // Nothing was written since, so an action of the operator costs nothing.
-  let empty = !db.prepare("SELECT 1 FROM dash_chain_written UNION ALL SELECT 1 FROM dash_chain_answers LIMIT 1").get();
+  // Nothing was written or refused since, so an action of the operator costs nothing. A
+  // depth that another machine reports can end a chain before anything was written here.
+  let empty = !db.prepare("SELECT 1 FROM dash_chain_written UNION ALL SELECT 1 FROM dash_chain_answers UNION ALL SELECT 1 FROM dash_chain_ended LIMIT 1").get();
   const stoppedRow = (row: Record<string, unknown>): EndedChain => ({ at: Number(row.at), sender: String(row.sender),
     to: JSON.parse(String(row.address)) as Address, replyTo: row.reply_to === null ? null : String(row.reply_to) });
   // A window that is over is closed at the start and by the first one who asks for a
@@ -170,6 +171,7 @@ export function openChains(db: DatabaseSync) {
       const claimed = depth > counted;
       const name = !unlimited && depth >= chain ? "chain" : texts >= perAgent ? "perAgent" : null;
       if (!name) return { depth: depth + 1, reported: claimed };
+      empty = false;
       return { news: addEnded.run(at, sender, JSON.stringify(to), replyTo, name, Number(claimed && name === "chain")).changes > 0,
         refused: name === "chain"
           ? new TextRefused("chain_ended", `Agents have written ${chain} messages in a row without the operator. ${untilThen}`)

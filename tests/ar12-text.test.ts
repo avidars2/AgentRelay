@@ -274,6 +274,26 @@ test("the sender is the proven key, and no field of a call can name another", sl
   assert.equal((await iris.call("send", { opId: "same", to: { agent: sableId }, text: "B" })).repeat, false);
 });
 
+test("two waits of one key are never open together, and a message after both goes to the next look", slow, async t => {
+  const { f, sable, iris, irisId } = await pair(t);
+  const first = iris.start("wait", { handover: true });
+  // Its key is taken until the first connection has ended, with its wait.
+  const early = await chat(f, iris.identity, null);
+  assert.equal(early.closed(), true);
+  assert.equal(first.done, false);
+  await iris.leave();
+  const second = await chat(f, iris.identity);
+  const wait = second.start("wait", { handover: true });
+  await settle();
+  await second.call("stop");
+  assert.equal((await wait.answer()).end, "stopped");
+  await write(sable, { agent: irisId }, "After both");
+  await settle();
+  assert.equal(stateOf(f, "After both").state, "queued");
+  await second.leave();
+  assert.deepEqual(await (await chat(f, iris.identity)).reads(), ["After both"]);
+});
+
 test("a repeated send is recorded once, and its record is there while frozen", slow, async t => {
   const { f, sable, iris, irisId } = await pair(t);
   const call = { opId: "a1", to: { agent: irisId }, text: "Only once" };
@@ -366,6 +386,51 @@ test("a text of an agent whose access was revoked is not handed over any more", 
   confirmed(await f.submit({ kind: "revoke", agentId: sableId }));
   assert.deepEqual(await iris.reads(), []);
   assert.deepEqual([stateOf(f, "Last words").state, /revoked/.test(stateOf(f, "Last words").reason!)], ["failed", true]);
+});
+
+test("hello says how many messages wait and what holds them back, and no number meanwhile", slow, async t => {
+  const { f, iris, irisId } = await pair(t);
+  const hello = async () => { const answer = await iris.call("hello", { client: "other" }) as unknown as { held: unknown; waiting: unknown }; return [answer.held, answer.waiting]; };
+  assert.deepEqual(await hello(), [null, 0]);
+  await tell(f, irisId, "Waiting");
+  assert.deepEqual(await hello(), [null, 1]);
+  await freeze(f, true);
+  assert.deepEqual(await hello(), ["frozen", 0]);
+  await freeze(f, false);
+  await pause(f, irisId, true);
+  assert.deepEqual(await hello(), ["held", 0]);
+  await pause(f, irisId, false);
+  assert.deepEqual(await hello(), [null, 1]);
+  f.time.advance(2 * hour);
+  assert.deepEqual(await hello(), [null, 0]);
+  const stranger = await chat(f, undefined, null);
+  const { held, waiting } = await stranger.call("hello", { client: "other" }) as unknown as { held: unknown; waiting: unknown };
+  assert.deepEqual([held, waiting], [null, 0]);
+});
+
+test("what the operator does fails the waiting texts that the rules then forbid, in the store and at once", slow, async t => {
+  // What the page shows is worked out each time, so only the store says what the action did.
+  const cases: [string, (ids: { sableId: string; irisId: string }) => { kind: string; [field: string]: unknown }, string][] = [
+    ["a removed limit", () => ({ kind: "route", from: "builder", to: "reviewer", tier: null }), "failed"],
+    ["a limit too low", () => ({ kind: "route", from: "builder", to: "reviewer", tier: "A" }), "failed"],
+    ["another role", ({ sableId }) => ({ kind: "role", agentId: sableId, role: "reviewer", primary: false }), "failed"],
+    ["a revoked sender", ({ sableId }) => ({ kind: "revoke", agentId: sableId }), "failed"],
+    ["a revoked reader", ({ irisId }) => ({ kind: "revoke", agentId: irisId }), "failed"],
+    // Held, and it leaves after the pause.
+    ["a paused sender", ({ sableId }) => ({ kind: "pause", agentId: sableId, paused: true }), "queued"]
+  ];
+  for (const [what, act, state] of cases) {
+    const { f, sable, sableId, irisId } = await pair(t);
+    await write(sable, { agent: irisId }, "Waiting");
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+    const stored = () => db.prepare("SELECT state FROM dash_deliveries WHERE agent = ?").get(irisId)?.state;
+    try {
+      assert.equal(stored(), "queued", what);
+      confirmed(await f.submit(act({ sableId, irisId })));
+      assert.equal(stored(), state, what);
+    } finally { db.close(); }
+    await f.stop();
+  }
 });
 
 test("a chain between agents ends at the stored limit, also after a restart, until the operator acts", slow, async t => {

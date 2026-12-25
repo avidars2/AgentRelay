@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { defaultRolePrompt } from "../dashboard/src/shared/role-prompts.js";
 import { createMessageProvider } from "../src/dashboard/messages/index.js";
 import type { Answer } from "../src/dashboard/text/client-frames.js";
@@ -141,6 +141,22 @@ test("the calls in a minute are counted for the key, also over new connections",
   assert.ok(errors.slice(120).every(error => error === "rate"));
   f.time.advance(minute);
   assert.equal((await who.call("hello", { client: "other" })).error, undefined);
+});
+
+test("no minute has more calls than the limit, wherever it starts", slow, async t => {
+  const { f, sable } = await pair(t);
+  f.time.advance(minute);
+  const calls = async (count: number) => (await Promise.all(Array.from({ length: count }, () => sable.call("agents")))).filter(item => item.error === undefined).length;
+  assert.equal(await calls(1), 1);
+  f.time.advance(minute - 1);
+  assert.equal(await calls(119), 119);
+  f.time.advance(1);
+  // Only the first one is a minute old. Refused calls take no place.
+  assert.equal(await calls(120), 1);
+  f.time.advance(minute - 2);
+  assert.equal(await calls(1), 0);
+  f.time.advance(1);
+  assert.equal(await calls(120), 119);
 });
 
 test("one agent can write only so many texts until the operator takes part, however they are read", slow, async t => {
@@ -472,7 +488,7 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => 1, stopOf: () => null,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
+    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => true, read() { looks++; }, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   let open = true, looks = 0;
@@ -513,7 +529,7 @@ test("an open wait ends with its session by its own timer, with that reason", ()
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => now, stopOf,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
+    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => false, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   const ends: unknown[] = [];
@@ -530,4 +546,51 @@ test("an open wait ends with its session by its own timer, with that reason", ()
   calls.close();
   messages.close();
   db.close();
+});
+
+// The calls alone, with a clock and a grant that a test sets. Nothing looks at the
+// sessions by itself here, so only the call that comes can notice what changed.
+function callsAlone(t: TestContext) {
+  const db = new DatabaseSync(":memory:");
+  const at = { now: 1_000_000, expires: Infinity };
+  const transport = createClientTransport({ stopOf: () => null, barrierOf: () => null });
+  const messages = createMessageProvider({ db, transport: transport.transport, frozen: false, primary: () => null });
+  const grant = () => ({ session: "iris", role: "reviewer", tier: "B", expires: at.expires, leads: 1 }) as const;
+  const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => at.now, stopOf: () => null,
+    rules: { grantOfKey: grant, grantOf: grant, senderOf: () => ({ grant: grant(), lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
+      judge: () => null, standing: () => { throw Error("not asked here"); } },
+    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
+    wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
+    prompts: { of: defaultRolePrompt } });
+  t.after(() => { calls.close(); messages.close(); db.close(); });
+  const frames: Answer[] = [];
+  const caller = { fingerprint: "key", end() {}, send(frame: Answer) { frames.push(frame); return true; } };
+  let id = 0;
+  const call = (name: string, fields: object = {}) => {
+    calls.receive(caller, { op: "text", call: name, id: ++id, ...fields });
+    return frames.at(-1) as Answer & { error?: string; role?: object };
+  };
+  assert.equal(call("hello", { client: "other" }).error, undefined);
+  return { at, call };
+}
+
+test("a refusal for an ended session counts as told, before anything else looked at the session", t => {
+  const { at, call } = callsAlone(t);
+  assert.ok(call("agents").role);
+  assert.equal(call("agents").role, undefined);
+  at.expires = at.now;
+  assert.equal(call("agents").error, "expired");
+  at.expires = Infinity;
+  assert.ok(call("agents").role);
+});
+
+test("a clock that was set back holds no key at the limit of calls for longer than a minute", t => {
+  const { at, call } = callsAlone(t);
+  let error: string | undefined;
+  for (let count = 0; count < 121; count++) ({ error } = call("agents"));
+  assert.equal(error, "rate");
+  at.now -= 30 * minute;
+  assert.equal(call("agents").error, "rate");
+  at.now += minute;
+  assert.equal(call("agents").error, undefined);
 });

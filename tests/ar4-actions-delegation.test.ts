@@ -276,3 +276,139 @@ test("a device action is delegated and only a confirmed one gets a receipt", asy
   assert.deepEqual([entry.kind, entry.target, entry.detail.action, JSON.stringify(entry).includes("e410")],
     ["device", "laptop", "trust", false]);
 });
+
+test("what the message service could not do after a commit is done by a repeat of that action", async t => {
+  let fails = true;
+  const did: unknown[] = [];
+  const step = (name: string) => (...values: unknown[]) => {
+    if (fails) throw Error("disk is full");
+    did.push([name, ...values]);
+  };
+  const messages = { ...messageDouble().messages, freeze: step("freeze"), letGoOn: step("go on"), followTextWait: step("wait"),
+    primaryChanged: step("primary"), setTextLimit() {}, tooOldAfter: () => 0 };
+  const { sessions } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { messages, sessions });
+  const actions: [object, unknown[]][] = [
+    [{ kind: "chain_resume" }, ["go on"]],
+    [{ kind: "pause", agentId: f.builder, paused: false }, ["go on"]],
+    [{ kind: "text_wait", hours: 3, failing: 0 }, ["wait"]],
+    [{ kind: "role", agentId: f.spare, role: "builder", primary: true }, ["primary", "builder", f.builder, f.spare]],
+    [{ kind: "freeze", enabled: true }, ["freeze", true]]
+  ];
+  for (const [index, [body, effect]] of actions.entries()) {
+    const action = { ...body, policyVersion: f.policy() };
+    const send = async () => confirmed(await f.submit(action, `late-${index}`));
+    fails = true;
+    assert.match((await send()).summary, /did not follow/);
+    // The receipt is there, and still nobody is told that it all happened.
+    const again = await send();
+    assert.deepEqual([again.duplicate, /did not follow/.test(again.summary)], [true, true]);
+    fails = false;
+    const done = await send();
+    assert.deepEqual([done.duplicate, /did not follow/.test(done.summary)], [true, false]);
+    assert.deepEqual(did.splice(0), [effect]);
+    // Once is enough.
+    await send();
+    assert.deepEqual(did, []);
+  }
+  assert.equal(f.actions.audit(null, 10).length, actions.length);
+
+  // Meanwhile the operator decided otherwise. What is stored now counts.
+  confirmed(await f.submit({ kind: "freeze", enabled: false, policyVersion: f.policy() }));
+  fails = true;
+  const old = { kind: "freeze", enabled: true, policyVersion: f.policy() };
+  assert.match(confirmed(await f.submit(old, "old")).summary, /did not follow/);
+  fails = false;
+  confirmed(await f.submit({ kind: "freeze", enabled: false, policyVersion: f.policy() }));
+  did.length = 0;
+  confirmed(await f.submit(old, "old"));
+  assert.deepEqual(did, [["freeze", false]]);
+});
+
+test("an old repeat starts no chains again after the operator did something else", async t => {
+  let fails = false, resets = 0;
+  const messages = { ...messageDouble().messages, freeze() {}, letGoOn() { if (fails) throw Error("disk is full"); resets++; },
+    setTextLimit() {}, tooOldAfter: () => 0, followTextWait() {}, letWork() {} };
+  const { sessions } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { messages, sessions });
+  const say = async (body: object, operationId?: string) => confirmed(await f.submit(body, operationId)).summary;
+  const now = (body: object) => ({ policyVersion: f.policy(), ...body });
+  const resume = { kind: "chain_resume" }, unpause = { kind: "pause", agentId: f.builder, paused: false };
+  let count = 0;
+  // first fails, then the operator does the others, then the first is repeated.
+  async function overtaken(first: object, others: object[]) {
+    const [old, id] = [now(first), `old-${++count}`];
+    fails = true;
+    assert.match(await say(old, id), /did not follow/);
+    fails = false;
+    for (const other of others) await say(now(other));
+    const before = resets;
+    assert.doesNotMatch(await say(old, id), /did not follow/);
+    return resets - before;
+  }
+  for (const first of [resume, unpause]) {
+    for (const other of [resume, unpause, { kind: "unattended", hours: 2 }, { kind: "freeze", enabled: true }, { kind: "freeze", enabled: false }]) {
+      assert.equal(await overtaken(first, [other]), 0, JSON.stringify([first, other]));
+    }
+  }
+  const pause = (agentId: string) => ({ kind: "pause", agentId, paused: true });
+  assert.equal(await overtaken(unpause, [pause(f.builder)]), 0);
+  // Another agent, or something else, takes nothing back.
+  assert.equal(await overtaken(unpause, [pause(f.spare), { kind: "unattended", hours: null }]), 1);
+  assert.equal(await overtaken(resume, [pause(f.builder)]), 1);
+});
+
+test("a device action that is confirmed after the deadline still gets one receipt", async t => {
+  const answers: ((outcome: Outcome) => void)[] = [];
+  const devices = { capability: () => ({ available: true as const }),
+    act: () => new Promise<Outcome>(done => { answers.push(done); }) };
+  const f = workspace(t, { devices, timeoutMs: 1_000 });
+  const own = (operationId: string) => f.submit({ kind: "device", machineId: "laptop", action: "trust", fingerprint: null }, operationId);
+  const turn = () => new Promise(done => setImmediate(done));
+  const late = async (operationId: string) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const first = own(operationId);
+    await turn();
+    t.mock.timers.tick(1_000);
+    assert.equal((await first).status, "unknown");
+    t.mock.timers.reset();
+  };
+  const yes = (duplicate: boolean): Outcome => ({ status: "confirmed", duplicate, version: 1, summary: "Trusted the laptop." });
+
+  await late("d-1");
+  assert.deepEqual([f.actions.audit(null, 5).length, f.view.invalidated], [0, 0]);
+  answers.shift()!(yes(false));
+  await turn();
+  assert.deepEqual([f.actions.audit(null, 5).map(item => item.operationId), f.view.invalidated], [["d-1"], 1]);
+  assert.equal(confirmed(await own("d-1")).duplicate, true);
+  assert.equal(answers.length, 0);
+
+  // Tried again before the first one answered. Both answers are one action.
+  await late("d-2");
+  const again = own("d-2");
+  await turn();
+  answers.shift()!(yes(false));
+  answers.shift()!(yes(true));
+  assert.equal(confirmed(await again).duplicate, true);
+  assert.deepEqual(f.actions.audit(null, 5).map(item => item.operationId), ["d-2", "d-1"]);
+
+  // Refused late: nothing happened, so nothing is recorded.
+  await late("d-3");
+  answers.shift()!({ status: "denied", code: "conflict", message: "The fingerprint does not match." });
+  await turn();
+  assert.equal(f.actions.audit(null, 5).length, 2);
+});
+
+test("the record of removed trust names the sessions that the device provider ended itself", async t => {
+  const { sessions, control } = sessionDouble(() => f.db, {});
+  const act = async (): Promise<Outcome> => {
+    for (const session of control.machines.laptop!) f.operator({ op: "revoke", session });
+    control.machines.laptop = [];
+    return { status: "confirmed", duplicate: false, version: 1, summary: "Removed trust. 2 working sessions ended." };
+  };
+  const f = workspace(t, { sessions, devices: { act, capability: () => ({ available: true }) } });
+  control.machines.laptop = [f.builder, f.spare];
+  const { summary } = confirmed(await f.submit({ kind: "device", machineId: "laptop", action: "revoke", fingerprint: null }, "d-1"));
+  assert.equal(summary, "Removed trust. 2 working sessions ended.");
+  assert.deepEqual((f.actions.audit(null, 1)[0]!.detail.result as { ended: string[] }).ended, [f.builder, f.spare]);
+});

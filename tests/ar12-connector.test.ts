@@ -13,7 +13,7 @@ import { binding, claudeCodeName } from "../src/connector/host.js";
 import { chatIdentity } from "../src/connector/key.js";
 import { CredentialFailure } from "../src/dashboard/devices/credentials.js";
 import { taskCommand } from "../src/task-protocol.js";
-import { authenticate, Identity } from "../src/wire.js";
+import { authenticate, Identity, send } from "../src/wire.js";
 import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { chat, threadId, type Reply } from "./ar12-connector-kit.js";
 import { fakeChatService, rolePrompt } from "./ar12-fake-chat-service.js";
@@ -800,6 +800,138 @@ test("listen slows down when the service does not hold its wait", async t => {
   await given;
 });
 
+test("a wake that the service counted while a listen was given up is told by the next one, once", async t => {
+  for (const [as, given] of [[{ client: "test-client" }, "taken over"], [antigravity, "cancelled"]] as const) {
+    const { service, own, fingerprint } = await joined(t, as);
+    const abort = new AbortController();
+    const first = own.call("listen", {}, undefined, abort.signal).catch(() => null);
+    await until(() => service.calls("wait").length === 1, "the first wait");
+    // The end of the wait and the text cross on the way.
+    service.order.hang = "stop";
+    if (given === "cancelled") abort.abort();
+    const next = own.call("listen");
+    await until(() => service.calls("stop").length === 1, "the end of the first wait");
+    service.text(fingerprint, "Hello");
+    assert.notEqual((await first)?.text, notice);
+    assert.equal((await next).text, notice, given);
+    assert.equal(service.calls("wait").length, 1);
+    // Told now, so not again for the same text.
+    const later = own.call("listen");
+    await until(() => service.calls("wait").length === 2, "the next wait");
+    assert.equal(service.calls("wait")[1]!.again, false);
+    service.end("expired");
+    await later;
+  }
+});
+
+test("a wake that nobody was told of is not told after the chat has looked", async t => {
+  const { service, own, fingerprint } = await joined(t, antigravity);
+  const abort = new AbortController();
+  const first = own.call("listen", {}, undefined, abort.signal).catch(() => null);
+  await until(() => service.calls("wait").length === 1, "the wait");
+  service.order.hang = "stop";
+  abort.abort();
+  await first;
+  await until(() => service.calls("stop").length === 1, "its end");
+  service.text(fingerprint, "Hello");
+  await own.ok("inbox");
+  const next = own.call("listen");
+  await until(() => service.calls("wait").length === 2, "the next wait");
+  service.end("expired");
+  assert.match((await next).text, /has ended/);
+});
+
+// A wake that the service counted while the listen was given up, so nobody was told of it.
+async function owed(t: TestContext, options: object = {}) {
+  const service = await fakeChatService(t);
+  service.order.waitMs = 40;
+  const own = await chat(t, { ...service, brakeMs: 10, ...options }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
+  service.grant(fingerprint);
+  service.order.waitMs = 45_000;
+  await own.ok("status");
+  const abort = new AbortController();
+  const first = own.call("listen", {}, undefined, abort.signal).catch(() => null);
+  await until(() => service.calls("wait").length === 1, "the wait");
+  service.order.hang = "stop";
+  abort.abort();
+  await first;
+  await until(() => service.calls("stop").length === 1, "its end");
+  service.text(fingerprint, "Hello");
+  service.order.hang = "";
+  service.order.waitMs = 40;
+  service.order.asked = true;
+  return { service, own, fingerprint };
+}
+
+test("a late notice is held while everything is frozen or the agent is paused, and given after it", async t => {
+  for (const held of ["frozen", "held"]) {
+    const { service, own } = await owed(t);
+    service.order.held = held;
+    let said: string | undefined;
+    const next = own.call("listen").then(({ text }) => said = text);
+    const { length } = service.calls("hello");
+    await until(() => service.calls("hello").length >= length + 3, "a few looks");
+    assert.equal(said, undefined, held);
+    service.order.held = null;
+    assert.equal(await next, notice);
+  }
+});
+
+test("a late notice waits while the sender is paused, and comes once after it", async t => {
+  const { service, own, fingerprint } = await owed(t);
+  service.hide(fingerprint, true);
+  let said: string | undefined;
+  const next = own.call("listen").then(({ text }) => said = text);
+  const { length } = service.calls("hello");
+  await until(() => service.calls("hello").length >= length + 3, "a few looks");
+  assert.equal(said, undefined);
+  service.hide(fingerprint, false);
+  assert.equal(await next, notice);
+  const before = service.calls("wait").length;
+  const later = own.call("listen");
+  await until(() => service.calls("wait").length >= before + 2, "the next waits");
+  service.expire(fingerprint);
+  assert.match((await later).text, /has ended/);
+});
+
+test("a late notice is dropped with its session and after an hour, and not given for a withdrawn message", async t => {
+  const cases: [string, object, (service: Awaited<ReturnType<typeof fakeChatService>>, fingerprint: string) => void, RegExp][] = [
+    ["ended", {}, (service, fingerprint) => service.expire(fingerprint), /has ended/],
+    ["a new session", {}, (service, fingerprint) => service.renew(fingerprint), /has ended/],
+    ["withdrawn", {}, (service, fingerprint) => service.withdraw(fingerprint), /has ended/],
+    ["too late", { owedMs: 0 }, () => {}, /has ended/]
+  ];
+  for (const [what, options, meanwhile, says] of cases) {
+    const { service, own, fingerprint } = await owed(t, options);
+    meanwhile(service, fingerprint);
+    const before = service.calls("wait").length;
+    const next = own.call("listen");
+    if (what !== "ended") {
+      // It listens, and tells of nothing.
+      await until(() => service.calls("wait").length >= before + 2, `the next waits: ${what}`);
+      service.expire(fingerprint);
+    }
+    const { text } = await next;
+    assert.notEqual(text, notice, what);
+    assert.match(text, says, what);
+  }
+});
+
+test("a late notice is not given for a session that ended and was followed by another while nobody listened", async t => {
+  const { service, own, fingerprint } = await owed(t);
+  service.revoke(fingerprint);
+  await until(() => service.clients.size === 0, "the end of the connection");
+  service.grant(fingerprint);
+  service.renew(fingerprint);
+  await own.ok("status");
+  const next = own.call("listen");
+  const before = service.calls("wait").length;
+  await until(() => service.calls("wait").length >= before + 2, "the next waits");
+  service.expire(fingerprint);
+  assert.match((await next).text, /has ended/);
+});
+
 test("a listen right after a cancelled one listens", async t => {
   const { service, own, fingerprint } = await joined(t, antigravity);
   const abort = new AbortController();
@@ -965,6 +1097,56 @@ test("a chat whose access went away with the service says so, and leaves its pla
   await until(() => service.clients.size === 0, "the free place");
   await new Promise(done => setTimeout(done, 150));
   assert.equal(service.clients.size, 0);
+});
+
+test("a chat without a session is not called revoked when the service goes away during its first listen", async t => {
+  const service = await fakeChatService(t);
+  const own = await chat(t, { ...service, returnMs: [20, 40] }, antigravity);
+  const { fingerprint } = await own.ok("join") as { fingerprint: string };
+  service.order.hang = "wait";
+  const open = own.call("listen");
+  await until(() => service.calls("wait").length === 1, "the wait");
+  await service.stop();
+  service.order.hang = "";
+  await service.start();
+  assert.match((await open).text, /has not started a working session/);
+  await new Promise(done => setTimeout(done, 150));
+  // It keeps its place, so the operator can still start a session for it.
+  assert.equal(service.clients.size, 1);
+  service.grant(fingerprint);
+  await own.ok("inbox");
+});
+
+test("only a tool that the chat calls joins it, and the listen of the Claude Code plugin does not", async t => {
+  const service = await fakeChatService(t);
+  const { store, kept } = memoryCredentials();
+  const claude = { ...service, store, name: "sable", env: { CLAUDE_CODE_SESSION_ID: "s-1" } };
+  const own = await chat(t, claude, { client: "claude-code" });
+  assert.equal(await own.refused("listen"), "not_joined");
+  assert.deepEqual([service.clients.size, kept.size], [0, 0]);
+  await own.ok("inbox").catch(() => {});
+  assert.equal(service.clients.size, 1);
+  // In Antigravity the chat itself calls it.
+  const other = await chat(t, { ...service, name: "iris" }, antigravity);
+  assert.match((await other.call("listen")).text, /has not started a working session/);
+});
+
+test("a frame of an unknown kind answers no command", async t => {
+  const { service, own } = await joined(t);
+  const [client] = service.clients;
+  const hellos = service.calls("hello").length;
+  for (let times = 0; times < 2; times++) send(client!.socket, { op: "news", id: 1, frozen: true });
+  const [list, usage] = await Promise.all([own.ok("task_list"), own.ok("report_usage", valid.report_usage)]);
+  assert.deepEqual([list.did, usage.recorded], ["list", true]);
+  assert.equal(service.calls("hello").length, hellos);
+});
+
+test("status is a refusal when the service ended the connection meanwhile", async t => {
+  const { service, own } = await joined(t);
+  service.order.silent.add("agents");
+  assert.equal(await own.refused("status"), "connection_lost");
+  service.order.silent.clear();
+  assert.equal((await own.ok("status")).primary, false);
 });
 
 test("a chat whose key is refused once comes back", async t => {
