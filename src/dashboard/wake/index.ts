@@ -96,9 +96,12 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // What was found, and when it was last looked for.
   let found: Found = { programs: [], refused: [] };
   let lookedAt = 0;
-  // How each program is started. Every rebuild of the view asks. find() forgets it,
-  // also right before a start.
+  // The folders of chats at that time.
+  let lookedWith = "";
+  // How each program is started, with the folders of chats in startedWith. Every rebuild
+  // of the view asks. find() forgets it, also right before a start.
   const started = new Map<string, ReturnType<typeof startOf>>();
+  let startedWith = "";
   // The Codex programs that still run, by agent.
   const running = new Map<string, () => void>();
   // Those that could not be started, and until when they are not tried again.
@@ -173,13 +176,15 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // Where chats work now, and where they said before that they do.
   const working = (): Place[] => chats()?.workplaces() ?? [];
   const placesNow = () => [...working(), ...store.folders()];
+  const foldersIn = (places: readonly Place[]) => JSON.stringify([...new Set(places.map(({ folder }) => plain(folder)))].sort());
   // Looks for the programs again. They can move with an update.
   function find() {
-    const before = JSON.stringify(found);
+    const before = JSON.stringify(found), places = placesNow();
     lookedAt = clock();
+    lookedWith = foldersIn(places);
     started.clear();
     if (typeof codex === "string") found = { programs: [{ program: codex, from: "named", version: null }], refused: [], path: process.env.PATH ?? "" };
-    else if (codex) try { found = codex(); } catch { found = { programs: [], refused: [] }; }
+    else if (codex) try { found = codex(places); } catch { found = { programs: [], refused: [] }; }
     if (JSON.stringify(found) !== before) changed();
   }
   // The program that wakes this chat, or why there is none. The version that the
@@ -198,7 +203,10 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     return reason;
   }
   function starts(program: CodexProgram, places: readonly Place[]) {
-    const key = JSON.stringify([program, places]);
+    // Only for the folders of now, or it would grow with every chat that comes and goes.
+    const at = JSON.stringify(places), key = JSON.stringify(program);
+    if (at !== startedWith) started.clear();
+    startedWith = at;
     let start = started.get(key);
     if (!start) started.set(key, start = startOf(program.program, found.path ?? process.env.PATH ?? "", places, { named: program.from === "named", ...found.written && { written: found.written } }));
     return start;
@@ -277,7 +285,8 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       running.delete(agent);
       end();
     }
-    if (clock() - lookedAt >= minuteMs && [...now.values()].some(({ route }) => route === "codex")) find();
+    // The search goes on behind a program in the folder of a chat, so other folders can change what it finds.
+    if ([...now.values()].some(({ route }) => route === "codex") && (clock() - lookedAt >= minuteMs || foldersIn(placesNow()) !== lookedWith)) find();
     quietAt = null;
     // When the workspace has less room than agents that wait, a text of the operator
     // goes first, because it is not held back and takes room. Then those with the
@@ -342,6 +351,9 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   }
   function tick() {
     timer = undefined;
+    // This is the look that it stands for. review() does not get to it when no chat is
+    // left to wake, and a time that has passed would set the next timer at once, again and again.
+    if (quietAt !== null && quietAt <= clock()) quietAt = null;
     try {
       store.lapse(clock());
       review();

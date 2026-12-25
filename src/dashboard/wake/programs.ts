@@ -11,7 +11,8 @@ import type { CodexProgram, CodexSearch } from "../../../dashboard/src/contracts
 // path: the folders of the PATH that a found program is started with. Its launcher
 // takes Node from there. written: only for tests. See Rules.
 export type Found = CodexSearch & { path?: string; written?: string[] };
-export type FindCodex = () => Found;
+// places: where chats work or have worked. A program there is found, and the search goes on behind it.
+export type FindCodex = (places?: readonly Place[]) => Found;
 
 // Where VS Code documents that it keeps extensions, for one user. No other editor,
 // no portable VS Code, no folder on a remote machine.
@@ -263,10 +264,11 @@ function inExtensions(folder: string, platform: NodeJS.Platform, arch: NodeJS.Ar
 }
 
 export function findCodex({ env = process.env, home = homedir(), platform = process.platform, arch = process.arch,
-  name = "codex", onlyPath = false, user = thisUser(platform), written = writtenHere(platform) }: {
+  name = "codex", onlyPath = false, places = [], user = thisUser(platform), written = writtenHere(platform) }: {
   env?: NodeJS.ProcessEnv; home?: string; platform?: NodeJS.Platform; arch?: NodeJS.Architecture;
   // The program to look for on the PATH, and whether only there. See codexNamed().
   name?: string; onlyPath?: boolean;
+  places?: readonly Place[];
   user?: number;
   written?: string[];
 } = {}): Found {
@@ -286,7 +288,9 @@ export function findCodex({ env = process.env, home = homedir(), platform = proc
   }
   // A .cmd file of Windows needs a shell, and none is used.
   const file = platform === "win32" && !/\.exe$/i.test(name) ? `${name}.exe` : name;
-  for (const folder of folders) if (exists(join(folder, file)) && add(join(folder, file), "path")) break;
+  // One that a chat could have put there, or whose runner it could have, is not started, so it must not hide the next one.
+  const usable = (program: string) => !places.length || "path" in startOf(program, env.PATH ?? "", places, rules);
+  for (const program of new Set(folders.map(folder => join(folder, file)))) if (exists(program) && add(program, "path") && usable(program)) break;
   if (!onlyPath) for (const [from, place] of editors) {
     const program = inExtensions(join(home, place, "extensions"), platform, arch);
     if (program) add(program, from);
@@ -298,4 +302,5 @@ export function findCodex({ env = process.env, home = homedir(), platform = proc
 // for on the PATH, with the checks of a program that was found.
 // options: only for tests.
 export const codexNamed = (codex: string | undefined, options: Parameters<typeof findCodex>[0] = {}): string | FindCodex =>
-  codex === undefined ? () => findCodex(options) : isAbsolute(codex) ? codex : () => findCodex({ ...options, name: codex, onlyPath: true });
+  codex === undefined ? places => findCodex({ ...options, ...places && { places } }) : isAbsolute(codex) ? codex
+    : places => findCodex({ ...options, ...places && { places }, name: codex, onlyPath: true });

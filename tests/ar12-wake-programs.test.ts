@@ -9,7 +9,7 @@ import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type Found } from "../src/dashboard/wake/programs.js";
+import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type FindCodex, type Found } from "../src/dashboard/wake/programs.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -846,4 +846,67 @@ test("known limit: 32 folders of a chat are kept, the first ones, so a later one
   quiet(f);
   await tell(f, iris.id, "Two");
   await until(ran, "the program in the 33rd folder");
+});
+
+test("a program planted where a chat works does not hide the next one on the PATH, and is never started", slow, async t => {
+  const { home, real, program, plant, ran } = planted(t);
+  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  // The search of the service itself, also for a plain name after --codex.
+  for (const name of [undefined, "codex"]) {
+    const { f, join: joins } = await desk(t, "", real, codexNamed(name, { env: { PATH: path }, home, written: [] }) as FindCodex);
+    const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
+    assert.deepEqual(search(f)!.programs.map(item => item.program), [program]);
+    const before = real.runs().length;
+    const planting = plant("work/bin/codex");
+    quiet(f);
+    await tell(f, sable.id, "One");
+    await real.ran(before + 1);
+    // The page still names the one that was passed over, and why.
+    f.time.advance(minute);
+    await sable.who.reads();
+    await settle();
+    assert.deepEqual(search(f)!.programs.map(item => [item.program, item.blockedBy]), [[planting, [join(home, "work")]], [program, undefined]]);
+    assert.deepEqual(used(f, "Sable"), { program, from: "path", fits: false, insteadOf: planting });
+    rmSync(planting);
+  }
+  assert.equal(ran(), false);
+});
+
+test("a chat that says a folder with a program on the PATH keeps no other chat from waking through the next one", slow, async t => {
+  const { home, real, program, plant, ran } = planted(t);
+  const planting = plant("work/bin/codex");
+  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const { f, join: joins } = await desk(t, "", real, codexNamed(undefined, { env: { PATH: path }, home, written: [] }) as FindCodex);
+  const iris = await joins("Iris", says("iris"), "reviewer");
+  assert.equal(used(f, "Iris")!.program, planting);
+  // At once, not a minute later, although the first search stopped at the planted one.
+  const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
+  await settle();
+  assert.equal(used(f, "Iris")!.program, program);
+  assert.deepEqual(wayOf(f, "Iris"), { way: "wakes", reason: null });
+  quiet(f);
+  await tell(f, iris.id, "One");
+  await real.ran(1);
+  // Also after a restart, when that chat is not there.
+  await iris.who.reads();
+  await sable.who.leave();
+  await f.restart();
+  assert.deepEqual(search(f)!.programs.map(item => item.program), [planting, program]);
+  assert.equal(ran(), false);
+});
+
+test("what the page says of a program is not from an earlier time when the same chats worked in the same folders", slow, async t => {
+  const { home, put } = place(t);
+  const runner = put("tools/runner"), program = put("tools/codex", `#!${runner}\n`);
+  const { f, join: joins } = await desk(t, "", fakeCodex(t), () => ({ programs: [{ program, from: "named", version: null }], refused: [], path: dirname(runner), written: [] }));
+  // No Codex chat, so nothing looks for the programs again.
+  const hello = (name: string) => ({ client: "claude-code", wake: { route: "claude-code", session: name }, folder: join(home, name) });
+  await joins("Sable", hello("a"));
+  const iris = await joins("Iris", hello("b"), "reviewer");
+  assert.equal(search(f)!.programs.length, 1);
+  await iris.who.leave();
+  chmodSync(runner, 0o777);
+  await chat(f, iris.who.identity, hello("b"));
+  assert.deepEqual(search(f)!.programs, []);
+  assert.match(search(f)!.refused[0]!.why, /could be changed by somebody else/);
 });
