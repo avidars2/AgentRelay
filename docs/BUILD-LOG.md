@@ -977,3 +977,111 @@ known, and it needs an issue of its own.
 Not run: any browser. Web Crypto was the one of Node.
 
 Next permitted step: step 3 of #48, the relay.
+
+## 2026-12-25 · AR11.3 step 3: the core of the relay
+
+Scope: the third step of #48, on `feat/ar11-step3-relay-core` for `epic/ar11`. The relay
+without HTTP and without a listening socket. Nothing in the product imports it, and a test
+reads the sources to keep it so.
+
+- `relay/` is a package of its own, private and without dependencies. It takes in one file
+  from outside, the shared values in `channel.ts`. The build with that file was tried first and
+  works. A test builds the package into a temporary folder and loads it from there.
+- `claim.ts` gives the challenges and makes the checks C0 to C5. `rooms.ts` holds who has a room,
+  the knocks, the forwarding and the limits. `socket.ts` keeps the rules for each socket: one
+  timer that ends with it, and no call after its end. `wire.ts` is the envelope between relay and
+  service, for both of them. `index.ts` joins them.
+- The core is given its steady clock, random bytes, timers, sockets and log. It never asks for
+  the time of day. An upgrade is decided and answered in one turn, so there is no moment
+  between a right claim and its place. What a socket, a timer or the log tells it from inside
+  a call waits until that call is done.
+- The [protocol document](ar11/channel.md) now has the envelope, the beat between relay and
+  service, the close codes and the limits. That a relay on its own answers `GET /health` is in it
+  as an assumption, which the owner still confirms.
+- The tests are part of the root suite, so the push hook runs them. That needed no change of
+  the root's configuration: the root build takes in what its tests import.
+
+The design left some things open or said two things. Taken for now:
+
+- A fifth to an eighth connection of one knock reaches the service, though a table of the design
+  answers 503. Else the service could not close a dead tab for a phone that returns, which the
+  design also asks for. The relay still admits only four. **The owner still confirms this.**
+- Each waiting message counts 128 bytes more than it is long.
+- The browsers of a knock that leaves the list are closed.
+- The log does not say which room it means.
+
+A security review and a second one by Gemini followed. All their findings were true but for a
+part of one. What changed:
+
+- A stranger could stop the whole relay with a few requests. The expression that took the spaces
+  off an offered name needed time that grew with the square of their number. Names of more than
+  512 characters together are now refused unread, and a plain loop takes off the spaces.
+- A connection that is not yet admitted gets two messages of at most 64 bytes, which is what the
+  handshake needs. It had the full rate before.
+- A room takes 8 right claims at once and one more for every 5 seconds, then answers 429. A
+  stolen room key could fill the memory and the log of the relay.
+- A steady clock that fails closes and refuses. Before, a used challenge could be forgotten early
+  and a silent link could stand for ever.
+- A socket or a log that calls the core from inside a call could give a room to a second process
+  without takeover. Now it waits its turn.
+- `stop()` cuts every socket and leaves no timer.
+- Two browsers with many connections could bring down a third with a single large one. All
+  connections of one knock now count together. It takes at least 8 other knocks to do it now,
+  and the service enrols at most eight browsers in all.
+- What was read before a pause took effect has a limit, and what comes after the end of a
+  connection still counts.
+- The test on the imports reads the files with the compiler's parser. It also compares the scripts
+  of the package, so none can run when it is installed.
+
+Checked: 82 tests in four files, all with a clock that is moved by hand. They run the 29
+claims and the four sequences of the vectors against the real core, 4,556 requests with mixed
+names, and each limit at its bound and beyond it. In a copy, 224 changes were made one at a
+time. Nearly all take a protection out or weaken it. A test failed for 215. Of the other nine
+one needs a timer that fires inside a call, and no test has that for the log. The rest stand
+behind another check, change nothing or save work. The full root suite, with the stored state
+of part 4 merged in, passed with all 1,491 tests, and `generate.py --check` found the same files.
+
+Not run: any network, `ws`, a browser, a real proxy, a container. The memory of a relay under
+load was not measured. The limits count bytes and were not compared with what the process uses.
+
+Conditions for step 4:
+
+- `accept` answers the upgrade in the same turn, or gives null. `ws` does so only without
+  `verifyClient`. Test that first, on a real socket.
+- Check the method, the key and the version of the WebSocket before `upgrade()`. `ws` refuses
+  them by itself, and by then the claim is used up or the rate is spent.
+- Always listen for `error` on a socket. Without a listener it ends the process.
+- Give the core each line of `Sec-WebSocket-Protocol`, `x-agentrelay-claim` and `Origin` by
+  itself, from `rawHeaders`.
+- `perMessageDeflate: false`, and separate limits for browser and service. `maxPayload` is one byte
+  above the relay's own limit, 33,814 and 65,541. So the relay decides, and the code is 4102 or
+  4001 and not the 1009 of the library.
+- Test on a real socket that after `pause()` no more messages come than those that were read
+  already. The limit for what one browser has waiting rests on that.
+- Pings never reach the core, so no rate counts them. Step 4 has to bound them itself.
+- A browser that was closed can go on sending for up to 30 seconds, within its rate.
+- `left` runs when the bytes have left, and `closed` when the socket has ended, also after an error.
+- A refusal has no body. `Host`, target and method come before the core.
+- The steady clock and the generator are those of the system. `stop()` is called at the end. No
+  socket outlives it, so its close codes may not arrive.
+
+Conditions for step 5:
+
+- The service imports `relay/src/wire.ts` and nothing else of the relay.
+- It sends its knocks right after it has the room. For a browser that is taken off the list it sends
+  the goodbye, then `close` for each of its numbers, and then the new list. Without `close` the
+  goodbye has 5 seconds and not 30.
+- When a browser has its four places taken, a silent tab is closed for a fifth connection only
+  after message 3 and H4. The service sends `close` for the old one, then `admit` for the new one.
+- An `open` with a digest that was just removed is no fault. The service refuses it.
+- It sends `admit` inside `arrived`, before the welcome. A browser answers the welcome at once, and
+  the relay would close it for a third message before `admit`.
+- After 429 it asks for a new challenge after its usual wait. Repeated 429 without many claims
+  of its own suggests a stolen room key, and the operator is told.
+- Two source tests stop this step on purpose: the ban on importing `relay/src`, and `mayName` in
+  `ar11-remote-state.test.ts`. Both are changed deliberately.
+- It beats every 20 seconds and ends the link after 60 seconds of silence.
+- It ignores numbers that have ended, within the bounds of the design, and refuses an `open` that
+  does not grow by one.
+
+Next permitted step: the merge of this one into the epic. Step 4 also waits for the review of `attach`.
