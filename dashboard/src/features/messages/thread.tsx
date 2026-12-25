@@ -44,13 +44,14 @@ export function DeliveryList({ deliveries, to, ackRequested = false, yours = fal
   </ul>;
 }
 
-// The view holds only the newest messages. Say how many it leaves out.
+// The view holds only some of the messages, and not always the newest ones. Say how many
+// it leaves out.
 export function OmittedNotice() {
   const { view } = useWorkspace();
   const count = view.omitted.messages;
   if (!count) return null;
   return <p className="msg-omitted">
-    {count} older {count === 1 ? "message is" : "messages are"} not shown here.
+    {count} {count === 1 ? "message is" : "messages are"} not shown here.
     {" "}<SectionLink to="History">Read them in History</SectionLink>
   </p>;
 }

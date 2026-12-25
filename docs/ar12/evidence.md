@@ -398,7 +398,7 @@ script that writes its own frames. What it can still do is in
 - own sender: "nothing that the other computer sends is in the fixed words"
 - own sender: "both marks, the role, the primary place and a running session are each needed"
 
-The page and the service give no such chat the primary place here, so these tests write it into the store.
+The page and the service give no such chat the primary place here, so these tests write it into the store. The task console, while the service is stopped, does not check it and is the way that remains.
 
 **Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
 when. The computer where he wrote says only that the message waits there.

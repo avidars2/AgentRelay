@@ -9,6 +9,7 @@ import { ownTextsPerHour } from "../src/dashboard/text/own-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
+import { openRoutes } from "./ar12-machines-kit.js";
 import { grant, mallory, marked, open } from "./ar12-own-liar-kit.js";
 import { settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
@@ -90,6 +91,46 @@ test("messages that are taken back again and again are stored only so often in a
   // One from there is on the page as well, among the newest that it may show.
   assert.equal(f.view().messages.filter(item => item.writtenOn !== undefined).length, 50);
   assert.ok(f.view().messages.some(item => item.text === "Round 23 9"));
+});
+
+test("messages of the chats there do not use up the number", slow, async t => {
+  const { f, other, line, irisName } = await marked(t);
+  await openRoutes(f);
+  await line.does({ grants: [grant(mallory)] });
+  line.list([mallory]);
+  const id = line.text(mallory, irisName, "Of a chat");
+  line.state({ out: [{ id, want: "go" }] });
+  await until(() => f.view().messages.some(item => item.text === "Of a chat"), "the message of the chat");
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => db.close());
+  // As if they had written that many.
+  const { message } = db.prepare("SELECT message FROM dash_link_in WHERE id = ?").get(id)!;
+  const add = db.prepare("INSERT INTO dash_link_in VALUES (?, ?, ?, 'nobody', ?)");
+  for (let n = 0; n < ownTextsPerHour; n++) add.run(other.id, n.toString(16).padStart(32, "0"), message!, f.time.clock());
+  assert.equal((await line.said(line.ownText(irisName, "His"))).state, "waiting");
+});
+
+test("a store from before the indexes of the page gets them at the next start, and the page reads no more than it shows", slow, async t => {
+  const { f, iris } = await marked(t);
+  for (const text of ["One", "Two", "Three"]) await here(f, iris.id, text);
+  const names = ["dash_messages_other", "dash_messages_own"];
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    try {
+      for (const name of names) db.exec(`DROP INDEX ${name}`);
+      const copy = db.prepare(`INSERT INTO dash_messages (operation, digest, sender, kind, address, body, at, ack)
+        SELECT ?, digest, sender, kind, address, ?, at, ack FROM dash_messages WHERE body = 'One'`);
+      for (let n = 0; n < 9; n++) copy.run(`own:${"d".repeat(32)}:${n}`, `There ${n}`);
+    } finally { db.close(); }
+  });
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  assert.deepEqual(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'dash_messages_o%' ORDER BY name").all().map(row => row.name), names);
+  assert.equal(f.view().messages.length, 12);
+  // Half of the places at most, rounded down, and in the order in which they came.
+  const list = (count: number) => f.app.messages.list(count).map(item => item.text);
+  assert.deepEqual(list(5), ["One", "Two", "Three", "There 7", "There 8"]);
+  assert.deepEqual([list(1), list(0)], [["Three"], []]);
 });
 
 test("the page where he writes says that the other computer takes no more in this hour", slow, async t => {

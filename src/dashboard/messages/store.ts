@@ -49,6 +49,8 @@ const schema = `
     superseded_by INTEGER REFERENCES dash_messages (seq)
   );
   CREATE TABLE IF NOT EXISTS dash_confirmed (message INTEGER PRIMARY KEY REFERENCES dash_messages (seq));
+  CREATE INDEX IF NOT EXISTS dash_messages_own ON dash_messages (seq) WHERE operation >= 'own:' AND operation < 'own;';
+  CREATE INDEX IF NOT EXISTS dash_messages_other ON dash_messages (seq) WHERE operation < 'own:' OR operation >= 'own;';
   CREATE INDEX IF NOT EXISTS dash_messages_task ON dash_messages (task, seq) WHERE task IS NOT NULL;
   CREATE TABLE IF NOT EXISTS dash_deliveries (
     message INTEGER NOT NULL REFERENCES dash_messages (seq),
@@ -115,10 +117,14 @@ export function openStore(db: DatabaseSync) {
   const bySeq = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m WHERE m.seq = ?`);
   const total = prepare<{ total: number }>("SELECT COUNT(*) AS total FROM dash_messages");
   // At most half of them came from other computers of the operator, so that no such
-  // computer pushes everything else off the page.
+  // computer pushes everything else off the page. Each half reads only the rows that it
+  // shows, however many are stored. SQLite would choose another index by itself.
   const newest = prepare<MessageRow>(
-    `SELECT * FROM (SELECT ${row} FROM dash_messages m WHERE m.operation NOT LIKE 'own:%' OR m.seq IN
-      (SELECT seq FROM dash_messages WHERE operation >= 'own:' AND operation < 'own;' ORDER BY seq DESC LIMIT ?1 / 2)
+    `SELECT * FROM (SELECT ${row} FROM dash_messages m WHERE m.seq IN (
+      SELECT seq FROM (SELECT seq FROM dash_messages INDEXED BY dash_messages_own
+        WHERE operation >= 'own:' AND operation < 'own;' ORDER BY seq DESC LIMIT ?2)
+      UNION ALL SELECT seq FROM (SELECT seq FROM dash_messages INDEXED BY dash_messages_other
+        WHERE operation < 'own:' OR operation >= 'own;' ORDER BY seq DESC LIMIT ?1))
       ORDER BY m.seq DESC LIMIT ?1) ORDER BY seq`);
   const page = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m
     WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
@@ -213,7 +219,7 @@ export function openStore(db: DatabaseSync) {
     byOperation: (operation: string) => byOperation.get(operation),
     bySeq: (seq: number) => bySeq.get(seq),
     total: () => total.get()!.total,
-    newest: (limit: number) => newest.all(limit),
+    newest: (limit: number) => newest.all(limit, Math.floor(limit / 2)),
     page: (filter: Filter) =>
       page.all(filter.before, filter.task, filter.search, filter.important ? 1 : 0, filter.limit),
     deliveriesIn: (messages: number[]) => deliveriesIn.all(JSON.stringify(messages)),

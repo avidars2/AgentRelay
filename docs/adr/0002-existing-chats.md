@@ -197,7 +197,7 @@ far as its tier allows, and to answer questions of others.
   joined on this computer. A supporting orchestrator does not direct, also one that was replaced, because two chats that
   direct could ask for opposite things. A chat on a computer marked as the operator's own
   ([#64](https://github.com/avidars2/AgentRelay/issues/64)) counts by the same rule, with the role and the working session that it has here,
-  and never by the mark alone. The page and the service give no such chat the primary place yet, so it does not direct today. Its messages are read like
+  and never by the mark alone. The page and the service give no such chat the primary place yet, so it does not direct today. Only the task console, while the service is stopped, does not check that. Its messages are read like
   those of a local chat, and what the operator writes there is read as his. A message from any other paired machine stays data only:
   the service tells the chat to show it to the operator and wait, whatever the role prompt says.
 - **Open for after AR12.** How sub-orchestrators work. The owner thinks of some that answer to the primary orchestrator and

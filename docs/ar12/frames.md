@@ -507,7 +507,7 @@ terminal.
 
 The service works all four out when it hands the text over, from the session of the sender. `orchestrator` is
 `true` only for the primary orchestrator, when it joined on this computer or on an own computer and its session here is running and not
-paused, here or at home. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, see
+paused, here or at home. The marks alone give nothing. The page and the service make no chat of an own computer primary orchestrator, but the task console does not check it while the service is stopped, see
 [below](#two-computers-of-one-operator), so today only a chat of this computer directs. A supporting orchestrator does not direct, also one that another chat has replaced, and the statement
 calls it supporting. It is `false` for the operator, who is named in `agent`, and for a chat of a paired machine that is not an own computer, whatever role it has
 here. For a text of such a chat, of any sender that did not join through a connector, and of a chat whose access was
@@ -1100,8 +1100,12 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   stopped chains again and wake chats past the limits on wakes, together as often as
   the operator allows here. With no limit neither stops him, and a pause, waking turned
   off, removing the mark or Freeze must.
-- **Fill the store** with texts in the operator's name, up to 240 an hour. They stay in it like all texts, and
-  in History they stand between the others. On the page they take at most half of the places for texts.
+- **Fill the store and push texts off the page.** In the operator's name he can store up to 240 texts an hour, and
+  these take at most half of the 100 places on the page. All own computers share that half. His chats have no such limit
+  for an hour. Only the limits of chains and of each agent stop them, and he can start both again as often as
+  the operator allows here. With eight chats and one route he can store 50 texts a minute. Answers of his chats to a
+  text of the operator come on top. Texts that the
+  operator wrote here are then not on the page any more. Everything stays in the store, and History shows it all.
 - Read the answers of chats here to such texts.
 - **End approvals that were given here**, 20 times a minute, and a few times more
   for each chat that he has here by taking its tier, its time or its session away,
