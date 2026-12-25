@@ -73,13 +73,30 @@ test("the longest prompt of each kind reaches the chat unchanged with every tool
   assert.equal(heard(await later.ok("status")), last);
 });
 
+// A wait that stays open after the prompt alone is offered the same messages again and again,
+// in microtasks. No timer runs then, so no time limit of the test runner can end it. This
+// stops such a loop, and the answer that the test waits for fails with the reason.
+function endless(t: TestContext) {
+  const queue = globalThis.queueMicrotask;
+  let queued = 0, fail = (_: Error) => {};
+  const looped = new Promise<never>((_, reject) => { fail = reject; });
+  looped.catch(() => {});
+  t.mock.method(globalThis, "queueMicrotask", (task: () => void) => {
+    if (!queued++) setImmediate(() => { queued = 0; });
+    if (queued <= 1_000) queue(task);
+    else fail(new Error("The wait did not end after an answer with the role prompt alone. It is offered the same messages without end."));
+  });
+  return <T>(answer: Promise<T>) => Promise.race([answer, looped]);
+}
+
 // A builder whose prompt is due and takes nearly all of an answer. The simulated connector
 // of the kit reads 32,768 bytes, as every connector does.
 async function crowded(t: TestContext, hello: object = { client: "other" }) {
+  const ended = endless(t);
   const { f, codex, join } = await desk(t);
   confirmed(await set(f, wide.repeat(most)));
   const { who, id } = await join("Sable", hello);
-  return { f, codex, who, id };
+  return { f, codex, who, id, ended };
 }
 const roleIn = ({ role }: Reply) => role && ("prompt" in role ? "prompt" : "reminder");
 const states = (f: Service) => f.view().messages.map(({ text, deliveries }) => [text, deliveries[0]!.state]);
@@ -156,28 +173,28 @@ test("messages that fit beside the prompt come with it, in order, and the others
   assert.match(first.reason!, /messages wait\. Your role prompt left no room/);
 });
 
-test("a wait brings the prompt alone, says that a message waits, and counts as no wake", async t => {
-  const { f, who, id } = await crowded(t);
+test("a wait brings the prompt alone, says that a message waits, and counts as no wake-up", async t => {
+  const { f, who, id, ended } = await crowded(t);
   const text = wide.repeat(840);
   // It waits already, and then it comes while the wait is open.
   await tell(f, id, text);
   const reason = `1 message waits. ${besidePrompt} it in this answer. Call inbox now to get it.`;
-  const early = await who.call("wait");
+  const early = await ended(who.call("wait"));
   assert.deepEqual([early.end, roleIn(early), early.texts, early.waiting, early.reason], ["waiting", "prompt", [], 1, reason]);
   assert.deepEqual(counts(f, "Sable"), {});
-  assert.deepEqual((await who.call("wait")).texts!.map(item => item.text), [text]);
+  assert.deepEqual((await ended(who.call("wait"))).texts!.map(item => item.text), [text]);
   assert.deepEqual(counts(f, "Sable"), { "wait read": 1 });
   confirmed(await set(f, `${wide.repeat(most - 1)}x`));
   const open = who.start("wait");
   await settle();
   await tell(f, id, `${text}2`);
-  const late = await open.answer();
+  const late = await ended(open.answer());
   assert.deepEqual([late.end, roleIn(late), late.texts, late.reason], ["waiting", "prompt", [], reason]);
   assert.deepEqual(states(f).map(([, state]) => state), ["delivered", "queued"]);
   assert.deepEqual([(await who.reads()), counts(f, "Sable")], [[`${text}2`], { "wait read": 1, "inbox read": 1 }]);
 });
 
-test("at a limit on wakes a wait stays open, and the look that follows costs one", async t => {
+test("at the wake limit a wait stays open, and the look that follows costs one", async t => {
   const { f, who, id } = await crowded(t);
   const quill = await writer(f);
   confirmed(await f.submit({ kind: "wake", agentId: id, enabled: true, perHour: 1 }));
@@ -195,7 +212,7 @@ test("at a limit on wakes a wait stays open, and the look that follows costs one
   assert.match(end.reason!, /the wakes of this hour are used up/);
 });
 
-test("one wake brings the prompt and then the message, with no second notice", async t => {
+test("one wake-up brings the prompt and then the message, with no second notice", async t => {
   for (const hello of [codexHello("sable"), claudeHello("s-1"), listenHello]) {
     const { f, codex, who, id } = await crowded(t, hello);
     const route = hello.client === "codex" ? "codex" : hello.client === "claude-code" ? "claude-code" : "listen";
@@ -232,6 +249,7 @@ test("the reminder counts from the prompt, also when the messages came one call 
 });
 
 test("every answer with the longest prompt and no message fits in one line, with room to spare", async t => {
+  const ended = endless(t);
   const f = await assembled(t);
   const [old, next, iris] = [await chat(f), await chat(f), await chat(f)];
   const id = await f.start(old, "Old", "orchestrator", { tier: "C", confirmed: true });
@@ -252,7 +270,7 @@ test("every answer with the longest prompt and no message fits in one line, with
     await old.call("role");
     await before();
     await fresh(wide.repeat(most));
-    const answer = await old.call(call, fields);
+    const answer = await ended(old.call(call, fields));
     assert.ok(answer.role && "prompt" in answer.role && "replaces" in answer.role, `${kind} brought no prompt`);
     assert.match(answer.role.standing, /supporting orchestrator.* Your place has changed/);
     assert.ok(Buffer.byteLength(JSON.stringify(answer.role)) - Buffer.byteLength(JSON.stringify(answer.role.prompt)) <= wordsBytes, kind);

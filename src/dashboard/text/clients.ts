@@ -510,7 +510,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         return sent = answer(caller, id, withRole(connection, { ...now, ...reason !== null && { reason } }, roleFor(connection, agent, open.texts)));
       });
     }
-    // With the prompt alone the chat has yet to look. The wake that brought it pays for that,
+    // With the prompt alone the chat has yet to look. The wake-up that brought it pays for that,
     // and a program that listens for it must not tell of the same texts again.
     if (sent && (open.texts.length || !open.crowded)) storeAfter(true, () => wakes.read(agent));
   }
@@ -584,8 +584,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         throw error;
       } finally { allowed = false; }
       // With the prompt alone it ends too, and says that texts wait. It hands nothing over,
-      // so it counts as no wake. The look that follows does. A text that comes while the wait
-      // is open gets here through the review of the wakes.
+      // so it counts as no wake-up. The look that follows does. A text that comes while the wait
+      // is open gets here through the review of the wake-ups.
       if (!open.texts.length && !open.crowded) return false;
       entry.finish(open.texts.length ? "texts" : "waiting");
       return true;

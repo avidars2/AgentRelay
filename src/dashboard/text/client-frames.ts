@@ -104,7 +104,7 @@ export type Result =
   | { agents: { id: string; name: string | null; role: Role; primary: boolean; mayWrite: boolean }[]; role?: RolePart }
   | { role: RolePart }
   | { message: string; repeat: boolean; deliveries: Delivery[]; role?: RolePart }
-  // reason: texts wait, and a limit on wakes holds them back, or the role prompt left no room.
+  // reason: texts wait, and a limit on wake-ups holds them back, or the role prompt left no room.
   | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
   | { computers: Board[] } | { task: Record<string, unknown> }
