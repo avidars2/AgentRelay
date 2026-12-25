@@ -1462,3 +1462,42 @@ Owed by later steps of #49:
   a browser connects again and gets no answer for the ninth.
 
 Next permitted step: step 4a.
+
+## 2026-12-25 · AR11.5 step 1: the rule for a remote browser
+
+Scope: the first step of #50, on `feat/ar11-50-step1-rule`, for `epic/ar11`. The owner allowed 11.5
+to be designed and built on that branch, and the brief says so now. Nothing in the program reaches
+this code.
+
+- `dashboard/src/shared/remote-role.ts` turns an action and a few facts into one of 61 moves. A
+  table says what each move needs: 8 are free, 6 need one proof and 47 are only at the machine. A
+  move that no decision of the owner names is at the machine.
+- `src/dashboard/remote/role.ts` reads those facts from the store at each question and keeps none.
+  A missing fact never makes a move free.
+- `proofs.ts` asks the rule at `prove_begin` and again at the door. An action without a proof passes
+  only when its move is free. A move that is free or at the machine gets no request for a proof.
+- A handoff names no policy version. So its request keeps the one of `prove_begin`, and any change
+  of a rule until the door ends the proof.
+- `secret.ts` can mask a text as the service masks a message. A request with a hidden part can be
+  rejected from afar and approved only at the machine.
+- Every refusal keeps the one general sentence. The reasons are written and nothing sends them yet.
+
+This takes away one of the four barriers of part 4: until now four actions passed, each with a proof.
+Three stay. The start file passes nothing on, the door has no rule by default, and no stored setting
+turns remote access on.
+
+Two of the facts differ from the prototype of the design, because the page shows more than the newest
+version of a task. The note beside a request can be older than that version, and a task without a
+title is called by its id. The rule looks at both.
+
+Checks on this revision: both typechecks pass, all 474 `ar11` tests, the full root suite with 1,719
+tests and none skipped, and all 1,158 unit tests of the dashboard. 35 faults were planted one at a
+time in copies of the built files, and the 16 new tests saw each of them.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled
+program, because nothing joins them yet.
+
+Until step 3 a resume with a proof still starts the chains again that a limit had stopped. Every
+message stays at the machine until then.
+
+Next permitted step: the security review of this revision.

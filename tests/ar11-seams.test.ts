@@ -510,6 +510,30 @@ test("only proofs.ts makes a proof, and nothing in the service creates a remote 
   assert.ok(!("access" in app));
 });
 
+test("in the service only role.ts and proofs.ts read the rule for a remote browser, and only proofs.ts asks it", () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const remote = join("src", "dashboard", "remote"), proofs = join(remote, "proofs.ts"), role = join(remote, "role.ts");
+  const files = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => join("src", file));
+  assert.ok(files.length > 50);
+  const text = (file: string) => readFileSync(join(root, file), "utf8");
+  const naming = (what: RegExp) => files.filter(file => what.test(text(file))).sort();
+  // However it is imported.
+  assert.deepEqual(naming(/\/remote-role\b/), [proofs, role]);
+  assert.deepEqual(naming(/\b(remoteNeeds|moveOf)\b/), [proofs]);
+  // role.ts gives it facts and takes a type from it.
+  assert.deepEqual(text(role).match(/.*remote-role.*/g), ['import type { Facts } from "../../../dashboard/src/shared/remote-role.js";']);
+  // One place asks, and what is not known there is only for the machine.
+  assert.deepEqual(text(proofs).match(/.*\b(remoteNeeds|moveOf)\b.*/g), [
+    'import { moveOf, remoteNeeds, type Facts, type Need } from "../../../dashboard/src/shared/remote-role.js";',
+    '    try { return remoteNeeds[moveOf(intent, facts())] ?? "machine"; } catch { return "machine"; }']);
+  // The page gets no reason yet, and the facts of a view decide nothing here.
+  assert.deepEqual(naming(/\b(whyMachine|factsOfView)\b/), []);
+  // Nothing creates the facts yet, and nothing but proofs.allows is the rule of the relay's door.
+  assert.deepEqual(naming(/\bcreateRoleFacts\b/), [role]);
+  assert.deepEqual(files.flatMap(file => text(file).match(/\bmayAct: .*allows.*/g) ?? []), ["mayAct: proofs.allows, history: true, heartbeatMs: beatMs });"]);
+  assert.deepEqual(naming(/\bproofs\.allows\b/), [join(remote, "browsers.ts")]);
+});
+
 test("the assembled service does not pass createRemote on", async t => {
   const time = fakeTime();
   const { assets, stateDirectory } = place(t);
