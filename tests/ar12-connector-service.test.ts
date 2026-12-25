@@ -339,7 +339,7 @@ test("the task tools reach a task of another computer of the operator, and say w
   assert.deepEqual([(await ready())!.id, (await ready())!.name], [hostId, "Studio"]);
   assert.equal((await own.ok("status") as Named).computers!.length, 1);
   // A character that hides words comes out as one that can be seen.
-  const id = await host.delivered({ instruction: "Paint it green\u202e", work: "research" });
+  const id = await host.delivered({ instruction: "Paint it green\u202e" });
   const computer = hostId;
   assert.deepEqual((await own.ok("task_list", { computer }) as { tasks: { id: string }[] }).tasks.map(item => item.id), [id]);
   const read = await own.call("task_read", { id, computer });
