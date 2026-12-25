@@ -9,12 +9,11 @@ process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
 
 // Node would print the error with everything that hangs on it, and that may be a request.
-for (const event of ["uncaughtException", "unhandledRejection"]) {
-  process.on(event, () => {
-    write({ event: "failed" });
-    process.exit(1);
-  });
-}
+// A promise that nobody looked after comes here too.
+process.on("uncaughtException", () => {
+  write({ event: "failed" });
+  process.exit(1);
+});
 
 try {
   const { port, host, ...options } = readConfig(process.env);

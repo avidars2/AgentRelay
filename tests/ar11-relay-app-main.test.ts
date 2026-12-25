@@ -48,7 +48,7 @@ function start(t: TestContext, env: Record<string, string>) {
         assert.equal(child.exitCode, null, out);
         await new Promise<void>(done => { changed = done; });
       }
-      return Number(/"port":(\d+)/.exec(out)![1]);
+      return Number(/"port":(\d+)/.exec(out)?.[1]);
     }
   };
 }
@@ -73,6 +73,16 @@ test("a port that is taken ends the program with the system's word for it", asyn
   const second = start(t, { ...right(pageFolder(t)), PORT: `${port}` });
   assert.equal(await second.ended, 1);
   assert.equal(second.out(), '{"event":"started"}\nThe relay did not start. The system said EADDRINUSE.\n');
+  first.child.kill("SIGTERM");
+  await first.ended;
+  // A port from the configuration is a value, so the log does not repeat it. The program also ends
+  // well when nobody reads its log any more.
+  const third = start(t, { ...right(pageFolder(t)), PORT: `${port}` });
+  await third.port();
+  assert.ok(third.out().endsWith('{"event":"listening"}\n'));
+  third.child.stdout.destroy();
+  third.child.kill("SIGTERM");
+  assert.equal(await third.ended, 0);
 });
 
 test("a wrong configuration ends the program and names the setting, never its value", async t => {
@@ -82,7 +92,7 @@ test("a wrong configuration ends the program and names the setting, never its va
   const set = (key: string, value: string): Environment => ({ ...good, [key === "PORT" ? key : `AGENTRELAY_RELAY_${key}`]: value });
   const id = roomKey("two").workspace;
   const cases: [Environment, RegExp][] = [
-    [without("NAME"), /_NAME is missing/], [without("ROOMS"), /_ROOMS is missing/], [without("PAGE"), /Exactly one of/], [without("PORT"), /PORT must/],
+    [without("NAME"), /_NAME is missing/], [set("NAME", ""), /_NAME is missing/], [without("ROOMS"), /_ROOMS is missing/], [without("PAGE"), /Exactly one of/], [without("PORT"), /PORT must/],
     ...["Secret.example.com", "https://secret.example.com", "secret.example.com:443", "secret.example.com.", "secret.example.com/x", " secret.example.com", "secret.example.com:99999"].map((value): [Environment, RegExp] => [set("NAME", value), /relay's name/]),
     ...["secret", `${key.workspace},`, `${key.workspace}, ${id}`, `${key.workspace} ${id}`, `${id}=`].map((value): [Environment, RegExp] => [set("ROOMS", value), /workspace id has/]),
     [set("ROOMS", `${id},${id}`), /named once/], [set("ROOMS", Array.from({ length: 17 }, (_, i) => roomKey(`${i}`).workspace).join(",")), /1 to 16 rooms/],
@@ -108,6 +118,7 @@ test("a wrong configuration ends the program and names the setting, never its va
   { name, rooms: [key.workspace, id], page: { origin: "https://page.example.com" }, behindProxy: true, port: 65_535, host: "::" });
   assert.equal(tellable(new Error("secret")), "The cause is not shown, because it may hold a value.");
   assert.equal(tellable(Object.assign(new Error("secret"), { code: "ENOENT" })), "The system said ENOENT.");
+  assert.doesNotMatch(tellable(Object.assign(new Error("secret"), { code: "a secret" })), /secret/);
 
   for (const env of [set("NAME", "Secret.example.com"), set("PAGE", join(folder, "secret")), set("PAGE", join(folder, "assets"))]) {
     const relay = start(t, env as Record<string, string>);
@@ -160,6 +171,9 @@ test("prepare makes a new folder for a static host and writes over nothing", t =
   Cache-Control: no-store
 `);
   assert.deepEqual(run([from, to]), { status: 1, text: "Nothing usable was made. The system said EEXIST.\n" });
+  const empty = temporary(t);
+  assert.equal(run([from, empty]).status, 1);
+  assert.deepEqual(readdirSync(empty), []);
   const other = join(dirname(to), "other");
   for (const [args, more] of [[[from], {}], [[from, other, "more"], {}], [[join(from, "assets"), other], {}], [[from, other], { AGENTRELAY_RELAY_NAME: "Secret" }]] as const) {
     const { status, text } = run([...args], more);

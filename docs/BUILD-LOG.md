@@ -1085,3 +1085,89 @@ Conditions for step 5:
   does not grow by one.
 
 Next permitted step: the merge of this one into the epic. Step 4 also waits for the review of `attach`.
+
+## 2026-12-25 · AR11.3 step 4a: the relay as its own app
+
+Scope: the first half of step 4 of #48, on `feat/ar11-step4a-relay-app` for `epic/ar11`. The relay
+is now a program that listens. Nothing in the product starts it or connects to it. The
+other half, the relay inside an existing app, waits for the owner and is not begun.
+
+- `server.ts` is an HTTP server around the core of step 3. It gives the answers of the
+  [protocol document](ar11/channel.md): the challenge, `/health`, the page, the upgrade on `/` and
+  the refusals. All answers leave through one function that writes to the bare socket. Each connection
+  gets one answer and ends, or becomes a WebSocket.
+- `websocket.ts` joins the core to `ws`, the one dependency, at the version of the root. A frame that the
+  library refuses goes to the core as a wrong message. So the close code is 4102 or 4001 and never the
+  1009 or 1002 of the library.
+- `page.ts` reads the built page into memory at the start and serves it by exact path. `config.ts` reads
+  the settings, `main.ts` is the program, and `prepare.ts` makes a folder for a static host.
+- `index.ts` is now the public interface with `createRelay`. The core moved to `core.ts`. It counts
+  the refusals of the server too, so there is one log.
+- The document has a new section, "The relay as its own app", with the limits.
+
+The first test was whether `ws` answers an upgrade in the same turn, on a real socket. It does. After
+`pause()` at most 65,536 more bytes came, which is one read of the socket.
+
+Taken for now, where document and design left it open:
+
+- No limit for each address, as the design decided. The bound is 256 connections in all that are no
+  WebSocket, and one more closes the oldest. So the relay never needs the address of a client.
+- With a proxy, everything without `X-Forwarded-Proto: https` or `wss` is sent on to https, also a
+  request without that header.
+- A target that names a host gets 421. An upgrade without a right key or version, or with a body, gets 400.
+- Each connection ends after its answer. The design had 5 seconds of idle time.
+
+Checked: 42 tests are new, in three files. They use real sockets on loopback with a free port. Some
+start the built `main.js` and `prepare.js` with an environment of their own. In a copy, 124 changes were made one at a time, and nearly all take a protection out or weaken it. A test
+failed for 114. The other ten have no test of their own:
+
+- Node's time for a whole request and for an idle connection never run out, because each request is
+  answered after its headers and each connection ends then.
+- Four stand behind another check: the options are read again by the core, a socket that `ws` has given
+  up is destroyed already, the library's limit for waiting pongs comes after the relay's own for pings,
+  and the core ignores a report of a socket that has ended.
+- One byte less for the library's limit of a message gives the same close code.
+- Three are for errors that no test can bring about: one of the HTTP server while it listens, one of the
+  WebSocket server, and an exception while a request is decided.
+
+The full root suite ran once: 1,531 of 1,532 passed. "No key can be taken out of the browser's end" in
+`ar11-ends.test.ts` failed, here and on the epic without this step. It looks for `07` in an error with
+its stack, and the folder of this worktree has `07` in its name. In a copy in another folder all 311
+tests of the `ar11` files passed.
+`generate.py --check` found the same files.
+
+Not run: the container file, a real host, a proxy, TLS, a browser. The tests use a small
+made-up page. A real build was only read into memory and not shown. The memory of the relay under load was not measured.
+
+Conditions for step 4b, if the owner wants it:
+
+- `answer()` in `server.ts` already takes a bare socket. The checks before it read only the request.
+- `/health` belongs to the relay as its own app and must not go along.
+
+Conditions for step 5:
+
+- The service asks for a challenge on a new connection each time, because the relay ends each one.
+- It must not ping more than ten times at once and once a second after that. The beat of the envelope
+  is enough.
+- Its upgrade request has no `Content-Length`. It sends one frame for each message.
+- A service that stops reading for some seconds can cost a busy browser its connection. The relay
+  pauses that browser, and what has piled up in the network then arrives at once. Above 524,288 bytes
+  that is more than its rate allows, and it gets 4103.
+
+Conditions for step 6:
+
+- The page finds the relay and the rooms in its two tags. Its policy allows a connection to the
+  relay's WebSocket and to nothing else, so also not to the page's own origin over http.
+- `createRelay` has the option `plain` for tests on this computer, with http and ws. The name then
+  needs the port, so the test has to choose the port before it starts the relay.
+- Opening the page needs its largest file within 30 seconds, and the relay does not compress. The
+  largest file of the last build is about 900 KB, so a line of less than about 250 kbit/s does not get it
+  unless a proxy in front takes the whole file first. Decide there whether to compress at the start.
+
+Conditions for step 8:
+
+- Measure the memory with `ws`. One connection can also hold a message that is not yet complete, which
+  no count of the core sees. It is at most 65,541 bytes in at most 1,024 parts.
+- Try the container file, a proxy with TLS, and a real host.
+
+Next permitted step: the reviews of this one and its merge into the epic.

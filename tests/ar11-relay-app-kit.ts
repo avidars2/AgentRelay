@@ -94,20 +94,23 @@ function watch(t: TestContext, socket: WebSocket) {
   let changed = () => {};
   socket.on("message", data => { heard.push(data as Buffer); changed(); });
   socket.on("error", () => {});
-  const closed = new Promise<{ code: number; reason: string }>(done => socket.on("close", (code, reason) => done({ code, reason: reason.toString() })));
+  const closed = new Promise<{ code: number; reason: string }>(done => socket.on("close", (code, reason) => {
+    done({ code, reason: reason.toString() });
+    changed();
+  }));
   return {
     socket, heard, closed,
     async until(ready: () => boolean) {
       const late = setTimeout(() => socket.terminate(), 10_000);
       while (!ready()) {
         assert.notEqual(socket.readyState, WebSocket.CLOSED, "closed while the test waited");
-        await new Promise<void>(done => { changed = done; socket.once("close", () => done()); });
+        await new Promise<void>(done => { changed = done; });
       }
       clearTimeout(late);
     }
   };
 }
-// Null and the status when the upgrade was refused.
+// The status is 101, that of a refusal, or 0 when the connection ended without an answer.
 async function open(t: TestContext, port: number, protocols: string[], headers: Record<string, string>) {
   const socket = new WebSocket(`ws://127.0.0.1:${port}/`, protocols, { headers: { Host: name, ...headers } });
   const client = watch(t, socket);

@@ -9,7 +9,7 @@ import { claimHeader, subprotocols } from "../dashboard/src/live/contracts/chann
 import { httpLimits } from "../relay/src/limits.js";
 import { closeCodes, encode, relayLimits } from "../relay/src/wire.js";
 import {
-  arrive, browser, claimFor, dial, eventually, name, pageOrigin, offerOf, pair, requestText, service, startRelay, upgradeLines
+  arrive, ask, browser, claimFor, dial, eventually, name, pageOrigin, offerOf, pair, requestText, service, startRelay, upgradeLines
 } from "./ar11-relay-app-kit.js";
 import { bytesOf, entry, made } from "./ar11-relay-kit.js";
 
@@ -38,6 +38,22 @@ function frame(first: number, bytes: Uint8Array = new Uint8Array(0)) {
 }
 const binary = 0x82;
 const ping = 0x89;
+
+// It stands first, so that no timer of another test is still running.
+test("no timer is left when connections have ended", async t => {
+  const timers = () => process.getActiveResourcesInfo().filter(kind => kind === "Timeout").length;
+  const before = timers();
+  const { port, relay } = await startRelay(t);
+  const { home, page } = await pair(t, port);
+  await ask(t, port, "GET / HTTP/1.1");
+  page.socket.close();
+  home.socket.close();
+  await Promise.all([home.closed, page.closed]);
+  await relay.stop();
+  // The last events of a socket come a little after it has ended.
+  await new Promise(done => setTimeout(done, 300));
+  assert.equal(timers(), before);
+});
 
 test("the library answers an upgrade in the same turn, and a frame in the same packet comes after it", async t => {
   const seen: unknown[] = [];
@@ -96,6 +112,29 @@ test("bytes pass both ways, also when the service reads late and the relay pause
   await eventually(() => relay.counts().browsers === 0 && relay.counts().connections === 1, "its connection is gone");
 });
 
+test("while the service does not read, the relay stops reading from the browser and loses nothing", async t => {
+  const { port, relay } = await startRelay(t);
+  const { home, page } = await pair(t, port);
+  home.socket.pause();
+  let sent = 0;
+  const send = (count: number) => { for (let i = 0; i < count; i++) page.socket.send(bytesOf(33_000, sent++)); };
+  const second = () => new Promise(done => setTimeout(done, 1_000));
+  // Until the network's own buffers are full and the relay holds some.
+  do {
+    assert.ok(sent < 200, "the relay never had to wait");
+    send(4);
+    await second();
+  } while (relay.counts().waitingBytes < relayLimits.waitingService - 2 * 33_128);
+  // With this it would hold more than it may. It is less than the rate lets through at once later.
+  send(7);
+  await second();
+  assert.ok(relay.counts().waitingBytes <= relayLimits.waitingService + 65_536);
+  assert.equal(page.socket.readyState, 1);
+  home.socket.resume();
+  await home.until(() => home.items().filter(item => item.kind === "data").length === sent);
+  assert.deepEqual(home.items().filter(item => item.kind === "data").map(item => item.bytes[0]), Array.from({ length: sent }, (_, i) => i));
+});
+
 test("too long, a text, or no right frame: the code is the document's and not the library's", async t => {
   const raw = (client: { socket: WebSocket }) => (client.socket as unknown as { _socket: { write(bytes: Uint8Array): void } })._socket;
   const bad: ((client: { socket: WebSocket }, most: number) => void)[] = [
@@ -106,6 +145,8 @@ test("too long, a text, or no right frame: the code is the document's and not th
     client => raw(client).write(frame(0xc2, bytesOf(4))),
     client => raw(client).write(frame(0x81, Uint8Array.of(0xff, 0xff))),
     client => raw(client).write(frame(0x83)),
+    // Only the head of a frame with one byte too many for the library. Nothing of it is collected.
+    (client, most) => raw(client).write(Buffer.from([binary, 0xff, 0, 0, 0, 0, 0, (most + 2) >> 16, ((most + 2) >> 8) & 255, (most + 2) & 255, 0, 0, 0, 0])),
     // Without a mask, as only a server may send.
     client => raw(client).write(Uint8Array.of(binary, 1, 7)),
     // More pieces than one message may have.
@@ -136,7 +177,7 @@ test("a message in too many parts of the network's stream ends the connection", 
   const { port } = await startRelay(t, {}, { chunks: 4 });
   const { page } = await pair(t, port);
   const { _socket: socket } = page.socket as unknown as { _socket: { write(bytes: Uint8Array): void } };
-  socket.write(frame(binary, bytesOf(100)).subarray(0, 20));
+  socket.write(frame(binary, bytesOf(10_000)).subarray(0, 20));
   const drip = setInterval(() => socket.write(Uint8Array.of(7)), 10);
   const { code } = await page.closed;
   clearInterval(drip);

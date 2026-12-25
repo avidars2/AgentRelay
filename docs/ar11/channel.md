@@ -858,8 +858,8 @@ policy. Each file comes with these headers:
 | Pings and pongs of one WebSocket | 10 at once, and one more for every second | It is cut without a code |
 | Pieces of one message | 64 frames, and 1,024 parts as they come from the network | 4102, or 4001 for the service |
 
-There is no limit for each address. Behind a proxy all clients have the same one, a mobile network
-puts many people behind one, and an attacker can have very many.
+There is no limit for each address. Behind a proxy all clients have the same address, a mobile
+network puts many people behind one, and an attacker can have very many.
 
 A frame that is no right WebSocket frame, and a message above the limit of the library, get the same
 code as a message that is too long. A side that has closed and does not end its connection is cut

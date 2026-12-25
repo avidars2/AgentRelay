@@ -10,16 +10,15 @@ import type { Receiver, Socket } from "./socket.js";
 import { relayLimits } from "./wire.js";
 
 // The library calls close() by itself in two cases: the other side has closed, or a frame was
-// wrong. In the second it would send a code of its own, such as 1009, and then emits "error" in
-// the same turn. So its calls wait until that is known.
+// wrong. In the second it would send a code of its own, such as 1009, and only then emits
+// "error". So its calls wait until this turn is over. By then the core has closed the socket
+// with the document's code, and a second close does nothing.
 class LibrarySocket extends WebSocket {
-  faulty = false;
   private timer: NodeJS.Timeout | undefined;
 
   closeWith(code: number, reason?: string) { super.close(code, reason); }
   override close(code?: number, reason?: string | Buffer) {
     queueMicrotask(() => {
-      if (this.faulty) return;
       super.close(code, reason);
       // Whoever has said goodbye has no reason to keep the connection open.
       this.timer ??= setTimeout(() => this.terminate(), relayLimits.closeMs);
@@ -74,14 +73,11 @@ export function createWebSockets({ limits, steady, tooManyPings }: { limits: Htt
       tooManyPings();
       cut();
     };
-    line.on("message", (data: RawData, binary: boolean) => { if (!over) receiver.message(data as Buffer, binary); });
+    line.on("message", (data: RawData, binary: boolean) => { receiver.message(data as Buffer, binary); });
     line.on("ping", ping);
     line.on("pong", ping);
-    line.on("error", () => {
-      // An empty text is wrong for every receiver, so the core answers it with the document's code.
-      line.faulty = true;
-      if (!over) receiver.message(new Uint8Array(0), false);
-    });
+    // An empty text is wrong for every receiver, so the core answers it with the document's code.
+    line.on("error", () => receiver.message(new Uint8Array(0), false));
     line.on("close", () => {
       line.over();
       end();

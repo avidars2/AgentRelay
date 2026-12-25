@@ -12,7 +12,7 @@ import {
   arrive, ask, browser, builtPage, claimFor, dial, eventually, key, name, offerOf, pageFolder, pair, readAnswer, requestText, script,
   service, startRelay, temporary, upgradeLines
 } from "./ar11-relay-app-kit.js";
-import { claimOf, entry, made } from "./ar11-relay-kit.js";
+import { claimOf, createRig, entry, made } from "./ar11-relay-kit.js";
 
 const host = `Host: ${name}`;
 const refusal = ["Content-Length: 0", "Cache-Control: no-store"];
@@ -48,6 +48,8 @@ test("Q1 to Q3: name, target and method, in this order", async t => {
     ["GET /challenge HTTP/1.1", [`${host}:443`], 421],
     ["GET /challenge HTTP/1.1", [`${host}:8443`], 421],
     ["GET /challenge HTTP/1.1", ["Host:"], 421],
+    // Node by itself drops what comes after the first 1,000 headers.
+    ["GET /challenge HTTP/1.1", [host, ...Array.from({ length: 2_000 }, () => "a: b"), host], 421],
     ["GET /challenge HTTP/1.1", [other], 421],
     ["GET /challenge HTTP/1.1", [other, `X-Forwarded-Host: ${name}`], 421],
     [`GET https://${name}/challenge HTTP/1.1`, [host], 421],
@@ -131,6 +133,43 @@ test("a connection gets one answer, whatever else it asks", async t => {
   }
 });
 
+test("what comes after a request neither cuts its answer nor counts", async t => {
+  const folder = pageFolder(t);
+  writeFileSync(join(folder, "assets", "large.txt"), Buffer.alloc(8 * 1_048_576, "a"));
+  const { port, relay, log } = await startRelay(t, { page: { folder } });
+  const large = await dial(t, port, `${requestText("GET /assets/large.txt HTTP/1.1")}rubbish\r\n\r\n`).ended;
+  assert.equal(readAnswer(large.text).body.length, 8 * 1_048_576);
+  await dial(t, port, requestText("GET /x HTTP/1.1") + requestText("GET /x HTTP/1.1")).ended;
+  await relay.stop();
+  assert.deepEqual(log.filter(item => item.event === "refused"), [{ event: "refused", kind: "path", times: 1 }]);
+});
+
+test("a client that resets its connection ends nothing else and is no refusal by itself", async t => {
+  const { port, relay, log } = await startRelay(t);
+  const half = dial(t, port, "GET / HT");
+  await half.open;
+  await eventually(() => relay.counts().connections === 1, "it is open");
+  half.socket.resetAndDestroy();
+  await eventually(() => relay.counts().connections === 0, "it is gone");
+  for (let i = 0; i < 100; i++) {
+    const one = dial(t, port);
+    await one.open;
+    one.socket.write(requestText("GET /x HTTP/1.1", [host, ...upgradeLines]), () => one.socket.resetAndDestroy());
+    await one.ended;
+  }
+  assert.equal((await ask(t, port, "GET /health HTTP/1.1")).status, 200);
+  await relay.stop();
+  assert.ok(!log.some(item => item.event === "refused" && item.kind === "badRequest"));
+});
+
+test("a stopped core counts no refusal and leaves no timer", () => {
+  const { core, time, log } = createRig();
+  core.refused("path");
+  core.stop();
+  core.refused("path");
+  assert.deepEqual([time.pending(), log.at(-1)], [0, { event: "stopped" }]);
+});
+
 test("the page is served from memory by exact path with its headers", async t => {
   const folder = pageFolder(t);
   writeFileSync(join(folder, ".hidden.js"), "hidden");
@@ -179,6 +218,8 @@ test("a folder that holds anything but a fresh page is refused, without a path i
     folder => writeFileSync(join(folder, "index.html"), "<html></html>"),
     folder => writeFileSync(join(folder, "index.html"), builtPage + builtPage),
     folder => writeFileSync(join(folder, "index.html"), builtPage.replace("<head>", "")),
+    folder => writeFileSync(join(folder, "index.html"), builtPage.replace(/<meta name="agentrelay-mode".*>/, "")),
+    folder => writeFileSync(join(folder, "index.html"), builtPage.replace("</head>", '<meta name="agentrelay-mode" content="live" /></head>')),
     folder => writeFileSync(join(folder, "index.html"), read.get("/")!.body),
     folder => { for (let i = 0; i < 511; i++) writeFileSync(join(folder, `${i}.txt`), ""); },
     folder => writeFileSync(join(folder, "a.txt"), Buffer.alloc(64 * 1_048_576)),
