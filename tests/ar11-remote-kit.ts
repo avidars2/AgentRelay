@@ -141,6 +141,7 @@ export function world(t: TestContext, home = temporaryHome()) {
     hasStore: true,
     // What a holder of sessions does besides, when a test has one.
     onLost: null as ((browser: string) => void) | null,
+    onProven: null as ((browser: string) => void) | null,
     // False while an old run and a new one share the store. Their lines do not know each other.
     alone: true,
     db: undefined as unknown as DatabaseSync,
@@ -163,7 +164,7 @@ export function world(t: TestContext, home = temporaryHome()) {
     open(own = self, more: { localPage?: boolean | undefined } = {}) {
       made.db = made.connect();
       return made.state = new RemoteState({ db: made.db, directory: home, self: own, credentials: store, files,
-        clock: () => clock.now, slowHash, onLost: browser => { lost.push(browser); made.onLost?.(browser); }, schedule(run, delayMs) {
+        clock: () => clock.now, slowHash, onLost: browser => { lost.push(browser); made.onLost?.(browser); }, onProven: browser => { made.onProven?.(browser); }, schedule(run, delayMs) {
           const entry = { run, delayMs };
           timers.add(entry);
           return () => { timers.delete(entry); };

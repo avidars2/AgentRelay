@@ -93,6 +93,7 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
       }, ...options.more
     });
     of.onLost = browsers.lost;
+    of.onProven = browsers.proven;
   }
   build();
   // The next start after a crash. The steady clock begins anew, and no timer is left.

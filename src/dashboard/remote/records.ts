@@ -64,7 +64,9 @@ export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "retur
   // A try that counts although its hash gave no answer.
   "unchecked_password" |
   // Whoever holds sessions failed when it was told that this browser lost its place.
-  "session_not_ended";
+  "session_not_ended" |
+  // Something that has to hear of every change threw. It names no browser.
+  "watcher_failed";
 export type Entry = { at: number; event: RemoteEvent; browser: string | null };
 
 export const keptEvents = 200;
@@ -72,7 +74,7 @@ export const keptEvents = 200;
 // of each browser stay, as many as tries lead to a lock. So nobody pushes out what the
 // operator and the machine did, or what another browser did.
 const causedFromAfar: readonly RemoteEvent[] = ["wrong_password", "unchecked_password", "counter_went_back", "link_used_twice",
-  "session_not_ended"];
+  "session_not_ended", "watcher_failed"];
 export const keptOfOne = 5;
 // The entries that stay, oldest first. The two kinds of causes have keptEvents places each.
 export function keep<T extends Entry>(entries: readonly T[]): T[] {

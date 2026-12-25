@@ -61,8 +61,8 @@ export type ProofResult = Refused
 
 // The one place that says what a proof is bound to: 32 bytes, whose request it is, and what
 // has to go on for it. Should connections break while the operator looks at the prompt of a
-// phone, only this changes.
-function bindingOf(channel: ProofChannel): { bytes: Uint8Array; owner: object; still: () => boolean } {
+// phone, only this changes. An enrolment asks it too.
+export function bindingOf(channel: ProofChannel): { bytes: Uint8Array; owner: object; still: () => boolean } {
   return { bytes: channel.handshake, owner: channel, still: () => channel.isOpen() };
 }
 
