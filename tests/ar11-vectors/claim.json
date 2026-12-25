@@ -9,90 +9,173 @@
  "knock": "2b57ace15faee8c364fb7d55972e969da1186dc41b8eeba89867bb04a22de8ab",
  "knockShown": "K1es4V-u6MNk-31Vly6WnaEYbcQbjuuomGe7BKIt6Ks",
  "knockDigest": "a1fb1043e8e37c04e9566d3e204b337dc3a3fa167af2c4749348aec9d6c7472c",
+ "browserOffers": ["agentrelay.channel.1", "eMsCTxpHykB6ATgfNMwzxqyhN5Zpy0fjRO3cpj77Lmo", "K1es4V-u6MNk-31Vly6WnaEYbcQbjuuomGe7BKIt6Ks"],
  "claims": [
   {
    "name": "The claim",
    "check": null,
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "4669241e8924ad836ca0d82a545d9f66b06585f77c69fbfc08dfe760396fe1859e8de59d97da113c6bb5d57036f78038cbb8e977d624a2510720ddda9a942e00"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "The last millisecond",
    "check": null,
    "now": 1900000029999,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "4669241e8924ad836ca0d82a545d9f66b06585f77c69fbfc08dfe760396fe1859e8de59d97da113c6bb5d57036f78038cbb8e977d624a2510720ddda9a942e00"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "The claim with takeover",
+   "check": null,
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYVvVvgsD4a14FghbtwzlrfGUkwpNSiC10IH-p-J9EI7XZ-zPxqny2pjHp9O3OT-niCkEoCxfWFIx9wMLEgUM9Qf9EtdYX5FNSPwdmL_3VzWuAQE"
+   ]
+  },
+  {"name": "No header", "check": "C0", "now": 1900000000000, "used": false, "headers": []},
+  {
+   "name": "The header twice",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA",
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "One letter short",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQ"
+   ]
+  },
+  {
+   "name": "Padded",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA="
+   ]
+  },
+  {
+   "name": "Another spelling of the same bytes",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQB"
+   ]
+  },
+  {
+   "name": "Takeover is 2",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYS9PvdoCATbCNNbQH4q3lMnyV9nS2bY8tYbEimGU1GiXeEFHS9gXzbiPME19Kt6q-VNSqF0FxuKRTfun8yaJEA79EtdYX5FNSPwdmL_3VzWuAQI"
+   ]
+  },
+  {
+   "name": "Order: the form before the room",
+   "check": "C0",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYeDdMxRSra8uzHFQHq3C4D9xE-8vRBf6vVICRanB7x1Kkyl64_aHN6HuVU86R9pE9GGxql4ZZNvEEdM2bXpsZwP9EtdYX5FNSPwdmL_3VzWuAQI"
+   ]
+  },
+  {
+   "name": "Order: the room before the HMAC",
+   "check": "C1",
+   "now": 1900000000000,
+   "used": false,
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYJGOK3uQJHZDAYmTpxFt_kf9RuL2XTTIIdymOqpNtuEZrvVqd11mTC3WRFQKBvHea5TY5b5GOy2hqsEEO_IZewv9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the HMAC before the end",
+   "check": "C2",
+   "now": 1900000030000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYEUG6x4Q-J717y6Y81JOTKX1YG1Vpt4Z9wSLC1XmyNe86gC4e3fz3BdXV7PGf3wIiPokMFc_ZDUE-wZk77LvbgT9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the end before the signature",
+   "check": "C3",
+   "signedAs": {"relayName": "agents.example.org"},
+   "now": 1900000030000,
+   "used": false,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
+  },
+  {
+   "name": "Order: the signature before the list of used ones",
+   "check": "C4",
+   "signedAs": {"relayName": "agents.example.org"},
+   "now": 1900000000000,
+   "used": true,
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "A room that is not configured",
    "check": "C1",
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "66c01f8bc23fde90ac14770169c4c4d7593ff3847420a1fe3281bc13646c69e3",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "fd22a827004f64cb0ae1c99d116d1c907d0a638e9a4eaac82e873e047e9a5c506f2ca9f34a175adac57a15590de6bcd76ba87c325391305a9a0364e20db2a30d"
+   "headers": [
+    "ZsAfi8I_3pCsFHcBacTE11k_84R0IKH-MoG8E2RsaePPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYf0iqCcAT2TLCuHJnRFtHJB9CmOOmk6qyC6HPgR-mlxQbyyp80oXWtrFehVZDea812uofDJTkTBamgNk4g2yow39EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "A challenge with a wrong HMAC",
    "check": "C2",
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845660",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "4506eb1e10f89ef5ef2e98f3524e4ca5f5606d55a6de19f7048b0b55e6c8d7bcea00b87b77f3dc175757b3c67f7c0888fa2430573f643504fb0664efb2ef6e04"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYEUG6x4Q-J717y6Y81JOTKX1YG1Vpt4Z9wSLC1XmyNe86gC4e3fz3BdXV7PGf3wIiPokMFc_ZDUE-wZk77LvbgT9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "A challenge with a later end than the relay gave",
    "check": "C2",
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad31bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "eb37e5b8dea666cf76d6b2d3c338b2e19f98c7e802f59dbee92b7dda8ff60b31ef24e868cd57e40b77add84767c74f7dc256d7e1a664428862ae6b77c4062201"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTG_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYes35bjepmbPdtay08M4suGfmMfoAvWdvukrfdqP9gsx7yToaM1X5At3rdhHZ8dPfcJW1-GmZEKIYq5rd8QGIgH9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "The challenge has ended",
    "check": "C3",
    "now": 1900000030000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "4669241e8924ad836ca0d82a545d9f66b06585f77c69fbfc08dfe760396fe1859e8de59d97da113c6bb5d57036f78038cbb8e977d624a2510720ddda9a942e00"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed by another room's owner",
    "check": "C4",
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "06ed59be69502b99b40f89335ab3306ec5125df99b930cd29ceb20b6c1786c137f3024727d785e5f17ae14a7fba05b9a32c08e6ed042d5c08457291674c35d07"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYQbtWb5pUCuZtA-JM1qzMG7FEl35m5MM0pzrILbBeGwTfzAkcn14Xl8XrhSn-6BbmjLAjm7QQtXAhFcpFnTDXQf9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed for another name",
@@ -100,12 +183,9 @@
    "signedAs": {"relayName": "agents.example.org"},
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "983ce49475b6b18affdea172d61011a168735c898d8d19efe2b41c0f92e5992c138a6b5ef8a1a727bcddba96b92cd13c35557cefc7d1b2bf01d713c4f76df90e"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZg85JR1trGK_96hctYQEaFoc1yJjY0Z7-K0HA-S5ZksE4prXvihpye83bqWuSzRPDVVfO_H0bK_AdcTxPdt-Q79EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed for another port",
@@ -113,12 +193,9 @@
    "signedAs": {"relayName": "agents.example.com:8443"},
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "9a02b386d36209cc3349c460d946b27062641294dc10a7b206f798e062c4f2639f78fd3d22f09d299ee21596d9a142a16e2dd813350fd30f368ce1b29ebbb301"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYZoCs4bTYgnMM0nEYNlGsnBiZBKU3BCnsgb3mOBixPJjn3j9PSLwnSme4hWW2aFCoW4t2BM1D9MPNozhsp67swH9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed with takeover",
@@ -126,12 +203,9 @@
    "signedAs": {"takeover": 1},
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "5bd5be0b03e1ad7816085bb70ce5adf194930a4d4a20b5d081fea7e27d108ed767eccfc6a9f2da98c7a7d3b7393fa7882904a02c5f585231f7030b12050cf507"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYVvVvgsD4a14FghbtwzlrfGUkwpNSiC10IH-p-J9EI7XZ-zPxqny2pjHp9O3OT-niCkEoCxfWFIx9wMLEgUM9Qf9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed for another version",
@@ -139,12 +213,9 @@
    "signedAs": {"version": 2},
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "c5c8b13e54a7b932de66bc373bd5f48387e44d39c870788556012afcadfb8c17e637ea50d8641afed2bef7bd5a08f0fec48442dba08906f898ac958d15a3a10a"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYcXIsT5Up7ky3ma8NzvV9IOH5E05yHB4hVYBKvyt-4wX5jfqUNhkGv7Svve9Wgjw_sSEQtugiQb4mKyVjRWjoQr9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "Signed by another process",
@@ -152,24 +223,18 @@
    "signedAs": {"process": "b78560e947cd5bed0493c8410884be59"},
    "now": 1900000000000,
    "used": false,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "1955b83ef876acfc5d6be26f3fd2b9edda19b63b9c8ccf393db1021e0d4012b4f57c5e7bd87df08b592e8bf8e63661e3e45d706bcdd35647bbea9f720a4dde0b"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYRlVuD74dqz8XWvibz_Sue3aGbY7nIzPOT2xAh4NQBK09Xxee9h98ItZLov45jZh4-RdcGvN01ZHu-qfcgpN3gv9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   },
   {
    "name": "A challenge that was used",
    "check": "C5",
    "now": 1900000000000,
    "used": true,
-   "roomPublic": "80166b97cb3f24678ef322fc2acc5575a30aed501eb2226ce861c31acfcecbc8",
-   "challenge": "cf969f1bcc1833cb53221676dc81c8f5000001ba60d3ad30bf2409b530d967a41f8b5bbd60afff26ba0e3760091fe77a67f9f14947845661",
-   "process": "fd12d7585f914d48fc1d98bff75735ae",
-   "version": 1,
-   "takeover": 0,
-   "signature": "4669241e8924ad836ca0d82a545d9f66b06585f77c69fbfc08dfe760396fe1859e8de59d97da113c6bb5d57036f78038cbb8e977d624a2510720ddda9a942e00"
+   "headers": [
+    "gBZrl8s_JGeO8yL8KsxVdaMK7VAesiJs6GHDGs_Oy8jPlp8bzBgzy1MiFnbcgcj1AAABumDTrTC_JAm1MNlnpB-LW71gr_8mug43YAkf53pn-fFJR4RWYUZpJB6JJK2DbKDYKlRdn2awZYX3fGn7_Ajf52A5b-GFno3lnZfaETxrtdVwNveAOMu46XfWJKJRByDd2pqULgD9EtdYX5FNSPwdmL_3VzWuAQA"
+   ]
   }
  ]
 }

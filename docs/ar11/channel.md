@@ -11,19 +11,30 @@ Nothing in the product uses this yet. So far there are this document, the shared
 values in [`channel.ts`](../../dashboard/src/live/contracts/channel.ts) and the
 [test vectors](#test-vectors).
 
-**P1** to **P9** mark places where the design allowed two readings. Where one of
-them is stricter, this document takes it. They are listed under
+Three things on the way through the relay are still missing, and the step that builds
+the relay adds them: the path and the form of the answer when a service asks for a
+challenge (**P11**), the envelope around the frames between relay and service, and the
+close codes.
+
+**P1** to **P11** mark places where the design allowed two readings. Where one of
+them is stricter, this document takes it, except at P6. They are listed under
 [points to confirm](#points-to-confirm).
 
 ## Rules for the whole document
 
-- All numbers in frames are unsigned and big-endian. `||` joins bytes.
+- All numbers are unsigned and big-endian. X25519 and Ed25519 keys and signatures are
+  the bytes of RFC 7748 and RFC 8032. `||` joins bytes.
+- Bytes in a header are written in base64url without padding. A receiver refuses any
+  other spelling of the same bytes: padding, another length, or unused bits at the
+  end that are not 0. 32 bytes make 43 characters.
 - Sizes of frames are those of the **sealed** frame, unless the text says body.
 - Times are whole milliseconds.
 - Both ends watch two clocks: the wall clock, and a steady clock that nobody can
   set. *Time since* an event is the larger of what the two clocks say, and a
   negative result counts as 0. A phone's steady clock may stop while it sleeps,
   and its wall clock may be set back, so neither is enough alone.
+- Handshake messages and frames are binary WebSocket messages. A text message ends the
+  connection at any time.
 - The first error ends the connection. Nothing is retried or skipped, the other
   side is told no cause, and the keys are dropped.
 
@@ -32,7 +43,8 @@ them is stricter, this document takes it. They are listed under
 | Name | Value | Meaning |
 | --- | --- | --- |
 | `channelVersion` | 1 | It is part of the labels below. Nothing is negotiated |
-| `handshakeMs` | 10,000 | The whole handshake must end within this time |
+| `handshakeMs` | 10,000 | Longest time from the opening of the WebSocket until message 3 was sent or, at the service, has passed its checks. Each end watches it for itself |
+| `rememberedKeys` | 4,096 | Digests of its own ephemeral keys that the service keeps |
 | `tagBytes` | 16 | Tag of AES-GCM at the end of each sealed text |
 | `headerBytes` | 5 | Kind and `seen` |
 | `smallestFrame` | 21 | Header and tag. Only the welcome is this small |
@@ -46,11 +58,12 @@ them is stricter, this document takes it. They are listed under
 | `reportBytes` | 131,070 | Two full frames. The browser reports at this many bytes |
 | `reportFrames` | 512 | The browser reports at this many frames |
 | `reportMs` | 10,000 | The browser reports after this time |
-| `unopenedBytes` | 2,359,296 | A browser that has received more than this and not opened it ends the connection. It is 2.25 MiB, nine windows |
+| `unopenedBytes` | 2,359,296 | Sealed bytes of the frames that a browser has received and not finished opening. Above it the browser ends the connection. It is 2.25 MiB, nine windows |
 | `lastFrame` | 1,048,575 | Highest number of a frame in one direction. **P1** |
 | `beatMs` | 20,000 | Time between two beats of the service |
 | `ageMs` | 60,000 | Three beats. The bound for an age |
 | `largeAgeMs` | 120,000 | Six beats. The browser's bound while a large message arrives |
+| `pauseMs` | 60,000 | Longest pause since an end last sent, see rule N5 |
 | `challengeMs` | 30,000 | Life of a challenge of the relay |
 
 The labels are ASCII, and one zero byte follows each of them where it is used:
@@ -94,7 +107,8 @@ algorithms that somebody could force. A browser without X25519 is refused.
 | Two ephemeral keys | X25519, one from each end for each connection | Memory | Only the public halves, in messages 1 and 2 |
 | Two transport keys | AES-256, one for each direction | Memory of both ends | |
 
-The room key and the knock belong to the [place at the relay](#the-claim). They
+The room key belongs to the [claim](#the-claim), and the knock to the
+[way of a browser through the relay](#how-a-browser-reaches-its-service). They
 open and seal nothing.
 
 ### Prologue
@@ -130,7 +144,7 @@ A nonce has 12 bytes: 4 zero bytes and the counter in 8 bytes.
 
 ### The three messages
 
-Each is one binary WebSocket message. Payloads are empty.
+Each is one WebSocket message. Payloads are empty.
 
 **Message 1, browser to service, 48 bytes**
 
@@ -161,7 +175,9 @@ secret and names this one connection, and both ends give it out for #49.
 
 ### Checks of the handshake
 
-The receiver of a message checks in this order.
+The receiver of message 1 or 2 checks in the order H1, H2, H3. Message 3 has two tags,
+and the first covers the key that the X25519 needs. So its order is H1, H3 for the first
+48 bytes, H2, H3 for the last 16, H4.
 
 | # | Check | On failure |
 | --- | --- | --- |
@@ -179,7 +195,7 @@ own key then.
 
 ## Sealed frames
 
-After message 3 each binary WebSocket message is one frame. It is the AES-256-GCM
+After message 3 each WebSocket message is one frame. It is the AES-256-GCM
 of header and body, with the tag at the end and no associated data.
 
 | Offset | Bytes | Field | Content |
@@ -204,7 +220,8 @@ the window and for reports as every frame does.
 
 **Parts.** A message of the service with more than 65,514 bytes is cut into full
 parts and one last part of at least one byte. It can be cut in only one way. All
-parts carry the same `seen`. Parts of two messages never mix. The receiver joins the
+parts carry the same `seen`. The receiver does not check that they do: check 4 is enough.
+Parts of two messages never mix. The receiver joins the
 bodies and checks the UTF-8 only then, because a cut can go through a letter. A
 message of 1,048,576 bytes makes 17 parts: 16 full ones and a last with 352 bytes. A
 part that would make the joined message larger ends the connection.
@@ -213,10 +230,11 @@ part that would make the joined message larger ends the connection.
 [`wire.ts`](../../dashboard/src/live/contracts/wire.ts). The reasons in a sealed
 `bye` are `expired`, `shutdown`, `slow`, `tabs`, `busy`, `locked`, `revoked`,
 `removed`, `signed_out`, `off` and `idle`. Only a sealed `bye` is a goodbye of the
-service. A closed socket alone says nothing about it.
+service. A closed socket alone says nothing about it. A sender writes no byte order mark
+at the start of a text, because some decoders remove it silently.
 
 **No compression**, neither before sealing nor by the WebSocket. It would show
-content through sizes.
+content through sizes. Neither end offers or accepts `permessage-deflate`.
 
 | What a relay does | What happens |
 | --- | --- |
@@ -230,7 +248,18 @@ Each end has one queue for each connection, in the order in which messages are
 handed over. It takes the next number, seals, sends, and only then takes the next
 message. Web Crypto promises no order when several seals start together. After an
 error or a close nothing in the queue is sent, and a seal that fails ends the
-connection. Opening is strictly one frame after another too.
+connection.
+
+A message takes its place in the queue in the same turn in which its `seen` is read. At the
+browser that is the press for an action, and at the service the moment when a view, a reply or
+a beat is made. If it joined later, a message with a newer `seen` could leave before it. Then
+`seen` would fall, and check 4 would end the connection. So asynchronous work is done
+before `seen` is read or after the place is taken. Nothing holds the queue while the page
+waits for the operator, for example for a passkey, or no beat would be answered. What he then
+gives is a new message with a `seen` of its own. Beats of the service wait their turn in this
+queue too, also behind a full window.
+
+Opening is strictly one frame after another too.
 
 ## The window and reports
 
@@ -241,6 +270,8 @@ most 1,024 frames. Otherwise the connection waits. It is not closed for that.
 
 **A report** is the text `{"type":"beat"}`, exactly these 15 bytes, so 36 sealed. What
 it reports is its `seen`. The answer to a beat is the same text and is therefore a report too.
+The browser answers a beat before it looks whether a report is due, so a beat that comes at
+that moment gives one message.
 
 The browser keeps `reported`: the highest `seen` among the frames it has sent or that
 wait in its queue. A frame that is dropped from the queue no longer counts. It looks
@@ -252,9 +283,7 @@ as one of these is true:
 - at least 10,000 ms have passed since the first of them was opened
 
 An action carries the `seen` of its press. Frames opened after the press stay
-unreported and go on counting. An action takes its place in the queue at the press.
-If it joined later, a newer report could leave before it. Then `seen` would fall, and
-check 4 would end the connection.
+unreported and go on counting.
 
 Two full frames are exactly 131,070 bytes. The window holds four, so the report leaves
 when half of it is used.
@@ -274,10 +303,13 @@ sends the beats from the welcome until the door has started, and the door from t
 A page that waits for its first view, a locked page and an enrolment therefore stay
 connected.
 
-Before the door has started, the channel takes every `beat` of the browser for itself.
-Eight may come at once, and one more is earned every 5,000 ms of the steady clock
-(**P2**), up to eight. One beat beyond that ends the connection, so the ninth at once
-does. After the door has started there is no such rate.
+Before the door has started, the channel takes every `beat` of the browser for itself. Eight
+may come at once, and one more for every 5,000 ms of the steady clock (**P2**). The count is
+a store that starts with eight and is never above eight. It fills evenly, a fifth of a beat
+in each second, and a remainder is kept. Each beat takes one, and a beat that finds less
+than one ends the connection. So the ninth at once does. Only the exact 15 bytes are a beat
+here. Another spelling of the same JSON is one of the texts that end the connection. After
+the door has started there is no such rate.
 
 ### What a browser may send before its first view
 
@@ -290,7 +322,7 @@ does. After the door has started there is no such rate.
 
 `beat` always passes, at the rate above. Everything else ends the connection, also
 `resync`, `history` and the kinds of another row. An `intent` may be as large as
-always, the others have at most 8,192 bytes. A browser may send at most 32 texts
+always, the others have a body of at most 8,192 bytes. A browser may send at most 32 texts
 before its first view, beats not counted. This table is not in the vectors.
 
 No view and no history leaves before the door has started. The door decides about an
@@ -325,10 +357,10 @@ They run in this order. The number is the one that the vectors name.
 | 4 | `seen` is not below the last one received and not above the number of frames sent | yes | yes |
 | 5 | `seen` is not 0 | yes | no |
 | 6 | `age(seen)` is at most the bound | 60,000 | its bound at this moment |
-| 7 | The frame now counts as opened, and its body is used. Ends if the joined message is larger than 1,048,576 bytes, if it is no UTF-8, or at a beat beyond the rate | yes | yes |
+| 7 | The frame now counts as opened. The message with this part has at most 1,048,576 bytes. When it is complete, it is UTF-8. Before the first view it is one of the texts that may pass, within the rate and the limits | yes | yes |
 
-An age equal to the bound passes. One millisecond more does not. The place of the last
-three errors in check 7 is **P3**.
+Only after check 7 is the body used. An age equal to the bound passes. One millisecond more
+does not. That these errors belong to check 7 is **P3**.
 
 ### The browser's bound and deadline
 
@@ -366,8 +398,15 @@ action that has started and hangs is not stopped by any of this.
 3. The queue above gives each frame its number, and each direction has its own key.
 4. A connection ends before frame 1,048,576 of either direction. That is below 2^32
    blocks of AES for one key. There is no rekeying.
-5. Before it seals, an end closes the connection if more than 60,000 ms have passed since
-   it last sent something. An open connection sends about every 20 seconds.
+5. **N5.** Before it seals, an end closes the connection if more than 60,000 ms have passed
+   since it last sent something. Exactly 60,000 ms pass. The time starts with the last
+   handshake message that this end sent. An open connection sends about every 20 seconds.
+
+An end that reaches its last frame or fails N5 closes without a word. It can seal no `bye`.
+
+The browser's longer bound does not lift N5 (**P10**). While a large message arrives, the
+browser reports at most 10 seconds after each frame that it opens. It is silent for more
+than a minute only if nothing has arrived for about 50 seconds.
 
 Only the service's fresh key stops a replayed handshake. If it repeated its ephemeral
 key, a relay could replay messages 1 and 3 of an old connection, and both transport keys
@@ -376,7 +415,7 @@ keys and ends remote access with an error if one comes again.
 
 **Not protected:** a saved state of a running machine that is brought back. Its memory
 returns with live keys and counters, and it can seal another frame under a used number.
-Rule 5 catches this only if more than a minute has passed. Two running copies of one
+N5 catches this only if more than a minute has passed. Two running copies of one
 process also have the same process id, so neither gives way at the relay. A machine that
 was shut down before it was saved is safe.
 
@@ -395,9 +434,9 @@ It has 32 bytes and is written as 43 characters of base64url without padding.
 
 | Offset | Bytes | Content |
 | --- | --- | --- |
-| 0 | 16 | random |
-| 16 | 8 | its end, 30,000 ms ahead, in milliseconds since 1970 by the relay's wall clock (**P6**) |
-| 24 | 32 | HMAC-SHA-256 over the first 24 bytes, under a key that the relay draws at each start |
+| 0 | 16 | `random` |
+| 16 | 8 | `end`, 30,000 ms ahead, in milliseconds since 1970 by the relay's wall clock (**P6**) |
+| 24 | 32 | `mac`, HMAC-SHA-256 over the first 24 bytes, under 32 random bytes that the relay draws at each start |
 
 The relay stores nothing for it. The answer has `Cache-Control: no-store`, or a proxy
 could hand out a used one. To the service the challenge is 56 bytes without a meaning.
@@ -421,30 +460,66 @@ could hand out a used one. To the service the challenge is 56 bytes without a me
 if the port is not 443. Both ends take it from their configuration and never from a
 request. It keeps a false relay from passing on a challenge of the real one.
 
-The service then opens a WebSocket with the subprotocol `agentrelay.room.1` and hands
-over room public key, challenge, signature, process id, version and takeover. How these
-fields travel is still open (**P7**). The relay checks in this order and gives the place
-only after the last check:
+**The fields of a claim.** The service asks for a WebSocket with the subprotocol
+`agentrelay.room.1`. The upgrade request carries the claim in one header,
+`x-agentrelay-claim`. Its value is base64url of these 170 bytes, so 227 characters.
+
+| Offset | Bytes | Content |
+| --- | --- | --- |
+| 0 | 32 | `roomPublic`, the room public key |
+| 32 | 56 | `challenge`, as the relay gave it |
+| 88 | 64 | `signature` |
+| 152 | 16 | `process`, the process id |
+| 168 | 1 | `version` |
+| 169 | 1 | `takeover` |
+
+Nothing of the claim comes in a WebSocket message (**P7**). The relay checks before it answers
+the upgrade, in this order, and a claim that fails gets an ordinary refusal. So no stranger
+holds a socket while the relay waits for him.
 
 | # | Check |
 | --- | --- |
+| C0 | The header is there exactly once, has 227 characters in the one right spelling, and takeover is 0 or 1 |
 | C1 | The hash of the room public key is a workspace id in its configuration |
-| C2 | The HMAC of the challenge is its own |
+| C2 | The HMAC of the challenge is its own, compared in constant time |
 | C3 | The challenge has not ended. At its end it has (**P6**) |
 | C4 | The signature is right, over the relay's own name and the fields as they were sent |
-| C5 | This challenge was not used. A used one is remembered until its end |
+| C5 | This challenge was not used |
+
+A challenge is remembered as used when C0 to C5 have passed, and until its end. One that
+failed an earlier check is not remembered, or strangers could fill the relay's memory.
+
+A log or a monitoring library near the relay may record the header. It then holds the room
+public key, which opens nothing, and a signature over a challenge that was used.
 
 **When the room is taken.** With takeover the present holder is closed as "replaced".
 Without it the claim succeeds only if the room is empty or its holder has the same process
-id. A replaced service does not take over again until it is started anew.
+id. A replaced service does not take over again until it is started anew. "Replaced" names the
+process id of the new holder. A service that finds its own there was replaced by its own newer
+connection and ignores it.
 
 **Versions.** If the service's channel version differs from the browser's, the relay may
 tell a browser with a valid knock. A relay can forge this hint, so it decides nothing.
+It refuses no claim because of the version.
 
-**The knock.** A browser shows the relay 32 random bytes, its knock, and the relay compares
-their SHA-256 with the digests that the service gave it. The hash is over the 32 bytes and
-not over their text (**P8**). The service knows which browser key belongs to which digest,
-see H4.
+## How a browser reaches its service
+
+A browser has 32 random bytes from its enrolment, its *knock*. It asks the relay for a
+WebSocket and offers exactly three subprotocols in this order:
+
+1. `agentrelay.channel.1`
+2. the workspace id, 43 characters
+3. the knock, 43 characters
+
+They are never in the address, because hosts log addresses. The relay takes the 32 bytes of
+the knock and compares their SHA-256 with the digests that the service gave it for this
+room. The hash is over the bytes and not over their text (**P8**). If the knock is known, the
+service is connected and the origin is that of the page, the relay accepts and answers with
+the first name only. If one of the three is wrong it gives the same 403, so nobody learns which.
+Nothing reaches the service then. The limits of the relay come with the step that builds it.
+
+The relay tells the service the digest with each new browser. The service knows which browser
+key belongs to which digest, see H4. An enrolment offers `agentrelay.enrol.1` as the first name.
 
 ## What the relay sees
 
@@ -466,7 +541,7 @@ There is no padding.
 | --- | --- | --- |
 | Service key | Stays sealed | The thief can pose as the service to browsers if he also controls the relay or has the room key. He then also reads what the operator types, in #49 the password too. He cannot pose as a browser |
 | Browser key | Stays sealed | With its knock he is that browser until it is removed at the machine. He cannot pose as the service |
-| Both | Stays sealed | Both of the above |
+| Both | Stays sealed | Both of the above, and so a full man in the middle |
 | Keys of an open connection | That connection only | That connection only |
 | Knock | Nothing | He can use up the attempts of that one browser. No view, no action |
 | Room public key | Nothing | Nothing. It still belongs in no log |
@@ -498,7 +573,7 @@ They are in [`tests/ar11-vectors`](../../tests/ar11-vectors). All keys are made 
 | `handshake.json` | One handshake with every value, and messages that must fail with H1 to H4 |
 | `frames.json` | Frames of that connection in both directions with a message of 1 MiB, and frames that must fail |
 | `rules.json` | Window, reports, beats and delay, as events with two clocks |
-| `claim.json` | Workspace id, signed bytes, knock, and claims that must fail with C1 to C5 |
+| `claim.json` | Workspace id, signed bytes, the header of a claim, what a browser offers, and claims that must fail with C0 to C5 |
 
 An implementation passes when it gives every value and refuses every bad input at the
 number that is named.
@@ -511,14 +586,14 @@ number of frames the receiver had sent. Their age is 0.
 **One fault each.** `madeWith` and `signedAs` hold the value with which a bad message or claim
 would have been right. A second value of `serviceEphemeral` is that of the receiving service.
 
-**Rules.** `at` is what the wall clock and the steady clock show since message 3 was
-sent. At each event the clocks are set first, then the browser looks at its deadline, then
-the event happens, then the browser looks whether a report is due. `times` repeats an event at the
-same moment.
+**Rules.** `at` is what the wall clock and the steady clock show since this end sent its
+last handshake message: message 3 at the browser, message 2 at the service. At each event
+the clocks are set first, then the browser looks at its deadline, then the event happens,
+then the browser looks whether a report is due. `times` repeats an event at the same moment.
 
 | Event | At | Meaning |
 | --- | --- | --- |
-| `frame` | both | A frame arrives. `tag: false` means that its tag is wrong, and `beat` that its text is a beat |
+| `frame` | both | A frame arrives. `tag: false` means that its tag is wrong, and `beat` that its text is a beat, which a browser answers |
 | `time` | browser | Only the clocks change |
 | `say` | browser | A message is handed over |
 | `hold`, `release` | browser | The queue stops, or goes on and leaves |
@@ -526,13 +601,23 @@ same moment.
 | `send` | service | The service tries to send a frame. One that must wait is not kept |
 | `door` | service | The door has started |
 
-`then` is the result. `end` is the number of the failed check, and `by` says which rule it was.
-`deadline` is check 6 without a frame. `reports` lists the `seen` of each report that the
-browser hands to its queue, `left` those of all messages that leave it, `seen` that of the
-message handed over, and `message` the size of a finished message.
+`then` is the result. `end` is the number of the failed check or N5, and `by` says which
+rule it was: `size`, `tag`, `kind`, `seen`, `age`, `deadline`, `messageBytes`, `beats` or
+`pause`. `deadline` is check 6 without a frame. `answer` is the `seen` of the answer to a
+beat. `reports` lists the `seen` of each report that the browser hands to its queue, `left`
+those of all messages that leave it, `seen` that of the message handed over, and `message`
+the size of a finished message.
 
-The order in which several connections send is not in the vectors, and neither are the times
-of beats and rule 5 for nonces.
+**Not in the vectors.** The step that builds the channel tests these:
+
+- the times of beats, and the end when two were not answered
+- `handshakeMs`, `unopenedBytes` and text messages of the WebSocket
+- the 32 texts, the 8,192 bytes and the kinds before the first view
+- UTF-8 that is wrong only after the parts are joined
+- the digests of old ephemeral keys, and a browser key with the knock of another browser (H4)
+
+The relay's step tests how a room is taken and what a browser is refused for. The order in which
+several connections send is no part of the protocol.
 
 **Enrolment.** `enrol` in `handshake.json` is the place for the `XKpsk3` vectors of
 [#49](https://github.com/avidars2/AgentRelay/issues/49). It is empty.
@@ -558,16 +643,19 @@ compares the numbers of this document with `channel.ts`.
 
 ## Points to confirm
 
-The design allowed two readings at these points. Where one is stricter, it stands above.
+The design allowed two readings at these points. Where one is stricter, it stands above, except
+at P6. P1, P7 and P9 are decided.
 
 | # | Point | Taken | The other reading |
 | --- | --- | --- | --- |
-| P1 | Last frame. One place says at most 2^20, another that the connection ends before frame 2^20 | The highest number is 1,048,575 | 1,048,576 |
+| P1 | Decided. Last frame. One place says at most 2^20, another that the connection ends before frame 2^20 | The highest number is 1,048,575 | 1,048,576 |
 | P2 | Clock for the rate of early beats | The steady clock alone. A wall clock that is set ahead earns nothing | The larger of both, as for ages |
 | P3 | Number of the check for a message that is too large, for bad UTF-8 and for a beat too many. The table of checks named none | 7, the use of the body | 3 for the message that is too large. It ends the connection either way |
 | P4 | The longer bound at exactly 60,000 ms after the last part | It is over | It still holds, as an age of 60,000 ms passes |
 | P5 | A frame with a newer `seen` arrives after the deadline, but before the timer ran | The connection ends | The frame moves the deadline |
-| P6 | The end of a challenge: unit and last moment | Milliseconds since 1970. At its end it is over | Seconds, or valid at its end too |
-| P7 | How the fields of a claim travel. The design says "in" the WebSocket | Open until the relay is built. The place is given only after all checks | In the subprotocol header of the upgrade, or as the first message |
+| P6 | The end of a challenge: clock, unit and last moment. The design names no clock | The relay's wall clock in milliseconds, over at its end. **Not the safer reading.** If this clock is set back after a used challenge was forgotten, a recorded claim is valid again | The relay's steady clock since its start, for the end and for forgetting. Bytes and vectors stay as they are. This is the advice, and it waits for the designer |
+| P7 | Decided. How the fields of a claim travel. The design says "in" the WebSocket | In one header of the upgrade request | As the first message. Strangers could then fill waiting places |
 | P8 | What the digest of a knock is over | The 32 bytes | The text of 43 characters |
-| P9 | Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
+| P9 | Decided. Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
+| P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms. The design gives N5 as a guard for a restored machine and names no exception |
+| P11 | Path and form of the answer that gives a challenge | Open until the relay is built | |

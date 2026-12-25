@@ -13,7 +13,7 @@ import * as channel from "../dashboard/src/live/contracts/channel.js";
 import { limits } from "../dashboard/src/live/contracts/wire.js";
 import { requestFrameSize } from "../src/dashboard/host/channels.js";
 
-const { ageMs, kinds, labels, largeAgeMs, lastFrame, sizes } = channel;
+const { ageMs, kinds, labels, largeAgeMs, lastFrame, pauseMs, sizes } = channel;
 const read = <T>(name: string) => JSON.parse(readFileSync(`tests/ar11-vectors/${name}.json`, "utf8")) as T;
 const hex = (text: string) => Buffer.from(text, "hex");
 const sha256 = (...data: Buffer[]) => createHash("sha256").update(Buffer.concat(data)).digest();
@@ -21,11 +21,12 @@ const nothing = Buffer.alloc(0);
 
 // The first failed check, by the number in the document.
 class Failed extends Error {
-  constructor(readonly check: string | number) { super(`check ${check}`); }
+  constructor(readonly check: string | number, readonly by = "") { super(`check ${check} ${by}`); }
 }
-const failure = (run: () => unknown) => {
+const failure = (run: () => unknown) => refusal(run)?.check ?? null;
+const refusal = (run: () => unknown) => {
   try { run(); } catch (error) {
-    if (error instanceof Failed) return error.check;
+    if (error instanceof Failed) return error;
     throw error;
   }
   return null;
@@ -34,9 +35,17 @@ const failure = (run: () => unknown) => {
 test("the document, the shared values and the frames of #47 name the same numbers", () => {
   const text = readFileSync("docs/ar11/channel.md", "utf8");
   const rows = new Map([...text.matchAll(/^\| `(\w+)` \| ([\d,]+) \|/gm)].map(row => [row[1], Number(row[2]!.replaceAll(",", ""))]));
-  const { channelVersion, handshakeMs, tagBytes, headerBytes, beatMs, reportMs, challengeMs } = channel;
-  assert.deepEqual(Object.fromEntries(rows), { channelVersion, handshakeMs, tagBytes, headerBytes, ...sizes, reportMs,
-    lastFrame, beatMs, ageMs, largeAgeMs, challengeMs });
+  const { channelVersion, handshakeMs, rememberedKeys, tagBytes, headerBytes, beatMs, reportMs, challengeMs } = channel;
+  assert.deepEqual(Object.fromEntries(rows), { channelVersion, handshakeMs, rememberedKeys, tagBytes, headerBytes,
+    ...sizes, reportMs, lastFrame, beatMs, ageMs, largeAgeMs, pauseMs, challengeMs });
+  const fields = (heading: string) => [...text.split(heading)[1]!.split("\n\n")[1]!.matchAll(/^\| (\d+) \| (\d+) \| `(\w+)`/gm)]
+    .map(row => [Number(row[1]), row[3], Number(row[2])]);
+  const placed = (table: Record<string, number>) => {
+    let offset = 0;
+    return Object.entries(table).map(([name, size]) => [(offset += size) - size, name, size]);
+  };
+  assert.deepEqual(fields("**The fields of a claim.**"), placed(channel.claimSizes));
+  assert.deepEqual(fields("**The challenge.**"), placed(channel.challengeSizes));
   for (const [name, label] of Object.entries(labels)) assert.ok(text.includes(`| \`${name}\` | \`${label}\` | ${label.length} |`), name);
   for (const [name, kind] of Object.entries(kinds)) assert.ok(text.includes(`| ${kind} | \`${name}\` |`), name);
   assert.ok(text.includes(`exactly ${channel.handshakeSizes.slice(0, 2).join(", ")} or ${channel.handshakeSizes[2]}`));
@@ -45,10 +54,10 @@ test("the document, the shared values and the frames of #47 name the same number
   assert.ok(flowing.includes(`\`bye\` are ${reasons.slice(0, -1).join(", ")} and ${reasons.at(-1)}.`));
   const waiting = [...text.matchAll(/^\| Its first view, with a session \| (.+?) \|/gm)].flatMap(row => row[1]!.split(", "));
   assert.deepEqual(waiting, channel.beforeFirstView.map(kind => `\`${kind}\``));
-  for (const name of [channel.noiseName, channel.beatText, ...Object.values(channel.subprotocols)]) assert.ok(text.includes(`\`${name}\``), name);
-  assert.ok(flowing.includes(`Eight may come at once, and one more is earned every ${channel.earlyBeats.everyMs.toLocaleString("en")} ms`));
+  for (const name of [channel.noiseName, channel.enrolNoiseName, channel.claimHeader, channel.beatText, ...Object.values(channel.subprotocols)]) assert.ok(text.includes(`\`${name}\``), name);
+  assert.ok(flowing.includes(`Eight may come at once, and one more for every ${channel.earlyBeats.everyMs.toLocaleString("en")} ms`));
   assert.equal(channel.earlyBeats.atOnce, 8);
-  assert.ok(flowing.includes(`at most ${channel.earlyTexts.bodyBytes.toLocaleString("en")} bytes. A browser may send at most ${channel.earlyTexts.most} texts`));
+  assert.ok(flowing.includes(`a body of at most ${channel.earlyTexts.bodyBytes.toLocaleString("en")} bytes. A browser may send at most ${channel.earlyTexts.most} texts`));
 
   // What the numbers follow from.
   const around = channel.headerBytes + channel.tagBytes;
@@ -231,11 +240,13 @@ test("the handshake has the bytes of the document", () => {
     assert.deepEqual(pair(end.ck, nothing).map(key => key.toString("hex")), [shake.transport.toService, shake.transport.toBrowser]);
   }
   // The place for #49. Whoever fills it takes this line out and adds a test.
-  assert.deepEqual([shake.enrol.label, shake.enrol.vectors], [labels.enrol, []]);
+  assert.equal(shake.pattern, channel.noiseName);
+  assert.deepEqual([shake.enrol.pattern, shake.enrol.label, shake.enrol.vectors], [channel.enrolNoiseName, labels.enrol, []]);
 });
 
 test("a bad handshake message fails at the check that is named", () => {
   const seen = new Set<string>();
+  assert.equal(shake.mustFail.length, 23);
   for (const bad of shake.mustFail) {
     const { browser, home } = ends(bad.message, bad.serviceEphemeral);
     const bytes = hex(bad.bytes);
@@ -258,14 +269,15 @@ test("a bad handshake message fails at the check that is named", () => {
       assert.doesNotThrow(() => other.read(bytes, other.own.fixed), bad.name);
     }
     if (bad.madeWith?.serviceStatic) {
-      const { sent } = ends(1);
+      const { sent, browser: waiting } = ends(1);
       const other = new End(hex(shake.prologue), { fixed: hex(bad.madeWith.serviceStatic), ephemeral: hex(shake.scalars.serviceEphemeral) },
         hex(shake.points.serviceStatic));
-      // It cannot open message 1, so it goes on as if it had.
+      // It cannot open message 1. It takes the bytes as they came, so only its key is wrong.
       other.peer = sent[0]!.subarray(0, 32);
       other.mix(other.peer);
       other.agree(other.own.fixed, other.peer);
-      other.seal(nothing);
+      other.mix(sent[0]!.subarray(32));
+      assert.deepEqual(other.h, waiting.h);
       assert.deepEqual(other.write(nothing, other.peer), bytes, bad.name);
     }
   }
@@ -295,15 +307,16 @@ function fits(to: To, number: number, kind: number, body: number) {
   return kind === kinds.part ? body === sizes.partBytes : kind === kinds.last && body > 0;
 }
 function checkSeen(to: To, seen: number, last: number, sent: number) {
-  if (seen < last || seen > sent) throw new Failed(4);
-  if (to === "service" && seen === 0) throw new Failed(5);
+  if (seen < last || seen > sent) throw new Failed(4, "seen");
+  if (to === "service" && seen === 0) throw new Failed(5, "seen");
 }
 const largest = { service: sizes.browserFrame, browser: sizes.serviceFrame };
-const checkSize = (to: To, size: number) => { if (size < sizes.smallestFrame || size > largest[to]) throw new Failed(1); };
+const checkSize = (to: To, size: number) => { if (size < sizes.smallestFrame || size > largest[to]) throw new Failed(1, "size"); };
 
 test("the frames of a connection have the bytes of the document", () => {
   const { messages } = read<FramesFile>("frames");
   const counted = { service: 0, browser: 0 };
+  assert.equal(messages.length, 9);
   for (const message of messages) {
     const text = joined(message.pieces);
     assert.equal(text.length, message.bytes, message.name);
@@ -313,12 +326,15 @@ test("the frames of a connection have the bytes of the document", () => {
       const last = i === message.frames.length - 1;
       assert.equal(frame.number, ++counted[message.to]);
       assert.equal(frame.kind, !text.length ? kinds.welcome : last ? kinds.last : kinds.part);
-      const inside = Buffer.concat([Buffer.from([frame.kind, 0, 0, 0, message.seen]),
+      const header = Buffer.from([frame.kind, 0, 0, 0, 0]);
+      header.writeUInt32BE(message.seen, 1);
+      const inside = Buffer.concat([header,
         text.subarray(i * sizes.partBytes, (i + 1) * sizes.partBytes)]);
       const sealed = seal(transport[message.to], frame.number - 1, nothing, inside);
       assert.deepEqual([sealed.length, sha256(sealed).toString("hex")], [frame.sealedBytes, frame.sealedSha256], message.name);
       if (frame.sealed !== undefined) assert.equal(sealed.toString("hex"), frame.sealed);
-      const opened = open(transport[message.to], frame.number - 1, nothing, sealed, 2);
+      const given = frame.sealed === undefined ? sealed : hex(frame.sealed);
+      const opened = open(transport[message.to], frame.number - 1, nothing, given, 2);
       checkSize(message.to, sealed.length);
       assert.equal(opened.readUInt32BE(1), message.seen);
       assert.equal(opened.length - 5, frame.bodyBytes);
@@ -337,6 +353,7 @@ test("the frames of a connection have the bytes of the document", () => {
 test("a bad frame fails at the check that is named", () => {
   const { frames } = read<FramesFile>("frames");
   const seen = new Set<number | null>();
+  assert.equal(frames.length, 34);
   for (const frame of frames) {
     const { to, number } = frame;
     const sealed = frame.sealed !== undefined ? hex(frame.sealed) : seal(transport[to], number - 1, nothing,
@@ -348,7 +365,8 @@ test("a bad frame fails at the check that is named", () => {
       const inside = open(transport[to], number - 1, nothing, sealed, 2);
       if (!fits(to, number, inside[0]!, inside.length - 5)) throw new Failed(3);
       checkSeen(to, inside.readUInt32BE(1), frame.lastSeen, frame.sentByReceiver);
-      try { utf8.decode(inside.subarray(5)); } catch { throw new Failed(7); }
+      // A part may end inside a letter.
+      if (inside[0] !== kinds.part) try { utf8.decode(inside.subarray(5)); } catch { throw new Failed(7); }
     }), frame.check, frame.name);
     seen.add(frame.check);
   }
@@ -371,8 +389,8 @@ const total = (list: { sealed: number }[]) => list.reduce((sum, item) => sum + i
 
 function checkFrame(to: To, event: Rule, number: number, last: number, sent: number) {
   checkSize(to, event.sealed!);
-  if (event.tag === false) throw new Failed(2);
-  if (!fits(to, number, event.kind!, event.sealed! - sizes.smallestFrame)) throw new Failed(3);
+  if (event.tag === false) throw new Failed(2, "tag");
+  if (!fits(to, number, event.kind!, event.sealed! - sizes.smallestFrame)) throw new Failed(3, "kind");
   checkSeen(to, event.seen!, last, sent);
 }
 
@@ -386,11 +404,12 @@ function browserEnd() {
   return (event: Rule) => {
     const now = event.at;
     const age = () => since(now, sentAt[last]!);
-    const bound = large === "arriving" || (large && since(now, large) < ageMs) ? largeAgeMs : ageMs;
-    if (age() > bound) throw new Failed(6);
+    const bound = () => large === "arriving" || (large && since(now, large) < ageMs) ? largeAgeMs : ageMs;
+    if (age() > bound()) throw new Failed(6, "deadline");
     const out: Record<string, unknown> = {};
     const reports: number[] = [];
     const flush = () => queue.splice(0).map(({ seen }) => {
+      if (since(now, sentAt.at(-1)!) > pauseMs) throw new Failed("N5", "pause");
       sentAt.push(now);
       sentSeen = Math.max(sentSeen, seen);
       return seen;
@@ -403,16 +422,17 @@ function browserEnd() {
     for (let round = 0; round < (event.times ?? 1); round++) {
       if (event.do === "frame") {
         checkFrame("browser", event, opened.length + 1, last, sentAt.length - 1);
-        if (since(now, sentAt[event.seen!]!) > bound) throw new Failed(6);
+        if (since(now, sentAt[event.seen!]!) > bound()) throw new Failed(6, "age");
         last = event.seen!;
         opened.push({ number: opened.length + 1, sealed: event.sealed!, at: now });
         size += event.sealed! - sizes.smallestFrame;
-        if (size > sizes.messageBytes) throw new Failed(7);
+        if (size > sizes.messageBytes) throw new Failed(7, "messageBytes");
         if (event.kind === kinds.part) large = "arriving";
         if (event.kind === kinds.last) {
           out.message = size;
           size = 0;
           if (large === "arriving") large = now;
+          if (event.beat) out.answer = say("answer");
         }
       } else if (event.do === "say") out.seen = say(event.name!);
       else if (event.do === "hold") stopped = true;
@@ -434,6 +454,7 @@ function serviceEnd() {
   const sent: { sealed: number; at: Clocks }[] = [];
   const early: number[] = [];
   let [last, received, door] = [0, 0, false];
+  let left: Clocks = [0, 0];
   return (event: Rule) => {
     const now = event.at;
     let out: Record<string, unknown> = {};
@@ -444,17 +465,20 @@ function serviceEnd() {
       } else if (event.do === "send") {
         const unreported = sent.slice(last);
         const room = total(unreported) + event.sealed! <= sizes.windowBytes && unreported.length < sizes.windowFrames;
-        if (room) sent.push({ sealed: event.sealed!, at: now });
+        if (room) {
+          if (since(now, left) > pauseMs) throw new Failed("N5", "pause");
+          sent.push({ sealed: event.sealed!, at: left = now });
+        }
         out = room ? { sent: true } : { wait: true };
       } else {
         checkFrame("service", event, ++received, last, sent.length);
-        if (since(now, sent[event.seen! - 1]!.at) > ageMs) throw new Failed(6);
+        if (since(now, sent[event.seen! - 1]!.at) > ageMs) throw new Failed(6, "age");
         last = event.seen!;
         if (event.beat && !door) {
           // Any run of beats: no more than eight and those earned since its first one.
           early.push(now[1]);
           const { atOnce, everyMs } = channel.earlyBeats;
-          if (early.some((first, i) => early.length - i > atOnce + Math.floor((now[1] - first) / everyMs))) throw new Failed(7);
+          if (early.some((first, i) => early.length - i > atOnce + Math.floor((now[1] - first) / everyMs))) throw new Failed(7, "beats");
         }
         out = { pass: true };
       }
@@ -465,22 +489,23 @@ function serviceEnd() {
 
 test("window, reports, beats and delay follow the rules of the document", () => {
   const rules = read<RulesFile>("rules");
-  for (const [side, make] of [["browser", browserEnd], ["service", serviceEnd]] as const) {
+  for (const [side, make, count] of [["browser", browserEnd, 53], ["service", serviceEnd, 34]] as const) {
+    assert.equal(rules[side].length, count, side);
     const ended = new Set<unknown>();
     for (const { name, events } of rules[side]) {
       const end = make();
       events.forEach((event, i) => {
         const what = `${side}: ${name}, event ${i + 1}`;
         let result: Record<string, unknown> = {};
-        const check = failure(() => { result = end(event); });
-        if (check === null) return assert.deepEqual(result, event.then, what);
-        assert.equal(check, event.then.end, what);
+        const over = refusal(() => { result = end(event); });
+        if (!over) return assert.deepEqual(result, event.then, what);
+        assert.deepEqual({ end: over.check, by: over.by }, event.then, what);
         assert.equal(i, events.length - 1, `${what} is not the last`);
-        ended.add(check);
+        ended.add(over.check);
       });
     }
     // Check 5 is for the service alone.
-    assert.deepEqual([...ended].sort(), side === "browser" ? [1, 2, 3, 4, 6, 7] : [1, 2, 3, 4, 5, 6, 7]);
+    assert.deepEqual([...ended].sort(), side === "browser" ? [1, 2, 3, 4, 6, 7, "N5"] : [1, 2, 3, 4, 5, 6, 7, "N5"]);
   }
 });
 
@@ -489,22 +514,40 @@ test("window, reports, beats and delay follow the rules of the document", () => 
 type ClaimFile = {
   note: string; relayName: string; relayMac: string; roomSeed: string; workspace: string; workspaceShown: string; signedBytes: string;
   knock: string; knockShown: string; knockDigest: string;
-  claims: { name: string; check: string | null; signedAs?: { relayName?: string; process?: string; version?: number; takeover?: number }; now: number; used: boolean; roomPublic: string; challenge: string; process: string;
-    version: number; takeover: number; signature: string }[];
+  browserOffers: string[];
+  claims: { name: string; check: string | null; now: number; used: boolean; headers: string[];
+    signedAs?: { relayName?: string; process?: string; version?: number; takeover?: number } }[];
 };
+type Fields = { roomPublic: string; challenge: string; signature: string; process: string; version: number; takeover: number };
+
+// Check C0: the header is there once, in the one right spelling, and takeover is 0 or 1.
+function fieldsOf(headers: string[]) {
+  const raw = Buffer.from(headers[0] ?? "", "base64url");
+  const size = Object.values(channel.claimSizes).reduce<number>((sum, bytes) => sum + bytes, 0);
+  if (headers.length !== 1 || raw.length !== size || raw.toString("base64url") !== headers[0]) throw new Failed("C0");
+  let offset = 0;
+  const cut = Object.entries(channel.claimSizes).map(([name, bytes]) => {
+    const part = raw.subarray(offset, offset += bytes);
+    return [name, bytes === 1 ? part[0] : part.toString("hex")];
+  });
+  const fields = Object.fromEntries(cut) as Fields;
+  if (fields.takeover > 1) throw new Failed("C0");
+  return fields;
+}
 
 test("the claim: workspace id, signed bytes, knock and the order of its checks", () => {
   const file = read<ClaimFile>("claim");
-  const claimSizes = channel.claimSizes;
   const idOf = (room: Buffer) => sha256(Buffer.from(`${labels.room}\0`), room);
-  const signed = (claim: ClaimFile["claims"][number], relayName = file.relayName) => {
+  const signed = (claim: Omit<Fields, "signature">, relayName = file.relayName) => {
     const name = Buffer.from(relayName, "latin1");
     const length = Buffer.alloc(2);
     length.writeUInt16BE(name.length);
-    return Buffer.concat([Buffer.alloc(claimSizes.spaces, " "), Buffer.from(`${labels.claim}\0`), length, name,
+    return Buffer.concat([Buffer.alloc(64, " "), Buffer.from(`${labels.claim}\0`), length, name,
       idOf(hex(claim.roomPublic)), hex(claim.challenge), hex(claim.process), Buffer.from([claim.version, claim.takeover])]);
   };
-  const first = file.claims[0]!;
+  assert.equal(file.claims.length, 25);
+  const first = fieldsOf(file.claims[0]!.headers);
+  assert.equal(file.claims[0]!.headers[0]!.length, 227);
   assert.equal(publicOf("70", hex(file.roomSeed)).toString("hex"), first.roomPublic);
   assert.equal(idOf(hex(first.roomPublic)).toString("hex"), file.workspace);
   assert.equal(file.workspace, shake.workspace);
@@ -515,27 +558,31 @@ test("the claim: workspace id, signed bytes, knock and the order of its checks",
   assert.equal(sign(null, signed(first), privateKey("70", hex(file.roomSeed))).toString("hex"), first.signature);
   assert.equal(hex(file.knock).toString("base64url"), file.knockShown);
   assert.equal(sha256(hex(file.knock)).toString("hex"), file.knockDigest);
-  const { random, end, mac, process, signature } = claimSizes;
-  assert.deepEqual([hex(first.challenge).length, hex(first.process).length, hex(first.signature).length],
-    [random + end + mac, process, signature]);
-  assert.equal(Number(hex(first.challenge).readBigUInt64BE(random)) - first.now, channel.challengeMs);
+  assert.deepEqual(file.browserOffers, [channel.subprotocols.channel, file.workspaceShown, file.knockShown]);
+  const { random, end, mac } = channel.challengeSizes;
+  assert.equal(channel.claimSizes.challenge, random + end + mac);
+  assert.equal(Number(hex(first.challenge).readBigUInt64BE(random)) - file.claims[0]!.now, channel.challengeMs);
 
   const seen = new Set<string | number | null>();
   for (const claim of file.claims) {
-    const challenge = hex(claim.challenge);
-    const start = challenge.subarray(0, random + end);
     assert.equal(failure(() => {
-      if (idOf(hex(claim.roomPublic)).toString("hex") !== file.workspace) throw new Failed("C1");
+      const fields = fieldsOf(claim.headers);
+      const challenge = hex(fields.challenge);
+      const start = challenge.subarray(0, random + end);
+      if (idOf(hex(fields.roomPublic)).toString("hex") !== file.workspace) throw new Failed("C1");
       if (!createHmac("sha256", hex(file.relayMac)).update(start).digest().equals(challenge.subarray(random + end))) throw new Failed("C2");
       if (claim.now >= Number(challenge.readBigUInt64BE(random))) throw new Failed("C3");
-      if (!verify(null, signed(claim), publicKey("70", hex(claim.roomPublic)), hex(claim.signature))) throw new Failed("C4");
+      if (!verify(null, signed(fields), publicKey("70", hex(fields.roomPublic)), hex(fields.signature))) throw new Failed("C4");
       if (claim.used) throw new Failed("C5");
     }), claim.check, claim.name);
     seen.add(claim.check);
     const as = claim.signedAs;
-    if (as) assert.ok(verify(null, signed({ ...claim, ...as }, as.relayName), publicKey("70", hex(claim.roomPublic)), hex(claim.signature)), claim.name);
+    if (as) {
+      const fields = fieldsOf(claim.headers);
+      assert.ok(verify(null, signed({ ...fields, ...as }, as.relayName), publicKey("70", hex(fields.roomPublic)), hex(fields.signature)), claim.name);
+    }
   }
-  assert.deepEqual([...seen].sort(), ["C1", "C2", "C3", "C4", "C5", null]);
+  assert.deepEqual([...seen].sort(), ["C0", "C1", "C2", "C3", "C4", "C5", null]);
 });
 
 test("every file says at its top that it is test data", () => {

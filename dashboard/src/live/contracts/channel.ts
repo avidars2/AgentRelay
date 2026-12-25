@@ -5,10 +5,12 @@
 
 export const channelVersion = 1;
 export const noiseName = "Noise_XK_25519_AESGCM_SHA256";
+// The pattern of an enrolment (#49).
+export const enrolNoiseName = "Noise_XKpsk3_25519_AESGCM_SHA256";
 // Each is followed by one zero byte where it is used.
 export const labels = {
   channel: "AgentRelay channel 1",
-  // The prologue of an enrolment (#49), which runs another pattern.
+  // The prologue of an enrolment (#49).
   enrol: "AgentRelay enrol 1",
   room: "AgentRelay room 1",
   claim: "AgentRelay room claim 1"
@@ -22,6 +24,8 @@ export const subprotocols = {
 // Bytes of messages 1, 2 and 3. Any other length ends the connection.
 export const handshakeSizes = [48, 48, 64] as const;
 export const handshakeMs = 10_000;
+// Digests of its own ephemeral keys that the service keeps, to notice one that returns.
+export const rememberedKeys = 4_096;
 
 // First byte of the text inside a sealed frame.
 export const kinds = { part: 0, last: 1, welcome: 2 } as const;
@@ -58,6 +62,8 @@ export const reportMs = 10_000;
 export const ageMs = 3 * beatMs;
 // While a large message arrives, and for ageMs after it.
 export const largeAgeMs = 6 * beatMs;
+// Longest pause since an end last sent. After it that end seals nothing more.
+export const pauseMs = 60_000;
 
 export const beatText = '{"type":"beat"}';
 // Before the door has started: so many beats at once, and one more each time.
@@ -71,6 +77,9 @@ export const beforeFirstView = ["intent", "revoke_all", "sign_out", "prove_begin
 export const byeReasons = ["expired", "shutdown", "slow", "tabs", "busy", "locked", "revoked", "removed",
   "signed_out", "off", "idle"] as const;
 
-// Bytes of the fields that a service signs when it claims its room.
-export const claimSizes = { spaces: 64, workspace: 32, random: 16, end: 8, mac: 32, process: 16, signature: 64 } as const;
+// One value of this header carries the claim of a service in its upgrade request.
+export const claimHeader = "x-agentrelay-claim";
+// Its fields in their order, in bytes. The header is base64url of all of them.
+export const claimSizes = { roomPublic: 32, challenge: 56, signature: 64, process: 16, version: 1, takeover: 1 } as const;
+export const challengeSizes = { random: 16, end: 8, mac: 32 } as const;
 export const challengeMs = 30_000;

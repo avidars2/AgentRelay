@@ -203,6 +203,35 @@
    ]
   },
   {
+   "name": "A beat is answered, and the answer is a report",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [5000, 5000], "do": "frame", "sealed": 36, "kind": 1, "seen": 0, "beat": true, "then": {"page": "live", "message": 15, "answer": 2}},
+    {"at": [14999, 14999], "do": "time", "then": {"page": "live"}},
+    {"at": [15000, 15000], "do": "time", "then": {"page": "live"}}
+   ]
+  },
+  {
+   "name": "A beat that comes when a report is due gives one message",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [9999, 9999], "do": "time", "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "frame", "sealed": 36, "kind": 1, "seen": 0, "beat": true, "then": {"page": "live", "message": 15, "answer": 2}},
+    {"at": [19999, 19999], "do": "time", "then": {"page": "live"}}
+   ]
+  },
+  {
+   "name": "A beat that makes the second full frame's report unnecessary",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [10100, 10100], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [10200, 10200], "do": "frame", "sealed": 65513, "kind": 1, "seen": 0, "then": {"page": "live", "message": 131006}},
+    {"at": [10300, 10300], "do": "frame", "sealed": 36, "kind": 1, "seen": 0, "beat": true, "then": {"page": "live", "message": 15, "answer": 4}},
+    {"at": [10400, 10400], "do": "frame", "sealed": 22, "kind": 1, "seen": 0, "then": {"page": "live", "message": 1}}
+   ]
+  },
+  {
    "name": "60,000 and 60,001 ms, wall clock alone",
    "events": [
     {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
@@ -252,6 +281,15 @@
    ]
   },
   {
+   "name": "A frame names what was sent while the wall clock stood an hour behind",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [-3600000, 1000], "do": "say", "name": "action", "then": {"page": "live", "seen": 1}},
+    {"at": [2000, 2000], "do": "time", "then": {"page": "live"}},
+    {"at": [3000, 3000], "do": "frame", "sealed": 22, "kind": 1, "seen": 1, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
    "name": "A newer seen moves it",
    "events": [
     {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
@@ -282,6 +320,17 @@
     {"at": [50000, 60001], "do": "time", "then": {"page": "updating", "reports": [2]}},
     {"at": [50000, 120000], "do": "time", "then": {"page": "updating"}},
     {"at": [50000, 120001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "A message without its last part: 120,000 and 120,001 ms, wall clock set back an hour",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [-3600000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 0, "then": {"page": "live"}},
+    {"at": [-3600000, 60001], "do": "time", "then": {"page": "updating", "reports": [2]}},
+    {"at": [-3600000, 120000], "do": "time", "then": {"page": "updating"}},
+    {"at": [-3600000, 120001], "do": "time", "then": {"end": 6, "by": "deadline"}}
    ]
   },
   {
@@ -325,6 +374,46 @@
     {"at": [115000, 115000], "do": "time", "then": {"page": "live", "reports": [4]}},
     {"at": [116000, 116000], "do": "time", "then": {"page": "live"}},
     {"at": [116001, 116001], "do": "time", "then": {"end": 6, "by": "deadline"}}
+   ]
+  },
+  {
+   "name": "60,000 ms without sending, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 1, "then": {"page": "live"}},
+    {"at": [60000, 60000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [120000, 60000], "do": "say", "name": "action", "then": {"page": "updating", "seen": 2}}
+   ]
+  },
+  {
+   "name": "60,001 ms without sending, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 1, "then": {"page": "live"}},
+    {"at": [60000, 60000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [120001, 60000], "do": "say", "name": "action", "then": {"end": "N5", "by": "pause"}}
+   ]
+  },
+  {
+   "name": "60,000 ms without sending, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 1, "then": {"page": "live"}},
+    {"at": [60000, 60000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [60000, 120000], "do": "say", "name": "action", "then": {"page": "updating", "seen": 2}}
+   ]
+  },
+  {
+   "name": "60,001 ms without sending, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "frame", "sealed": 21, "kind": 2, "seen": 0, "then": {"page": "live"}},
+    {"at": [10000, 10000], "do": "time", "then": {"page": "live", "reports": [1]}},
+    {"at": [50000, 50000], "do": "frame", "sealed": 65535, "kind": 0, "seen": 1, "then": {"page": "live"}},
+    {"at": [60000, 60000], "do": "time", "then": {"page": "live", "reports": [2]}},
+    {"at": [60000, 120001], "do": "say", "name": "action", "then": {"end": "N5", "by": "pause"}}
    ]
   },
   {
@@ -445,6 +534,23 @@
    ]
   },
   {
+   "name": "60,000 and 60,001 ms without sending, wall clock alone",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [60000, 0], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [120001, 0], "do": "send", "sealed": 22, "then": {"end": "N5", "by": "pause"}}
+   ]
+  },
+  {
+   "name": "60,000 and 60,001 ms without sending, steady clock alone",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [0, 60000], "do": "send", "sealed": 22, "then": {"sent": true}},
+    {"at": [0, 120001], "do": "send", "sealed": 22, "then": {"end": "N5", "by": "pause"}}
+   ]
+  },
+  {"name": "Message 2 of the handshake counts as sent", "events": [{"at": [60001, 60001], "do": "send", "sealed": 21, "then": {"end": "N5", "by": "pause"}}]},
+  {
    "name": "seen is 0",
    "events": [
     {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
@@ -544,6 +650,24 @@
    "events": [
     {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
     {"at": [60001, 60001], "do": "frame", "sealed": 100, "kind": 1, "seen": 2, "then": {"end": 4, "by": "seen"}}
+   ]
+  },
+  {
+   "name": "Order: the age before a beat too many",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 8, "then": {"pass": true}},
+    {"at": [60001, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 6, "by": "age"}}
+   ]
+  },
+  {
+   "name": "One beat, seven after 3 seconds, one more after 5",
+   "events": [
+    {"at": [0, 0], "do": "send", "sealed": 21, "then": {"sent": true}},
+    {"at": [1000, 1000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [4000, 4000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "times": 7, "then": {"pass": true}},
+    {"at": [6000, 6000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"pass": true}},
+    {"at": [6000, 6000], "do": "frame", "sealed": 36, "kind": 1, "seen": 1, "beat": true, "then": {"end": 7, "by": "beats"}}
    ]
   },
   {

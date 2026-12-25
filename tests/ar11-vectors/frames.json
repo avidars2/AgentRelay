@@ -326,6 +326,61 @@
    "sealed": "cbc2200760b461245c89b74500ca5353fe3ca76692f4708a3a8ce89d15cb6a6fc8a8f804b1582016c2c6dcdc279375c71d3c369ad56edd8ac3"
   },
   {
+   "name": "Frame 1,048,575 to a browser",
+   "to": "browser",
+   "number": 1048575,
+   "lastSeen": 1,
+   "sentByReceiver": 1,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "28c3b904c64c51a62fdfc38f651436a6355750cb55e6b4ed0f1ddc2ec0c802b4",
+   "sealed": "7800e205280834dddf0e319c8e12f3d911f5044cb939e08864a5b4c2ec62561b7c32bc8ac088677cc158a19807dd86dc2ba79f2ad8273ed11b"
+  },
+  {
+   "name": "Frame 1,048,576 to a browser. The tag is right",
+   "to": "browser",
+   "number": 1048576,
+   "lastSeen": 1,
+   "sentByReceiver": 1,
+   "check": 2,
+   "sealedBytes": 57,
+   "sealedSha256": "03368913a650ec9d3943f4b5f26ab97ed66905c82ce53e1c2832cc40e544b838",
+   "sealed": "3f836abda9b35ae2ec3a77ed4bbb13046a2165629ad031480cd6deebf8933e52b608b8dbe7ad6fb9d8f96e57667c8b157f3380c40b5042ea67"
+  },
+  {
+   "name": "The largest message in one frame",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": null,
+   "inside": {"header": "0100000000", "pieces": [["a", 65514]]},
+   "sealedBytes": 65535,
+   "sealedSha256": "a3abadf83c08542c2222943c82673713120ca9b9304b01e4c88cb41e3bf0cc25"
+  },
+  {
+   "name": "seen is 66,051, which is 1, 2, 3 in its lower bytes",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 66050,
+   "sentByReceiver": 66051,
+   "check": null,
+   "sealedBytes": 57,
+   "sealedSha256": "bc00602ec7dfee65a9ceb6e8d206b93d00bfc309b25d10dc82726159c7e2e811",
+   "sealed": "04ea86896b55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fb77d02c197558a68f73ee3a1b6a71c7cf"
+  },
+  {
+   "name": "seen is 2, but for its highest byte",
+   "to": "service",
+   "number": 2,
+   "lastSeen": 1,
+   "sentByReceiver": 2,
+   "check": 4,
+   "sealedBytes": 57,
+   "sealedSha256": "bdfb11185270e062991da13c5a9417c59a83520c4255b572b47df0860feedf80",
+   "sealed": "04eb878b6a55040b815901125c997e2f7b3a6e5ee1bfef8ec931663eb9692ca8705853b92aae97d4fbb82c2717a735114d8ffa317a43679b75"
+  },
+  {
    "name": "An unknown kind",
    "to": "service",
    "number": 2,
@@ -489,6 +544,17 @@
    "sealedBytes": 25,
    "sealedSha256": "4e2e5492416604404d8f79a38700ed47836d786b9fd2cb398c9d3849aee6694c",
    "sealed": "04ea878b6a0ce557daebb59ec79899cd094a700fc70939b040"
+  },
+  {
+   "name": "The body to a browser is no UTF-8",
+   "to": "browser",
+   "number": 2,
+   "lastSeen": 0,
+   "sentByReceiver": 1,
+   "check": 7,
+   "sealedBytes": 25,
+   "sealedSha256": "43eaa3afbd27004db5ee04cd4ca49a99618aee55e4408a99826d7654aedf5d63",
+   "sealed": "0b8aad6a8323389167c14588fcc39116dae90fd6bec273d1c8"
   }
  ]
 }

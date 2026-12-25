@@ -161,7 +161,7 @@
   {
    "name": "A service that has another static key",
    "message": 2,
-   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e39906a50a61d0759d8e9c2c2cf73bb0339f4a",
+   "bytes": "ecddf760d47fb19b53a119d68c5d3e1e70d548bff52b990bac5755d686e39906afa29e7bc7ec0a12900a047c0823d311",
    "check": "H3",
    "madeWith": {"serviceStatic": "554f83da8a3dc42ba7ed9a98fb98f1b8292f195fa8af7b8769d51bd24e09b746"}
   },
@@ -177,6 +177,12 @@
    "message": 3,
    "bytes": "c0dee33fd2978a7b41ed9d9bf5a15a1aa6299f9f64215ad7965e9cee4e313f4486f8756b12d3ee3f8f2e28b8e16ffa3091802fe2a34d47b17ba9cebf0e9cd665",
    "check": "H4"
+  },
+  {
+   "name": "Order: the last tag before the list",
+   "message": 3,
+   "bytes": "c0dee33fd2978a7b41ed9d9bf5a15a1aa6299f9f64215ad7965e9cee4e313f4486f8756b12d3ee3f8f2e28b8e16ffa3091802fe2a34d47b17ba9cebf0e9cd664",
+   "check": "H3"
   }
  ],
  "enrol": {"pattern": "Noise_XKpsk3_25519_AESGCM_SHA256", "label": "AgentRelay enrol 1", "issue": 49, "vectors": []}

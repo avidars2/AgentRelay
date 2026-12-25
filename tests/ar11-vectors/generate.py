@@ -230,18 +230,25 @@ class Handshake:
         self.mix(out)
         return out
 
-    def first(self, ephemeral, payload=b"", point=None, service=None):
+    def first(self, ephemeral, payload=b"", point=None):
         self.browser_point = point or public(ephemeral)
-        self.browser_ephemeral = ephemeral
         self.mix(self.browser_point)
-        self.agree(service or self.service, self.browser_point)
+        self.agree(self.service, self.browser_point)
         return self.browser_point + self.seal(payload)
+
+    def taken(self, message, service):
+        """Message 1 as a service with another static key takes it. It cannot open it and
+        goes on with the bytes as they came. It knows the public key it pretends to have."""
+        self.browser_point = message[:32]
+        self.mix(self.browser_point)
+        self.agree(service, self.browser_point)
+        self.mix(message[32:])
 
     def second(self, ephemeral, payload=b"", point=None):
         self.service_point = point or public(ephemeral)
         self.service_ephemeral = ephemeral
         self.mix(self.service_point)
-        self.agree(self.browser_ephemeral, self.service_point)
+        self.agree(ephemeral, point or self.browser_point)
         return self.service_point + self.seal(payload)
 
     def third(self, static, payload=b"", point=None):
@@ -372,7 +379,7 @@ FULL, WELCOME, BEAT = 65_535, 21, 36
 PART, MESSAGE, REQUEST = 65_514, 1_048_576, 33_813
 WINDOW, WINDOW_FRAMES = 262_144, 1_024
 REPORT, REPORT_FRAMES, REPORT_MS = 131_070, 512, 10_000
-AGE, LARGE_AGE = 60_000, 120_000
+AGE, LARGE_AGE, PAUSE = 60_000, 120_000, 60_000
 LAST_FRAME = 1_048_575
 NOTE = "Test data. Every key and text in this file is made up and protects nothing. Made by generate.py, see docs/ar11/channel.md."
 
@@ -433,12 +440,14 @@ def handshake_file():
         refuse(f"Made with {name} in the prologue", 1, Handshake(prologue, KEYS["service static"]).first(own), "H3",
                madeWith={"prologue": prologue.hex()})
     false = Handshake(PROLOGUE, KEYS["service static"])
-    false.first(own, service=made("false service"))
+    false.taken(messages[0], made("false service"))
     refuse("A service that has another static key", 2, false.second(KEYS["service ephemeral"]), "H3",
            madeWith={"serviceStatic": made("false service").hex()})
     refuse("Message 3 of an old connection. This one has a fresh ephemeral key of the service", 3, messages[2], "H3",
            serviceEphemeral=made("second service ephemeral").hex())
-    refuse("A browser that nobody enrolled. The message opens", 3, until(3).third(made("stranger")), "H4")
+    stranger = until(3).third(made("stranger"))
+    refuse("A browser that nobody enrolled. The message opens", 3, stranger, "H4")
+    refuse("Order: the last tag before the list", 3, stranger[:-1] + bytes([stranger[-1] ^ 1]), "H3")
     return {
         "note": NOTE,
         "pattern": "Noise_XK_25519_AESGCM_SHA256",
@@ -530,6 +539,12 @@ def frames_file():
     edge("The same text from another connection", "service", 2, action, 2, **state, sealed=seal(made("other transport"), 1, b"", action))
     edge("Frame 1,048,575, the last one", "service", LAST_FRAME, action, None, **state)
     edge("Frame 1,048,576. The tag is right", "service", LAST_FRAME + 1, action, 2, **state)
+    edge("Frame 1,048,575 to a browser", "browser", LAST_FRAME, delta, None, 1, 1)
+    edge("Frame 1,048,576 to a browser. The tag is right", "browser", LAST_FRAME + 1, delta, 2, 1, 1)
+    pieces = [["a", PART]]
+    edge("The largest message in one frame", "browser", 2, header(1, 0) + text_of(pieces), None, 0, 1, pieces=pieces)
+    edge("seen is 66,051, which is 1, 2, 3 in its lower bytes", "service", 2, header(1, 66_051) + action[5:], None, 66_050, 66_051)
+    edge("seen is 2, but for its highest byte", "service", 2, header(1, 2 + (1 << 24)) + action[5:], 4, **state)
     edge("An unknown kind", "service", 2, header(3, 2) + action[5:], 3, **state)
     edge("A part from a browser", "service", 2, header(0, 2) + action[5:], 3, **state)
     edge("A welcome from a browser", "service", 2, header(2, 2), 3, **state)
@@ -546,6 +561,7 @@ def frames_file():
     edge("A welcome with seen 1", "browser", 1, header(2, 1), 4, 0, 0)
     edge("seen is 0 from a browser", "service", 1, header(1, 0) + action[5:], 5, 0, 2)
     edge("The body is no UTF-8", "service", 2, header(1, 2) + b'"\xc3\x28"', 7, **state)
+    edge("The body to a browser is no UTF-8", "browser", 2, header(1, 1) + b'"\xc3\x28"', 7, 0, 1)
     return {"note": NOTE + " The transport values are those of handshake.json. A text is given as pieces: each is repeated as often as the number says.",
             "messages": messages, "frames": edges}
 
@@ -559,6 +575,11 @@ def larger(now, since):
 class End(Exception):
     def __init__(self, check, by):
         self.then = {"end": check, "by": by}
+
+
+def check_pause(now, last_sent):
+    if larger(now, last_sent) > PAUSE:
+        raise End("N5", "pause")
 
 
 def first_checks(frame, low, high, kind_fits, last_seen, sent):
@@ -590,6 +611,8 @@ class Browser:
     def leave(self):
         left = [seen for _, seen in self.queue]
         for seen in left:
+            # Frame 0 is message 3 of the handshake.
+            check_pause(self.now, self.sent_at[-1])
             self.reported = max(self.reported, seen)
             self.sent_at.append(self.now)
         self.queue = []
@@ -629,6 +652,9 @@ class Browser:
             return {}
         if self.joined is not None:
             self.joined, self.large_since = None, self.now
+        if event.get("beat"):
+            self.hand_over("answer")
+            return {"message": size, "answer": len(self.opened) - 1}
         return {"message": size}
 
     def take(self, event):
@@ -656,7 +682,8 @@ class Browser:
 
 class Service:
     def __init__(self):
-        self.now, self.sent, self.last_seen = (0, 0), [None], 0
+        # Frame 0 is message 2 of the handshake. It is in no window.
+        self.now, self.sent, self.last_seen = (0, 0), [(0, (0, 0))], 0
         self.door, self.credit, self.credit_at = False, 40_000, 0
 
     def take(self, event):
@@ -675,6 +702,7 @@ class Service:
         waiting = self.sent[self.last_seen + 1:]
         if sum(size for size, _ in waiting) + event["sealed"] > WINDOW or len(waiting) + 1 > WINDOW_FRAMES:
             return {"wait": True}
+        check_pause(self.now, self.sent[-1][1])
         self.sent.append((event["sealed"], self.now))
         return {"sent": True}
 
@@ -709,6 +737,7 @@ def browser_rules():
     told = time(10_000, live(reports=[1]))
     part = lambda at, then: frame(at, FULL, 0, 0, then)
     small = lambda at, seen, then, **more: frame(at, 22, 1, seen, then, **more)
+    beat = lambda at, seen, then: frame(at, BEAT, 1, seen, then, beat=True)
     joined = lambda body: live(message=body)
     rows = [
         ("The welcome is frame 1, with seen 0", [hello]),
@@ -751,6 +780,14 @@ def browser_rules():
         ("Dropped before the 10 seconds are over", [
             hello, event("hold", 100, live()), event("say", 1_000, live(seen=1), name="action"),
             event("drop", 5_000, live(), name="action"), time(9_999, live()), time(10_000, live(reports=[1]))]),
+        # Beats of the service.
+        ("A beat is answered, and the answer is a report", [
+            hello, beat(5_000, 0, live(message=15, answer=2)), time(14_999, live()), time(15_000, live())]),
+        ("A beat that comes when a report is due gives one message", [
+            hello, time(9_999, live()), beat(10_000, 0, live(message=15, answer=2)), time(19_999, live())]),
+        ("A beat that makes the second full frame's report unnecessary", [
+            hello, told, part(10_100, live()), frame(10_200, 65_513, 1, 0, joined(131_006)),
+            beat(10_300, 0, live(message=15, answer=4)), small(10_400, 0, joined(1))]),
         # The bound of 60 seconds.
         ("60,000 and 60,001 ms, wall clock alone", [hello, time((60_000, 0), live(reports=[1])), time((60_001, 0), end(6, "deadline"))]),
         ("60,000 and 60,001 ms, steady clock alone", [hello, time((0, 60_000), live(reports=[1])), time((0, 60_001), end(6, "deadline"))]),
@@ -759,6 +796,9 @@ def browser_rules():
         ("A frame at 60,000 ms passes", [hello, told, small(60_000, 0, joined(1))]),
         ("A frame at 60,001 ms comes too late, also with a newer seen", [hello, told, small(60_001, 1, end(6, "deadline"))]),
         ("A late frame does not move the deadline", [hello, told, small(59_000, 0, joined(1)), time(60_001, end(6, "deadline"))]),
+        ("A frame names what was sent while the wall clock stood an hour behind", [
+            hello, event("say", (BACK, 1_000), live(seen=1), name="action"), time((2_000, 2_000), live()),
+            small((3_000, 3_000), 1, end(6, "age"))]),
         ("A newer seen moves it", [
             hello, told, small(59_000, 1, joined(1)), time(60_001, live()), time(70_000, live(reports=[2])), time(70_001, end(6, "deadline"))]),
         # The longer bound.
@@ -768,6 +808,9 @@ def browser_rules():
         ("A message without its last part: 120,000 and 120,001 ms, steady clock alone", [
             hello, told, part(50_000, live()), time((50_000, 60_001), updating(reports=[2])),
             time((50_000, 120_000), updating()), time((50_000, 120_001), end(6, "deadline"))]),
+        ("A message without its last part: 120,000 and 120,001 ms, wall clock set back an hour", [
+            hello, told, part((BACK, 50_000), live()), time((BACK, 60_001), updating(reports=[2])),
+            time((BACK, 120_000), updating()), time((BACK, 120_001), end(6, "deadline"))]),
         ("The first part itself has the bound of 60 seconds", [hello, told, part(60_000, live()), time(60_001, updating())]),
         ("A first part at 60,001 ms", [hello, told, part(60_001, end(6, "deadline"))]),
         ("The longer bound ends with an age above 60 seconds", [
@@ -777,6 +820,12 @@ def browser_rules():
             hello, told, part(50_000, live()), frame(55_000, 100, 1, 0, joined(65_593)),
             event("say", 56_000, live(seen=3), name="answer"), small(57_000, 2, joined(1)),
             time(115_000, live(reports=[4])), time(116_000, live()), time(116_001, end(6, "deadline"))]),
+        # Rule N5, the pause since the browser last sent. The longer bound does not lift it.
+        *((f"{60_000 + more:,} ms without sending, {name}", [
+            hello, told, frame(50_000, FULL, 0, 1, live()), time(60_000, live(reports=[2])),
+            event("say", at(120_000 + more), then, name="action")])
+          for name, at in (("wall clock alone", lambda ms: (ms, 60_000)), ("steady clock alone", lambda ms: (60_000, ms)))
+          for more, then in ((0, updating(seen=2)), (1, end("N5", "pause")))),
         # The size of a message.
         ("1,048,576 bytes in 17 parts", [
             hello, frame(100, FULL, 0, 0, live(reports=[3, 5, 7, 9, 11, 13, 15, 17]), times=16),
@@ -810,6 +859,11 @@ def service_rules():
         ("60,000 and 60,001 ms, steady clock alone", [hello, action((0, 60_000), 1), action((0, 60_001), 1, end(6, "age"))]),
         ("60,000 and 60,001 ms, wall clock set back an hour", [hello, action((BACK, 60_000), 1), action((BACK, 60_001), 1, end(6, "age"))]),
         ("The age is that of the frame it names", [hello, send(50_000, 22, SENT), action(60_001, 2), action(110_000, 2), action(110_001, 2, end(6, "age"))]),
+        ("60,000 and 60,001 ms without sending, wall clock alone", [
+            hello, send((60_000, 0), 22, SENT), send((120_001, 0), 22, end("N5", "pause"))]),
+        ("60,000 and 60,001 ms without sending, steady clock alone", [
+            hello, send((0, 60_000), 22, SENT), send((0, 120_001), 22, end("N5", "pause"))]),
+        ("Message 2 of the handshake counts as sent", [send(60_001, WELCOME, end("N5", "pause"))]),
         ("seen is 0", [hello, action(10, 0, end(5, "seen"))]),
         ("seen falls", [hello, send(10, 22, SENT), action(20, 2), action(30, 1, end(4, "seen"))]),
         ("seen falls to 0", [hello, action(20, 1), action(30, 0, end(4, "seen"))]),
@@ -824,6 +878,10 @@ def service_rules():
         ("Order: kind before seen", [hello, frame(10, 100, 0, 9, end(3, "kind"))]),
         ("Order: seen of 0 before the age", [hello, action(60_001, 0, end(5, "seen"))]),
         ("Order: seen that runs ahead before the age", [hello, action(60_001, 2, end(4, "seen"))]),
+        ("Order: the age before a beat too many", [
+            hello, beat(1_000, 1, times=8), beat((60_001, 1_000), 1, end(6, "age"))]),
+        ("One beat, seven after 3 seconds, one more after 5", [
+            hello, beat(1_000, 1), beat(4_000, 1, times=7), beat(6_000, 1), beat(6_000, 1, end(7, "beats"))]),
         ("Eight beats at once before the door, and the ninth", [hello, beat(1_000, 1, times=8), beat(1_000, 1, end(7, "beats"))]),
         ("The ninth after 4,999 ms", [hello, beat(1_000, 1, times=8), beat(5_999, 1, end(7, "beats"))]),
         ("The ninth after 5,000 ms, and the tenth too early", [
@@ -871,24 +929,46 @@ def claim_file():
         return (b" " * 64 + CLAIM + b"\0" + len(host).to_bytes(2, "big") + host + workspace
                 + (text or challenge()) + who + bytes([version, takeover]))
 
+    shown = lambda raw: base64.urlsafe_b64encode(raw).decode().rstrip("=")
     names = {"at": "relayName", "who": "process", "version": "version", "takeover": "takeover"}
 
-    def claim(title, check, text=None, room=seed, now_=now, used=False, **fields):
+    def claim(title, check, text=None, room=seed, now_=now, used=False, takes=0, **fields):
         text = text or challenge()
         key = ed25519(room, b"")[0]
         workspace = workspace_id(key)
-        over = signed(text=text, workspace=workspace, **fields)
+        signature = ed25519(room, signed(text=text, workspace=workspace, **{"takeover": takes, **fields}))[1]
         signed_as = {names[field]: value.hex() if isinstance(value, bytes) else value for field, value in fields.items()}
-        return {"name": title, "check": check, **({"signedAs": signed_as} if fields else {}), "now": now_, "used": used, "roomPublic": key.hex(), "challenge": text.hex(),
-                "process": process.hex(), "version": 1, "takeover": 0, "signature": ed25519(room, over)[1].hex()}
+        return {"name": title, "check": check, **({"signedAs": signed_as} if fields else {}), "now": now_, "used": used,
+                "headers": [shown(key + text + signature + process + bytes([1, takes]))]}
+
+    def form(title, headers):
+        return {"name": title, "check": "C0", "now": now, "used": False, "headers": headers}
 
     other = bytearray(challenge())
     other[-1] ^= 1
     stranger = claim("Signed by another room's owner", "C4")
-    stranger["signature"] = ed25519(made("other room"), signed())[1].hex()
+    wrong = ed25519(made("other room"), signed())[1]
+    stranger["headers"] = [shown(ROOM_PUBLIC + challenge() + wrong + process + bytes([1, 0]))]
+    right = claim("", None)["headers"][0]
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    # 227 letters hold two bits more than 170 bytes. They must be 0.
+    spelled = right[:-1] + letters[letters.index(right[-1]) + 1]
+    elsewhere = {"at": "agents.example.org"}
     rows = [
         claim("The claim", None),
         claim("The last millisecond", None, now_=until - 1),
+        claim("The claim with takeover", None, takes=1),
+        form("No header", []),
+        form("The header twice", [right, right]),
+        form("One letter short", [right[:-1]]),
+        form("Padded", [right + "="]),
+        form("Another spelling of the same bytes", [spelled]),
+        form("Takeover is 2", claim("", None, takes=2)["headers"]),
+        form("Order: the form before the room", claim("", None, room=made("other room"), takes=2)["headers"]),
+        claim("Order: the room before the HMAC", "C1", room=made("other room"), text=bytes(other)),
+        claim("Order: the HMAC before the end", "C2", text=bytes(other), now_=until),
+        claim("Order: the end before the signature", "C3", now_=until, **elsewhere),
+        claim("Order: the signature before the list of used ones", "C4", used=True, **elsewhere),
         claim("A room that is not configured", "C1", room=made("other room")),
         claim("A challenge with a wrong HMAC", "C2", text=bytes(other)),
         claim("A challenge with a later end than the relay gave", "C2",
@@ -903,10 +983,10 @@ def claim_file():
         claim("A challenge that was used", "C5", used=True),
     ]
     knock = made("knock")
-    shown = lambda raw: base64.urlsafe_b64encode(raw).decode().rstrip("=")
     return {"note": NOTE, "relayName": name, "relayMac": relay.hex(), "roomSeed": seed.hex(),
             "workspace": WORKSPACE.hex(), "workspaceShown": shown(WORKSPACE), "signedBytes": signed().hex(),
-            "knock": knock.hex(), "knockShown": shown(knock), "knockDigest": sha256(knock).hex(), "claims": rows}
+            "knock": knock.hex(), "knockShown": shown(knock), "knockDigest": sha256(knock).hex(),
+            "browserOffers": ["agentrelay.channel.1", shown(WORKSPACE), shown(knock)], "claims": rows}
 
 
 # --- Writing -------------------------------------------------------------------------
