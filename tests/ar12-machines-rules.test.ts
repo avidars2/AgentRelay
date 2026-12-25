@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { createMachineChats } from "../src/dashboard/text/chats.js";
+import { createMachineChats, folderOf } from "../src/dashboard/text/chats.js";
 import { chatFrame, chatName, framesPerMinute, paces, type ChatFrame } from "../src/dashboard/text/chat-frames.js";
 import { receive, send } from "../src/wire.js";
 import { threadId } from "./ar12-connector-kit.js";
@@ -497,6 +497,20 @@ test("only the last name of a folder crosses the link", slow, async t => {
     assert.equal(f.agent("Iris").claims!.folder, folder);
   }
   assert.doesNotMatch(JSON.stringify(line.frames), /someone|Customer/);
+});
+
+test("the home folder is known by its name as the system compares names", () => {
+  const home = "C:\\Users\\Someone";
+  for (const path of [home, "c:\\Users\\Someone", "C:/users/SOMEONE/", "c:\\users\\someone\\\\"]) assert.equal(folderOf(path, "win32", home), null, path);
+  for (const [path, name] of [["c:\\users\\someone\\Site", "Site"], ["D:\\Users\\Someone", "Someone"], ["C:\\Lights", "Lights"]] as const) {
+    assert.equal(folderOf(path, "win32", home), name);
+  }
+  // Elsewhere as before: exact, and what crossed there still does.
+  for (const platform of ["darwin", "linux"] as const) {
+    assert.equal(folderOf("/home/Someone/", platform, "/home/Someone"), null);
+    assert.equal(folderOf("/home/someone", platform, "/home/Someone"), "someone");
+    assert.equal(folderOf("/home/Someone/Site", platform, "/home/Someone"), "Site");
+  }
 });
 
 const agents = (f: Service, text: string) => f.view().messages.find(item => item.text === text)!.deliveries.map(item => item.agent);

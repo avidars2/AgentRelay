@@ -89,6 +89,17 @@ const refused: Record<CarriedCode, string> = {
   own_limit: "as many messages of yours from this computer as it takes in an hour came there. Send it again later.",
   closed: "the access rules there no longer let the sender write to this chat, or its working session is over."
 };
+// Only the last name of the path. The others can name a person or a customer,
+// and for the home folder itself also the last one names the person. Windows takes
+// a path in any case, and a client can write the letter of the drive in another one.
+export function folderOf(path: string, platform = process.platform, home = homedir()) {
+  const names = (text: string) => text.split(/[\\/]/).filter(Boolean);
+  const whole = (text: string) => platform === "win32" ? names(text).join("/").toLowerCase() : names(text).join("/");
+  const last = names(path).at(-1);
+  if (!last || whole(path) === whole(home)) return null;
+  // A cut must not leave half a character.
+  return last.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "") || null;
+}
 const explain = (code: CarriedCode) => `Not handed over on the machine of this chat: ${refused[code]}`;
 
 type Entry = { key: string; connected: boolean; claims: Omit<ShownClaims, "wake"> | null; disconnect?: () => void };
@@ -295,15 +306,6 @@ export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, s
   // ---- The chats of this machine, for the other one
 
   const chatsOf = (machine: string) => [...remotes].filter(([, chat]) => chat.machine === machine).map(([session]) => session);
-  // Only the last name of the path. The others can name a person or a customer,
-  // and for the home folder itself also the last one names the person.
-  function folderOf(path: string) {
-    const names = (text: string) => text.split(/[\\/]/).filter(Boolean);
-    const last = names(path).at(-1);
-    if (!last || names(path).join("/") === names(homedir()).join("/")) return null;
-    // A cut must not leave half a character.
-    return last.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "") || null;
-  }
   // One that the operator keeps here is not named to any machine.
   const isOwn = (session: string) => kinds.of(session) === "client" && !own.isKept(session);
   function ownChats(machine: string) {
