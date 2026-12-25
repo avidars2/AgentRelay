@@ -400,7 +400,8 @@ reached the service, or has no working session yet, is told so at once. After a 
 tell of the same message again until the chat has called `inbox` or `wait`. When the service ends the wait of a call that was given up at the same moment, a later
 call of `listen` gives that notice. It asks the service first: during a freeze or a pause, and while no message waits that the chat could get, the notice is held back. It is
 dropped after an hour, and when that working session has ended or another one has started. The service has counted that
-wake already, so the notice can still come within the hour after the operator turned waking off.
+wake already, so the notice can still come within the hour after the operator turned waking off. A dashboard that was
+started before this check existed cannot answer it. The late notice is then dropped, and the service may tell of the message again.
 
 In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
 seconds, because a longer one can [start a turn](wake.md#the-plugin), and the plugin calls again. A new

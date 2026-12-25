@@ -912,6 +912,31 @@ test("a late notice is held while everything is frozen or the agent is paused, a
   }
 });
 
+test("a late notice that is dropped lets the service tell of the message again, also with an older dashboard", async t => {
+  const { service, own } = await owed(t);
+  service.order.held = "frozen";
+  const next = own.call("listen");
+  const from = service.calls("wait").length;
+  await until(() => service.calls("wait").length >= from + 2, "waits that hold it");
+  assert.equal(service.calls("wait").at(-1)!.again, false);
+  // Its answers have neither field.
+  service.order.extra = { held: undefined, waiting: undefined };
+  await until(() => service.calls("wait").at(-1)!.again === true, "a wait that may be told again");
+  service.order.asked = false;
+  assert.equal(await next.then(({ text }) => text), notice);
+  assert.equal(service.calls("wait").at(-1)!.again, true);
+
+  // The same from the first look on.
+  const old = await owed(t);
+  old.service.order.extra = { held: undefined, waiting: undefined };
+  const before = old.service.calls("wait").length;
+  const later = old.own.call("listen");
+  await until(() => old.service.calls("wait").length >= before + 2, "the next waits");
+  assert.ok(old.service.calls("wait").slice(before).every(({ again }) => again === true));
+  old.service.order.asked = false;
+  assert.equal((await later).text, notice);
+});
+
 test("a late notice waits while the sender is paused, and comes once after it", async t => {
   const { service, own, fingerprint } = await owed(t);
   service.hide(fingerprint, true);
