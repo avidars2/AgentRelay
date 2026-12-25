@@ -1622,3 +1622,74 @@ four files passed, 84 of 84.
 - #49: `arrived` answers in the same turn. An answer that is a promise refuses the browser.
 
 Next permitted step: the review of this one.
+
+## 2026-12-25 · AR11.5 step 1: the rule for a remote browser
+
+Scope: the first step of #50, on `feat/ar11-50-step1-rule`, for `epic/ar11`. The owner allowed 11.5
+to be designed and built on that branch, and the brief says so now. Nothing in the program reaches
+this code.
+
+- `dashboard/src/shared/remote-role.ts` turns an action and a few facts into one of 61 moves. A
+  table says what each move needs: 8 are free, 6 need one proof and 47 are only at the machine. A
+  move that no decision of the owner names is at the machine.
+- `src/dashboard/remote/role.ts` reads those facts from the store at each question and keeps none.
+  A missing fact never makes a move free.
+- `proofs.ts` asks the rule at `prove_begin` and again at the door. An action without a proof passes
+  only when its move is free. A move that is free or at the machine gets no request for a proof.
+- A handoff names no policy version. So its request keeps the one of `prove_begin`, and any change
+  of a rule until the door ends the proof.
+- `secret.ts` can mask a text as the service masks a message. A request with a hidden part can be
+  rejected from afar and approved only at the machine.
+- Every refusal keeps the one general sentence. The reasons are written and nothing sends them yet.
+
+This takes away one of the four barriers of part 4: until now four actions passed, each with a proof.
+Three stay. The start file passes nothing on, the door has no rule by default, and no stored setting
+turns remote access on.
+
+Two of the facts differ from the prototype of the design, because the page shows more than the newest
+version of a task. The note beside a request can be older than that version, and a task without a
+title is called by its id. The rule looks at both.
+
+Checks on this revision: both typechecks pass, all 474 `ar11` tests, the full root suite with 1,719
+tests and none skipped, and all 1,158 unit tests of the dashboard. 35 faults were planted one at a
+time in copies of the built files, and the 16 new tests saw each of them.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled
+program, because nothing joins them yet.
+
+Until step 3 a resume with a proof still starts the chains again that a limit had stopped. Every
+message stays at the machine until then.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 1: the fixes after the review
+
+Scope: the security review of `cd2bf70` and a second reading by another model, on the same branch,
+after `epic/ar11` with steps 5 and 6 of part 3 was merged into it.
+
+- An approval page names who asks and who gets the task. A name can look like a token, and then it is
+  masked from afar. Such a request is now approved only at the machine, as with a hidden text.
+- A builder whose computer is frozen counts as stopped, so handing its work on needs a proof. The
+  service forgets that freeze when the link to the computer ends. So a computer that is not linked
+  counts as "not known", and that needs a proof too.
+- `prove_begin` always keeps the policy version of that moment. It refuses an action that names
+  another version of the rules or of the task, also one that does not exist yet. A task that changed
+  after the proof is refused at the door.
+- New tests also cover a machine without trust in the view, a result report after an older note with a
+  secret, a session of tier C that ends between the prompt and the door, and a shared file that would
+  hand the rule on.
+- `AGENTS.md` and the roadmap say that part 5 is open as well.
+
+A rule or a task that changes after the proof now gives the general sentence. Before, the action layer
+could say that the rules had changed.
+
+Checks: both typechecks pass, all 561 `ar11` tests and all 1,806 tests of the full root suite, none
+skipped. In the run of the dashboard's unit tests 1,235 of 1,236 passed. The one that failed,
+"a live page never loads the preview", found an empty page after its limit of three seconds. Its file
+alone passes in 1.4 seconds, and no page loads the rule yet. 59 planted faults were each caught, one of
+them only after an assertion was added. Not run: a browser, a real passkey, the browser checks, Windows.
+
+The view has no field for a frozen computer yet, so the page calls such a handoff free and the service
+refuses it. Step 2 adds the field.
+
+Next permitted step: a look at these fixes, then step 2.

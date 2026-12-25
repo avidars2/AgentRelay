@@ -1,7 +1,7 @@
 // #49, step 3. The waiting room: what may come on a locked page and before the first view,
 // how long it lasts, the line that a revoke takes away from the door, and the whole on the
 // real service's end of the sealed channel. Also what a remote browser can do to the log.
-import { action, freeze, laptopId, phoneId, right, sha256, signInKit, thaw, turn, wrong, type Tab } from "./ar11-remote-sign-in-kit.js";
+import { action, factsFrom, freeze, laptopId, phoneId, right, sha256, signInKit, thaw, turn, wrong, type Tab } from "./ar11-remote-sign-in-kit.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { beforeFirstView, earlyTexts } from "../dashboard/src/live/contracts/channel.js";
@@ -340,8 +340,11 @@ test("on the real channel the size, the number and the kinds hold before the fir
     await many.say(signIn);
     assert.equal(many.end.ending!.by, "early");
     const plain = await sealed(t, signedIn);
-    await plain.say({ type: "intent", id: 1, body: freeze() });
-    assert.deepEqual([plain.end.ending?.by, plain.texts().at(-1)!.type, plain.kit.acts.calls], signedIn ? [undefined, "reply", []] : ["early", "account", []]);
+    // Freezing is free for a signed-in browser. A locked page has no door.
+    const body = freeze();
+    await plain.say({ type: "intent", id: 1, body });
+    assert.deepEqual([plain.end.ending?.by, plain.texts().at(-1)!.type, plain.kit.acts.calls],
+      signedIn ? [undefined, "reply", [JSON.parse(body)]] : ["early", "account", []]);
   }
   // A goodbye in the turn of the arrival goes after the welcome.
   for (const signedIn of [true, false]) {
@@ -381,7 +384,7 @@ test("a revoke in any turn between the write of a proof and its answer is a chan
 async function proving(of: World, browser: string) {
   const { createProofs } = await import("../src/dashboard/remote/proofs.js");
   const { parseIntent } = await import("../src/dashboard/actions/schema.js");
-  const proofs = createProofs({ state: of.state, read: parseIntent, working: () => null, clock: () => of.clock.now, steady: () => of.steady.now });
+  const proofs = createProofs({ state: of.state, read: parseIntent, facts: factsFrom(() => of.clock.now), policy: () => 1, clock: () => of.clock.now, steady: () => of.steady.now });
   return { proofs, channel: { browser, handshake: sha256("x"), session: null, isOpen: () => true } };
 }
 

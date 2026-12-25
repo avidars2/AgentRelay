@@ -2,13 +2,15 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Intent } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { moveOf, remoteNeeds, type Facts, type Need } from "../../../dashboard/src/shared/remote-role.js";
 import type { Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import { wholeTime } from "./records.js";
 import type { RemoteState, Why } from "./state.js";
 
-// The requests for a proof, what each one is bound to, and the objects that let one kept
-// action through the door. The frames are prove_begin and prove, see channel.md.
+// The requests for a proof, what each one is bound to, the objects that let one kept action
+// through the door, and which actions need none. The frames are prove_begin and prove, see
+// channel.md. What an action needs is decided in dashboard/src/shared/remote-role.ts.
 
 // A request lives this long. At exactly this age it still counts.
 export const requestMs = 120_000;
@@ -24,14 +26,14 @@ export type ProofChannel = {
   readonly session: Session | null;
   isOpen(): boolean;
 };
-// The working session of an agent as it is now, also one that has ended.
-export type Working = { expires: number; tier: "A" | "B" | "C" };
 
 export type ProofOptions = {
   state: RemoteState;
   // Reads what a page wants to be done, as strictly as the layer that will do it.
   read(input: unknown): { intent: Intent } | { problem: string };
-  working(agentId: string): Working | null;
+  // What is stored now. Both are asked anew for each question, see role.ts.
+  facts(): Facts;
+  policy(): number;
   clock: () => number;
   // Milliseconds since some moment. Nobody can set it.
   steady: () => number;
@@ -47,7 +49,7 @@ export type ProveWith = {
   credential: string | null;
 };
 // why stays in the service. send is what the page gets.
-type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "unconfirmed"; send: RefusedFrame };
+type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "stale" | "unconfirmed"; send: RefusedFrame };
 export type Begun = { ok: true; send: ProveWith } | Refused;
 export type ProofResult = Refused
   // at is stored already. Whoever begins the session asks holds() in the same turn. It says
@@ -104,17 +106,20 @@ const proveFrame = z.union([
     clientData: z.string(), authenticatorData: z.string(), signature: z.string(), id: z.string(), userHandle: z.string().optional() }) })
 ]);
 
+type Wanted = { action: object; session: Session;
+  // The policy version that the request was made under.
+  policy: number };
 type Request = {
   ref: string; challenge: Buffer;
   // stands: nothing has changed, and the connection and its session are the same. still: that,
   // and there is time left.
   stands: () => boolean; still: () => boolean;
-  wanted: { action: object; session: Session } | null;
+  wanted: Wanted | null;
 };
 
 export type Proofs = ReturnType<typeof createProofs>;
 
-export function createProofs({ state, read, working, clock, steady }: ProofOptions) {
+export function createProofs({ state, read, facts, policy, clock, steady }: ProofOptions) {
   // One for each owner. A new one replaces it.
   const open = new WeakMap<object, Request>();
   // Those whose password waits or is being hashed. They can ask for nothing new meanwhile.
@@ -125,30 +130,30 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
 
   const refuse = (why: Refused["why"]): Refused => ({ ok: false, why, send: refusedFrame });
 
-  // The kinds that a remote browser may do at all, each only with a proof. #50 allows more.
-  function flaw(intent: Intent): "kind" | "unconfirmed" | null {
-    if (!intent.operationId.startsWith("relay:")) return "kind";
-    switch (intent.kind) {
-      case "decide": return intent.approved === true ? null : "kind";
-      case "freeze": return intent.enabled === false ? null : "kind";
-      case "pause": return intent.paused === false ? null : "kind";
-      case "session": {
-        const held = working(intent.agentId), now = clock();
-        // Only a later end, compared with the one of this moment.
-        if (!held || !(now + intent.durationMs > held.expires)) return "kind";
-        return held.tier === "C" && held.expires <= now && !intent.confirmed ? "unconfirmed" : null;
-      }
-      default: return "kind";
-    }
+  // What this action needs now. Whatever is not known or throws is only for the machine.
+  function needOf(intent: Intent): Need {
+    try { return remoteNeeds[moveOf(intent, facts())] ?? "machine"; } catch { return "machine"; }
+  }
+
+  // Why a proof does not help this action. One that is free needs none, so none is taken.
+  function flaw(intent: Intent): "kind" | "stale" | "unconfirmed" | null {
+    if (!intent.operationId.startsWith("relay:") || needOf(intent) !== "proof") return "kind";
+    // Another version than the one that was judged. One to come would let the action run on a text
+    // that nobody has seen.
+    if ("taskVersion" in intent && facts().taskOf(intent.taskId)?.version !== intent.taskVersion) return "stale";
+    if (intent.kind !== "session" || intent.confirmed) return null;
+    // Tier C comes back after its end only when the operator says so.
+    const { now, endOf, agentOf } = facts();
+    return agentOf(intent.agentId)?.tier === "C" && (endOf(intent.agentId) ?? 0) <= now ? "unconfirmed" : null;
   }
 
   // Everything that can be refused without a proof is refused here, or the operator would
   // touch in vain.
-  function wantedFrom(body: string, session: Session | null, browser: string): Request["wanted"] | Refused {
+  function wantedFrom(body: string, session: Session | null, browser: string): Wanted | Refused {
     if (!session || session.id !== browser || !(session.expires > clock())) return refuse("not_signed_in");
     // Before anything is parsed.
     if (Buffer.byteLength(body) > limits.intentBytes) return refuse("too_large");
-    let intent: Intent;
+    let intent: Intent, kept: number;
     // Outside code is asked in here. What it throws is a no.
     try {
       if (half(body)) return refuse("form");
@@ -159,12 +164,15 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       }));
       if (!("intent" in parsed)) return refuse("form");
       ({ intent } = parsed);
-      const why = flaw(intent);
+      // A handoff names none, and one that is named could be a version to come. So the one of
+      // now is always kept. Read before the rule is asked.
+      kept = policy();
+      const why = flaw(intent) ?? ("policyVersion" in intent && intent.policyVersion !== kept ? "stale" : null);
       if (why) return refuse(why);
     } catch {
       return refuse("form");
     }
-    return { action: freezeDeep(intent), session };
+    return { action: freezeDeep(intent), session, policy: kept };
   }
 
   return {
@@ -183,7 +191,9 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
 
       const nonce = randomBytes(32), ref = randomBytes(16).toString("base64url");
       // A locked page has no session, and then it must not have got one meanwhile.
-      const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session);
+      // What throws in here is a no.
+      const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session &&
+        (!wanted || policy() === wanted.policy));
       const stands = () => ticket.holds();
       const { expires, fresh } = lifeFrom({ clock, steady });
       if (!wholeTime(expires - requestMs)) return refuse("not_now");
@@ -219,19 +229,25 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       const { at } = result;
       if (!wanted) return { ok: true, purpose: "sign_in", at, holds: still, send: { type: "proved", ref } };
       const given = Object.freeze({ method: "passkey" in data ? "passkey" : "password", at }) as Proof;
-      made.set(given, { ...wanted, still });
-      return { ok: true, purpose: "action", at, holds: still, ...wanted, given, send: null };
+      made.set(given, { action: wanted.action, session: wanted.session, still });
+      return { ok: true, purpose: "action", at, holds: still, action: wanted.action, session: wanted.session, given, send: null };
     },
 
     // The rule for the door of the relay. The door asks it directly before the action runs.
     // Each object is good for one question, whatever the answer is. Whatever throws is a no.
     allows(input: object, session: Session, given: Proof | null): boolean {
-      const stands = given === null ? undefined : made.get(given);
-      if (!given || !stands) return false;
-      made.delete(given);
-      // Only what was parsed and frozen in begin() is ever kept.
       try {
-        return stands.action === input && stands.session === session && flaw(input as Intent) === null && stands.still();
+        if (given !== null) {
+          const stands = made.get(given);
+          if (!stands) return false;
+          made.delete(given);
+          // Only what was parsed and frozen in begin() is ever kept.
+          return stands.action === input && stands.session === session && flaw(input as Intent) === null && stands.still();
+        }
+        // Without a proof only what is free. The action layer reads the same object in this turn.
+        if (!state.open || state.browser(session.id)?.state !== "active") return false;
+        const parsed = read(input);
+        return "intent" in parsed && parsed.intent.operationId.startsWith("relay:") && needOf(parsed.intent) === "nothing";
       } catch { return false; }
     }
   };

@@ -26,6 +26,16 @@ export const secretsIn = (text: string): string[] =>
 // For a sentence: “a GitHub token and a Slack token”.
 export const secretText = (text: string) => secretsIn(text).join(" and ");
 
+// What a remote browser sees where a text holds one of these shapes. The service masks
+// messages in the same way (messages/redact.ts), and a test compares the two.
+export const maskMark = "[redacted]";
+export const masked = (text: string): string =>
+  secretShapes.reduce((clean, { shape }) => clean.replace(shape, maskMark), text);
+// Whether a part of the text is hidden from a remote browser. A text that holds the mark by
+// itself counts too, because the page could not tell the two apart.
+export const isHidden = (text: string | null): boolean =>
+  text !== null && (text.includes(maskMark) || masked(text) !== text);
+
 // In place of the text, where the page names a message to tell one request from another.
 export const secretMessage = "A message that looks like it holds a secret";
 export const credentialRefusal = "This message looks like it holds a credential. Remove it, then send again.";
