@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { beatMs, beatText, sizes } from "../dashboard/src/live/contracts/channel.js";
+import { limits } from "../dashboard/src/live/contracts/wire.js";
 import type { DoorOptions, RelayDoor } from "../src/dashboard/host/access.js";
 import type { Channel, Connection } from "../src/dashboard/host/channels.js";
 import { defaults } from "../src/dashboard/host/index.js";
@@ -16,7 +17,13 @@ import { made, sha256 } from "./ar11-relay-kit.js";
 
 const second = 1_000, minute = 60 * second, hour = 60 * minute;
 const freeze = { operationId: "relay:1", expectedVersion: 1, kind: "freeze", enabled: true, policyVersion: 1 };
-const intent = (id: number) => ({ type: "intent", id, body: JSON.stringify(freeze) });
+const intent = (id: number, body: object = freeze) => ({ type: "intent", id, body: JSON.stringify(body) });
+// Any action but a freeze. The double takes them all.
+const ordinary = { ...freeze, kind: "cancel" };
+const repliesOf = (page: { read(): string[]; texts: string[] }) => {
+  page.read();
+  return page.texts.map(text => JSON.parse(text)).filter(frame => frame.type === "reply").map(frame => [frame.id, frame.status]);
+};
 const kindsOf = (texts: string[]) => texts.map(text => { const frame = JSON.parse(text); return frame.type === "bye" ? `bye ${frame.reason}` : frame.type as string; });
 // The relay is heard while time passes, and each page answers what came.
 function pass(rig: Rig, ms: number, pages: { report(): void; over: boolean }[] = [], step = 5 * second) {
@@ -187,6 +194,56 @@ test("a session that was there before stays when a second page is refused", () =
   refuse = false;
   assert.equal(rig.door.history(rig.sessions.get("phone")!, "").status, 200);
   assert.equal(page.over, false);
+});
+
+test("a session that was begun for a line that ended is given back, also when a page came back or the door throws", () => {
+  for (const how of ["cut inside", "the link is lost at admit", "refused, and the door throws"] as const) {
+    let door!: RelayDoor;
+    const closes: string[] = [], ended: string[] = [];
+    let first = true;
+    const rig = createRig({ connect: false, options: {
+      takesDoor(take) { door = take({ mayAct: () => true }); },
+      arrived(line, { browser }) {
+        const channel = { waiting: 0, send: (text: string) => line.send(text), close: () => line.finish(), cut: () => line.cut() };
+        const sessions = (how === "refused, and the door throws" ? [`${browser}-1`, `${browser}-2`] : [browser])
+          .map(id => door.begin({ id, expires: rig.time.clocks.wall() + hour }));
+        assert.ok(sessions.every(Boolean), how);
+        for (const session of sessions) door.open(channel, session!);
+        const page = { early: () => true, onText() {}, closed() { closes.push(how); } };
+        if (!first) return page;
+        first = false;
+        if (how === "cut inside") line.cut();
+        return how === "refused, and the door throws" ? null : page;
+      }
+    } });
+    const { relay } = createDoors(rig.time).access;
+    let fails = true;
+    rig.remote.takeDoor(options => {
+      const real = relay(options);
+      return { ...real,
+        open(channel, session) {
+          const connection = real.open(channel, session);
+          return connection && { ...connection, closed() { connection.closed(); if (how.startsWith("refused") && fails) throw Error("SECRET"); } };
+        },
+        end(session) { real.end(session); ended.push(session.id); if (how.startsWith("refused") && fails) throw Error("SECRET"); } };
+    });
+    rig.remote.start();
+    rig.accept();
+    if (how === "the link is lost at admit") {
+      const { carrier } = rig.link, { send } = carrier;
+      carrier.send = (bytes, left) => { if (bytes[0] === 5) throw Error("gone"); send(bytes, left); };
+    }
+    const page = rig.enter();
+    assert.equal(page.admitted, false, how);
+    assert.deepEqual([closes.length, ended], [how.startsWith("refused") ? 0 : 1, how.startsWith("refused") ? ["phone-1", "phone-2"] : ["phone"]], how);
+    fails = false;
+    if (rig.link.at.isCut) {
+      rig.time.pass(second);
+      rig.accept();
+    }
+    // The next visit gets the same session names again, which arrived() looks at.
+    assert.equal(rig.enter().admitted, true, how);
+  }
 });
 
 test("a line that ends inside arrived() closes its page once, and one that says goodbye there gets no place", () => {
@@ -649,7 +706,7 @@ test("a page's owner that throws ends that page alone", () => {
 test("browsers that are taken out hear removed and are closed before the new list leaves", () => {
   const people = ["phone", "laptop", "desk"].map(person);
   const rig = createRig({ people });
-  const [phone, laptop, desk] = people.map(who => rig.enter(who));
+  let [phone, laptop, desk] = people.map(who => rig.enter(who));
   const waits = rig.open(people[0]);
   rig.link.news();
   rig.remote.knocks([people[1]!.entry]);
@@ -665,8 +722,18 @@ test("browsers that are taken out hear removed and are closed before the new lis
   assert.equal(rig.enter(people[0]).over, true);
   assert.equal(rig.enter(people[0], people[2]!.key).admitted, true);
   assert.equal(laptop!.over, false);
+  // A new key for the same browser and knock. The page with the old one goes, and that key opens nothing.
+  const renewed = { ...people[1]!.entry, key: publicOf(people[0]!.key) };
+  rig.remote.knocks([renewed]);
+  laptop!.read();
+  assert.deepEqual([laptop!.over, laptop!.texts.at(-1)], [true, '{"type":"bye","reason":"removed"}']);
+  assert.equal(rig.enter(people[1]).admitted, false);
+  laptop = rig.enter(people[1], people[0]!.key);
+  assert.equal(laptop.admitted, true);
+  rig.remote.knocks([renewed, { ...people[0]!.entry, key: publicOf(people[2]!.key) }]);
+  assert.equal(laptop.over, false);
   // Another key or another name for a knock is another browser.
-  rig.remote.knocks([{ ...people[1]!.entry, browser: "renamed" }, { ...people[0]!.entry, key: publicOf(people[2]!.key) }]);
+  rig.remote.knocks([{ ...renewed, browser: "renamed" }, { ...people[0]!.entry, key: publicOf(people[2]!.key) }]);
   assert.equal(laptop!.over, true);
 });
 
@@ -811,6 +878,8 @@ test("a stop takes 2 seconds at most, whatever the browser and the relay do", as
   rig.time.pass(1);
   await stopped;
   assert.deepEqual([page.over, rig.link.at.isCut, rig.time.pending], [true, true, 0]);
+  // That is no loss, and no try follows.
+  assert.deepEqual([rig.log.filter(item => item.event === "lost"), rig.remote.state, rig.relay.tries.length], [[], "off", 1]);
   // The relay does not close.
   const other = createRig();
   const later = other.remote.stop();
@@ -828,7 +897,7 @@ test("one browser with 8 actions that hang does not keep the freeze of another w
   phone.read();
   const answers: (() => void)[] = [];
   rig.host.actions.answer = () => new Promise(done => { answers.push(() => done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." })); });
-  for (let id = 1; id <= 8; id++) (id % 2 ? phone : tab).say(intent(id));
+  for (let id = 1; id <= 8; id++) (id % 2 ? phone : tab).say(intent(id, ordinary));
   await turn();
   assert.equal(rig.host.actions.calls.length, 2, "its share, over all its pages");
   phone.read();
@@ -847,13 +916,13 @@ test("one browser with 8 actions that hang does not keep the freeze of another w
   rig.sessions.delete("phone");
   rig.host.actions.answer = hanging;
   const back = rig.enter();
-  back.say(intent(10));
+  back.say(intent(10, ordinary));
   await turn();
   back.read();
   assert.equal(back.texts.map(text => JSON.parse(text)).find(frame => frame.type === "reply").status, 429);
   answers[0]!();
   await turn();
-  back.say(intent(11));
+  back.say(intent(11, ordinary));
   await turn();
   assert.equal(rig.host.actions.calls.length, 4);
 });
@@ -863,11 +932,85 @@ test("all browsers together have 8 actions that run, and the next one is refused
   const rig = withDoor({ people });
   const pages = people.map(who => rig.enter(who));
   rig.host.actions.answer = () => new Promise(() => {});
-  for (const [i, page] of pages.entries()) for (const id of [1, 2]) page.say(intent(10 * i + id));
+  for (const [i, page] of pages.entries()) for (const id of [1, 2]) page.say(intent(10 * i + id, ordinary));
   await turn();
   assert.equal(rig.host.actions.calls.length, 8);
   pages[4]!.read();
   assert.deepEqual(pages[4]!.texts.map(text => JSON.parse(text)).filter(frame => frame.type === "reply").map(frame => frame.status), [429, 429]);
+});
+
+test("a freeze is carried out while four other browsers hang with two actions each, and while two of its own hang", async () => {
+  const people = ["a", "b", "c", "d", "e"].map(person);
+  const rig = withDoor({ people });
+  const pages = people.map(who => rig.enter(who));
+  const hang = rig.host.actions.answer = () => new Promise(() => {});
+  for (const page of pages.slice(0, 4)) for (const id of [1, 2]) page.say(intent(id, ordinary));
+  await turn();
+  rig.host.actions.answer = async () => ({ status: "confirmed", duplicate: false, version: 2, summary: "Frozen." });
+  for (const page of [pages[4]!, pages[0]!]) {
+    page.say(intent(3));
+    await turn();
+    assert.deepEqual(repliesOf(page), [[3, 200]]);
+  }
+  // Two freezes of one session may hang and take no place of other actions. The third is refused.
+  rig.host.actions.answer = hang;
+  const last = pages[4]!;
+  for (const id of [4, 5, 6]) last.say(intent(id));
+  await turn();
+  assert.deepEqual(repliesOf(last), [[3, 200], [6, 429]]);
+  assert.equal(rig.host.actions.calls.length, 12);
+  rig.time.pass(defaults.actionMs);
+  await turn();
+  for (const id of [7, 8]) last.say(intent(id));
+  await turn();
+  for (const page of pages.slice(0, 4)) for (const id of [9, 10]) page.say(intent(id, ordinary));
+  await turn();
+  assert.equal(rig.host.actions.calls.length, 12 + 2 + 8, "eight others beside two freezes");
+});
+
+test("freezes have no common limit: 2 of each of 5 browsers run at once", async () => {
+  const people = ["a", "b", "c", "d", "e"].map(person);
+  const rig = withDoor({ people });
+  rig.host.actions.answer = () => new Promise(() => {});
+  for (const who of people) {
+    const page = rig.enter(who);
+    for (const id of [1, 2]) page.say(intent(id));
+  }
+  await turn();
+  assert.equal(rig.host.actions.calls.length, 10);
+});
+
+test("only the freeze of everything is counted as one", async () => {
+  const text = JSON.stringify(freeze);
+  const bodies: [string, string, number][] = [
+    ["a freeze", text, 200], ["its end", JSON.stringify({ ...freeze, enabled: false }), 429], ["nearly true", JSON.stringify({ ...freeze, enabled: 1 }), 429], ["the word", JSON.stringify({ ...freeze, enabled: "true" }), 429],
+    ["another kind", JSON.stringify({ ...freeze, kind: "pause" }), 429], ["the last of two kinds counts", text.replace("{", '{"kind":"freeze",').replace('"kind":"freeze","enabled"', '"kind":"cancel","enabled"'), 429],
+    ["in a list", `[${text}]`, 429], ["null", "null", 429], ["no JSON", `${text} x`, 429], ["too large", text.replace("}", `,"note":"${"x".repeat(limits.intentBytes)}"}`), 429]
+  ];
+  for (const [what, body, status] of bodies) {
+    const rig = withDoor();
+    const page = rig.enter();
+    rig.host.actions.answer = () => new Promise(() => {});
+    for (const id of [1, 2]) page.say(intent(id, ordinary));
+    await turn();
+    rig.host.actions.answer = async () => ({ status: "confirmed", duplicate: false, version: 2, summary: "Done." });
+    page.say({ type: "intent", id: 3, body });
+    await turn();
+    assert.deepEqual(repliesOf(page), [[3, status]], what);
+  }
+});
+
+test("text that is no JSON ends a page that waits for its view, and that page alone", () => {
+  const rig = createRig({ people: ["asks", "waits", "other"].map(person) });
+  const asks = viewing(rig, rig.people[0]);
+  const [page, other] = [rig.enter(rig.people[1]), rig.enter(rig.people[2])];
+  rig.link.at.held = true;
+  asks.line.send(large);
+  let begun = false;
+  rig.owners[1]!.line.firstView(() => { begun = true; });
+  assert.equal(begun, false);
+  page.say("{");
+  assert.deepEqual([page.over, other.over, rig.owners[1]!.closes, rig.link.at.isCut], [true, false, 1, false]);
 });
 
 test("refusals are logged as counts, once a minute at most, and no entry has a key, a digest or a name", () => {

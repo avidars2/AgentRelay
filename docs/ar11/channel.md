@@ -535,9 +535,10 @@ most 14 challenges of one room are remembered at any time, and one place taken m
 
 A 401 carries the line `WWW-Authenticate: AgentRelay-Claim`, because HTTP asks for one.
 
-**Any other answer**, such as 301, 404, 421, 429, 502 or 503, can come from a proxy or the host.
-The service then waits its usual wait, and does the same if the connection fails. It follows no
-redirect with a claim, as with the request for a challenge. A redirect could carry a fresh claim
+**Any other answer**, such as 301, 404, 421, 502 or 503, can come from a proxy or the host. So can a
+409 to a claim with takeover, because this relay never answers such a claim that way, and it does not
+make a replaced service. A 429 counts as in the table, whoever sent it. In all other cases the
+service waits its usual wait, and does the same if the connection fails. It follows no redirect with a claim, as with the request for a challenge. A redirect could carry a fresh claim
 to another host, which could use it once at the real relay. An answer that is not there 10,000 ms after
 the service began to connect for the claim counts as a failed connection.
 
@@ -765,7 +766,7 @@ costs it no more than this:
 | Handshakes that are not finished, for one digest | 4 | The new `open` is answered with `close` |
 | `open` for one digest | 8 at once, one more each second. A new link begins with 8 | The same |
 | `open` that names an unknown digest or an enrolment, or is refused by the two rows above | 200 in 10 seconds | The link ends |
-| `data` and `closed` for a browser that has ended | 1,000 in 10 seconds | The link ends |
+| `data` and `closed` for a browser that has ended | 89,120 in 10 seconds, twice what an honest relay can bring about | The link ends |
 | A number that does not follow the last one, or one that was never told | none | The link ends |
 | One message of the relay | 33,818 bytes, in at most 64 fragments | The link ends |
 | Bytes of `data` that wait in the socket | 262,144. Beyond that nothing is sealed | The browsers' messages wait in front of the seal |
@@ -778,6 +779,16 @@ costs it no more than this:
 Each waiting message counts 128 bytes more than its length. While a digest is on its way out, an `open` for
 it is refused at once, before the relay has the new list. Enrolments are refused for now, whoever
 asks.
+
+When the service ends a browser, what that browser had sent already still comes. The relay lets a browser
+send 120 messages at once, so a low bound would let one enrolled browser end the link for all others.
+The bound is therefore twice the worst that 8 browsers can do through a relay that keeps to its own limits.
+Each has 26 connections in 10 seconds with 120 messages at once, and 60 a second in its 4 places. The 200
+refused `open` add two messages each. The design had 1,000 here, which 9 connections of one browser passed
+in about a second.
+
+`beat` has no bound. It costs the service a clock reading, and a relay that sends nothing else gains
+nothing by it.
 
 The service lets in 8 browsers with 4 pages each. A fifth page takes the place of the page that has been silent
 longest, if that is more than 30,000 ms, and is told `tabs` otherwise.
@@ -1039,7 +1050,7 @@ The order in which several connections send is no part of the protocol.
 | An upgrade at `/` with no name, an unknown first one, `agentrelay.room.1` with a second name, or a browser or an enrolment with two or four names. Each with and without a right claim | 403, and no place is given |
 | A browser or an enrolment with three right names and a right claim | The same |
 | A claim that gets 403, 401, 409 or 429 | No body, and the service waits as the table says. Only the 401 has `WWW-Authenticate: AgentRelay-Claim` |
-| A claim that gets 301 to another host, 404, 421, 429, 502 or 503 | The other host hears nothing. A new try with a new challenge after the usual wait |
+| A claim that gets 301 to another host, 404, 421, 502 or 503, and one with takeover that gets 409 | The other host hears nothing. A new try with a new challenge after the usual wait |
 | The same claim twice at once | One place. The other gets 401 |
 | Nine right claims for one room at once | The ninth gets 429. It is not remembered, and the present holder stays |
 | Offered names of 513 characters together, and 16,384 that are mostly spaces | 403 |

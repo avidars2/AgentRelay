@@ -4,8 +4,9 @@
 import "./no-client.js";
 import "./no-store.js";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createServer, type Server, type Socket } from "node:net";
-import { createServer as createTlsServer } from "node:tls";
+import tls, { createServer as createTlsServer, type SecureContextOptions } from "node:tls";
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import type { IncomingMessage } from "node:http";
@@ -24,6 +25,7 @@ import { twoClocks } from "./ar11-ends-kit.js";
 import { eventually, pageFolder, startRelay } from "./ar11-relay-app-kit.js";
 import { claimOf } from "./ar11-relay-kit.js";
 import { place } from "./ar4-host-support.js";
+import { cleanupChild } from "./helpers.js";
 import { assemble, type AssemblyOptions } from "../src/dashboard/assembly.js";
 import type { RelayDoor } from "../src/dashboard/host/access.js";
 import { exchangeKey, openPage, owner, person, publicOf, room, serviceSeed, type Browser, type Link, type Owner } from "./ar11-link-kit.js";
@@ -142,6 +144,33 @@ test("with the knock of another browser a right key gets nothing, and a removed 
   await eventually(() => back.at.status !== 0, "an answer");
   for (let i = 0; back.at.status === 403 && i < 20; i++) { back = await visit(t, port, person("phone")); await eventually(() => back.at.status !== 0, "an answer"); }
   await back.ready();
+});
+
+test("one browser that sends rubbish as fast as the relay lets it does not end the link for the others", async t => {
+  const { port } = await plainRelay(t);
+  // The clock of the service is moved by hand, so that all of it falls into one stretch of 10 seconds.
+  const service = serve(t, port);
+  service.remote.start();
+  await service.online();
+  const other = await visit(t, port, person("laptop"));
+  await other.ready();
+  let sent = 0;
+  // Eight at once and then one a second, which is all that the relay takes from one knock.
+  while (sent < 1_400) {
+    const page = await visit(t, port, person("phone"));
+    await eventually(() => page.at.status !== 0, "an answer");
+    if (page.at.status !== 101) { await new Promise(done => setTimeout(done, 100)); continue; }
+    await page.ready();
+    for (let i = 0; i < 2 * relayLimits.messagesPerSecond; i++) page.socket.send(Uint8Array.of(1));
+    sent += 2 * relayLimits.messagesPerSecond;
+    await eventually(() => page.socket.readyState === WebSocket.CLOSED, "closed");
+    // The service takes one more a second too, after eight.
+    if (sent >= 960) service.time.pass(second);
+  }
+  assert.equal(service.remote.state, "connected");
+  assert.ok(!service.log.some(item => item.event === "lost"));
+  service.owners.find(it => it.arrival.browser === "laptop")!.line.send("still here");
+  await eventually(() => other.texts.includes("still here"), "the other browser");
 });
 
 test("a fifth page is told tabs through the relay, and the four stay", async t => {
@@ -543,11 +572,13 @@ test("only a certificate for the relay's own name is accepted, whatever the envi
   const before = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
   t.after(() => { if (before === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = before; });
-  async function secure(given: { key: string; cert: string }) {
+  // later: what the second connection gets, the one of the claim.
+  async function secure(given: { key: string; cert: string }, later?: SecureContextOptions) {
     const heads: string[] = [];
     const sockets = new Set<Socket>();
     const server = createTlsServer(given, socket => {
       sockets.add(socket);
+      if (later) server.setSecureContext(later);
       socket.on("error", () => {});
       socket.on("data", data => {
         heads.push(data.toString("latin1"));
@@ -576,4 +607,61 @@ test("only a certificate for the relay's own name is accepted, whatever the envi
   assert.deepEqual([go.told, go.claims], [[["claim", 503]], 1]);
   assert.match(good.heads[0]!, /^GET \/challenge HTTP\/1\.1\r\nHost: agents\.example\.com\r\n/);
   assert.match(good.heads[1]!, /\r\nHost: agents\.example\.com\r\n/);
+
+  // The same for the connection of the claim, behind a challenge that was in order.
+  const changes = await secure(right, wrong);
+  const claims = dial(t, changes.port, `${right.cert}\n${wrong.cert}`, address);
+  await claims.done();
+  assert.deepEqual([claims.told, claims.claims, changes.heads.length], [[["claim", null]], 1, 1]);
+  const stranger = await certificate("agents.example.com");
+  const unsigned = await secure(right, stranger);
+  const untrusted = dial(t, unsigned.port, right.cert, address);
+  await untrusted.done();
+  assert.deepEqual([untrusted.told, untrusted.claims, unsigned.heads.length], [[["claim", null]], 1, 1]);
+
+  // TLS before 1.2, although this program would now take it by default.
+  const usual = { ciphers: tls.DEFAULT_CIPHERS, version: tls.DEFAULT_MIN_VERSION };
+  tls.DEFAULT_CIPHERS = "DEFAULT@SECLEVEL=0";
+  tls.DEFAULT_MIN_VERSION = "TLSv1";
+  t.after(() => { tls.DEFAULT_CIPHERS = usual.ciphers; tls.DEFAULT_MIN_VERSION = usual.version; });
+  const old = { ciphers: "DEFAULT@SECLEVEL=0", minVersion: "TLSv1.1", maxVersion: "TLSv1.1" } as const;
+  const outdated = await secure({ ...right, ...old }), later = await secure(right, { ...right, ...old });
+  const plainly = tls.connect({ host: "127.0.0.1", port: outdated.port, ca: right.cert, servername: "agents.example.com" });
+  await once(plainly, "secureConnect");
+  assert.equal(plainly.getProtocol(), "TLSv1.1", "the server and this program can do it");
+  plainly.destroy();
+  const refused = dial(t, outdated.port, right.cert, address);
+  await refused.done();
+  assert.deepEqual([refused.told, refused.claims], [[["challenge", null]], 0]);
+  const newer = dial(t, later.port, right.cert, address);
+  await newer.done();
+  assert.deepEqual([newer.told, newer.claims, later.heads.length], [[["claim", null]], 1, 1]);
+});
+
+test("a proxy in the environment gets nothing", async t => {
+  // Node reads these variables when it starts, so this needs a process of its own. The relay, the
+  // proxy and both of its connections are on 127.0.0.1, by number.
+  const relay = await falseRelay(t, { claim: say("503 No", ["Content-Length: 0"]) });
+  const proxy = await falseRelay(t, {});
+  const script = `
+    import http from "node:http";
+    import { dialRelay, readAddress } from ${JSON.stringify(new URL("../src/dashboard/remote/link.js", import.meta.url).href)};
+    // First that the variables count here at all.
+    await new Promise(done => { http.get("http://127.0.0.1:${relay.port}/control", { agent: http.globalAgent }).on("error", done).on("response", done); setTimeout(done, 200); });
+    const clocks = { wall: Date.now, steady: () => performance.now() }, timers = { set: setTimeout, clear: clearTimeout };
+    dialRelay(readAddress("ws://localhost:443"), { clocks, timers }, { host: "127.0.0.1", port: ${relay.port} })(() => "claim",
+      { refused(...said) { console.log(JSON.stringify(said)); process.exit(0); }, opened() {}, message() {}, closed() {} });`;
+  const at = `http://127.0.0.1:${proxy.port}`;
+  const guard = (name: string) => ["--import", new URL(`./${name}.js`, import.meta.url).href];
+  const child = spawn(process.execPath, [...guard("no-client"), ...guard("no-store"), "--input-type=module", "--eval", script],
+    { env: { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: at, http_proxy: at, HTTPS_PROXY: at, https_proxy: at, PATH: "" }, stdio: ["ignore", "pipe", "pipe"] });
+  cleanupChild(t, child);
+  let out = "", err = "";
+  child.stdout.on("data", part => { out += part; });
+  child.stderr.on("data", part => { err += part; });
+  await once(child, "close");
+  assert.equal(out, '["claim",503]\n', err);
+  assert.equal(proxy.heads.length, 1, "the control alone went to the proxy");
+  assert.match(proxy.heads[0]!, /\/control/);
+  assert.deepEqual(relay.heads.map(head => head.split(" ")[1]), ["/challenge", "/"]);
 });

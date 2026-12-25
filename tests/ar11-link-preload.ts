@@ -80,7 +80,8 @@ const standIns: Record<string, (real: string) => string> = {
 };
 registerHooks({
   load(url, context, next) {
-    if (url.startsWith("file:")) note("module", url.slice(url.indexOf("/dist/") >= 0 ? url.indexOf("/dist/") : url.lastIndexOf("/node_modules/")));
+    // From the build or the packages on, and whole where it is in neither.
+    if (url.startsWith("file:")) note("module", url.slice(Math.max(0, url.indexOf("/dist/") >= 0 ? url.indexOf("/dist/") : url.lastIndexOf("/node_modules/"))));
     const path = new URL(url);
     const [, standIn] = Object.entries(standIns).find(([end]) => path.protocol === "file:" && path.search === "" && path.pathname.endsWith(end)) ?? [];
     if (standIn) {

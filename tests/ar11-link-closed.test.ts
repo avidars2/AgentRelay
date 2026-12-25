@@ -145,8 +145,8 @@ function readEnvironment() {
   const names = new Set<string>();
   for (const file of readdirSync("src", { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".ts"))) {
     const text = readFileSync(join("src", file), "utf8");
-    for (const [, name] of text.matchAll(/\benv\.([A-Za-z_]+)/g)) names.add(name!);
-    for (const [, list] of text.matchAll(/\{([^{}]*)\} = (?:process\.)?env\b/g)) for (const name of list!.split(",")) names.add(name.trim());
+    for (const [, name] of text.matchAll(/\benv\.(\w+)/g)) names.add(name!);
+    for (const [, list] of text.matchAll(/\{([^{}]*)\} = (?:process\.)?env\b/g)) for (const name of list!.split(",")) names.add(name.split(/[:=]/)[0]!.trim());
     // By a name that is worked out: only the list of what a Codex program is given.
     if (/\benv\[/.test(text)) assert.equal(file, join("dashboard", "wake", "codex.ts"));
   }

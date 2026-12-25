@@ -11,13 +11,13 @@ import type { Connection } from "../host/channels.js";
 import type { Session } from "../host/sessions.js";
 import { createServiceEnds, type ServiceEnd } from "./channel.js";
 import {
-  clocksOf, createLink, createTurns, dialRelay, readAddress, roomKeyOf, workspaceOf,
+  clocksOf, createLink, createTurns, dialRelay, mostBrowsers, readAddress, roomKeyOf, workspaceOf,
   type Dial, type DialSeams, type LinkEvent, type LinkState, type Moment, type Receiver, type Speaker, type Wire
 } from "./link.js";
 import { privateKeyOf } from "./seal.js";
 
 export const remoteBounds = {
-  browsers: 8,
+  browsers: mostBrowsers,
   // Pages of one browser.
   pages: relayLimits.admitted,
   // One that has been silent for longer gives its place to a new page.
@@ -40,8 +40,9 @@ export const replacedText = "Another copy of this service has taken the remote c
 export type Line = {
   // Bytes of this page that have not left the computer.
   readonly waiting: number;
-  // Keeps the order. What comes before the welcome goes after it. Throws for a text that is
-  // empty or larger than one message may be.
+  // Keeps the order. What comes before the welcome goes after it. A text that no longer fits
+  // beside what waits for this page ends it as "slow". One that fits, but is empty or larger
+  // than one message may be, throws.
   send(text: string): void;
   // A sealed goodbye after everything before it, then the end.
   goodbye(reason: ByeReason): void;
@@ -179,7 +180,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
 
   // The door, once the host has given it. What an arrival takes there is written down, because
   // an arrival that is refused in the end has to give it back.
-  let taking: { sessions: Session[]; connections: Connection[] } | null = null;
+  let taking: { sessions: { door: RelayDoor; session: Session }[]; connections: Connection[] } | null = null;
   const sessions = new Map<string, { door: RelayDoor; session: Session }>();
   function watched(door: RelayDoor): RelayDoor {
     return {
@@ -189,8 +190,9 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
         if (!session) return null;
         const wall = clocks.wall();
         for (const [id, { session: old }] of sessions) if (old.expires <= wall) sessions.delete(id);
-        sessions.set(session.id, { door, session });
-        taking?.sessions.push(session);
+        const it = { door, session };
+        sessions.set(session.id, it);
+        taking?.sessions.push(it);
         return session;
       },
       open(channel, session) {
@@ -310,6 +312,16 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     }
 
     const taken: NonNullable<typeof taking> = taking = { sessions: [], connections: [] };
+    // Nobody came in, so nothing of it stays at the door. Each call for itself, because one that
+    // throws must not keep the others.
+    const giveBack = () => {
+      for (const connection of taken.connections) try { connection.closed(); } catch { /* the others too */ }
+      for (const it of taken.sessions) {
+        if (sessions.get(it.session.id) === it) sessions.delete(it.session.id);
+        try { it.door.end(it.session); } catch { /* the others too */ }
+      }
+      return "refuse" as const;
+    };
     let given: unknown;
     try { given = options.arrived?.(tab.line, { browser: entry.browser, key: Uint8Array.from(key), handshake: Uint8Array.from(handshake) }); } catch { /* refused below */ } finally { taking = null; }
     if (!isPage(given)) {
@@ -317,15 +329,12 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       count("arrival");
       // First, so that nothing the door still says gets anywhere.
       tab.end!.cut();
-      for (const connection of taken.connections) connection.closed();
-      for (const session of taken.sessions) sessions.get(session.id)?.door.end(session);
-      for (const session of taken.sessions) sessions.delete(session.id);
-      return "refuse";
+      return giveBack();
     }
     tab.page = given;
     if (tab.over) {
       closePage(tab);
-      return "refuse";
+      return giveBack();
     }
     tab.accepted = true;
     // A page that is told to go at once needs no place.
@@ -333,7 +342,7 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
       tab.wire.admit();
       if (!tab.over) beatLater(tab);
     }
-    return tab.over ? "refuse" : "accept";
+    return tab.over ? giveBack() : "accept";
   }
 
   function opened(wire: Wire, id: string): Receiver | null {
@@ -448,6 +457,8 @@ export function createRemote(options: RemoteOptions, seams: RemoteSeams = {}) {
     const emptied = new Promise<void>(done => { whenEmpty = done; });
     const timer = timers.set(() => {
       ends.stop();
+      // First, so that the cut is no loss that would be logged or followed by another try.
+      void link.stop();
       link.cut();
     }, remoteBounds.stopMs);
     for (const tab of [...tabs]) {

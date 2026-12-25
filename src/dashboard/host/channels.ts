@@ -3,7 +3,7 @@ import type { StateProvider, Transport } from "../../../dashboard/src/live/contr
 import {
   limits, protocolVersion, type BeatFrame, type ReplyFrame, type RequestFrame, type ServerFrame
 } from "../../../dashboard/src/live/contracts/wire.js";
-import type { Answer, Timers } from "./requests.js";
+import { parseBody, type Answer, type Timers } from "./requests.js";
 import type { Session } from "./sessions.js";
 
 type Bye = Extract<ServerFrame, { type: "bye" }>["reason"];
@@ -51,9 +51,17 @@ export type Ways = {
 // limits.intentBytes whose every character is escaped. A longer frame ends the
 // channel, as a longer message ends the event socket of the local page.
 export const requestFrameSize = 2 * limits.intentBytes + 1_024;
-// Of the places for running actions, the most that one session has. The other places are for
-// other browsers, so that one whose actions hang cannot keep the freeze of another waiting.
+// Of the places for running actions, the most that one session has. A freeze takes none of
+// them. Each session has this many of its own for those, with no common limit, so that other
+// actions that hang can never keep a freeze out, whoever sent them.
 export const sessionRunning = 2;
+// Only the freeze of everything, and not its end. Read as the action itself will be read, so one
+// that is too large is none.
+function isFreeze(body: string) {
+  const read = parseBody(Buffer.from(body), limits.intentBytes);
+  const action = "value" in read ? read.value as { kind?: unknown; enabled?: unknown } | null : null;
+  return action?.kind === "freeze" && action.enabled === true;
+}
 // The number only joins a reply to its request.
 const id = z.int().nonnegative();
 const clientFrame = z.discriminatedUnion("type", [
@@ -112,7 +120,7 @@ export function createChannels(options: {
   // Actions from frames that still run, also when their channel is gone. Hanging
   // up frees no place, or a client could start more than its share. The session is known by
   // its id, so one that signs in again under the same id does not begin anew either.
-  const running = new Set<{ transport: string; session: string; stop(): void }>();
+  const running = new Set<{ transport: string; session: string; freeze: boolean; stop(): void }>();
   const asked = new WeakMap<Session, { since: number; pages: number }>();
   let wakeDrained: (() => void)[] = [];
   const live = () => [...clients].filter(client => client.phase === "live");
@@ -236,12 +244,13 @@ export function createChannels(options: {
       return reply(answer);
     }
     const { transport } = client.ways;
-    const near = [...running].filter(action => action.transport === transport);
-    if (near.length >= options.maxRunning || near.filter(action => action.session === client.session.id).length >= sessionRunning) {
+    const freeze = isFreeze(frame.body);
+    const near = [...running].filter(action => action.transport === transport && action.freeze === freeze);
+    if ((!freeze && near.length >= options.maxRunning) || near.filter(action => action.session === client.session.id).length >= sessionRunning) {
       return reply({ status: 429, body: { status: "denied", code: "failed",
         message: "Too many actions wait for an answer. Nothing was sent. Try again in a moment." } });
     }
-    const action = { transport, session: client.session.id, stop() {} };
+    const action = { transport, session: client.session.id, freeze, stop() {} };
     running.add(action);
     client.ways.submit!(client.session, frame.body, give => { action.stop = give; })
       .catch(() => internal).then(answer => {

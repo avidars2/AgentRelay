@@ -473,6 +473,18 @@ test("a remote transport that cannot be created ends the start and leaves no loc
   await (await createHost(options)).stop();
 });
 
+test("the page at this computer has no share of running actions: 8 of one session run at once", async t => {
+  const { host, actions } = await start(t);
+  const page = await signIn(host);
+  const answers: (() => void)[] = [];
+  actions.answer = () => new Promise(done => { answers.push(() => done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." })); });
+  const sent = Array.from({ length: 8 }, (_, i) => call(host, paths.intents, json({ ...freeze, kind: "cancel", operationId: `op-${i}` }, page.write)));
+  for (let i = 0; i < 500 && answers.length < 8; i++) await new Promise(done => setTimeout(done, 10));
+  assert.equal(answers.length, 8);
+  for (const answer of answers) answer();
+  assert.deepEqual((await Promise.all(sent)).map(({ status }) => status), Array(8).fill(200));
+});
+
 // Reads the sources, because a program that does not do something looks like one that failed to.
 test("only proofs.ts makes a proof, and only the assembly creates a remote transport, which takes the door it is given", async t => {
   const root = resolve(import.meta.dirname, "../..");

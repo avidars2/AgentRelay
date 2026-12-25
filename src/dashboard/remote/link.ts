@@ -17,6 +17,20 @@ import {
 import { publicBytesOf } from "./seal.js";
 
 const minute = 60_000;
+// Browsers in one list of knocks.
+export const mostBrowsers = 8;
+const windowMs = 10_000;
+// When the service ends a browser, what that browser had sent already still comes. So this many
+// messages for browsers that are gone can reach the service in one window through a relay that
+// keeps to its own limits, if every browser does its worst.
+const { opensAtOnce, opensPerSecond, admitted, waitingForAdmit, messagesPerSecond, earlyMessages } = relayLimits;
+const windowSeconds = windowMs / 1_000;
+const refusedOpens = 200;
+// Of one browser: new connections, and those from before the window. Each may send twice the
+// messages of a second at once. In its places it goes on at the steady rate until "close" arrives.
+const connectionsInWindow = opensAtOnce + opensPerSecond * windowSeconds + admitted + waitingForAdmit;
+const straysOfOne = connectionsInWindow * 2 * messagesPerSecond + admitted * messagesPerSecond * windowSeconds;
+export const honestStrays = mostBrowsers * straysOfOne + refusedOpens * earlyMessages;
 export const linkBounds = {
   // From the claim to its answer, the connection included.
   claimMs: 10_000,
@@ -30,9 +44,10 @@ export const linkBounds = {
   // For a service that was replaced. The last one repeats.
   replacedMs: [5 * minute, 10 * minute, 20 * minute, 40 * minute, 60 * minute],
   // Refused opens, and messages for browsers that are gone, within one stretch of time.
-  refusedOpens: 200,
-  strays: 1_000,
-  withinMs: 10_000,
+  refusedOpens,
+  // Above what an honest relay can bring about, so that no browser can end the link for the others.
+  strays: 2 * honestStrays,
+  withinMs: windowMs,
   // What waits in the socket. Each message counts relayLimits.messageCost more than it is long.
   socketBytes: 262_144,
   controlBytes: 1_048_576,
@@ -284,11 +299,18 @@ export type LinkOptions = {
 
 // How often something came within the last stretch. True while it is not too often.
 function within(most: number, steady: () => number) {
-  const times: number[] = [];
+  // The oldest that counts is at first. What lies before it goes when it is half of the list, or
+  // each message would cost as much as the list is long.
+  let times: number[] = [];
+  let first = 0;
   return () => {
     const now = steady();
-    while (times.length && now - times[0]! >= linkBounds.withinMs) times.shift();
-    return times.push(now) <= most;
+    while (first < times.length && now - times[first]! >= linkBounds.withinMs) first++;
+    if (first * 2 > times.length) {
+      times = times.slice(first);
+      first = 0;
+    }
+    return times.push(now) - first <= most;
   };
 }
 
@@ -340,7 +362,8 @@ export function createLink(options: LinkOptions) {
       refused(step, status) {
         if (stopped) return;
         const seen = `${step} ${status}`;
-        if (step === "claim" && status === 409) return giveWay();
+        // To a claim with takeover the relay never says that, so then it is like any other answer.
+        if (step === "claim" && status === 409 && replaced) return giveWay();
         if (step === "claim" && status === 403) {
           if (told !== seen) options.tell({ event: "roomRefused" });
           told = seen;
@@ -392,7 +415,7 @@ export function createLink(options: LinkOptions) {
       again(usualWait(), "waiting");
     }
     function push(item: FromService, browser?: { waiting: number }) {
-      if (over) return;
+      if (over || stopped) return;
       const bytes = encode(item);
       const cost = bytes.length + relayLimits.messageCost;
       if (!browser && control + cost > linkBounds.controlBytes) return lose("control");
@@ -504,6 +527,22 @@ export function createLink(options: LinkOptions) {
     };
   }
 
+  let ending: Promise<void> | undefined;
+  function stop(): Promise<void> {
+    stopped = true;
+    state = "off";
+    timers.clear(timer);
+    if (!current) {
+      giveUp();
+      return Promise.resolve();
+    }
+    const open = current;
+    return new Promise<void>(done => {
+      whenOver = done;
+      open.finish();
+    });
+  }
+
   return {
     start() { if (state === "off" && !stopped) attempt(); },
     // The list has changed. Without a link it goes out with the next one.
@@ -514,21 +553,8 @@ export function createLink(options: LinkOptions) {
       return current !== null && current.data + relayLimits.fromService + relayLimits.messageCost <= linkBounds.socketBytes;
     },
     get waiting() { return current?.waiting ?? 0; },
-    // Resolves when the connection is closed. cut() brings that about.
-    stop(): Promise<void> {
-      stopped = true;
-      state = "off";
-      timers.clear(timer);
-      if (!current) {
-        giveUp();
-        return Promise.resolve();
-      }
-      const open = current;
-      return new Promise<void>(done => {
-        whenOver = done;
-        open.finish();
-      });
-    },
+    // Resolves when the connection is closed. cut() brings that about. Repeated calls share one stop.
+    stop: () => ending ??= stop(),
     cut() { current?.lose("closed"); }
   };
 }

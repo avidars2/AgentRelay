@@ -5,7 +5,7 @@ import { createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { beatMs, sizes } from "../dashboard/src/live/contracts/channel.js";
-import { claimOf, linkBounds, readAddress, roomKeyOf, workspaceOf } from "../src/dashboard/remote/link.js";
+import { claimOf, honestStrays, linkBounds, readAddress, roomKeyOf, workspaceOf } from "../src/dashboard/remote/link.js";
 import { relayLimits, replacedReason } from "../relay/src/wire.js";
 import { made } from "./ar11-relay-kit.js";
 import { newEphemeral } from "../src/dashboard/remote/seal.js";
@@ -157,11 +157,15 @@ test("replaced by its own older connection, or by nobody that can be read, is a 
   // The same reason under another code says nothing.
   rig.link.closed(4001, replacedReason(made("another").subarray(0, 16)));
   assert.equal(rig.remote.state, "waiting");
-  // A 409 to a claim with takeover can only be a lie, and the service gives way all the same.
+  // The relay never answers a claim with takeover by 409. It comes from something else, and the
+  // service keeps its right to take over.
   waited(rig);
   rig.relay.refuse(409);
-  assert.equal(waited(rig), 5 * minute);
-  assert.equal(rig.relay.takeover(), 0);
+  assert.equal(rig.remote.state, "waiting");
+  assert.equal(waited(rig), 32 * second);
+  assert.equal(rig.relay.takeover(), 1);
+  assert.ok(!rig.log.some(item => item.event === "replaced"));
+  assert.deepEqual(rig.log.at(-1), { event: "notConnected", step: "claim", status: 409 });
 });
 
 test("the list goes out first, a beat every 20 seconds, and 60 seconds without a word end the link", () => {
@@ -187,8 +191,6 @@ test("the list goes out first, a beat every 20 seconds, and 60 seconds without a
   }
   assert.equal(next.at.isCut, false);
   // A clock that gives no number has gone too far.
-  time.set([NaN, NaN]);
-  time.timers.set(() => {}, 0);
   const broken = createRig();
   broken.time.set([NaN, broken.time.clocks.steady()]);
   broken.time.pass(beatMs);
@@ -257,15 +259,20 @@ test("an unknown digest is closed before anything is computed, and 200 of them i
   assert.deepEqual([rig.link.at.isCut, rig.log.at(-1)], [true, { event: "lost", why: "opens" }]);
 });
 
-test("messages for browsers that are gone are ignored up to 1,000 in 10 seconds", () => {
+test("messages for browsers that are gone are ignored up to a bound that no honest relay reaches", () => {
+  // 8 browsers with 8 connections at once, 10 more in 10 seconds and 8 from before. Each sends 120
+  // messages at once, and from its 4 places a browser goes on with 60 a second. And two messages
+  // of each open that was refused.
+  assert.equal(honestStrays, 8 * ((8 + 10 + 8) * 120 + 4 * 60 * 10) + 200 * 2);
+  assert.equal(linkBounds.strays, 2 * honestStrays);
   const rig = createRig();
   const page = rig.enter();
   rig.owners[0]!.line.cut();
-  for (let i = 0; i < 999; i++) rig.link.give({ kind: "data", n: page.n, bytes: Uint8Array.of(1) });
+  for (let i = 0; i < linkBounds.strays - 1; i++) rig.link.give({ kind: "data", n: page.n, bytes: Uint8Array.of(1) });
   rig.link.give({ kind: "closed", n: page.n });
   assert.equal(rig.link.at.isCut, false);
   rig.time.pass(linkBounds.withinMs);
-  for (let i = 0; i < 1_000; i++) rig.link.give({ kind: "data", n: page.n, bytes: Uint8Array.of(1) });
+  for (let i = 0; i < linkBounds.strays; i++) rig.link.give({ kind: "data", n: page.n, bytes: Uint8Array.of(1) });
   assert.equal(rig.link.at.isCut, false);
   rig.link.give({ kind: "data", n: page.n, bytes: Uint8Array.of(1) });
   assert.deepEqual([rig.link.at.isCut, rig.log.at(-1)], [true, { event: "lost", why: "strays" }]);
@@ -273,7 +280,7 @@ test("messages for browsers that are gone are ignored up to 1,000 in 10 seconds"
   const other = createRig();
   const silent = other.enter();
   other.owners[0]!.line.cut();
-  for (let i = 0; i < 1_001; i++) other.link.give({ kind: "data", n: silent.n, bytes: Uint8Array.of(1) });
+  for (let i = 0; i <= linkBounds.strays; i++) other.link.give({ kind: "data", n: silent.n, bytes: Uint8Array.of(1) });
   assert.equal(other.link.at.isCut, true);
 });
 
@@ -386,6 +393,21 @@ test("at most 256 KiB lie in the socket, and the next frame leaves when one has 
   // The fourth fills the window of the first, and the second goes on alone.
   rig.link.drain(2);
   assert.deepEqual(rig.link.sent.slice(before).map(item => "n" in item && item.n), [1, 1, 1, 1, 2, 2]);
+});
+
+test("while the relay has not closed after a stop, nothing more is sent to it", async () => {
+  const rig = createRig();
+  rig.time.pass(beatMs - second);
+  const stopped = rig.remote.stop();
+  await new Promise(done => setImmediate(done));
+  assert.equal(rig.link.at.finished, true);
+  const sent = rig.link.sent.length;
+  rig.open();
+  rig.time.pass(second);
+  assert.deepEqual([rig.link.sent.length, rig.link.at.isCut], [sent, false]);
+  rig.link.closed(1000);
+  await stopped;
+  assert.ok(!rig.log.some(item => item.event === "lost"));
 });
 
 test("after a stop nothing connects, and a try that was on its way is given up", async () => {

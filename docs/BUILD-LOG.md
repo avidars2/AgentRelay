@@ -1476,8 +1476,8 @@ option for it.
   that the knock and the proven key belong to the same browser, gives out four places for each browser,
   sends the beats until the door has started, and ends everything within two seconds of a stop.
 - `assemble({ remote })` turns it on. Without the option the folder is not loaded.
-- Of the 8 places for running actions one session has 2 at most. So a browser whose actions hang cannot
-  keep the freeze of another one waiting.
+- Of the 8 places for running actions one session has 2 at most. A freeze takes none of them: each session
+  has 2 places of its own for freezes, with no common limit. Ending a freeze counts as any other action.
 - The channel's end of step 2 now also tells how many messages wait and how many have left.
 
 Who may come in is not decided here. `createRemote` is given `arrived`, and without it every browser is
@@ -1488,8 +1488,8 @@ Stricter than the design, or not settled by it:
 - An answer to a claim has 10 seconds. A goodbye behind a full window has 10 seconds too. After 429 the
   service waits at least 5 seconds.
 - A changed list reaches the relay 2 seconds later at the most. In the service it holds at once.
-- A service that was replaced and then gets 409 waits 5, 10, 20, 40 and 60 minutes. It never asks for the
-  place of another again until it is started anew.
+- A service that was replaced waits 5, 10, 20, 40 and 60 minutes. It never asks for the place of another
+  again until it is started anew. A 409 to a claim with takeover does not count as replaced.
 - The bounds are in the [protocol document](ar11/channel.md), "What the service allows a relay".
 
 A new test starts the built program as a child in every way that starts a service, with a file loaded
@@ -1510,6 +1510,28 @@ described below for step 6. The test now gives the browser's end time to open wh
 passed nine times in a row, four of them with ten busy processes beside it. The other was "a chat can answer
 his text also days later" of AR12, which hit its limit of 60 seconds. Its file alone passed, 43 of 43. The
 full suite was not run again after that change. All `ar11` tests were.
+
+### What the reviews changed
+
+The security review ran a hostile relay and the real one against this step and asked for two changes.
+
+- One enrolled browser could end the link for all others in about a second: nine connections with 120 bad
+  messages each pass 1,000 messages for browsers that are gone. **The bound is now 89,120 and departs from
+  row 6 of E5 of the design, which has 1,000.** It is derived in the code from the relay's own limits, as twice
+  the worst that 8 browsers can bring about. The attack is a test against the real relay.
+- A freeze could get 429 when four other browsers hung, or when two actions of its own browser did. Hence
+  the places for freezes above. The page at this computer is as before, and a test shows 8 at once.
+
+Smaller: the 409 above. A session begun for a line that ended before it came in is given back. A stop that
+runs out of time no longer logs a lost link. New tests cover the certificate and the TLS version of the second
+connection, a new key for a known knock, and a proxy in the environment.
+
+Checked after the merge of `epic/ar11` at abc5022: both typechecks are clean and `generate.py --check` found the
+same files. Nine tests are new. In a copy, 33 changes took out or weakened what this round touched, and a
+test fails for 31. The other two only keep memory from growing. The full root suite ran once: 1,780 of 1,785
+passed, with all of `ar11`. The five others are tests of AR12 in four files that wait for something, and each
+hit its time limit. The run took seven minutes, more than twice the one before it. One after another, the
+four files passed, 84 of 84.
 
 ### For later steps
 
