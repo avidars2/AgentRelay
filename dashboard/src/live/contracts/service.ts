@@ -19,9 +19,17 @@ export interface StateProvider {
   onDelta(listener: (delta: Delta, view: WorkspaceView) => void): () => void;
 }
 
-// #36. Input is untrusted. The actor is the authenticated local operator.
+// How an action reached the service. "relay" is the transport that AR11 adds.
+export type Transport = "local" | "relay";
+// Set by the service from the connection. Nothing that a browser sends can name it.
+// session is the id of the operator session, never its proof. The operation id of an
+// action from another transport than "local" begins with the transport and a colon, as in
+// "relay:1", and that of a local one must not. So no transport can name what another did.
+export type ActionOrigin = { readonly transport: Transport; readonly session: string };
+
+// #36. Input is untrusted. The actor is the authenticated operator.
 export interface ActionProvider {
-  submit(input: unknown): Promise<Outcome>;
+  submit(input: unknown, origin: ActionOrigin): Promise<Outcome>;
   capabilities(): Partial<Record<IntentKind, Capability>>;
 }
 

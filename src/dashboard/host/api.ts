@@ -1,23 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
-import type { Outcome } from "../../../dashboard/src/contracts.js";
-import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
+import type { createAccess, Door } from "./access.js";
 import type { Gate } from "./gate.js";
-import type { Sessions } from "./sessions.js";
-
-export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
+import { parseBody, type Answer, type Body } from "./requests.js";
 
 const launchBody = z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
-const historyQuery = z.strictObject({
-  search: z.string().max(200).optional(),
-  taskId: z.string().min(1).max(200).optional(),
-  importantOnly: z.enum(["true", "false"]).transform(value => value === "true").optional(),
-  cursor: z.string().min(1).max(512).optional(),
-  limit: z.string().regex(/^[1-9]\d?$/).transform(Number)
-    .pipe(z.number().max(limits.historyPage)).optional()
-});
-const maxQuery = 2048;
 
 export function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   const text = JSON.stringify(body);
@@ -28,8 +16,6 @@ export function send(res: ServerResponse, status: number, body: unknown, headers
   });
   res.end(text);
 }
-
-type Body = { value: unknown } | { status: 400 | 413 | 415 };
 
 // JSON only and never more than limit bytes in memory.
 function readJson(req: IncomingMessage, limit: number): Promise<Body> {
@@ -46,34 +32,22 @@ function readJson(req: IncomingMessage, limit: number): Promise<Body> {
       req.removeAllListeners("data").resume();
       resolve({ status: 413 });
     });
-    req.on("end", () => {
-      try {
-        resolve({ value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))) });
-      } catch {
-        resolve({ status: 400 });
-      }
-    });
+    req.on("end", () => resolve(parseBody(Buffer.concat(chunks), limit)));
     req.on("error", reject);
   });
 }
 
-const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });
-const unknown = (message: string): Outcome => ({ status: "unknown", message });
 const close = { connection: "close" };
 
 // The three HTTP endpoints. Every one passes the gate before it reads a
 // body. Nothing from the request but the JSON body reaches a provider.
 export function createApi(options: {
   gate: Gate;
-  sessions: Sessions;
-  state: StateProvider;
-  actions: ActionProvider;
-  timers: Timers;
-  actionMs: number;
-  // A session began. The host resets its expiry deadline.
-  onSession: () => void;
+  // Turns the launch token of a link into a session.
+  exchange: ReturnType<typeof createAccess>["exchange"];
+  door: Door;
 }) {
-  const { gate, sessions, state, actions, timers } = options;
+  const { gate, exchange, door } = options;
 
   const wrongMethod = (res: ServerResponse, allow: string) => send(res, 405, { error: "method" }, { allow });
 
@@ -84,10 +58,9 @@ export function createApi(options: {
       const body = await readJson(req, 1024);
       if ("status" in body) return send(res, body.status, { error: "body" }, close);
       const launch = launchBody.safeParse(body.value);
-      const made = launch.success ? sessions.exchange(launch.data.token) : null;
+      const made = launch.success ? exchange(launch.data.token) : null;
       // One answer for a wrong, used or late token.
       if (!made) return send(res, 401, { error: "launch" });
-      options.onSession();
       return send(res, 200, { proof: made.proof, expires: made.session.expires } satisfies SessionReply);
     }
     if (req.method === "GET") {
@@ -98,56 +71,29 @@ export function createApi(options: {
     if (req.method === "DELETE") {
       const pass = gate.admit(req, { write: true, proof: "header" });
       if ("status" in pass) return send(res, pass.status, { error: pass.error });
-      sessions.end(pass.session!);
+      door.end(pass.session!);
       return send(res, 200, {});
     }
     wrongMethod(res, "GET, POST, DELETE");
   }
 
-  // No answer in time is reported as unknown, never as a refusal.
-  function decide(input: unknown, res: ServerResponse): Promise<[number, Outcome]> {
-    return new Promise(resolve => {
-      const timer = timers.set(
-        () => resolve([504, unknown("The service took too long to answer.")]), options.actionMs);
-      res.once("close", () => timers.clear(timer));
-      Promise.resolve().then(() => actions.submit(input)).then(
-        outcome => resolve([200, outcome]),
-        () => resolve([500, unknown("The service could not confirm the action.")])
-      ).finally(() => timers.clear(timer));
-    });
-  }
+  const answer = (res: ServerResponse, { status, body, last }: Answer) => {
+    if (!res.destroyed) send(res, status, body, last ? close : {});
+  };
 
   async function intents(req: IncomingMessage, res: ServerResponse) {
     if (req.method !== "POST") return wrongMethod(res, "POST");
     const pass = gate.admit(req, { write: true, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
     const body = await readJson(req, limits.intentBytes);
-    // The body may take its time. The session can end while it arrives.
-    if (!sessions.holds(pass.session!)) return send(res, 401, { error: "session" }, close);
-    if ("status" in body) {
-      return send(res, body.status, denied(body.status === 413
-        ? "The action is larger than the service accepts." : "The action must be sent as JSON."), close);
-    }
-    if (typeof body.value !== "object" || body.value === null || Array.isArray(body.value)) {
-      return send(res, 400, denied("The action must be a JSON object."));
-    }
-    const [status, outcome] = await decide(body.value, res);
-    if (!res.destroyed) send(res, status, outcome);
+    answer(res, await door.submit(pass.session!, body, stop => res.once("close", stop)));
   }
 
   function history(req: IncomingMessage, res: ServerResponse, query: string) {
     if (req.method !== "GET") return wrongMethod(res, "GET");
     const pass = gate.admit(req, { write: false, proof: "header" });
     if ("status" in pass) return send(res, pass.status, { error: pass.error });
-    const fields = new Map<string, string>();
-    let valid = query.length <= maxQuery;
-    for (const [name, value] of new URLSearchParams(valid ? query : "")) {
-      if (fields.has(name)) valid = false;
-      fields.set(name, value);
-    }
-    const parsed = historyQuery.safeParse(Object.fromEntries(fields));
-    if (!valid || !parsed.success) return send(res, 400, { error: "query" });
-    send(res, 200, state.history(parsed.data));
+    answer(res, door.history(pass.session!, query));
   }
 
   // path is the exact request path. query is the raw text after "?".

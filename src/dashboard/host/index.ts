@@ -3,14 +3,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Duplex } from "node:stream";
 import type { ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits, paths } from "../../../dashboard/src/live/contracts/wire.js";
-import { createApi, send, type Timers } from "./api.js";
+import { createAccess, type Access } from "./access.js";
+import { createApi, send } from "./api.js";
 import { loadAssets } from "./assets.js";
 import { createEvents } from "./events.js";
 import { createGate } from "./gate.js";
 import { acquireLock } from "./lock.js";
-import { createSessions } from "./sessions.js";
+import type { Timers } from "./requests.js";
+import type { Session } from "./sessions.js";
 
-export type { Timers } from "./api.js";
+export type { Timers } from "./requests.js";
 
 // The only address this host ever binds. There is no option to change it.
 const loopback = "127.0.0.1";
@@ -38,6 +40,11 @@ export const defaults = {
   checkMs: 1_000,
   keepAliveMs: 5_000,
   actionMs: 15_000,
+  // For each transport that carries requests in frames: actions running at the same
+  // time, and history pages for one session within historyMs. HTTP has neither.
+  maxRunning: 8,
+  maxHistory: 20,
+  historyMs: 10_000,
   closeMs: 2_000
 };
 
@@ -53,6 +60,9 @@ export type HostOptions = {
   port?: number;
   timers?: Timers;
   bounds?: Partial<typeof defaults>;
+  // Gets a function that begins a session of the second transport, because nothing in
+  // the service can do that yet. The assembly does not pass it on.
+  forTests?: (begin: () => Session) => void;
 };
 
 export type Host = {
@@ -64,6 +74,8 @@ export type Host = {
   launch(): string;
   stop(): Promise<void>;
 };
+// access is for another transport of the same service. stop() ends it too.
+export type OpenHost = Host & { access: Access };
 
 const systemTimers: Timers = {
   set: (run, ms) => setTimeout(run, ms),
@@ -71,9 +83,9 @@ const systemTimers: Timers = {
 };
 
 // Serves the dashboard and its live API to the local operator. Talks only to
-// the two providers. Owns the listener, the sockets, one expiry deadline and
-// the lock, and gives them all back in stop().
-export async function createHost(options: HostOptions): Promise<Host> {
+// the two providers, through access. Owns the listener, access and the lock,
+// and gives them all back in stop().
+export async function createHost(options: HostOptions): Promise<OpenHost> {
   const { state, clock } = options;
   const bounds = { ...defaults, ...options.bounds };
   const timers = options.timers ?? systemTimers;
@@ -94,7 +106,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
     maxHeaderSize: bounds.headerBytes
   });
   server.maxConnections = bounds.maxConnections;
-  let events: ReturnType<typeof createEvents>;
+  let access: ReturnType<typeof createAccess>;
   try {
     server.listen(port, loopback);
     await once(server, "listening");
@@ -103,11 +115,7 @@ export async function createHost(options: HostOptions): Promise<Host> {
       throw Error("The dashboard may only listen on loopback.");
     }
     // Subscribes to the state provider, which may fail.
-    events = createEvents({
-      state, clock, timers, maxClients: bounds.maxClients, maxSessionClients: bounds.maxSessionClients,
-      queueBytes: bounds.queueBytes, clientFrameBytes: bounds.clientFrameBytes, resyncMs: bounds.resyncMs,
-      closeMs: bounds.closeMs
-    });
+    access = createAccess({ state, actions: options.actions, clock, timers, bounds });
   } catch (error) {
     server.close();
     server.closeAllConnections();
@@ -118,28 +126,14 @@ export async function createHost(options: HostOptions): Promise<Host> {
 
   const origin = `http://${loopback}:${(server.address() as { port: number }).port}`;
   const authority = new URL(origin).host;
-  let deadline: unknown;
   let stopped: Promise<void> | undefined;
-  const sessions = createSessions({
-    clock, launchMs: bounds.launchMs, sessionMs: bounds.sessionMs, limit: bounds.maxSessions,
-    onEnd(session) {
-      events.end(session);
-      schedule();
-    }
-  });
-  // The one timer of an idle host: the moment the next session ends.
-  function schedule() {
-    timers.clear(deadline);
-    const next = stopped ? null : sessions.nextExpiry();
-    deadline = next === null ? undefined : timers.set(() => {
-      sessions.expire();
-      schedule();
-    }, Math.max(0, next - clock()));
-  }
-  const gate = createGate(origin, sessions);
-  const api = createApi({
-    gate, sessions, state, actions: options.actions, timers, actionMs: bounds.actionMs, onSession: schedule
-  });
+  options.forTests?.(access.beginRelayed);
+  // No actions in frames and no heartbeat: on loopback the HTTP routes carry the
+  // actions, and an idle service sends nothing.
+  const door = access.door("local");
+  const events = createEvents({ door, clientFrameBytes: bounds.clientFrameBytes });
+  const gate = createGate(origin, access);
+  const api = createApi({ gate, exchange: access.exchange, door });
 
   const headers = {
     "content-security-policy": [
@@ -196,27 +190,29 @@ export async function createHost(options: HostOptions): Promise<Host> {
   });
 
   async function stop() {
-    timers.clear(deadline);
     const closed = once(server, "close");
     server.close();
-    events.shutdown();
-    sessions.clear();
+    access.stop();
     server.closeIdleConnections();
     // Tabs and requests get a moment to finish. Then everything is cut.
     const force = timers.set(() => {
-      events.terminate();
+      access.cut();
       server.closeAllConnections();
     }, bounds.closeMs);
     await closed;
+    // The server has no socket any more. Another transport may still say goodbye.
+    access.cut("local");
+    await access.drained();
     timers.clear(force);
-    events.terminate();
+    access.cut();
     release();
   }
 
   return {
     origin,
     port: Number(new URL(origin).port),
-    launch: () => `${origin}/#launch=${sessions.mint()}`,
+    launch: () => `${origin}/#launch=${access.mint()}`,
+    access: { door: access.door },
     stop: () => stopped ??= stop()
   };
 }

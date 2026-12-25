@@ -16,7 +16,7 @@ function single(req: IncomingMessage, name: string): string | null | undefined {
 
 // Decides which requests may reach the service. origin is this host's own,
 // for example http://127.0.0.1:4180. Nothing else is ever allowed.
-export function createGate(origin: string, sessions: Sessions) {
+export function createGate(origin: string, sessions: Pick<Sessions, "find">) {
   const authority = new URL(origin).host;
 
   // Exact match. A rebound DNS name arrives with its own Host and stops here.

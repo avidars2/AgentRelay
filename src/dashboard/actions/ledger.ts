@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Intent, IntentKind } from "../../../dashboard/src/contracts.js";
+import type { ActionOrigin } from "../../../dashboard/src/live/contracts/service.js";
 
 // The fields of each intent that the audit record keeps. Instructions,
 // notes, evidence, message text, names, folders and fingerprints are left out.
@@ -62,6 +63,8 @@ export type Committed = {
 export type AuditEntry = {
   seq: number; operationId: string; at: number; actor: "operator"; kind: IntentKind;
   target: string | null; detail: Record<string, unknown>; summary: string;
+  // Null: recorded by an earlier version, or the action came through no transport.
+  origin: ActionOrigin | null;
 };
 export type Ledger = ReturnType<typeof openLedger>;
 
@@ -69,12 +72,15 @@ export type LedgerFilter = {
   before: number | null; limit: number; kinds: readonly IntentKind[]; search: string | null;
 };
 
-const entry = (row: Record<string, unknown>): AuditEntry => ({
-  seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
-  actor: "operator", kind: String(row.kind) as IntentKind,
-  target: row.target === null ? null : String(row.target),
-  detail: JSON.parse(String(row.detail)), summary: String(row.summary)
-});
+function entry(row: Record<string, unknown>): AuditEntry {
+  const { origin = null, ...detail } = JSON.parse(String(row.detail));
+  return {
+    seq: Number(row.seq), operationId: String(row.operation), at: Number(row.at),
+    actor: "operator", kind: String(row.kind) as IntentKind,
+    target: row.target === null ? null : String(row.target),
+    detail, summary: String(row.summary), origin
+  };
+}
 
 // One row is both the receipt of an operation and its audit record. It is
 // written in the transaction of the action, so it exists exactly when the
@@ -93,12 +99,14 @@ export function openLedger(db: DatabaseSync) {
       return row ? { request: String(row.request), summary: String(row.summary) } : null;
     },
 
-    record(intent: Intent, request: string, at: number, done: Committed) {
+    record(intent: Intent, request: string, at: number, done: Committed, origin?: ActionOrigin) {
       if (!db.isTransaction) throw Error("Ledger write outside transaction");
       db.prepare(`INSERT INTO dash_actions
         (operation, request, at, actor, kind, target, detail, summary) VALUES (?,?,?,?,?,?,?,?)`)
         .run(intent.operationId, request, at, "operator", intent.kind, done.target,
-          JSON.stringify({ ...redact(intent), result: done.result }), done.summary.slice(0, 400));
+          JSON.stringify({ ...redact(intent), result: done.result,
+            // By name, so nothing else of a session can get in here.
+            ...origin && { origin: { transport: origin.transport, session: origin.session } } }), done.summary.slice(0, 400));
     },
 
     // Newest first. Pass the last seq of a page to read the page before it.

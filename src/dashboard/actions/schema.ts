@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   roles, sessionPresets, workKinds, type Intent
 } from "../../../dashboard/src/contracts.js";
+import type { ActionOrigin, Transport } from "../../../dashboard/src/live/contracts/service.js";
 import { rolePromptBounds } from "../../../dashboard/src/shared/role-prompts.js";
 
 // Task and agent names follow the task service: opaque keys, never paths.
@@ -95,13 +96,21 @@ const schema = z.discriminatedUnion("kind", [
 type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
 export const mirrorsContract: Same<z.infer<typeof schema>, Intent> = true;
 
+export const problemWith = (field: string) => `This action is not valid. Check “${field.slice(0, 60)}”.`;
+
+// Each transport has operation ids of its own. See ActionOrigin.
+const prefixes = { relay: "relay:" } as const satisfies Record<Exclude<Transport, "local">, string>;
+export function mayName(origin: ActionOrigin | undefined, operationId: string) {
+  return origin && origin.transport !== "local" ? operationId.startsWith(prefixes[origin.transport])
+    : !Object.values(prefixes).some(prefix => operationId.startsWith(prefix));
+}
+
 // The problem names the field only. It never repeats what was sent.
 export function parseIntent(input: unknown): { intent: Intent } | { problem: string } {
   const parsed = schema.safeParse(input);
   if (parsed.success) return { intent: parsed.data };
   const field = parsed.error.issues[0]?.path.filter(part => typeof part !== "symbol").join(".");
-  return { problem: field ? `This action is not valid. Check “${field.slice(0, 60)}”.`
-    : "This action is not valid." };
+  return { problem: field ? problemWith(field) : "This action is not valid." };
 }
 
 // What a retry must repeat exactly. Key order must not matter. A digest, so

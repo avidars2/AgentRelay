@@ -1,6 +1,8 @@
 // What the local dashboard service and its browser client exchange.
 // Shared by both sides. Keep free of browser, Node and bundler imports.
-import type { Agent, Approval, Client, Machine, Message, TaskView, WorkspaceView } from "../../contracts.js";
+import type {
+  Agent, Approval, Client, HistoryPage, Machine, Message, Outcome, TaskView, WorkspaceView
+} from "../../contracts.js";
 
 export const protocolVersion = 1;
 export const paths = {
@@ -41,6 +43,18 @@ export type ServerFrame =
   | { type: "bye"; reason: "expired" | "shutdown" | "slow" };
 // The client only asks for a fresh snapshot. Actions use POST with the proof.
 export type ClientFrame = { type: "resync" };
+// For a transport without HTTP. The event socket of the local page refuses all of these.
+// body is the text that POST of paths.intents takes, and query what paths.history
+// has after "?", so both ways pass the same checks. id joins the reply to its request. The
+// operationId in body begins with the transport, see ActionOrigin.
+export type RequestFrame =
+  | { type: "intent"; id: number; body: string }
+  | { type: "history"; id: number; query: string };
+// The status and the body that the HTTP route answers with. 429: too many actions of this
+// channel still run, and this one was not started.
+export type ReplyFrame = { type: "reply"; id: number; status: number; body: Outcome | HistoryPage | { error: string } };
+// Only on a channel with a heartbeat. The client answers each one with the same frame.
+export type BeatFrame = { type: "beat" };
 // Response to POST of paths.session, the only one that ever carries the proof.
 // GET answers without it. The page sends it in proofHeader on every call and
 // after eventsProtocol in the subprotocol list of the upgrade.
