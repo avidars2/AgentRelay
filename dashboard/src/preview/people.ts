@@ -228,7 +228,7 @@ export function changeTier(state: State, body: Body<"tier">) {
 export function changeRoute(state: State, { from, to, tier }: Body<"route">) {
   const { view } = state;
   const rest = view.routes.filter(rule => rule.from !== from || rule.to !== to);
-  need(tier || rest.length < view.routes.length, "invalid", "There is no role communication limit in that direction.");
+  need(tier || rest.length < view.routes.length, "invalid", "There is no such role communication limit.");
   view.routes = tier ? [...rest, { from, to, tier }] : rest;
   return authority(state, "route", tier ? `Work from ${from} to ${to} is limited to tier ${tier}.`
     : `Removed the role communication limit from ${from} to ${to}.`);

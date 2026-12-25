@@ -13,8 +13,8 @@ export const held = {
   looks: "It waits until this agent looks for its messages.",
   // What a text says that has left and still waits for its answer.
   sent: "Sent. No answer has arrived yet.",
-  busy: "The chat is answering an earlier message. This one waits its turn.",
+  busy: "The text session is answering an earlier message. This one waits its turn.",
   // A new text is refused. One that waited already goes on waiting.
-  ended: "The working session of this agent has ended. Extend it or start a new one, then connect its chat again.",
-  lost: "This agent has no usable connection for messages now. This message waits for a new one, until it is older than a message may be."
+  ended: "The working session of this agent has ended. Extend it or start a new one, then connect its text session again.",
+  lost: "This agent has no usable text session now. This message waits for a new one, until it is older than a message may be."
 } as const;
