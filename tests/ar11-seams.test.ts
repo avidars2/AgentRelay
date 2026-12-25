@@ -540,6 +540,11 @@ test("in the service only role.ts and proofs.ts read the rule for a remote brows
   // However it is imported.
   assert.deepEqual(naming(/\/remote-role\b/), [proofs, role]);
   assert.deepEqual(naming(/\b(remoteNeeds|moveOf)\b/), [proofs]);
+  // No other shared file hands the rule on under its own name. The service could take it from there.
+  const shared = readdirSync(join(root, "dashboard", "src"), { recursive: true, encoding: "utf8" })
+    .filter(file => /^(shared|live)[\\/]/.test(file) && /\.tsx?$/.test(file)).map(file => join("dashboard", "src", file));
+  assert.ok(shared.length > 20);
+  assert.deepEqual(shared.filter(file => /\bremote-role\b|\b(remoteNeeds|moveOf)\b/.test(text(file))), [join("dashboard", "src", "shared", "remote-role.ts")]);
   // role.ts gives it facts and takes a type from it.
   assert.deepEqual(text(role).match(/.*remote-role.*/g), ['import type { Facts } from "../../../dashboard/src/shared/remote-role.js";']);
   // One place asks, and what is not known there is only for the machine.

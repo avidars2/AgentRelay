@@ -30,11 +30,11 @@ export const freeze = () => action({ kind: "freeze", enabled: true });
 // The working session of a builder as it is now, also one that has ended.
 export type Working = { expires: number; tier: Tier };
 // What the rule is told in the tests of the sign-in and of the proofs: these builders, and tasks
-// without an owner in which nothing is hidden. The stored facts have a test file of their own.
+// in version 1 without an owner in which nothing is hidden. The stored facts have a test file of their own.
 export const factsFrom = (clock: () => number, working: ReadonlyMap<string, Working> = new Map()) => (): Facts => ({
   now: clock(), endOf: agent => working.get(agent)?.expires ?? null,
   agentOf(agent) { const held = working.get(agent); return held ? { role: "builder", tier: held.tier } : null; },
-  stoppedOf: () => null, limitOf: () => null, taskOf: () => ({ owner: null, hidden: false }),
+  stoppedOf: () => null, limitOf: () => null, taskOf: () => ({ version: 1, owner: null, hidden: false }),
   elsewhere: () => "yes", wakeOf: () => null, numberOf: () => null, restarts: () => undefined
 });
 

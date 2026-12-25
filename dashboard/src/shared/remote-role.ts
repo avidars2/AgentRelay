@@ -15,12 +15,13 @@ export type Facts = {
   endOf(agentId: string): number | null;
   // Null once its access was revoked.
   agentOf(agentId: string): { role: Role; tier: Tier } | null;
-  // Paused here or at its home computer, ended, or on a machine without trust. Null: not known.
+  // Paused here or at its home computer, ended, or on a machine that has no trust, is frozen or
+  // cannot say whether it is. Null: not known.
   stoppedOf(agentId: string): boolean | null;
   // Null: no limit is stored.
   limitOf(from: Role, to: Role): Tier | null;
-  // The newest version. hidden: a text of it is masked for a remote browser.
-  taskOf(taskId: string): { owner: string | null; hidden: boolean } | null;
+  // The newest version. hidden: a text that the approval page shows is masked for a remote browser.
+  taskOf(taskId: string): { version: number; owner: string | null; hidden: boolean } | null;
   // Whether a message goes to another computer of the operator, where it could lift limits.
   // keeps_limits: it does, and that computer knows how to lift none. "yes" also when nothing
   // is known, and for a role that nobody holds.
@@ -121,6 +122,8 @@ export function moveOf(body: IntentBody, facts: Facts): Move {
 // whose access was revoked, and gives it no session. Here it counts as unknown, as in the store.
 export function factsOfView(view: WorkspaceView, now: number): Facts {
   const agent = (id: string | undefined) => view.agents.find(item => item.id === id && item.session !== null);
+  // As the page names somebody, also without access. Without an entry it shows the id.
+  const nameOf = (id: string | null) => view.agents.find(item => item.id === id)?.name ?? id;
   const place = (id: string | undefined) => {
     const kind = agent(id)?.kind;
     return kind === "guest" || kind === "client" ? "no" : "yes";
@@ -134,13 +137,15 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
       if (!held?.session) return null;
       const machine = view.machines.find(item => item.id === held.machine);
       return held.session.expires <= now || held.session.paused || held.home?.paused === true ||
-        (held.machine !== null && !(machine && (machine.host || machine.trust === "paired")));
+        // The view does not say yet that another computer is frozen. The service asks for a proof then.
+        (held.machine !== null && !(machine && (machine.host || (machine.trust === "paired" && machine.connected === true))));
     },
     limitOf: (from, to) => view.routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null,
     taskOf(id) {
       const task = view.tasks.find(item => item.id === id);
-      return task ? { owner: task.owner, hidden: [task.title, task.instruction, task.alternative, task.report, task.evidence,
-        task.repository, task.milestone, ...task.resources].some(isHidden) } : null;
+      return task ? { version: task.version, owner: task.owner, hidden: [task.title, task.instruction, task.alternative, task.report, task.evidence,
+        task.repository, task.milestone, ...task.resources, nameOf(task.origin), nameOf(task.owner),
+        nameOf(view.agents.find(item => item.primary && item.role === "builder")?.id ?? null)].some(isHidden) } : null;
     },
     // The view does not say which computer knows how to lift no limit.
     elsewhere: to => to.kind === "agent" ? place(to.id)

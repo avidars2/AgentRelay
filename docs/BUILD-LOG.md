@@ -1661,3 +1661,35 @@ Until step 3 a resume with a proof still starts the chains again that a limit ha
 message stays at the machine until then.
 
 Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 1: the fixes after the review
+
+Scope: the security review of `cd2bf70` and a second reading by another model, on the same branch,
+after `epic/ar11` with steps 5 and 6 of part 3 was merged into it.
+
+- An approval page names who asks and who gets the task. A name can look like a token, and then it is
+  masked from afar. Such a request is now approved only at the machine, as with a hidden text.
+- A builder whose computer is frozen counts as stopped, so handing its work on needs a proof. The
+  service forgets that freeze when the link to the computer ends. So a computer that is not linked
+  counts as "not known", and that needs a proof too.
+- `prove_begin` always keeps the policy version of that moment. It refuses an action that names
+  another version of the rules or of the task, also one that does not exist yet. A task that changed
+  after the proof is refused at the door.
+- New tests also cover a machine without trust in the view, a result report after an older note with a
+  secret, a session of tier C that ends between the prompt and the door, and a shared file that would
+  hand the rule on.
+- `AGENTS.md` and the roadmap say that part 5 is open as well.
+
+A rule or a task that changes after the proof now gives the general sentence. Before, the action layer
+could say that the rules had changed.
+
+Checks: both typechecks pass, all 561 `ar11` tests and all 1,806 tests of the full root suite, none
+skipped. In the run of the dashboard's unit tests 1,235 of 1,236 passed. The one that failed,
+"a live page never loads the preview", found an empty page after its limit of three seconds. Its file
+alone passes in 1.4 seconds, and no page loads the rule yet. 59 planted faults were each caught, one of
+them only after an assertion was added. Not run: a browser, a real passkey, the browser checks, Windows.
+
+The view has no field for a frozen computer yet, so the page calls such a handoff free and the service
+refuses it. Step 2 adds the field.
+
+Next permitted step: a look at these fixes, then step 2.

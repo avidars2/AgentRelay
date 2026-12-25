@@ -49,7 +49,7 @@ export type ProveWith = {
   credential: string | null;
 };
 // why stays in the service. send is what the page gets.
-type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "unconfirmed"; send: RefusedFrame };
+type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "stale" | "unconfirmed"; send: RefusedFrame };
 export type Begun = { ok: true; send: ProveWith } | Refused;
 export type ProofResult = Refused
   // at is stored already. Whoever begins the session asks holds() in the same turn. It says
@@ -107,8 +107,8 @@ const proveFrame = z.union([
 ]);
 
 type Wanted = { action: object; session: Session;
-  // The policy version of the request, for an action that names none itself. Null: it names one.
-  policy: number | null };
+  // The policy version that the request was made under.
+  policy: number };
 type Request = {
   ref: string; challenge: Buffer;
   // stands: nothing has changed, and the connection and its session are the same. still: that,
@@ -136,8 +136,11 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
   }
 
   // Why a proof does not help this action. One that is free needs none, so none is taken.
-  function flaw(intent: Intent): "kind" | "unconfirmed" | null {
+  function flaw(intent: Intent): "kind" | "stale" | "unconfirmed" | null {
     if (!intent.operationId.startsWith("relay:") || needOf(intent) !== "proof") return "kind";
+    // Another version than the one that was judged. One to come would let the action run on a text
+    // that nobody has seen.
+    if ("taskVersion" in intent && facts().taskOf(intent.taskId)?.version !== intent.taskVersion) return "stale";
     if (intent.kind !== "session" || intent.confirmed) return null;
     // Tier C comes back after its end only when the operator says so.
     const { now, endOf, agentOf } = facts();
@@ -150,7 +153,7 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
     if (!session || session.id !== browser || !(session.expires > clock())) return refuse("not_signed_in");
     // Before anything is parsed.
     if (Buffer.byteLength(body) > limits.intentBytes) return refuse("too_large");
-    let intent: Intent, kept: number | null;
+    let intent: Intent, kept: number;
     // Outside code is asked in here. What it throws is a no.
     try {
       if (half(body)) return refuse("form");
@@ -161,9 +164,10 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       }));
       if (!("intent" in parsed)) return refuse("form");
       ({ intent } = parsed);
-      // Such an action cannot refuse a changed rule by itself. Read before the rule is asked.
-      kept = "policyVersion" in intent ? null : policy();
-      const why = flaw(intent);
+      // A handoff names none, and one that is named could be a version to come. So the one of
+      // now is always kept. Read before the rule is asked.
+      kept = policy();
+      const why = flaw(intent) ?? ("policyVersion" in intent && intent.policyVersion !== kept ? "stale" : null);
       if (why) return refuse(why);
     } catch {
       return refuse("form");
@@ -188,9 +192,8 @@ export function createProofs({ state, read, facts, policy, clock, steady }: Proo
       const nonce = randomBytes(32), ref = randomBytes(16).toString("base64url");
       // A locked page has no session, and then it must not have got one meanwhile.
       // What throws in here is a no.
-      const kept = wanted?.policy ?? null;
       const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session &&
-        (kept === null || policy() === kept));
+        (!wanted || policy() === wanted.policy));
       const stands = () => ticket.holds();
       const { expires, fresh } = lifeFrom({ clock, steady });
       if (!wholeTime(expires - requestMs)) return refuse("not_now");
