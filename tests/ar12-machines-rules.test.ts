@@ -480,16 +480,20 @@ test("a chat is listed only while its machine is trusted with the key that the l
 
 test("only the last name of a folder crosses the link", slow, async t => {
   const { f, line, iris } = await lied(t);
-  const heard = async (folder: string) => {
+  const said = () => line.last("chat_list")!.chats[0]!.claims!.folder;
+  const heard = async (folder: string, name: string | null) => {
     await iris.call("hello", { client: "codex", folder, wake: { route: "codex", thread: threadId("Iris") } });
     f.time.advance(paces.list.everyMs);
+    // The list is on its way. On a slow machine a fixed wait is over before it has arrived.
+    const end = Date.now() + 5000;
+    while (said() !== name && Date.now() < end) await settle();
     await settle();
-    return line.last("chat_list")!.chats[0]!.claims!.folder;
+    return said();
   };
   for (const [folder, name] of [["/Users/someone/Customer/site", "site"], ["/Users/someone/Customer/site//", "site"], ["C:\\Users\\someone\\Lights", "Lights"],
     ["/", null], [`/a/${"x".repeat(300)}`, "x".repeat(200)], [`/a/${"x".repeat(199)}\u{1f512}y`, "x".repeat(199)],
     [homedir(), null], [`${homedir()}/`, null], [`${homedir()}/site`, "site"]] as const) {
-    assert.equal(await heard(folder), name);
+    assert.equal(await heard(folder, name), name);
     assert.equal(f.agent("Iris").claims!.folder, folder);
   }
   assert.doesNotMatch(JSON.stringify(line.frames), /someone|Customer/);
