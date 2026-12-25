@@ -1,8 +1,8 @@
 # System map
 
 One picture of the parts of AgentRelay and how they connect, as built on this
-branch. On `epic/ar12` that includes the existing chats of
-[AR12](milestones/AR12.md), which are not accepted yet. Every pull request and every work proposal copies it and marks what it
+branch. That includes the existing chats of
+[AR12](milestones/AR12.md), which is in main and accepted for macOS. Every pull request and every work proposal copies it and marks what it
 adds, changes or removes. The names stay the same from one change to the next,
 so two pictures can be compared.
 

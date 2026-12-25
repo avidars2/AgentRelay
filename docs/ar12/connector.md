@@ -12,7 +12,9 @@ same window changes to another conversation, see [below](#the-name-and-the-key).
 service are in `docs/ar12/frames.md` (issue #60).
 
 **Tried on 2026-12-24 in terminal sessions on macOS.** In the VS Code panel the owner saw a Claude Code chat and a Codex
-chat [join and write to each other](evidence.md#the-owners-first-try-in-the-vs-code-panel) once. Nothing else of this table was tried there.
+chat [join and write to each other](evidence.md#the-owners-first-try-in-the-vs-code-panel) once, and
+[again](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos) on 2026-12-25. For that run he set up both in a test folder with the setup prompt.
+Nothing is recorded there about the rest of this table.
 A result in a terminal says nothing about the panel. The versions were Claude Code
 2.1.345 and 2.1.358, Codex 0.180.0-alpha.5.1 (the program inside the VS Code
 extension, run in a terminal) and Antigravity 1.6.4 (`agy --no-server`). It

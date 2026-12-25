@@ -6,10 +6,11 @@ the plugin and messages between two machines (#64) together, on the branch `epic
 `fc35e62`. The runs on this page are of that commit where nothing else is said. What was merged
 later is in [a part of its own](#after-fc35e62).
 
-**AR12 is not accepted, and its gate is not met.**
+**AR12 was accepted for macOS on 2026-12-25, when the owner passed the gate.** The [build log](../BUILD-LOG.md)
+has what he tried there. This page does not cover that run.
 
-- **In the VS Code panel the owner tried the built parts once**, between a Claude Code chat and a Codex
-  chat and with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze.
+- **In the VS Code panel the owner first tried the built parts** between a Claude Code chat and a Codex
+  chat, with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze in that try.
   See [his first try](#the-owners-first-try-in-the-vs-code-panel).
 - **In terminal sessions the built wake-up works in all three clients.** In a first run the plugin
   did not load in Claude Code, and turns were spent with no message waiting. Fixes followed. In a
@@ -890,7 +891,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 **Never tried with a real client:**
 
 - Antigravity with the built parts in the VS Code panel, and for Claude Code and Codex there anything beyond
-  [the owner's first try](#the-owners-first-try-in-the-vs-code-panel),
+  [the owner's first try](#the-owners-first-try-in-the-vs-code-panel) and the [gate run](../BUILD-LOG.md#2026-12-25--ar12-accepted-for-macos),
 - what came after `6188d4d`: the total of wake-ups and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
   a Codex program that the service found by itself,
 - of the role prompts, the sentences of #95, a reviewer that names the limit unasked, a promoted orchestrator that directs work, and
@@ -939,6 +940,7 @@ hours unless the operator sets more, 48 at most. At the start value one that is 
    message of the other while idle. Both messages are seen in the dashboard, and "Freeze all" stops a new one.
    This spends turns of both subscriptions. In terminal sessions all of
    that worked with the built parts. In the panel he saw one wake-up in each direction in his first try, with an earlier state. Nothing is recorded there about the freeze.
+   The owner ran the gate on 2026-12-25, and the [build log](../BUILD-LOG.md) has that run.
 2. In the panel: a window reload, Stop and then a message, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
 4. The wake-up after hours of idle time, with the built parts. Only the test kit was tried for that long.
@@ -953,7 +955,8 @@ total of wake-ups, 100 an hour at the start. How long a message waits is a setti
 
 From the [brief](../milestones/AR12.md#proposed-checklist). The owner set it for macOS, in the VS Code panel. Windows is a quick
 follow-up that does not gate AR12. The gate is for the finished state, and his [first try](#the-owners-first-try-in-the-vs-code-panel)
-was with an earlier one. So no line is met yet.
+was with an earlier one. So no line was met when this table was written.
+He passed the gate later, on 2026-12-25. The [build log](../BUILD-LOG.md) has that run.
 
 | Line | State |
 | --- | --- |
