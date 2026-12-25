@@ -886,3 +886,94 @@ envelope between relay and service, the close codes, the relay's limits and the 
 between the two.
 
 Next permitted step: step 2 of #48, the channel itself.
+
+## 2026-12-25 · AR11.3 step 2: the two ends of the sealed channel
+
+Scope: the second step of #48, on `feat/ar11-step2-channel` for `epic/ar11`. Both ends of
+the channel, without a network. Nothing in the product imports them yet, and a test
+reads the sources to keep it so until the step that joins them.
+
+- The browser's end is in `dashboard/src/live/remote/` and uses Web Crypto alone. The
+  service's end is in `src/dashboard/remote/` and uses `node:crypto`. They share the
+  values of step 1 and, new, the names of the reasons for which a connection ends
+  (`dashboard/src/live/contracts/ends.ts`). They share no cryptographic code.
+- Each is given a socket, a wall clock, a steady clock and timers. Neither reads the
+  time by itself.
+- The browser seals one frame at a time, and a number is taken when the frame before
+  has left. The service seals one frame for each call of `step()`, so the part that
+  will own the line to the relay decides whose turn it is.
+- A repeated ephemeral key ends every connection of the service, and no new one opens.
+
+Tests: `tests/ar11-ends-vectors.test.ts` puts the product's code in the place of the
+models of step 1, for the published vectors, the handshake, the frames and the 87
+sequences. `tests/ar11-ends.test.ts` covers what the vectors leave out. One test runs in
+the dashboard's own suite.
+
+Two reviews and a third by Gemini found gaps. This entry was corrected after them: it had
+said that a test fails for every protection that is taken out. That was not so.
+
+- Fixed at both ends: secrets that this code holds as bytes are overwritten, also when a
+  handshake stops. A frame number that does not exist, a handshake called out of order and
+  a buffer that is too short are refused. An `onEnd` that throws goes nowhere, and by then
+  the end is wholly over.
+- Fixed in the browser: an empty message counts as 21 bytes, and at most 9,216 may wait.
+  They took about 5 MB in a measurement. `page` is null once the bound is over, also before
+  a timer notices it.
+- Fixed at the service: an agreed extension ends the connection before `open()` returns. No
+  text of the browser is delivered after a goodbye was decided. 32 texts and 8,192 bytes
+  bound what comes before the door has started. A callback that throws ends the connection
+  with a name. A goodbye that is the last frame ends as a goodbye.
+- `channel.md` has a sentence for each reading that it had left open.
+
+A check of these fixes found one that had gone too far. The look at the 10 seconds between
+message 3 and `arrived` had been removed as redundant. It is not: without it `arrived` is asked
+too late when the time runs out while message 3 is computed, and it gives the browser its
+place. The look is back and has a test. The same check found that a text was still delivered
+when `early()` itself said goodbye. That is fixed too, and three more tests came with it.
+
+In all, 173 changes were made in a copy, one at a time. Nearly all take a protection out or
+weaken it. A test failed for 150 of them. The other 23 have no test of their own:
+
+- Eight overwrite secrets at the service. `node:crypto` gives a test no way to see that.
+- Six stand behind another check: a shared secret of zeros at both ends, a number above the
+  last frame at both queues, the short buffer and the type of the key in the browser.
+- Five ask again whether the connection is over, where a later question ends it as well. The
+  reason can then have another name: a text message after the deadline would end as `text`.
+- Four forget times or the handshake when a connection is over. They free a little memory.
+
+For step 3: the relay's WebSocket server must offer no extension, or every connection ends at
+once.
+
+Conditions for step 5, before this code is joined to any link:
+
+- A silent connection never ends at the service. It needs the times of the beats and the end
+  after two without an answer.
+- `goodbye()` and `finish()` behind a full window wait for ever. They need a time limit and
+  then `cut()`.
+- The send queue of the service has no limit. `waiting` tells its size.
+- `arrived` must compare the browser's key with the knock.
+- Beats and their times before the door has started, and the kinds of texts before the first
+  view. Until then the service's end refuses every such text that its owner does not allow.
+- What `onEnd` or `onRepeatedKey` throws is lost, because the ends have no place to report a
+  failure. The owner reports its own. `onEnd` can also run before `open()` returns.
+- `say()` returning true does not mean that the connection is alive.
+- A large text that passes as `intent` is not yet a checked action. The door checks it whole.
+- `seen` is read when a text is handed over. A door that collects changes first adds that
+  time to what the page calls live.
+
+For step 6: the page takes an action back after 20 seconds. The end does not count them.
+
+The epic branch (`a4839c2`) was merged in before the last checks. The full root suite ran
+once after that and all 1,326 tests passed, 105 of them in the `ar11` files and 54 of those
+for the two ends. The dashboard's 1,155 tests and its build passed.
+
+After the last changes the full root suite ran once more: 1,325 of 1,326 passed, and the 105
+passed again. "A chat can answer his text also days later" in `ar12-own.test.ts` ran into its
+limit of 60 seconds, as it had in the first round. That file alone then passed with all 43
+tests, and this one took 40 seconds. It imports nothing of this step, and on the head of
+`epic/ar11` without this step it timed out in one of ten runs. What it waits for is not
+known, and it needs an issue of its own.
+
+Not run: any browser. Web Crypto was the one of Node.
+
+Next permitted step: step 3 of #48, the relay.
