@@ -337,6 +337,9 @@ export type Message = {
   // Only for a text of the operator that he wrote on another computer of his: the
   // id of that machine. This page did not send it.
   writtenOn?: string;
+  // Only beside writtenOn, while it waits: its chat was woken for it already. Each message
+  // passes a limit on wakes once, so this one wakes nobody any more while one is reached.
+  hadWake?: true;
   // Only on a text of the operator that looks like it holds a secret, and that he
   // confirmed. Its text is not masked.
   secretConfirmed?: true;

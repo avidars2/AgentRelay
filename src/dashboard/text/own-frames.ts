@@ -14,6 +14,10 @@ import { builderCommand, taskCodes } from "./task-frames.js";
 export const ownFramesPerMinute = { own_state: 60, own_text: 120, own_task: 120, own_answer: 120 };
 export const ownPace = { atOnce: 20, everyMs: 2_000 };
 export const nameLength = 40;
+// How many of his messages from one computer are stored in an hour, whatever becomes of
+// them. When a link comes back, ten may arrive at once for each of 16 chats, which is
+// 160. That leaves more than one a minute for the rest of the hour.
+export const ownTextsPerHour = 240;
 
 const key = z.string().regex(/^[a-f0-9]{32}$/);
 const role = z.enum(roles);
