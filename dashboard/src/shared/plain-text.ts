@@ -5,9 +5,15 @@ import type { Agent, Delivery, HistoryEntry, Message, Outcome, WorkspaceView } f
 // are drawn as escapes, as in the connector, or the operator would read something else
 // than the chat does. Lines and tabs stay, and so do whole emoji. A digit is part of an
 // emoji only as a keycap.
-const hidden = /(?!\n|\t|\r\n|(?<=[\p{Extended_Pictographic}\p{Regional_Indicator}])\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
+const hidden = /(?!\n|\t|\r\n|(?<=\p{Extended_Pictographic})\ufe0f|(?<=[0-9#*])\ufe0f(?=\u20e3)|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 export const plainText = (text: string) => text.replace(hidden,
   found => found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
+// One line of it, cut to a number of whole characters. It is drawn before the spaces go,
+// because some hidden characters count as spaces, and after the cut, which can end inside an emoji.
+export function plainLine(text: string, limit: number) {
+  const line = plainText(text).replace(/\s+/g, " ").trim(), all = [...line];
+  return all.length > limit ? plainText(`${all.slice(0, limit - 1).join("").trimEnd()}…`) : line;
+}
 
 // These fields with plainText. The same row again where nothing had to change.
 function plain<T extends object>(row: T, ...keys: (keyof T)[]): T {

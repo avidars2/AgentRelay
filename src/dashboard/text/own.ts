@@ -355,6 +355,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     if (lowered || held) addAside.run(grant.fingerprint!, machine, Number(lowered), Number(held));
   }
   const heldAside = (key: string) => facts().aside.get(key)?.held === 1 && !facts().rows.some(row => row.key === key && row.refused);
+  // Whether he had paused the chat with this key, so that a session that he starts for it now
+  // ends that pause. A revoke ended it already. The page before the start and the history after it both ask this.
+  function pausedBefore(key: string) {
+    const last = rules.grantOfKey(key);
+    return last ? pausedHere.get(last.session) !== undefined : heldAside(key);
+  }
   // A revoke holds for the pairing that it was made under, and so does what is set aside. Without trust the operator
   // has to pair again, which only he can do, and that is a new start for its chats.
   function forgetUnpaired() {
@@ -645,12 +651,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       unsettled();
       return keep;
     },
-    // Whether he had paused the chat with this key, so that a session that he starts for it
-    // now ends that pause. A revoke ended it already.
-    pausedBefore(key: string) {
-      const last = rules.grantOfKey(key);
-      return last ? pausedHere.get(last.session) !== undefined : heldAside(key);
-    },
+    pausedBefore,
     // The operator revokes this session. When it is of a chat on another computer, that
     // chat gets none again from its home, whoever started this one and whether or not
     // the marks count now. Other ends of a session are no such decision.
@@ -686,7 +687,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     },
     // For a client, which has no session. remote: it joined on another computer.
     client: (key: string, joined: string | undefined, remote: boolean): Pick<Client, "keptBefore" | "pausedBefore"> =>
-      ({ ...!remote && wasKept(key, joined) && { keptBefore: true as const }, ...heldAside(key) && { pausedBefore: true as const } }),
+      ({ ...!remote && wasKept(key, joined) && { keptBefore: true as const }, ...pausedBefore(key) && { pausedBefore: true as const } }),
     view: (): NonNullable<WorkspaceView["own"]> => ({ restarts: facts().restarts, mostRestarts: restartLimits.most, roomAt: roomAt(),
       routes: [...facts().peers.keys()].flatMap(machine => (agreed(machine)?.rules ?? []).map(route => ({ machine, ...route }))) }),
 

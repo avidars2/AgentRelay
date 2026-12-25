@@ -332,6 +332,35 @@ test("another key in place of one whose approval was lost gets nothing that he s
   assert.equal(db.prepare("SELECT COUNT(*) AS total FROM dash_own_aside").get()!.total, 0);
 });
 
+for (const gone of ["revoked", "forgotten"]) test(`a computer that was ${gone} while its sessions were still stored starts anew`, slow, async t => {
+  const { f, other, line } = await marked(t);
+  const named = { grants: [grant(mallory, { left: 8 * hour })] };
+  await line.does(named);
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "A", confirmed: false }));
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Mallory").id, paused: true }));
+  // No action leaves the store like this. The sessions end before the trust.
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    assert.equal(db.prepare(gone === "revoked" ? "UPDATE dash_device_machines SET trust = 'revoked' WHERE machine = ?"
+      : "DELETE FROM dash_device_machines WHERE machine = ?").run(other.id).changes, 1);
+    if (gone === "forgotten") db.prepare("DELETE FROM dash_device_own WHERE machine = ?").run(other.id);
+    db.close();
+  });
+  assert.deepEqual(f.view().agents.map(item => item.name), ["Iris"]);
+  const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+  t.after(() => db.close());
+  assert.deepEqual(["dash_own_aside", "dash_own_chats"].map(table => db.prepare(`SELECT COUNT(*) AS total FROM ${table}`).get()!.total), [0, 0]);
+  if (gone === "revoked") confirmed(await f.submit({ kind: "device", machineId: other.id, action: "forget", fingerprint: null }));
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "trust", fingerprint: await other.shows() }));
+  const next = await open(f, other);
+  next.list([mallory]);
+  await until(() => f.view().clients.length === 1, "the chat");
+  assert.equal(f.view().clients[0]!.pausedBefore, undefined);
+  await next.agree(async () => { confirmed(await mark(f, other.id)); });
+  await next.inTime(named);
+  assert.deepEqual([f.agent("Mallory").tier, f.agent("Mallory").session!.paused], ["B", false]);
+});
+
 for (const revoked of [false, true]) test(`the start of a chat by hand says when an earlier pause ends with it, ${revoked ? "and not after a revoke" : "once"}`, slow, async t => {
   const { f, other, line, iris } = await marked(t);
   const said = " You had paused this chat before, and the pause ended with this start.";
