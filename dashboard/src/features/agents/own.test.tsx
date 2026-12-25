@@ -472,6 +472,29 @@ test("what holds his message back whatever the limits are comes before the used-
   }
 });
 
+test("a message that had its wake names no time for the next one, on both pages", async () => {
+  const limit = "It had 30 wakes in the last hour, which is its limit.";
+  const used = `Your message wakes nobody now: ${limit} It has woken this chat already, and a message passes a limit only once.`;
+  for (const at of [null, seedTime + 60_000 * 20]) {
+    const change = (view: WorkspaceView) => {
+      view.own!.roomAt = at;
+      agentOf(view, "iris").reach = { way: "on request", reason: limit, yours: { way: "wakes", reason: null } };
+      view.messages = [{ ...view.messages.find(item => item.writtenOn)!, hadWake: true, deliveries: [{ agent: "iris", state: "queued", reason: null }] }];
+    };
+    const { workspace } = await open(viewWith(change), <Messages />);
+    act(() => workspace().select({ message: workspace().view.messages[0]!.id }));
+    const message = screen.getByRole("article", { name: "Human instruction from You, on Build laptop" });
+    expect(message).toHaveTextContent(used);
+    expect(message).not.toHaveTextContent("The next one can at");
+    cleanup();
+    const view = viewWith(change);
+    await open(view, <WaitingTexts agent={agentOf(view, "iris")} />);
+    expect(document.body).toHaveTextContent(used);
+    expect(document.body).not.toHaveTextContent("The next one can at");
+    cleanup();
+  }
+});
+
 test("the reason is there also when his message is not among those that the page holds", async () => {
   const limit = "It had 30 wakes in the last hour, which is its limit.";
   const at = seedTime + 60_000 * 20;

@@ -369,10 +369,10 @@ test("message text is shown as plain text and never becomes markup or a link", a
   expect(within(thread()).getAllByRole("article")[1]).toHaveTextContent('Answers Iris: “<img src=x onerror="alert(1)">');
 });
 
-test("omitted older messages are counted with a link to History", async () => {
+test("omitted messages are counted with a link to History", async () => {
   const user = userEvent.setup();
   const page = show({ omitted: { tasks: 0, messages: 12 } });
-  expect(thread()).toHaveTextContent("12 older messages are not shown here.");
+  expect(thread()).toHaveTextContent("12 messages are not shown here.");
   await user.click(within(thread()).getByRole("link", { name: "Read them in History" }));
   expect(location.hash).toBe("#/A/history");
   page.unmount();

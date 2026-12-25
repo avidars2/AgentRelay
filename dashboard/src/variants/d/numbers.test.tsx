@@ -197,7 +197,7 @@ function expected({ view, record, given, online, mark }: Truth) {
         : whole ? `nothing was recorded in ${view.name}.` : `no change is loaded for ${view.name}.`,
       !later.length && newer && "The lists below show something newer that has no entry here.",
       !later.length && !newer && appeared && "The lists below show something that was not here when you set the mark.", why),
-      left: leftTasks + leftMessages ? `This view leaves out ${some(leftTasks, "older task", "older tasks")} and ${some(leftMessages, "older message", "older messages")}, so the counts here do not cover them. Look for them in History.` : null,
+      left: leftTasks + leftMessages ? `This view leaves out ${some(leftTasks, "older task", "older tasks")} and ${some(leftMessages, "message", "messages")}, so the counts here do not cover them. Look for them in History.` : null,
       set: mark.chosen === "moved" ? "Set by you. Reloading the page forgets it."
         : mark.chosen === "none" ? `No action of yours is ${whole && loaded.length === record.length ? "recorded" : "in the loaded activity"}. The mark started 12 hours back. Move it to when you left.`
         : `Set to this recorded action of yours: ${record.find(entry => entry.id === mark.seen)?.summary} Move it if you left later.`,

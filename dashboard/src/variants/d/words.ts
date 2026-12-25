@@ -47,7 +47,7 @@ export const words = {
   reading: "Reading what changed.",
   changesUnknown: "What changed is not known.",
   leftOut: (tasks: number, messages: number) => `This view leaves out ${count(tasks, "older task")} and ${
-    count(messages, "older message")}, so the counts here do not cover them. Look for them in History.`,
+    count(messages, "message")}, so the counts here do not cover them. Look for them in History.`,
 
   // Why the loaded activity can miss a change
   gapOld: "The recorded activity is from an earlier load, so newer changes can be missing.",

@@ -122,6 +122,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
   const liftsSince = db.prepare("SELECT message, at FROM dash_own_lifts WHERE at > ? ORDER BY at, length(message), message");
   const wokeOf = db.prepare("SELECT 1 FROM dash_own_lifts WHERE message = ? AND woke = 1");
+  const allWoken = db.prepare("SELECT message FROM dash_own_lifts WHERE woke = 1");
   const addLift = db.prepare("INSERT INTO dash_own_lifts VALUES (?, ?, ?) ON CONFLICT(message) DO UPDATE SET at = excluded.at, woke = max(woke, excluded.woke)");
   const forgetWoke = db.prepare("UPDATE dash_own_lifts SET woke = 0 WHERE message = ?");
   // In the order in which the sessions began, so a new one never displaces another.
@@ -511,6 +512,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     mayWake: (messages: readonly string[]) => messages.find(message => mayLift(message, true)) ?? null,
     // Whether it has done that already.
     hasWoken,
+    // All of them, for a view.
+    woken: () => new Set(allWoken.all().map(row => String(row.message))),
     // Lets this message lift a limit, and counts it. False when it may not. A later use
     // moves its time, so no hour ever has more uses than the limit.
     lift(message: string, by: "restart" | "wake") {
