@@ -486,8 +486,12 @@ test("only proofs.ts makes a proof, and nothing in the service creates a remote 
   // Who names these at all, however the line is written. A file that joins such a list needs a review.
   const naming = (what: RegExp) => [...new Set(places(what))];
   assert.deepEqual(naming(/\bcreateAccess\b/g), host("access", "api", "index"));
-  assert.deepEqual(naming(/\bRelayDoor\b/g), host("access", "index"));
-  assert.deepEqual(naming(/\bmayAct\b/gi), host("access", "index", "requests"));
+  // The sign-in of #49 is given the door. Its rule is the one of proofs.ts, and nothing calls it yet.
+  const signIn = join("src", "dashboard", "remote", "browsers.ts");
+  assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), signIn]);
+  assert.deepEqual(naming(/\bmayAct\b/gi), [...host("access", "index", "requests"), signIn]);
+  assert.deepEqual(readFileSync(join(root, signIn), "utf8").match(/.*\bmayAct\b.*/gi),
+    ["  const door = options.takeDoor({ mayAct: proofs.allows, history: true, heartbeatMs: beatMs });"]);
   const proofs = join("src", "dashboard", "remote", "proofs.ts");
   assert.deepEqual(naming(/\bProof\b/g), [...host("access", "requests"), proofs]);
   // The note is what the receipt keeps of one. A file that wrote one by hand would name it.

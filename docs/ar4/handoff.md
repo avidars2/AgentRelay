@@ -262,6 +262,10 @@ These were made during the build. Confirm or overrule each one. Decisions 1,
 6. A warning about another key does not cut off a machine that proves its old
    key. Only you end the warning.
 7. Accepting another key ends all working sessions of that machine.
+   **Added by the owner on 25 December 2026**: when you approve the same key again
+   after its approval was lost, and stricter settings are kept for its chats than
+   the current ones, a toggle lets you use the current ones. It is off at the
+   start. See the [guide](../ar12/guide.md#an-own-computer-needs-approval-again).
 8. A replaced key needs revoke, forget and a new pairing. After forget, a
    revoked key may be paired again.
 

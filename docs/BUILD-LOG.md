@@ -845,6 +845,39 @@ do, on the Machines page.
   1152 of 1152, e2e smoke 130 of 130, all with a stand-in store.
 - **Not run.** The real Keychain, Windows, and two real computers.
 
+## 2026-12-25 · A choice of settings when a computer is approved again
+
+After a lost approval the stricter of the stored and the current setting holds for
+a chat of an own computer. Avi kept that and asked for a toggle, so that he can
+agree to the current setting when he approves the machine again.
+
+- **The dialog.** It lists each chat for which something stricter was kept, with
+  both settings and the result of each choice. The toggle is off at the start. When
+  nothing differs, or the key is another one, there is none.
+- **Limits.** The page sends the version of the list that it showed, and the service
+  reads the chats from its own store. If its list is another one, it refuses the
+  approval. The choice is stored in the same transaction as the approval,
+  counts for that approval alone, and gives no more than the current setting. Tier C
+  does not come back. Approving still needs `--lan`.
+- **"Current".** It is what the running working session of the chat had when the
+  approval was lost. A chat without a running one then, or one that was revoked, is
+  not part of the choice and keeps the stricter setting.
+- **Store.** One new table, `dash_own_differs`. Triggers in the database remove its
+  rows when the setting they belong to is written, or when the approval or the key of
+  the machine changes. So a row counts for one loss only, also when an earlier build
+  ran in between.
+- **History.** The summary of an action was cut at 400 characters. For actions on a
+  machine the bound is now 4,000, so that all chats of a choice fit. This also keeps
+  the end of the text about removed trust when the name of the machine is very long.
+  Other actions keep the old bound.
+- **Reviews.** A security review and a second read by Gemini are worked in. They found
+  the cut history, a missing test for tier A, rows that could outlive an approval by an
+  earlier build, and a toggle that was not bound to the list on screen.
+- **Tests.** Each limit has a test that failed once with its protection taken out,
+  in a process with the stand-in for the credential store. The five tests of device
+  trust now load that stand-in too, and the device provider has no default store any more.
+- **Not run.** Two real computers, a real credential store, and Windows.
+
 ## 2026-12-25 · AR11.3 step 1: the sealed channel written down
 
 Scope: the first step of #48, on `feat/ar11-step1-protocol` for `epic/ar11`. Nothing in
@@ -1321,6 +1354,114 @@ Conditions for step 8:
 - Try the container file, a proxy with TLS, and a real host.
 
 Next permitted step: the merge of this one into the epic.
+
+## 2026-12-25 · AR11.4 step 3: the sign-in
+
+Scope: the third step of #49, on `feat/ar11-49-step3-sign-in`, for `epic/ar11`. Nothing in the
+product calls it. The test that reads the sources now names `browsers.ts` as the one file of
+`src/dashboard/remote/` that is given the door of the host.
+
+- `standing.ts` says whether a browser is signed in: 30 days from its last good proof, by the
+  wall clock and by the steady clock. Using the browser adds nothing. It is asked anew each time
+  and never concluded from a session that is still there.
+- `browsers.ts` has the connections. A signed-in browser has one session for all its pages. A
+  locked page has none, so nothing leads from it to a view. A good proof begins the session and
+  the same connection goes on to the door. Any later proof, also one for an action, moves the
+  end of the session.
+- The door's rule for actions is the one of `proofs.ts` itself, without anything in between.
+- `waiting.ts` has the one list of what may come before the first view, compared by a test with
+  the list of the channel. A locked page may ask for a sign-in, prove it and revoke all access.
+  It lasts ten minutes.
+- `wrapper.ts` stands between the door and a connection. So a page hears why it ended, and the
+  page that asks for a sign-out or a revoke can still get its answer.
+- When the state loses a browser, its session, pages and open requests end in that turn. A stop
+  ends the sessions first, because the state tells nobody of a stop.
+- The first message on each connection says the state, the end of the sign-in and the epoch.
+
+Two changes in the state. A proof also counts as the last use. Otherwise a clock that was set back
+would ask for one proof after another. And the log keeps the five newest entries of a kind for
+each browser, when a browser can cause that kind from far away. Those entries have places of their
+own, so they push out no lock, revoke or removal. The same bound holds in memory while the
+database fails.
+
+A right password that is not looked at, because another one of that browser waits or five wait
+already, gets the same refusal as a wrong one. The page cannot tell the two apart. Step 6 has
+to choose its words for that.
+
+A security review and Gemini then read step 3. The review also ran 5,000 random sequences against
+a model of its own. It found no way to a session, a view or an action that the rules do not
+allow, and no session that outlived an end of access. What changed after the two:
+
+- A page that ends under its first message, because its line broke or too much waits on it, gets
+  no session, no place at the door and no other timer. Before, four such lines could take the
+  places of a browser until its session ended. When the door or the first view throws, the
+  session that was begun for this page ends too.
+- "Revoke all" from a page whose 30 days have just ended is handed on. Before, the page only
+  heard `expired`. The session ends in the same turn all the same.
+- Four pages that end because their time is over make room for the next one in that turn.
+- A browser has eight lines at most, those that are ending included. `channel.md` has the same
+  number for one knock, but a hostile relay need not keep to it.
+- A clock that gives no whole number stores no time. A row with such a time could not be read
+  again, so remote access stayed closed after a restart. The clock of the computer gives none.
+- Five tests claimed more than they checked. The one for a restart now starts the service again.
+
+The clocks stay as they are, and this is what they do. The last use is written at most once a
+minute, and an open page sends a text every 20 seconds. So while a browser is in use, its clock
+can go back by up to about six minutes and twenty seconds over a restart without being noticed.
+For a browser that nobody used, it is as long as it was not used. While the service runs, the
+steady clock ends the 30 days also when the other one is set back. It may stand still while the
+computer sleeps, and then the wall clock is the half of the rule that counts that time. Nobody has
+tried a sleep. The owner has not seen this yet.
+
+In copies of the built files, 160 protections were taken out or weakened, one at a time, 19 of
+them new after the reviews. A test that runs the code fails for 137, all 19 included. One more is
+caught by the tests that read the sources. The remaining 22 have a second check behind them,
+only free memory, or cannot be reached. The report of the step names them.
+
+Root typecheck passed. With `epic/ar11` merged, the full root suite ran once and all 1,676 tests
+passed, 455 of them for `ar11`. The two new test files of this step have 48 tests. The dashboard was
+not touched and its tests were not run.
+
+The reviewer then checked these changes and found nothing that had to change. Five small things went
+in after it: a line that could be neither told nor cut is refused for every reason, a page that ends
+in the turn after its good proof leaves no session, a stored time has the same upper bound as the
+check at a start, and two tests ask for what they say. The 457 tests for `ar11` pass with them. The full
+suite was not run again for this.
+
+Not run: a browser, a real passkey, the real credential store, Windows, a sleep of the computer, and
+a hostile relay, which does not exist before step 7.
+
+Owed by later steps of #49:
+
+- Part 3: the connection that `browsers.ts` is given. It starts the first view when it is that
+  page's turn, and closes the old page before a new one takes its place.
+- Step 4a: enrolment has its own way in and adds its messages to the list in `waiting.ts`. Its
+  arrival also stops when the first message has ended the line, and gives back what it took when
+  something throws. There are at most eight enrolled browsers, because there are eight places for
+  sessions, and a session stays when the last page closes. A ninth would hear `busy` for up to 30
+  days. `link_used_twice` has no browser, so five entries in the log stand for all strangers. If
+  more must be seen, they have to be counted. An enrolment with a passkey stores the time of a
+  proof. `standing` has to look at that row in the turn of the write, and at each later proof too,
+  because the steady 30 days begin at the first look and not at the write. The time of the
+  enrolment needs the check `wholeTime`.
+- Step 4b: the answer to "Revoke all" from a page, for which there is a place now, and removal.
+  The request can also come from a page whose sign-in has just ended, so it does not show that the
+  browser is signed in. The answer can come after the line has ended, and a `say` that returns
+  does not show that it was sent. The revoke needs a test with a page over its queue bound and
+  one with a page that never reads. Each page may have one `revoke_all` at a time, because nothing
+  limits the calls of a signed-in page today. `loosen()` is called in the call itself and before any
+  wait, and not for a request that is refused. The time of a removal and the times of the log need
+  the check `wholeTime` too.
+- Step 6: the pages for a locked browser and for each reason that ends a page. The words for a
+  refusal have to fit a wrong password and one that was not looked at. Only the time that the
+  answer takes tells them apart.
+- Step 7: the assembly gives `takeDoor` the relay door of the host without a wrapper, and a source
+  test says so. The end of the 30 days needs a test over a sleep of the computer, or a word that
+  nobody did one.
+- Steps 7 and 8: the same ends of access against a hostile relay. Also lines that it holds back, while
+  a browser connects again and gets no answer for the ninth.
+
+Next permitted step: step 4a.
 
 ## 2026-12-25 · AR11.3 step 6: the page's side of the sealed channel
 

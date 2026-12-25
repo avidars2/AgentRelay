@@ -1,5 +1,6 @@
 // The native adapters are checked by what they would run. No test here
 // reaches a real Keychain or the Windows data protection of this machine.
+import "./no-store.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

@@ -8,7 +8,7 @@ import { createMessageProvider, mostSince, type TransportEvent } from "../src/da
 import { openWakeStore } from "../src/dashboard/wake/store.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
-import { across, becomes, freeze, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
+import { across, becomes, cut, freeze, lied, meanwhile, sleeps, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, pair, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { codexHello, desk } from "./ar12-wake-kit.js";
 
@@ -289,17 +289,18 @@ test("the limit of the machine that holds a text counts, and the other one learn
 });
 
 test("a text that waits on the other machine for more than a day still gets its outcome", slow, async t => {
-  const { host, away, sable, iris, irisThere, sableThere } = await across(t);
+  const { host, away, sable, iris, irisThere, sableThere, awayId } = await across(t);
   await long(host, sable.id, irisThere);
   await long(away, iris.id, sableThere);
   confirmed(await set(away, 48));
   await write(sable, irisThere, "Away for long");
   await waits(host, "Away for long");
   // Forgetting the names of old texts comes with a new one.
-  for (const f of [host, away]) f.time.advance(40 * hour);
+  await cut(host, away, awayId);
+  sleeps([host, away], 40 * hour);
   await settle();
   await write(sable, irisThere, "Next");
-  // The link may have ended in the long time, and comes back with the clocks.
+  // The link ended before the long time, and comes back with the clocks.
   const isAt = (text: string, state: string, reason = /./) => { const now = stateOf(host, text);
     return now.state === state && (now.reason === null || reason.test(now.reason)); };
   await meanwhile([host, away], () => ["Next", "Away for long"].every(text => isAt(text, "queued", /waits on the machine/)), "both texts there");
@@ -377,23 +378,26 @@ test("a text brings its whole age along to a machine where it may still wait", s
 });
 
 test("an outcome after two days and an answer a day later still find their text", slow, async t => {
-  const { host, away, sable, iris, irisThere, sableThere } = await across(t);
+  const { host, away, sable, iris, irisThere, sableThere, awayId } = await across(t);
   await long(host, sable.id, irisThere);
   await long(away, iris.id, sableThere);
   confirmed(await set(away, 48));
   await write(sable, irisThere, "Question");
   await waits(host, "Question");
-  const both = (hours: number) => { for (const f of [host, away]) f.time.advance(hours * hour); };
+  const both = async (hours: number) => {
+    await cut(host, away, awayId);
+    sleeps([host, away], hours * hour);
+  };
   const on = (f: Service, text: string) => f.view().messages.find(item => item.text === text);
   // Forgetting the names of old texts comes with a new one.
-  both(47);
+  await both(47);
   await settle();
   await write(sable, irisThere, "Next");
   await meanwhile([host, away], () => on(away, "Next") && stateOf(host, "Question").state === "queued", "the next text there");
   const { texts } = await iris.call("inbox");
   assert.deepEqual(texts!.map(item => item.text), ["Question", "Next"]);
   await meanwhile([host, away], () => stateOf(host, "Question").state === "delivered", "the late outcome");
-  both(22);
+  await both(22);
   await settle();
   await write(sable, irisThere, "Last");
   await meanwhile([host, away], () => on(away, "Last"), "one more text there");

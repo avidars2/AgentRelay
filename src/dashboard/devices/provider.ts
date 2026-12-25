@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Capability, DenialCode, HistoryPage, HistoryQuery, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
-import { CredentialFailure, pinName, platformCredentialStore, type CredentialStore } from "./credentials.js";
+import { CredentialFailure, pinName, type CredentialStore } from "./credentials.js";
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
@@ -22,7 +22,8 @@ export type DeviceOptions = {
   self: { name: string; platform: Machine["platform"] };
   // Private IPv4 of the interface to listen and dial on.
   address: string;
-  credentials?: CredentialStore;
+  // No default, so only a caller that names the store of this computer reaches it.
+  credentials: CredentialStore;
   clock?: () => number;
   // Holds one reconnect deadline at most. Returns its cancel function.
   schedule?: (run: () => void, delayMs: number) => () => void;
@@ -31,6 +32,9 @@ export type DeviceOptions = {
   // How long a link may be quiet before the other end must answer.
   idleMs?: number;
 };
+export type Settle = (version: string) => string;
+// The approval is undone, and the operator gets the message.
+export class NotSettled extends Error {}
 // Connections turned away since the start, by reason. impostor: another key
 // under the id of a machine whose link is open. revoked: by id or by key.
 // key_in_use: the key of another stored machine.
@@ -39,7 +43,9 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // approve commits a decision that lets another key, or one that did not count
   // any more, into a known machine. Its caller ends the sessions of the key
   // before in the same transaction. A refused decision never calls it.
-  act(intent: DeviceIntent, approve?: Commit): Promise<Outcome>;
+  // settle runs in the transaction of an approval with currentSettings, before the change of
+  // the machine. What it returns is added to the summary. It throws NotSettled to refuse.
+  act(intent: DeviceIntent, approve?: Commit, settle?: Settle): Promise<Outcome>;
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
   start(): Promise<void>;
@@ -136,8 +142,9 @@ const intent = z.object({
   machineId: z.string().min(1).max(64),
   action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]),
   fingerprint: z.string().max(64).nullable(),
-  warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional()
-});
+  warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional(),
+  currentSettings: z.string().min(1).max(64).optional()
+}).refine(({ action, currentSettings }) => !currentSettings || action === "accept_change");
 const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
 });
@@ -185,10 +192,12 @@ class Devices implements DeviceService {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: DeviceOptions) {
+    // The type says so too, but a caller can still pass on an optional one.
+    if (!options.credentials) throw Error("Credential store required");
     if (!localAddress(options.address)) throw Error("Private IPv4 address required");
     // Peers drop a greeting with a name they would not show.
     if (!machineName.safeParse(options.self.name).success) throw Error("Invalid machine name");
-    this.credentials = options.credentials ?? platformCredentialStore();
+    this.credentials = options.credentials;
     this.clock = options.clock ?? Date.now;
     this.schedule = options.schedule ?? timer;
     this.log = entry => {
@@ -683,12 +692,12 @@ class Devices implements DeviceService {
     this.pending = { due, cancel };
   }
 
-  async act(input: unknown, approve?: Commit): Promise<Outcome> {
+  async act(input: unknown, approve?: Commit, settle?: Settle): Promise<Outcome> {
     const parsed = intent.safeParse(input);
     if (!parsed.success) return denied("invalid", "This action is not valid.");
-    const { operationId, machineId, action, fingerprint, warning } = parsed.data;
+    const { operationId, machineId, action, fingerprint, warning, currentSettings } = parsed.data;
     const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint,
-      ...(warning ? [warning.fingerprint, warning.firstAt] : [])]) };
+      ...(warning ? [warning.fingerprint, warning.firstAt] : []), ...(currentSettings ? [currentSettings] : [])]) };
     const running = this.running.get(operationId) ??
       { body: request.body, machine: machineId, action, calls: 0, withdrawn: false };
     if (running.body !== request.body) return this.reused();
@@ -700,7 +709,7 @@ class Devices implements DeviceService {
       if (action === "revoke") return await this.revoke(request);
       // Taking the mark away does not either, and it stops one that still waits.
       if (action === "disown") return this.disown(request, approve);
-      const result = this.queue.then(() => this.perform(request, running, approve));
+      const result = this.queue.then(() => this.perform(request, running, approve, settle));
       this.queue = result.catch(() => {});
       return await result;
     } catch {
@@ -737,17 +746,18 @@ class Devices implements DeviceService {
   }
 
   // after runs only when the change is saved.
-  private confirm({ operationId, body }: Request, summary: string, change: () => void, after: () => void,
+  private confirm({ operationId, body }: Request, text: string, change: () => string | void, after: () => void,
     commit?: Commit): Outcome {
-    let version: number;
+    let done: { version: number; summary: string };
     try {
-      version = this.records.confirm(operationId, body, summary, this.clock(), change, commit);
-    } catch {
+      done = this.records.confirm(operationId, body, text, this.clock(), change, commit);
+    } catch (error) {
+      if (error instanceof NotSettled) return denied("stale", error.message);
       return denied("failed", "The change could not be saved. Nothing changed.");
     }
     after();
     this.notify();
-    return { status: "confirmed", duplicate: false, version, summary };
+    return { status: "confirmed", duplicate: false, ...done };
   }
 
   // The operator says that he alone controls this machine. It counts for the key
@@ -874,11 +884,11 @@ class Devices implements DeviceService {
     }
   }
 
-  private async perform(request: Request, running: Running, approve?: Commit): Promise<Outcome> {
+  private async perform(request: Request, running: Running, approve?: Commit, settle?: Settle): Promise<Outcome> {
     const { outcome: earlier, row } = this.target(request);
     if (earlier) return earlier;
     if (request.action === "forget") return this.forget(request, row);
-    const { action, fingerprint, warning } = request;
+    const { action, fingerprint, warning, currentSettings } = request;
     const withdrawn = () => denied("conflict", `Trust in ${row.name} was removed in the meantime. Nothing was approved.`);
     if (action === "own") {
       return running.withdrawn ? denied("conflict", `The mark of ${row.name} was removed in the meantime. Nothing changed.`) : this.own(request, row);
@@ -901,6 +911,11 @@ class Devices implements DeviceService {
     if (!waiting()) {
       return denied("unavailable", action === "trust"
         ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
+    }
+    // With an open warning this keeps the recorded key or accepts another one. Another key
+    // always opens one, so without it only the recorded key can be approved here.
+    if (currentSettings && (!settle || row.claim)) {
+      return denied("invalid", "The current settings can be chosen only when the same key is approved again. Nothing changed.");
     }
     // The operator keeps the recorded key. Only the warning ends: nothing is
     // approved, also not an approval that could not be verified. So this needs
@@ -976,10 +991,13 @@ class Devices implements DeviceService {
       : `Accepted the new identity of ${row.name}`;
     const outcome = this.confirm(request, `${done}. Its agents still need a working session.`,
     () => {
+      // First, because the store forgets what differs with this change. See text/own.ts.
+      const said = currentSettings && settle ? settle(currentSettings) : "";
       this.store({ ...row, ...next });
       // The mark was given to an approval that ends here.
       this.records.clearMark(row.id);
       this.warn("accepted", row);
+      return said;
     },
     () => {
       // A link that is open now was made with the key that this replaces.
