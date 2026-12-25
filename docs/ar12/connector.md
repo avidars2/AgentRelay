@@ -371,6 +371,8 @@ With the role prompt in full, the field `workingSession` says that the chat has 
 It then says that there is none at that moment, that only `join` and `status` work, and that the chat calls `status` before it says so later.
 
 The answer to `send` and `reply` says that `queued` is the state at that moment, as long as the message waits for its reader. The same call again with its `opId` shows the state at that time.
+With `delivered` it says that the reader's chat got the message as the answer to its own `inbox` or `wait` call, and that nothing says whether it was understood. `acknowledged` adds that this
+chat called `acknowledge` or `reply`. An answer to the operator is `delivered` at once, which only means that the dashboard shows it.
 When a freeze, a pause or used-up usage refuses the message, the answer says that nothing was stored and when to send it again. After used-up usage
 the chat first calls `report_usage`, because only a new report lifts that refusal.
 When `toAgent` names no agent, the answer says that it takes an id and that `status` lists the ids.
