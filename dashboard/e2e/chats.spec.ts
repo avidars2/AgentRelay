@@ -31,6 +31,8 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(client).toContainText("c62e-0f94-ab71");
     await expect(client).toContainText("Says it is Antigravity 1.6.4");
     await expect(client).toContainText("Says it works in /work/map-tools");
+    await expect(page.getByRole("region", { name: "Waking and chains" })).toContainText("A wake-up starts a new turn in an idle chat");
+    await expect(page.locator(".agent-card").filter({ has: page.getByRole("button", { name: "Actions for Iris" }) })).toContainText("1 wake-up in the last hour");
     await sound(page);
     await look(page, `${design}-agents`, true);
 
