@@ -285,6 +285,63 @@ test("only the ended sessions of the operator's own computer count for a new one
   assert.equal(count(), 2);
 });
 
+test("a session whose time is over counts as ended for a new one, also while its chat is still named", slow, async t => {
+  const { f, line, iris, irisName } = await marked(t);
+  confirmed(await f.submit({ kind: "write_limit", limit: 2 }));
+  await route(f, "builder", "reviewer", "B");
+  const [first, second] = ["a1", "b2"].map(name => name.repeat(16)) as [string, string];
+  const writes = async (chat: string, text: string) => {
+    const { state, code } = await line.said(line.text(chat, irisName, text));
+    await iris.reads();
+    return state === "failed" ? code : state;
+  };
+  await line.does({ grants: [grant(first)] });
+  assert.deepEqual([await writes(first, "One"), await writes(first, "Two")], ["waiting", "waiting"]);
+  await line.does({ grants: [grant(first, { left: 0 }), grant(second)] });
+  assert.equal(await writes(second, "Three"), "write_limit");
+});
+
+test("a session by hand that he revokes brings back neither its chat nor what he set before it", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const named = { grants: [grant(mallory)] };
+  await line.does(named);
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "A", confirmed: false }));
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Mallory").id, paused: true }));
+  await line.does({ grants: [] });
+  line.list([mallory]);
+  await until(() => f.view().clients.length === 1, "the chat");
+  confirmed(await f.submit({ kind: "revoke", agentId: await f.start(f.view().clients[0]!, "By hand", "builder") }));
+  await line.does(named);
+  assert.deepEqual(f.view().agents.map(item => item.name), ["Iris"]);
+  f.time.advance(minute);
+  confirmed(await unmark(f, other.id));
+  await line.agree(async () => { confirmed(await mark(f, other.id)); });
+  await line.does(named);
+  assert.deepEqual(f.view().agents.map(item => item.name), ["Iris"]);
+});
+
+test("a session by hand that the task console revoked is no revoke of its chat, and what he set before it counts", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const named = { grants: [grant(mallory)] };
+  await line.does(named);
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Mallory").id, tier: "A", confirmed: false }));
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Mallory").id, paused: true }));
+  await line.does({ grants: [] });
+  line.list([mallory]);
+  await until(() => f.view().clients.length === 1, "the chat");
+  const id = await f.start(f.view().clients[0]!, "By hand", "builder");
+  // What tasks.js operator does with {"op":"revoke"}.
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    db.prepare("DELETE FROM task_grants WHERE session = ?").run(id);
+    db.close();
+  });
+  const { mark: same } = line;
+  const next = await open(f, other);
+  for (const extra of [{}, {}, named]) await next.inTime({ mark: same, ...extra });
+  assert.deepEqual([f.agent("Mallory").tier, f.agent("Mallory").session!.paused], ["A", true]);
+});
+
 test("a new session of a chat on a computer that is only paired has a count of its own", slow, async t => {
   const { f, irisName, iris, line, mallory: chat, malloryId, said } = await lied(t);
   confirmed(await f.submit({ kind: "write_limit", limit: 1 }));

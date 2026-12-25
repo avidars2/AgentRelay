@@ -91,6 +91,18 @@ test("a chat that a crash left without its kind takes no task and no primary pla
   assert.deepEqual(await asked(), [denied(noBuilder), denied(noBuilder), denied(noTasks)]);
 });
 
+test("an agent that is not there, or not any more, is refused the primary place with a plain reason", slow, async t => {
+  const { f, malloryId } = await lied(t);
+  await joins(f, "Sable", "builder");
+  confirmed(await f.submit({ kind: "revoke", agentId: malloryId }));
+  for (const agentId of [randomUUID(), malloryId]) for (const role of ["builder", "orchestrator"]) {
+    const outcome = await f.submit({ kind: "role", agentId, role, primary: true });
+    assert.equal(outcome.status, "denied");
+    assert.notEqual("code" in outcome && outcome.code, "failed");
+  }
+  assert.equal(f.agent("Sable").primary, true);
+});
+
 test("a chat of another machine never becomes the primary builder, so offered work waits for one that can take it", slow, async t => {
   const { host, sable, fable, heron, irisThere } = await crew(t);
   assert.equal(host.agent("Heron").primary, false);
