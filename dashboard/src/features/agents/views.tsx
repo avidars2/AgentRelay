@@ -47,6 +47,17 @@ export const AgentRoles = standalone(function AgentRoles() {
   </section>;
 });
 
+// Points from the rows to the section that AgentWaking shows below them.
+function WakingHint() {
+  const { view } = useWorkspace();
+  const { waking, chains } = view;
+  if (!waking && !chains) return null;
+  const single = waking && view.agents.some(agent => agent.wake && elsewhere(view, agent) === null);
+  return <p className="agent-hint">“Waking and chains”, further down this page, says what {waking && chains ? "a wake-up and a chain are"
+    : waking ? "a wake-up is" : "a chain is"}. You set the limits for the whole workspace there.{single &&
+      " The wake limit of one agent is in its details, under “Waking”."}</p>;
+}
+
 function Tree({ branches, boss }: { branches: Branch[]; boss?: string }) {
   return <ul className="agent-tree">
     {branches.map(({ agent, reports }) => {
@@ -67,6 +78,7 @@ export const AgentHierarchy = standalone(function AgentHierarchy() {
   return <section className="agent-panel" aria-label="Delegation hierarchy">
     <h2>Delegation hierarchy</h2>
     <p className="agent-hint">Tasks go from each agent to the ones below it.{view.rolePrompts && ` ${whoDirects}`}</p>
+    <WakingHint />
     <Tree branches={hierarchy(view)} />
   </section>;
 });
@@ -76,6 +88,7 @@ export const AgentList = standalone(function AgentList() {
   if (!view.agents.length) return <Empty>No agent has a working session in this workspace.</Empty>;
   return <section className="agent-panel" aria-label="Agent list">
     <h2>Agent list</h2>
+    <WakingHint />
     <ul className="agent-list">
       {[...view.agents].sort(byRank).map(agent => <li key={agent.id}><AgentCard agent={agent} detail /></li>)}
     </ul>

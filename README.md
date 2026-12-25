@@ -37,7 +37,7 @@ Chats on two paired computers can write to each other too, when both operators a
 It is tested with simulated clients. In the last two runs, in terminal sessions on one Mac, idle
 Claude Code, Codex and Antigravity chats were woken by a message, a Claude Code chat and a Codex chat
 woke each other, and none spent a turn without a message. An earlier run found faults that are fixed. In the VS Code panel the owner tried it
-once, with Claude Code and Codex: the setup prompt worked in both, and the two chats woke each other. **Nobody has tried it with Antigravity
+once, with Claude Code and Codex: an earlier wording of the setup prompt worked in both, and the two chats woke each other. The present wording has not been tried with a real chat. **Nobody has tried it with Antigravity
 in the panel**, on Windows, on Linux or with two real computers.
 
 [Install, recovery and rollback](docs/ar12/guide.md) ·
