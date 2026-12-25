@@ -409,6 +409,27 @@ test("what an earlier setup left is replaced only after a yes, and an entry that
   expect(claude("C:\\nodejs\\node.exe")).toContain("In a path, / and \\ count as the same.");
 });
 
+test("the page says what a wake-up and a chain are, where the limits are, and which chats were woken", async () => {
+  const { user } = show(view => {
+    view.agents.find(agent => agent.id === "iris")!.wakes!.lastHour = 2;
+    view.agents.find(agent => agent.id === "sable")!.wakes!.lastHour = 0;
+  });
+  const row = (name: string) => screen.getByRole("button", { name: `Actions for ${name}` }).closest(".agent-card");
+  expect(row("Iris")).toHaveTextContent("2 wake-ups in the last hour");
+  expect(row("Sable")).toHaveTextContent("No wake-up in the last hour");
+  expect(panelText()).toHaveTextContent("A wake-up starts a new turn in an idle chat because a message waits for it.");
+  expect(panelText()).toHaveTextContent("You set its limit here, at “Chain of messages”.");
+  const pointer = /^“Waking and chains”, further down this page, says what a wake-up and a chain are\. You set their limits there\.$/;
+  expect(within(screen.getByRole("region", { name: "Delegation hierarchy" })).getByText(pointer)).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "List" }));
+  expect(within(screen.getByRole("region", { name: "Agent list" })).getByText(pointer)).toBeVisible();
+  cleanup();
+  show(view => { for (const agent of view.agents) delete agent.wakes; delete view.chains; });
+  expect(row("Iris")).not.toHaveTextContent("in the last hour");
+  expect(panelText()).not.toHaveTextContent("A chain is");
+  expect(screen.queryByText(pointer)).toBeNull();
+});
+
 test("without the paths the prompt keeps its placeholders and says so, and Windows paths stay valid", async () => {
   const { user } = show(view => { delete view.runsFrom; });
   const dialog = await openText(user, "Add an agent");

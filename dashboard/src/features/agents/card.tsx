@@ -9,7 +9,7 @@ import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { useAgentActions, useAgentMenu, useShownAgent } from "./actions";
 import { Elsewhere, hereOnly, WayChip } from "./chats";
-import { waitingCount } from "./reach";
+import { lastHourText, waitingCount } from "./reach";
 import { count, findAgent, ownedWork, replacements, roleName, sessionGate, touched } from "./model";
 
 // Marks a place that takes the dragged agent. The drop only opens the preview.
@@ -83,6 +83,7 @@ export function AgentCard({ agent, detail = false, note }: {
     <Menu label={`Actions for ${agent.name}`} trigger={<MoreHorizontal aria-hidden="true" size={16} />}
       items={menu} />
     {agent.reach && <p className="agent-meta agent-row"><WayChip agent={agent} />
+      {agent.wakes && <span>{lastHourText(agent.wakes)}</span>}
       {waiting > 0 && `${count(waiting, "message")} waiting`}</p>}
     {place !== null && <div className="agent-meta agent-row"><Elsewhere place={place} mine={onOwn(view, agent)} />
       {agent.home?.paused && <Chip tone="warn">Paused there</Chip>}
