@@ -56,6 +56,11 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
   const order = { refuse: new Map<string, string>(), waitMs: 45_000, silent: new Set<string>(), full: false, dropHello: false,
     // A service that is stuck, slow or not what it says.
     mute: false, slowMs: 0, fingerprint: "", extra: {} as object, withAgents: {} as object, early: false, hang: "",
+    // What stops this agent: "frozen" or "held".
+    held: null as string | null,
+    // Every message that waits was told of in a counted wake. As for a chat of the
+    // plugin, no wait tells of it again.
+    asked: false,
     // Ends each connection after the proof, as for a key that is connected.
     refuseKey: false };
   let counter = 0;
@@ -85,7 +90,8 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
     if (ordered) return refuse(ordered);
     if (frame.call === "hello") {
       client.hello = frame;
-      return say({ fingerprint, agent: agents.get(fingerprint) ?? null, limits: { text: 1600, waitMs: order.waitMs, texts: 10 }, later: "a new field" });
+      return say({ fingerprint, agent: agents.get(fingerprint) ?? null, limits: { text: 1600, waitMs: order.waitMs, texts: 10 }, later: "a new field",
+        held: agents.has(fingerprint) ? order.held : null, waiting: agents.has(fingerprint) && !order.held ? count(fingerprint, "queued") : 0 });
     }
     if (!client.hello) return refuse("hello_first");
     if (frame.call === "stop") {
@@ -116,7 +122,7 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       case "wait": {
         const quiet = frame.handover === false;
         if (client.waits.some(wait => wait.quiet === quiet)) return refuse("busy");
-        const fresh = box(fingerprint).filter(text => text.state === "queued" && (!quiet || frame.again === true || !client.told.has(text.message)));
+        const fresh = quiet && order.asked ? [] : box(fingerprint).filter(text => text.state === "queued" && (!quiet || frame.again === true || !client.told.has(text.message)));
         const hold: Hold = { id: frame.id, quiet, end(how) {
           clearTimeout(timer);
           client.waits = client.waits.filter(wait => wait !== hold);
@@ -211,6 +217,9 @@ export async function fakeChatService(t: TestContext, directory = join(disposabl
       return message;
     },
     end(how: string) { for (const client of clients) for (const wait of [...client.waits]) wait.end(how); },
+    // A new session of the same key, or a message that no longer waits.
+    renew(fingerprint: string) { agents.set(fingerprint, { ...agents.get(fingerprint), id: "a-second" }); },
+    withdraw(fingerprint: string) { texts.delete(fingerprint); },
     // The connection ended while this text was handed over, and its sender is paused.
     lose(fingerprint: string, message: string) { box(fingerprint).find(text => text.message === message)!.state = "unknown"; },
     states: (fingerprint: string) => box(fingerprint).map(text => text.state)

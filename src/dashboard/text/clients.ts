@@ -343,7 +343,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     announce();
     const { agent } = connection;
     const grant = agent === null ? null : rules.grantOf(agent);
-    return { fingerprint: caller.fingerprint, limits: callLimits, agent: grant && { id: grant.session, name: nameOf(grant.session),
+    const stop = agent === null ? null : stopOf(agent);
+    // As for an open wait: an agent that something stops does not learn how many texts wait.
+    return { fingerprint: caller.fingerprint, limits: callLimits, held: stop && (stop.code === "frozen" ? "frozen" : "held"),
+      waiting: agent === null || stop ? 0 : waitingCount(agent), agent: grant && { id: grant.session, name: nameOf(grant.session),
       role: grant.role, tier: grant.tier, expires: grant.expires } };
   }
 

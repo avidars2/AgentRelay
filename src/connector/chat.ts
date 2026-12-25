@@ -37,6 +37,7 @@ export type ChatOptions = {
   answerMs?: number;
   listenMs?: number;
   brakeMs?: number;
+  owedMs?: number;
   returnMs?: readonly [first: number, longest: number];
 };
 type Listening = { signal: AbortSignal; end(): void; done: Promise<unknown> };
@@ -84,8 +85,9 @@ export class Chat {
   // The chat was told that a text waits and has not looked since.
   private told = false;
   // When the service ended a wait for a text and counted that as a wake, while the call
-  // that held the wait was given up. The next call tells of it, unless the chat looks first.
-  private owed = -Infinity;
+  // that held the wait was given up, and for which working session. A later call tells of
+  // it when a wake is still allowed, unless the chat looks first. See owes().
+  private owed: { at: number; session: unknown } | null = null;
   // The window shows another conversation now. See moveOn().
   private moved = false;
   // It had a working session at some time.
@@ -181,6 +183,7 @@ export class Chat {
     this.news = new AbortController();
   }
   private giveUp(code: string) {
+    this.owed = null;
     this.ended = code;
     this.tellListen();
   }
@@ -257,7 +260,7 @@ export class Chat {
   private looked(answer: Answer) {
     if (!answer.error) {
       this.told = false;
-      this.owed = -Infinity;
+      this.owed = null;
     }
     return answer;
   }
@@ -280,6 +283,22 @@ export class Chat {
   moveOn() {
     this.moved = true;
     this.listening?.end();
+  }
+
+  // Whether a wake that nobody was told of may be told now. Meanwhile the operator can have
+  // frozen everything, or ended the session and started another one for the same key.
+  private async owes(who: Chatter, link: Link) {
+    if (!this.owed) return false;
+    const answer = await link.call("hello", introduction(who.about, this.name)).answer;
+    // Not known now. Asked again after the next wait.
+    if (answer.error || !this.owed) return false;
+    this.hello = answer;
+    const { agent, held, waiting } = answer as { agent?: { id: unknown } | null; held?: unknown; waiting?: unknown };
+    const over = performance.now() - this.owed.at >= (this.options.owedMs ?? owedMs) || !agent || agent.id !== this.owed.session;
+    if (!over && (held !== null || typeof waiting !== "number")) return false;
+    if (!over && Number(waiting) > 0) return true;
+    this.owed = null;
+    return false;
   }
 
   // Stays open until a text waits. Only this program works meanwhile, no model.
@@ -316,11 +335,6 @@ export class Chat {
     // A chat that never joined cannot come back either. In Claude Code the plugin calls
     // this in every chat by itself, and nobody has asked for those to join.
     if (!this.key) await this.joined(who, who.about.client !== "claude-code");
-    if (this.ended === undefined && performance.now() - this.owed < owedMs) {
-      this.owed = -Infinity;
-      this.told = true;
-      return notice;
-    }
     // A chat that was told and did not look is not told of the same text again.
     const fields = { handover: false, again: !this.told };
     let tried = false, known = false;
@@ -340,28 +354,44 @@ export class Chat {
       }
       // The session may have begun after the join. If the connection is lost during the wait,
       // only this tells a chat that was revoked meanwhile from one that never had a session.
-      if (!known && !this.hadSession && !link.hadSession) {
+      // It also says for which session the service counts a wake.
+      if (!known && !this.hello?.agent) {
         known = true;
-        await link.call("hello", introduction(who.about, this.name)).answer;
+        const answer = await link.call("hello", introduction(who.about, this.name)).answer;
+        if (!answer.error) this.hello = answer;
         continue;
+      }
+      const owes = await this.owes(who, link);
+      if (signal.aborted) break;
+      if (owes) {
+        this.owed = null;
+        this.told = true;
+        return notice;
       }
       const [ms, start] = [Math.min(this.longestWait, left), performance.now()];
       const answer = await this.wait(link, ms, fields, signal);
       const end = String(answer.error ?? answer.end);
       if (signal.aborted) {
-        if (end === "waiting") this.owed = performance.now();
+        if (end === "waiting") this.owe();
         break;
       }
       if (end === "waiting") {
         this.told = true;
+        this.owed = null;
         return notice;
       }
+      // The next session of this key is another one.
+      if (end === "expired" || end === "no_session") this.hello = undefined;
       if (!passes.has(end)) return listeningEnded(end === "no_session" && (this.hadSession || link.hadSession) ? "revoked" : end);
       if (!link.closed && (end !== "time" || performance.now() - start < ms / 2)) {
         await this.rest(Math.min(left, this.options.brakeMs ?? brakeMs), signal);
       }
     }
     return listeningEnded(this.moved ? "moved" : "stopped");
+  }
+
+  private owe() {
+    this.owed = { at: performance.now(), session: (this.hello?.agent as { id?: unknown } | null | undefined)?.id };
   }
 
   // Ends early with the call, with the client, and when this chat is connected

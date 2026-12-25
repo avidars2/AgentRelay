@@ -190,6 +190,33 @@ test("freeze holds new text, still records outcomes and confirmations, and resum
   assert.ok(f.provider.list(10).every(message => message.deliveries.every(item => item.reason !== frozen)));
 });
 
+test("a resume or a freeze that failed on the way is done in full by the next try", async t => {
+  const f = setup(t);
+  f.provider.freeze(true);
+  await f.provider.send(intent("sable", "Waits."), ["sable"]);
+  const { freeze } = f.transport;
+  const broken = (enabled: boolean) => {
+    f.transport.freeze = () => { throw Error("broken"); };
+    assert.throws(() => f.provider.freeze(enabled), /broken/);
+    f.transport.freeze = freeze;
+  };
+  const state = () => f.provider.list(9).find(item => item.text === "Waits.")!.deliveries[0]!;
+  broken(false);
+  // It holds as before, also for a new message.
+  await f.provider.send(intent("sable", "Also waits."), ["sable"]);
+  assert.deepEqual([state(), f.taken.length], [{ agent: "sable", state: "queued", reason: frozen }, 0]);
+  f.provider.freeze(false);
+  assert.deepEqual(f.taken.map(item => item.text), ["Waits.", "Also waits."]);
+  // A freeze that failed holds messages all the same, and the next try reaches the transport.
+  broken(true);
+  await f.provider.send(intent("sable", "Held."), ["sable"]);
+  assert.equal(f.taken.length, 2);
+  f.freezes.length = 0;
+  f.provider.freeze(true);
+  f.provider.freeze(true);
+  assert.deepEqual(f.freezes, [true]);
+});
+
 test("a provider restarted while frozen holds dispatch until it is resumed", async t => {
   const first = setup(t, { frozen: true });
   assert.deepEqual(first.freezes, [true]);

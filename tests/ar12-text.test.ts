@@ -388,6 +388,26 @@ test("a text of an agent whose access was revoked is not handed over any more", 
   assert.deepEqual([stateOf(f, "Last words").state, /revoked/.test(stateOf(f, "Last words").reason!)], ["failed", true]);
 });
 
+test("hello says how many messages wait and what holds them back, and no number meanwhile", slow, async t => {
+  const { f, iris, irisId } = await pair(t);
+  const hello = async () => { const answer = await iris.call("hello", { client: "other" }) as unknown as { held: unknown; waiting: unknown }; return [answer.held, answer.waiting]; };
+  assert.deepEqual(await hello(), [null, 0]);
+  await tell(f, irisId, "Waiting");
+  assert.deepEqual(await hello(), [null, 1]);
+  await freeze(f, true);
+  assert.deepEqual(await hello(), ["frozen", 0]);
+  await freeze(f, false);
+  await pause(f, irisId, true);
+  assert.deepEqual(await hello(), ["held", 0]);
+  await pause(f, irisId, false);
+  assert.deepEqual(await hello(), [null, 1]);
+  f.time.advance(2 * hour);
+  assert.deepEqual(await hello(), [null, 0]);
+  const stranger = await chat(f, undefined, null);
+  const { held, waiting } = await stranger.call("hello", { client: "other" }) as unknown as { held: unknown; waiting: unknown };
+  assert.deepEqual([held, waiting], [null, 0]);
+});
+
 test("what the operator does fails the waiting texts that the rules then forbid, in the store and at once", slow, async t => {
   // What the page shows is worked out each time, so only the store says what the action did.
   const cases: [string, (ids: { sableId: string; irisId: string }) => { kind: string; [field: string]: unknown }, string][] = [

@@ -57,6 +57,7 @@ export type ActionOptions = {
 
 type Delegated = Body<"message"> | Body<"device">;
 type Local = Exclude<Intent, Delegated>;
+type Effect = { run: () => void; goesOn?: string | null };
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
@@ -99,7 +100,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   // What the message service still owes a stored action, by operation, because it failed
   // then. A repeat of that action does it, and its receipt alone would not. In memory:
   // a start reads the freeze, the waiting time and the holders of the roles anyway.
-  const owed = new Map<string, () => void>();
+  // goesOn: it only starts the chains again, for this agent or for nobody in particular.
+  const owed = new Map<string, Effect>();
 
   function capabilities() {
     const yes: Capability = { available: true };
@@ -203,24 +205,35 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
   }
 
-  // What the message service does after the commit. A repeat can come after another
-  // action, so each of these goes by what is stored then.
-  function effectOf(intent: Local, primary: Done["primary"]): (() => void) | null {
+  // What the message service does after the commit. A repeat can come after another action.
+  // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
+  // stored to go by, so forgive() drops what a later action has overtaken.
+  function effectOf(intent: Local, primary: Done["primary"]): Effect | null {
     switch (intent.kind) {
-      case "freeze": return () => messages?.freeze(isFrozen.get()!.frozen !== 0);
+      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0) };
       // The operator takes part again: agents may write to each other from the start.
-      case "chain_resume": return () => messages!.letGoOn!();
-      case "pause": return intent.paused ? null : () => messages?.letGoOn?.();
-      case "text_wait": return () => messages!.followTextWait!();
-      default: return primary ? () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) : null;
+      case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
+      case "pause": return intent.paused ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
+      case "text_wait": return { run: () => messages!.followTextWait!() };
+      default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
+    }
+  }
+
+  // The chains that an earlier action should have started again stay as they are now:
+  // for this agent, or for all when none is named.
+  function forgive(agentId?: string) {
+    for (const [operationId, { goesOn }] of owed) {
+      if (goesOn !== undefined && (agentId === undefined || goesOn === agentId)) owed.delete(operationId);
     }
   }
 
   // Returns what to add to the summary.
-  function follow(operationId: string, effect: (() => void) | null): string {
+  function follow(operationId: string, effect: Effect | null): string {
     if (!effect) return "";
-    if (tell(effect)) owed.delete(operationId);
-    else owed.set(operationId, effect);
+    if (tell(effect.run)) {
+      owed.delete(operationId);
+      if (effect.goesOn !== undefined) forgive();
+    } else owed.set(operationId, effect);
     return owed.has(operationId) ? notFollowed : "";
   }
 
@@ -235,6 +248,10 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     } catch (error) {
       return refusal(error);
     }
+    // Stopped again, or started again by this action. A resume of everything and work
+    // without the operator start all chains.
+    if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
+    if (intent.kind === "pause" && intent.paused) forgive(intent.agentId);
     const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);

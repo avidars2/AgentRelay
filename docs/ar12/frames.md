@@ -209,10 +209,13 @@ Answer:
 | --- | --- |
 | `fingerprint` | As in the join |
 | `agent` | `null` while the key has no running session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C` |
+| `held` | `"frozen"` while everything is frozen, `"held"` while the agent is paused, has used up its usage or is on a machine without trust, otherwise `null` |
+| `waiting` | How many messages the agent could get now. 0 while `held` says something, and without a running session |
 | `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one text, longest `wait`, most texts in one answer |
 
 The service does not tell a connector when the operator starts its session.
-Send `hello` again to look, when the chat asks.
+Send `hello` again to look, when the chat asks. The connector also sends it before it
+passes on a notice late, because `held` and `waiting` say whether a wake is still allowed and of any use.
 
 ## `agents`: whom this agent may write to
 
@@ -427,8 +430,9 @@ It tells about each waiting text once, also over a new connection and a restart 
 the service, so a watcher can renew it at once without being told of the same unread
 text over and over. The next answer with `"waiting"` means that another text
 came. With `"again":true` it also ends at once for texts that it told about
-before, but no text is told of more than twice. Use that when the chat itself starts
-to listen, and not when a watcher renews its wait. For a chat with the route `claude-code`, whose plugin starts by
+before, but no text is told of more than twice. The connector sends it with every wait of a `listen`
+until it has told the chat of a message, also when it only renews the wait. It has to: when a freeze, a pause or a limit held back a
+text that was told of before, only a wait with `again` tells of it afterwards. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for texts that waited when the chat last called
 `inbox`.
 

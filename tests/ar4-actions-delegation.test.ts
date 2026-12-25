@@ -325,6 +325,39 @@ test("what the message service could not do after a commit is done by a repeat o
   assert.deepEqual(did, [["freeze", false]]);
 });
 
+test("an old repeat starts no chains again after the operator did something else", async t => {
+  let fails = false, resets = 0;
+  const messages = { ...messageDouble().messages, freeze() {}, letGoOn() { if (fails) throw Error("disk is full"); resets++; },
+    setTextLimit() {}, tooOldAfter: () => 0, followTextWait() {}, letWork() {} };
+  const { sessions } = sessionDouble(() => f.db, {});
+  const f = workspace(t, { messages, sessions });
+  const say = async (body: object, operationId?: string) => confirmed(await f.submit(body, operationId)).summary;
+  const now = (body: object) => ({ policyVersion: f.policy(), ...body });
+  const resume = { kind: "chain_resume" }, unpause = { kind: "pause", agentId: f.builder, paused: false };
+  let count = 0;
+  // first fails, then the operator does the others, then the first is repeated.
+  async function overtaken(first: object, others: object[]) {
+    const [old, id] = [now(first), `old-${++count}`];
+    fails = true;
+    assert.match(await say(old, id), /did not follow/);
+    fails = false;
+    for (const other of others) await say(now(other));
+    const before = resets;
+    assert.doesNotMatch(await say(old, id), /did not follow/);
+    return resets - before;
+  }
+  for (const first of [resume, unpause]) {
+    for (const other of [resume, unpause, { kind: "unattended", hours: 2 }, { kind: "freeze", enabled: true }, { kind: "freeze", enabled: false }]) {
+      assert.equal(await overtaken(first, [other]), 0, JSON.stringify([first, other]));
+    }
+  }
+  const pause = (agentId: string) => ({ kind: "pause", agentId, paused: true });
+  assert.equal(await overtaken(unpause, [pause(f.builder)]), 0);
+  // Another agent, or something else, takes nothing back.
+  assert.equal(await overtaken(unpause, [pause(f.spare), { kind: "unattended", hours: null }]), 1);
+  assert.equal(await overtaken(resume, [pause(f.builder)]), 1);
+});
+
 test("a device action that is confirmed after the deadline still gets one receipt", async t => {
   const answers: ((outcome: Outcome) => void)[] = [];
   const devices = { capability: () => ({ available: true as const }),

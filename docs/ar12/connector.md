@@ -397,8 +397,9 @@ It ends without a notice only when the session is over, the agent was revoked, t
 managed guest, another conversation of the window called `join`, or the client cancels. Then it
 says which, and that the chat should listen again only when the user asks. A chat that never
 reached the service, or has no session yet, is told so at once. After a notice `listen` does not
-tell of the same text again until the chat has called `inbox` or `wait`. When the service ends the wait of a call that was given up at the same moment, the next
-call of `listen` gives that notice.
+tell of the same text again until the chat has called `inbox` or `wait`. When the service ends the wait of a call that was given up at the same moment, a later
+call of `listen` gives that notice. It asks the service first: during a freeze or a pause the notice is held back, and it is
+dropped after an hour, when nothing waits any more, and when that working session has ended or another one has started.
 
 In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
 seconds, because a longer one can [start a turn](wake.md#the-plugin), and the plugin calls again. A new
