@@ -724,7 +724,7 @@ test("a failure that cannot be stored leaves the wake counted and the service ru
   assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
 });
 
-test("a program that cannot start, while that cannot be stored, leaves the wake counted and the service running", slow, async t => {
+test("a program that cannot start, while that cannot be stored, leaves the wake counted until it can", slow, async t => {
   const { f, codex, join } = await desk(t);
   const missing = path(f.stateDirectory, "no-such-program");
   f.setup.codex = missing;
@@ -753,13 +753,66 @@ test("a program that cannot start, while that cannot be stored, leaves the wake 
   // It did try to write, for the three seconds that the store waits for a lock.
   assert.ok(performance.now() - before > 2_000);
   assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
-  // It is no second start for this message, also when the program may be tried again.
-  f.time.advance(11 * minute);
+  assert.match(wayOf(f, "Sable").reason!, /could not be started/);
+  // It is stored a minute later, and from then on this is like any program that did not start.
+  f.time.advance(minute);
+  await settle(100);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour, tries], [{ "codex refused": 1 }, 0, 1]);
+  f.settled("the refused wake");
+  f.time.advance(8 * minute);
   await settle(100);
   assert.equal(tries, 1);
+  f.time.advance(minute);
+  await until(() => tries === 2, "the next try");
   await codex.ran(0);
+});
+
+test("a store that cannot be read right after a program did not start loses no later try", slow, async t => {
+  const { f, join } = await desk(t);
+  f.setup.codex = path(f.stateDirectory, "no-such-program");
+  // Locks the store at the first look at the clock after the refused wake is in it.
+  let locked = 0;
+  const { clock } = f.setup, look = { now: () => false };
+  f.setup.clock = () => {
+    if (!locked && look.now()) {
+      locked++;
+      db.exec("BEGIN EXCLUSIVE");
+      setImmediate(() => db.exec("ROLLBACK"));
+    }
+    return clock!();
+  };
+  const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  await f.restart();
+  const { who, id } = await join("Sable", codexHello("sable"));
   await who.reads();
-  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+  await tell(f, id, "One");
+  const refusals = db.prepare("SELECT COUNT(*) AS count FROM dash_wakes WHERE outcome='refused'");
+  look.now = () => refusals.get()!.count === 1;
+  quiet(f);
+  await until(() => locked === 1, "the lock");
+  await settle(100);
+  assert.deepEqual(counts(f, "Sable"), { "codex refused": 1 });
+  f.time.advance(11 * minute);
+  await until(() => counts(f, "Sable")["codex refused"] === 2, "the next try");
+});
+
+test("a wake that paid for a look is not taken back later", () => {
+  const db = new DatabaseSync(":memory:");
+  db.function("dash_matches", { varargs: true }, () => 1);
+  db.exec("CREATE TABLE dash_sessions (session TEXT PRIMARY KEY, name TEXT)");
+  const store = openWakeStore(db);
+  const wake = (at: number, text: string) => store.add({ agent: "s", route: "codex", outcome: "asked", reason: null, at }, [text]);
+  const first = wake(1, "a");
+  store.pay("s", first, [], 2);
+  assert.deepEqual([store.refuse(first, "No."), store.lastHour("s", 3)], [false, 1]);
+  const second = wake(4, "b");
+  assert.deepEqual([store.refuse(second, "No."), store.refuse(second, "No."), store.lastHour("s", 5)], [true, false, 1]);
+  // Nor one that the chat has answered.
+  const third = wake(6, "c");
+  store.read("s");
+  assert.deepEqual([store.refuse(third, "No."), store.lastHour("s", 7)], [false, 2]);
+  db.close();
 });
 
 test("a store from before failures were kept opens, and its wakes stay as they were", () => {

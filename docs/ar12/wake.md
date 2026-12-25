@@ -335,9 +335,11 @@ Each wake is stored with its agent, day, route and outcome, and is in the histor
 
 The wake is stored before it is sent. After a crash in between it is missing, never
 doubled. A Codex program that could not be started is tried again after 10 minutes. One that
-ran and failed is not, because nobody knows what it did. When it ended by itself with a
-failure, or by a signal that the service did not send, the wake keeps its outcome and stays
-counted, and the page and the history say that the program failed.
+ran and failed is not, because nobody knows what it did. When the service cannot store that a
+program did not start, the wake stays counted, and the service tries to store it again each
+minute. When a program that ran ended by itself with a failure, or by a signal that the service
+did not send, the wake keeps its outcome and stays counted, and the page and the history say
+that the program failed.
 
 An `inbox` answer holds ten messages at most, and `waiting` in it says how many still
 wait. Those may not be announced again, so the chat has to call `inbox` until

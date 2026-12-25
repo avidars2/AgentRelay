@@ -253,26 +253,40 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     // At most one program for each agent.
     running.get(agent)?.();
     running.delete(agent);
+    // Both of these run in an event of the program. Nobody catches a fault there, and it
+    // would end the service.
     const notStarted = () => {
       if (closed) return;
       broken.set(program.program, clock() + tryAgainMs);
       running.delete(agent);
-      // As in failed() below. What cannot be stored leaves the wake asked and counted.
+      takeBack();
+    };
+    let refused = false, pays = pass?.pays ?? null;
+    // Until all of it is stored the wake stays counted and a lift of a limit used up, and it
+    // is tried again. Otherwise nothing would look at these texts again.
+    function takeBack() {
+      if (closed) return;
       try {
-        store.refuse(seq, reasons.program);
-        if (pass && pass.pays !== null) own.notWoken(pass.pays);
-      } catch { return; }
-      plan();
-      changed();
+        if (!refused) {
+          // The chat may have looked meanwhile. Then the wake is spent, and its lift too.
+          if (!store.refuse(seq, reasons.program)) pays = null;
+          refused = true;
+        }
+        if (pays !== null) own.notWoken(pays);
+        pays = null;
+        plan();
+      } catch { timers.set(takeBack, minuteMs); }
+      try { changed(); } catch { /* The next change shows it. */ }
       // It spent nothing, so another agent may have its place in the total.
       soon();
-    };
+    }
     // It stays counted and is not asked again, because nobody knows what the program did.
     const failed = () => {
       if (closed) return;
-      // Nobody catches a fault in the event of a program, and it would end the service.
-      try { store.fail(seq); } catch { return; }
-      changed();
+      try {
+        store.fail(seq);
+        changed();
+      } catch { /* The page does not say it then. */ }
     };
     const askCodex = codexQueue(program.program, process.env, undefined, path);
     try { running.set(agent, askCodex(thread, notStarted, failed)); } catch { notStarted(); }
