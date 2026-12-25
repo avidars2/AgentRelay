@@ -365,9 +365,10 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 
 - **Tasks.** A message can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
   Work for a builder needs a builder on this computer.
-  In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
-  again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
-  task there. If it happened, hand the task back to a chat of this computer.
+  Right after a crash of the service it may not be known where a chat joined. Then it gets no task and is not made primary
+  orchestrator or builder until that chat is connected again.
+  Only the console `node dist/src/tasks.js operator`, which runs while the service is stopped, does not refuse it. Do not hand such
+  a chat a task there. If it happened, hand the task back to a chat of this computer.
 - **Messages of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
   of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
   [Two computers of one operator](frames.md#two-computers-of-one-operator).

@@ -7,6 +7,7 @@ import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
+import { Refusal } from "./actions/refusal.js";
 import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
@@ -204,7 +205,15 @@ export async function assemble(options: AssemblyOptions) {
 
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts,
-      isRemoteChat: agent => kinds.of(agent) === "remote",
+      // A crash can leave a chat without its kind until its computer lists it again. One that
+      // is connected has a kind or is a guest.
+      isRemoteChat(agent) {
+        const { machine, connected } = sessions.facts([agent]).get(agent)!;
+        if (kinds.of(agent) === null && machine !== null && machine !== self && !connected) {
+          throw new Refusal("forbidden", "It is not known now whether this chat joined on another computer. Look again once the chat is connected.");
+        }
+        return kinds.of(agent) === "remote";
+      },
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }

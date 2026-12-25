@@ -50,14 +50,14 @@ const onlySupporting: Partial<Record<Role, string>> = {
   orchestrator: "A chat on another computer can only be a supporting orchestrator here.",
   builder: "A chat on another computer can only be a supporting builder here. Tasks do not go there."
 };
-function checkPrimary(role: Role, isRemoteChat: boolean) {
+function checkPrimary(role: Role, isRemoteChat: () => boolean) {
   const reason = onlySupporting[role];
-  need(!reason || !isRemoteChat, "forbidden", reason!);
+  need(!reason || !isRemoteChat(), "forbidden", reason!);
 }
 
 export function role({ tx }: Step, intent: Body<"role">, isRemoteChat: (agentId: string) => boolean): Done {
   checkPolicy(tx, intent.policyVersion);
-  if (intent.primary) checkPrimary(intent.role, isRemoteChat(intent.agentId));
+  if (intent.primary) checkPrimary(intent.role, () => isRemoteChat(intent.agentId));
   const from = intent.primary ? tx.holder(intent.role) : null;
   const result = command(tx, {
     op: "role", session: intent.agentId, role: intent.role, primary: intent.primary
@@ -101,7 +101,7 @@ export function replace({ tx, name }: Step, intent: Body<"replace">, isRemoteCha
     "There is nothing to move. That agent is not primary and no task is listed.");
   need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
   const directs = next.role === "orchestrator";
-  if (takesRole) checkPrimary(next.role, isRemoteChat(replacementId));
+  if (takesRole) checkPrimary(next.role, () => isRemoteChat(replacementId));
   need(!tasks.length || !isRemoteChat(replacementId), "forbidden", noTasks);
 
   tasks.forEach(({ taskId, taskVersion }, index) => {

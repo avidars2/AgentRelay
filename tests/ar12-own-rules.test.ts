@@ -375,6 +375,39 @@ test("the routes that it tells open nothing between chats here, and a third comp
   assert.deepEqual(ownOf(f, third.id), { here: false, there: null, counts: false, agreed: false });
 });
 
+test("a chat of one computer cannot write to a chat of another one through this service", slow, async t => {
+  const { f, line } = await marked(t);
+  await route(f, "builder", "builder", "C");
+  await route(f, "builder", "reviewer", "C");
+  await line.does({ grants: [grant(mallory)] });
+  const third = await liar(f, "d".repeat(32));
+  const other = await third.open();
+  other.list(["cc".repeat(16)]);
+  await until(() => f.view().clients.length === 1, "its chat");
+  await f.start(f.view().clients[0]!, "Trent", "builder");
+  other.state();
+  // It cannot know this name. Also with it there is no such chat here.
+  for (const name of [chatName(f.agent("Mallory").id, third.id), mallory]) {
+    const id = other.text("cc".repeat(16), name, "Across");
+    other.state({ out: [{ id, want: "go" }] });
+    await until(() => other.last("chat_state")?.in.some(item => item.id === id), "what became of it");
+    assert.equal(other.last("chat_state")!.in.find(item => item.id === id)!.code, "unknown_agent");
+  }
+  assert.deepEqual(f.view().messages, []);
+});
+
+test("a computer that names the key of a chat here gets no hold of that chat", slow, async t => {
+  const { f, line, iris } = await marked(t);
+  f.time.advance(2 * hour + minute);
+  await line.inTime();
+  assert.equal(f.agent("Iris").state, "expired");
+  line.list([iris.fingerprint]);
+  await line.inTime({ grants: [grant(iris.fingerprint, { name: "Another" })] });
+  const { id, state, home, machine } = f.agent("Iris");
+  assert.deepEqual([id, state, home, f.view().machines.find(item => item.id === machine)?.host], [iris.id, "expired", undefined, true]);
+  assert.notEqual(f.agent("Another").id, iris.id);
+});
+
 test("nothing is taken over a new link before both marks were said again", slow, async t => {
   const { f, other, line, iris, irisName } = await marked(t);
   await line.does({ grants: [grant(mallory)], routes: [{ from: "builder", to: "reviewer", tier: "B" }] });
