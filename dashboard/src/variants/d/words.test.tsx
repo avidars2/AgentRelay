@@ -228,7 +228,7 @@ const rows: Record<keyof typeof words, Row> = {
   workspaceThen: ["overview", /^The workspace in the last view$/, "Name of the same list while the connection is not online.", ({ online }) => !online],
   asReported: ["overview", /^As last reported\.$/, "Every value is a field of the view.", always],
   agents: ["overview", /^Agents$/, "Name of a row.", always],
-  states: ["overview", /^\d+ (available|working|offline|busy elsewhere|not responding|out of quota|paused|session expired|status unknown)(, |$)/, "Agents of the view, counted by their reported state.", ({ view }) => view.agents.length > 0],
+  states: ["overview", /^\d+ (available|working|offline|busy elsewhere|not responding|out of quota|paused|working session expired|status unknown)(, |$)/, "Agents of the view, counted by their reported state.", ({ view }) => view.agents.length > 0],
   none: ["overview", /^None$/, "The view has no agent.", ({ view }) => !view.agents.length],
   machines: ["overview", /^Machines$/, "Name of a row.", always],
   connected: ["overview", /^\d+ of \d+ paired connected$/, "Paired machines, and those reported as connected.", always],

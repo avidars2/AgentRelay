@@ -101,7 +101,7 @@ function LinkDetail({ link, focus }: { link: Link; focus: Focus }) {
     <Facts rows={[
       ["From", <>{person(from.id)}, {roleName(from).toLowerCase()}</>],
       ["To", <>{person(to.id)}, {roleName(to).toLowerCase()}</>],
-      ["Limit between roles", rule ? <><TierBadge tier={rule.tier} /> · {tierText[rule.tier]}</> : "No extra limit"]
+      ["Role communication limit", rule ? <><TierBadge tier={rule.tier} /> · {tierText[rule.tier]}</> : "No extra limit"]
     ]} />
     <Button onClick={() => go("Approvals", { agent: to.id })}>Change limits in Approvals</Button>
     {!link.tasks.length && <Empty>No open work is on this line.</Empty>}

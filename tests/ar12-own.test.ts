@@ -54,7 +54,7 @@ test("one session and one route on one computer let two chats write to each othe
   host.settled("an own computer");
   away.settled("an own computer");
   const { entries } = await host.history();
-  assert.ok(entries.some(item => item.action === "own_computer" && /Iris, from Laptop: it has a session here now/.test(item.summary)));
+  assert.ok(entries.some(item => item.action === "own_computer" && /Iris, from Laptop: it has a working session here now/.test(item.summary)));
   assert.ok(entries.some(item => item.action === "own" && item.actor === "operator"));
 });
 
@@ -656,7 +656,7 @@ test("freeze and pause on either computer hold his text, and one that looks like
     await until(() => !/frozen|resume/.test(stateOf(away, "Held").reason ?? ""), "the resume");
   }
   confirmed(await host.submit({ kind: "pause", agentId: irisThere, paused: true }));
-  await becomes(away, "Held", "queued", /holds this text back/);
+  await becomes(away, "Held", "queued", /holds this message back/);
   assert.deepEqual(await iris.reads(), []);
   confirmed(await host.submit({ kind: "pause", agentId: irisThere, paused: false }));
   await waits(away, "Held");
@@ -710,7 +710,7 @@ test("an agent cannot write to the operator at the other computer by his address
 test("his text has ten places of its own there and takes none of the local operator's", slow, async t => {
   const { host, away, iris, irisThere } = await own(t);
   for (let n = 1; n <= 11; n++) await tell(host, irisThere, `Text ${n}`);
-  await becomes(host, "Text 11", "failed", /too many texts already wait/);
+  await becomes(host, "Text 11", "failed", /too many messages already wait/);
   await waits(host, "Text 10");
   for (let n = 1; n <= 50; n++) await tell(away, iris.id, `Local ${n}`);
   assert.equal(stateOf(away, "Local 50").state, "queued");

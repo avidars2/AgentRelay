@@ -145,7 +145,7 @@ function KeepIdentity({ machine, offered }: { machine: Machine; offered: boolean
         <Fingerprints machine={now} />
         <Shown machine={now} />
         <ul>
-          <li>{now.name} keeps the key that you trusted. {now.connected ? "Its connection and its sessions go on."
+          <li>{now.name} keeps the key that you trusted. {now.connected ? "Its connection and its working sessions go on."
             : identityCase(now) === "returned" ? "Nothing is approved by this. It cannot connect until you compare that key and approve it again."
             : "It may connect with that key again. If its stored approval could not be confirmed, you must approve it again first."}</li>
           <li>The other key stays refused. The warning ends, and it returns if another key is shown again.</li>

@@ -7,7 +7,7 @@ import type { TextTransport } from "../messages/transport.js";
 
 // remote: a chat that joined the service of a paired machine (#64).
 export type Kind = AgentKind;
-const neither = { state: "unsupported", reason: "This agent has not said that it takes text. " +
+const neither = { state: "unsupported", reason: "This agent has not said that it takes messages. " +
   "It does so when its chat joins through the AgentRelay connector." } as const;
 
 export function createKinds(db: DatabaseSync) {

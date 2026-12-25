@@ -29,7 +29,7 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
           <p>They can also end approvals that you gave here, up to 100 times a minute, because each
             change of their agents ends approvals for work that has not started. An action that you have open here can then be
             refused as out of date. Freeze, pause, revoke and removing the mark always work.</p>
-          <p>They cannot change settings or approve work here. But an agent here may act on a text that seems to come from
+          <p>They cannot change settings or approve work here. But an agent here may act on a message that seems to come from
             you. Mark only a computer that you alone control.</p>
         </div>
         <Fingerprints machine={now} />
@@ -43,7 +43,7 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
             {kept.length > 0 && ` ${names(kept)} ${kept.length === 1 ? "stays" : "stay"} on this computer, as you chose.`}</li>
           <li>You can write from this page to the chats of {name}, and from there to the chats here. A chat sees from which computer
             you wrote.</li>
-          <li>A limit between two roles on either computer is enough for a text between the two. Where both have one, the stricter counts.</li>
+          <li>A role communication limit on either computer is enough for a message between the two. Where both have one, the stricter counts.</li>
           {restarts !== undefined && <li>Your messages from {name} let chats go on here that the loop limit stopped, and wake chats past the limits on wakes, {restarts === null ? "every time"
             : restarts === 1 ? "once an hour at most" : `${restarts} times an hour at most together`}. You can change that in Agents.</li>}
           <li>Tasks, approvals, settings and trust in other computers stay on each computer. So do its freeze and its limits.</li>
@@ -67,11 +67,11 @@ function Unmark({ machine, offered }: { machine: Machine; offered: boolean }) {
       if (!now?.own?.here) return <p>{name} is not marked here any more. There is nothing to change.</p>;
       const chats = seen.agents.filter(agent => agent.machine === machine.id && agent.kind === "remote" && agent.session);
       return <ul>
-        <li>{chats.length ? `The working sessions of its chats here end now: ${names(chats)}. Texts that wait for them or from them fail.`
+        <li>{chats.length ? `The working sessions of its chats here end now: ${names(chats)}. Messages that wait for them or from them fail.`
           : "None of its chats has a working session here."}</li>
         <li>{now.connected ? `${name} ends its side as soon as it hears of this.`
           : `${name} is not connected. It ends its side when it is connected again. Until then nothing passes between the two.`}</li>
-        <li>The pairing stays. The rules for any paired computer hold again, so you start a session for a chat of {name} yourself.</li>
+        <li>The pairing stays. The rules for any paired computer hold again, so you start a working session for a chat of {name} yourself.</li>
         <li>To mark it again you must do that on both computers.</li>
       </ul>;
     }}

@@ -31,7 +31,7 @@ test("workspace facts name the mode, the host, both versions and the freeze", as
   expect(facts).toHaveTextContent("Preview Synthetic data only.");
   expect(facts).toHaveTextContent("Studio Mac, macOS");
   expect(facts).toHaveTextContent("Not frozen");
-  expect(facts).toHaveTextContent(`Version ${view.policyVersion}. It rises when sessions, tiers, routes or the freeze change.`);
+  expect(facts).toHaveTextContent(`Version ${view.policyVersion}. It rises when working sessions, tiers, role communication limits or the freeze change.`);
   expect(facts).toHaveTextContent(`Version ${view.version}. It rises with every visible change`);
 });
 

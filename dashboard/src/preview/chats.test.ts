@@ -75,7 +75,7 @@ test("one wake covers all texts that wait, and a chat that is not woken reads wh
 
   textBetween(state, "iris", "sable");
   state = settled(state);
-  expect(last(state).deliveries[0]).toMatchObject({ state: "queued", reason: "It waits until this agent looks for its texts." });
+  expect(last(state).deliveries[0]).toMatchObject({ state: "queued", reason: "It waits until this agent looks for its messages." });
   expect(agent(state, "sable").textsWaiting).toBe(2);
   expect(daysOf(state, "sable")).toEqual({ "14 unread": 2, "14 refused": 2 });
   readWaiting(state, "sable");
@@ -109,7 +109,7 @@ test("a look that nobody was woken for counts, and at a limit it gets texts once
   readWaiting(state, "iris");
   expect(agent(state, "iris")).toMatchObject({ textsWaiting: 0, wakes: { lastHour: 31 } });
   expect(agent(state, "iris").wakes!.days).toContainEqual({ day: "2026-09-14", route: "inbox", outcome: "read", count: 1 });
-  expect(wakesIn(state).at(-1)!.summary).toBe("Iris: Looked at its inbox by itself and got texts that nobody had woken it for. This counts as a wake.");
+  expect(wakesIn(state).at(-1)!.summary).toBe("Iris: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake.");
   textBetween(state, "sable", "iris");
   readWaiting(state, "iris");
   expect(agent(state, "iris")).toMatchObject({ textsWaiting: 1, wakes: { lastHour: 31 } });
@@ -473,10 +473,10 @@ test("a longer time keeps the texts, and a shorter one fails only what was named
   longer.view.now += 3 * 60 * 60_000;
   expect(agent(settled(longer), "moss").textsWaiting).toBe(1);
   const late = apply(longer, { operationId: "late", expectedVersion: 1, ...wait(longer, 4) });
-  expect(late.outcome).toMatchObject({ status: "denied", code: "stale", message: expect.stringContaining("would fail 1 waiting text now") });
+  expect(late.outcome).toMatchObject({ status: "denied", code: "stale", message: expect.stringContaining("would fail 1 waiting message now") });
   const shorter = done(longer, wait(longer, 4, 1));
   expect([agent(shorter, "moss").textsWaiting, agent(shorter, "sable").textsWaiting]).toEqual([0, 1]);
-  expect(shorter.history.at(-1)).toMatchObject({ action: "text_wait", summary: "A text that waits fails after 4 hours. 1 waiting text failed because of this." });
+  expect(shorter.history.at(-1)).toMatchObject({ action: "text_wait", summary: "A message that waits fails after 4 hours. 1 waiting message failed because of this." });
   // Fewer fail than were named, for example because one was read meanwhile.
   expect(agent(done(longer, wait(longer, 4, 3)), "moss").textsWaiting).toBe(0);
   for (const hours of [0, 49, 1.5]) expect(apply(start, { operationId: `h${hours}`, expectedVersion: 1, ...wait(start, hours) }).outcome).toMatchObject({ code: "invalid" });

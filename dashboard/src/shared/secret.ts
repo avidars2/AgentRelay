@@ -26,9 +26,9 @@ export const secretsIn = (text: string): string[] =>
 // For a sentence: “a GitHub token and a Slack token”.
 export const secretText = (text: string) => secretsIn(text).join(" and ");
 
-export const credentialRefusal = "This text looks like it holds a credential. Remove it, then send again.";
+export const credentialRefusal = "This message looks like it holds a credential. Remove it, then send again.";
 // The operator confirmed it, but one of its readers is not on this computer.
-export const secretStaysHere = "Not sent. A text that looks like it holds a secret goes only to agents on this computer, " +
+export const secretStaysHere = "Not sent. A message that looks like it holds a secret goes only to agents on this computer, " +
   "also when you confirmed it. This agent is on another one, or it is not known where it is.";
 // The confirmation is for the chats that the dialog named, and for no other.
 export const secretOtherReaders = "Who would read this message changed since you confirmed it. " +

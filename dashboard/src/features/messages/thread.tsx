@@ -122,7 +122,7 @@ function AddressFacts({ to }: { to: Address }) {
   if (to.kind === "role") {
     const wait = roleWait(view, to.role);
     return <p className="text-muted">Role address. {wait
-      ?? `Reaches only its primary session, now ${agent!.name}.${stop ? ` ${stop.text}` : ""}`}</p>;
+      ?? `Reaches only its primary chat, now ${agent!.name}.${stop ? ` ${stop.text}` : ""}`}</p>;
   }
   if (!agent) return <p><Unknown>This agent is not in the workspace now</Unknown></p>;
   return <p className="msg-reach-line"><span className="text-muted">Direct, {agent.role}</span>

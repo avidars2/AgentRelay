@@ -310,7 +310,7 @@ test("after the service of the operator restarts, a used worker gets nothing and
   }
   await until(() => neon.seen("registered").length > 1, "the registration");
   assert.equal(delivery(host, "SLOW over it").state, "unknown");
-  assert.match((host.agent("Neon").messaging as { reason: string }).reason, /already took texts/);
+  assert.match((host.agent("Neon").messaging as { reason: string }).reason, /already took messages/);
   await tell(host, id, "Again");
   assert.equal(delivery(host, "Again").state, "unsupported");
   assert.deepEqual(provider.turns(), ["SLOW over it"]);

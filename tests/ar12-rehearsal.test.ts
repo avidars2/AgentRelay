@@ -211,7 +211,7 @@ test("chats on two paired services join, write to each other while idle, are wok
     await openRoutes(host);
     const send = (text: string) => sable.ok("send", { toAgent: irisThere, text });
     await send("Too early");
-    await becomes(host, "Too early", "failed", /no route there/);
+    await becomes(host, "Too early", "failed", /no role communication limit there/);
     await openRoutes(away);
 
     // Each text waits at its reader's home, and that service wakes the chat.
@@ -248,7 +248,7 @@ test("chats on two paired services join, write to each other while idle, are wok
       assert.deepEqual((await irisWoken()).map(item => item.text), [text]);
     }
     const pause = async (paused: boolean) => confirmed(await host.submit({ kind: "pause", agentId: sableId, paused }));
-    await held("During a pause", () => pause(true), /holds this text|is paused/, () => pause(false));
+    await held("During a pause", () => pause(true), /holds this message|is paused/, () => pause(false));
     await held("During a freeze", () => freeze(host, true), /frozen/, () => freeze(host, false));
 
     // A freeze here also stops what the other chat writes.

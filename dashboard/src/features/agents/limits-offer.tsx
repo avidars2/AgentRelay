@@ -31,15 +31,15 @@ export function LimitsOffer({ seen, self, others, change }: {
     {!able.available && <p className="agent-why">{able.reason}</p>}
     {others.length === 0 ? <p className="agent-hint">Nothing is added unless you choose a role. You can add limits later in Approvals.</p>
       : <>
-        <ul className="agent-plain" aria-label="Limits between roles">{others.map(other =>
+        <ul className="agent-plain" aria-label="Role communication limits">{others.map(other =>
           <PairLimits key={other} seen={seen} self={self} other={other} />)}</ul>
         {missing(seen, role, others).length > 0 && <p>A limit is for the roles and not for this chat alone. It counts for every
-          agent of the two roles and stays after this session.</p>}
-        {place !== null && mine && <p><strong>These limits are enough for text between {place} and this computer.</strong> Where {place} has
+          agent of the two roles and stays after this working session.</p>}
+        {place !== null && mine && <p><strong>These limits are enough for messages between {place} and this computer.</strong> Where {place} has
           a limit for the same roles, the stricter one counts.</p>}
         {place !== null && !mine && <p><strong>These limits count on this computer only.</strong> The operator of {place} has to add them
           there as well.</p>}
-        {tier === "A" && <p className="agent-why">This session starts at tier A, so it can hear from others but write no text itself.</p>}
+        {tier === "A" && <p className="agent-why">This working session starts at tier A, so it can hear from others but write no messages itself.</p>}
       </>}
   </fieldset>;
 }
@@ -67,7 +67,7 @@ function PairLimits({ seen, self, other }: { seen: WorkspaceView; self: Self; ot
     {tier === "A" ? `No agent of one role may write a message to the other.${refusesText}`
       : "An agent of either role may write messages to the other, unless its own tier is A."}{tasks}</li>;
 }
-const refusesText = " Tier A refuses text. You can change it in Approvals.";
+const refusesText = " Tier A refuses messages. You can change it in Approvals.";
 
 // Agents that a limit from orchestrator to builder holds back: without it a task
 // between two of tier C does not ask before a push. Empty while one side has none.
@@ -93,7 +93,7 @@ export function useLimits(role: Role, others: readonly Role[]): After | undefine
   if (!others.length) return undefined;
   return {
     pending: "If you close this, the limits are still added.",
-    lost: "No limit between roles was added. If the session has started, add them in Approvals.",
+    lost: "No role communication limit was added. If the working session has started, add them in Approvals.",
     run: (seen, version) => follow(missing(seen, role, others).map(way => ({
       undone: `The limit ${between(way)} was not added.`,
       unsure: `No answer about the limit ${between(way)}. It may have been added. Check it in Approvals.`,
