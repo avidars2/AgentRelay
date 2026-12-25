@@ -1,6 +1,7 @@
 // How text reaches an agent, in words. What a client says about itself is
 // always worded as its own claim. The service decides which way applies.
 import type { Agent, Claims, EndedChain, Message, Reach, WakeCount, Wakes, WorkspaceView } from "../../contracts";
+import { elsewhere } from "../../shared/elsewhere";
 import { count } from "./model";
 
 const clients: Record<Claims["client"], string> = {
@@ -39,7 +40,14 @@ const routes: Record<WakeCount["route"], string> = {
   "claude-code": "the Claude Code plugin", codex: "the Codex queue", listen: "the listen tool",
   wait: "the wait tool, in a turn that went on", inbox: "its own look at the inbox"
 };
-export const lastHourText = ({ lastHour }: Wakes) => `${lastHour ? count(lastHour, "wake-up") : "No wake-up"} in the last hour`;
+// The service counts texts that a chat took by itself like wakes, and gives one number for
+// the hour. Where such looks are among the days shown, that number can hold some.
+export const lastHourText = ({ lastHour, days }: Wakes) => {
+  const looks = days.some(({ route, outcome }) => (route === "wait" || route === "inbox") && outcome !== "refused");
+  return `${!lastHour ? "No wake-up" : looks ? count(lastHour, "wake-up or own look", "wake-ups or own looks") : count(lastHour, "wake-up")} in the last hour`;
+};
+// Whether the row of an agent says how often it was woken: a chat of this computer that names a way.
+export const showsWakes = (view: WorkspaceView, agent: Agent) => !!agent.wakes && agent.claims?.wake !== "none" && elsewhere(view, agent) === null;
 // One line for each day and route, newest first. A refused wake never left, so
 // it is named and not counted as a wake.
 export function wakeLines(days: WakeCount[]) {

@@ -49,9 +49,13 @@ export const AgentRoles = standalone(function AgentRoles() {
 
 // Points from the rows to the section that AgentWaking shows below them.
 function WakingHint() {
-  const { waking, chains } = useWorkspace().view;
-  return waking && chains ? <p className="agent-hint">“Waking and chains”, further down this page, says what a wake-up and a chain are.
-    You set their limits there.</p> : null;
+  const { view } = useWorkspace();
+  const { waking, chains } = view;
+  if (!waking && !chains) return null;
+  const single = waking && view.agents.some(agent => agent.wake && elsewhere(view, agent) === null);
+  return <p className="agent-hint">“Waking and chains”, further down this page, says what {waking && chains ? "a wake-up and a chain are"
+    : waking ? "a wake-up is" : "a chain is"}. You set the limits for the whole workspace there.{single &&
+      " The wake limit of one agent is in its details, under “Waking”."}</p>;
 }
 
 function Tree({ branches, boss }: { branches: Branch[]; boss?: string }) {

@@ -15,7 +15,7 @@ import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
 import {
-  codexNote, lastHourText, refusals, saysItIs, sharedNote, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
+  codexNote, lastHourText, refusals, saysItIs, sharedNote, showsWakes, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
 } from "./reach";
 
 export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
@@ -391,8 +391,8 @@ export const AgentWaking = standalone(function AgentWaking() {
   if (!waking && !chains) return null;
   return <section className="agent-panel agent-waking" aria-label="Waking and chains">
     <h2>Waking and chains</h2>
-    {waking && <p className="agent-hint">A wake-up starts a new turn in an idle chat because a message waits for it. The row of each agent
-      shows its wake-ups in the last hour, and “Waking” in its details shows them by day.</p>}
+    {waking && <p className="agent-hint">A wake-up starts a new turn in an idle chat because a message waits for it.
+      {view.agents.some(agent => showsWakes(view, agent)) && ` A chat of this computer that can be woken shows in its row how often that was in the last hour. “Waking” in its details shows it by day. ${takenText}`}</p>}
     {chains && <p className="agent-hint">A chain is a run of messages between agents with none from you in between. You set its limit
       here, at “Chain of messages”.</p>}
     <EndedChains />
