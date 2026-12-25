@@ -410,6 +410,7 @@ The page and the service give no such chat the primary place here, so these test
 - own tasks liar: "after either mark is gone nothing of it is even answered"
 - own tasks liar: "a computer of a task that lies allows work only by the one answer to a start"
 - own tasks liar: "work that this computer stopped while a start was on its way is not allowed by the answer"
+- own tasks liar: "a working session that ends while a start is on its way gives no work"
 - own tasks liar: "a stop there while a start was on its way counts at home too"
 - own tasks liar: "one start allows work once, also when the board says it again after no answer"
 - own tasks liar: "an answer that does not fit the command is none"

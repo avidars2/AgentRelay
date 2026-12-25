@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatKey, chatName } from "../src/dashboard/text/chat-frames.js";
 import { confirmed } from "./ar4-actions-fixture.js";
-import { assembled, minute } from "./ar4-assembly-fixture.js";
+import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { freeze, joins, liar, meanwhile, token } from "./ar12-machines-kit.js";
 import { appears, mark, ownOf, unmark } from "./ar12-own-kit.js";
@@ -295,6 +295,23 @@ test("work that this computer stopped while a start was on its way is not allowe
   confirmed(await f.submit({ kind: "revoke", agentId: sable.id }));
   tell(frame.id, { result: row });
   await assert.rejects(call.answer(), /before the connection ended/);
+});
+
+test("a working session that ends while a start is on its way gives no work", slow, async t => {
+  const { sable, f, line, other, sent, tell } = await home(t);
+  f.time.advance(2 * hour - 4_000);
+  await meanwhile([f], () => ownOf(f, other.id).counts, "the marks");
+  for (let turns = 0; !(await computers(sable))[0]?.ready; turns++) {
+    assert.ok(turns < 50, "Timed out waiting for the chat to be ready");
+    await line.does({ work: [] });
+    await settle();
+  }
+  const { call, frame } = await sent(move("start"));
+  f.time.advance(5_000);
+  tell(frame.id, { result: row });
+  const answer = await call.answer() as unknown as { error?: string; task?: Told };
+  assert.deepEqual([answer.error, answer.task], ["no_answer", undefined]);
+  assert.match(String((answer as { reason?: string }).reason), /Do no work because of it/);
 });
 
 test("a stop there while a start was on its way counts at home too", slow, async t => {
