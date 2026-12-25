@@ -55,7 +55,7 @@ export function wakeLines(days: WakeCount[]) {
       day: Number.isNaN(date.getTime()) ? day
         : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
       detail: rows.toSorted((a, b) => Number(a.outcome === "refused") - Number(b.outcome === "refused"))
-        .map(row => `${row.count} ${outcomes[row.outcome]}`).join(", "), route: routes[route] };
+        .map(row => `${row.count} ${outcomes[row.outcome]}${row.failed ? ` (the Codex program failed for ${row.failed})` : ""}`).join(", "), route: routes[route] };
   }).sort((a, b) => b.key.localeCompare(a.key));
 }
 

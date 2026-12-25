@@ -417,6 +417,8 @@ test("wakes are one line for each day and route, newest first", () => {
     { day: "2026-12-24", route: "codex", outcome: "refused", count: 4 }, { day: "2026-12-22", route: "codex", outcome: "refused", count: 1 }]))
     // A refused one never left, so it is no wake.
     .toMatchObject([{ total: "3 wakes", detail: "2 read, 1 not read yet, 4 refused" }, { total: "1 wake" }, { total: "No wake", detail: "1 refused" }]);
+  expect(wakeLines([{ day: "2026-12-24", route: "codex", outcome: "asked", count: 2, failed: 1 }, { day: "2026-12-24", route: "codex", outcome: "read", count: 1 }]))
+    .toMatchObject([{ total: "3 wakes", detail: "2 not read yet (the Codex program failed for 1), 1 read" }]);
   expect(["5", "05", " 5 ", "0", "-1", "1.5", "1.", "1e2", "0x10", "", "x"].map(wholeNumber)).toEqual([5, 5, ...Array(9).fill(null)]);
 });
 

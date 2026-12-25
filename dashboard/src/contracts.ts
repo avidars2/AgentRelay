@@ -116,6 +116,8 @@ export type WakeCount = {
   // Counted once for each text. It left no notice and spends nothing of the limit.
   outcome: "read" | "asked" | "unread" | "refused";
   count: number;
+  // How many of these had a Codex program that ran and ended with a failure.
+  failed?: number;
 };
 export type Wakes = {
   lastHour: number;
