@@ -9,7 +9,7 @@ import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
+import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
 import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
@@ -606,7 +606,7 @@ test("a chat can answer his text also days later, and an answer without its text
   const [first, second] = (await iris.call("inbox")).texts!;
   await becomes(host, "Second", "delivered");
   // Longer than the names of other texts are kept.
-  for (const f of [host, away]) f.time.advance(80 * hour);
+  sleeps([host, away], 80 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   // Each text that crosses clears what is old, on both computers.
   assert.equal((await write(sable, irisThere, "Of a chat")).error, undefined);
@@ -633,7 +633,7 @@ test("his text waits as long as the computer of its reader allows, up to 48 hour
   confirmed(await away.submit({ kind: "text_wait", hours: 48, failing: 0 }));
   await tell(host, irisThere, "For two days");
   await waits(away, "For two days");
-  for (const f of [host, away]) f.time.advance(40 * hour);
+  sleeps([host, away], 40 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   assert.equal(host.view().textWait!.hours, 2);
   await meanwhile([host, away], () => stateOf(host, "For two days").state === "queued", "what became of it");

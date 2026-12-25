@@ -8,7 +8,7 @@ import { createMessageProvider, mostSince, type TransportEvent } from "../src/da
 import { openWakeStore } from "../src/dashboard/wake/store.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
-import { across, becomes, freeze, lied, meanwhile, token, waits, write } from "./ar12-machines-kit.js";
+import { across, becomes, freeze, lied, meanwhile, sleeps, token, waits, write } from "./ar12-machines-kit.js";
 import { chat, pair, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 import { codexHello, desk } from "./ar12-wake-kit.js";
 
@@ -296,7 +296,7 @@ test("a text that waits on the other machine for more than a day still gets its 
   await write(sable, irisThere, "Away for long");
   await waits(host, "Away for long");
   // Forgetting the names of old texts comes with a new one.
-  for (const f of [host, away]) f.time.advance(40 * hour);
+  sleeps([host, away], 40 * hour);
   await settle();
   await write(sable, irisThere, "Next");
   // The link may have ended in the long time, and comes back with the clocks.
@@ -383,7 +383,7 @@ test("an outcome after two days and an answer a day later still find their text"
   confirmed(await set(away, 48));
   await write(sable, irisThere, "Question");
   await waits(host, "Question");
-  const both = (hours: number) => { for (const f of [host, away]) f.time.advance(hours * hour); };
+  const both = (hours: number) => sleeps([host, away], hours * hour);
   const on = (f: Service, text: string) => f.view().messages.find(item => item.text === text);
   // Forgetting the names of old texts comes with a new one.
   both(47);
