@@ -259,9 +259,9 @@ export type Machine = {
   // said nothing, or it is not linked. counts: both hold now. Only then does
   // anything cross that needs it. agreed: both were seen, and neither was taken back
   // as far as this service knows. It stays so while that machine is not linked.
-  // tasks: while counts, that its chats can take tasks of this one. An older
-  // AgentRelay there takes none.
-  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: true };
+  // tasks: whether its chats can take tasks of this one. false: an older AgentRelay is
+  // there, which takes none. Absent: that computer has not confirmed both marks yet.
+  own?: { here: boolean; there: boolean | null; counts: boolean; agreed: boolean; tasks?: boolean };
 };
 
 export type TaskView = {

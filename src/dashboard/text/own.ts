@@ -262,19 +262,21 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const shownName = (name: unknown) => String(name ?? "").replace(/\p{C}/gu, "").slice(0, nameLength).replace(/\p{C}/gu, "").trim() || null;
   function contentFor(machine: string): Content {
     const holds = matches(machine);
-    const now = clock();
-    return { mark: devices.mark(machine), yours: links.get(machine)?.heard?.mark ?? null,
-      grants: !holds ? null : grants.all(now).filter(row => isOwnChat(String(row.session)) && !isKept(String(row.session))).slice(0, maxChats)
-        .map(row => ({ chat: chatName(String(row.session), machine), name: shownName(row.name), role: row.role as Role, tier: row.tier as Tier,
-          expires: Number(row.expires) > now ? Number(row.expires) : 0, paused: row.paused === 1 })),
+    return { mark: devices.mark(machine), yours: links.get(machine)?.heard?.mark ?? null, grants: !holds ? null : grantsFor(machine),
       routes: !holds ? [] : routes.all() as OwnState["routes"], work: !holds ? [] : workFor(machine) };
+  }
+  function grantsFor(machine: string): NonNullable<Content["grants"]> {
+    const now = clock();
+    return grants.all(now).filter(row => isOwnChat(String(row.session)) && !isKept(String(row.session))).slice(0, maxChats)
+        .map(row => ({ chat: chatName(String(row.session), machine), name: shownName(row.name), role: row.role as Role, tier: row.tier as Tier,
+          expires: Number(row.expires) > now ? Number(row.expires) : 0, paused: row.paused === 1 }));
   }
   // What chats of that computer have to do here, for its page and for those chats. Only
   // those with something to say, so most changes here cause no frame.
   function workFor(machine: string): NonNullable<OwnState["work"]> {
     const here = sessionsOf(machine).flatMap(session => {
       const grant = rules.grantOf(session), of = chatOf(session);
-      return grant && of ? [{ session, chat: of.chat, primary: grant.leads === 1 }] : [];
+      return grant && of ? [{ session, chat: of.chat, primary: grant.leads === 1 && grant.role === "builder" }] : [];
     });
     if (!here.length) return [];
     const open = tasks.openOf(here.map(({ session }) => session));
@@ -514,8 +516,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
       if (!link || !counts(machine)) return "away";
       if (!link.heard!.work) return "older_service";
       const chat = chatName(session, machine);
-      const of = (content: Content | null) => content?.grants?.find(item => item.chat === chat);
-      const now = of(contentFor(machine)), there = of(link.confirmed);
+      const now = grantsFor(machine).find(item => item.chat === chat), there = link.confirmed!.grants!.find(item => item.chat === chat);
       // A change here that has not arrived could take away what the chat asks for.
       if (!now || !there || now.role !== there.role || now.tier !== there.tier || now.paused !== there.paused) return "not_ready";
       return link.heard!.work.find(item => item.chat === chat)?.paused ? "paused_there" : null;
@@ -621,7 +622,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     machine(id: string): Machine["own"] {
       const heard = links.get(id)?.heard;
       return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
-        ...hears(id) && heard?.work && { tasks: true as const } };
+        ...counts(id) && { tasks: !!heard!.work } };
     },
     agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt"> {
       const row = rowOf(session);

@@ -492,7 +492,9 @@ nothing or that is not known.
 
 The answer has `task`, or `error` and `reason`. `no_answer` means that nobody knows whether
 the command was recorded. The same command with the same `opId` tells it. A `start` that
-comes back with `duplicate` never has `execute` true.
+comes back with `duplicate` never has `execute` true. `stopped` means that the agent or one
+of the two computers was stopped after the command had left. It may have been recorded, and
+the chat does no work because of it.
 
 A service from before these calls refuses them as `invalid`.
 
@@ -1038,7 +1040,7 @@ the machine remove the mark too. Pairing again does not bring it back.
 | Tasks | A builder can take tasks of the other computer, see [below](#tasks-between-them) |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
 | Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
-| A working session that he started there by hand | Stays as it is while it lasts |
+| A working session that he started there by hand | Stays as it is while both marks hold. When a mark ends, it ends like the others |
 | Role communication limits | One is enough for a message that crosses, on either computer. Where both have one, the stricter counts. Messages between two chats of one computer follow only its own limits |
 | His message | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | How long it waits | Like any message, by the setting of the computer that holds it, see [where a message waits](#where-a-message-waits-and-who-decides). One that arrives as old as the other computer allows, or older, is refused with `old` and not stored there. It restarts no chain and uses up none of the 15 below. The computer where he wrote it says that it was not handed over there because it waited too long. The other one shows nothing |
@@ -1091,6 +1093,7 @@ agent, as before.
 | The operator hands a task to such a builder, replaces an agent with it or makes it primary builder | As with a builder of the board, while the link is up and both computers have said their marks. Otherwise it is refused, and the page says why |
 | Freeze, on either computer | Stops every task command between the two, reports and reads included. The other computer is told |
 | The chat is paused, on either computer | Stops its commands to the other computer, reports and reads included |
+| One of these happens while a command is on its way, or home changes the role or tier of the chat | Home answers `stopped` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
 | The chat says that its usage is used up | It cannot accept, start or acknowledge there. It can still report. Only home knows of the usage |
 | The role is not builder on one of the two | Every command is refused, also a report about a task from before |
 | The link is down | The command is refused with `away`, and nothing is stored to be sent later. The task keeps its owner |
@@ -1104,7 +1107,15 @@ primary place, and at the task. The connector tells the chat.
 
 Titles, instructions, reports and reasons are data from others, as on one computer.
 One that looks like it holds a password or token does not cross in either direction, so
-the chat cannot read such a task.
+the chat cannot read such a task. Each of the two computers checks what it sends and what it
+receives.
+
+Home does not rely on the answer alone. A result must fit the command: the same task, the
+next version, and the state that the command leads to. Otherwise the chat gets `failed`. One
+`opId` allows work once at most. Home remembers the last 200 starts of each chat until it
+restarts, and a repeat never allows the work, whatever the board says. If only the command
+was lost and not the answer, the repeat starts the task on the board and the chat still does
+not work. It interrupts the task, and the operator settles the outcome.
 
 The answer never names a working session, a time of day or a version of the rules. The owner of
 a task is `you` or `other`. A reason for a refusal crosses as a code, and each service
@@ -1202,6 +1213,9 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   operator offers or hands them, and what is offered to the primary builder when one of them has that place. They
   read those tasks, and can say that work is done that nobody did, block it, or never
   finish it. A report still waits for the check that the task needs.
+- **Give work to the builders here.** It can offer a task with any instruction and say that the
+  operator there approved it. A builder here that asks for its tasks may then do the
+  work with the rights that its client has here. A stop on this computer still holds.
 
 He cannot change a setting, a role communication limit or a tier here, answer an approval, pair a
 machine, set a mark, give a task to anybody, take one that was not given to his chats, get a copy, wake a chat past the limits more

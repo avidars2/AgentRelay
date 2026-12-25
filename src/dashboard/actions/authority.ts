@@ -108,9 +108,9 @@ export function replace({ tx, name }: Step, intent: Body<"replace">, barOf: Task
   need(next.role !== "reviewer" || !tasks.length, "forbidden", "A reviewer cannot take over tasks.");
   const directs = next.role === "orchestrator";
   if (takesRole) checkPrimary(next.role, replacementId, barOf, isRemoteChat);
+  need(!tasks.length || !directs || !isRemoteChat(replacementId), "forbidden", noDirecting);
   const bar = tasks.length ? barOf(replacementId) : null;
   if (bar) refuse(...bar);
-  need(!tasks.length || !directs || !isRemoteChat(replacementId), "forbidden", noDirecting);
 
   tasks.forEach(({ taskId, taskVersion }, index) => {
     try {

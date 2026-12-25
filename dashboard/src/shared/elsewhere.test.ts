@@ -34,7 +34,10 @@ test("a chat of an own computer takes tasks only while both marks count and that
   expect([taskBar(view, heron), primaryBar(view, heron, "builder"), primaryBar(view, heron, "reviewer")]).toEqual([null, null, null]);
   expect(primaryBar(view, heron, "orchestrator")).toBe(onlySupporting.orchestrator);
   expect(startsAs(view, heron, "builder")).toMatch(/starts as a supporting builder/);
+  // The other computer has not confirmed the marks yet, so the service refuses still.
   machine.own = { here: true, there: true, counts: true, agreed: true };
+  expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([notReady("Build laptop"), notReady("Build laptop")]);
+  machine.own = { here: true, there: true, counts: true, agreed: true, tasks: false };
   expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([olderThere("Build laptop"), olderThere("Build laptop")]);
   machine.own = { here: true, there: null, counts: false, agreed: true };
   expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([notReady("Build laptop"), notReady("Build laptop")]);

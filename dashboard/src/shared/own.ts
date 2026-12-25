@@ -15,7 +15,7 @@ export function ownStatus({ name, own, trust, connected }: Machine): OwnStatus |
       "Mark it here too only if you set that mark yourself." };
   if (own.counts) return { label: "Your own computer", tone: "ok",
     detail: "Marked on both. A chat with a working session on one computer is an agent on the other as well." +
-      (own.tasks ? "" : ` ${name} has an older AgentRelay, so its chats take no tasks.`) };
+      (own.tasks !== false ? "" : ` ${name} has an older AgentRelay, so its chats take no tasks.`) };
   if (own.there) return { label: "Marked on both", tone: "neutral", detail: "The two computers are still telling each other. It counts in a moment." };
   if (own.there === false) return { label: "Marked here only", tone: "warn",
     detail: `${name} has no mark for this computer, so nothing has changed. Open the dashboard on ${name}, go to Machines and mark this computer there too.` };

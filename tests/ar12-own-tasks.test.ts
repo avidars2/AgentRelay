@@ -6,7 +6,7 @@ import { confirmed } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
 import { across, cut, freeze, joins, listed, meanwhile } from "./ar12-machines-kit.js";
-import { appears, mark, ownOf, unmark } from "./ar12-own-kit.js";
+import { appears, mark, markBoth, ownOf, unmark } from "./ar12-own-kit.js";
 import { asks, boards, computers, does, eventually, makePrimary, ready, wire } from "./ar12-own-tasks-kit.js";
 import { chat, settle, type Service } from "./ar12-text-kit.js";
 
@@ -25,6 +25,9 @@ test("a chat of the operator's other computer is primary builder and takes a tas
   const list = await asks(heron, hostId, { op: "list" }) as unknown as { tasks: { id: string; phase: string }[]; frozen: boolean };
   assert.deepEqual([list.tasks.map(item => [item.id, item.phase]), list.frozen], [[[id, "delivered"]], false]);
   assert.deepEqual(await asks(heron, hostId, { op: "status" }), { role: "builder", tier: "B", primary: true, frozen: false });
+  // Nobody has it yet.
+  const offered = await asks(heron, hostId, { op: "read", id }) as unknown as { job: Record<string, unknown> };
+  assert.equal(offered.job.owner, null);
   assert.equal((await does(host, heron, hostId, "accept", id)).phase, "accepted");
   const { job, held } = await asks(heron, hostId, { op: "read", id }) as unknown as { job: Record<string, unknown>; held: string[] };
   assert.deepEqual([job.owner, job.title, job.phase, held], ["you", "Paint the fence", "accepted", []]);
@@ -79,11 +82,26 @@ test("a task is handed over and a builder is replaced across the two computers, 
   const onlySupporting = denied("forbidden", "A chat on another computer can only be a supporting orchestrator here.");
   assert.deepEqual(await host.submit({ kind: "role", agentId: mossThere, role: "orchestrator", primary: true }), onlySupporting);
   assert.deepEqual(await host.submit({ kind: "replace", agentId: fable.id, replacementId: mossThere, evidence: "Moves on.", tasks: [] }), onlySupporting);
+  assert.equal((await host.operate("handoff", first, { target: mossThere, evidence: "Moves on." })).status, "denied");
+  assert.equal(host.row(first).owner, heronThere);
   const otto = await joins(host, "Otto", "orchestrator");
   confirmed(await host.submit({ kind: "role", agentId: otto.id, role: "orchestrator", primary: true }));
   assert.deepEqual(await host.submit({ kind: "replace", agentId: fable.id, replacementId: mossThere, evidence: "Moves on.", tasks: [seen(host, first)] }),
     denied("forbidden", "A chat on another computer cannot direct tasks here."));
   assert.equal((await asks(moss, hostId, { op: "list" })).error, "not_builder");
+  // A primary reviewer has a place there, and no work.
+  await joins(away, "Iris", "reviewer");
+  const irisThere = (await appears(host, "Iris")).id;
+  confirmed(await host.submit({ kind: "role", agentId: irisThere, role: "reviewer", primary: true }));
+  assert.equal(host.agent("Iris").primary, true);
+  confirmed(await host.submit({ kind: "pause", agentId: irisThere, paused: true }));
+  await until(() => away.agent("Iris").worksAt, "what it has there");
+  assert.deepEqual(away.agent("Iris").worksAt, [{ machine: hostId, tasks: 0, running: 0, primary: false, paused: true }]);
+  // The reason that no waiting lifts comes first, also while the link is down.
+  await away.stop();
+  await until(() => host.agent("Moss").state === "offline", "the chat to be away");
+  assert.deepEqual(await host.submit({ kind: "replace", agentId: fable.id, replacementId: mossThere, evidence: "Moves on.", tasks: [seen(host, first)] }),
+    denied("forbidden", "A chat on another computer cannot direct tasks here."));
 });
 
 test("without both marks no task crosses, whichever mark is missing", slow, async t => {
@@ -316,6 +334,27 @@ for (const [how, end] of [
     host.settled("the end of a mark");
   });
 }
+
+test("a working session that was started by hand takes tasks under both marks, not above the tier of home, and ends with them", slow, async t => {
+  const pair = await across(t);
+  const { host, away, hostId, awayId } = pair;
+  await joins(host, "Fable", "orchestrator");
+  const heron = await joins(away, "Heron", "builder");
+  await until(() => listed(host, "Heron"), "the chat");
+  const heronThere = await host.start({ fingerprint: listed(host, "Heron")!.id }, "Heron", "builder", { tier: "C", confirmed: true });
+  await markBoth(pair);
+  await ready({ hostId }, heron);
+  await makePrimary(host, heronThere);
+  const id = await host.delivered();
+  assert.equal(host.agent("Heron").id, heronThere);
+  assert.equal((await asks(heron, hostId, { op: "list" })).error, "not_ready");
+  confirmed(await host.submit({ kind: "tier", agentId: heronThere, tier: "B", confirmed: false }));
+  assert.equal((await does(host, heron, hostId, "accept", id)).phase, "accepted");
+  assert.equal((await does(host, heron, hostId, "start", id)).execute, true);
+  confirmed(await unmark(host, awayId));
+  await until(() => host.agent("Heron")?.session === null, "the end of the session");
+  assert.deepEqual([host.row(id).phase, host.agent("Heron").primary], ["uncertain", false]);
+});
 
 test("each board has its own reservations, so the same file can be in use on both", slow, async t => {
   const { host, away, hostId, heron, heronThere } = await boards(t);

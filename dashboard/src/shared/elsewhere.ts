@@ -50,7 +50,7 @@ export function taskBar(view: WorkspaceView, agent: Known) {
   const place = elsewhere(view, agent);
   if (place === null) return unsure(view, agent) ? notKnown : null;
   const own = machineOf(view, agent.machine)?.own;
-  return !own?.agreed ? noTasks : !own.counts ? notReady(place) : own.tasks ? null : olderThere(place);
+  return !own?.agreed ? noTasks : !own.counts || own.tasks === undefined ? notReady(place) : own.tasks ? null : olderThere(place);
 }
 export function primaryBar(view: WorkspaceView, agent: Known, role: Role) {
   const reason = onlySupporting[role];

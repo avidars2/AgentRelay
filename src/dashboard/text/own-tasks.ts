@@ -4,6 +4,8 @@
 // puts each one to its task service under the key that it knows this chat by, so every
 // rule for a builder of its own holds. Nothing is kept or sent again here: after a lost
 // answer the chat repeats its call, and the receipt of the task service gives one effect.
+// Home decides itself whether its chat may go on: what the board answers never gives a
+// chat more than one start, and nothing at all to one that was stopped meanwhile.
 import { randomUUID } from "node:crypto";
 import type { Machine } from "../../../dashboard/src/contracts.js";
 import { Denied } from "../../protocol.js";
@@ -26,9 +28,11 @@ export const commandsPerMinute = 60;
 export const openPerChat = 4;
 // Shorter than a connector waits for its service, so the chat gets this answer.
 export const answerWithinMs = 8_000;
+// Starts of one chat that home remembers, so that none allows work twice.
+export const startsKept = 200;
 
 // Why a command did not leave, or that nobody knows what became of it.
-type HomeCode = "not_own" | "away" | "older_service" | "paused_there" | "frozen_there" | "kept" | "usage" | "busy" | "rate" | "no_answer";
+type HomeCode = "not_own" | "away" | "older_service" | "paused_there" | "frozen_there" | "kept" | "usage" | "busy" | "rate" | "no_answer" | "stopped";
 export type TaskRefusal = TaskCode | HomeCode;
 // The words for the chat are always those of its own service.
 const reasons: Record<TaskRefusal, string> = {
@@ -43,6 +47,7 @@ const reasons: Record<TaskRefusal, string> = {
   busy: "Too many task commands of this chat wait for an answer. Nothing was sent.",
   rate: "Too many task commands for that computer in this minute. Nothing was sent.",
   no_answer: "That computer did not answer.",
+  stopped: "While the command was on its way, this agent or one of the two computers was stopped, its role or tier changed, or its usage was used up. Do no work because of it.",
   invalid: "That computer does not accept this command as written.",
   no_session: "This chat has no working session on that computer.",
   expired: "The working session of this agent has ended. The operator can extend it on this computer.",
@@ -69,6 +74,17 @@ const reasons: Record<TaskRefusal, string> = {
 const refusal = (error: TaskRefusal) => ({ error, reason: reasons[error] });
 const lookedAt: Partial<Record<StopCode, TaskCode>> = { expired: "expired", frozen: "frozen", paused: "paused", untrusted: "untrusted" };
 const newWork = ["accept", "start", "acknowledge"];
+// Where each change leads. The board says the same again for a repeat.
+const phaseAfter: Partial<Record<BuilderCommand["op"], string>> = { accept: "accepted", start: "running", acknowledge: "accepted", report: "verification", interrupt: "uncertain" };
+// Whether a result can be the answer to this command, and not to another one.
+function fits(command: BuilderCommand, result: Record<string, unknown>) {
+  if (command.op === "read") return !command.version || (result.job as { version: number }).version === command.version;
+  if (!("opId" in command)) return true;
+  if (result.id !== command.id || result.version !== command.version + 1) return false;
+  if (command.op === "start" && result.hold !== null) return false;
+  if (command.op === "block" || command.op === "conflict") return result.hold === (command.op === "block" ? "blocked" : "conflict");
+  return result.phase === phaseAfter[command.op];
+}
 
 export type TaskResult = { task: Record<string, unknown> } | { error: TaskRefusal; reason: string };
 // A computer whose tasks this chat can ask for. why: that it cannot now.
@@ -77,7 +93,7 @@ export type Board = { id: Machine["id"]; name: string; ready: boolean; why?: str
 export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stopOf, isFrozen, clock, timers }: {
   devices: Pick<DeviceService, "send">;
   tasks: Pick<TaskService, "request">;
-  rules: Pick<TextRules, "grantOfKey">;
+  rules: Pick<TextRules, "grantOf" | "grantOfKey">;
   kinds: Pick<Kinds, "of">;
   own: Pick<OwnComputers, "hears" | "isKept" | "keyOf" | "grantFrom" | "whyNotThere" | "peers" | "workThere">;
   chatOf(session: string): { machine: string; chat: string } | null;
@@ -122,10 +138,20 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
 
   // ---- Home: commands of chats of this computer
 
-  type Open = { machine: string; session: string; command: BuilderCommand; timer: unknown; done(result: TaskResult): void };
+  type Open = { machine: string; session: string; command: BuilderCommand; again: boolean; timer: unknown; done(result: TaskResult): void };
   const open = new Map<string, Open>();
   // These outlast a link, so that a new one does not start a new minute.
   const limits = new Map<string, () => boolean>();
+
+  // The opId of each start that left, for each chat and board. Not over a restart: a board
+  // that lies can offer the same work under another name anyway.
+  const started = new Map<string, Set<string>>();
+  const startOf = (machine: string, opId: string) => `${machine} ${opId}`;
+  function remember(session: string, start: string) {
+    const known = started.get(session) ?? new Set();
+    started.set(session, known.add(start));
+    if (known.size > startsKept) known.delete(known.values().next().value!);
+  }
 
   function finish(id: string, result: TaskResult) {
     const call = open.get(id);
@@ -148,19 +174,32 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     return there ?? (isFrozen(machine) ? "frozen_there" : null);
   }
 
+  // Whether its own computer would not let the command go any more. A freeze or a pause
+  // here counts at once, also for what is on its way.
+  function stoppedMeanwhile({ machine, session, command }: Open) {
+    const self = rules.grantOf(session);
+    return !self || whyNot(self, machine, command) !== null;
+  }
+
   function heard(machine: string, { id, error, result }: OwnAnswer) {
     const call = open.get(id);
     if (call?.machine !== machine) return;
-    if (error !== null) return finish(id, refusal(error));
-    const { op } = call.command;
-    const parsed = shapeOf(op).safeParse(result);
+    const { command, session } = call;
+    if (error !== null) {
+      // It was refused, so the same start can be tried again. After "failed" nobody knows.
+      if (command.op === "start" && error !== "failed" && !call.again) started.get(session)?.delete(startOf(machine, command.opId));
+      return finish(id, refusal(error));
+    }
+    if (stoppedMeanwhile(call)) return finish(id, refusal("stopped"));
+    const parsed = shapeOf(command.op).safeParse(result);
     if (!parsed.success) return finish(id, refusal("failed"));
     const task: Record<string, unknown> = parsed.data;
+    if (!fits(command, task)) return finish(id, refusal("failed"));
+    if (textsIn(task).some(hasCredential)) return finish(id, refusal("credential"));
     if ("execute" in task) {
-      const wanted = call.command as BuilderCommand & { id: string };
-      if (task.id !== wanted.id) return finish(id, refusal("failed"));
-      // Only the first answer to a start allows the work.
-      task.execute = task.execute === true && op === "start" && task.duplicate === false;
+      // Only the first try of a start allows the work, whatever the board says later.
+      if (call.again) task.duplicate = true;
+      task.execute = task.execute === true && command.op === "start" && task.duplicate === false;
     }
     finish(id, { task });
   }
@@ -170,7 +209,7 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     computers: (self: Grant): Board[] => own.peers().map(({ id, name }) => {
       const why = whyNot(self, id, null), work = own.workThere(id, self.session);
       return { id, name, ready: why === null, ...why !== null && { why: reasons[why] },
-        ...work && { tasks: work.tasks, running: work.running, primary: work.primary } };
+        ...work && (work.tasks || work.primary) && { tasks: work.tasks, running: work.running, primary: work.primary } };
     }),
 
     // Passes one command on. Either answers at once why not, or calls done once later.
@@ -185,7 +224,10 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
       const id = randomUUID().replaceAll("-", "");
       const frame: OwnTask = { op: "own_task", v: 1, id, from: chatName(self.session, machine), command };
       if (!devices.send(machine, frame)) return refusal("away");
-      open.set(id, { machine, session: self.session, command, done,
+      const start = command.op === "start" ? startOf(machine, command.opId) : null;
+      const again = start !== null && started.get(self.session)?.has(start) === true;
+      if (start !== null) remember(self.session, start);
+      open.set(id, { machine, session: self.session, command, again, done,
         timer: timers.set(() => finish(id, refusal("no_answer")), answerWithinMs) });
       return null;
     },
@@ -201,8 +243,12 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
 
     // The link is gone. What it carried is not known.
     down(machine: string) { giveUp(call => call.machine === machine); },
-    // Call after each change of a mark.
-    sync() { giveUp(call => !own.hears(call.machine)); },
+    // Call after each change of a mark, a session, a role, a tier, a pause or a freeze.
+    sync() {
+      giveUp(call => !own.hears(call.machine));
+      for (const [id, call] of [...open]) if (stoppedMeanwhile(call)) finish(id, refusal("stopped"));
+      for (const session of started.keys()) if (!rules.grantOf(session)) started.delete(session);
+    },
     close() {
       for (const { timer } of open.values()) timers.clear(timer);
       open.clear();
