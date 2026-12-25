@@ -296,7 +296,7 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
 - A chat gets its role prompt in full when its working session starts, when you change the prompt, its role, its
   tier or which chat is the primary one, and when its connector connects again. It arrives with the next answer of `inbox`, `wait`, `status`, `send`, `reply` or `acknowledge`. After you changed the prompt, the service adds that it
   replaces the earlier one. With the prompt it says whether the chat is the primary one of its role. A supporting orchestrator is told that it does
-  not direct the work here, before anything that its role prompt says. A chat that is idle does
+  not direct the work here, before anything that its role prompt says. After a restart of the connector or the service a chat is told its place without the word "changed", so if it keeps working by the old one, tell it yourself. A chat that is idle does
   not hear of a change before that.
 - In between it gets a short reminder with every 25th message. You can set another number for each role, down to every message,
   or turn it off. A weaker model may need it more often. One answer can hold up to ten messages and

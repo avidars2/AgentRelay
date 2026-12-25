@@ -34,6 +34,10 @@ test("two chats join, write, listen, answer and come back after a restart", asyn
   await desk.start({ fingerprint: String(second.fingerprint) }, "Iris", "reviewer");
   const status = await sable.ok("status");
   assert.equal((status.agent as { name: string }).name, "Sable");
+  // It joined before that, and was told that the tools are refused. This says in words that they are not any more.
+  assert.match(String(first.value.next), /Until then the other tools are refused/);
+  assert.match((status.role as { workingSession: string }).workingSession, /^The operator has started a working session for this agent, and it has not ended\./);
+  assert.equal(status.missing, undefined);
   // Both say the same about its place, also after another chat got it.
   const placed = async (chat: typeof sable) => { const { primary, role } = await chat.ok("status"); return [primary, (role as { standing: string }).standing]; };
   assert.deepEqual(await placed(sable), [true, "You are the primary builder of this workspace."]);
