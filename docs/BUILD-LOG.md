@@ -1085,3 +1085,95 @@ Conditions for step 5:
   does not grow by one.
 
 Next permitted step: the merge of this one into the epic. Step 4 also waits for the review of `attach`.
+
+## 2026-12-25 · AR11.4 steps 1 and 2: the stored state, and proving the operator
+
+Scope: the first two steps of #49, for `epic/ar11`. Step 1 was merged with #136 without an
+entry here, so this one covers both. Step 2 is on `feat/ar11-49-step2-proofs`. Nothing in the
+product imports `src/dashboard/remote/`, and a test reads the sources to keep it so.
+
+Step 1, the stored state:
+
+- Three new tables hold the mode, the enrolled browsers and a log of 200 events. The secrets
+  are numbered entries in the credential store, and the numbers only rise.
+- Each browser has a seal that ties its row to the secret of the running period of access,
+  and a second one that a revoke does not end. An edited row can take trust away and never
+  add it. An old row is another matter, see step 2.
+- A small permit file has to be there before remote access starts. A revoke destroys the
+  permit, writes the database and deletes the access secret. While access is on, one of the
+  three is enough to keep every browser out after a restart.
+- `guard.ts` has the rule for every wait: look again afterwards, and a revoke, a removal, a
+  lock or "off" wins over what began before it.
+
+A security review and a second one by Gemini read step 1. Their findings were fixed, except
+one of Gemini's that does not apply to this program. The reviewer then ran 4,000 random
+sequences and found no way in after an end that was told as saved. At the head of step 1 the
+full root suite passed with 1,409 tests, 83 of them for that step.
+
+Step 2, the proofs:
+
+- `webauthn.ts` checks what a passkey answers, at its creation and at each proof, with
+  `node:crypto` alone. It accepts ES256, Ed25519 and RS256 keys. What follows the data that
+  belongs there is refused.
+- `password.ts` has the rules for a new password, the slow hash (scrypt, 128 MiB) and what
+  is stored. The database alone or the credential store alone gives nothing to guess against.
+- `proofs.ts` has the requests. The service keeps the action from the moment it is asked for
+  a proof, and only that object may run, once. A request lives for 120,000 ms by the wall
+  clock and by the steady clock, and it is looked at again directly before the action.
+- A wrong password is counted and saved before its hash is calculated. The fifth of all
+  browsers together locks remote access until the operator lets browsers back in at the
+  machine. A start that finds five tries locks too.
+- A new password signs out every browser that used the old one. While access is off it
+  suspends them, and no pin and no access secret is read for that.
+- Every refusal gives the page the same sentence, the one of the host.
+
+Two implementations made the test data. `tests/ar11-remote-passkeys.py` wrote fixed answers
+of a passkey, good and bad, and the test kit has a model of an authenticator of its own. The
+values for scrypt and the challenge come from Python too.
+
+A security review and Gemini then read step 2. The review found one fault that had to go before
+the merge: after a new password, an old row of a browser, put back into the database, signed it
+in again. What changed after the two:
+
+- The seal of a browser with a password also covers the number of the password. When the entry
+  of the password is missing in the credential store, those browsers are suspended, and the
+  suspension also takes away their proof.
+- The fifth wrong try locks and is logged also when its connection has gone, the hash fails or
+  the database cannot be written. A right password whose connection has gone costs no try.
+- One password of a browser waits for its hash at a time, and five of all browsers. A new
+  password that the operator sets goes before them.
+- A removal is stored before anyone is told of it. When ending a session fails, the log says so.
+- A request and its proof end with the session of their channel.
+- Nobody with a password comes back while none is set.
+- A name that stands twice in the client data is refused, and so is CBOR that is not in its
+  shortest form. The two flags without a meaning are accepted now, as the standard asks.
+- A counter that went back is logged once until the next good proof.
+
+One limit stays: someone who can write to the database can undo a sign-out with an old row. For
+a lost device the operator uses "Remove", which deletes the secret of that browser.
+
+In copies of the built files, 234 protections of step 2 were taken out or weakened, one at a
+time. A test failed for 220, and for three more after tests were added. Each of the other
+eleven has a second check behind it, such as two limits of one length, or a missing pin where a
+suspended browser is looked at. The report of the step names them.
+
+Root typecheck passed. The full root suite ran once: 1,569 of 1,570 tests passed, and one was
+stopped at its limit of 60 seconds. It is a test of AR12 that is known to do so when the disk is
+slow ("a chat can answer his text also days later"). Its file alone passed with all 43 tests.
+Step 2 had 78 tests in three files then, and has 79 now. The dashboard was not touched and its tests were not run.
+
+Not run: a real passkey, any browser, the real credential store, Windows, a power cut. The
+changes after the review have had no review of their own. The owner has not tried the passkey
+prompt on an iPhone. If connections break while it is open, about 40 lines of step 2 change.
+
+Owed by later steps of #49:
+
+- Step 3: the 30 days of a sign-in, sessions, and ending them when `onLost` names a browser.
+  It joins the proofs to the frames of the channel.
+- Step 4a: enrolment. The passkey's creation check is here, but nothing calls it yet.
+- Step 4b: the changed page address, the sync of the folder after an end or a removal, a way
+  back from damaged numbers, a permit with a second name, and a second revoke that reads the
+  stored mode.
+- Step 7: the full credential store for a service without pairing.
+
+Next permitted step: a look at the changes after the review, then step 3.
