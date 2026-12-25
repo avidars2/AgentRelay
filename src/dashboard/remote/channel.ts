@@ -38,7 +38,8 @@ export type ServiceEndOptions = {
   onText(text: string): void;
   // step() may have a frame to send now.
   onReady(): void;
-  // Called once, when everything else is over. What it throws is lost.
+  // Called once, when everything else is over. That can be before open() returns, and the
+  // end that it returns is then already over. What this throws is swallowed.
   onEnd(ending: Ending): void;
 };
 export type ServiceEnd = {
@@ -194,6 +195,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     }
     function admit(message: Uint8Array) {
       const third = responder!.third(message);
+      // arrived gives out a place, so it is not asked too late.
+      inTime();
       responder = null;
       keys = third.keys;
       phase = "arriving";
@@ -258,7 +261,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       if (early && text === beatText) beat();
       else if (!closing) {
         if (early && !mayComeEarly(text, plain.length - headerBytes)) throw new Refusal("early", 7);
-        if (!over()) connection.onText(text);
+        // early() may have ended the connection or said goodbye.
+        if (!over() && !closing) connection.onText(text);
       }
       if (more && queue.length && !over()) connection.onReady();
     }
@@ -351,6 +355,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
 
   return {
     // For one browser whose WebSocket has just opened. Null after a stop or a repeated key.
+    // onEnd can run before this returns, and the end that comes back is then already over.
+    // What onEnd throws is swallowed.
     open,
     // Ends every connection at once and gives no new ones.
     stop: () => endAll({ by: "own" })

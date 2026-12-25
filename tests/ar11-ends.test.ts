@@ -278,7 +278,12 @@ test("before the door has started 32 texts may come, and only an action may be l
     const empty = JSON.stringify({ type, body: "" });
     return JSON.stringify({ type, body: "x".repeat(bytes - empty.length) });
   };
-  for (const [text, passes] of [[sized("prove", bodyBytes), true], [sized("prove", bodyBytes + 1), false], ["x".repeat(bodyBytes + 1), false],
+  // The word alone makes no action. It has to be the type of the whole text.
+  const body = "x".repeat(bodyBytes);
+  const only = [{ type: "prove", kind: "intent", body }, { type: "prove", inner: { type: "intent" }, body }, [{ type: "intent", body }]]
+    .map(value => [JSON.stringify(value), false] as const);
+  for (const [text, passes] of [...only, [`{"type":"intent","body":"${body}`, false], [`{ "type" : "intent", "body": "${body}" }`, true],
+    [sized("prove", bodyBytes), true], [sized("prove", bodyBytes + 1), false], ["x".repeat(bodyBytes + 1), false],
     [sized("intent", bodyBytes + 1), true], [sized("intent", sizes.requestBytes), true]] as const) {
     const home = service();
     home.say(1, text);
@@ -366,6 +371,18 @@ test("the handshake has 10,000 ms at each end, by either clock", async () => {
     const slow = service({ upTo: "second", options: { arrived() { slow.time.set(at(ms)); return "accept"; } } });
     slow.end.receive(hex(shake.messages[2]!.bytes));
     assert.deepEqual([slow.endings, slow.end.step()], [ends, !ends.length], `slow answer, ${clock}, ${ms}`);
+    // The clock jumps after the look at the arrival of message 3, so while it is computed.
+    // Its browser is then not asked about, because the answer would give it a place.
+    const late = service({ upTo: "second" });
+    const { clocks } = late.time;
+    const { wall } = clocks;
+    let looks = 0;
+    clocks.wall = () => {
+      if (++looks === 2) late.time.set(at(ms));
+      return wall();
+    };
+    late.end.receive(hex(shake.messages[2]!.bytes));
+    assert.deepEqual([late.endings, late.arrivals.length], [ends, ends.length ? 0 : 1], `slow message 3, ${clock}, ${ms}`);
   }
   // Without another message a timer ends it, and after the handshake it is gone.
   const page = await browser({ upTo: "start" });
@@ -912,9 +929,25 @@ test("no text of the browser is delivered after goodbye() or finish(), and its r
     else home.end.finish();
     for (let i = 0; i < 5; i++) home.say(1, "an action");
     assert.deepEqual([home.texts, asked, home.endings, home.end.opened], [[], 0, [], 5]);
+    // The owner of the line hears that there is room again. Nothing else would send the rest.
+    const { ready } = home;
     home.report(4);
+    assert.equal(home.ready, ready + 1);
     home.all();
     assert.deepEqual([home.endings, home.end.waiting], [[close === "goodbye" ? { by: "bye", reason: "revoked" } : { by: "own" }], 0]);
+  }
+  // early() itself decides to close, and allows the text all the same.
+  for (const close of ["goodbye", "finish"] as const) {
+    const home = service({ options: { early() {
+      if (close === "goodbye") home.end.goodbye("revoked");
+      else home.end.finish();
+      return true;
+    } } });
+    home.end.say("before");
+    home.say(1, "an action");
+    assert.deepEqual([home.texts, home.endings], [[], []], close);
+    home.all();
+    assert.deepEqual([home.texts, home.endings], [[], [close === "goodbye" ? { by: "bye", reason: "revoked" } : { by: "own" }]], close);
   }
   // The first reason stays.
   const home = service();

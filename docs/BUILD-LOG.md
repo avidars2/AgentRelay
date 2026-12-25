@@ -925,15 +925,24 @@ said that a test fails for every protection that is taken out. That was not so.
   with a name. A goodbye that is the last frame ends as a goodbye.
 - `channel.md` has a sentence for each reading that it had left open.
 
-Then 169 changes were made in a copy, one at a time. Nearly all take a protection out or
-weaken it. A test failed for 146 of them. The other 23 have no test of their own:
+A check of these fixes found one that had gone too far. The look at the 10 seconds between
+message 3 and `arrived` had been removed as redundant. It is not: without it `arrived` is asked
+too late when the time runs out while message 3 is computed, and it gives the browser its
+place. The look is back and has a test. The same check found that a text was still delivered
+when `early()` itself said goodbye. That is fixed too, and three more tests came with it.
+
+In all, 173 changes were made in a copy, one at a time. Nearly all take a protection out or
+weaken it. A test failed for 150 of them. The other 23 have no test of their own:
 
 - Eight overwrite secrets at the service. `node:crypto` gives a test no way to see that.
 - Six stand behind another check: a shared secret of zeros at both ends, a number above the
   last frame at both queues, the short buffer and the type of the key in the browser.
-- Five ask again whether the connection is over, where a later question gives the same
-  result.
+- Five ask again whether the connection is over, where a later question ends it as well. The
+  reason can then have another name: a text message after the deadline would end as `text`.
 - Four forget times or the handshake when a connection is over. They free a little memory.
+
+For step 3: the relay's WebSocket server must offer no extension, or every connection ends at
+once.
 
 Conditions for step 5, before this code is joined to any link:
 
@@ -945,8 +954,10 @@ Conditions for step 5, before this code is joined to any link:
 - `arrived` must compare the browser's key with the knock.
 - Beats and their times before the door has started, and the kinds of texts before the first
   view. Until then the service's end refuses every such text that its owner does not allow.
-- What `onEnd` throws is lost, because the ends have no place to report a failure. The owner
-  needs one.
+- What `onEnd` or `onRepeatedKey` throws is lost, because the ends have no place to report a
+  failure. The owner reports its own. `onEnd` can also run before `open()` returns.
+- `say()` returning true does not mean that the connection is alive.
+- A large text that passes as `intent` is not yet a checked action. The door checks it whole.
 - `seen` is read when a text is handed over. A door that collects changes first adds that
   time to what the page calls live.
 
@@ -956,8 +967,10 @@ The epic branch (`a4839c2`) was merged in before the last checks. The full root 
 once after that and all 1,326 tests passed, 105 of them in the `ar11` files and 54 of those
 for the two ends. The dashboard's 1,155 tests and its build passed.
 
-In the first round "a chat can answer his text also days later" in `ar12-own.test.ts` had
-run into its limit of 60 seconds. It imports nothing of this step, and on the head of
+After the last changes the full root suite ran once more: 1,325 of 1,326 passed, and the 105
+passed again. "A chat can answer his text also days later" in `ar12-own.test.ts` ran into its
+limit of 60 seconds, as it had in the first round. That file alone then passed with all 43
+tests, and this one took 40 seconds. It imports nothing of this step, and on the head of
 `epic/ar11` without this step it timed out in one of ten runs. What it waits for is not
 known, and it needs an issue of its own.
 
