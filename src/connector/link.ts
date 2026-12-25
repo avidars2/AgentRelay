@@ -27,6 +27,7 @@ async function dial({ endpoint, gone }: Place): Promise<Socket> {
   try {
     const place = endpoint();
     place.directory(false);
+    if (place.present) await place.present();
     place.channel("client");
     socket = addAbortSignal(gone, connect(place.address));
     socket.on("error", () => {});

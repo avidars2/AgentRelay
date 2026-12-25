@@ -12,6 +12,7 @@ import { paths } from "../dashboard/src/live/contracts/wire.js";
 import { assemble } from "../src/dashboard/assembly.js";
 import { linkRequests, requestLink } from "../src/dashboard/host/relaunch.js";
 import { lockName } from "../src/dashboard/host/lock.js";
+import { taskEndpoint, windowsScripts } from "../src/dashboard/sessions/ipc.js";
 import { assembled } from "./ar4-assembly-fixture.js";
 import { loopback } from "./ar4-devices-kit.js";
 import { call, json, place, signIn, tokenOf, within } from "./ar4-host-support.js";
@@ -139,6 +140,30 @@ test("a new sign-in link appears only in the terminal of the service, at most on
   await assert.rejects(requestLink(f.stateDirectory), /No dashboard is running/);
   await assert.rejects(requestLink(join(f.root, "elsewhere")), /No dashboard is running/);
   assert.equal(existsSync(join(f.root, "elsewhere")), false);
+});
+
+test("on Windows a request without a dashboard says so, and one to a pipe that is not private is refused", async t => {
+  const before = process.cwd();
+  const { root } = place(t);
+  process.chdir(root);
+  t.after(() => process.chdir(before));
+  // The answers of the two checks. The pipe is a socket file in this folder.
+  const answers = { folder: "private", pipe: "" };
+  const host = { platform: "win32" as const, env: { SystemRoot: "C:\\Windows" }, run: (_file: string, args: readonly string[]) =>
+    ({ code: 0, stdout: args.at(-1) === windowsScripts.pipe ? answers.pipe : answers.folder }) };
+  await assert.rejects(requestLink("C:\\state", host), /No dashboard is running/);
+  answers.folder = "";
+  await assert.rejects(requestLink("C:\\state", host), /Private user-owned directory required/);
+  answers.folder = "private";
+  let heard = "";
+  const server = createServer(socket => { socket.on("error", () => {}); socket.on("data", chunk => { heard += chunk; socket.end('{"shown":true}\n'); }); });
+  t.after(() => { server.close(); });
+  server.listen(taskEndpoint(join("C:\\state", "launch"), host).address);
+  await once(server, "listening");
+  await assert.rejects(requestLink("C:\\state", host), /Private user-owned pipe required/);
+  assert.equal(heard, "");
+  answers.pipe = "private";
+  assert.equal(await requestLink("C:\\state", host), true);
 });
 
 test("silent clients cannot hold the place of one that asks for a link", async t => {

@@ -41,6 +41,8 @@ On macOS and Linux it is the Unix socket `tasks.sock` in the private state
 directory. On Windows it is a named pipe. Before connecting, call
 `endpoint.directory(false)` and `endpoint.channel("client")`. Both throw when
 the place is not private to this user, and then nothing may be sent.
+On Windows call `endpoint.present()` between the two. It fails with `ENOENT` when there is no pipe, which `channel` cannot tell from
+one that is not private. It proves nothing about a pipe that is there.
 
 When nobody listens, the connection is refused or the file does not exist.
 That means that the service is not running.

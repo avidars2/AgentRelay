@@ -3,13 +3,13 @@ import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
 import { receive, send } from "../../wire.js";
-import { taskEndpoint } from "../sessions/ipc.js";
+import { taskEndpoint, type Host } from "../sessions/ipc.js";
 import { listen } from "../sessions/listen.js";
 
 // Asks a dashboard that already runs for a new sign-in link. The service shows
 // it in its own terminal. Any program of this user can ask, so the answer only
 // says whether one was shown. Nothing that signs in ever crosses this endpoint.
-const endpointOf = (stateDirectory: string) => taskEndpoint(join(stateDirectory, "launch"));
+const endpointOf = (stateDirectory: string, host?: Host) => taskEndpoint(join(stateDirectory, "launch"), host);
 const request = z.strictObject({ op: z.literal("new_link") });
 const reply = z.strictObject({ shown: z.boolean() });
 const waitMs = 5_000;
@@ -59,10 +59,14 @@ export async function serveLinkRequests(stateDirectory: string, { show, clock }:
 }
 
 // False when a link was shown a moment ago and stays the one to use.
-export async function requestLink(stateDirectory: string): Promise<boolean> {
-  const endpoint = endpointOf(stateDirectory);
+// host: only for tests.
+export async function requestLink(stateDirectory: string, host?: Host): Promise<boolean> {
+  const endpoint = endpointOf(stateDirectory, host);
   const none = () => Error("No dashboard is running for this workspace. Start it first.");
-  try { endpoint.directory(false); } catch (error) {
+  try {
+    endpoint.directory(false);
+    if (endpoint.present) await endpoint.present();
+  } catch (error) {
     throw (error as NodeJS.ErrnoException).code === "ENOENT" ? none() : error;
   }
   endpoint.channel("client");

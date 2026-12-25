@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync } from "node:fs";
+import { connect } from "node:net";
 import { join, win32 } from "node:path";
 import { checkDirectory } from "../../paths.js";
 
@@ -13,6 +14,10 @@ export type Endpoint = {
   // The service calls this once it listens and before it accepts anybody. A
   // client calls it before it connects.
   channel(role: "service" | "client"): void;
+  // Only on Windows. A client calls it after directory() and before channel(), whose check
+  // takes seconds without a service and cannot say that there is none. Fails with ENOENT
+  // then. It proves nothing: whatever is there still has to pass channel().
+  present?(): Promise<void>;
 };
 
 // Runs one fixed program without a shell. Variable data goes through stdin.
@@ -65,6 +70,18 @@ export const windowsScripts = {
     "([int]$rule.PipeAccessRights -band $more)){exit 3}};" + verified
 } as const;
 
+// Sends nothing and reads nothing. Only a missing pipe is a failure. All else, silence
+// included, is left to the check of the pipe. Its own connection has ended by then, except
+// after a silence: Windows can hold on to one for longer.
+const present = (address: string) => new Promise<void>((done, failed) => {
+  let missing: Error | undefined;
+  const socket = connect(address);
+  socket.setTimeout(2_000, () => { socket.destroy(); done(); });
+  socket.once("connect", () => socket.destroy());
+  socket.once("error", error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") missing = error; });
+  socket.once("close", () => missing ? failed(missing) : done());
+});
+
 function windows(directory: string, env: NonNullable<Host["env"]>, run: Run): Endpoint {
   const root = env.SystemRoot;
   if (!root || !win32.isAbsolute(root)) throw Error("Windows did not report where it is installed");
@@ -77,11 +94,13 @@ function windows(directory: string, env: NonNullable<Host["env"]>, run: Run): En
       Buffer.from(value).toString("base64") + "\n");
     if (code !== 0 || stdout !== "private") throw Error(problem);
   }
+  const address = `\\\\.\\pipe\\${name}`;
   return {
-    address: `\\\\.\\pipe\\${name}`,
+    address,
     directory: create => prove(create ? windowsScripts.create : windowsScripts.inspect, directory,
       "Private user-owned directory required"),
-    channel: () => prove(windowsScripts.pipe, name, "Private user-owned pipe required")
+    channel: () => prove(windowsScripts.pipe, name, "Private user-owned pipe required"),
+    present: () => present(address)
   };
 }
 

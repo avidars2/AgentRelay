@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, symlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -122,6 +122,64 @@ test("a place that is not private is refused and a missing folder means no servi
   assert.equal(await own.refused("join"), "not_private");
 });
 
+// The checks of Windows are answered by the test. The name of the pipe is that of a socket
+// file in the folder where this process works then.
+async function onWindows(t: TestContext) {
+  const { taskEndpoint, windowsScripts } = await import("../src/dashboard/sessions/ipc.js");
+  const before = process.cwd();
+  process.chdir(disposable(t));
+  t.after(() => process.chdir(before));
+  const asked: string[] = [], refuse = new Set<string>();
+  const endpoint = () => taskEndpoint("C:\\state", { platform: "win32", env: { SystemRoot: "C:\\Windows" }, run(_file, args) {
+    const check = args.at(-1) === windowsScripts.pipe ? "pipe" : "folder";
+    asked.push(check);
+    return refuse.has(check) ? { code: 3, stdout: "" } : { code: 0, stdout: "private" };
+  } });
+  let heard = "";
+  const server = createServer(socket => { socket.on("error", () => {}); socket.on("data", chunk => { heard += chunk; }); });
+  t.after(() => { server.close(); });
+  return { endpoint, refuse, asked: () => asked.splice(0), heard: () => heard,
+    async listen() { server.listen(endpoint().address); await once(server, "listening"); } };
+}
+
+test("on Windows a stopped service is not taken for a place that is not private", async t => {
+  const place = await onWindows(t);
+  const own = await chat(t, { endpoint: place.endpoint });
+  // As the check of the pipe answers when there is none.
+  place.refuse.add("pipe");
+  for (const tool of ["join", "inbox"]) {
+    assert.equal(await own.refused(tool), "service_off", tool);
+    assert.deepEqual(place.asked(), ["folder"]);
+  }
+  // A folder that is not private is refused first, whether or not somebody listens.
+  place.refuse.add("folder");
+  assert.equal(await own.refused("join"), "not_private");
+  assert.deepEqual(place.asked(), ["folder"]);
+});
+
+test("on Windows a pipe that is there still has to pass both checks before anything is sent", async t => {
+  const place = await onWindows(t);
+  await place.listen();
+  for (const [refused, asked] of [["pipe", ["folder", "pipe"]], ["folder", ["folder"]]] as const) {
+    place.refuse.clear();
+    place.refuse.add(refused);
+    const own = await chat(t, { endpoint: place.endpoint });
+    assert.equal(await own.refused("join"), "not_private");
+    assert.deepEqual(place.asked(), asked);
+  }
+  assert.equal(place.heard(), "");
+});
+
+test("on Windows a chat joins when both checks pass", async t => {
+  const service = await fakeChatService(t);
+  const place = await onWindows(t);
+  const { address } = place.endpoint();
+  symlinkSync(service.endpoint().address, address);
+  const own = await chat(t, { endpoint: place.endpoint });
+  await own.ok("join");
+  assert.deepEqual(place.asked(), ["folder", "pipe"]);
+});
+
 test("one process serves one conversation", async t => {
   const service = await fakeChatService(t);
   for (const key of ["threadId", "antigravity.google/conversation_id"]) {
@@ -140,6 +198,19 @@ test("one process serves one conversation", async t => {
     const other = await chat(t, service, { meta: { [key]: "first" } });
     await other.refused("send", {});
     assert.equal((await other.call("join", {}, { [key]: "second" })).value.error, "conversation_mismatch");
+  }
+});
+
+test("the top of the disk with the home folder is not named as the folder of a chat", () => {
+  const folder = (path: string, platform: NodeJS.Platform, home: string) =>
+    binding({}, path, platform, home)({ meta: undefined, client: undefined }).about.folder;
+  const home = "C:\\Users\\someone";
+  for (const top of ["C:\\", "c:\\", "C:/", "/"]) assert.equal(folder(top, "win32", home), undefined, top);
+  // A folder on the way to the home folder and the top of another drive still count.
+  for (const path of ["C:\\Users", home, "C:\\work", "D:\\", "\\\\server\\share\\"]) assert.equal(folder(path, "win32", home), path);
+  for (const platform of ["darwin", "linux"] as const) {
+    assert.equal(folder("/", platform, "/home/someone"), undefined);
+    for (const path of ["/home", "/home/someone", "/work", "//", "C:\\"]) assert.equal(folder(path, platform, "/home/someone"), path);
   }
 });
 

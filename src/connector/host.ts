@@ -1,6 +1,8 @@
 // Which chat uses this process, and what the connector says about it. All of
 // it comes from the client and is a claim: it can restrict this process to one
 // conversation, and it never grants anything.
+import { homedir } from "node:os";
+import { posix, win32 } from "node:path";
 import { Problem } from "./problem.js";
 
 type Environment = Record<string, string | undefined>;
@@ -32,13 +34,21 @@ function fromEnvironment(env: Environment) {
   return { session: named(env.CLAUDE_CODE_SESSION_ID), folder: named(env.CLAUDE_PROJECT_DIR) };
 }
 
-function describe({ meta, client }: Caller, env: Environment, workingFolder: string): Chatter {
+// The top of the disk with the home folder says nothing about where a chat works, and as
+// its folder it would keep every program in the home folder from being started. The top of
+// another drive is a folder like any other.
+function isTop(folder: string, platform: NodeJS.Platform, home: string) {
+  const { parse, relative } = platform === "win32" ? win32 : posix;
+  return folder === "/" || (parse(folder).root === folder && relative(parse(home).root, folder) === "");
+}
+
+function describe({ meta, client }: Caller, env: Environment, workingFolder: string, platform: NodeJS.Platform, home: string): Chatter {
   const thread = named(meta?.threadId);
   const conversation = named(meta?.["antigravity.google/conversation_id"]);
   const { session, folder: project } = fromEnvironment(env);
   const version = client && /^[\x20-\x7e]{1,64}$/.test(client.version) ? { version: client.version } : {};
   const place = (folder: string) =>
-    folder !== "/" && /^[^\p{Cc}\p{Cs}]{1,1024}$/u.test(folder) && folder.length <= 1024 ? { folder } : {};
+    !isTop(folder, platform, home) && /^[^\p{Cc}\p{Cs}]{1,1024}$/u.test(folder) && folder.length <= 1024 ? { folder } : {};
   if (thread) {
     return { conversation: "codex " + thread, about: { client: "codex", ...version, ...place(workingFolder),
       wake: codexThread.test(thread) ? { route: "codex", thread } : { route: "none" } } };
@@ -61,10 +71,10 @@ function describe({ meta, client }: Caller, env: Environment, workingFolder: str
 // adapter does. The conversation comes from the client alone, never from an
 // argument of a tool, because the key of the chat depends on it. Without a name from the client, the process itself is what
 // separates two chats: the client starts one for each.
-export function binding(env: Environment = process.env, workingFolder = process.cwd()) {
+export function binding(env: Environment = process.env, workingFolder = process.cwd(), platform = process.platform, home = homedir()) {
   let owner: Chatter | undefined;
   return (caller: Caller) => {
-    const seen = describe(caller, env, workingFolder);
+    const seen = describe(caller, env, workingFolder, platform, home);
     owner ??= seen;
     if (owner.conversation !== seen.conversation) {
       throw new Problem("conversation_mismatch",
