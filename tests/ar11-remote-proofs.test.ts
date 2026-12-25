@@ -226,6 +226,8 @@ test("what can be refused without a proof is refused before the operator touches
     read: () => { read++; return { intent: JSON.parse(thaw()) }; } });
   const ask = (body: string) => lax.begin(tab(), { type: "prove_begin", purpose: "action", body });
   for (const body of ['{"a":["\\ud800"]}', '{"a":{"b":"x\\uDC00"}}', '{"\\ud800":1}', '["\\udfff\\ud800"]']) refused(ask(body), "form");
+  // As it is, in a value that JSON.parse drops.
+  refused(ask('{"a":"\uD800","a":1}'), "form");
   assert.equal(read, 0);
   assert.equal(ask('{"a":["\\ud83d\\udd12"]}').ok, true);
   // Two halves that belong together are one character, however they are written.

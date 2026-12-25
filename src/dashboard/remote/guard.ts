@@ -14,7 +14,8 @@ import type { Browser, Mode } from "./records.js";
 //  3  The first keys: the store. The new entries are deleted.
 //  4  Start over: the store. The new entries are deleted, the browsers stay removed.
 //  5  A changed page address waits for nothing. It makes the others here lose.
-//  6  A password: its place in the line, then the hash. No sign-in. The counted try stays.
+//  6  A password: its place in the line, then the hash. No sign-in. The counted try stays,
+//     unless the password was right.
 //  7  A passkey proof does not wait. It looks all the same, so nobody has to know that.
 //  8  A session that begins or is renewed, and a locked page that goes on: the turn of the
 //     first view. The channel ends with the reason.

@@ -402,6 +402,8 @@ test("a password of a passkey browser, an oversized one and one without a passwo
   assert.deepEqual(await of.state.provePassword(laptop, right, () => { throw Error("x"); }), no("changed"));
   assert.deepEqual(await of.state.provePassword(laptop, right, () => 1 as unknown as boolean), no("changed"));
   assert.deepEqual([of.dump(), of.hashes.count], [before, 0]);
+  const off = await kit(t, 2, false);
+  assert.deepEqual([await type(off, right), tries(off)], [no("changed"), [0, 0]]);
   // 512 bytes are tried, though no password has more than 128 characters.
   assert.deepEqual(await type(of, "a".repeat(512)), no("refused"));
   assert.deepEqual([tries(of), of.hashes.count], [[0, 1], 1]);
@@ -803,6 +805,8 @@ test("while nothing can be written at most 200 events wait", async t => {
   of.state.signOut(phone);
   const log = of.state.log();
   assert.deepEqual([log.length, log[0]!.at, log.at(-1)!.at], [200, 1_800_000_000_051, 1_800_000_000_250]);
+  // The older ones were dropped in memory, not written and then deleted.
+  assert.equal(of.db.prepare("SELECT MAX(sequence) AS last FROM dash_remote_log").get()!.last, 200);
 });
 
 test("a new password is written over the state as it is after each wait", async t => {

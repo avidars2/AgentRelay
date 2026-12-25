@@ -124,7 +124,8 @@ export function sealInput(page: string, browser: Sealed, password: number | null
 }
 
 // Ties a row to the pin of its browser and to the access secret of the epoch. So a changed
-// or an old row can take trust away and never add it.
+// row can take trust away and never add it. The same holds for an old one after a revoke, a
+// removal or a new password. An old row from before a sign-out does undo the sign-out.
 export function sealOf(pin: string, access: string, page: string, browser: Sealed, password: number | null): string {
   const key = derive(Buffer.concat([bytes(pin), bytes(access)]), "seal");
   return createHmac("sha256", key).update(sealInput(page, browser, password)).digest("hex");

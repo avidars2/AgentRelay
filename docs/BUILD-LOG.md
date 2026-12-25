@@ -1098,7 +1098,7 @@ Step 1, the stored state:
   are numbered entries in the credential store, and the numbers only rise.
 - Each browser has a seal that ties its row to the secret of the running period of access,
   and a second one that a revoke does not end. An edited row can take trust away and never
-  add it.
+  add it. An old row is another matter, see step 2.
 - A small permit file has to be there before remote access starts. A revoke destroys the
   permit, writes the database and deletes the access secret. While access is on, one of the
   three is enough to keep every browser out after a restart.
@@ -1131,21 +1131,39 @@ Two implementations made the test data. `tests/ar11-remote-passkeys.py` wrote fi
 of a passkey, good and bad, and the test kit has a model of an authenticator of its own. The
 values for scrypt and the challenge come from Python too.
 
-In a copy of the built files, 182 protections of step 2 were taken out or weakened, one at a
-time. In the first pass a test failed for 162. Twelve more are caught by tests that were added
-then. The other eight have a second check behind them:
+A security review and Gemini then read step 2. The review found one fault that had to go before
+the merge: after a new password, an old row of a browser, put back into the database, signed it
+in again. What changed after the two:
 
-- Four in the passkey code: two limits of one length, a length inside an extension, and the
-  curve of an ES256 key, whose size is looked at too.
-- The length of a password in characters, before its bytes are counted.
-- Three looks after a wait or at a suspended browser, where a later look refuses as well.
+- The seal of a browser with a password also covers the number of the password. When the entry
+  of the password is missing in the credential store, those browsers are suspended.
+- The fifth wrong try locks and is logged also when its connection has gone, the hash fails or
+  the database cannot be written. A right password whose connection has gone costs no try.
+- One password of a browser waits for its hash at a time, and five of all browsers. A new
+  password that the operator sets goes before them.
+- A removal is stored before anyone is told of it. When ending a session fails, the log says so.
+- A request and its proof end with the session of their channel.
+- Nobody with a password comes back while none is set.
+- A name that stands twice in the client data is refused, and so is CBOR that is not in its
+  shortest form. The two flags without a meaning are accepted now, as the standard asks.
+- A counter that went back is logged once until the next good proof.
 
-Root typecheck passed, and the full root suite passed with all 1,466 tests, 57 of them new.
-The dashboard was not touched and its tests were not run.
+One limit stays: someone who can write to the database can undo a sign-out with an old row. For
+a lost device the operator uses "Remove", which deletes the secret of that browser.
 
-Not run: a real passkey, any browser, the real credential store, Windows, a power cut. Step 2
-has had no review yet. The owner has not tried the passkey prompt on an iPhone. If connections
-break while it is open, about 40 lines of step 2 change.
+In copies of the built files, 234 protections of step 2 were taken out or weakened, one at a
+time. A test failed for 220, and for three more after tests were added. Each of the other
+eleven has a second check behind it, such as two limits of one length, or a missing pin where a
+suspended browser is looked at. The report of the step names them.
+
+Root typecheck passed. The full root suite ran once: 1,569 of 1,570 tests passed, and one was
+stopped at its limit of 60 seconds. It is a test of AR12 that is known to do so when the disk is
+slow ("a chat can answer his text also days later"). Its file alone passed with all 43 tests.
+Step 2 has 78 tests in three files. The dashboard was not touched and its tests were not run.
+
+Not run: a real passkey, any browser, the real credential store, Windows, a power cut. The
+changes after the review have had no review of their own. The owner has not tried the passkey
+prompt on an iPhone. If connections break while it is open, about 40 lines of step 2 change.
 
 Owed by later steps of #49:
 
@@ -1157,4 +1175,4 @@ Owed by later steps of #49:
   stored mode.
 - Step 7: the full credential store for a service without pairing.
 
-Next permitted step: the security review of step 2, then step 3.
+Next permitted step: a look at the changes after the review, then step 3.
