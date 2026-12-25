@@ -3,7 +3,9 @@
 import { z } from "zod";
 import { roles, type Delivery, type Message, type Role, type Tier } from "../../../dashboard/src/contracts.js";
 import { bounds, messageId } from "../messages/input.js";
+import type { Board, TaskRefusal } from "./own-tasks.js";
 import type { Sender } from "./sender.js";
+import { builderCommand } from "./task-frames.js";
 
 export const callLimits = { text: bounds.text, waitMs: 45_000, texts: 10 } as const;
 // The JSON of the texts in one answer. The frame around them fits in 32,768 bytes,
@@ -56,7 +58,11 @@ export const callFrame = z.discriminatedUnion("call", [
     .refine(call => !call.again || !call.handover),
   z.strictObject({ ...base, call: z.literal("stop"), wait: id.optional() }),
   z.strictObject({ ...base, call: z.literal("reply"), ...written, message }),
-  z.strictObject({ ...base, call: z.literal("acknowledge"), message })
+  z.strictObject({ ...base, call: z.literal("acknowledge"), message }),
+  // Other computers of the operator, and a command about a task of one of them. For
+  // tasks of this computer a chat uses the task commands themselves.
+  z.strictObject({ ...base, call: z.literal("computers") }),
+  z.strictObject({ ...base, call: z.literal("task"), computer: z.string().regex(/^[a-f0-9]{32}$/), command: builderCommand })
 ]);
 export type Call = z.infer<typeof callFrame>;
 export type CallOf<K extends Call["call"]> = Extract<Call, { call: K }>;
@@ -68,7 +74,7 @@ export const idOfCall = (input: object) => id.parse((input as { id?: unknown }).
 
 export type RefusalCode = "invalid" | "hello_first" | "guest" | "rate" | "failed" | "claim_fixed" | "no_session"
   | StopCode | "busy" | "unknown_agent" | "unknown_task" | "unknown_message" | "self" | "no_route" | "route_tier"
-  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict";
+  | "chain_ended" | "write_limit" | "reader_full" | "copy_full" | "credential" | "op_conflict" | TaskRefusal;
 // What keeps an agent from text in both directions.
 export type StopCode = "expired" | "frozen" | "paused" | "usage" | "untrusted";
 export type Stop = { code: StopCode; reason: string };
@@ -94,6 +100,7 @@ export type Result =
   // reason: texts wait, and a limit on wakes holds them back.
   | ({ reason?: string } & Texts) | ({ end: WaitEnd; reason?: string } & Texts) | { end: WaitEnd; waiting: number }
   | { stopped: boolean }
+  | { computers: Board[] } | { task: Record<string, unknown> }
   | { message: string; state: Delivery["state"]; role?: RolePart }
   | { error: RefusalCode; reason: string; role?: RolePart };
 export type Answer = { op: "text"; id: number } & Result;

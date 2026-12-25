@@ -481,6 +481,29 @@ Answer: `message` and `state`, which is `"acknowledged"`, or `"accepted"` when
 it was already further. Repeating it changes nothing. It works while frozen or
 paused, because it only reports what has happened.
 
+## `computers` and `task`: tasks of an own computer
+
+Only for [two computers of one operator](#tasks-between-them). For the tasks of this
+computer a chat uses the [task commands](#task-commands).
+
+`computers` has no other fields. The answer has `computers`, one entry for each other
+computer where both marks hold: `id`, `name`, `ready`, and `why` when it is not ready.
+`tasks`, `running` and `primary` say what the chat has there, and are absent when it has
+nothing or that is not known.
+
+| Field of `task` | Type |
+| --- | --- |
+| `computer` | The `id` of one of these computers |
+| `command` | A task command: `status`, `list`, `read`, `accept`, `start`, `acknowledge`, `report`, `block`, `conflict` or `interrupt`. Any other is `invalid` |
+
+The answer has `task`, or `error` and `reason`. `no_answer` means that nobody knows whether
+the command was recorded. The same command with the same `opId` tells it. A `start` that
+comes back with `duplicate` never has `execute` true. `no_answer` also comes when the agent
+or one of the two computers was stopped after the command had left. The `reason` says so, and
+the chat does no work because of it.
+
+A service from before these calls refuses them as `invalid`.
+
 ## A message
 
 | Field | Type |
@@ -736,6 +759,9 @@ from now (the action `unattended`). Until then no chain is stopped for its depth
 | `credential` | `send`, `reply` | The message looks like it holds a password or token |
 | `op_conflict` | `send`, `reply` | This `opId` was used for another message |
 
+`task` has codes of its own, most of them those of the task service. The full list with the words for the chat is `reasons` in
+`src/dashboard/text/own-tasks.ts`.
+
 A repeated `send` or `reply` that was recorded gets its record also while the
 agent is frozen or paused, and also when the role communication limit is removed now.
 
@@ -968,13 +994,15 @@ It chooses no words that a person or a chat reads as those of the service.
 - A refusal by the other machine comes later than the answer to `send`. The message
   is recorded as `queued` first and becomes `failed`. Repeat the same call to see it.
 - `send` with a `task` to such a chat is refused with `unknown_task`. Tasks and
-  task commands never cross.
+  task commands never cross, except [between two computers of one operator](#tasks-between-them).
+  There `send` with a `task` is refused as well.
 - `replyTo` names the reader's own message when both machines still know the pair,
   for 72 hours. Otherwise it is `null`. A message of the operator to a chat of his other
   computer stays known longer, as long as the chat has access, so that it can answer.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task
-  to it, are refused, also when it would only direct the task.
+  to it, are refused, also when it would only direct the task. A builder on another
+  computer of the operator can take one.
 - **Such a chat is never the primary orchestrator or the primary builder here.**
   A copy never crosses, and an offered task waits for the primary builder. A
   working session with one of these roles makes it a supporting one, also when nobody
@@ -1014,10 +1042,11 @@ the machine remove the mark too. Pairing again does not bring it back.
 
 | While both marks hold | Rule |
 | --- | --- |
-| Working sessions | A chat with a working session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer, but never make a chat of the other computer primary orchestrator or primary builder |
+| Working sessions | A chat with a working session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer and a builder the primary builder, but never make a chat of the other computer primary orchestrator |
+| Tasks | A builder can take tasks of the other computer, see [below](#tasks-between-them) |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
 | Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A revoke in the task console of a working session that he had started there by hand does not count in this way: home goes on with the chat, and a tier A and a pause that he had set before that working session hold again. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. A tier A and a pause that he set there also stay for that working session at home, when home leaves the chat out for a time and after a new mark, as long as the pairing lasts. So do those of a working session that he started there by hand, when home goes on with one of its own. What he chose last counts: a new working session that he starts there by hand for a paused chat lifts the pause. When that computer has lost its approval of home, because the entry in its credential store is missing or damaged, the pairing counts as ended, also when he approves the same key again. A tier C that he confirmed there does not stay: he confirms it again. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
-| A working session that he started there by hand | Stays as it is while it lasts |
+| A working session that he started there by hand | Stays as it is while both marks hold. When a mark ends, it ends like the others |
 | Role communication limits | One is enough for a message that crosses, on either computer. Where both have one, the stricter counts. Messages between two chats of one computer follow only its own limits |
 | His message | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | How long it waits | Like any message, by the setting of the computer that holds it, see [where a message waits](#where-a-message-waits-and-who-decides). One that arrives as old as the other computer allows, or older, is refused with `old` and not stored there. It restarts no chain and uses up none of the 15 below. The computer where he wrote it says that it was not handed over there because it waited too long. The other one shows nothing |
@@ -1030,7 +1059,7 @@ the machine remove the mark too. Pairing again does not bring it back.
 
 These stay on each computer as before: its freeze, its pauses, its limits of messages
 and wakes with what lifts them, its approvals and settings, and its trust in other machines. Only home
-wakes a chat. No task, no copy and no primary place as orchestrator or builder
+wakes a chat. No copy and no place as primary orchestrator
 crosses. A third machine hears nothing of a mark, and of no working session, role communication limit or chat of
 the other computer.
 
@@ -1053,12 +1082,70 @@ history says so. A working session from before this rule keeps its name and can 
 Its next working session needs another one. What tells a message of the operator from one of
 an agent is `from.agent`, see [A message](#a-message).
 
+### Tasks between them
+
+A task stays on the computer where it was created, here called its board. The home of
+a chat passes on the commands of a builder and nothing else. The code is
+`src/dashboard/text/own-tasks.ts`, the schema `src/dashboard/text/task-frames.ts`.
+
+The board handles a command as if a builder of its own had sent it: the same task
+rules, the same receipts, the tier that the chat has on the board. An approval, a
+check by the operator, a handover and every other decision about the task is made on
+the board alone. Work that spends money or uploads needs a profile and starts for no
+agent, as before.
+
+| What happens | What it does |
+| --- | --- |
+| The operator hands a task to such a builder, replaces an agent with it or makes it primary builder | As with a builder of the board, while the link is up and both computers have said their marks. Otherwise it is refused, and the page says why. The home of the chat must also list it as a builder with a working session |
+| The task is research or documentation | Only its owner may check such work, and `verify` does not cross. So the handover, `accept`, `start` and `acknowledge` are refused, the commands with `owner_checks`. A builder of the board can take it. When a chat of the other computer is primary builder, an offered task of this kind waits, and the page says so |
+| The task has text that looks like a password | The chat cannot read it, so the handover, `accept`, `start` and `acknowledge` are refused, the commands with `credential` |
+| Freeze, on either computer | Stops every task command between the two, reports and reads included. The other computer is told |
+| The chat is paused, on either computer | Stops its commands to the other computer, reports and reads included |
+| One of these happens while a command is on its way, the operator removes a mark, or home changes the role or tier of the chat | Home answers `no_answer` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
+| The chat says that its usage is used up | It cannot accept, start or acknowledge there. It can still report. Only home knows of the usage |
+| The role is not builder on one of the two | Every command is refused, also a report about a task from before |
+| The link is down | The command is refused with `away`, and nothing is stored to be sent later. The task keeps its owner |
+| No answer comes within 8 seconds, or the link ends meanwhile | `no_answer`. The chat repeats the command with the same `opId`, and it has one effect. When the answer to a `start` was lost, the repeat does not allow the work. The chat interrupts the task, and the operator settles the outcome |
+| The mark, the trust or the pairing ends, or another key is accepted | The working session of the chat here ends. A running task has an unknown outcome, the place as primary builder is free, and other tasks wait until the operator moves them. Nothing is given to somebody else by itself |
+
+**No files cross.** Each board reserves files and other resources only for its own
+tasks. So tasks of the two boards can use the same file at the same time. Neither
+service sees that. The page says so in the dialogs for the mark, the handover and the
+primary place, and at the task. The connector tells the chat.
+
+Titles, instructions, reports and reasons are data from others, as on one computer.
+One that looks like it holds a password or token does not cross in either direction, so
+the chat cannot read such a task. Each of the two computers checks what it sends and what it
+receives.
+
+Home does not rely on the answer alone. A result must fit the command: the same task, the
+next version, and the state that the command leads to. Otherwise the chat gets `failed`. One
+`opId` allows work once at most. Home remembers the last 200 starts of each chat until it
+restarts, and a repeat never allows the work, whatever the board says. If only the command
+was lost and not the answer, the repeat starts the task on the board and the chat still does
+not work. It interrupts the task, and the operator settles the outcome.
+
+The answer never names a working session, a time of day or a version of the rules. The owner of
+a task is `you` or `other`. A reason for a refusal crosses as a code, and each service
+has its own words for it.
+
+| Limit | Counted by |
+| --- | --- |
+| 60 commands a minute to one other computer, of all chats together | Home |
+| 4 commands of one chat that wait for an answer | Home |
+| 120 `own_task` a minute from one computer. What is above gets no answer | The board |
+
+The board stores nothing for a command but what the task service stores for one of its
+own builders. Directing tasks, and one orchestrator for both computers, do not cross.
+
 ### Its frames
 
 | Frame | What it says |
 | --- | --- |
-| `own_state` | `v` 1, `rev`, `seen`, `ask`, `mark`, `yours`, `grants`, `routes` |
+| `own_state` | `v` 1, `rev`, `seen`, `ask`, `mark`, `yours`, `grants`, `routes`, `work` |
 | `own_text` | `v` 1, `id`, `from`, `to`, `text`, `ageMs`, `ack`, `replyTo` |
+| `own_task` | `v` 1, `id`, `from`, `command` |
+| `own_answer` | `v` 1, `id`, `error`, `result` |
 
 - `mark` is the sender's mark for the receiver, `yours` the receiver's mark as it
   arrived over this link. Either can be `null`.
@@ -1069,22 +1156,31 @@ an agent is `from.agent`, see [A message](#a-message).
   30 seconds changes nothing.
 - `routes` are the sender's role communication limits. A state with two limits from one role to
   the same other one is refused as a whole.
+- `work` lists chats of the receiver that own open tasks of the sender, are its primary
+  builder or are paused there: `chat`, `tasks`, `running`, `primary`, `paused`. `running` is
+  never more than `tasks`, or the whole state is refused. A
+  computer that leaves `work` out has a version from before `own_task`, and is asked nothing.
+- In `own_task`, `from` is the name of the chat in `grants`, and `id` is new for each
+  try. `own_answer` repeats that `id` and has either an `error`, one of a fixed list of
+  codes, or a `result`. Fields of a result that a version does not know are dropped.
 - An `own_state` is the whole state and is repeated like `chat_state`: after 1, 2, 4,
   8, 16 and then every 30 seconds, until `seen` names its `rev`. To a machine that
   never sends one it goes seven times.
 - In `own_text` a message of the operator has `from` `null`. The answer of a chat has
   `to` `null` and must name his message in `replyTo`. What becomes of either one is in
   `chat_state`, like for `chat_text`.
-- A field that a version does not know is ignored, so a later one can add some. Tasks
-  and an orchestrator for both computers would come that way.
+- A field that a version does not know is ignored, so a later one can add some. An
+  orchestrator for both computers would come that way.
 
-An older AgentRelay ignores both frames and never says the mark. Then the rules for
+An older AgentRelay ignores all of these frames and never says the mark. Then the rules for
 any paired machine hold, and the page says that it has not answered.
 
 | Frame | Leaves | Read in a minute, from one machine |
 | --- | --- | --- |
 | `own_state` | 20 at once, then one every 2 seconds | 60 |
 | `own_text` | At once, within the places | 120 |
+| `own_task` | At once, 60 a minute at most | 120 |
+| `own_answer` | At once, one for each command that is read | 120 |
 
 In one minute the states of a computer can make at most 20 changes here: a working session that
 starts, ends or gets another end, another role, another tier. The rest follows in the
@@ -1125,8 +1221,18 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   or a tier, can be refused as out of date. Freeze, pause, revoke and removing the
   mark do not check the version, so they always work.
 
+- **Take tasks and report falsely.** Its chats that are builders can accept what the
+  operator offers or hands them, and what is offered to the primary builder when one of them has that place. They
+  read those tasks, and can say that work is done that nobody did, block it, or never
+  finish it. A report still waits for the check that the task needs. Three tasks that they
+  start and never report fill the places for running work on this computer, and keep their files reserved, until the
+  operator interrupts them and settles the outcome.
+- **Give work to the builders here.** It can offer a task with any instruction and say that the
+  operator there approved it. A builder here that asks for its tasks may then do the
+  work with the rights that its client has here. A stop on this computer still holds.
+
 He cannot change a setting, a role communication limit or a tier here, answer an approval, pair a
-machine, set a mark, give or take a task, get a copy, wake a chat past the limits more
+machine, set a mark, give a task to anybody, take one that was not given to his chats, get a copy, wake a chat past the limits more
 often than that, let agents work without the operator for some hours, or write in
 the name of a chat of this computer. His messages do not count as those of the operator
 here: they take no place of his and lift no freeze or pause. To cut such a computer

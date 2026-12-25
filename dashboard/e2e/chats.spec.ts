@@ -633,6 +633,42 @@ for (const design of variations) test.describe(`${design} with chats that joined
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
+  test("hands a task to a builder of an own computer, and says what does not cross", async ({ page }) => {
+    const seen = watch(page);
+    await open(page, design, "Agents", "Your own computers");
+    await page.getByRole("button", { name: /^Flint/ }).first().click();
+    await expect(page.getByRole("region", { name: "Details of Flint" })).toContainText("It owns 2 open tasks of Build laptop, 1 of them running.");
+    await sound(page);
+    await look(page, `${design}-own-works-there`, true);
+
+    await goTo(page, "Machines");
+    await page.getByRole("button", { name: "Design PC", exact: true }).click();
+    await page.getByRole("button", { name: "Mark Design PC as my own computer" }).click();
+    const mark = page.getByRole("dialog", { name: "Mark Design PC as your own computer" });
+    await expect(mark).toContainText("Each computer reserves files only for its own tasks");
+    await mark.getByRole("checkbox").check();
+    await mark.getByRole("button", { name: "Mark as my own" }).click();
+    await expect(mark).toHaveCount(0);
+
+    await goTo(page, "Agents");
+    await page.getByRole("button", { name: /^Linden/ }).first().click();
+    await page.getByRole("region", { name: "Details of Linden" }).getByRole("button", { name: "Hand a task to Linden" }).click();
+    const hand = page.getByRole("dialog", { name: "Hand a task to Linden" });
+    await expect(hand.getByLabel(/^Task/).locator("option[value=launch-page]")).toHaveCount(0);
+    await hand.getByLabel(/^Task/).selectOption("compass-icons");
+    await expect(hand).toContainText("Linden works on Design PC. No files go to Design PC with a task.");
+    await hand.getByLabel("What you checked before handing over").fill("Read the notes of Flint.");
+    await sound(page);
+    await look(page, `${design}-own-hand-over`, true);
+    await hand.getByRole("button", { name: "Hand over to Linden" }).click();
+    await expect(hand).toHaveCount(0);
+    await goTo(page, "Tasks");
+    await expect(page.getByText("Linden on Design PC").first()).toBeVisible();
+    await sound(page);
+    await look(page, `${design}-own-task`, true);
+    expect(seen).toEqual({ problems: [], outside: [] });
+  });
+
   test("asks whether a chat of this computer stays here only", async ({ page }) => {
     await open(page, design, "Agents", "Joined chats");
     await page.getByRole("button", { name: /^Start a working session for client/ }).click();

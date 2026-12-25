@@ -400,7 +400,48 @@ script that writes its own frames. What it can still do is in
 
 The page and the service give no such chat the primary place here, so these tests write it into the store. The task console, while the service is stopped, does not check it and is the way that remains.
 
-**Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
+**It works on tasks here.** What a lying computer can still do is to take what it is given and to report falsely.
+- own tasks liar: "it takes and reports as its own chat, false as that may be, and reaches no approval"
+- own tasks liar: "no command of another role has a shape, and none is answered"
+- own tasks liar: "it speaks for no chat but its own, by the names that this computer knows"
+- own tasks liar: "a tier, a role or a session that it claims gives it no more, and one that it takes away counts at once"
+- own tasks liar: "a freeze and a pause here stop it whatever it says, and its flood ends at the limit"
+- own tasks liar: "one frame that arrives many times has one effect"
+- own tasks liar: "after either mark is gone nothing of it is even answered"
+- own tasks liar: "a computer of a task that lies allows work only by the one answer to a start"
+- own tasks liar: "work that this computer stopped while a start was on its way is not allowed by the answer"
+- own tasks liar: "a working session that ends while a start is on its way gives no work"
+- own tasks liar: "a stop there while a start was on its way counts at home too"
+- own tasks liar: "one start allows work once, also when the board says it again after no answer"
+- own tasks liar: "an answer that does not fit the command is none"
+- own tasks liar: "text that looks like a password does not reach a chat from the other computer"
+- own tasks liar: "a password in a note of a computer that lies is not written into the task"
+- own tasks liar: "a role or tier that changed at home holds the commands until the board knows it"
+- own tasks liar: "another computer of the operator cannot answer for the one that was asked"
+- own tasks liar: "the limit of a minute is one for all chats of a home, and used up usage refuses all new work"
+- own tasks liar: "each chat of a home has its own four open commands"
+- own tasks liar: "a stop there or used up usage that is over before the answer comes counts all the same"
+- own tasks liar: "a mark that ends while a command is on its way says so to the chat"
+- own tasks liar: "a late refusal does not free a start of a chat that was stopped meanwhile"
+- own tasks liar: "a computer that says more tasks run than there are is not believed"
+- own tasks: "one that was started by hand after a revoke ends with the mark as well"
+- own tasks: "a cancellation is settled by the operator there, and nothing that a task can reserve makes it unreadable"
+- own tasks: "a chat that home gives another role is offered no primary place that the service refuses"
+- own tasks liar: "neither limit lets more through where one minute ends and the next begins"
+- own tasks: "a pause there outlasts the marks, and the chat hears of it when they are set again"
+- own tasks: "an agent whose kind a crash left unknown can always be paused"
+- own tasks liar: "a computer hears only of the work of its own chats"
+- own tasks liar: "whether a task is somebody else's is all that is said of its owner"
+- own tasks: "research and documentation, which only the owner may check, stay with a builder of the board"
+- own tasks: "a chat that its own computer does not list as a builder gets no task and no primary place"
+- own tasks: "a working session that was started by hand takes tasks under both marks, not above the tier of home, and ends with them"
+- own tasks: "without both marks no task crosses, whichever mark is missing"
+- own tasks: "the rules of the board hold for it: approvals there alone, tier B at most, no profile, no other role's command"
+- own tasks: "an answer that is lost: the repeat has one effect, and a start allows no work a second time"
+- own tasks: "a password in a note or in a task does not go to the other computer"
+
+**Not covered.** Two tasks of the two computers can use the same file, and neither service sees it. The page and the
+connector say so. When a message waits at a limit, only the page of the chat's computer says why and until
 when. The computer where he wrote says only that the message waits there.
 
 ## Holes that the reviews found

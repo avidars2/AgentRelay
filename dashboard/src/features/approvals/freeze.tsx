@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button } from "../../components/ui";
+import { ownComputers } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { waitingCount } from "../agents/reach";
 import { count, splitWork } from "./model";
@@ -30,7 +31,7 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
       <li><strong>Messages and wakes stop too.</strong> No message is handed to an agent and no chat is woken until you
         resume. New messages wait, and one that waits too long fails.</li>
       <li><strong>Reporting still works.</strong> Agents can report progress and results, and you
-        can check them.</li>
+        can check them.{ownComputers(seen).length > 0 && " Chats on your other computers cannot report before you resume, and the chats here get no answer about tasks there."}</li>
       <li><strong>Work in flight is not interrupted.</strong>{" "}
         {inFlight.length ? `The freeze leaves ${count(inFlight.length, "task")} in flight as ${inFlight.length === 1 ? "it is" : "they are"}: ${names(seen, "inFlight")}.`
           : "Nothing is in flight now."}{" "}
@@ -109,7 +110,7 @@ export function FrozenWork() {
   return <section className="callout ap-frozen" data-tone="warn" aria-label="Frozen work">
     <h2 className="ap-heading"><Snowflake aria-hidden="true" size={16} /> Everything is frozen</h2>
     <p>No new work is offered, accepted or started, no message is handed over and no chat is woken. Agents can still report, and work in flight
-      is not interrupted. It stays frozen until you choose Resume work.</p>
+      is not interrupted.{ownComputers(view).length > 0 && " Chats on your other computers cannot report before you resume."} It stays frozen until you choose Resume work.</p>
     <div className="ap-split">
       <WorkList title="In flight, not interrupted" tasks={inFlight} empty="Nothing is in flight." />
       <WorkList title="Held back until you resume" tasks={held} empty="No task is held back." />

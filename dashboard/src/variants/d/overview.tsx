@@ -101,7 +101,7 @@ function ChangeRow({ change: { key, task, title, entries, at } }: { change: Chan
 
 const quietShown = 7;
 function Quiet({ tasks }: { tasks: TaskView[] }) {
-  const { go, nameOf } = useWorkspace();
+  const { go, nameOf, ownerOf } = useWorkspace();
   const { view } = useMark();
   const order = ["working", "checking", "queued", "unsent"];
   const sorted = tasks.toSorted((a, b) => order.indexOf(columnOf(a)) - order.indexOf(columnOf(b)) ||
@@ -119,7 +119,7 @@ function Quiet({ tasks }: { tasks: TaskView[] }) {
   return <>
     <ul className="d-quiet">{sorted.slice(0, quietShown).map(task => <li key={task.id}>
       <button type="button" className="d-link" onClick={() => go("Tasks", { task: task.id })}>{task.title}</button>
-      <span className="text-muted">{task.owner ? nameOf(task.owner) : words.noOwner}</span>
+      <span className="text-muted">{task.owner ? ownerOf(task.owner) : words.noOwner}</span>
       <div>{task.phase === "running" ? <Progress value={task.progress} label={words.progressOf(task.title)} />
         : <span className="text-muted">{why(task)}</span>}
         {held(task) && <Chip tone="warn">{held(task)}</Chip>}

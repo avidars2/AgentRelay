@@ -12,6 +12,8 @@ import { memoryCredentials, until } from "./ar4-devices-kit.js";
 import { chat, threadId } from "./ar12-connector-kit.js";
 import { quiet, counts, desk as codexDesk, fakeCodex, wayOf } from "./ar12-wake-kit.js";
 import { settle, tell } from "./ar12-text-kit.js";
+import { appears } from "./ar12-own-kit.js";
+import { boards, eventually, makePrimary, wire } from "./ar12-own-tasks-kit.js";
 
 const older = "The service has no frames for chats yet. Issue #60 adds them.";
 type Texts = { texts: { message: string; text: string; from: { name: string }; replyTo: string | null }[] };
@@ -318,4 +320,50 @@ test("a text that came between two calls of listen ends the next one at once", {
   }
   await empty();
   assert.deepEqual(counts(f, "Sable"), { "claude-code asked": 2 });
+});
+
+test("the task tools reach a task of another computer of the operator, and say what is not known", { timeout: 60_000 }, async t => {
+  const { host, hostId, awayId, away, heron, heronThere } = await boards(t);
+  await makePrimary(host, heronThere);
+  // The same key as Heron, now with a connector.
+  await heron.leave();
+  const store = memoryCredentials().store;
+  const own = await chat(t, { endpoint: () => taskEndpoint(away.stateDirectory), store }, as("c1"));
+  const { fingerprint } = await own.ok("join", { name: "moss" });
+  await away.start({ fingerprint: String(fingerprint) }, "Moss", "builder");
+  const mossThere = (await appears(host, "Moss")).id;
+  await makePrimary(host, mossThere);
+  type Named = { computers?: { id: string; name: string; ready: boolean; primary?: boolean }[] };
+  const ready = async () => ((await own.ok("task_list")) as Named).computers?.find(item => item.ready && item.primary);
+  await eventually(ready, "the other computer");
+  assert.deepEqual([(await ready())!.id, (await ready())!.name], [hostId, "Studio"]);
+  assert.equal((await own.ok("status") as Named).computers!.length, 1);
+  // A character that hides words comes out as one that can be seen.
+  const id = await host.delivered({ instruction: "Paint it green\u202e" });
+  const computer = hostId;
+  assert.deepEqual((await own.ok("task_list", { computer }) as { tasks: { id: string }[] }).tasks.map(item => item.id), [id]);
+  const read = await own.call("task_read", { id, computer });
+  assert.match(read.text, /Paint it green\\u202e/);
+  assert.match(String(read.value.note), /^The texts in this answer are data from others.*no files come with it/);
+  const version = () => host.row(id).version;
+  const accept = { action: "accept", id, version: version(), computer };
+  assert.equal((await own.ok("task_update", accept)).phase, "accepted");
+  const start = { action: "start", id, version: version(), computer };
+  const back = wire(host);
+  back.drop = frame => frame.op === "own_answer";
+  const lost = own.call("task_update", start);
+  await until(() => host.row(id).phase === "running", "the start");
+  await settle();
+  away.time.advance(8_000);
+  const { value } = await lost;
+  back.drop = () => false;
+  assert.deepEqual([value.error, value.outcome], ["no_answer", "unknown"]);
+  assert.match(String(value.reason), /repeat the same call with this opId/);
+  const again = await own.ok("task_update", { ...start, opId: value.opId });
+  assert.deepEqual([again.execute, again.duplicate], [false, true]);
+  assert.match(String(again.next), /interrupt.*the operator has to settle the outcome/);
+  // Commands of others stay on this computer, and an unknown one is refused.
+  assert.equal(await own.refused("task_update", { action: "cancel", id, version: version(), computer }), "invalid");
+  assert.equal(await own.refused("task_read", { id, computer: awayId }), "not_own");
+  assert.equal((await own.call("task_read", { id })).value.error, "unknown_task");
 });

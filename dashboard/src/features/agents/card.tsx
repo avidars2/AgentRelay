@@ -54,7 +54,7 @@ export function AgentCard({ agent, detail = false, note }: {
   const shown = useShownAgent();
   const dragged = findAgent(view, dragging);
   const drop = useDrop(!!dragged && dragged.id !== agent.id && dragged.role === agent.role &&
-    (taskBar(view, dragged) === null || replacements(view, agent).includes(dragged)),
+    ((taskBar(view, dragged) === null && elsewhere(view, dragged) === null) || replacements(view, agent).includes(dragged)),
     () => start({ kind: "replace", agentId: agent.id, replacementId: dragged!.id }));
   const movable = sessionGate(view, agent).available;
   const unconfirmed = useUnconfirmed().has(agent.id);
@@ -88,6 +88,8 @@ export function AgentCard({ agent, detail = false, note }: {
       {agent.home?.paused && <Chip tone="warn">Paused there</Chip>}
       {agent.unlisted && <Chip tone="warn">Not listed there any more</Chip>}
       {waiting > 0 && <span>{count(waiting, "message")} waiting. {hereOnly(place)}</span>}</div>}
+    {!!agent.worksAt?.length && <p className="agent-meta agent-row"><Chip>Works for your other computer</Chip>
+      <span>{agent.worksAt.map(item => nameOf(item.machine)).join(", ")}</span></p>}
     {agent.keptHere && <p className="agent-meta agent-row"><Chip>Kept on this computer</Chip></p>}
     {detail && <p className="agent-meta">
       {agent.machine === null ? "Machine not reported" : nameOf(agent.machine)}

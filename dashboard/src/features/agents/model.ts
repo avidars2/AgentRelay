@@ -4,7 +4,7 @@ import {
   roles, type Agent, type Capability, type Intent, type Role, type TaskView, type WorkspaceView
 } from "../../contracts";
 import { describeIntent } from "../../shared/describe";
-import { onlySupporting, primaryBar, taskBar } from "../../shared/elsewhere";
+import { elsewhere, onlySupporting, ownerChecks, primaryBar, taskBar } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
 
 export const position = (role: Role, primary: boolean) => `${primary ? "primary" : "supporting"} ${role}`;
@@ -42,7 +42,7 @@ export function sessionGate(view: WorkspaceView, agent: Agent): Capability {
   }
   return { available: true };
 }
-// Only a builder of this computer or a guest owns handed-over work.
+// Only a builder owns handed-over work: of this computer, a guest, or of another computer of the operator.
 export function takeoverGate(view: WorkspaceView, agent: Agent): Capability {
   const reason = taskBar(view, agent) ?? (agent.role === "builder" ? null : "Only a builder can take over a task.");
   return reason ? { available: false, reason } : sessionGate(view, agent);
@@ -119,7 +119,7 @@ export function roleImpact(view: WorkspaceView, agent: Agent, role: Role, primar
 }
 
 // A new session becomes primary only when no primary of its role has an
-// active session. A chat on another computer becomes primary only as reviewer:
+// active session. A chat on another computer starts as primary only as reviewer:
 // whoever holds another place keeps it, also after an ended session.
 export function startPosition(view: WorkspaceView, role: Role, away = false) {
   if (away && onlySupporting[role]) return { becomesPrimary: false, demoted: null, stays: holder(view, role, "") };
@@ -139,10 +139,11 @@ export function promotion(view: WorkspaceView, role: Role, replaced: Agent) {
 
 // Agents of the same role. An agent that changed its role can still direct or
 // own open tasks from before, so whoever may take those over is listed too.
-// A chat on another computer takes no task, so it is listed only where it can
-// take the place of the primary reviewer.
+// A chat on another computer directs nothing here, and it takes tasks only from
+// another computer of the operator. Otherwise it is listed only where it can take
+// the primary place.
 export const replacements = (view: WorkspaceView, agent: Agent) =>
-  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) && (taskBar(view, other)
+  view.agents.filter(other => other.id !== agent.id && hasActiveSession(view, other) && (taskBar(view, other) || (other.role === "orchestrator" && elsewhere(view, other) !== null)
     ? other.role === agent.role && mayLead(view, other, other.role) && !!promotion(view, other.role, agent).becomesPrimary
     : other.role === agent.role || transferable(view, agent, other.role).length > 0));
 // Whether the operator can make this agent the primary one of a role.
@@ -152,9 +153,9 @@ export const mayLead = (view: WorkspaceView, agent: Agent, role: Role) =>
 // Never work that the builder directs itself.
 export const handoffTargets = (view: WorkspaceView, task: TaskView) =>
   view.agents.filter(agent => agent.role === "builder" && agent.id !== task.owner &&
-    agent.id !== task.origin && hasActiveSession(view, agent) && !taskBar(view, agent));
+    agent.id !== task.origin && hasActiveSession(view, agent) && !taskBar(view, agent, task));
 export const handoffTasks = (view: WorkspaceView, target: Agent) =>
-  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id);
+  view.tasks.filter(task => isOpen(task) && task.owner !== null && task.owner !== target.id && task.origin !== target.id && taskBar(view, target, task) !== ownerChecks);
 // Why the service will probably refuse to move this task now. It still decides.
 export function handoffCaution(view: WorkspaceView, task: TaskView) {
   if (view.frozen) return "Everything is frozen. No work is handed over until you resume.";
@@ -167,7 +168,7 @@ export function moveCaution(view: WorkspaceView, task: TaskView, next: Agent) {
   if (next.role === "orchestrator") {
     return task.owner === next.id ? `${next.name} owns this task, so it cannot direct it.` : null;
   }
-  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : handoffCaution(view, task);
+  return task.origin === next.id ? `${next.name} directs this task, so it cannot own it.` : taskBar(view, next, task) ?? handoffCaution(view, task);
 }
 
 // Messages to a role that still wait follow the role to its new primary. What

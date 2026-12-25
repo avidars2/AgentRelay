@@ -12,11 +12,11 @@ const groups: [keyof Live, string][] = [
 ];
 
 function Row({ task, selected, stop }: { task: TaskView; selected: boolean; stop: boolean }) {
-  const { view, asOf, nameOf } = useWorkspace();
+  const { view, asOf, ownerOf } = useWorkspace();
   const { enter } = useInspect();
   const running = task.phase === "running" && !task.hold;
   const state = waitsFor(view, task);
-  const owner = task.owner === null ? "No owner" : nameOf(task.owner);
+  const owner = task.owner === null ? "No owner" : ownerOf(task.owner);
   // Progress does not move this time, so for running work it is how long it runs.
   const since = span(asOf - task.changedAt);
   const label = [task.title, running ? task.progress === null ? "Working, progress not reported" : `Working, ${task.progress}%`

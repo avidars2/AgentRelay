@@ -20,6 +20,7 @@ import {
 import type { Stop } from "./client-frames.js";
 import { limiter, pacer } from "./frames.js";
 import type { OwnComputers } from "./own.js";
+import type { OwnTasks } from "./own-tasks.js";
 import { isOwnFrame, machineOfOperator, operatorAt, ownFrame, ownTextsPerHour, type OwnText } from "./own-frames.js";
 import type { Kinds } from "./router.js";
 import type { TextRules } from "./rules.js";
@@ -124,7 +125,7 @@ type OpenText = { id: string; message: number; agent: string; state: string; rea
 const token = () => randomUUID().replaceAll("-", "");
 const nothing = (): Sent => ({ content: "", rev: token(), tries: 0 });
 
-export function createMachineChats({ db, devices, rules, kinds, own, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, together,
+export function createMachineChats({ db, devices, rules, kinds, own, ownTasks, stopOf, standingOf, primary, frozen, ownClaims, isConnected, connect, together,
   changed, clock, timers }: {
   db: DatabaseSync;
   devices: DeviceService;
@@ -132,6 +133,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
   kinds: Kinds;
   // Which machine is the operator's own as well, and what that changes.
   own: OwnComputers;
+  // Task commands between such machines. Absent: none is taken.
+  ownTasks?: OwnTasks;
   // Why an agent gets no text and can send none now, by the rules here.
   stopOf(agent: string): Stop | null;
   // What sessions, routes, tiers and pauses here say about a stored text.
@@ -695,6 +698,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
     syncing = true;
     try {
       own.sync();
+      ownTasks?.sync();
       for (const [machine, peer] of [...peers]) {
         relist(machine, peer);
         plan(machine, peer);
@@ -756,6 +760,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
       if (!peer) return;
       peers.delete(machine);
       own.down(machine);
+      ownTasks?.down(machine);
       for (const { timer } of [peer.list, peer.state]) if (timer !== undefined) timers.clear(timer);
       together(() => {
         for (const entry of peer.chats.values()) entry.disconnect?.();
@@ -775,7 +780,9 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         if (body.op === "own_state") own.receive(machine, body);
         else {
           const parsed = ownFrame.safeParse(body);
-          if (parsed.success && parsed.data.op === "own_text") takeOwn(machine, from, parsed.data);
+          if (!parsed.success || parsed.data.op === "own_state") return true;
+          if (parsed.data.op === "own_text") takeOwn(machine, from, parsed.data);
+          else ownTasks?.receive(machine, parsed.data);
         }
         return true;
       }
@@ -835,6 +842,7 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
 
     close() {
       closed = true;
+      ownTasks?.close();
       own.close();
       stopListening();
       for (const { list, state } of peers.values()) for (const { timer } of [list, state]) if (timer !== undefined) timers.clear(timer);

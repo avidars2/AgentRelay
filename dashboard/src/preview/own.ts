@@ -17,9 +17,14 @@ export function reportOwn(state: State) {
     const here = !!machine.own?.here;
     const before = machine.own?.counts;
     const there = machine.connected && machine.trust === "paired" ? marked.includes(machine.id) : null;
-    machine.own = { here, there, counts: here && there === true,
+    machine.own = { here, there, counts: here && there === true, ...here && there === true && { tasks: true as const },
       agreed: here && (there ?? !!machine.own?.agreed) };
     if (!before && machine.own.counts) join(state, machine);
+  }
+  // Work there is known only while that computer says it.
+  for (const agent of view.agents) {
+    const works = agent.worksAt?.filter(item => view.machines.find(machine => machine.id === item.machine)?.own?.counts);
+    if (!works?.length || !agent.session) delete agent.worksAt; else agent.worksAt = works;
   }
 }
 

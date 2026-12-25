@@ -4,7 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
-import { elsewhere, leftOut, notKnown, noTasks, unsure } from "../../shared/elsewhere";
+import { elsewhere, filesApart, leftOut, notKnown, ownerChecks, taskBar, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
@@ -152,9 +152,9 @@ const Quote = ({ label, children }: { label: string; children: ReactNode }) =>
 function Impact({ action, task, seen, inputs }: {
   action: TaskAction; task: TaskView; seen: WorkspaceView; inputs: Inputs;
 }) {
-  const { nameOf } = useWorkspace();
+  const { ownerOf } = useWorkspace();
   const title = `“${task.title}”`;
-  const owner = task.owner === null ? "the owner" : nameOf(task.owner);
+  const owner = task.owner === null ? "the owner" : ownerOf(task.owner);
   const active = task.activeRevision;
   const titles = (tasks: TaskView[]) => tasks.map(item => `“${item.title}”`).join(", ");
   const held = dependents(seen, task);
@@ -169,11 +169,14 @@ function Impact({ action, task, seen, inputs }: {
       const waiting = waitingOn(seen, task).map(id => findTask(seen, id)?.title ?? id);
       will.push(builder ? `Offers ${title}, revision ${task.revision}, to ${builder.name}, the primary builder.`
         : `Offers ${title}, revision ${task.revision}, to the primary builder. No primary builder is in this view, so nobody may take it yet.`);
-      if (builder && elsewhere(seen, builder)) {
-        will.push(`${builder.name} joined on ${elsewhere(seen, builder)}. ${noTasks} This one stays offered until you make another builder primary.`);
+      const place = builder ? elsewhere(seen, builder) : null;
+      const bar = builder && place !== null && taskBar(seen, builder, task);
+      if (builder && bar) {
+        will.push(`${builder.name} joined on ${place}. ${bar} This one stays offered until ${bar === ownerChecks ? "you make a builder on this computer primary" : "then, or until you make another builder primary"}.`);
       } else if (builder && builder.state !== "waiting" && builder.state !== "working") {
         will.push(`${builder.name} is “${agentStatus(builder).label}” now and may not answer soon.`);
       }
+      if (builder && place !== null && !bar) will.push(`${builder.name} works on ${place}. ${filesApart(place)}`);
       if (builder && unsure(seen, builder)) will.push(notKnown);
       will.push("The task shows “Offered” until the builder accepts it. Delivery alone is not acceptance.");
       wont.push("No work starts. The builder accepts first, and work that needs approval asks you again.");
@@ -268,9 +271,11 @@ function Impact({ action, task, seen, inputs }: {
       will.push(`Moves ${title} from ${owner} to ${next?.name ?? "the builder you choose"}.`);
       will.push("The new owner must acknowledge it before work continues. Until then the task shows “Changed, awaiting owner”.");
       will.push("Approval for the work is asked again.");
+      const there = next ? elsewhere(seen, next) : null;
+      if (next && there !== null) will.push(`${next.name} works on ${there}. ${filesApart(there)}`);
       wont.push(`Instruction, revision ${task.revision}, prerequisites and reserved resources stay the same.`);
       wont.push(`${owner} keeps its role and its other tasks.`);
-      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." + leftOut(seen)}>
+      extra = <Field label="New owner" hint={"Builders with a working session, other than the owner and the directing agent." + leftOut(seen, task)}>
         <select required value={inputs.target} onChange={event => inputs.setTarget(event.target.value)}>
           <option value="">Choose a builder</option>
           {targets.map(agent => <option key={agent.id} value={agent.id}>{agentLine(seen, agent)}</option>)}

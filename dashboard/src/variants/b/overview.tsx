@@ -121,7 +121,7 @@ function Waiting({ tasks }: { tasks: TaskView[] }) {
 }
 
 function Results({ limit }: { limit: number }) {
-  const { view, go, nameOf } = useWorkspace();
+  const { view, go, nameOf, ownerOf } = useWorkspace();
   const { done, also } = results(view);
   if (!done.length && !also) return null;
   const more = done.length - limit;
@@ -132,7 +132,7 @@ function Results({ limit }: { limit: number }) {
         <span className="b-row-text"><strong>{task.title}</strong>{" "}
           <span className="b-quiet b-clip">{task.report ?? "No report was recorded."}</span></span>{" "}
         <span className="b-row-end"><Chip tone="ok">Done</Chip>{" "}<span className="b-quiet">
-          {task.owner ? `${nameOf(task.owner)}, ` : ""}{ago(view, task.changedAt)}</span></span>
+          {task.owner ? `${ownerOf(task.owner)}, ` : ""}{ago(view, task.changedAt)}</span></span>
       </button></li>)}</ul>}
     {rest && <p className="b-aside">{capital(rest)}.{" "}
       <button type="button" className="b-link" onClick={() => go("Tasks")}>See all tasks</button></p>}
