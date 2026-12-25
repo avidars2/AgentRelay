@@ -44,11 +44,18 @@ test("without the kind, what the chat says or the reason of the service still na
   expect(elsewhere(view, { machine: null, claims })).toBeNull();
 });
 
-test("an absent kind is not read as this computer while the other one is not linked", () => {
+test("an absent kind is not read as this computer while nothing shows that the chat is a guest", () => {
   const view = fixture("Normal day");
   const silent = { machine: "remote", claims: null, messaging: { available: true } } as const;
-  // Linked: the service knows it and refuses.
-  expect(unsure(view, silent)).toBe(false);
+  // Connected itself: a chat of another computer has its kind before that, so this is a guest.
+  expect(unsure(view, { ...silent, state: "waiting" })).toBe(false);
+  // Linked, but its list has not arrived yet, or it does not name this chat any more.
+  const away = { ...silent, state: "offline" } as const;
+  expect(unsure(view, away)).toBe(true);
+  expect([taskBar(view, away), primaryBar(view, away, "builder"), primaryBar(view, away, "orchestrator"),
+    primaryBar(view, away, "reviewer")]).toEqual([notKnown, notKnown, notKnown, null]);
+  expect(unsure(view, { ...away, kind: "guest" })).toBe(false);
+  expect(unsure(view, { ...away, machine: "studio" })).toBe(false);
   view.machines.find(item => item.id === "remote")!.connected = false;
   expect(unsure(view, silent)).toBe(true);
   expect(unsure(view, { ...silent, machine: null })).toBe(true);

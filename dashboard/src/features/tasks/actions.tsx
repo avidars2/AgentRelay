@@ -4,7 +4,7 @@ import type { IntentBody, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
-import { elsewhere, leftOut, noTasks } from "../../shared/elsewhere";
+import { elsewhere, leftOut, notKnown, noTasks, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
@@ -174,6 +174,7 @@ function Impact({ action, task, seen, inputs }: {
       } else if (builder && builder.state !== "waiting" && builder.state !== "working") {
         will.push(`${builder.name} is “${agentStatus(builder).label}” now and may not answer soon.`);
       }
+      if (builder && unsure(seen, builder)) will.push(notKnown);
       will.push("The task shows “Offered” until the builder accepts it. Delivery alone is not acceptance.");
       wont.push("No work starts. The builder accepts first, and work that needs approval asks you again.");
       if (waiting.length) wont.push(`Work also waits for: ${waiting.join(", ")}.`);
