@@ -1136,7 +1136,8 @@ the merge: after a new password, an old row of a browser, put back into the data
 in again. What changed after the two:
 
 - The seal of a browser with a password also covers the number of the password. When the entry
-  of the password is missing in the credential store, those browsers are suspended.
+  of the password is missing in the credential store, those browsers are suspended, and the
+  suspension also takes away their proof.
 - The fifth wrong try locks and is logged also when its connection has gone, the hash fails or
   the database cannot be written. A right password whose connection has gone costs no try.
 - One password of a browser waits for its hash at a time, and five of all browsers. A new
@@ -1159,7 +1160,7 @@ suspended browser is looked at. The report of the step names them.
 Root typecheck passed. The full root suite ran once: 1,569 of 1,570 tests passed, and one was
 stopped at its limit of 60 seconds. It is a test of AR12 that is known to do so when the disk is
 slow ("a chat can answer his text also days later"). Its file alone passed with all 43 tests.
-Step 2 has 78 tests in three files. The dashboard was not touched and its tests were not run.
+Step 2 had 78 tests in three files then, and has 79 now. The dashboard was not touched and its tests were not run.
 
 Not run: a real passkey, any browser, the real credential store, Windows, a power cut. The
 changes after the review have had no review of their own. The owner has not tried the passkey

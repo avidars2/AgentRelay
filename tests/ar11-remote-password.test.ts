@@ -846,9 +846,36 @@ test("a browser that is suspended while access is on loses its seal with a new p
   of.vault.delete(names.pin(tablet));
   await of.restart();
   assert.equal(of.state.browser(tablet)!.state, "suspended");
-  assert.notEqual(of.state.browser(tablet)!.seal, "");
-  assert.deepEqual(await of.state.setPassword(next), ok);
-  assert.deepEqual([of.state.browser(tablet)!.seal, of.state.browser(tablet)!.provenAt, of.state.browser(laptop)!.seal === ""], ["", 0, false]);
+  // The start that missed its pin took the seal already.
+  assert.deepEqual([of.state.browser(tablet)!.seal, of.state.browser(tablet)!.provenAt], ["", 0]);
+  // One that stayed out after a revoke still has the seal of the old epoch.
+  const other = await kit(t, 4);
+  other.state.revoke();
+  await other.idle();
+  assert.deepEqual(await other.state.letBackIn([laptop]), ok);
+  assert.equal(other.state.browser(tablet)!.state, "suspended");
+  assert.notEqual(other.state.browser(tablet)!.seal, "");
+  assert.deepEqual(await other.state.setPassword(next), ok);
+  assert.deepEqual([other.state.browser(tablet)!.seal, other.state.browser(tablet)!.provenAt, other.state.browser(laptop)!.seal === ""], ["", 0, false]);
+});
+
+test("a browser that a start suspended stays out when its entry is back and its state is edited", async t => {
+  for (const [name, browser] of [[names.pass(1), laptop], [names.pin(phone), phone]] as const) {
+    const of = await kit(t);
+    const entry = of.vault.get(name)!;
+    assert.ok(of.state.browser(browser)!.provenAt > 0);
+    of.vault.delete(name);
+    assert.deepEqual(await of.restart(), ok);
+    assert.equal(of.state.browser(browser)!.state, "suspended");
+    of.vault.set(name, entry);
+    of.db.prepare("UPDATE dash_remote_browsers SET state='active' WHERE id=?").run(browser);
+    assert.deepEqual(await of.restart(), ok);
+    const { state, provenAt, seal } = of.state.browser(browser)!;
+    assert.deepEqual([state, provenAt, seal, of.inside().includes(browser)], ["suspended", 0, "", false], name);
+    // The second seal is whole, so the operator can let it back in, and it needs a new proof.
+    assert.deepEqual(await of.state.letBackOne(browser), ok);
+    assert.deepEqual([of.state.browser(browser)!.provenAt, of.inside().includes(browser)], [0, true]);
+  }
 });
 
 test("a password and its hash are overwritten when they are done with", async t => {

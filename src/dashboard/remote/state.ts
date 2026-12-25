@@ -374,10 +374,12 @@ export class RemoteState {
     this.#end = null;
     this.#plan();
     if (!unusable.length) return;
-    // Without its pin or a right seal one browser is out. The others are not.
+    // Without its pin or a right seal one browser is out. The others are not. The epoch stays,
+    // so the seal goes in the same write. Otherwise an edited state would bring the browser back
+    // once the missing entry is there again.
     const next = structuredClone(this.#stored);
     for (const browser of next.browsers) if (browser.state === "active" && unusable.includes(browser.id)) {
-      browser.state = "suspended";
+      Object.assign(browser, { state: "suspended", provenAt: 0, seal: "" });
       this.guard.changed(browser.id);
     }
     // When this is not saved, the next start finds the same.
