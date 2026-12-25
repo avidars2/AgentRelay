@@ -1,4 +1,5 @@
 // What device trust must refuse, keep bounded and keep out of sight.
+import "./no-store.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
@@ -115,9 +116,9 @@ test("nothing is read from a machine without trust and malformed peers are dropp
 
   // A name that peers would refuse to show is refused before anything starts.
   for (const name of ["", "x".repeat(65), "Studio\u0007Mac"]) {
-    assert.throws(() => createDeviceProvider({ db: a.db, self: { name, platform: null }, address: loopback }));
+    assert.throws(() => createDeviceProvider({ db: a.db, self: { name, platform: null }, address: loopback, credentials: a.vault.store }));
   }
-  assert.throws(() => createDeviceProvider({ db: a.db, self: { name: "Studio Mac", platform: null }, address: "8.8.8.8" }));
+  assert.throws(() => createDeviceProvider({ db: a.db, self: { name: "Studio Mac", platform: null }, address: "8.8.8.8", credentials: a.vault.store }));
 });
 
 test("a peer that stalls before it is linked is cut off after five seconds", { timeout: 30_000 }, async t => {

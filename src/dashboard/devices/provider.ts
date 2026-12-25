@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Capability, DenialCode, HistoryPage, HistoryQuery, Intent, Machine, Outcome } from "../../../dashboard/src/contracts.js";
 import type { DeviceProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { localAddress } from "../../lan-peer.js";
-import { CredentialFailure, pinName, platformCredentialStore, type CredentialStore } from "./credentials.js";
+import { CredentialFailure, pinName, type CredentialStore } from "./credentials.js";
 import {
   deviceIdentity, newIdentitySecret, newPinSecret, seal, sealed, shortFingerprint, type DeviceIdentity
 } from "./identity.js";
@@ -22,7 +22,8 @@ export type DeviceOptions = {
   self: { name: string; platform: Machine["platform"] };
   // Private IPv4 of the interface to listen and dial on.
   address: string;
-  credentials?: CredentialStore;
+  // No default, so only a caller that names the store of this computer reaches it.
+  credentials: CredentialStore;
   clock?: () => number;
   // Holds one reconnect deadline at most. Returns its cancel function.
   schedule?: (run: () => void, delayMs: number) => () => void;
@@ -188,7 +189,7 @@ class Devices implements DeviceService {
     if (!localAddress(options.address)) throw Error("Private IPv4 address required");
     // Peers drop a greeting with a name they would not show.
     if (!machineName.safeParse(options.self.name).success) throw Error("Invalid machine name");
-    this.credentials = options.credentials ?? platformCredentialStore();
+    this.credentials = options.credentials;
     this.clock = options.clock ?? Date.now;
     this.schedule = options.schedule ?? timer;
     this.log = entry => {
