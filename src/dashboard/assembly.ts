@@ -25,6 +25,8 @@ import { createTextChannel } from "./text/index.js";
 import { openRolePrompts } from "./text/role-prompts.js";
 import { createKinds, routeText } from "./text/router.js";
 import { createTextRules } from "./text/rules.js";
+// Only the types. The code is loaded where the option is there, and nowhere else.
+import type { Remote, RemoteOptions } from "./remote/index.js";
 import { createWakes, holdLimits, totalLimits, wakeLimits } from "./wake/index.js";
 import type { FindCodex } from "./wake/programs.js";
 
@@ -51,6 +53,8 @@ export type AssemblyOptions = Pick<HostOptions, "assets" | "port" | "bounds"> & 
   // Shows a new sign-in link to the operator, where the service was started.
   // Called when somebody asked for one. Absent: nobody can ask.
   showLink?: (link: string) => void;
+  // Remote access. Absent, nothing of it is loaded. No option of the shipped program sets it.
+  remote?: Omit<RemoteOptions, "clocks" | "timers">;
 };
 export type Assembly = Awaited<ReturnType<typeof assemble>>;
 
@@ -307,8 +311,16 @@ export async function assemble(options: AssemblyOptions) {
     for (const agent of messages.waiting().keys()) if (kinds.of(agent) === "client") clients.open(agent);
     wakes.review();
 
+    let remote: Remote | null = null;
+    if (options.remote) {
+      const { createRemote } = await import("./remote/index.js");
+      remote = createRemote({ ...options.remote, clocks: { wall: clock, steady: () => performance.now() }, timers });
+      // Before the host, which stops first and says goodbye through it.
+      started.push(remote.stop);
+    }
     // Last, so nobody is served before everything above is ready.
     const host = await createHost({
+      ...remote && { createRemote: remote.takeDoor },
       state, actions, clock, timers: options.timers, stateDirectory,
       assets: options.assets, port: options.port, bounds: options.bounds
     });
@@ -318,6 +330,7 @@ export async function assemble(options: AssemblyOptions) {
       const requests = await serveLinkRequests(stateDirectory, { clock, show: () => showLink(host.launch()) });
       started.push(requests.close);
     }
+    remote?.start();
 
     let stopped: Promise<void> | undefined;
     return {
@@ -329,6 +342,8 @@ export async function assemble(options: AssemblyOptions) {
       attachText,
       // When a text waits for a client, and what that client said about itself.
       onTextWaiting: clients.onWaiting, claimsOf: calls.claimsOf,
+      // The list of its browsers and how the connection stands. Never its door.
+      remote: remote && { knocks: remote.knocks, state: () => remote.state },
       // Repeated calls share one stop.
       stop: () => stopped ??= undo()
     };

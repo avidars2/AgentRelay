@@ -502,7 +502,9 @@ test("actions in frames are bounded, time out as unknown and leave no timer behi
   const far = open(session);
   const idle = time.pending;
   actions.answer = () => new Promise(() => {});
-  const ask = (id: number) => far.say({ type: "intent", id, body: JSON.stringify({ ...freeze, operationId: `op-${id}` }) });
+  // No freeze, which has places of its own.
+  const other = { ...freeze, kind: "cancel" };
+  const ask = (id: number) => far.say({ type: "intent", id, body: JSON.stringify({ ...other, operationId: `op-${id}` }) });
   for (const id of [1, 2, 3]) ask(id);
   const busy = await far.reply();
   assert.deepEqual([busy.id, busy.status, "status" in busy.body && busy.body.status, actions.calls.length], [3, 429, "denied", 2]);
@@ -517,7 +519,7 @@ test("actions in frames are bounded, time out as unknown and leave no timer behi
   assert.deepEqual([actions.calls.length, time.pending], [4, idle + 2]);
   far.hangUp();
   const next = open(begin());
-  next.say({ type: "intent", id: 6, body: JSON.stringify(freeze) });
+  next.say({ type: "intent", id: 6, body: JSON.stringify(other) });
   assert.deepEqual([(await next.reply()).status, actions.calls.length], [429, 4]);
   time.advance(defaults.actionMs);
   await turn();
@@ -527,13 +529,13 @@ test("actions in frames are bounded, time out as unknown and leave no timer behi
   // The session ends while the action runs. It happened, but this channel hears nothing more.
   let finish = () => {};
   actions.answer = () => new Promise(done => { finish = () => done({ status: "confirmed", duplicate: false, version: 1, summary: "Done." }); });
-  const other = open(session);
-  other.say({ type: "intent", id: 5, body: JSON.stringify(freeze) });
+  const again = open(session);
+  again.say({ type: "intent", id: 5, body: JSON.stringify(freeze) });
   await turn();
   door.end(session);
   finish();
   await turn();
-  assert.deepEqual(kinds(other.frames), ["snapshot 1", "bye expired"]);
+  assert.deepEqual(kinds(again.frames), ["snapshot 1", "bye expired"]);
 
   // The same when only the clock says that it is over. And a reply waits in the queue like any other frame.
   const last = begin();

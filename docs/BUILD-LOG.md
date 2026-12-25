@@ -1540,6 +1540,160 @@ Still open for the owner: whether the page should go on slowly after five slow v
 
 Next permitted step: the merge of this step into the epic.
 
+## 2026-12-25 · AR11.3 step 5: the service's side of the link
+
+Scope: step 5 of #48, on `feat/ar11-step5-service-link` for `epic/ar11`. The service can now hold a
+connection to the relay and serve browsers over it. The shipped program does not do so, and has no
+option for it.
+
+- `src/dashboard/remote/link.ts` is the one connection to the relay: challenge, claim, the list of knocks,
+  the beat, the way back after a loss and the bounds against a relay that keeps to no rule. It also decides
+  whose turn it is to send.
+- `src/dashboard/remote/index.ts` joins the link, the sealed channels of step 2 and the host's door. It checks
+  that the knock and the proven key belong to the same browser, gives out four places for each browser,
+  sends the beats until the door has started, and ends everything within two seconds of a stop.
+- `assemble({ remote })` turns it on. Without the option the folder is not loaded.
+- Of the 8 places for running actions one session has 2 at most. A freeze takes none of them: each session
+  has 2 places of its own for freezes, with no common limit. Ending a freeze counts as any other action.
+- The channel's end of step 2 now also tells how many messages wait and how many have left.
+
+Who may come in is not decided here. `createRemote` is given `arrived`, and without it every browser is
+refused. Enrolments are refused whatever is given. The sign-in of #49 is joined in a later step.
+
+Stricter than the design, or not settled by it:
+
+- An answer to a claim has 10 seconds. A goodbye behind a full window has 10 seconds too. After 429 the
+  service waits at least 5 seconds.
+- A changed list reaches the relay 2 seconds later at the most. In the service it holds at once.
+- A service that was replaced waits 5, 10, 20, 40 and 60 minutes. It never asks for the place of another
+  again until it is started anew. A 409 to a claim with takeover does not count as replaced.
+- The bounds are in the [protocol document](ar11/channel.md), "What the service allows a relay".
+
+A new test starts the built program as a child in every way that starts a service, with a file loaded
+first that makes every program start, outgoing connection, UDP socket and DNS question throw. Each run must
+show that the page and the sign-in work. Then no module of the remote folder may have been loaded, and nothing
+may have been refused. An added connection, an added listener and a loaded remote module each fail it.
+
+Four tests that read the sources changed on purpose, because they said that nothing uses these files yet. They
+now name the files that may.
+
+Checked: both typechecks are clean and `generate.py --check` found the same files. The step has 74 new tests
+in four files. Real sockets are on loopback with a free port. In a copy, 162 changes took out or weakened
+one protection each, and a test fails for 143. For the other 19 a second check stands behind the first, the
+library or Node does the same by itself, or the change cannot be seen from outside.
+
+The full root suite ran once: 1,700 of 1,702 passed. One failure was a new test of this step, over the goodbye
+described below for step 6. The test now gives the browser's end time to open what has arrived, and its file
+passed nine times in a row, four of them with ten busy processes beside it. The other was "a chat can answer
+his text also days later" of AR12, which hit its limit of 60 seconds. Its file alone passed, 43 of 43. The
+full suite was not run again after that change. All `ar11` tests were.
+
+### What the reviews changed
+
+The security review ran a hostile relay and the real one against this step and asked for two changes.
+
+- One enrolled browser could end the link for all others in about a second: nine connections with 120 bad
+  messages each pass 1,000 messages for browsers that are gone. **The bound is now 89,120 and departs from
+  row 6 of E5 of the design, which has 1,000.** It is derived in the code from the relay's own limits, as twice
+  the worst that 8 browsers can bring about. The attack is a test against the real relay.
+- A freeze could get 429 when four other browsers hung, or when two actions of its own browser did. Hence
+  the places for freezes above. The page at this computer is as before, and a test shows 8 at once.
+
+Smaller: the 409 above. A session begun for a line that ended before it came in is given back. A stop that
+runs out of time no longer logs a lost link. New tests cover the certificate and the TLS version of the second
+connection, a new key for a known knock, and a proxy in the environment.
+
+Checked after the merge of `epic/ar11` at abc5022: both typechecks are clean and `generate.py --check` found the
+same files. Nine tests are new. In a copy, 33 changes took out or weakened what this round touched, and a
+test fails for 31. The other two only keep memory from growing. The full root suite ran once: 1,780 of 1,785
+passed, with all of `ar11`. The five others are tests of AR12 in four files that wait for something, and each
+hit its time limit. The run took seven minutes, more than twice the one before it. One after another, the
+four files passed, 84 of 84.
+
+### For later steps
+
+- Step 6: a browser hears `tabs` as its first text when four of its pages are open. It is let in for
+  that goodbye alone.
+- Step 6: the browser's end opens frames in later turns, and its `closed()` drops those that have arrived and
+  are not open yet. So a sealed goodbye is lost when the socket closes right behind it, and the page sees a
+  lost line. A test here failed once in the full suite because of it. Step 6 has to open what has arrived
+  before it reports the close. This step does not change that file.
+- Step 7: the tests' relay in memory and its browser are in `tests/ar11-link-kit.ts`.
+- #49: `arrived` answers in the same turn. An answer that is a promise refuses the browser.
+
+Next permitted step: the review of this one.
+
+## 2026-12-25 · AR11.5 step 1: the rule for a remote browser
+
+Scope: the first step of #50, on `feat/ar11-50-step1-rule`, for `epic/ar11`. The owner allowed 11.5
+to be designed and built on that branch, and the brief says so now. Nothing in the program reaches
+this code.
+
+- `dashboard/src/shared/remote-role.ts` turns an action and a few facts into one of 61 moves. A
+  table says what each move needs: 8 are free, 6 need one proof and 47 are only at the machine. A
+  move that no decision of the owner names is at the machine.
+- `src/dashboard/remote/role.ts` reads those facts from the store at each question and keeps none.
+  A missing fact never makes a move free.
+- `proofs.ts` asks the rule at `prove_begin` and again at the door. An action without a proof passes
+  only when its move is free. A move that is free or at the machine gets no request for a proof.
+- A handoff names no policy version. So its request keeps the one of `prove_begin`, and any change
+  of a rule until the door ends the proof.
+- `secret.ts` can mask a text as the service masks a message. A request with a hidden part can be
+  rejected from afar and approved only at the machine.
+- Every refusal keeps the one general sentence. The reasons are written and nothing sends them yet.
+
+This takes away one of the four barriers of part 4: until now four actions passed, each with a proof.
+Three stay. The start file passes nothing on, the door has no rule by default, and no stored setting
+turns remote access on.
+
+Two of the facts differ from the prototype of the design, because the page shows more than the newest
+version of a task. The note beside a request can be older than that version, and a task without a
+title is called by its id. The rule looks at both.
+
+Checks on this revision: both typechecks pass, all 474 `ar11` tests, the full root suite with 1,719
+tests and none skipped, and all 1,158 unit tests of the dashboard. 35 faults were planted one at a
+time in copies of the built files, and the 16 new tests saw each of them.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled
+program, because nothing joins them yet.
+
+Until step 3 a resume with a proof still starts the chains again that a limit had stopped. Every
+message stays at the machine until then.
+
+Next permitted step: the security review of this revision.
+
+## 2026-12-25 · AR11.5 step 1: the fixes after the review
+
+Scope: the security review of `cd2bf70` and a second reading by another model, on the same branch,
+after `epic/ar11` with steps 5 and 6 of part 3 was merged into it.
+
+- An approval page names who asks and who gets the task. A name can look like a token, and then it is
+  masked from afar. Such a request is now approved only at the machine, as with a hidden text.
+- A builder whose computer is frozen counts as stopped, so handing its work on needs a proof. The
+  service forgets that freeze when the link to the computer ends. So a computer that is not linked
+  counts as "not known", and that needs a proof too.
+- `prove_begin` always keeps the policy version of that moment. It refuses an action that names
+  another version of the rules or of the task, also one that does not exist yet. A task that changed
+  after the proof is refused at the door.
+- New tests also cover a machine without trust in the view, a result report after an older note with a
+  secret, a session of tier C that ends between the prompt and the door, and a shared file that would
+  hand the rule on.
+- `AGENTS.md` and the roadmap say that part 5 is open as well.
+
+A rule or a task that changes after the proof now gives the general sentence. Before, the action layer
+could say that the rules had changed.
+
+Checks: both typechecks pass, all 561 `ar11` tests and all 1,806 tests of the full root suite, none
+skipped. In the run of the dashboard's unit tests 1,235 of 1,236 passed. The one that failed,
+"a live page never loads the preview", found an empty page after its limit of three seconds. Its file
+alone passes in 1.4 seconds, and no page loads the rule yet. 59 planted faults were each caught, one of
+them only after an assertion was added. Not run: a browser, a real passkey, the browser checks, Windows.
+
+The view has no field for a frozen computer yet, so the page calls such a handoff free and the service
+refuses it. Step 2 adds the field.
+
+Next permitted step: a look at these fixes, then step 2.
+
 ## 2026-12-25 · AR11.4 step 4a: enrolling a remote browser, on the service's side
 
 Scope: the first half of the fourth step of #49, on `feat/ar11-49-step4a-enrolment`, for
@@ -1635,6 +1789,11 @@ one test of the stored state was made stricter, and the 505 tests for `ar11` pas
 A check of these changes found one more gap. A damaged row that was found after a revoke, a lock or "off"
 left only starting over, because a second revoke or "off" wrote nothing. Now each of them lifts the lock in
 every mode, and access stays closed. An "i" or a "j" with one more dot counts as the plain letter when two
-names are compared. Two protections of this round that had no test have one. Seven faults were planted in what changed, and a test fails for each.
+names are compared. Two protections of this round that had no test have one. Seven faults were planted in
+what changed, and a test fails for each.
+
+With `epic/ar11` merged again, now with the service's side of the link and the rule for a remote browser,
+both typechecks passed, the full root suite passed with 1,856 tests, 611 of them for `ar11`, and the
+dashboard's 1,236 unit tests passed.
 
 Next permitted step: step 4b.
