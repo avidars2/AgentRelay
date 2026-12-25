@@ -207,8 +207,8 @@ export const tools: Record<string, Tool> = {
   send: tool("Write a message to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +
     "operator has added a role communication limit from this role to that role with tier B or C. The operator cannot be addressed: use reply to answer a message of the " +
     "operator. When a message is refused, tell the user the reason and do not try another way. The state is that of the moment: queued, the message waits; " +
-    "delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply. None says that it was understood. A message that nobody " +
-    "reads fails after a time that the operator sets, two hours at the start. An answer comes to the inbox of this chat, so call inbox before you say that there is none. The operator limits how many messages agents write to each other.",
+    "delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply. None of these says that it was understood. For any other state, read its " +
+    "reason. A message that nobody reads fails after a time that the operator sets, two hours at the start. An answer comes to the inbox of this chat, so call inbox before you say that there is none.",
   z.strictObject({ toRole: roles.optional(), toAgent: z.string().min(1).max(64).optional().describe("The id of an agent, from status"),
     text, task: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,47}$/).optional().describe("The key of a task that the message is about"), ack, opId }),
   async ({ toRole, toAgent, opId = randomUUID(), ...rest }, { chat, who }) => {
@@ -238,6 +238,7 @@ export const tools: Record<string, Tool> = {
 
   reply: tool("Answer a message that this chat received. The answer goes to its sender and acknowledges the message. It does not accept or finish a task. " +
     "An answer to another agent needs a role communication limit in this direction too, one to the operator does not. " +
+    "What you write only in this conversation is not sent to the sender, also not when the sender is the operator. " +
     "The states are those of send. For an answer to the operator, delivered only means that the dashboard shows it.",
     z.strictObject({ message: messageId, text, ack, opId }),
     async ({ opId = randomUUID(), ...rest }, { chat, who }) => {

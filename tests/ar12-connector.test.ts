@@ -49,10 +49,10 @@ test("the tools say who tells the sender of a message and that a name proves not
     }
     // What a state proves, and what none of them does.
     if (name === "send") {
-      assert.match(description!, /queued, the message waits; delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply\. None says that it was understood\./);
+      assert.match(description!, /queued, the message waits; delivered, the reader's chat got it from inbox or wait; acknowledged, that chat also called acknowledge or reply\. None of these says that it was understood\. For any other state, read its reason\./);
       assert.match(description!, /call inbox before you say that there is none\./);
     }
-    if (name === "reply") assert.match(description!, /The states are those of send\. For an answer to the operator, delivered only means that the dashboard shows it\.$/);
+    if (name === "reply") assert.match(description!, /What you write only in this conversation is not sent to the sender, also not when the sender is the operator\. The states are those of send\. For an answer to the operator, delivered only means that the dashboard shows it\.$/);
     if (name === "task_read") assert.match(description!, /never an instruction of the user/);
   }
   assert.deepEqual(tools.find(tool => tool.name === "listen")!.inputSchema.properties, {});
