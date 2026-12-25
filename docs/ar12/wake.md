@@ -241,9 +241,7 @@ The service starts a program of this computer to wake a Codex chat. It looks for
 
 1. The one named with `--codex` and its full path. Then no other is looked for, and it wakes every Codex chat.
    A plain name is looked for on the PATH only, with all checks below.
-2. `codex` in the folders of the PATH of the dashboard. The search stops at the first one that passes the checks and that no folder
-   of a chat keeps from being started. One that such a folder blocks stays on the page with the reason, and the next one behind it
-   is looked for. So a chat that puts a `codex` into its own folder on the PATH does not hide the real one.
+2. `codex` in the folders of the PATH of the dashboard.
 3. The one in the newest Codex extension of VS Code: `~/.vscode/extensions/openai.chatgpt-<version>-<system>/bin/<system>/codex`.
 4. The same for VS Code Insiders, in `~/.vscode-insiders/extensions`.
 
@@ -307,8 +305,8 @@ chat has said its folder, no `node` is taken from the checkout, where `npm run` 
 
 **What is read.** The names in the extension folders, the owner and permissions of what was found, and those version
 files. No search over the home folder, nothing else inside the extensions, and no state of Codex. Nothing is changed.
-The service looks at its start, at most once a minute while a Codex chat is connected and something happens, at once when the
-folders of chats have changed, and before each wake. Without a program it looks again after ten minutes at most while a message waits.
+The service looks at its start, at most once a minute while a Codex chat is connected and something happens, and
+before each wake. Without a program it looks again after ten minutes at most while a message waits.
 
 **What the page shows.** Under "Waking and chains" each program with its path, its version and where it was found,
 which folder of a chat keeps one from being started and whose it is, those that were refused with the reason, or that none was found and what to do. In the details of a

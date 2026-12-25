@@ -855,51 +855,24 @@ test("known limit: 32 folders of a chat are kept, the first ones, so a later one
   await until(ran, "the program in the 33rd folder");
 });
 
-test("a program planted where a chat works does not hide the next one on the PATH, and is never started", slow, async t => {
+for (const name of [undefined, "codex"]) test(`the search stops at a program on the PATH that the folder of a chat blocks, and wakes nobody, ${name ? "also with a plain name" : "by default"}`, slow, async t => {
+  // The order of the PATH protects too: whoever says a folder, or works there, brings no later program into use.
   const { home, real, program, plant, ran } = planted(t);
-  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
-  // The search of the service itself, also for a plain name after --codex.
-  for (const name of [undefined, "codex"]) {
-    const { f, join: joins } = await desk(t, "", real, codexNamed(name, { env: { PATH: path }, home, written: [] }) as FindCodex);
-    const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
-    assert.deepEqual(search(f)!.programs.map(item => item.program), [program]);
-    const before = real.runs().length;
-    const planting = plant("work/bin/codex");
-    quiet(f);
-    await tell(f, sable.id, "One");
-    await real.ran(before + 1);
-    // The page still names the one that was passed over, and why.
-    f.time.advance(minute);
-    await sable.who.reads();
-    await settle();
-    assert.deepEqual(search(f)!.programs.map(item => [item.program, item.blockedBy]), [[planting, [join(home, "work")]], [program, undefined]]);
-    assert.deepEqual(used(f, "Sable"), { program, from: "path", fits: false, insteadOf: planting });
-    rmSync(planting);
-  }
-  assert.equal(ran(), false);
-});
-
-test("a chat that says a folder with a program on the PATH keeps no other chat from waking through the next one", slow, async t => {
-  const { home, real, program, plant, ran } = planted(t);
-  const planting = plant("work/bin/codex");
-  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
-  const { f, join: joins } = await desk(t, "", real, codexNamed(undefined, { env: { PATH: path }, home, written: [] }) as FindCodex);
+  plant("later/codex");
+  const path = [dirname(program), join(home, "later"), nodeFolder].join(delimiter);
+  const { f, join: joins } = await desk(t, "", real, codexNamed(name, { env: { PATH: path }, home, written: [] }) as FindCodex);
   const iris = await joins("Iris", says("iris"), "reviewer");
-  assert.equal(used(f, "Iris")!.program, planting);
-  // At once, not a minute later, although the first search stopped at the planted one.
-  const sable = await joins("Sable", says("sable", undefined, join(home, "work")));
-  await settle();
-  assert.equal(used(f, "Iris")!.program, program);
-  assert.deepEqual(wayOf(f, "Iris"), { way: "wakes", reason: null });
+  await joins("Sable", says("sable", undefined, dirname(program)));
   quiet(f);
   await tell(f, iris.id, "One");
-  await real.ran(1);
-  // Also after a restart, when that chat is not there.
-  await iris.who.reads();
-  await sable.who.leave();
-  await f.restart();
-  assert.deepEqual(search(f)!.programs.map(item => item.program), [planting, program]);
+  // Also when the service has looked again.
+  f.time.advance(10 * minute);
+  await settle(200);
+  await real.ran(0);
   assert.equal(ran(), false);
+  assert.match(wayOf(f, "Iris").reason!, /in a folder where a chat works or has worked/);
+  assert.deepEqual(search(f)!.programs.map(item => [item.program, item.blockedBy]), [[program, [dirname(program)]]]);
+  assert.equal(used(f, "Iris"), undefined);
 });
 
 test("what the page says of a program is not from an earlier time when the same chats worked in the same folders", slow, async t => {

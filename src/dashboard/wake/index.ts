@@ -96,8 +96,6 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // What was found, and when it was last looked for.
   let found: Found = { programs: [], refused: [] };
   let lookedAt = 0;
-  // The folders of chats at that time.
-  let lookedWith = "";
   // How each program is started, with the folders of chats in startedWith. Every rebuild
   // of the view asks. find() forgets it, also right before a start.
   const started = new Map<string, ReturnType<typeof startOf>>();
@@ -176,15 +174,13 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // Where chats work now, and where they said before that they do.
   const working = (): Place[] => chats()?.workplaces() ?? [];
   const placesNow = () => [...working(), ...store.folders()];
-  const foldersIn = (places: readonly Place[]) => JSON.stringify([...new Set(places.map(({ folder }) => plain(folder)))].sort());
   // Looks for the programs again. They can move with an update.
   function find() {
-    const before = JSON.stringify(found), places = placesNow();
+    const before = JSON.stringify(found);
     lookedAt = clock();
-    lookedWith = foldersIn(places);
     started.clear();
     if (typeof codex === "string") found = { programs: [{ program: codex, from: "named", version: null }], refused: [], path: process.env.PATH ?? "" };
-    else if (codex) try { found = codex(places); } catch { found = { programs: [], refused: [] }; }
+    else if (codex) try { found = codex(); } catch { found = { programs: [], refused: [] }; }
     if (JSON.stringify(found) !== before) changed();
   }
   // The program that wakes this chat, or why there is none. The version that the
@@ -285,8 +281,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       running.delete(agent);
       end();
     }
-    // The search goes on behind a program in the folder of a chat, so other folders can change what it finds.
-    if ([...now.values()].some(({ route }) => route === "codex") && (clock() - lookedAt >= minuteMs || foldersIn(placesNow()) !== lookedWith)) find();
+    if (clock() - lookedAt >= minuteMs && [...now.values()].some(({ route }) => route === "codex")) find();
     quietAt = null;
     // When the workspace has less room than agents that wait, a text of the operator
     // goes first, because it is not held back and takes room. Then those with the
