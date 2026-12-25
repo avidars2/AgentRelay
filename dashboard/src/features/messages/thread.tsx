@@ -3,11 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Address, Delivery, Message, Section } from "../../contracts";
 import { AgentChip, Button, Chip, Empty, Unknown } from "../../components/ui";
 import { ago, span } from "../../shared/format";
+import { plainText } from "../../shared/plain-text";
 import { useWorkspace, writeHash, type Selection } from "../../shared/workspace";
 import { whyYoursWaits } from "../../shared/own-text";
 import { useCompose } from "./compose";
 import {
-  addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, plainText, reach, recipientLabel, roleWait, type Conversation
+  addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, recipientLabel, roleWait, type Conversation
 } from "./model";
 
 // A real link, so it can be copied or opened like any other.

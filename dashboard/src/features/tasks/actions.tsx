@@ -6,6 +6,7 @@ import { Menu } from "../../components/menu";
 import { Button, Field } from "../../components/ui";
 import { elsewhere, filesApart, leftOut, notKnown, ownerChecks, taskBar, unsure } from "../../shared/elsewhere";
 import { agentStatus, hasCutMark, isCut, taskStatus } from "../../shared/format";
+import { asWritten } from "../../shared/plain-text";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import {
   actionLabel, agentLine, checkText, dependents, findAgent, findTask, handoffTargets, offered, offers,
@@ -73,7 +74,7 @@ function TaskActionDialog({ taskId, action, home, open, onOpenChange }: {
   const task = findTask(view, taskId);
   // Kept per task, so a long correction survives a closed dialog.
   const [instruction, setInstruction] = useDraft(`tasks.correct.${taskId}`,
-    task && !isCut(task.instruction) ? task.instruction : "");
+    task && !isCut(task.instruction) ? asWritten(task).instruction : "");
   const [outcome, setOutcome] = useState<ReconcileOutcome | null>(null);
   const [closeAs, setCloseAs] = useState<"failed" | "superseded" | null>(null);
   const [target, setTarget] = useState("");
@@ -116,7 +117,7 @@ function intent(action: TaskAction, task: TaskView, seen: WorkspaceView, evidenc
     case "verify": case "resolve": return { kind: action, evidence, ...at };
     case "correct": {
       const instruction = inputs.instruction.trim();
-      return instruction && instruction !== task.instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
+      return instruction && instruction !== asWritten(task).instruction && !hasCutMark(instruction) ? { kind: action, instruction, ...at } : null;
     }
     case "reconcile": {
       const found = reconcileChoices(task, "").find(choice => choice.outcome === inputs.outcome);
@@ -201,7 +202,7 @@ function Impact({ action, task, seen, inputs }: {
         {task.alternative !== null && <><Quote label="Competing instruction">{task.alternative}</Quote>
           <Button gate={isCut(task.alternative) ? { available: false,
             reason: "The competing text is not complete here, because it is too long for this view. Write the full instruction." }
-            : undefined} onClick={() => inputs.setInstruction(task.alternative ?? "")}>Use the competing text</Button></>}
+            : undefined} onClick={() => inputs.setInstruction(asWritten(task).alternative ?? "")}>Use the competing text</Button></>}
         {isCut(task.instruction) && <p className="callout" data-tone="warn">The current instruction is longer than this
           view can show, so it is not copied below. Write the full new instruction.</p>}
         <Field label={`New instruction, revision ${task.revision + 1}`}

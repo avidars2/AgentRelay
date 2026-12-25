@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 import type { Message } from "../../contracts";
 import { fixture } from "../../fixtures";
+import { plainText } from "../../shared/plain-text";
 import { held } from "../../shared/held";
 import {
-  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, plainText, reach,
+  addressKey, addressLabel, barrier, complete, conversations, countDeliveries, deliveryText, excerpt, kindText, reach,
   recipientLabel, roleWait
 } from "./model";
 

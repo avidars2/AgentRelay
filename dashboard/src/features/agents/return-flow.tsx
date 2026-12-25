@@ -5,6 +5,7 @@ import { Button, Facts, Field, Unknown } from "../../components/ui";
 import { useFollowUps, type After, type FollowUp } from "../../shared/follow-up";
 import { span, tierText } from "../../shared/format";
 import { operatorName } from "../../shared/own";
+import { asWritten } from "../../shared/plain-text";
 import { useWorkspace } from "../../shared/workspace";
 import { approvalsEnd } from "../approvals/parts";
 import { EndedWork } from "../machines/sessions";
@@ -140,7 +141,7 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
         <p><strong>The two fingerprints differ, and that is right.</strong> The key of a chat belongs to its name and its conversation. This
           is another conversation, so it has a new key. Any chat can say this name, so only the fingerprint tells you which chat
           this is.</p>
-        {readsAsOperator(old.name) && <p className="callout" data-tone="warn">{operatorName} Close this and start a working session with the form.</p>}
+        {readsAsOperator(asWritten(old).name) && <p className="callout" data-tone="warn">{operatorName} Close this and start a working session with the form.</p>}
         {others.length > 0 && <p className="callout" data-tone="warn">{count(others.length, "other chat")}{" "}
           {others.length === 1 ? "waits and says" : "wait and say"} the same name. Compare the fingerprint with care.</p>}
         {!still && !acted && <p className="callout" data-tone="warn" role="status"><strong>This changed after you opened it.</strong>{" "}
@@ -188,10 +189,10 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
     }}
     body={seen => {
       const client = clientOf(seen, action.clientId), old = findAgent(seen, action.agentId);
-      if (!client || !old || readsAsOperator(old.name) || !still || compared !== client.fingerprint) return null;
+      if (!client || !old || readsAsOperator(asWritten(old).name) || !still || compared !== client.fingerprint) return null;
       if (old.tier === "C" && agreedTo !== choice(seen, old)) return null;
       const wake = wakeOf(seen, old);
-      return { kind: "grant", clientId: client.id, name: old.name, role: old.role, tier: old.tier, durationMs,
+      return { kind: "grant", clientId: client.id, name: asWritten(old).name, role: old.role, tier: old.tier, durationMs,
         confirmed: old.tier === "C", ...wake && { wake }, ...(old.keptHere || client.keptBefore) && { keepHere: true }, policyVersion: seen.policyVersion };
     }} />;
 }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionDialog } from "../../components/action-dialog";
 import { Button, Facts, Field, TaskChip } from "../../components/ui";
 import { workKinds, type Capability, type Intent, type NewTask, type TaskView, type Work, type WorkspaceView } from "../../contracts";
+import { asWritten, plainText } from "../../shared/plain-text";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { detailId } from "./parts";
 
@@ -18,8 +19,11 @@ type Sent = { draft: Draft; before: string[] };
 // The one create that was sent and has no known result. It holds its own
 // operation, so it can be repeated also after its notice is gone.
 type Pending = Sent & { intent: Intent };
-const isResult = (task: TaskView, { draft, before }: Sent) => !before.includes(task.id) && task.revision === 1 &&
-  task.title === draft.title.trim() && task.instruction === draft.instruction.trim() && task.work === draft.work;
+const isResult = (task: TaskView, { draft, before }: Sent) => {
+  const { title, instruction } = asWritten(task);
+  return !before.includes(task.id) && task.revision === 1 && title === draft.title.trim() &&
+    instruction === draft.instruction.trim() && task.work === draft.work;
+};
 
 // The bounds of the service, so a mistake shows before the request is sent.
 const resourceName = /^[a-z0-9][a-z0-9._-]{0,47}$/;
@@ -169,10 +173,10 @@ export function NewTaskForm({ onClose }: { onClose?: () => void }) {
       <Field label="Milestone">
         <input maxLength={80} list={`${lists}m`} value={draft.milestone}
           onChange={event => set({ milestone: event.target.value })} /></Field>
-      <datalist id={`${lists}r`}>{names(view.tasks.map(task => task.repository)).map(name =>
-        <option key={name} value={name} />)}</datalist>
-      <datalist id={`${lists}m`}>{names(view.tasks.map(task => task.milestone)).map(name =>
-        <option key={name} value={name} />)}</datalist>
+      <datalist id={`${lists}r`}>{names(view.tasks.map(task => asWritten(task).repository)).map(name =>
+        <option key={name} value={name} label={plainText(name)} />)}</datalist>
+      <datalist id={`${lists}m`}>{names(view.tasks.map(task => asWritten(task).milestone)).map(name =>
+        <option key={name} value={name} label={plainText(name)} />)}</datalist>
     </div>
     <Field label="Reserved resources"
       hint="Names that no other running task may use, separated by spaces or commas. A build needs at least one.">

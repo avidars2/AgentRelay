@@ -4,6 +4,7 @@ import { elsewhere } from "../../shared/elsewhere";
 import { busyBefore, endedOf, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 import { reachOfYours } from "../../shared/own-text";
+import { plainText } from "../../shared/plain-text";
 
 // One conversation per address. A group is the same in any order.
 export const addressKey = (to: Address) =>
@@ -168,10 +169,3 @@ export function excerpt(text: string, limit = 90) {
   const line = text.replace(/\s+/g, " ").trim();
   return plainText(line.length > limit ? line.slice(0, limit - 1).trimEnd() + "…" : line);
 }
-
-// The text of a message as it can be read. Characters that show nothing or turn the
-// direction around are drawn as escapes, as in the connector, or the operator would read
-// something else than the chat does. Lines and tabs stay, and so do whole emoji.
-const hidden = /(?!\n|\t|\r\n|(?<=\p{Emoji})\ufe0f|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\ufe0f?)\u200d(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
-export const plainText = (text: string) => text.replace(hidden,
-  found => found.split("").map(unit => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0")).join(""));
