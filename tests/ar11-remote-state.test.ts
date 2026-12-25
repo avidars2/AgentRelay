@@ -12,7 +12,7 @@ import { spawnRun } from "../src/dashboard/devices/credentials.js";
 import { Permit, permitName } from "../src/dashboard/remote/permit.js";
 import { keptEvents, keptRemoved, RemoteRecords, type Browser } from "../src/dashboard/remote/records.js";
 import { entryNames, knockOf, pinSealHolds, pinSealOf, sealHolds, sealInput, sealOf } from "../src/dashboard/remote/secrets.js";
-import { addresses, id, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
+import { addresses, id, keyOf, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
 
 const both = [id(1), id(2)];
 const ok = { ok: true };
@@ -1861,7 +1861,7 @@ test("nobody can change a row or a ticket from outside", async t => {
   rows[0]!.key = "ff";
   rows[0]!.passkey!.key = "ff";
   rows.pop();
-  assert.deepEqual(of.state.browsers().map(({ key, passkey }) => [key, passkey?.key]), [["aa1", "spki1"], ["aa2", undefined]]);
+  assert.deepEqual(of.state.browsers().map(({ key, passkey }) => [key, passkey?.key]), [[keyOf(1), "spki1"], [keyOf(2), undefined]]);
   const watched = [id(1)];
   const ticket = of.state.guard.ticket(watched);
   watched[0] = id(2);
@@ -1892,7 +1892,7 @@ test("nothing of the program imports the remote folder yet", () => {
 test("no file of the remote folder gets the action layer or a store of the platform", () => {
   // The files that may name what the host hands out. Each later step adds its own on purpose.
   const mayName: Record<string, string[]> = {
-    createAccess: [], RelayDoor: [], DoorOptions: [], mayAct: [], MayAct: [], Proof: ["proofs.ts"], createRemote: []
+    createAccess: [], RelayDoor: ["browsers.ts"], DoorOptions: ["browsers.ts"], mayAct: ["browsers.ts"], MayAct: [], Proof: ["proofs.ts"], createRemote: []
   };
   // Comments may speak of the seams. Only the code counts.
   const code = new Map(here.map(file => [file, textOf(file).replace(/^\s*\/\/.*$/gm, "")]));
@@ -1901,7 +1901,11 @@ test("no file of the remote folder gets the action layer or a store of the platf
   }
   for (const [file, text] of code) {
     assert.doesNotMatch(text, /actions\s*\??\.?\s*\[?["'`]?\s*\.?\s*submit/, file);
-    assert.doesNotMatch(text, /\bactions\b|\bsubmit\b|ActionProvider|\/actions\//, file);
+    // One place gives the door what a proof was for. It has no other way to an action.
+    const given = text.match(/\bsubmit\b.*/g) ?? [];
+    assert.deepEqual(given, file.endsWith(`${sep}browsers.ts`)
+      ? ["submit(session, { value: action }, end => { tab.running.add(stop = end); }, given);"] : [], file);
+    assert.doesNotMatch(text, /\bactions\b|ActionProvider|\/actions\//, file);
     assert.doesNotMatch(text, /platformCredentialStore|keychainStore|dpapiStore|spawnRun|child_process/, file);
     assert.doesNotMatch(text, /node:(net|http|https|tls|dgram|http2)|from "ws"|\bfetch\(|\bWebSocket\b|\bconsole\b/, file);
   }

@@ -26,6 +26,8 @@ export const names = entryNames(self);
 export const addresses: Addresses = { page: "https://agents.example.com", relayAddress: "wss://agents.example.com", way: "attached" };
 export const id = (number: number) => number.toString(16).padStart(32, "0");
 export const minute = 60_000;
+// The key of an enrolled browser as its row has it.
+export const keyOf = (number: number) => number.toString(16).padStart(2, "0").repeat(32);
 
 export type Place = "permit" | "database" | "store";
 export type World = ReturnType<typeof world>;
@@ -218,7 +220,7 @@ export function world(t: TestContext, home = temporaryHome()) {
 }
 
 // Stands in for the enrolment, which does not exist yet: the pin and a sealed row.
-export function enrol(of: World, count: number, passkeyOf?: (number: number) => Passkey, tries = 2, bare = false) {
+export function enrol(of: World, count: number, passkeyOf?: (number: number) => Passkey, tries = 2, bare = false, key = keyOf) {
   const db = new DatabaseSync(join(of.home, "tasks.sqlite"));
   const records = new RemoteRecords(db);
   const { stored } = records.load();
@@ -227,7 +229,7 @@ export function enrol(of: World, count: number, passkeyOf?: (number: number) => 
   const passkey = (number: number) => number % 2 === 1 || !(stored.self.password || bare);
   for (let number = 1; number <= count; number++) {
     const pin = newSecret();
-    const row: Browser = { id: id(number), name: "Browser " + number, key: "aa" + number, method: passkey(number) ? "passkey" : "password",
+    const row: Browser = { id: id(number), name: "Browser " + number, key: key(number), method: passkey(number) ? "passkey" : "password",
       passkey: passkey(number) ? passkeyOf?.(number) ?? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
         eligible: true, backedUp: false } : null,
       enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number === 2 ? tries : 0,
@@ -243,12 +245,12 @@ export function enrol(of: World, count: number, passkeyOf?: (number: number) => 
 }
 
 // Remote access that is on, with this many browsers. on = false leaves it switched off.
-export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number; bare?: boolean } = {}) {
+export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number; bare?: boolean; key?: (number: number) => string } = {}) {
   const made = world(t);
   assert.deepEqual(await made.open().setUp(addresses), { ok: true });
   if (more.password) assert.deepEqual(await made.state.setPassword(more.password), { ok: true });
   made.abandon();
-  enrol(made, count, more.passkeyOf, more.tries, more.bare);
+  enrol(made, count, more.passkeyOf, more.tries, more.bare, more.key);
   const state = made.open();
   if (on) {
     assert.deepEqual(await state.turnOn(), { ok: true });

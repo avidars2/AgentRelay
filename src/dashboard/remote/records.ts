@@ -68,12 +68,31 @@ export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "retur
 export type Entry = { at: number; event: RemoteEvent; browser: string | null };
 
 export const keptEvents = 200;
+// What a browser can cause from far away, as often as it likes. Of each kind the newest ones
+// of each browser stay, as many as tries lead to a lock. So nobody pushes out what the
+// operator and the machine did, or what another browser did.
+const causedFromAfar: readonly RemoteEvent[] = ["wrong_password", "unchecked_password", "counter_went_back", "link_used_twice",
+  "session_not_ended"];
+export const keptOfOne = 5;
+// The entries that stay, oldest first. The two kinds of causes have keptEvents places each.
+export function keep<T extends Entry>(entries: readonly T[]): T[] {
+  const places = new Map<string, number>();
+  const stays = (group: string, most: number) => {
+    const taken = places.get(group) ?? 0;
+    if (taken < most) places.set(group, taken + 1);
+    return taken < most;
+  };
+  return entries.toReversed().filter(({ event, browser }) => causedFromAfar.includes(event)
+    ? stays(`${event} ${browser}`, keptOfOne) && stays("afar", keptEvents) : stays("here", keptEvents)).reverse();
+}
 export const keptRemoved = 50;
 
 const ids = /^[a-f0-9]{32}$/;
 // Far below what a number can hold exactly, so each one that is accepted can still rise.
 const highest = 2 ** 48;
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= highest;
+// A time that may be stored or signed. A row with any other one could not be read again.
+export const wholeTime = (time: number) => count(time) && time > 0;
 // Independent of the order of rows and fields.
 const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers].sort((a, b) => a.id < b.id ? -1 : 1)],
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
@@ -241,13 +260,18 @@ export class RemoteRecords {
     for (const { at, event, browser } of events) {
       this.run("INSERT INTO dash_remote_log(at, event, browser) VALUES(?,?,?)", at, event, browser);
     }
-    this.run("DELETE FROM dash_remote_log WHERE sequence <= (SELECT MAX(sequence) FROM dash_remote_log) - ?", keptEvents);
+    if (events.length) {
+      const all = this.entries(), stay = new Set(keep(all));
+      for (const entry of all) if (!stay.has(entry)) this.run("DELETE FROM dash_remote_log WHERE sequence = ?", entry.sequence);
+    }
     return true;
   }
 
-  log() {
-    return this.all("SELECT at, event, browser FROM dash_remote_log ORDER BY sequence")
-      .map(({ at, event, browser }) => ({ at: Number(at), event, browser }) as Entry);
+  log(): Entry[] { return this.entries().map(({ at, event, browser }) => ({ at, event, browser })); }
+
+  private entries() {
+    return this.all("SELECT sequence, at, event, browser FROM dash_remote_log ORDER BY sequence")
+      .map(({ sequence, at, event, browser }) => ({ sequence: sequence as bigint, at: Number(at), event, browser }) as Entry & { sequence: bigint });
   }
 
   // SQLite holds larger numbers than JavaScript, and reading one as a number throws.
