@@ -1,8 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 // What a request stands for once it presented the proof. The proof itself is
-// handed out once and never kept, only its digest.
-export type Session = { readonly expires: number };
+// handed out once and never kept, only its digest. The id is no secret and
+// says nothing about the proof. Receipts name the session by it.
+export type Session = { readonly id: string; readonly expires: number };
 type Held = { session: Session; key: Buffer };
 
 // 256 bits from the system generator, safe in a URL, a header and a
@@ -48,7 +49,7 @@ export function createSessions(options: {
       // The oldest session makes room. Its tabs are signed out.
       if (held.length >= options.limit) drop(held.slice(0, held.length - options.limit + 1));
       const proof = secret();
-      const session = { expires: clock() + options.sessionMs };
+      const session = { id: randomUUID(), expires: clock() + options.sessionMs };
       held.push({ session, key: digest(proof) });
       return { proof, session };
     },

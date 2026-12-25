@@ -3,7 +3,7 @@ import type {
   Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
 } from "../../../dashboard/src/contracts.js";
 import type {
-  ActionProvider, DeviceProvider, MessageProvider
+  ActionOrigin, ActionProvider, DeviceProvider, MessageProvider
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
@@ -249,12 +249,12 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     return owed.has(operationId) ? notFollowed : "";
   }
 
-  function local(intent: Local, request: string): Outcome {
+  function local(intent: Local, request: string, origin?: ActionOrigin): Outcome {
     let done: Done;
     try {
       done = tasks.batch(tx => {
         const result = perform(tx, intent);
-        ledger.record(intent, request, tx.now, result);
+        ledger.record(intent, request, tx.now, result, origin);
         return result;
       });
     } catch (error) {
@@ -284,7 +284,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
 
   // The provider acts first and the receipt follows, so both providers must
   // treat a repeated operationId as the same action.
-  async function delegated(intent: Delegated, request: string): Promise<Outcome> {
+  async function delegated(intent: Delegated, request: string, origin?: ActionOrigin): Promise<Outcome> {
     const unknown = (who: string): Outcome => ({ status: "unknown", message: `${who} did not answer. ${lookAgain}` });
     if (intent.kind === "message") {
       let to: string[];
@@ -298,7 +298,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       }
       const finish = (deliveries: Delivery[]) => deliveries.length
         ? store(intent, request, { summary: sent(deliveries), target: null,
-          result: { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) } }, false)
+          result: { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) } }, false, [], origin)
         : denied("failed", "The message service recorded nothing. Nothing was sent.");
       try {
         return finish(await within(() => messages!.send(intent, to), finish));
@@ -310,7 +310,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // The provider ends these itself, so afterwards nobody could name them.
     const before = sessionsOn(intent);
     const finish = (outcome: Outcome) => outcome.status !== "confirmed" ? outcome
-      : store(intent, request, { summary: outcome.summary, target: intent.machineId, result: {} }, outcome.duplicate, before);
+      : store(intent, request, { summary: outcome.summary, target: intent.machineId, result: {} }, outcome.duplicate, before, origin);
     try {
       return finish(await within(() => devices!.act(intent), finish));
     } catch {
@@ -331,7 +331,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
 
   // The receipt of something that a provider did. Also after the deadline: the operator
   // was told that the outcome is unknown, and the history then says what happened.
-  function store(intent: Delegated, request: string, done: Done, duplicate: boolean, before: string[] = []): Outcome {
+  function store(intent: Delegated, request: string, done: Done, duplicate: boolean, before: string[] = [], origin?: ActionOrigin): Outcome {
     let known;
     try {
       known = tasks.batch(tx => {
@@ -344,7 +344,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
           if (left.length) done.summary += ` ${left.length} working ${left.length === 1 ? "session" : "sessions"} ended.`;
           done.result.ended = [...new Set([...before, ...left])];
         }
-        ledger.record(intent, request, tx.now, done);
+        ledger.record(intent, request, tx.now, done, origin);
         return null;
       });
     } catch {
@@ -356,7 +356,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     return confirmed(intent, done.summary, duplicate);
   }
 
-  async function handle(input: unknown): Promise<Outcome> {
+  async function handle(input: unknown, origin?: ActionOrigin): Promise<Outcome> {
     const parsed = parseIntent(input);
     if ("problem" in parsed) return denied("invalid", parsed.problem);
     const { intent } = parsed;
@@ -381,7 +381,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     if (intent.kind === "device" && ["revoke", "accept_change", "disown"].includes(intent.action) && !sessions) {
       return denied("unavailable", `Working sessions on that machine could not be ended. ${noSessions} Nothing changed.`);
     }
-    if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request);
+    if (intent.kind !== "message" && intent.kind !== "device") return local(intent, request, origin);
 
     const first = waiting.get(intent.operationId);
     if (first) {
@@ -392,7 +392,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     if (waiting.size >= waitingLimit) {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }
-    const answer = delegated(intent, request);
+    const answer = delegated(intent, request, origin);
     waiting.set(intent.operationId, { request, answer });
     try {
       return await answer;
@@ -406,9 +406,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     audit: ledger.page,
     history: createActionHistory(ledger),
     // Never rejects. A fault that nobody expected is reported as unknown.
-    async submit(input) {
+    async submit(input, origin) {
       try {
-        return await handle(input);
+        return await handle(input, origin);
       } catch {
         return { status: "unknown", message: `The workspace service met a problem. ${lookAgain}` };
       }

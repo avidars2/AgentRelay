@@ -322,7 +322,7 @@ export async function assemble(options: AssemblyOptions) {
 
     let stopped: Promise<void> | undefined;
     return {
-      origin: host.origin, port: host.port, launch: host.launch,
+      origin: host.origin, port: host.port, launch: host.launch, access: host.access,
       // How many tasks were running when the last service ended.
       recovered: service.recovered,
       // The same parts for the channels to agents, which are no operator input.
