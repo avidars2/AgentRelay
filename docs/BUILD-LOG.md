@@ -1203,13 +1203,13 @@ The first test was whether `ws` answers an upgrade in the same turn, on a real s
 Taken for now, where document and design left it open:
 
 - No limit for each address, as the design decided. The bound is 256 connections in all that are no
-  WebSocket, and one more closes the oldest. So the relay never needs the address of a client.
+  WebSocket, and one more closes an old one. So the relay never needs the address of a client.
 - With a proxy, everything without `X-Forwarded-Proto: https` or `wss` is sent on to https, also a
   request without that header.
 - A target that names a host gets 421. An upgrade without a right key or version, or with a body, gets 400.
 - Each connection ends after its answer. The design had 5 seconds of idle time.
 
-Checked: 42 tests are new, in three files. They use real sockets on loopback with a free port. Some
+Checked before the reviews: 42 tests are new, in three files. They use real sockets on loopback with a free port. Some
 start the built `main.js` and `prepare.js` with an environment of their own. In a copy, 124 changes were made one at a time, and nearly all take a protection out or weaken it. A test
 failed for 114. The other ten have no test of their own:
 
@@ -1219,14 +1219,8 @@ failed for 114. The other ten have no test of their own:
   up is destroyed already, the library's limit for waiting pongs comes after the relay's own for pings,
   and the core ignores a report of a socket that has ended.
 - One byte less for the library's limit of a message gives the same close code.
-- Three are for errors that no test can bring about: one of the HTTP server while it listens, one of the
-  WebSocket server, and an exception while a request is decided.
-
-The full root suite ran once: 1,531 of 1,532 passed. "No key can be taken out of the browser's end" in
-`ar11-ends.test.ts` failed, here and on the epic without this step. It looks for `07` in an error with
-its stack, and the folder of this worktree has `07` in its name. In a copy in another folder all 311
-tests of the `ar11` files passed.
-`generate.py --check` found the same files.
+- Three are for errors that no test brought about: one of the HTTP server while it listens, one of the
+  WebSocket server, and an exception while a request is decided. The last has a test since the reviews.
 
 Not run: the container file, a real host, a proxy, TLS, a browser. The tests use a small
 made-up page. A real build was only read into memory and not shown. The memory of the relay under load was not measured.
@@ -1236,25 +1230,77 @@ Conditions for step 4b, if the owner wants it:
 - `answer()` in `server.ts` already takes a bare socket. The checks before it read only the request.
 - `/health` belongs to the relay as its own app and must not go along.
 
-Conditions for step 5:
+### What the reviews changed
 
-- The service asks for a challenge on a new connection each time, because the relay ends each one.
-- It must not ping more than ten times at once and once a second after that. The beat of the envelope
-  is enough.
-- Its upgrade request has no `Content-Length`. It sends one frame for each message.
-- A service that stops reading for some seconds can cost a busy browser its connection. The relay
-  pauses that browser, and what has piled up in the network then arrives at once. Above 524,288 bytes
-  that is more than its rate allows, and it gets 4103.
+A security review and a read by Gemini followed. The review said "ready with notes", with the first point
+below as the one condition for the merge.
 
-Conditions for step 6:
+- **One room key could fill the whole relay.** The 3,840 WebSockets were one pot, and connections that were
+  ending counted for no room. Now a room has at most 240 connections of browsers, with those that are
+  ending or have another channel version. One more gets 503. This closes a gap of step 3.
+- An upgrade must be HTTP/1.1. Versions 1.0 and 2.0 got a 101 before.
+- A browser that offers the workspace id as its knock gets 403 from the core. Before, `ws` refused it with
+  an HTML answer of its own. A listener in `websocket.ts` now keeps `ws` from writing any answer.
+- `main.ts` reads the limit of open files at the start and refuses less than 4,500. With too few files the
+  system drops connections before the relay hears of them. If the number cannot be read, one line says so
+  and the relay starts. The owner still looks at this one, as at the missing limit for each address and the
+  strict reading of `X-Forwarded-Proto`.
+- `listen()` fails after `stop()`, and `stop()` ends a `listen()` that is under way.
+- A flood of silent connections no longer cuts a page on its way. The oldest connection without an answer
+  goes first. When more than 128 have an answer on its way, the oldest of those goes. The reviews wanted
+  the first half alone. Measured with 255 answers that nobody read and a silent connection every 20 ms,
+  none of 20 late requests for a challenge got through that way. With the second half all 20 did.
+- WebSockets are counted in a set of their own. Two guards for sockets that have closed already were
+  added, though no run ever showed a need for them.
+- The sizes of the page's files are added up before any is read. Only files directly in `assets/` may be
+  cached for long, because only those get their names from the build.
+- `plain` is refused for a name that is not of this computer also when the page lies elsewhere.
+- The README names what a proxy must do, what is lost without the headers of the page, the open files and
+  BuildKit. The document says how the 24,576 bytes of a request are counted: that many are too much
+  already, and the `: ` and line ends do not count.
+- "No key can be taken out of the browser's end" in `ar11-ends.test.ts` failed in a folder with `07` in its
+  name, because it searched the stack. It now looks at every property of the error but the stack.
 
-- The page finds the relay and the rooms in its two tags. Its policy allows a connection to the
-  relay's WebSocket and to nothing else, so also not to the page's own origin over http.
-- `createRelay` has the option `plain` for tests on this computer, with http and ws. The name then
-  needs the port, so the test has to choose the port before it starts the relay.
-- Opening the page needs its largest file within 30 seconds, and the relay does not compress. The
-  largest file of the last build is about 900 KB, so a line of less than about 250 kbit/s does not get it
-  unless a proxy in front takes the whole file first. Decide there whether to compress at the start.
+Checked after the merge of `epic/ar11` at 4fd3783: both typechecks are clean and `generate.py --check` found
+the same files. The three app files now have 54 tests. In a copy, 50 changes took out or weakened what this
+round added. A test fails for 48. The other two are the guards. The full root suite ran once: 1,624 of 1,627
+passed, with all of `ar11`. Three tests of AR12 that wait for late answers (two in `ar12-own.test.ts`, one in
+`ar12-text-wait.test.ts`) hit their time limits of 60 and 90 seconds while the disk was busy with other
+work. No assertion failed. With its file alone the third passed. The first two hit the limit again with their
+file, and passed when only the two ran, in 19 and 2 seconds. This step changes nothing that they use.
+
+Left without a test of their own: the 30 seconds of a goodbye on a real socket, which the core's tests
+check with a clock moved by hand, and the two guards above.
+
+### For later steps
+
+From the review, for step 5, the service's link:
+
+1. Send the request for the challenge in the same moment as the connection opens, and never open a
+   connection ahead of time.
+2. Fetch the challenge again after 503, 408 or an end without an answer. Wait a random time that grows. A
+   401 needs a new challenge, a 429 at least 5 seconds.
+3. Never list the digest of the workspace id as a knock.
+4. Keep reading from the link while work is slow. A stall of about 4 seconds with a busy browser can end
+   that browser.
+5. Send `close` for each browser before the new list of knocks.
+6. Send no body and no more than ten pings.
+
+Its upgrade request has no `Content-Length` either, and it sends one frame for each message.
+
+From the review, for step 6, the browser's side:
+
+1. Treat 4103, 1006 and an end without a code alike: connect again, with a growing random wait. Decide
+   nothing by a code.
+2. Bound what is sent and not yet answered to 262,144 bytes.
+3. Compress the page once at the start, and prove that it arrives at 100 kbit/s. Its largest file has about
+   900 KB, and an answer has 30 seconds.
+4. With it, cut connections without an answer before answered ones. This is done here already.
+5. Read nothing but the two tags, and check them again in the page.
+
+The policy of the page allows a connection to the relay's WebSocket and to nothing else, so also not to the
+page's own origin over http. For tests on this computer `createRelay` has the option `plain`, with http and
+ws. The name then needs the port, so the test chooses the port before it starts the relay.
 
 Conditions for step 8:
 
@@ -1262,4 +1308,4 @@ Conditions for step 8:
   no count of the core sees. It is at most 65,541 bytes in at most 1,024 parts.
 - Try the container file, a proxy with TLS, and a real host.
 
-Next permitted step: the reviews of this one and its merge into the epic.
+Next permitted step: the merge of this one into the epic.
