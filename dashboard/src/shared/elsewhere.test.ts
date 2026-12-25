@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { expect, test } from "vitest";
 import type { Claims } from "../contracts";
 import { fixture } from "../fixtures";
-import { elsewhere, notKnown, noTasks, onlySupporting, ownOperator, primaryBar, taskBar, unsure } from "./elsewhere";
+import { elsewhere, notKnown, notReady, noTasks, olderThere, onlySupporting, ownOperator, primaryBar, startsAs, taskBar, unsure } from "./elsewhere";
 import { extendThere, operatorName, roleThere, tierThere } from "./own";
 
 const source = (name: string) => readFileSync(resolve("../src/dashboard", name), "utf8").replace(/" \+\s*"/g, "");
@@ -23,6 +23,23 @@ test("so are those about a session that another computer of the operator keeps",
   const words = source("actions/own.ts"), place = "${home.name}";
   const tier = tierThere({ tier: "${home.tier}" as "B", paused: false }, place);
   for (const sentence of [extendThere(place), roleThere(place), tier]) expect(words).toContain(`\`${sentence}\``);
+  // Why such a computer takes no task now.
+  for (const sentence of [olderThere("${to.name}"), notReady("${to.name}")]) expect(words).toContain(`\`${sentence}\``);
+});
+
+test("a chat of an own computer takes tasks only while both marks count and that computer can", () => {
+  const view = fixture("Your own computers");
+  const machine = view.machines.find(item => item.id === "mobile")!;
+  const heron = view.agents.find(item => item.id === "heron")!;
+  expect([taskBar(view, heron), primaryBar(view, heron, "builder"), primaryBar(view, heron, "reviewer")]).toEqual([null, null, null]);
+  expect(primaryBar(view, heron, "orchestrator")).toBe(onlySupporting.orchestrator);
+  expect(startsAs(view, heron, "builder")).toMatch(/starts as a supporting builder/);
+  machine.own = { here: true, there: true, counts: true, agreed: true };
+  expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([olderThere("Build laptop"), olderThere("Build laptop")]);
+  machine.own = { here: true, there: null, counts: false, agreed: true };
+  expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([notReady("Build laptop"), notReady("Build laptop")]);
+  machine.own = { here: true, there: false, counts: false, agreed: false };
+  expect([taskBar(view, heron), primaryBar(view, heron, "builder")]).toEqual([noTasks, onlySupporting.builder]);
 });
 
 test("the kind that the service sends decides, whatever else the view says", () => {

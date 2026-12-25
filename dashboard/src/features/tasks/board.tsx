@@ -31,14 +31,14 @@ export function TaskBoard() {
 }
 
 function TaskCard({ task, start }: { task: TaskView; start: Parameters<typeof TaskMenu>[0]["start"] }) {
-  const { selection, nameOf } = useWorkspace();
+  const { selection, ownerOf } = useWorkspace();
   return <li className="task-card" data-selected={selection.task === task.id || undefined}>
     <div className="task-card-top"><TaskOpenButton task={task} /><TaskMenu task={task} start={start} /></div>
     <TaskChip task={task} />
     <TaskFlags task={task} />
     {task.phase === "running" && <TaskProgress task={task} />}
     <p className="task-card-meta">
-      <span>{task.owner === null ? "No owner yet" : nameOf(task.owner)}</span>
+      <span>{task.owner === null ? "No owner yet" : ownerOf(task.owner)}</span>
       {task.priority !== null && <span>Priority {task.priority}</span>}
       {task.repository !== null && <span>{task.repository}</span>}
     </p>

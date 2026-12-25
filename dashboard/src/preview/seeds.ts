@@ -443,13 +443,15 @@ export const stories: Record<Scenario, Story> = {
   "Paired computers": pairedComputers,
   // The same, but the Build laptop is the operator's own computer and both sides
   // are marked. Heron has its session there, with tier C. The Design PC says that it
-  // is marked there, and this computer has no mark for it.
+  // is marked there, and this computer has no mark for it. Flint is also the primary
+  // builder of the Build laptop.
   "Your own computers": {
     ...pairedComputers, client: "client-maple",
     own: { settings: { ...startLimit, routes: [{ machine: "mobile", from: "reviewer", to: "builder", tier: "B" }] },
       here: ["mobile"], marked: ["mobile", "remote"], kept: ["wren"] },
     homes: { "client-maple": { name: "Linden", role: "builder", tier: "B", leftMs: 200 * minute } },
-    agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } } },
+    agents: { ...pairedComputers.agents, heron: { home: { tier: "C", paused: false } },
+      flint: { ...pairedComputers.agents?.flint, worksAt: [{ machine: "mobile", tasks: 2, running: 1, primary: true, paused: false }] } },
     events: [
       ...pairedComputers.events,
       [22, "operator", "say", "instruction", "heron", "Write down which two zoom levels are wrong.", { got: { heron: "delivered" } }],

@@ -10,7 +10,7 @@ const headings = ["Task", "Status", "Owner", "Progress", "Priority", "Repository
 // The same tasks and filters as the board, most urgent first.
 export function TaskTable() {
   const tasks = useTaskList();
-  const { view, selection, nameOf } = useWorkspace();
+  const { view, selection, ownerOf } = useWorkspace();
   const { start, dialog } = useTaskActions("list");
   const open = useOpenTask();
   if (!tasks.length) return <NoTasks />;
@@ -24,7 +24,7 @@ export function TaskTable() {
         onClick={event => { if (!(event.target as Element).closest("button, [role=menu]")) open(task.id); }}>
         <th scope="row"><TaskOpenButton task={task} /><TaskFlags task={task} /></th>
         <td><TaskChip task={task} /></td>
-        <td>{task.owner === null ? <span className="text-muted">No owner yet</span> : nameOf(task.owner)}</td>
+        <td>{task.owner === null ? <span className="text-muted">No owner yet</span> : ownerOf(task.owner)}</td>
         <td><TaskProgress task={task} /></td>
         <td>{task.priority ?? <Unknown>Not set</Unknown>}</td>
         <td>{task.repository ?? <Unknown>Not set</Unknown>}</td>

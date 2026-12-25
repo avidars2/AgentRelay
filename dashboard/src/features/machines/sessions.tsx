@@ -3,7 +3,7 @@ import {
   defaultSession, sessionPresets, type Agent, type WorkspaceView
 } from "../../contracts";
 import { Button, Chip, Empty, Facts, TierBadge, Unknown } from "../../components/ui";
-import { elsewhere, noTasks, unlistedText } from "../../shared/elsewhere";
+import { aboutTasks, elsewhere, unlistedText } from "../../shared/elsewhere";
 import { ago, clockOn, tierText } from "../../shared/format";
 import { extendThere, onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
@@ -31,7 +31,7 @@ function sessionNote(view: WorkspaceView, agent: Agent) {
       return `${machine?.connected ? `${machine.name} is still connected, but no` : "No"} new work starts. ` +
         "Unfinished work is kept. Extend the session to continue.";
     case "paused":
-      return "It takes no new work. It can still report.";
+      return onOwn(view, agent) ? "It takes no new work, and it cannot report before you resume it." : "It takes no new work. It can still report.";
     default:
       return !machine || machine.connected ? ""
         : machine.connected === null
@@ -142,7 +142,7 @@ function SessionRow({ agent }: { agent: Agent }) {
       {agent.session && state !== "expired" && <span className="text-muted">ends {clockOn(view, agent.session.expires)}</span>}
     </div>
     <p className="session-note">{agent.keptHere && "You keep this chat on this computer only. "}{place !== null && `This chat joined on ${onOwn(view, agent) ? "your other" : "another"} computer. ${agent.unlisted
-      ? `${unlistedText(place)} You can revoke its session here.` : noTasks} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
+      ? `${unlistedText(place)} You can revoke its session here.` : aboutTasks(view, agent)} `}{agent.home && `${extendThere(place ?? "another computer")} `}{agent.home?.paused && `It is paused on ${place}. `}{sessionNote(view, agent)} {open.length
       ? `It keeps ${count(open, "open task")}.` : "It has no open task."}</p>
     <div className="session-actions"><ExtendSession agent={agent} /><RevokeSession agent={agent} /></div>
   </li>;

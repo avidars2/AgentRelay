@@ -42,20 +42,39 @@ export const onlySupporting: Partial<Record<Role, string>> = {
   orchestrator: "A chat on another computer can only be a supporting orchestrator here.",
   builder: "A chat on another computer can only be a supporting builder here. Tasks do not go there."
 };
+// A computer of the operator himself takes tasks, but not at any time.
+export const olderThere = (place: string) => `${place} has an older AgentRelay, which takes no tasks. Update it there first.`;
+export const notReady = (place: string) => `${place} is not connected, or has not said yet that both computers are your own. Try again when it has.`;
 // Why an agent gets no task, or not the primary place of a role. Null if it can.
-export const taskBar = (view: WorkspaceView, agent: Known) =>
-  elsewhere(view, agent) !== null ? noTasks : unsure(view, agent) ? notKnown : null;
-export const primaryBar = (view: WorkspaceView, agent: Known, role: Role) => {
+export function taskBar(view: WorkspaceView, agent: Known) {
+  const place = elsewhere(view, agent);
+  if (place === null) return unsure(view, agent) ? notKnown : null;
+  const own = machineOf(view, agent.machine)?.own;
+  return !own?.agreed ? noTasks : !own.counts ? notReady(place) : own.tasks ? null : olderThere(place);
+}
+export function primaryBar(view: WorkspaceView, agent: Known, role: Role) {
   const reason = onlySupporting[role];
-  return !reason ? null : elsewhere(view, agent) !== null ? reason : unsure(view, agent) ? notKnown : null;
-};
+  if (!reason) return null;
+  const bar = taskBar(view, agent);
+  if (elsewhere(view, agent) === null) return bar;
+  return role === "orchestrator" || bar === noTasks ? reason : bar;
+}
+// What a view says about tasks of this computer and a chat of another one.
+export const aboutTasks = (view: WorkspaceView, agent: Known) =>
+  taskBar(view, agent) ?? "As a builder it can take tasks of this computer while the two are connected.";
+// The session of such a chat always starts as supporting in these two roles.
+export const startsAs = (view: WorkspaceView, agent: Known, role: Role) => primaryBar(view, agent, role) ??
+  (onlySupporting[role] ? `A chat on another computer starts as a supporting ${role}. You can make it primary after that.` : null);
+// Files do not cross, and each computer knows only what its own tasks reserve.
+export const filesApart = (place: string) => `No files go to ${place} with a task. Each computer reserves files only for its own tasks, ` +
+  "so tasks of the two can change the same files at the same time. Check that yourself.";
 // Why builders are missing from a list of those who can take a task.
 export const leftOut = (view: WorkspaceView) =>
   [...new Set(view.agents.flatMap(agent => agent.role === "builder" && agent.session && taskBar(view, agent) || []))]
     .map(reason => ` ${reason}`).join("");
 
 // writable: the operator can write to it from here, as to a chat of his own computer.
-export const reviewerTexts = (place: string, writable = false) => `Texts that agents write to the role reviewer go to this chat on ${place}. ` +
+export const roleTexts = (role: Role, place: string, writable = false) => `Texts that agents write to the role ${role} go to this chat on ${place}. ` +
   (writable ? "Yours go there too." : "Yours do not: you cannot write to it.");
 // For a chat that its own computer does not list any more.
 export const unlistedText = (place: string) =>

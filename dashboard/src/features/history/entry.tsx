@@ -82,14 +82,14 @@ export function Deliveries({ deliveries, to }: { deliveries: Delivery[]; to?: Ad
 
 // What was passed on and why, with where the work stands now.
 function Handoff({ entry }: { entry: HistoryEntry }) {
-  const { view, nameOf } = useWorkspace();
+  const { view, nameOf, ownerOf } = useWorkspace();
   const task = view.tasks.find(item => item.id === entry.taskId);
   const rows: [string, ReactNode][] = [
     ["Reason given", entry.evidence ?? <Unknown>No reason recorded</Unknown>]
   ];
   if (entry.revision !== null) rows.push(["Revision passed on", entry.revision]);
   if (task) {
-    rows.push(["Owner now", task.owner === null ? "Nobody" : nameOf(task.owner)], ["State now", <TaskChip task={task} />]);
+    rows.push(["Owner now", task.owner === null ? "Nobody" : ownerOf(task.owner)], ["State now", <TaskChip task={task} />]);
   }
   return <div className="history-handoff"><strong>Handoff summary</strong><Facts rows={rows} /></div>;
 }

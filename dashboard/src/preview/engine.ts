@@ -1,4 +1,3 @@
-import { noTasks } from "../shared/elsewhere";
 import { credentialRefusal, secretsIn } from "../shared/secret";
 import {
   capability, roles, workKinds, type DenialCode, type Intent, type IntentBody, type Outcome
@@ -8,7 +7,7 @@ import { expireWaiting, moveMessage, send } from "./messages";
 import { setRestarts } from "./own";
 import * as people from "./people";
 import { setRolePrompt, setRoleReminder } from "./role-prompts";
-import { findAgent, isReachable, primaryOf } from "./rules";
+import { activeAgent, findAgent, isReachable, primaryOf } from "./rules";
 import { advance, checkVersion, createTask, findTask, record, type Op } from "./tasks";
 import { need, Refused, type State } from "./types";
 
@@ -154,7 +153,7 @@ function perform(state: State, body: IntentBody): string {
     case "role_reminder": return setRoleReminder(state, body);
     case "device": return people.device(state, body);
     default:
-      need(body.kind !== "handoff" || !state.away[body.target], "forbidden", noTasks);
+      if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target));
       return advance(state, "operator", direct[body.kind], body.taskId, body.taskVersion, {
       text: "evidence" in body ? body.evidence : "instruction" in body ? body.instruction : "",
       ...("target" in body ? { target: body.target } : {}), ...("outcome" in body ? { outcome: body.outcome } : {})

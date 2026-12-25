@@ -1,8 +1,10 @@
 import type { Machine, WorkspaceView } from "../../contracts";
+import { filesApart } from "../../shared/elsewhere";
 import { ownStatus } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import { Fingerprints } from "./device";
 import { GatedAction } from "./gated";
+import { EndedWork } from "./sessions";
 
 const names = (items: { name: string }[]) => items.map(item => item.name).join(", ");
 const find = (view: WorkspaceView, machine: Machine) => view.machines.find(item => item.id === machine.id);
@@ -25,7 +27,8 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
       return <>
         <div className="callout" data-tone="warn">
           <p><strong>Whoever takes over {name} can then do this here:</strong> add agents with up to tier B, write to agents here as
-            if they were you, and use up turns of your subscription up to the limits here.</p>
+            if they were you, and use up turns of your subscription up to the limits here. With their agents they can also take the tasks that
+            you give those, and report results that are not true.</p>
           <p>They can also end approvals that you gave here, up to 100 times a minute, because each
             change of their agents ends approvals for work that has not started. An action that you have open here can then be
             refused as out of date. Freeze, pause, revoke and removing the mark always work.</p>
@@ -46,7 +49,10 @@ function Mark({ machine, offered }: { machine: Machine; offered: boolean }) {
           <li>A limit between two roles on either computer is enough for a text between the two. Where both have one, the stricter counts.</li>
           {restarts !== undefined && <li>Your messages from {name} let chats go on here that the loop limit stopped, and wake chats past the limits on wakes, {restarts === null ? "every time"
             : restarts === 1 ? "once an hour at most" : `${restarts} times an hour at most together`}. You can change that in Agents.</li>}
-          <li>Tasks, approvals, settings and trust in other computers stay on each computer. So do its freeze and its limits.</li>
+          <li>You can hand a task to a builder of {name} and make it the primary builder here. The task stays on this computer: you approve and check
+            it here. A freeze or a pause on either computer also stops what such a builder reports.</li>
+          <li>{filesApart(name)}</li>
+          <li>Approvals, settings and trust in other computers stay on each computer. So do its limits.</li>
         </ul>
       </>;
     }}
@@ -69,6 +75,7 @@ function Unmark({ machine, offered }: { machine: Machine; offered: boolean }) {
       return <ul>
         <li>{chats.length ? `The working sessions of its chats here end now: ${names(chats)}. Texts that wait for them or from them fail.`
           : "None of its chats has a working session here."}</li>
+        {chats.length > 0 && <EndedWork seen={seen} agents={chats} />}
         <li>{now.connected ? `${name} ends its side as soon as it hears of this.`
           : `${name} is not connected. It ends its side when it is connected again. Until then nothing passes between the two.`}</li>
         <li>The pairing stays. The rules for any paired computer hold again, so you start a session for a chat of {name} yourself.</li>

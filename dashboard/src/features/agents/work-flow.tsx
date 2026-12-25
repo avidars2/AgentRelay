@@ -2,8 +2,9 @@ import { useState } from "react";
 import type { Agent, TaskView, WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field } from "../../components/ui";
-import { leftOut } from "../../shared/elsewhere";
+import { elsewhere, filesApart, leftOut } from "../../shared/elsewhere";
 import { isOpen } from "../../shared/format";
+import { onOwn } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
 import type { FlowOf } from "./actions";
 import {
@@ -46,7 +47,7 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
     </section>;
   }
   return <section className="agent-preview" aria-label="What changes">
-    <p><strong>{agent.name} takes no new work.</strong> It can still report on the work it has.</p>
+    <p><strong>{agent.name} takes no new work.</strong> {onOwn(seen, agent) ? "It cannot report either, because it is on another computer." : "It can still report on the work it has."}</p>
     <ul>
       <li>Work that has not started waits until you resume {agent.name}.</li>
       {agent.role === "orchestrator" && <li>It creates and sends no tasks meanwhile. You still can.</li>}
@@ -61,7 +62,7 @@ function PausePreview({ seen, agent, paused }: { seen: WorkspaceView; agent: Age
 
 // One task to one builder. The side that opened the dialog is fixed.
 export function HandoffFlow({ action, ...flow }: FlowOf<"handoff">) {
-  const { nameOf, view } = useWorkspace();
+  const { nameOf, ownerOf, view } = useWorkspace();
   const [taskId, setTaskId] = useState(action.taskId ?? "");
   const [targetId, setTargetId] = useState(action.targetId ?? "");
   // The title it was opened for, also after the task has left the view.
@@ -94,7 +95,7 @@ export function HandoffFlow({ action, ...flow }: FlowOf<"handoff">) {
                 <select value={task?.id ?? ""} onChange={event => setTaskId(event.target.value)}>
                   <option value="">Choose a task</option>
                   {tasks.map(item => <option key={item.id} value={item.id}>
-                    {item.title} (now with {nameOf(item.owner)})</option>)}
+                    {item.title} (now with {ownerOf(item.owner)})</option>)}
                 </select></Field>
             : <p className="callout" data-tone="warn">No open task of another agent can go to {given.name}.</p>
           : targets.length > 0
@@ -118,17 +119,19 @@ export function HandoffFlow({ action, ...flow }: FlowOf<"handoff">) {
 }
 
 function HandoffPreview({ seen, task, target }: { seen: WorkspaceView; task: TaskView; target: Agent }) {
-  const { nameOf } = useWorkspace();
+  const { ownerOf } = useWorkspace();
+  const place = elsewhere(seen, target);
   const caution = handoffCaution(seen, task);
   const rest = ownedWork(seen, task.owner!).filter(item => item.id !== task.id);
   return <section className="agent-preview" aria-label="What changes">
-    <p><strong>“{task.title}” moves from {nameOf(task.owner)} to {target.name}.</strong></p>
+    <p><strong>“{task.title}” moves from {ownerOf(task.owner)} to {target.name}.</strong></p>
     <ul>
       <li>{target.name} must take on the current version before work continues.</li>
       <li>A work approval given earlier ends and is asked again if the work needs one.</li>
       <li>Nothing else moves.</li>
+      {place !== null && <li>{target.name} works on {place}. {filesApart(place)}</li>}
     </ul>
     {caution && <p className="callout" data-tone="warn">{caution}</p>}
-    <WorkList title={`${nameOf(task.owner)} keeps ${count(rest.length, "other open task")}`} tasks={rest} />
+    <WorkList title={`${ownerOf(task.owner)} keeps ${count(rest.length, "other open task")}`} tasks={rest} />
   </section>;
 }

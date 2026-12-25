@@ -31,7 +31,7 @@ function placeOf({ target: { section, selection } }: Alert): Place | null {
 // Nothing is selected: every decision first, worst kind on top, then what a freeze holds
 // back and what runs.
 function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
-  const { view, go, nameOf } = useWorkspace();
+  const { view, go, nameOf, ownerOf } = useWorkspace();
   const kinds = [...new Set(alerts.map(alert => alert.kind))];
   const running = view.tasks.filter(task => markerOf(task) === "running");
   const done = deriveCompletions(view).slice(0, 4);
@@ -60,7 +60,7 @@ function Decisions({ alerts, focus }: { alerts: Alert[]; focus: Focus }) {
         <button type="button" className="c-item" data-tone="active" data-place={`task:${task.id}`} data-task={task.id}
           onClick={() => focus.open({ kind: "task", id: task.id })}>
           <strong>{task.title}</strong>
-          <span className="c-item-top"><span className="text-muted">{nameOf(task.owner)}</span>
+          <span className="c-item-top"><span className="text-muted">{ownerOf(task.owner)}</span>
             <Progress value={task.progress} label={`Progress of ${task.title}`} /></span>
         </button></li>)}</ul> : <p className="text-muted">No agent reports running work.</p>}
     </section>

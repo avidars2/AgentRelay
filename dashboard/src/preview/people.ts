@@ -2,7 +2,7 @@
 // policy version, which also ends approvals given under the old rules. Moving
 // tasks alone is not an authority change.
 import { capability, readsAsOperator, sessionPresets, type Agent, type IntentBody, type Machine, type Role } from "../contracts";
-import { noTasks, onlySupporting } from "../shared/elsewhere";
+import { elsewhere, noTasks, onlySupporting, primaryBar, taskBar } from "../shared/elsewhere";
 import { held } from "../shared/held";
 import { operatorName } from "../shared/own";
 import { wakeSetting } from "./chats";
@@ -152,7 +152,14 @@ export function grant(state: State, body: Body<"grant">) {
 }
 
 function checkPrimary(state: State, role: Role, agent: Agent) {
-  need(!onlySupporting[role] || !state.away[agent.id], "forbidden", onlySupporting[role]!);
+  const bar = state.away[agent.id] ? primaryBar(state.view, agent, role) : null;
+  need(!bar, bar === onlySupporting[role] ? "forbidden" : "unavailable", bar!);
+}
+
+// A chat on another computer takes a task only where the operator owns both.
+export function checkTaker(state: State, agent: Agent) {
+  const bar = state.away[agent.id] ? taskBar(state.view, agent) : null;
+  need(!bar, bar === noTasks ? "forbidden" : "unavailable", bar!);
 }
 
 export function changeRole(state: State, body: Body<"role">) {
@@ -197,7 +204,8 @@ export function replace(state: State, body: Body<"replace">) {
   // replaced agent may have left the role that these tasks came from.
   const directs = next.role === "orchestrator";
   if (takesOver) checkPrimary(state, next.role, next);
-  need(!body.tasks.length || !state.away[next.id], "forbidden", noTasks);
+  if (body.tasks.length) checkTaker(state, next);
+  need(!body.tasks.length || !directs || !state.away[next.id], "forbidden", "A chat on another computer cannot direct tasks here.");
   // The caller drops this draft when any task is refused, so nothing moves alone.
   for (const { taskId, taskVersion } of body.tasks) {
     const task = findTask(state, taskId);
@@ -238,7 +246,7 @@ export function pause(state: State, { agentId, paused }: Body<"pause">) {
   const target = session(state, agentId);
   target.session.paused = paused;
   return authority(state, paused ? "pause" : "unpause", paused
-    ? `Paused ${target.agent.name}. It takes no new work, but it can report.` : `${target.agent.name} can take work again.`);
+    ? `Paused ${target.agent.name}. It takes no new work, ${elsewhere(state.view, target.agent) === null ? "but it can report" : "and it cannot report before you resume it"}.` : `${target.agent.name} can take work again.`);
 }
 
 // No scenario has text between agents yet, so only the limit can change. Like
