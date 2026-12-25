@@ -161,12 +161,38 @@ What was tried is in the [evidence](ar12/evidence.md).
   sees both messages in the dashboard, stops it with freeze and records acceptance.
   He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
-## Later gates · planning only
+## AR11 · Remote operator access · planned, not open
 
-- [ ] **AR11 · Remote operator access** Planned to follow AR12, before AR7.
-  See the [brief](milestones/AR11.md). Reach the
-  dashboard through a relay that cannot read or act, keep an enrolled
-  browser signed in and extend working sessions from there.
+[Brief](milestones/AR11.md) · [Decision record](adr/0003-remote-operator-access.md) ·
+[Epic #45](https://github.com/avidars2/AgentRelay/issues/45). After AR12, before
+AR7. The operator reaches the dashboard from a browser outside the home network,
+through a relay that he runs. An enrolled browser stays signed in, and working
+sessions can be extended from there.
+
+**Early start.** On 25 December 2026 the owner allowed 11.1 and 11.2 to be built
+before the AR12 gate, on the branch `epic/ar11`. This does not open the
+milestone, and no other item starts. Nothing is merged into main without him.
+
+- [ ] **11.1** #46 record the decisions and update the architecture text.
+- [ ] **11.2** #47 separate the view, the actions and the sign-in from HTTP,
+  with no change to the local dashboard.
+- [ ] **11.3** #48 build the sealed channel and the relay as one package for the
+  three ways to deploy.
+- [ ] **11.4** #49 enrol and remove browsers, prove the operator with a passkey
+  or a password, and revoke all remote access.
+- [ ] **11.5** #50 enforce in the service what a remote browser may do, and show
+  it in the page.
+- [ ] **11.6** #51 give clients a lasting key. Moved to AR12, where the connector
+  has one. The task client and the managed guest still make a new key at each start,
+  and the guest's life and turns (decision 12) cannot be set yet. Where this rest is
+  built is [open](adr/0003-remote-operator-access.md#open), point 8.
+- [ ] **11.7** #52 verify remote access end to end, write the deploy, rollback and
+  recovery guides and state every gap.
+- [ ] **11.8** #54 add one compact view for a phone.
+- [ ] **Gate** Owner deploys a relay, enrols a phone, verifies view, freeze, an
+  approval and removal over a mobile network, and records acceptance.
+
+## Later gates · planning only
 
 - [ ] **AR7 · Items** List the copies of an item, interrupt and resume a direct transfer,
   match the digest and test storage thresholds without deleting protected data.

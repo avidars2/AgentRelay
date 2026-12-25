@@ -187,11 +187,50 @@ Require explicit pairing, authenticated encryption and revocation.
 Prefer LAN, then self-managed WireGuard, then an optional reachable
 self-hosted coordinator. Otherwise queue locally. Without an online
 intermediary, both peers must be reachable at the same time to sync.
+These routes connect machines. An optional route for the operator's browser is
+[planned](#remote-access-for-the-operator).
 
 Keep file bytes outside the message store. Use local references, Git or
 resumable authenticated direct transfer. Record source, locations,
 SHA-256 and verification. Apply [storage policies](design-interview.md#round-4--agreed-with-avi-2026-12-22)
 before transfer or cleanup. Drive, Wormhole and Blip remain optional.
+
+## Remote access for the operator
+
+Planned for [AR11](milestones/AR11.md), not built. The
+[decision record](adr/0003-remote-operator-access.md) has the reasons.
+
+LAN, WireGuard and a self-hosted coordinator connect machines with each other. A
+relay is one more optional route, only for the operator's browser away from home.
+The local service and the browser both connect outward to it, and it forwards
+sealed frames between them. It carries nothing between machines and has no say in
+ownership or permissions. The dashboard page stays on loopback, and the service decides what a
+remote browser may do. Remote access is off by default, and the core works
+without it.
+
+The operator runs the relay, and there are three ways to deploy it. In each one a
+server serves the page's code, and whoever controls that code controls the page
+in an enrolled browser. It can read the view, alter what is approved and use the
+browser's key for all that the remote role allows without a proof. It can take a
+password that is typed, and with it give the proofs too. It can show "Revoke all
+remote access" as done when it was not. While a browser is enrolled, it can put in
+a key and a passkey of its own and show the operator the matching fingerprint.
+That key then works from elsewhere, until the browser is removed at the machine.
+
+| Way | The page host is trusted with | The relay is trusted with |
+| --- | --- | --- |
+| Attached to a Node app that already runs | All of the above. That includes the app's code, its dependencies and everyone who can deploy it | The same, because it is the same server |
+| Alone, one small app for both | All of the above | The same, because it is the same server |
+| Apart, the page on a static host | All of the above | By design, to be shown in 11.3: nothing that it could read or alter. It sees sizes, times, network addresses and the workspace id, and can delay frames or drop the connection. So it can keep an action from arriving, also a freeze or "Revoke all remote access" |
+
+What holds in each way is the remote role, because the service at home enforces
+it. Revoking at the machine holds as long as the password was not taken, because
+the password brings access back in a browser that was enrolled before. A revoke
+from a remote browser is not sure to arrive.
+
+In each way the page and the relay have a hostname of their own. By design the
+sealed channel keeps the view from anyone who reads the traffic or a server's
+logs, which is also to be shown in 11.3.
 
 ## AR1 implementation notes
 
