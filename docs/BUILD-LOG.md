@@ -977,3 +977,67 @@ known, and it needs an issue of its own.
 Not run: any browser. Web Crypto was the one of Node.
 
 Next permitted step: step 3 of #48, the relay.
+
+## 2026-12-25 · AR11.3 step 3: the core of the relay
+
+Scope: the third step of #48, on `feat/ar11-step3-relay-core` for `epic/ar11`. The relay
+without HTTP and without a listening socket. Nothing in the product imports it, and a test
+reads the sources to keep it so.
+
+- `relay/` is a package of its own, private and without dependencies. It takes in one file
+  from outside, the shared values in `channel.ts`. The build with that file was tried first and
+  works. A test builds the package into a temporary folder and loads it from there.
+- `claim.ts` gives the challenges and makes the checks C0 to C5. `rooms.ts` holds who has a room,
+  the knocks, the forwarding and the limits. `wire.ts` is the envelope between relay and
+  service, for both of them. `index.ts` joins them.
+- The core is given its steady clock, random bytes, timers, sockets and log. It never asks for
+  the time of day. An upgrade is decided and answered in one turn, so there is no moment
+  between a right claim and its place.
+- The [protocol document](ar11/channel.md) now has the envelope, the beat between relay and
+  service, the close codes and the limits. That a relay on its own answers `GET /health` is in it
+  as an assumption, which the owner still confirms.
+- The tests are part of the root suite, so the push hook runs them. That needed no change of
+  the root's configuration: the root build takes in what its tests import.
+
+The design left some things open or said two things. Taken for now:
+
+- A fifth connection of one knock reaches the service, though a table of the design answers
+  503. Else the service could not close a dead tab for a phone that returns, which the
+  design also asks for. The relay still admits only four.
+- Each waiting message counts 128 bytes more than it is long.
+- The browsers of a knock that leaves the list are closed.
+- The log does not say which room it means.
+
+Checked: 61 tests in three files, all with a clock that is moved by hand. They run the 29
+claims and the four sequences of the vectors against the real core, 4,556 requests with mixed
+names, and each limit at its bound and beyond it. In a copy, 181 changes were made one at a
+time. Nearly all take a protection out or weaken it. A test failed for 174. The other seven
+stand behind another check or only save work. The full root suite passed once with all 1,387
+tests, and `generate.py --check` found the same files.
+
+Not run: any network, `ws`, a browser, a real proxy, a container. The memory of a relay under
+load was not measured. The limits count bytes and were not compared with what the process uses.
+
+Conditions for step 4:
+
+- `accept` answers the upgrade in the same turn, or gives null. All that `ws` checks by itself, such
+  as the key and the version of the WebSocket, has to be checked before the core is asked, or a
+  claim is used up for nothing.
+- Give the core each line of `Sec-WebSocket-Protocol`, `x-agentrelay-claim` and `Origin` by
+  itself, from `rawHeaders`.
+- `maxPayload` is 33,813 for a browser and 65,540 for a service, and no extension is offered.
+- `left` runs when the bytes have left, and `closed` when the socket has ended, also after an error.
+- A refusal has no body. `Host`, target and method come before the core.
+- The steady clock and the generator are those of the system, and `stop()` is called at the end.
+
+Conditions for step 5:
+
+- The service imports `relay/src/wire.ts` and nothing else of the relay.
+- It sends its knocks right after it has the room, and a goodbye before a list without that browser.
+- When a browser has its four places taken, it sends `close` for the old one before `admit` for
+  the new one.
+- It beats every 20 seconds and ends the link after 60 seconds of silence.
+- It ignores numbers that have ended, within the bounds of the design, and refuses an `open` that
+  does not grow by one.
+
+Next permitted step: the review of this one. Step 4 also waits for the review of `attach`.
