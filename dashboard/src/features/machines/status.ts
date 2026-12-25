@@ -64,11 +64,16 @@ export const connection = (machine: Machine): Status => machine.connected === nu
         detail: expected(machine) ? "Not reachable now. Working session clocks keep running while it is away."
           : "Not reachable now." };
 
-// Why no trust can change on this computer now, in the words of the service. Null
-// when it can, and when the service says nothing about it.
+// Why no trust can be given on this computer now, in the words of the service. Null
+// when it can, and when the service says nothing about it. Taking trust away and
+// forgetting a machine always work.
 export function trustStop({ capabilities: { device } }: WorkspaceView) {
   return device && !device.available ? device.reason : null;
 }
+
+// Whether this computer has no connection to other machines at all, so none of them
+// hears of a change here.
+export const closedOff = (view: WorkspaceView, machine: Machine) => trustStop(view) !== null && machine.connected === null;
 
 export type SessionState = "none" | "expired" | "paused" | "active";
 export const sessionState = (view: WorkspaceView, session: WorkSession | null): SessionState =>

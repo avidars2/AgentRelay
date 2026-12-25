@@ -1,6 +1,14 @@
 // What changes from one text to another, line by line, for a preview. Lines that stay
 // are only counted. Empty lines are left out, so a change of these alone lists nothing.
+import { rolePromptBounds } from "./role-prompts";
+
 export type LineChange = { kind: "removed" | "added"; text: string };
+
+// The comparison takes memory for each pair of lines, at each key press. More than this
+// is not compared.
+export const comparable = { characters: rolePromptBounds.prompt, lines: 1_000 } as const;
+export const canCompare = (...texts: string[]) =>
+  texts.every(text => text.length <= comparable.characters && text.split("\n").length <= comparable.lines);
 
 export function textChanges(before: string, after: string): { changes: LineChange[]; same: number } {
   const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);

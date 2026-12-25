@@ -74,7 +74,7 @@ const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${ro
 
 export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
-  devices: Pick<DeviceService, "list" | "mark" | "unmark" | "note" | "send">;
+  devices: Pick<DeviceService, "list" | "mark" | "marked" | "unmark" | "note" | "send">;
   tasks: Pick<TaskService, "batch" | "openOf">;
   sessions: MirroredSessions;
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
@@ -671,7 +671,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // For the view.
     machine(id: string): Machine["own"] {
       const heard = links.get(id)?.heard;
-      return { here: devices.mark(id) !== null, agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
+      return { here: devices.marked(id), agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
         ...counts(id) && { tasks: !!heard!.work } };
     },
     agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt" | "takesTasks"> {

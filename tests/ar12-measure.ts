@@ -22,6 +22,7 @@ import type { Counters } from "./ar4-integration-service.js";
 import { threadId } from "./ar12-connector-kit.js";
 import { chat, opId, type Chat, type Service } from "./ar12-text-kit.js";
 import { claudeHello, codexHello, fakeCodex } from "./ar12-wake-kit.js";
+import { noStore } from "./helpers.js";
 import { temporaryHome } from "./temp-home.js";
 
 const seconds = Number(process.argv[2] ?? 60);
@@ -69,7 +70,7 @@ async function measure(what: string, runs: number, run: (index: number) => Promi
 
 // The built connector with a simulated client.
 async function connector(name: string, env: Record<string, string>, meta?: Record<string, unknown>) {
-  const transport = new StdioClientTransport({ command: process.execPath, args: [resolve("dist/src/connector/main.js")], cwd: home,
+  const transport = new StdioClientTransport({ command: process.execPath, args: [...noStore(), resolve("dist/src/connector/main.js")], cwd: home,
     env: { HOME: home, ...env }, stderr: "ignore" });
   const client = new Client({ name, version: "1.2.3" });
   await client.connect(transport);

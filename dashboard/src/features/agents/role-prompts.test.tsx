@@ -101,20 +101,39 @@ test("a text that cannot be saved is named while it is written, with its length"
   await openEditor(user);
   // Built here so no file holds anything that looks like a real credential.
   const secret = `Use gh${"p_"}${"aBcDeFgHiJkLmNoPqRsTuVwXyZ0123"} for it.`;
-  for (const [text, words, length] of [["x".repeat(2_001), "Shorten the role prompt to 2,000 characters. It has 2,001.", "2,001 of 2,000"],
-    [secret, /^This role prompt looks like it holds a GitHub token/, `${secret.length} of 2,000`],
-    ["Answer\u202e now", /cannot be seen or that changes the direction/, "11 of 2,000"],
-    ["   ", "Write a role prompt, or restore the default.", "0 of 2,000"]] as const) {
+  for (const [text, words, length] of [["x".repeat(10_001), "Shorten the role prompt to 10,000 characters. It has 10,001.", "10,001 of 10,000"],
+    [secret, /^This role prompt looks like it holds a GitHub token/, `${secret.length} of 10,000`],
+    ["Answer\u202e now", /cannot be seen or that changes the direction/, "11 of 10,000"],
+    ["   ", "Write a role prompt, or restore the default.", "0 of 10,000"]] as const) {
     await write(user, editor(), text);
     expect(dialog().getByText(words)).toBeVisible();
     expect(dialog().getByText(new RegExp(`^${length} characters$`))).toBeVisible();
     expect(editor()).toBeInvalid();
     blocked("Save the role prompt");
   }
-  await write(user, editor(), "x".repeat(2_000));
+  await write(user, editor(), "x".repeat(10_000));
   expect(editor()).toBeValid();
   expect(save("Save the role prompt")).not.toHaveAttribute("aria-disabled");
   expect(sent).toEqual([]);
+});
+
+test("a text that is too long, or has too many lines, is not compared line by line", async () => {
+  const { user } = await show();
+  await openEditor(user);
+  const not = "The changes are not listed, because one of the two texts is too long or has too many lines.";
+  await write(user, editor(), "x\n".repeat(20_000));
+  expect(dialog().getByText(not)).toBeVisible();
+  expect(dialog().queryByRole("list", { name: "Changed lines" })).toBeNull();
+  // The refusal still says why.
+  expect(dialog().getByText("Shorten the role prompt to 10,000 characters. It has 39,999.")).toBeVisible();
+  blocked("Save the role prompt");
+  // Within the length it can be saved without the list.
+  await write(user, editor(), "x\n".repeat(1_001) + "x");
+  expect(dialog().getByText(not)).toBeVisible();
+  expect(save("Save the role prompt")).not.toHaveAttribute("aria-disabled");
+  await write(user, editor(), "One line.");
+  expect(dialog().queryByText(not)).toBeNull();
+  expect(dialog().getByRole("list", { name: "Changed lines" })).toHaveTextContent("One line.");
 });
 
 test("what was written stays when the dialog is closed, and can be discarded", async () => {
@@ -590,8 +609,8 @@ test("ended sessions and managed guests are not named, and a guest has no link",
 test("a field names its length and its problem, and Discard leads back to it", async () => {
   const { user } = await show();
   await openEditor(user);
-  await write(user, editor(), "x".repeat(2_001));
-  expect(editor()).toHaveAccessibleDescription(/2,001 of 2,000 characters.*Shorten the role prompt/);
+  await write(user, editor(), "x".repeat(10_001));
+  expect(editor()).toHaveAccessibleDescription(/10,001 of 10,000 characters.*Shorten the role prompt/);
   await user.click(save("Discard what I wrote"));
   expect(editor()).toHaveFocus();
   await user.type(editor(), "  ");

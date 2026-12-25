@@ -226,6 +226,8 @@ test("removing trust and forgetting say what happens to the keys", async () => {
   await user.click(pick("Forget Build laptop"));
   expect(screen.getByRole("dialog")).toHaveTextContent(
     "The block on its key ends. The same key can ask again under any name and could then be approved again.");
+  // The store can fail with pairing on as well.
+  expect(screen.getByRole("dialog")).toHaveTextContent("If its stored secret cannot be deleted, Build laptop stays listed without trust");
 });
 
 test("removing trust says how many waiting clients it drops", async () => {
@@ -249,11 +251,11 @@ test("an unavailable device action stays reachable and says why", async () => {
   const user = userEvent.setup();
   const { sent } = await open("Overnight", <Machines />);
   expect(within(detail("Render box")).getByText(/Unavailable now. The credential store of this computer did not answer/)).toBeVisible();
-  // Keeping the identity approves nothing and needs no credential store.
-  expect(pick("Keep current identity")).not.toHaveAttribute("aria-disabled", "true");
-  for (const name of ["Review the new identity of Render box", "Remove trust in Render box", "Forget Render box"]) {
+  // Keeping the identity approves nothing and needs no credential store. Trust can always be removed.
+  for (const name of ["Keep current identity", "Remove trust in Render box"]) expect(pick(name)).not.toHaveAttribute("aria-disabled", "true");
+  for (const [name, why] of [["Review the new identity of Render box", /credential store/], ["Forget Render box", /Remove trust in Render box before/]] as const) {
     expect(pick(name)).toHaveAttribute("aria-disabled", "true");
-    expect(pick(name)).toHaveAccessibleDescription(/credential store/);
+    expect(pick(name)).toHaveAccessibleDescription(why);
     pick(name).focus();
     expect(pick(name)).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -273,14 +275,15 @@ test("the details of this computer say why trust cannot change, also when no oth
   for (const reason of Object.values(why)) {
     view.capabilities.device = { available: false, reason };
     await open(view, <MachineDetail machineId="studio" />);
-    expect(detail("Studio Mac")).toHaveTextContent(`You cannot change trust in other machines now. ${reason}`);
+    expect(detail("Studio Mac")).toHaveTextContent(
+      `You cannot trust other machines now. ${reason} You can still remove trust in a machine and forget it.`);
     expect(detail("Studio Mac")).toHaveTextContent(/The reason is below\./);
     cleanup();
   }
   // Nothing is wrong, so there is nothing to explain.
   view.capabilities.device = { available: true };
   await open(view, <MachineDetail machineId="studio" />);
-  expect(detail("Studio Mac")).not.toHaveTextContent(/cannot change trust in other machines|The reason is below/);
+  expect(detail("Studio Mac")).not.toHaveTextContent(/cannot trust other machines|The reason is below/);
 });
 
 test("removing trust previews the sessions it ends, and only then can the machine be forgotten", async () => {
@@ -664,20 +667,46 @@ test("with the trusted key back, the warning still names the other one and the i
     warning: { fingerprint: "aaaa-bbbb-cccc", firstAt: 1 } });
 });
 
-test("while pairing is off the identity can still be kept, and nothing else about the machine", async () => {
+test("while pairing is off the identity can still be kept, and no other one accepted", async () => {
   const user = userEvent.setup();
   const view = fixture("Normal day");
   view.capabilities.device = { available: false, reason: "Machine pairing is off." };
   Object.assign(other(view, "mobile"), { presentedFingerprint: "aaaa-bbbb-cccc",
     identityWarning: { fingerprint: "aaaa-bbbb-cccc", attempts: 1, firstAt: 1, lastAt: 1 } });
   const { sent } = await open(view, <Machines />);
-  expect(detail("Build laptop")).toHaveTextContent("Unavailable now. Machine pairing is off. You can still keep the current identity.");
-  for (const name of ["Review the new identity of Build laptop", "Remove trust in Build laptop"]) {
-    expect(pick(name)).toHaveAccessibleDescription("Machine pairing is off.");
-  }
+  expect(detail("Build laptop")).toHaveTextContent("Unavailable now. Machine pairing is off. You can still keep the current identity, or remove trust and then forget this machine.");
+  expect(pick("Review the new identity of Build laptop")).toHaveAccessibleDescription("Machine pairing is off.");
   await user.click(pick("Keep current identity"));
   await user.click(dialog().getByRole("button", { name: "Keep current identity" }));
   expect(sent).toMatchObject([{ action: "accept_change", fingerprint: "b83f-1d06-ce47", warning: { fingerprint: "aaaa-bbbb-cccc", firstAt: 1 } }]);
+});
+
+test("while pairing is off trust can be removed and the machine forgotten, and the dialogs say what that means", async () => {
+  const user = userEvent.setup();
+  const view = fixture("Normal day");
+  view.capabilities.device = { available: false, reason: "Machine pairing is off." };
+  const laptop = other(view, "mobile");
+  laptop.connected = null;
+  const { sent } = await open(view, <Machines />);
+  await user.click(pick("Build laptop"));
+  expect(detail("Build laptop")).toHaveTextContent("Unavailable now. Machine pairing is off. You can still remove trust and then forget this machine.");
+  expect(pick("Forget Build laptop")).toHaveAccessibleDescription("Remove trust in Build laptop before you forget it.");
+  await user.click(pick("Remove trust in Build laptop"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Build laptop is not told and still lists this one as paired. It is refused when it next tries to connect.");
+  expect(screen.getByRole("dialog")).toHaveTextContent("deletes the stored secret of Build laptop from the credential store of this computer. The system may ask you to unlock it.");
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("is disconnected");
+  await user.click(dialog().getByRole("button", { name: "Remove trust" }));
+  expect(sent).toMatchObject([{ action: "revoke", machineId: "mobile", fingerprint: null }]);
+  cleanup();
+
+  Object.assign(laptop, { trust: "revoked" });
+  const again = await open(view, <Machines />);
+  await user.click(pick("Build laptop"));
+  expect(detail("Build laptop")).toHaveTextContent("Machine pairing is off. You can still forget this machine.");
+  await user.click(pick("Forget Build laptop"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("If its stored secret cannot be deleted, Build laptop stays listed without trust, and you can try again.");
+  await user.click(dialog().getByRole("button", { name: "Forget machine" }));
+  expect(again.sent).toMatchObject([{ action: "forget", machineId: "mobile", fingerprint: null }]);
 });
 
 test("accepting the other key ends the sessions here, and without a session it claims none", async () => {

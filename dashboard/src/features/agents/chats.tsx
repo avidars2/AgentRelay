@@ -15,7 +15,7 @@ import { Gone, Outdated, TooHigh } from "./parts";
 import { TextWait } from "./text-wait";
 import { Unattended, WorkNote } from "./unattended";
 import {
-  codexNote, refusals, saysItIs, sharedNote, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
+  codexNote, lastHourText, refusals, saysItIs, sharedNote, showsWakes, takenText, unwakeable, visible, waitingCount, waitingTexts, wakeLines, wayText, whyEnded, wholeNumber, workUntil
 } from "./reach";
 
 export const WayChip = ({ agent }: { agent: Agent }) => agent.reach
@@ -52,7 +52,7 @@ export function WakeFacts({ agent }: { agent: Agent }) {
       <Button tone="quiet" gate={firstBlock(can("wake"), unsure(view, agent) ? { available: false, reason: notKnown } : { available: true })} aria-haspopup="dialog"
         onClick={() => start({ kind: "wake", agentId: agent.id })}>Change waking</Button></>}
     {wakes ? <>
-      <span>{count(wakes.lastHour, "wake-up")} in the last hour</span>
+      {showsWakes(view, agent) && <span>{lastHourText(wakes)}</span>}
       {view.waking && <span className="text-muted">{spentText(view.waking.total)}</span>}
       {lines.length > 0 ? <ul className="agent-wakes" aria-label={`Wake-ups of ${agent.name} by day`}>{lines.map(line => <li key={line.key}>
         <strong>{line.day}</strong> {line.total}: {line.detail} <span className="text-muted">through {line.route}</span></li>)}</ul>
@@ -391,6 +391,10 @@ export const AgentWaking = standalone(function AgentWaking() {
   if (!waking && !chains) return null;
   return <section className="agent-panel agent-waking" aria-label="Waking and chains">
     <h2>Waking and chains</h2>
+    {waking && <p className="agent-hint">A wake-up starts a new turn in an idle chat because a message waits for it.
+      {view.agents.some(agent => showsWakes(view, agent)) && ` A chat of this computer that can be woken shows in its row how often that was in the last hour. “Waking” in its details shows it by day. ${takenText}`}</p>}
+    {chains && <p className="agent-hint">A chain is a run of messages between agents with none from you in between. You set its limit
+      here, at “Chain of messages”.</p>}
     <EndedChains />
     <Facts rows={[
       ...waking ? [["Waking", <WakeAll />], ["Wake-ups of all agents", <WakeTotalRow />], ["Looks at the inbox at a limit", <InboxHold />]] as [string, ReactNode][] : [],

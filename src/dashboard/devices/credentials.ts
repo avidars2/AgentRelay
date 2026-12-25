@@ -19,6 +19,19 @@ export interface SharedStore extends CredentialStore {
   add(name: string, secret: string): Promise<string>;
 }
 
+// The secret of a paired machine. Any other entry, such as the identity of this
+// computer or the name of a chat, has another form.
+export const pinName = (self: string, machine: string) => `peer.${self}.${machine}`;
+const pinShape = /^peer\.[a-f0-9]{32}\.[a-f0-9]{32}$/;
+
+// What a service without pairing gets: it can delete the secret of a paired machine,
+// when there is a store for that, and nothing else.
+export function removalStore(reason: string, store?: Pick<CredentialStore, "delete">): CredentialStore {
+  const refuse = () => Promise.reject(new CredentialFailure());
+  return { capability: () => ({ available: false, reason }), get: refuse, set: refuse,
+    delete: name => store && pinShape.test(name) ? store.delete(name) : refuse() };
+}
+
 // Carries no detail on purpose. Tool output could hold a secret.
 export class CredentialFailure extends Error {
   // Damaged: the entry is there and unusable. Trying again cannot help.

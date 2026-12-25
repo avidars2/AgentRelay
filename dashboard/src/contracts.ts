@@ -262,7 +262,8 @@ export type Machine = {
   // fingerprint is the other key's, which a decision must name.
   identityWarning: { fingerprint: string; attempts: number; firstAt: number; lastAt: number } | null;
   // Whether this paired machine is the operator's own computer as well. Absent for
-  // the machine of the service. here: he marked it here. there: it says over the
+  // the machine of the service. here: he marked it here, also while this computer is
+  // closed to others and the mark allows nothing. there: it says over the
   // link of now that he marked this one there. That alone allows nothing. Null: it
   // said nothing, or it is not linked. counts: both hold now. Only then does
   // anything cross that needs it. agreed: both were seen, and neither was taken back

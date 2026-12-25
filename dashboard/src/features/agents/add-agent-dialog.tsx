@@ -56,8 +56,8 @@ export function AddAgent() {
               these steps joins your real workspace, not this one. The paths below are invented: copy from the page of your real
               workspace.</p>}
             <p className="callout" data-tone="warn"><strong>Nobody has tried the setup for all
-              folders yet, or any of this with Antigravity in the VS Code panel.</strong> The setup prompt was tried once in that panel
-              with Claude Code and once with Codex, and it worked in both. The two chats also woke each other there. The steps for one
+              folders yet, or any of this with Antigravity in the VS Code panel.</strong> An earlier wording of the setup prompt was
+              tried once in that panel with Claude Code and once with Codex, and it worked in both. The two chats also woke each other there. The steps for one
               folder were tried once in terminal sessions of the three clients and worked, and chats of all three were woken there.</p>
             <fieldset className="agent-clients">
               <legend>Client of the chat</legend>

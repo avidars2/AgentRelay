@@ -1,6 +1,7 @@
 // #41. The composed service with counters, for ar4-integration-kit.ts. Takes
 // the state directory, the page, the port and, for the wakes of AR12, a stand-in
 // for the Codex program. Answers one message at a time.
+import "./no-store.js";
 import { subscribe } from "node:diagnostics_channel";
 import type { Socket } from "node:net";
 import { DatabaseSync, StatementSync } from "node:sqlite";

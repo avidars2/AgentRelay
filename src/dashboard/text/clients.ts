@@ -6,7 +6,7 @@ import { MessageRefused, TextRefused, type MessageService, type Outbound, type T
 import { nextPrimary } from "../messages/input.js";
 import { hasCredential } from "../messages/redact.js";
 import {
-  callFrame, callLimits, idOfCall, textBytes, type Answer, type Call, type CallOf, type Claims, type HandedText,
+  answerBytes, bytesOf, callFrame, callLimits, fieldBytes, fits, idOfCall, lineOf, textBytes, type Answer, type Call, type CallOf, type Claims, type HandedText,
   type RefusalCode, type Result, type Stop, type StopCode, type WaitEnd
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
@@ -17,7 +17,7 @@ import type { RolePrompts } from "./role-prompts.js";
 import type { Kinds } from "./router.js";
 import type { Grant, Placed, TextRules } from "./rules.js";
 import { createSenders } from "./sender.js";
-import { createTelling, nothingTold, type Told } from "./telling.js";
+import { createTelling, nothingTold, type Telling, type Told } from "./telling.js";
 
 export type Caller = { fingerprint: string; send(frame: Answer): boolean; end(): void };
 
@@ -62,6 +62,20 @@ const limitedNow = "Messages wait, but the wakes of this hour are used up. Do no
 const limitedLook = (until: string) => "More messages wait, but the wakes of this hour are used up. Do not call inbox again before " + until +
   ". Then a look gets them. Tell the user, and go on without them. If there is room earlier, a notice comes where this chat can be woken.";
 
+// The role prompt took the room. The texts go on waiting and were not handed over.
+const besidePrompt = (count: number) => count === 1
+  ? "1 message waits. Your role prompt left no room for it in this answer. Call inbox now to get it."
+  : `${count} messages wait. Your role prompt left no room for them in this answer. Call inbox now to get them.`;
+// The same for a repeat. Its texts do not wait. They were handed over before. From after on
+// the count of all of them would not be true.
+const againBesidePrompt = (count: number, after?: string) => after !== undefined
+  ? `Messages after ${after} were handed over before and are not acknowledged. Your role prompt left no room for any of them in this answer. ` +
+    `Call inbox with repeat true and after ${after} now to read them again.`
+  : count === 1
+    ? "1 message that was handed over before is not acknowledged. Your role prompt left no room for it in this answer. Call inbox with repeat true now to read it again."
+    : `${count} messages that were handed over before are not acknowledged. Your role prompt left no room for any of them in this answer. ` +
+      "Call inbox with repeat true now to read them again.";
+
 // hand: gives it what waits, if a limit allows that. first: the chat calls it just now.
 type Wait = { id: number; handover: boolean; agent: string; until: number; timer?: unknown; finish(end: WaitEnd): void;
   hand(first: boolean): boolean };
@@ -82,6 +96,9 @@ type Connection = {
   calledAt: number | null;
   // What its chat knows about its role.
   told: Told;
+  // The last answer brought the role prompt and had no room for a text. A repeat that comes
+  // right after it brings the texts without the prompt, or it would bring that alone each time.
+  alone: boolean;
 };
 // What waking needs to know about the chat of an agent, connected now.
 export type ChatNow = {
@@ -182,7 +199,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     connection.agent = agent;
     if (agent === null) {
       // Its chat hears that the session has ended, so it is told in full once it goes on.
-      connection.told.key = null;
+      connection.told = { ...connection.told, key: null };
       return;
     }
     // Its session may have begun after it said hello.
@@ -295,41 +312,63 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       ...copy ? senders.ofCopy(from, to) : senders.of(from, to) }, copy, repeat, kind, text, at, task: taskId, replyTo, ack: ackRequested };
   }
 
-  // The texts of one answer, within its limits.
-  function page() {
+  // The texts of one answer, within its limits and beside the full role prompt when that is
+  // due. Nothing is offered after the first one that has no place.
+  function page(connection: Connection, agent: string, repeat = false) {
     const texts: HandedText[] = [];
-    let bytes = 0;
-    return { texts, add(text: HandedText) {
-      const size = Buffer.byteLength(JSON.stringify(text)) + 1;
-      if (texts.length >= callLimits.texts || (texts.length && bytes + size > textBytes)) return false;
-      bytes += size;
-      texts.push(text);
-      return true;
-    } };
+    let bytes = 0, most = textBytes, crowded = false;
+    return { texts,
+      // Whether the prompt, and nothing else, kept a text out.
+      get crowded() { return crowded; },
+      begin() { crowded = false; },
+      has(text: HandedText) {
+        const size = bytesOf(text) + 1;
+        // Asks the store only where a prompt is so long that it matters.
+        const grant = texts.length || telling.within(answerBytes - fieldBytes - textBytes) ? null : running(rules.grantOf(agent));
+        const prompt = grant && (repeat ? telling.full(connection.told, grant) : telling.due(connection.told, grant))?.role;
+        // Without a prompt the first text always has a place.
+        if (!texts.length) most = prompt ? Math.min(textBytes, answerBytes - fieldBytes - bytesOf(prompt)) : Infinity;
+        else most = Math.min(most, textBytes);
+        const full = texts.length >= callLimits.texts || bytes + size > most;
+        crowded = full && texts.length < callLimits.texts && most < textBytes;
+        return !full;
+      },
+      add(text: HandedText) {
+        bytes += bytesOf(text) + 1;
+        texts.push(text);
+      } };
   }
   const waitingCount = (agent: string) => messages.waitingFor(agent).length;
   // Texts of this answer count as handed over, although it has not left yet.
   const answered = (agent: string, texts: HandedText[]) =>
     ({ texts, waiting: waitingCount(agent), unacknowledged: messages.unconfirmedCount(agent) + texts.length });
 
-  // What its role asks of the reader, for an answer that leaves now. The role and the
-  // prompt of this moment, so that nothing of an earlier role goes out.
-  function roleFor(connection: Connection, agent: string, texts: HandedText[], repeat = false) {
+  // Answers with what is due about the role: the role and the prompt of this moment, so that
+  // nothing of an earlier role goes out. page() has kept the room for it. It counts as told
+  // only once the answer has left whole. crowded: a text had no place beside the prompt.
+  // build() hears whether that is so and the prompt is in this answer.
+  function answerWithRole(caller: Caller, id: number, connection: Connection, agent: string,
+    { handed, crowded, repeat = false }: { handed: number; crowded: boolean; repeat?: boolean }, build: (beside: boolean) => Result) {
     const grant = running(rules.grantOf(agent));
-    const role = grant && (repeat ? telling.full(connection.told, grant) : telling.next(connection.told, grant, texts.length));
-    return role ? { role } : {};
+    const next = grant && (repeat ? telling.full(connection.told, grant) : telling.next(connection.told, grant, handed));
+    const role = next?.role;
+    const beside = crowded && !!role && "prompt" in role;
+    if (!answer(caller, id, { ...role && { role }, ...build(beside) })) return false;
+    if (next) connection.told = next.told;
+    connection.alone = beside && !handed;
+    return true;
   }
 
-  // The answer of a call that hands no message over, also a refusal, with the full
+  // Answers a call that hands no message over, also with a refusal, and with the full
   // prompt when it is due: such a call can be the first one of a chat.
-  function told(connection: Connection, self: Placed, act: () => Result): Result {
-    let result: Result;
+  function told(caller: Caller, id: number, connection: Connection, self: Placed, act: () => Result): void {
+    let result: Result, due: Telling | null = null;
     try { result = act(); } catch (error) { result = explain(error); }
     // Nothing takes back what the call has stored.
-    try {
-      const role = telling.due(connection.told, self);
-      return role ? { ...result, role } as Result : result;
-    } catch { return result; }
+    try { due = telling.due(connection.told, self); } catch { /* It stays due. */ }
+    const whole = due && { ...result, role: due.role } as Result;
+    if (!due || !whole || !fits(whole)) return void answer(caller, id, result);
+    if (answer(caller, id, whole)) connection.told = due.told;
   }
 
   function hello(caller: Caller, connection: Connection, { op: _, call: __, id: ___, ...claims }: CallOf<"hello">): Result {
@@ -407,7 +446,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     return { message, state: messages.acknowledge(message, self.session).state };
   }
 
-  const answer = (caller: Caller, id: number, result: Result) => caller.send({ op: "text", id, ...result });
+  // Whether it left. Texts of an answer that did not are unknown and not delivered.
+  function answer(caller: Caller, id: number, result: Result) {
+    const { frame, whole } = lineOf(id, result);
+    return caller.send(frame) && whole;
+  }
 
   // A call has one answer. Once it left, a store that fails cannot take it back,
   // and what it did not record is unknown.
@@ -415,15 +458,27 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     try { store(); } catch (error) { if (!sent) throw error; }
   }
 
-  // Opens the way for texts of this agent into one answer. admits() may refuse one,
-  // which then goes on waiting.
-  function collect(agent: string, admits: (text: string) => boolean) {
-    const { texts, add } = page();
+  // Opens the way for texts of this agent into one answer. may() and then take() can refuse
+  // one, which then goes on waiting. take() hears only of a text that has a place.
+  function collect(connection: Connection, agent: string, { may = () => true, take = () => true }: {
+    may?(text: string): boolean; take?(): boolean }) {
+    const open = page(connection, agent);
+    const { texts } = open;
+    let refused = false;
     const asked = transport.ask(agent, { add(text: Outbound) {
       const id = text.delivery.split(":")[0]!;
-      return admits(id) && add(handed(agent, id, text.copy, false));
+      if (!may(id)) return false;
+      const next = handed(agent, id, text.copy, false);
+      refused = !open.has(next) || !take();
+      if (refused) return false;
+      open.add(next);
+      return true;
     } });
-    return { texts, offer: asked.offer,
+    return { texts,
+      get crowded() { return open.crowded; },
+      // Whether the last text of the last offer() came and was not taken.
+      get refused() { return refused; },
+      offer() { open.begin(); refused = false; asked.offer(); },
       // Sends the answer first, then stores what became of its texts. A crash in
       // between leaves them unknown, never lost and never handed over twice.
       close(deliver: () => boolean) {
@@ -433,32 +488,46 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       } };
   }
 
-  function inbox(caller: Caller, connection: Connection, self: Grant, { id, repeat, after }: CallOf<"inbox">) {
+  function inbox(caller: Caller, connection: Connection, self: Grant, { id, repeat, after }: CallOf<"inbox">, alone: boolean) {
     const agent = self.session;
     goesOn(agent);
     if (repeat) {
-      const { texts, add } = page();
-      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) if (!add(handed(agent, item.id, item.copy, true))) break;
+      // Whoever starts to read again has lost an answer, and maybe more.
+      const again = after === undefined && !alone;
+      const open = page(connection, agent, again), { texts } = open;
+      for (const item of messages.unconfirmed(agent, after ?? null, callLimits.texts)) {
+        const text = handed(agent, item.id, item.copy, true);
+        if (!open.has(text)) break;
+        open.add(text);
+      }
       const { waiting, unacknowledged } = answered(agent, []);
-      // Whoever starts to read again has lost an answer, and maybe more. Texts that
-      // were handed over before do not count for the reminder.
-      const role = roleFor(connection, agent, [], after === undefined);
-      if (answer(caller, id, { ...role, texts, waiting, unacknowledged })) {
+      // Texts that were handed over before do not count for the reminder.
+      if (answerWithRole(caller, id, connection, agent, { handed: 0, crowded: open.crowded && !texts.length, repeat: again }, beside => ({ texts, waiting,
+        ...beside && unacknowledged > 0 ? { reason: againBesidePrompt(unacknowledged, after) } : { unacknowledged } }))) {
         storeAfter(true, () => { for (const { message } of texts) messages.received(message, agent); });
       }
       return;
     }
     const look = wakes.look(agent);
-    const open = collect(agent, look.takes);
+    const open = collect(connection, agent, { may: look.takes });
     let looked = false, sent = false;
     try {
       open.offer();
       look.count(open.texts.map(({ message }) => message));
       looked = true;
     } finally {
-      open.close(() => sent = looked && answer(caller, id, { ...roleFor(connection, agent, open.texts), ...answered(agent, open.texts), ...look.until !== null && { reason: limitedLook(look.until) } }));
+      open.close(() => {
+        if (!looked) return false;
+        const now = answered(agent, open.texts);
+        return sent = answerWithRole(caller, id, connection, agent, { handed: open.texts.length, crowded: open.crowded }, beside => {
+          const reason = beside && now.waiting > 0 ? besidePrompt(now.waiting) : look.until !== null ? limitedLook(look.until) : null;
+          return { ...now, ...reason !== null && { reason } };
+        });
+      });
     }
-    if (sent) storeAfter(true, () => wakes.read(agent));
+    // With the prompt alone the chat has yet to look. The wake-up that brought it pays for that,
+    // and a program that listens for it must not tell of the same texts again.
+    if (sent && (open.texts.length || !open.crowded)) storeAfter(true, () => wakes.read(agent));
   }
 
   function wait(caller: Caller, connection: Connection, self: Grant, { id, ms, handover, again }: CallOf<"wait">) {
@@ -495,14 +564,16 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     // Set while review() or the call itself has decided. Otherwise a text that comes
     // is taken only when no limit is reached, and the first one is counted.
     let allowed = false, counted = false;
-    const open = collect(agent, () => {
-      if (counted) return true;
-      if (!allowed && !wakes.hasRoom(agent)) return false;
-      wakes.count(agent);
-      counted = true;
-      // Only once the store has recorded that the text left.
-      queueMicrotask(() => finishSafely(entry, "texts"));
-      return true;
+    const open = collect(connection, agent, {
+      take() {
+        if (counted) return true;
+        if (!allowed && !wakes.hasRoom(agent)) return false;
+        wakes.count(agent);
+        counted = true;
+        // Only once the store has recorded that the text left.
+        queueMicrotask(() => finishSafely(entry, "texts"));
+        return true;
+      }
     });
     entry.finish = end => {
       if (!over()) return;
@@ -510,10 +581,14 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       const stopped = end === "frozen" || end === "held" || end === "expired";
       open.close(() => {
         const now = answered(agent, open.texts);
+        const result = { end: open.texts.length ? "texts" as const : end, ...now, ...(stopped && { waiting: 0 }) };
         // Nobody may be there to read an answer that was stopped.
-        const role = stopped || end === "stopped" ? {} : roleFor(connection, agent, open.texts);
-        return answer(caller, id, { end: open.texts.length ? "texts" : end, ...role, ...now, ...(stopped && { waiting: 0 }),
-          ...end === "time" && !open.texts.length && now.waiting > 0 && wakes.limited(agent) && { reason: limitedNow } });
+        if (stopped || end === "stopped") return answer(caller, id, result);
+        return answerWithRole(caller, id, connection, agent, { handed: open.texts.length, crowded: open.crowded && now.waiting > 0 }, beside => {
+          const reason = end === "time" && !open.texts.length && now.waiting > 0 && wakes.limited(agent) ? limitedNow
+            : beside ? besidePrompt(now.waiting) : null;
+          return { ...result, ...reason !== null && { reason } };
+        });
       });
     };
     entry.hand = first => {
@@ -525,8 +600,13 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
         if (over()) open.close(() => false);
         throw error;
       } finally { allowed = false; }
-      if (!open.texts.length) return false;
-      entry.finish("texts");
+      // With the prompt alone it ends too, and says that texts wait. It hands nothing over,
+      // so it counts as no wake-up. The look that follows does. A text that comes while the wait
+      // is open gets here through the review of the wake-ups.
+      // It ends for any first text that has no place, whatever the reason. A refused text asks
+      // for the next review at once, so a wait that stayed open would block the service.
+      if (!open.texts.length && !open.refused) return false;
+      entry.finish(open.texts.length ? "texts" : "waiting");
       return true;
     };
     if (!entry.hand(true)) arm(entry);
@@ -605,15 +685,22 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (call.call === "stop") return stop(connection, call);
     connection.calledAt = clock();
     follow(connection, grant);
+    // A program that waits for its chat does that by itself. It is no call of the chat.
+    const { alone } = connection;
+    if (call.call !== "wait" || call.handover) connection.alone = false;
     const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     switch (call.call) {
-      case "agents": return told(connection, self, () => agents(self));
-      case "send": return told(connection, self, () => sendText(caller, self, call));
-      case "role": return { role: telling.full(connection.told, self) };
-      case "inbox": return inbox(caller, connection, self, call);
+      case "agents": return told(caller, call.id, connection, self, () => agents(self));
+      case "send": return told(caller, call.id, connection, self, () => sendText(caller, self, call));
+      case "role": {
+        const { role, told } = telling.full(connection.told, self);
+        if (answer(caller, call.id, { role })) connection.told = told;
+        return;
+      }
+      case "inbox": return inbox(caller, connection, self, call, alone);
       case "wait": return void wait(caller, connection, self, call);
-      case "reply": return told(connection, self, () => reply(self, call));
-      case "acknowledge": return told(connection, self, () => acknowledge(self, call));
+      case "reply": return told(caller, call.id, connection, self, () => reply(self, call));
+      case "acknowledge": return told(caller, call.id, connection, self, () => acknowledge(self, call));
       case "computers": return { computers: ownTasks?.computers(self) ?? [] };
       // Mostly answered later, when the other computer has.
       case "task": return !ownTasks ? refuse("invalid")
@@ -659,7 +746,7 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       let connection = connections.get(caller);
       if (!connection) {
         connection = { fingerprint: caller.fingerprint, claims: null, place: null, agent: null, waits: [], listening: false, calledAt: null,
-          told: nothingTold() };
+          told: nothingTold(), alone: false };
         connections.set(caller, connection);
       }
       let result: Result | void;
