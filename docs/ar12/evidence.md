@@ -118,6 +118,7 @@ Each name in quotation marks is a test that passes. The files are:
 | own rules | `tests/ar12-own-rules.test.ts`, later than the run above |
 | own wake | `tests/ar12-own-wake.test.ts`, later than the run above |
 | own sender | `tests/ar12-own-sender.test.ts`, later than the run above |
+| own flood | `tests/ar12-own-flood.test.ts`, later than the run above |
 | threats | `tests/ar12-threats.test.ts`, new here |
 | rehearsal | `tests/ar12-rehearsal.test.ts`, new here |
 | total | `tests/ar12-wake-total.test.ts` |
@@ -367,6 +368,8 @@ script that writes its own frames. What it can still do is in
 - own rules: "a tier that goes up and down makes twenty changes in a minute, and one that goes down counts at once"
 
 **It writes in the name of the operator.**
+- own flood: "messages that fail a moment after they came are stored only so often in an hour, also over a restart"
+- own flood: "messages that are taken back again and again are stored only so often in an hour"
 - own rules: "a false operator text reaches only a chat that this service names, once, and is never his own here"
 - own rules: "an answer counts only for a text that he wrote to that chat, and nobody there can write to him first"
 - own rules: "a message of his from there leaves an open approval as it is"
@@ -395,7 +398,7 @@ script that writes its own frames. What it can still do is in
 - own sender: "nothing that the other computer sends is in the fixed words"
 - own sender: "both marks, the role, the primary place and a running session are each needed"
 
-No action gives such a chat the primary place here, so these tests write it into the store.
+The page and the service give no such chat the primary place here, so these tests write it into the store. The task console, while the service is stopped, does not check it and is the way that remains.
 
 **Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
 when. The computer where he wrote says only that the message waits there.

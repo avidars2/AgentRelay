@@ -115,7 +115,7 @@ const rows: Record<keyof typeof words, Row> = {
   newHere: ["overview", /^The lists below show something that was not here when you set the mark\.$/, "No entry after the mark is loaded and no row has a later time, but an item was not on the page when the mark was put at now.", facts => drawn(facts) && !total(facts) && !newer(facts) && side("new")(facts)],
   reading: ["overview", /^Reading what changed\.$/, "No entries are loaded yet and no load has failed.", facts => !drawn(facts) && facts.state.problem === null],
   changesUnknown: ["overview", /^What changed is not known\.$/, "No entries are loaded and a load has failed.", facts => !drawn(facts) && facts.state.problem !== null],
-  leftOut: ["overview", /^This view leaves out \d+ older tasks? and \d+ older messages?, so/, "The view reports omitted tasks or messages. Both numbers are its own.", omitted],
+  leftOut: ["overview", /^This view leaves out \d+ older tasks? and \d+ messages?, so/, "The view reports omitted tasks or messages. Both numbers are its own.", omitted],
 
   gapOld: ["overview", /^The recorded activity is from an earlier load/, "Entries are loaded, and the connection is not online or the last load failed.", gap("old")],
   gapLoading: ["overview", /^The recorded activity is older than this view/, "Online, and the entries were asked for with another version of the view.", gap("loading")],

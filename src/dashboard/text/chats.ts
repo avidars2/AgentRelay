@@ -20,7 +20,7 @@ import {
 import type { Stop } from "./client-frames.js";
 import { limiter, pacer } from "./frames.js";
 import type { OwnComputers } from "./own.js";
-import { isOwnFrame, machineOfOperator, operatorAt, ownFrame, type OwnText } from "./own-frames.js";
+import { isOwnFrame, machineOfOperator, operatorAt, ownFrame, ownTextsPerHour, type OwnText } from "./own-frames.js";
 import type { Kinds } from "./router.js";
 import type { TextRules } from "./rules.js";
 
@@ -79,6 +79,7 @@ const refused: Record<CarriedCode, string> = {
   recalled: "it was taken back.",
   old: "it waited longer than the limit of that machine allows. Send it again if it still applies.",
   withdrawn: "the operator there withdrew it.",
+  own_limit: "as many messages of yours from this computer as it takes in an hour came there. Send it again later.",
   closed: "the access rules there no longer let the sender write to this chat, or its session is over."
 };
 const explain = (code: CarriedCode) => `Not handed over on the machine of this chat: ${refused[code]}`;
@@ -191,6 +192,10 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
   const countOpen = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_out l JOIN dash_deliveries d ON d.message = l.message
     AND d.agent = l.agent AND d.request = 'chat:' || l.id JOIN dash_messages m ON m.seq = l.message
     WHERE l.machine = ? AND d.state IN ('sent', 'unknown') AND NOT ${over} AND m.at >= ?`);
+  // What he wrote on that computer and was stored here, by the time it arrived. The time
+  // when it was written is a claim. These names outlast an hour, whatever became of it.
+  const ownSince = db.prepare(`SELECT COUNT(*) AS total FROM dash_link_in l JOIN dash_messages m ON m.seq = l.message
+    WHERE l.machine = ? AND l.at > ? AND m.sender = 'operator'`);
   const known = db.prepare("SELECT 1 FROM dash_link_in WHERE machine = ? AND id = ?");
   // Texts of that machine here: all that it named, or those that wait.
   const arrived = `SELECT l.id, l.message, l.reader, d.state, d.reason, m.sender FROM dash_link_in l
@@ -507,6 +512,8 @@ export function createMachineChats({ db, devices, rules, kinds, own, stopOf, sta
         if (session.expires <= clock()) return "expired";
         // Nor would one that fails at once because it is too old here.
         if (ageMs >= messages!.textWait().hours * 3_600_000) return "old";
+        // One that fails or is taken back leaves its place free and stays stored.
+        if (Number(ownSince.get(machine, clock() - 60 * 60_000)!.total) >= ownTextsPerHour) return "own_limit";
         const reader = session.session;
         // The answer of a chat here went to him there, under the name of the operator there.
         const { id: message } = messages!.writeOwn({ machine, id, reader, text, ackRequested: ack, ageMs,
