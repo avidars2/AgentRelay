@@ -7,7 +7,7 @@ import type { Agent, Client, Role, WorkspaceView } from "../contracts";
 export const ownOperator = "This is a chat on another machine. Its own operator writes to it there. " +
   "Agents here can, where a role communication limit allows it.";
 
-type Known = Pick<Client, "kind" | "machine" | "claims"> | Pick<Agent, "kind" | "machine" | "claims" | "messaging">;
+type Known = Pick<Client, "kind" | "machine" | "claims"> | Pick<Agent, "kind" | "machine" | "claims" | "messaging"> & Partial<Pick<Agent, "state">>;
 const machineOf = (view: WorkspaceView, id: string | null) => view.machines.find(item => item.id === id);
 
 // The name of the other computer. Null for every other agent and client, and
@@ -27,14 +27,16 @@ export function elsewhere(view: WorkspaceView, agent: Known): string | null {
 export const certainlyHere = (view: WorkspaceView, agent: Pick<Agent, "kind" | "machine">) =>
   agent.kind === "client" || (agent.kind !== "remote" && machineOf(view, agent.machine)?.host === true);
 
-// Nothing shows which kind it is, and its computer is not linked, so the service
-// may not know it either and would refuse nothing. With a link it knows, and the
-// dialog shows its refusal.
+// Nothing shows which kind it is, so the service may not know it either. A link to
+// its computer is not enough: the list of its chats comes later and can leave this
+// one out. The service settles the kind before it counts such a chat as connected,
+// so one that is connected without a kind is a guest.
 export function unsure(view: WorkspaceView, agent: Known) {
   const place = machineOf(view, agent.machine);
-  return !agent.kind && !place?.host && place?.connected !== true && elsewhere(view, agent) === null;
+  const away = place?.connected !== true || ("state" in agent && agent.state === "offline");
+  return !agent.kind && !place?.host && away && elsewhere(view, agent) === null;
 }
-export const notKnown = "It is not known now whether this chat joined on another computer. Look again once its computer is connected.";
+export const notKnown = "It is not known now whether this chat joined on another computer. Look again once the chat is connected.";
 
 export const noTasks = "Tasks do not go to a chat on another computer.";
 // Such a chat is never primary in these roles. It can be primary reviewer.

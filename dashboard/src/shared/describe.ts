@@ -1,4 +1,5 @@
 import type { Intent, WorkspaceView } from "../contracts";
+import { secretMessage, secretsIn } from "./secret";
 
 const short = (text: string) => text.length > 60 ? `${text.slice(0, 59).trimEnd()}…` : text;
 
@@ -9,7 +10,7 @@ export function describeIntent(view: WorkspaceView, intent: Intent): string {
   switch (intent.kind) {
     case "freeze": return intent.enabled ? "Freeze all" : "Resume all";
     case "decide": return `${intent.approved ? "Approve" : "Reject"} ${task(intent.taskId)}`;
-    case "message": return `Message “${short(intent.text)}” to ${intent.to.kind === "agent" ? agent(intent.to.id)
+    case "message": return `${secretsIn(intent.text).length ? `${secretMessage},` : `Message “${short(intent.text)}”`} to ${intent.to.kind === "agent" ? agent(intent.to.id)
       : intent.to.kind === "role" ? `the ${intent.to.role} role` : intent.to.ids.map(agent).join(", ")}`;
     case "create": return `Create task “${short(intent.task.title)}”`;
     case "grant": return `Start a working session for ${intent.name}`;

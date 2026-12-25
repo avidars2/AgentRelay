@@ -288,7 +288,7 @@ test("nothing that such a chat must not get is offered while nobody knows whethe
       messaging: { available: true }, wake: { enabled: true, perHour: 30 } });
     view.machines.find(item => item.id === "mobile")!.connected = false;
   }, Agents, paired);
-  const sentence = "It is not known now whether this chat joined on another computer. Look again once its computer is connected.";
+  const sentence = "It is not known now whether this chat joined on another computer. Look again once the chat is connected.";
   await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
   expect(details("Heron").getByRole("button", { name: "Hand a task to Heron" })).toHaveAccessibleDescription(sentence);
   expect(details("Heron").getByRole("button", { name: "Change waking" })).toHaveAccessibleDescription(sentence);
@@ -299,6 +299,26 @@ test("nothing that such a chat must not get is offered while nobody knows whethe
     expect([...dialog.getByLabelText<HTMLSelectElement>(/^Position/).options].map(item => item.text)).toEqual(["Supporting"]);
     expect(dialog.getByText(sentence)).toBeVisible();
   }
+});
+
+test("the dialog for the role of such a chat opens on the place that it has", async () => {
+  const { user, submit } = show(view => {
+    for (const agent of view.agents) if (agent.role === "builder") agent.primary = false;
+    Object.assign(view.agents.find(agent => agent.id === "heron")!, { kind: undefined, claims: null, state: "offline",
+      role: "builder", primary: true, messaging: { available: true } });
+  }, Agents, paired);
+  await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
+  await user.click(details("Heron").getByRole("button", { name: "Change role or position" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText(/^Position/)).toHaveValue("primary");
+  expect(dialog.getByText(/^Heron already is primary builder\./)).toBeVisible();
+  // The primary place of another role stays closed.
+  await user.selectOptions(dialog.getByLabelText("Role"), "orchestrator");
+  expect(dialog.getByLabelText(/^Position/)).toHaveValue("supporting");
+  await user.selectOptions(dialog.getByLabelText("Role"), "builder");
+  await user.selectOptions(dialog.getByLabelText(/^Position/), "supporting");
+  await user.click(dialog.getByRole("button", { name: "Make Heron supporting builder" }));
+  expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "role", agentId: "heron", role: "builder", primary: false });
 });
 
 test("a chat that its own computer does not list any more can be revoked here, after a confirmation", async () => {

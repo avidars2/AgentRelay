@@ -1,3 +1,5 @@
+import type { Agent } from "../contracts";
+
 // Why a text for an agent waits or is refused, in the words of the service. A
 // live view shows what the service wrote for each result, so the preview and
 // every hint use the same sentences. held.test.ts compares them with it.
@@ -15,9 +17,12 @@ export const held = {
   sent: "Sent. No answer has arrived yet.",
   busy: "The text session is answering an earlier message. This one waits its turn.",
   // A new text is refused. One that waited already goes on waiting.
+  // ended is for a guest, over for a chat that joined through a connector.
+  over: "The working session of this agent has ended. Extend it or start a new one.",
   ended: "The working session of this agent has ended. Extend it or start a new one, then connect its text session again.",
   lost: "This agent has no usable text session now. This message waits for a new one, until it is older than a message may be."
 } as const;
+export const endedOf = ({ kind }: Pick<Agent, "kind">) => kind === "client" || kind === "remote" ? held.over : held.ended;
 
 // What the service wrote for busy before its words changed. A row that waits
 // keeps it until the service tries again to hand that message over.
