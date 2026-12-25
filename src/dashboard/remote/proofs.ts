@@ -4,7 +4,7 @@ import type { Intent } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import type { Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
-import { wholeTime } from "./standing.js";
+import { wholeTime } from "./records.js";
 import type { RemoteState, Why } from "./state.js";
 
 // The requests for a proof, what each one is bound to, and the objects that let one kept

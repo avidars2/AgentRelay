@@ -614,12 +614,14 @@ test("a browser has eight lines, those that are ending included, and the ninth i
     }
     assert.deepEqual([kit.waiting.size, kit.of.dump()], [timers, dump]);
     // Another browser is not concerned, and a line that has ended makes room.
-    assert.deepEqual(kit.tab(2).ends, []);
+    const other = kit.tab(2);
+    assert.deepEqual([other.page !== null, other.ends, other.frames.length], [true, [], 1]);
     lines[7]!.over();
     assert.deepEqual(kit.tab(1, { stuck: true }).ends, ["tabs"]);
     kit.pass(2_000);
     lines[0]!.over();
-    assert.deepEqual(kit.tab().ends, []);
+    const next = kit.tab();
+    assert.deepEqual([next.page !== null, next.ends, next.frames.length], [true, [], 1]);
   }
 });
 
@@ -671,7 +673,7 @@ test("a page that ends under its first message gets no session, no place and no 
     };
     // Too much waits already. It is told so, and cut after two seconds.
     const slow = await make(), page = slow.tab(1, { waiting: over, stuck: true });
-    assert.deepEqual([page.ends, page.frames, page.start, slow.running(1)], [["slow"], [], null, false]);
+    assert.deepEqual([page.page !== null, page.ends, page.frames, page.start, slow.running(1)], [true, ["slow"], [], null, false]);
     slow.pass(1_999);
     assert.deepEqual(page.ends, ["slow"]);
     slow.pass(1);
@@ -691,7 +693,38 @@ test("a page that ends under its first message gets no session, no place and no 
     assert.equal(drained, true);
     // It breaks and can be cut.
     const cut = (await make()).tab(1, { breaks: true });
-    assert.deepEqual([cut.ends, cut.start], [["cut"], null]);
+    assert.deepEqual([cut.page !== null, cut.ends, cut.start], [true, ["cut"], null]);
+  }
+  // A goodbye that throws, for each reason that is told at the arrival. The owner is refused only
+  // when the line could not be cut either.
+  for (const uncut of [true, false]) for (const reason of ["tabs", "busy", "expired"]) {
+    const kit = await signInKit(t, reason === "expired" ? { doorHas: door => ({ ...door, open: () => null, full: () => false }) } : {});
+    if (reason === "tabs") for (let i = 0; i < 4; i++) kit.tab();
+    if (reason === "busy") for (let i = 0; i < 8; i++) assert.ok(kit.door.begin({ id: "x" + i, expires: kit.of.clock.now + day }));
+    const page = kit.tab(1, { noBye: true, uncut });
+    assert.deepEqual([page.page === null, page.ends], [uncut, [reason, "cut"]], `${reason} ${uncut}`);
+  }
+});
+
+test("a page that ends in the turn after its good proof leaves no session, and the next one is in", async t => {
+  for (const number of [1, 2]) for (const what of ["door", "view", "line"]) {
+    let fails = true;
+    const kit = await signInKit(t, { doorHas: door => ({ ...door, open(channel, session) {
+      if (what === "door" && fails) throw Error("SECRET");
+      return door.open(channel, session);
+    } }) });
+    kit.of.state.signOut(id(number));
+    const page = kit.tab(number, { noView: what === "view" });
+    kit.ask(page);
+    const sent = kit.answer(page, null);
+    page.breaks = what === "line";
+    page.send(sent);
+    for (let i = 0; i < 4; i++) await turn();
+    const where = `${number} ${what}`;
+    assert.deepEqual([page.ends, page.open, kit.begun.length, kit.running(number), kit.waiting.size], [["cut"], false, 1, false, 0], where);
+    fails = false;
+    const next = kit.tab(number);
+    assert.deepEqual([next.frames[0]!.state, next.ends, kit.begun.length, next.last("account")!.expires], ["signed_in", [], 2, kit.row(number).provenAt + signInMs], where);
   }
 });
 
@@ -883,6 +916,29 @@ test("a restart ends sessions and no sign-in", async t => {
   page.view();
   assert.equal(page.frames.at(-1)!.type, "snapshot");
   assert.deepEqual([kit.tab(2).frames[0]!.state, kit.begun.length], ["locked", 2]);
+});
+
+test("the latest time that is stored is the latest that can be read again", async t => {
+  const latest = 2 ** 48;
+  for (const number of [1, 2]) for (const past of [0, 1]) {
+    const kit = await signInKit(t), { of } = kit;
+    of.state.signOut(id(number));
+    of.clock.now = latest;
+    const page = kit.tab(number);
+    kit.ask(page);
+    const sent = kit.answer(page, null);
+    of.clock.now = latest + past;
+    page.send(sent);
+    for (let i = 0; i < 4; i++) await turn();
+    assert.deepEqual([kit.row(number).provenAt, kit.begun.length], past ? [0, 0] : [latest, 1]);
+    of.state.noteUse(id(3 - number), { connected: true, used: true });
+    assert.equal(kit.row(3 - number).usedAt, past ? null : latest);
+    // Nor is one signed.
+    const late = kit.tab(number);
+    kit.ask(late, null);
+    assert.equal(late.last("prove_with") === undefined, past === 1);
+    assert.deepEqual(await kit.restart(), { ok: true });
+  }
 });
 
 test("with the real 30 days no timer waits longer than one can", async t => {

@@ -1376,7 +1376,9 @@ The clocks stay as they are, and this is what they do. The last use is written a
 minute, and an open page sends a text every 20 seconds. So while a browser is in use, its clock
 can go back by up to about six minutes and twenty seconds over a restart without being noticed.
 For a browser that nobody used, it is as long as it was not used. While the service runs, the
-steady clock ends the 30 days in every case. The owner has not seen this yet.
+steady clock ends the 30 days also when the other one is set back. It may stand still while the
+computer sleeps, and then the wall clock is the half of the rule that counts that time. Nobody has
+tried a sleep. The owner has not seen this yet.
 
 In copies of the built files, 160 protections were taken out or weakened, one at a time, 19 of
 them new after the reviews. A test that runs the code fails for 137, all 19 included. One more is
@@ -1387,8 +1389,14 @@ Root typecheck passed. With `epic/ar11` merged, the full root suite ran once and
 passed, 455 of them for `ar11`. The two new test files of this step have 48 tests. The dashboard was
 not touched and its tests were not run.
 
-Not run: a browser, a real passkey, the real credential store, Windows, and a hostile relay,
-which does not exist before step 7. The changes after the reviews have had no review of their own.
+The reviewer then checked these changes and found nothing that had to change. Five small things went
+in after it: a line that could be neither told nor cut is refused for every reason, a page that ends
+in the turn after its good proof leaves no session, a stored time has the same upper bound as the
+check at a start, and two tests ask for what they say. The 457 tests for `ar11` pass with them. The full
+suite was not run again for this.
+
+Not run: a browser, a real passkey, the real credential store, Windows, a sleep of the computer, and
+a hostile relay, which does not exist before step 7.
 
 Owed by later steps of #49:
 
@@ -1399,17 +1407,25 @@ Owed by later steps of #49:
   something throws. There are at most eight enrolled browsers, because there are eight places for
   sessions, and a session stays when the last page closes. A ninth would hear `busy` for up to 30
   days. `link_used_twice` has no browser, so five entries in the log stand for all strangers. If
-  more must be seen, they have to be counted.
+  more must be seen, they have to be counted. An enrolment with a passkey stores the time of a
+  proof. `standing` has to look at that row in the turn of the write, and at each later proof too,
+  because the steady 30 days begin at the first look and not at the write. The time of the
+  enrolment needs the check `wholeTime`.
 - Step 4b: the answer to "Revoke all" from a page, for which there is a place now, and removal.
   The request can also come from a page whose sign-in has just ended, so it does not show that the
   browser is signed in. The answer can come after the line has ended, and a `say` that returns
   does not show that it was sent. The revoke needs a test with a page over its queue bound and
-  one with a page that never reads.
+  one with a page that never reads. Each page may have one `revoke_all` at a time, because nothing
+  limits the calls of a signed-in page today. `loosen()` is called in the call itself and before any
+  wait, and not for a request that is refused. The time of a removal and the times of the log need
+  the check `wholeTime` too.
 - Step 6: the pages for a locked browser and for each reason that ends a page. The words for a
   refusal have to fit a wrong password and one that was not looked at. Only the time that the
   answer takes tells them apart.
 - Step 7: the assembly gives `takeDoor` the relay door of the host without a wrapper, and a source
-  test says so.
-- Steps 7 and 8: the same ends of access against a hostile relay.
+  test says so. The end of the 30 days needs a test over a sleep of the computer, or a word that
+  nobody did one.
+- Steps 7 and 8: the same ends of access against a hostile relay. Also lines that it holds back, while
+  a browser connects again and gets no answer for the ninth.
 
-Next permitted step: a look at the changes after the reviews, then step 4a.
+Next permitted step: step 4a.

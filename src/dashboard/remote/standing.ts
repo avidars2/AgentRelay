@@ -12,9 +12,6 @@ export const slackMs = 5 * 60_000;
 export type Why = "no_proof" | "expired" | "clock";
 export type Standing = { signedIn: true; expires: number } | { signedIn: false; why: Why };
 
-// A time that may be stored or signed. A row with any other one could not be read again.
-export const wholeTime = (time: number) => Number.isSafeInteger(time) && time > 0;
-
 export function createStanding({ clock, steady }: { clock: () => number; steady: () => number }) {
   // The end of each sign-in by the steady clock, from the first look at its proof. So a clock
   // that is set back while the service runs adds no time, also when the page connects again.

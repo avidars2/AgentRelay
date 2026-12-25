@@ -91,6 +91,8 @@ const ids = /^[a-f0-9]{32}$/;
 // Far below what a number can hold exactly, so each one that is accepted can still rise.
 const highest = 2 ** 48;
 const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= highest;
+// A time that may be stored or signed. A row with any other one could not be read again.
+export const wholeTime = (time: number) => count(time) && time > 0;
 // Independent of the order of rows and fields.
 const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers].sort((a, b) => a.id < b.id ? -1 : 1)],
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)

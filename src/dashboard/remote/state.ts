@@ -1,9 +1,8 @@
 import { Guard, type RemoteParts, type Ticket } from "./guard.js";
 import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, type SlowHash, type Weak } from "./password.js";
 import { Permit, type Files } from "./permit.js";
-import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored } from "./records.js";
+import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored, wholeTime } from "./records.js";
 import { entryNames, knockOf, newSecret, pinSealHolds, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
-import { wholeTime } from "./standing.js";
 import { checkProof, partyOf, type Asserted } from "./webauthn.js";
 
 export type StateOptions = Omit<RemoteParts, "freezeAll"> & {

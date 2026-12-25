@@ -216,7 +216,10 @@ export function createBrowsers(options: BrowsersOptions) {
     greet(tab, now);
     // Other locked pages of this browser connect again by themselves and are in then.
     for (const other of of(tab.browser)) if (other !== tab) leave(other, "expired");
-    if (!tab.over) enter(tab, session);
+    try { if (!tab.over) enter(tab, session); } catch { cut(tab); }
+    // A page that ended in here leaves no session, and the others have just been ended. The proof
+    // is stored, so the next page gets one.
+    if (tab.over && sessions.get(tab.browser) === session) endQuietly(tab.browser, "expired");
   }
 
   // Takes a line out of everything that ends the pages of its browser.
@@ -311,7 +314,7 @@ export function createBrowsers(options: BrowsersOptions) {
         greet(tab, now);
         // The line broke or too much waits on it. One that could not be cut is refused, so that
         // its owner ends it.
-        if (tab.over) return tabs.has(tab) ? page : null;
+        if (tab.over) return tab.failed ? null : page;
         if (full) leave(tab, "tabs");
         else if (!now.signedIn) waitLocked(tab);
         else {
@@ -325,6 +328,8 @@ export function createBrowsers(options: BrowsersOptions) {
         if (sessions.has(browser) && sessions.get(browser) !== before) endQuietly(browser, "expired");
         return null;
       }
+      // The same for a goodbye that was not told.
+      if (tab.failed) return null;
       state.noteUse(browser, { connected: true, used: now.signedIn });
       return page;
     },

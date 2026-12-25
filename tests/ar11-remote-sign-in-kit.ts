@@ -101,8 +101,8 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
   let lines = 0;
   // stuck: a goodbye stays behind a full window, so the line does not end by itself.
   function tab(number = 1, how: { stuck?: boolean; key?: Uint8Array; handshake?: Uint8Array; browser?: string;
-    // From before the arrival on: send() throws, cut() throws, firstView() throws, and what waits.
-    breaks?: boolean; uncut?: boolean; noView?: boolean; waiting?: number } = {}) {
+    // From before the arrival on: send() throws, goodbye() throws, cut() throws, firstView() throws, and what waits.
+    breaks?: boolean; noBye?: boolean; uncut?: boolean; noView?: boolean; waiting?: number } = {}) {
     const handshake = how.handshake ?? sha256("line " + ++lines);
     const made = {
       frames: [] as Frame[], ends: [] as string[], handshake, browser: id(number), stuck: how.stuck === true, waiting: how.waiting ?? 0, breaks: how.breaks === true,
@@ -136,7 +136,7 @@ export async function signInKit(t: TestContext, options: { count?: number; doorH
         assert.deepEqual([made.open, made.ends], [true, []], "sent after the end");
         made.frames.push(JSON.parse(text) as Frame);
       },
-      goodbye(reason) { made.ends.push(reason); if (made.breaks) throw Error("broken"); if (!made.stuck) made.over(); },
+      goodbye(reason) { made.ends.push(reason); if (made.breaks || how.noBye) throw Error("broken"); if (!made.stuck) made.over(); },
       finish() { made.ends.push("finish"); if (!made.stuck) made.over(); },
       cut() { made.ends.push("cut"); if (how.uncut) throw Error("SECRET cut"); made.over(); },
       firstView(start) { if (how.noView) throw Error("SECRET view"); made.start = start; }
