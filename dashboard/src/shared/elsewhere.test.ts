@@ -37,8 +37,12 @@ test("a chat of an own computer takes tasks only while both marks count and that
   expect(startsAs(view, heron, "builder")).toMatch(/starts as a supporting builder/);
   // Not a task that only its owner may check, and none while that computer does not list it.
   expect([taskBar(view, heron, { check: "self" }), taskBar(view, heron, { check: "review" })]).toEqual([ownerChecks, null]);
-  expect(taskBar(view, { ...heron, takesTasks: false })).toBe(notListed("Build laptop"));
-  expect(primaryBar(view, { ...heron, takesTasks: false }, "builder")).toBe(notListed("Build laptop"));
+  expect(taskBar(view, { ...heron, role: "builder", takesTasks: false })).toBe(notListed("Build laptop"));
+  // Also for one that would be a builder only after this. As a reviewer nothing stands in its way.
+  for (const role of ["builder", "reviewer"] as const) {
+    expect(primaryBar(view, { ...heron, role, takesTasks: false }, "builder")).toBe(notListed("Build laptop"));
+  }
+  expect([taskBar(view, { ...heron, role: "reviewer", takesTasks: false }), primaryBar(view, { ...heron, takesTasks: false }, "reviewer")]).toEqual([null, null]);
   expect(taskBar(view, view.agents.find(item => item.role === "builder" && !elsewhere(view, item))!, { check: "self" })).toBeNull();
   // The other computer has not confirmed the marks yet, so the service refuses still.
   machine.own = { here: true, there: true, counts: true, agreed: true };

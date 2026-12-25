@@ -1101,7 +1101,7 @@ agent, as before.
 | The task has text that looks like a password | The chat cannot read it, so the handover, `accept`, `start` and `acknowledge` are refused, the commands with `credential` |
 | Freeze, on either computer | Stops every task command between the two, reports and reads included. The other computer is told |
 | The chat is paused, on either computer | Stops its commands to the other computer, reports and reads included |
-| One of these happens while a command is on its way, or home changes the role or tier of the chat | Home answers `no_answer` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
+| One of these happens while a command is on its way, the operator removes a mark, or home changes the role or tier of the chat | Home answers `no_answer` at once and gives the chat nothing of a later answer, also when it was lifted again before that. The board may have recorded the command. After a `start` the operator settles the outcome there |
 | The chat says that its usage is used up | It cannot accept, start or acknowledge there. It can still report. Only home knows of the usage |
 | The role is not builder on one of the two | Every command is refused, also a report about a task from before |
 | The link is down | The command is refused with `away`, and nothing is stored to be sent later. The task keeps its owner |
@@ -1157,8 +1157,9 @@ own builders. Directing tasks, and one orchestrator for both computers, do not c
 - `routes` are the sender's role communication limits. A state with two limits from one role to
   the same other one is refused as a whole.
 - `work` lists chats of the receiver that own open tasks of the sender, are its primary
-  builder or are paused there: `chat`, `tasks`, `running`, `primary`, `paused`. A
-  computer that leaves it out has a version from before `own_task`, and is asked nothing.
+  builder or are paused there: `chat`, `tasks`, `running`, `primary`, `paused`. `running` is
+  never more than `tasks`, or the whole state is refused. A
+  computer that leaves `work` out has a version from before `own_task`, and is asked nothing.
 - In `own_task`, `from` is the name of the chat in `grants`, and `id` is new for each
   try. `own_answer` repeats that `id` and has either an `error`, one of a fixed list of
   codes, or a `result`. Fields of a result that a version does not know are dropped.

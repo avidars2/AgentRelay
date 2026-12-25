@@ -73,10 +73,11 @@ const reasons: Record<TaskRefusal, string> = {
 };
 const refusal = (error: TaskRefusal, reason = reasons[error]) => ({ error, reason });
 // The board may have done it, so for the chat this is no answer either.
-const stopped = () => refusal("no_answer", "While the command was on its way, this agent or one of the two computers was stopped, " +
+const stopped = () => refusal("no_answer", "While the command was on its way, this agent or one of the two computers was stopped, the two were no longer both marked, " +
   "its role or tier changed, or its usage was used up. Do no work because of it.");
 const lookedAt: Partial<Record<StopCode, TaskCode>> = { expired: "expired", frozen: "frozen", paused: "paused", untrusted: "untrusted" };
 const newWork = ["accept", "start", "acknowledge"];
+const closed = ["cancelled", "completed", "failed", "superseded"];
 // Where each change leads. The board says the same again for a repeat.
 const phaseAfter: Partial<Record<BuilderCommand["op"], string>> = { accept: "accepted", start: "running", acknowledge: "accepted", report: "verification", interrupt: "uncertain" };
 // Whether a result can be the answer to this command, and not to another one.
@@ -84,8 +85,10 @@ function fits(command: BuilderCommand, result: Record<string, unknown>) {
   if (command.op === "read") return !command.version || (result.job as { version: number }).version === command.version;
   if (!("opId" in command)) return true;
   if (result.id !== command.id || result.version !== command.version + 1) return false;
-  if (command.op === "start" && result.hold !== null) return false;
-  if (command.op === "block" || command.op === "conflict") return result.hold === (command.op === "block" ? "blocked" : "conflict");
+  if (newWork.includes(command.op) && result.hold !== null) return false;
+  if (command.op === "block" || command.op === "conflict") {
+    return result.hold === (command.op === "block" ? "blocked" : "conflict") && !closed.includes(String(result.phase));
+  }
   return result.phase === phaseAfter[command.op];
 }
 
@@ -176,9 +179,6 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     timers.clear(call.timer);
     call.done(result);
   }
-  function giveUp(which: (call: Open) => boolean) {
-    for (const [id, call] of [...open]) if (which(call)) finish(id, refusal("no_answer"));
-  }
 
   function whyNot(self: Grant, machine: string, command: BuilderCommand | null): TaskRefusal | null {
     if (own.isKept(self.session)) return "kept";
@@ -201,12 +201,13 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     const call = open.get(id);
     if (call?.machine !== machine) return;
     const { command, session } = call;
+    // First, because a chat that was stopped gets nothing of the answer.
+    if (stoppedMeanwhile(call)) return finish(id, stopped());
     if (error !== null) {
       // It was refused, so the same start can be tried again. After "failed" nobody knows.
       if (command.op === "start" && error !== "failed" && !call.again) started.get(session)?.delete(startOf(machine, command.opId));
       return finish(id, refusal(error));
     }
-    if (stoppedMeanwhile(call)) return finish(id, stopped());
     const parsed = shapeOf(command.op).safeParse(result);
     if (!parsed.success) return finish(id, refusal("failed"));
     const task: Record<string, unknown> = parsed.data;
@@ -258,10 +259,11 @@ export function createOwnTasks({ devices, tasks, rules, kinds, own, chatOf, stop
     },
 
     // The link is gone. What it carried is not known.
-    down(machine: string) { giveUp(call => call.machine === machine); },
+    down(machine: string) {
+      for (const [id, call] of [...open]) if (call.machine === machine) finish(id, refusal("no_answer"));
+    },
     // Call after each change of a mark, a session, a role, a tier, a pause or a freeze.
     sync() {
-      giveUp(call => !own.hears(call.machine));
       for (const [id, call] of [...open]) if (stoppedMeanwhile(call)) finish(id, stopped());
       for (const session of started.keys()) if (!rules.grantOf(session)) started.delete(session);
     },

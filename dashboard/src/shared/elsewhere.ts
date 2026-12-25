@@ -8,7 +8,7 @@ export const ownOperator = "This is a chat on another machine. Its own operator 
   "Agents here can, where a role communication limit allows it.";
 
 type Known = Pick<Client, "kind" | "machine" | "claims"> |
-  Pick<Agent, "kind" | "machine" | "claims" | "messaging" | "takesTasks"> & Partial<Pick<Agent, "state">>;
+  Pick<Agent, "kind" | "machine" | "claims" | "messaging" | "takesTasks"> & Partial<Pick<Agent, "state" | "role">>;
 const machineOf = (view: WorkspaceView, id: string | null) => view.machines.find(item => item.id === id);
 
 // The name of the other computer. Null for every other agent and client, and
@@ -50,6 +50,7 @@ export const olderThere = (place: string) => `${place} has an older AgentRelay, 
 export const notReady = (place: string) => `${place} is not connected, or has not said yet that both computers are your own. Try again when it has.`;
 export const notListed = (place: string) => `${place} does not list this chat as a builder with a working session, so it could do no task. Start its working session there as a builder first.`;
 export const ownerChecks = "Only the owner can check research and documentation, and a chat on another computer cannot do that. Give this task to a builder on this computer.";
+const unlistedBuilder = (agent: Known) => "takesTasks" in agent && agent.takesTasks === false;
 // Why an agent gets no task, this one, or not the primary place of a role. Null if it can.
 export function taskBar(view: WorkspaceView, agent: Known, task?: Pick<TaskView, "check">) {
   const place = elsewhere(view, agent);
@@ -58,14 +59,17 @@ export function taskBar(view: WorkspaceView, agent: Known, task?: Pick<TaskView,
   if (!own?.agreed) return noTasks;
   if (!own.counts || own.tasks === undefined) return notReady(place);
   if (!own.tasks) return olderThere(place);
-  if ("takesTasks" in agent && agent.takesTasks === false) return notListed(place);
+  if (unlistedBuilder(agent) && "role" in agent && agent.role === "builder") return notListed(place);
   return task?.check === "self" ? ownerChecks : null;
 }
 export function primaryBar(view: WorkspaceView, agent: Known, role: Role) {
   const reason = onlySupporting[role];
   if (!reason) return null;
   const bar = taskBar(view, agent);
-  if (elsewhere(view, agent) === null) return bar;
+  const place = elsewhere(view, agent);
+  if (place === null) return bar;
+  // It has another role here now, and would be a builder after this.
+  if (role === "builder" && !bar && unlistedBuilder(agent)) return notListed(place);
   return role === "orchestrator" || bar === noTasks ? reason : bar;
 }
 // What a view says about tasks of this computer and a chat of another one.

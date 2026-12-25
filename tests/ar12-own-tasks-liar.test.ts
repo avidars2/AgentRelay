@@ -10,6 +10,7 @@ import { until } from "./ar4-devices-kit.js";
 import { freeze, joins, liar, meanwhile, token } from "./ar12-machines-kit.js";
 import { appears, mark, ownOf, unmark } from "./ar12-own-kit.js";
 import { grant, mallory, marked, open } from "./ar12-own-liar-kit.js";
+import { createOwnTasks } from "../src/dashboard/text/own-tasks.js";
 import { outward } from "../src/dashboard/text/task-frames.js";
 import { asks, computers, makePrimary, type Told } from "./ar12-own-tasks-kit.js";
 import { settle } from "./ar12-text-kit.js";
@@ -345,6 +346,62 @@ test("a stop there while a start was on its way counts at home too", slow, async
   assert.equal((await computers(sable))[0]!.ready, true);
 });
 
+test("a stop there or used up usage that is over before the answer comes counts all the same", slow, async t => {
+  const { sable, f, sent, tell, line, irisName } = await home(t);
+  const chat = line.heard()!.grants!.find(item => item.chat !== irisName)!.chat;
+  const usage = (used: number) => sable.raw({ op: "usage", used, limit: 5, unit: "%", resetsAt: null });
+  const freezes = async (frozen: boolean) => { line.tell({ op: "text_frozen", frozen }); await settle(); };
+  const stops: [string, () => Promise<unknown>, () => Promise<unknown>][] = [
+    ["a pause there", () => line.does({ work: [{ chat, tasks: 0, running: 0, primary: false, paused: true }] }), () => line.does({ work: [] })],
+    ["a freeze there", () => freezes(true), () => freezes(false)],
+    ["used up usage", async () => { usage(5); await until(() => f.agent("Sable").state === "usage limited", "the usage"); },
+      async () => { usage(1); await until(() => f.agent("Sable").state !== "usage limited", "the new usage"); }]
+  ];
+  for (const [what, stop, over] of stops) {
+    const { call, frame } = await sent(move("start"));
+    await stop();
+    await over();
+    tell(frame.id, { result: row });
+    const answer = await call.answer() as unknown as { error?: string; reason?: string; task?: Told };
+    assert.deepEqual([answer.error, answer.task], ["no_answer", undefined], what);
+    assert.match(String(answer.reason), /Do no work because of it/, what);
+  }
+});
+
+test("a mark that ends while a command is on its way says so to the chat", slow, async t => {
+  const { f, sent, line, other } = await home(t);
+  const { call } = await sent(move("start"));
+  line.say({ mark: null, grants: null, work: [] });
+  const answer = await call.answer() as { error?: string; reason?: string };
+  assert.deepEqual([answer.error, /Do no work because of it/.test(String(answer.reason))], ["no_answer", true]);
+  await until(() => !ownOf(f, other.id).here, "the end of the mark");
+});
+
+test("a late refusal does not free a start of a chat that was stopped meanwhile", () => {
+  // Nothing calls sync() here, so only the look at the answer is left.
+  const session = "mine", machine = "ab".repeat(16);
+  let stopped = false;
+  const frames: { id: string }[] = [], results: object[] = [];
+  const grant = { session, role: "builder", tier: "B", expires: 1e15, leads: 0 } as unknown as Parameters<ReturnType<typeof createOwnTasks>["ask"]>[0];
+  const tasks = createOwnTasks({ devices: { send: (_: string, body: unknown) => { frames.push(body as { id: string }); return true; } },
+    tasks: { request: () => ({}) }, rules: { grantOf: () => grant, grantOfKey: () => null }, kinds: { of: () => "client" },
+    own: { hears: () => true, isKept: () => false, keyOf: () => null, grantFrom: () => null, whyNotThere: () => null, peers: () => [], workThere: () => null },
+    chatOf: () => null, stopOf: () => stopped ? { code: "paused", reason: "Paused." } : null, isFrozen: () => false, clock: () => 0,
+    timers: { set: () => 0, clear() {} } } as unknown as Parameters<typeof createOwnTasks>[0]);
+  const start = move("start") as unknown as Parameters<typeof tasks.ask>[2];
+  const ask = () => assert.equal(tasks.ask(grant, machine, start, result => { results.push(result); }), null);
+  const answer = (error: string | null, result: object | null) =>
+    tasks.receive(machine, { op: "own_answer", v: 1, id: frames.at(-1)!.id, error, result } as unknown as Parameters<typeof tasks.receive>[1]);
+  ask();
+  stopped = true;
+  answer("stale_version", null);
+  assert.equal((results[0] as { error: string }).error, "no_answer");
+  stopped = false;
+  ask();
+  answer(null, row);
+  assert.equal((results[1] as { task: Told }).task.execute, false);
+});
+
 test("one start allows work once, also when the board says it again after no answer", slow, async t => {
   const { sent, said, f } = await home(t);
   const start = move("start");
@@ -378,9 +435,16 @@ test("an answer that does not fit the command is none", slow, async t => {
   }
   const note = { evidence: "Because." };
   for (const [op, right, extra] of [["accept", { phase: "accepted" }, {}], ["acknowledge", { phase: "accepted" }, {}], ["report", { phase: "verification" }, note],
-    ["interrupt", { phase: "uncertain" }, {}], ["block", { hold: "blocked" }, note], ["conflict", { hold: "conflict" }, note]] as const) {
+    ["interrupt", { phase: "uncertain" }, {}], ["block", { hold: "blocked" }, note], ["conflict", { hold: "conflict" }, note],
+    // A task that is on hold can still be reported and interrupted.
+    ["report", { phase: "verification", hold: "blocked" }, note], ["interrupt", { phase: "uncertain", hold: "conflict" }, {}]] as const) {
     assert.equal((await said(move(op, extra), { result: { ...row, ...right } }) as Told).execute, false, op);
     assert.equal(await said(move(op, extra), { result: row }), "failed", op);
+  }
+  // Neither a closed task nor one on hold comes from these.
+  for (const [op, wrong, extra] of [["block", { phase: "completed", hold: "blocked" }, note], ["conflict", { phase: "cancelled", hold: "conflict" }, note],
+    ["accept", { phase: "accepted", hold: "blocked" }, {}], ["acknowledge", { phase: "accepted", hold: "partial" }, {}]] as const) {
+    assert.equal(await said(move(op, extra), { result: { ...row, ...wrong } }), "failed", op);
   }
 });
 
@@ -530,6 +594,17 @@ test("a computer hears only of the work of its own chats", slow, async t => {
   const work = (from: typeof line) => (from.heard() as unknown as Work).work!.map(item => item.chat);
   await until(() => work(other).length > 0 && work(line).length > 0, "the work");
   assert.deepEqual([work(line), work(other)], [[mallory], [nora]]);
+});
+
+test("a computer that says more tasks run than there are is not believed", slow, async t => {
+  const { f, line, irisName, sable, other } = await home(t);
+  const chat = line.heard()!.grants!.find(item => item.chat !== irisName)!.chat;
+  const work = (tasks: number, running: number) => ({ work: [{ chat, tasks, running, primary: false, paused: false }] });
+  await line.does(work(2, 1));
+  line.say(work(1, 10_000));
+  await settle(60);
+  assert.deepEqual(f.agent("Sable").worksAt?.map(item => [item.tasks, item.running]), [[2, 1]]);
+  assert.equal((await computers(sable)).find(item => item.id === other.id)!.running, 1);
 });
 
 test("whether a task is somebody else's is all that is said of its owner", () => {

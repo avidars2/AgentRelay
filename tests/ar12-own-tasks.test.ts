@@ -358,6 +358,24 @@ test("a working session that was started by hand takes tasks under both marks, n
   assert.deepEqual([host.row(id).phase, host.agent("Heron").primary], ["uncertain", false]);
 });
 
+test("one that was started by hand after a revoke ends with the mark as well", slow, async t => {
+  const pair = await boards(t);
+  const { host, away, hostId, heron, heronThere } = pair;
+  confirmed(await host.submit({ kind: "revoke", agentId: heronThere }));
+  await until(() => listed(host, "Heron"), "the chat");
+  const again = await host.start({ fingerprint: listed(host, "Heron")!.id }, "Heron", "builder");
+  await ready({ hostId }, heron);
+  await makePrimary(host, again);
+  const id = await host.delivered();
+  await does(host, heron, hostId, "accept", id);
+  assert.equal((await does(host, heron, hostId, "start", id)).execute, true);
+  const find = () => host.view().agents.find(item => item.id === again)!;
+  assert.equal(find().home, undefined);
+  confirmed(await unmark(away, hostId));
+  await until(() => find().session === null, "the end of the session");
+  assert.deepEqual([host.row(id).phase, find().primary], ["uncertain", false]);
+});
+
 test("research and documentation, which only the owner may check, stay with a builder of the board", slow, async t => {
   const { host, hostId, sable, heron, heronThere } = await boards(t);
   const checks = denied("forbidden", "Only the owner can check research and documentation, and a chat on another computer cannot do that. Give this task to a builder on this computer.");
@@ -442,6 +460,39 @@ test("an agent whose kind a crash left unknown can always be paused", slow, asyn
   assert.equal((await f.submit({ kind: "role", agentId: malloryId, role: "builder", primary: true })).status, "denied");
   confirmed(await f.submit({ kind: "pause", agentId: malloryId, paused: true }));
   assert.equal(f.agent("Mallory").session?.paused, true);
+});
+
+test("a cancellation is settled by the operator there, and nothing that a task can reserve makes it unreadable", slow, async t => {
+  const { host, away, hostId, heron, heronThere } = await boards(t);
+  await makePrimary(host, heronThere);
+  // Resources are names and never paths, so a task with a path is not even created.
+  await assert.rejects(host.delivered({ resources: ["src/dashboard/app.ts"] }));
+  const names = ["a".repeat(48), "src.dashboard.app_ts-1"];
+  const id = await host.delivered({ resources: names });
+  const read = async () => (await asks(heron, hostId, { op: "read", id })) as unknown as { job: Record<string, unknown>; held: string[] };
+  assert.deepEqual([(await read()).job.owner, (await read()).job.activeRevision], [null, null]);
+  await does(host, heron, hostId, "accept", id);
+  await does(host, heron, hostId, "start", id);
+  assert.deepEqual([(await read()).job.resources, [...(await read()).held].sort()], [names, [...names].sort()]);
+  confirmed(await host.operate("cancel", id));
+  assert.equal(host.row(id).phase, "cancelling");
+  // The owner has nothing to acknowledge there, the same as on one computer.
+  assert.equal((await does(host, heron, hostId, "acknowledge", id)).error, "invalid_transition");
+  confirmed(await host.operate("reconcile", id, { evidence: "It stopped.", outcome: "stopped" }));
+  assert.equal(host.row(id).phase, "cancelled");
+  assert.equal(away.agent("Heron").worksAt?.[0]?.primary, true);
+});
+
+test("a chat that home gives another role is offered no primary place that the service refuses", slow, async t => {
+  const pair = await across(t);
+  const { host, away, hostId, awayId } = pair;
+  await joins(away, "Wren", "reviewer");
+  await until(() => listed(host, "Wren"), "the chat");
+  const there = await host.start({ fingerprint: listed(host, "Wren")!.id }, "Wren", "reviewer");
+  await markBoth(pair);
+  await until(() => ownOf(host, awayId).tasks && ownOf(away, hostId).tasks, "both to take tasks");
+  assert.equal(host.agent("Wren").takesTasks, false);
+  assert.equal((await host.submit({ kind: "role", agentId: there, role: "builder", primary: true })).status, "denied");
 });
 
 test("each board has its own reservations, so the same file can be in use on both", slow, async t => {

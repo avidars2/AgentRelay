@@ -44,7 +44,7 @@ export const ownFrame = z.discriminatedUnion("op", [
     // are paused there. A computer that leaves it out has an AgentRelay from before
     // own_task, and takes no task command.
     work: z.array(z.object({ chat: key, tasks: z.int().min(0).max(10_000), running: z.int().min(0).max(10_000), primary: z.boolean(),
-      paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).optional() }),
+      paused: z.boolean() }).refine(({ tasks, running }) => running <= tasks)).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).optional() }),
   // A text of the operator to a chat of the receiver (from null), or the answer of
   // a chat of the sender to such a text (to null). The answer names its text.
   z.object({ op: z.literal("own_text"), v: z.literal(1), id: key, from: key.nullable(), to: key.nullable(), text,

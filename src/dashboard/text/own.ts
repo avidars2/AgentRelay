@@ -250,12 +250,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     const peer = agreed(machine);
     return hears(machine) && confirmed?.mark === peer!.mine && confirmed.yours === peer!.theirs && confirmed.grants !== null;
   }
-  // What that computer says now that a chat of this one has to do there.
   // Whether its home lists this chat as a builder whose working session still runs.
   function buildsAt(machine: string, chat: string) {
     const grant = links.get(machine)?.heard?.grants?.find(item => item.chat === chat);
     return !!grant && grant.role === "builder" && grant.left > 0;
   }
+  // What that computer says now that a chat of this one has to do there.
   function workThere(machine: string, session: string) {
     if (!hears(machine)) return null;
     const chat = chatName(session, machine);
@@ -670,7 +670,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         return work ? [{ machine, tasks: work.tasks, running: work.running, primary: work.primary, paused: work.paused }] : [];
       });
       const of = chatOf(session);
-      const idle = of && counts(of.machine) && rules.grantOf(session)?.role === "builder" && !buildsAt(of.machine, of.chat);
+      const idle = of && counts(of.machine) && rules.grantOf(session) && !buildsAt(of.machine, of.chat);
       return { ...idle && { takesTasks: false as const }, ...row && { home: { tier: row.home, paused: row.paused === 1 } }, ...isKept(session) && { keptHere: true as const },
         ...worksAt.length && { worksAt } };
     },
