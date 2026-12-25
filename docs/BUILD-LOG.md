@@ -844,3 +844,36 @@ do, on the Machines page.
 - **Checks on one Mac.** Root tests 1197 of 1197, dashboard unit tests
   1152 of 1152, e2e smoke 130 of 130, all with a stand-in store.
 - **Not run.** The real Keychain, Windows, and two real computers.
+
+## 2026-12-25 · A choice of settings when a computer is approved again
+
+After a lost approval the stricter of the stored and the current setting holds for
+a chat of an own computer. Avi kept that and asked for a toggle, so that he can
+agree to the current setting when he approves the machine again.
+
+- **The dialog.** It lists each chat for which something stricter was kept, with
+  both settings and the result of each choice. The toggle is off at the start. When
+  nothing differs, or the key is another one, there is none.
+- **Limits.** The page sends the version of the list that it showed, and the service
+  reads the chats from its own store. If its list is another one, it refuses the
+  approval. The choice is stored in the same transaction as the approval,
+  counts for that approval alone, and gives no more than the current setting. Tier C
+  does not come back. Approving still needs `--lan`.
+- **"Current".** It is what the running working session of the chat had when the
+  approval was lost. A chat without a running one then, or one that was revoked, is
+  not part of the choice and keeps the stricter setting.
+- **Store.** One new table, `dash_own_differs`. Triggers in the database remove its
+  rows when the setting they belong to is written, or when the approval or the key of
+  the machine changes. So a row counts for one loss only, also when an earlier build
+  ran in between.
+- **History.** The summary of an action was cut at 400 characters. For actions on a
+  machine the bound is now 4,000, so that all chats of a choice fit. This also keeps
+  the end of the text about removed trust when the name of the machine is very long.
+  Other actions keep the old bound.
+- **Reviews.** A security review and a second read by Gemini are worked in. They found
+  the cut history, a missing test for tier A, rows that could outlive an approval by an
+  earlier build, and a toggle that was not bound to the list on screen.
+- **Tests.** Each limit has a test that failed once with its protection taken out,
+  in a process with the stand-in for the credential store. The five tests of device
+  trust now load that stand-in too, and the device provider has no default store any more.
+- **Not run.** Two real computers, a real credential store, and Windows.

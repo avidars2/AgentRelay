@@ -1,5 +1,6 @@
 // Two machines as two processes on loopback. Covers what an in-process
 // restart cannot: a peer that dies without any cleanup and starts again.
+import "./no-store.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -10,7 +11,7 @@ import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import type { Machine, Outcome } from "../dashboard/src/contracts.js";
 import { confirmed, device, gone, loopback, station, until } from "./ar4-devices-kit.js";
-import { cleanupChild } from "./helpers.js";
+import { cleanupChild, noStore } from "./helpers.js";
 import { temporaryHome } from "./temp-home.js";
 
 type Report = {
@@ -19,7 +20,7 @@ type Report = {
 };
 
 function launch(t: TestContext, path: string, vault: Record<string, string>) {
-  const child = spawn(process.execPath, ["dist/tests/ar4-devices-peer.js", path, "Build laptop"], {
+  const child = spawn(process.execPath, [...noStore(), "dist/tests/ar4-devices-peer.js", path, "Build laptop"], {
     stdio: ["pipe", "pipe", "inherit"]
   });
   cleanupChild(t, child);

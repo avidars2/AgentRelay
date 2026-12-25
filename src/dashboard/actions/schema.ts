@@ -88,7 +88,10 @@ const schema = z.discriminatedUnion("kind", [
     every: z.int().min(1).max(rolePromptBounds.mostEvery).nullable(), ...policy }),
   intent("device", { machineId: token, fingerprint: token.nullable(),
     warning: z.strictObject({ fingerprint: token, firstAt: z.int().nonnegative() }).optional(),
+    currentSettings: z.string().regex(/^[0-9a-f]{64}$/).optional(),
     action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]) })
+    // Refused here, before a revoke that carries it could end a session.
+    .refine(({ action, currentSettings }) => !currentSettings || action === "accept_change")
 ]);
 
 // False here stops the build when the schema and the shared contract differ.
