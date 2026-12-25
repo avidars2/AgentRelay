@@ -43,10 +43,11 @@ const routes: Record<WakeCount["route"], string> = {
 // The service counts texts that a chat took by itself like wakes, and gives one number for
 // the hour. Where such looks are among the days shown, that number can hold some.
 export const lastHourText = ({ lastHour, days }: Wakes) => {
-  const looks = days.some(({ route, outcome }) => (route === "wait" || route === "inbox") && outcome !== "refused");
-  return `${!lastHour ? "No wake-up" : looks ? count(lastHour, "wake-up or own look", "wake-ups or own looks") : count(lastHour, "wake-up")} in the last hour`;
+  const has = (own: WakeCount["route"]) => days.some(({ route, outcome }) => route === own && outcome !== "refused");
+  const names = (end: string) => [`wake-up${end}`, ...has("inbox") ? [`look${end} at its inbox`] : [], ...has("wait") ? [`call${end} of the tool wait`] : []].join(" or ");
+  return `${lastHour ? count(lastHour, names(""), names("s")) : "No wake-up"} in the last hour`;
 };
-// Whether the row of an agent says how often it was woken: a chat of this computer that names a way.
+// Whether the page says how often an agent was woken in the last hour: a chat of this computer that names a way.
 export const showsWakes = (view: WorkspaceView, agent: Agent) => !!agent.wakes && agent.claims?.wake !== "none" && elsewhere(view, agent) === null;
 // One line for each day and route, newest first. A refused wake never left, so
 // it is named and not counted as a wake.

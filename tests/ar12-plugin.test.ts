@@ -490,6 +490,17 @@ test("the plugin is not written through a link on the way to its folder, or in i
     if (file) assert.equal(readFileSync(join(other, "mine"), "utf8"), "mine");
     assert.equal(existsSync(join(project, ".claude/skills/agentrelay/.claude-plugin")), false, name);
   }
+  // Another folder name, named from elsewhere: directly below a link, and deeper.
+  const eighth = join(home, "eighth");
+  rmSync(other, { recursive: true, force: true });
+  mkdirSync(join(other, "deep"), { recursive: true });
+  mkdirSync(eighth);
+  symlinkSync(other, join(eighth, "tools"));
+  for (const to of ["tools/agentrelay", "tools/deep/agentrelay"]) {
+    const { status, stderr } = install(root, join(eighth, to));
+    assert.deepEqual([status, /is a link/.test(stderr)], [1, true], to);
+  }
+  assert.deepEqual(readdirSync(other, { recursive: true }), ["deep"]);
   // A link that leads nowhere yet, and any other folder of the project.
   const project = join(home, "seventh");
   mkdirSync(project);
@@ -503,4 +514,18 @@ test("the plugin is not written through a link on the way to its folder, or in i
   symlinkSync(plain, join(home, "short"));
   assert.equal(install(root, join(home, "short/.claude/skills/agentrelay")).status, 0);
   assert.equal(existsSync(join(plain, ".claude/skills/agentrelay/.mcp.json")), true);
+});
+
+test("the folder of the call is not taken for the plugin", t => {
+  const home = disposable(t);
+  const project = join(home, "project");
+  mkdirSync(project);
+  symlinkSync(project, join(home, "short"));
+  for (const to of [".", project, join(home, "short")]) {
+    const { status, stderr } = spawnSync(process.execPath, [join(root, "plugins/install.mjs"), "--out", to],
+      { cwd: project, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
+    assert.equal(status, 1, to);
+    assert.match(stderr, /^Refused\. The plugin needs a folder of its own\. Name one inside the project/, to);
+    assert.deepEqual(readdirSync(project), [], to);
+  }
 });

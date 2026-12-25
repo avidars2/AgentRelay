@@ -52,7 +52,7 @@ export function WakeFacts({ agent }: { agent: Agent }) {
       <Button tone="quiet" gate={firstBlock(can("wake"), unsure(view, agent) ? { available: false, reason: notKnown } : { available: true })} aria-haspopup="dialog"
         onClick={() => start({ kind: "wake", agentId: agent.id })}>Change waking</Button></>}
     {wakes ? <>
-      <span>{lastHourText(wakes)}</span>
+      {showsWakes(view, agent) && <span>{lastHourText(wakes)}</span>}
       {view.waking && <span className="text-muted">{spentText(view.waking.total)}</span>}
       {lines.length > 0 ? <ul className="agent-wakes" aria-label={`Wake-ups of ${agent.name} by day`}>{lines.map(line => <li key={line.key}>
         <strong>{line.day}</strong> {line.total}: {line.detail} <span className="text-muted">through {line.route}</span></li>)}</ul>

@@ -3,7 +3,7 @@
 //   node plugins/install.mjs --out <project>/.claude/skills/agentrelay
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -21,9 +21,13 @@ for (const name of [".claude", ".codex", ".gemini"]) {
   const folder = join(homedir(), name);
   if (inside(out, folder) || inside(real(out), real(folder))) refuse("Refused. That folder belongs to the settings of the whole user. Choose one inside a project.");
 }
-// The project: the folder that holds .claude/skills/agentrelay, else the folder of this call, else the one that holds the output.
+if ([process.cwd(), parse(out).root].some(folder => real(out) === real(folder))) refuse("Refused. The plugin needs a folder of its own. Name one inside the project, for example .claude/skills/agentrelay.");
+// The project: the folder that holds .claude/skills/agentrelay, else the folder of this call. Else nobody knows it, and no folder
+// may be a link but the first one of the path. The system has links there, such as /tmp.
+const { root } = parse(out);
+const top = join(root, relative(root, out).split(sep)[0]);
 const usual = join(".claude", "skills", "agentrelay");
-const project = out.toLowerCase().endsWith(sep + usual) ? resolve(out, "../../..") : inside(out, process.cwd()) ? process.cwd() : dirname(out);
+const project = out.toLowerCase().endsWith(sep + usual) ? resolve(out, "../../..") : inside(out, process.cwd()) ? process.cwd() : top === out ? root : top;
 const steps = relative(project, out).split(sep);
 const way = steps.map((_, index) => join(project, ...steps.slice(0, index + 1)));
 const sources = [".claude-plugin", "hooks"];
