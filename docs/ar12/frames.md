@@ -30,7 +30,7 @@ is one connector, one key and one chat.
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
-| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute |
+| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute, and no 60 seconds hold more, wherever they start. A refused frame does not count |
 
 # Part 1 · What exists today
 
@@ -87,7 +87,8 @@ An object without `"op":"text"` is a task command. The commands are in
 ```
 
 Every command gets exactly one answer, in the order of the commands. An answer
-has no identity and never holds `"op":"text"`. A refusal is
+has no identity and never holds an `op`. The service sends nothing that was not asked for. A connector ignores a frame with an `op` that it does not know, so that a
+later service can add some. A refusal is
 `{"error":"<code>"}`, for example `unpaired` when the key has no running
 working session. The task command `acknowledge` is about a task. The call
 `acknowledge` below is about a message. They have nothing to do with each other.
@@ -208,10 +209,13 @@ Answer:
 | --- | --- |
 | `fingerprint` | As in the join |
 | `agent` | `null` while the key has no running working session. Otherwise `{"id","name","role","tier","expires"}`. `name` may be `null`. `role` is `orchestrator`, `builder` or `reviewer`. `tier` is `A`, `B` or `C` |
+| `held` | `"frozen"` while everything is frozen, `"held"` while the agent is paused, has used up its usage or is on a machine without trust, otherwise `null` |
+| `waiting` | How many messages the agent could get now. 0 while `held` says something, and without a running working session |
 | `limits` | `{"text":1600,"waitMs":45000,"texts":10}`: characters of one message, longest `wait`, most messages in one answer |
 
 The service does not tell a connector when the operator starts its working session.
-Send `hello` again to look, when the chat asks.
+Send `hello` again to look, when the chat asks. The connector also sends it before it
+passes on a notice late, because `held` and `waiting` say whether a wake is still allowed and of any use.
 
 ## `agents`: whom this agent may write to
 
@@ -224,7 +228,7 @@ running working session:
 | `name` | String or `null`. A label for people. It identifies nobody |
 | `role` | As above |
 | `primary` | Whether it holds that role now |
-| `mayWrite` | Whether a role communication limit allows a message from this agent to it now, and it takes messages from agents |
+| `mayWrite` | Whether a role communication limit allows a message from this agent to it now, and it takes messages from agents. `false` for a chat of another computer when the operator keeps this agent on its own |
 
 ## `role`: the role prompt of this agent
 
@@ -253,7 +257,7 @@ refusal, because such a call can be the first one of a chat. They bring no remin
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, working session or primary place of the agent changed. The first one after the operator extended a working session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 
@@ -426,8 +430,9 @@ It tells about each waiting message once, also over a new connection and a resta
 the service, so a watcher can renew it at once without being told of the same unread
 message over and over. The next answer with `"waiting"` means that another message
 came. With `"again":true` it also ends at once for messages that it told about
-before, but no message is told of more than twice. Use that when the chat itself starts
-to listen, and not when a watcher renews its wait. For a chat with the route `claude-code`, whose plugin starts by
+before, but no message is told of more than twice. The connector sends it with every wait of a `listen`
+until it has told the chat of a message, also when it only renews the wait. It has to: when a freeze, a pause or a limit held back a
+message that was told of before, only a wait with `again` tells of it afterwards. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for messages that waited when the chat last called
 `inbox`.
 
@@ -546,7 +551,7 @@ wrote on an own computer the statement says that he sent it from there and that 
 message approves nothing. All of this is as the marks are now. When one was taken back since, a message that is
 read again is one of any paired machine, and one under his name says that the computer is not marked as his any more and is data.
 `limit.tier` is the lowest of the tier of the sender, the tier of the reader and the tier of the role communication limit between them, all as they are
-now. A task from an orchestrator to a builder has the same tier. When the operator has removed that limit since, it is A. Only tiers and role communication limits of this computer count, and nothing that another computer says about its own. When only an own computer has the limit, it is A too.
+now. A task from an orchestrator to a builder has the same tier. When the operator has removed that limit since, it is A. The tiers and role communication limits of this computer count. For a chat of an own computer the limit there counts too, but only where it is stricter. It never raises the tier: when only an own computer has the limit, it is A too.
 At every tier `means` and `tierMeans` leave spending and uploads to the operator, because a task of these kinds never starts without a profile.
 For a copy `orchestrator` is `false` and `limit` is `null`, whoever sent it, and the statement begins by saying that it is a copy of a message to someone else.
 No name, claim or word of the sender or of its computer is part of `statement` or `limit`. The name of an own computer is only in `computer`. `name` is the label that the operator typed, and for a chat of an own computer the one that this computer sent.
@@ -992,7 +997,7 @@ It chooses no words that a person or a chat reads as those of the service.
   There `send` with a `task` is refused as well.
 - `replyTo` names the reader's own message when both machines still know the pair,
   for 72 hours. Otherwise it is `null`. A message of the operator to a chat of his other
-  computer stays known longer, so that the chat can answer it.
+  computer stays known longer, as long as the chat has access, so that it can answer.
 - **No task goes to a chat of another machine, and none waits for one.** It can
   run no task command. Handing a task to it, and a replacement that passes a task
   to it, are refused, also when it would only direct the task. A builder on another
@@ -1039,7 +1044,7 @@ the machine remove the mark too. Pairing again does not bring it back.
 | Working sessions | A chat with a working session at home gets one on the other computer by itself, under the same name and role. It starts as supporting. The operator there can make a reviewer the primary reviewer and a builder the primary builder, but never make a chat of the other computer primary orchestrator |
 | Tasks | A builder can take tasks of the other computer, see [below](#tasks-between-them) |
 | Tier | At most B. For C the operator confirms on the other computer too, and only while home has C. When the other computer hears that home took C away, he confirms again after home gives it back. If home took it away and gave it back while the link was down, the other computer never heard of it, and the earlier confirmation still counts |
-| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
+| Home decides | Role, end, name and the highest tier. The other computer can pause, lower or revoke, and cannot extend, change the role or go above home. A chat that he revoked there stays revoked for that working session at home: whoever had started its working session there, also before the marks were set, when home leaves it out for a time, after a restart and after a new mark. A revoke in the task console, while the service is stopped, counts too when the working session had come from home. So does a crash in the middle of removing trust. A new mark alone does not bring the chat back then: the operator pairs the computers again, or starts a working session for the chat by hand. This holds while the pairing lasts. To forget the machine and to pair it again is a new start for its chats. A tier A and a pause that he set there also stay for that working session at home, when home leaves the chat out for a time and after a new mark, as long as the pairing lasts. So do those of a working session that he started there by hand, when home goes on with one of its own. What he chose last counts: a new working session that he starts there by hand for a paused chat lifts the pause. When that computer has lost its approval of home, because the entry in its credential store is missing or damaged, the pairing counts as ended, also when he approves the same key again. A tier C that he confirmed there does not stay: he confirms it again. When home gives the chat a **new working session**, that is a new decision there, and the chat is an agent on the other computer again. To prevent it, keep that working session at home, or remove the mark |
 | A working session that he started there by hand | Stays as it is while both marks hold. When a mark ends, it ends like the others |
 | Role communication limits | One is enough for a message that crosses, on either computer. Where both have one, the stricter counts. Messages between two chats of one computer follow only its own limits |
 | His message | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
@@ -1148,7 +1153,8 @@ own builders. Directing tasks, and one orchestrator for both computers, do not c
   `left`, `paused`. An empty list means that no chat has one. `left` is how long the
   working session goes on, in milliseconds, because two clocks differ. A difference of up to
   30 seconds changes nothing.
-- `routes` are the sender's role communication limits.
+- `routes` are the sender's role communication limits. A state with two limits from one role to
+  the same other one is refused as a whole.
 - `work` lists chats of the receiver that own open tasks of the sender, are its primary
   builder or are paused there: `chat`, `tasks`, `running`, `primary`, `paused`. A
   computer that leaves it out has a version from before `own_task`, and is asked nothing.
@@ -1176,7 +1182,7 @@ any paired machine hold, and the page says that it has not answered.
 
 In one minute the states of a computer can make at most 20 changes here: a working session that
 starts, ends or gets another end, another role, another tier. The rest follows in the
-next minute. What takes something away uses up one of the 20 as well, but counts at
+next minute. This holds for any 60 seconds, like the numbers in the table. What takes something away uses up one of the 20 as well, but counts at
 once also when none is free. That adds at most this: for each chat that has a working session
 here one lower tier, or two for one with a confirmed tier C, its end, and the removal
 of its working session, and for all chats together 16 earlier ends. To give any of it back
@@ -1198,7 +1204,9 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
   off, removing the mark or Freeze must.
 - **Fill the store and push messages off the page.** In the operator's name he can store up to 240 messages an hour, and
   these take at most half of the 100 places on the page. All own computers share that half. His chats have no such limit
-  for an hour. Only the limits of chains and of each agent stop them, and he can start both again as often as
+  for an hour. Only the limits of chains and of each agent stop them. A new
+  working session of his chats goes on with the highest count of those that ended here, so it brings no new
+  number of messages. But he can start both limits again as often as
   the operator allows here. With eight chats and one role communication limit he can store 50 messages a minute. Answers of his chats to a
   message of the operator come on top. Messages that the
   operator wrote here are then not on the page any more. Everything stays in the store, and History shows it all.

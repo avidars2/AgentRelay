@@ -164,6 +164,9 @@ test("the real command serves an empty workspace, prints a new link when asked a
   const { root, assets } = place(t);
   const home = join(root, "home");
   mkdirSync(home, { mode: 0o700 });
+  // The command looks for Codex itself, so its PATH is an empty folder.
+  const programs = join(root, "programs");
+  mkdirSync(programs);
   cpSync("dist/src", join(root, "dist", "src"), { recursive: true });
   cpSync("dist/dashboard", join(root, "dist", "dashboard"), { recursive: true });
   mkdirSync(join(root, "dashboard"));
@@ -173,7 +176,7 @@ test("the real command serves an empty workspace, prints a new link when asked a
   function run(terminal: boolean, ...args: string[]) {
     // Only the terminal is pretended. It is what lets the link be printed.
     const child: ChildProcess = spawn(process.execPath, [...(terminal ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []),
-      join(root, "dist", "src", "dashboard.js"), ...args], { env: { HOME: home, PATH: "/usr/bin:/bin" }, stdio: ["ignore", "pipe", "pipe"] });
+      join(root, "dist", "src", "dashboard.js"), ...args], { env: { HOME: home, PATH: programs }, stdio: ["ignore", "pipe", "pipe"] });
     cleanupChild(t, child);
     const seen = { text: "", errors: "" };
     let wake = () => {};

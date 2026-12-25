@@ -7,6 +7,7 @@ import { Denied } from "../protocol.js";
 import type { Role } from "../task-protocol.js";
 import { serveTasks } from "../task-socket.js";
 import { createActionProvider } from "./actions/index.js";
+import { Refusal } from "./actions/refusal.js";
 import { createDeviceProvider, type CredentialStore, type DeviceLog, type Discover } from "./devices/index.js";
 import { createHost, type HostOptions, type Timers } from "./host/index.js";
 import { serveLinkRequests } from "./host/relaunch.js";
@@ -118,7 +119,7 @@ export async function assemble(options: AssemblyOptions) {
     started.push(() => devices.close());
     self = devices.list().find(machine => machine.host)!.id;
     proven = devices.proven.bind(devices);
-    const guarded = sessions.guardDevices(tasks, devices, machine => chats.sessionsOf(machine));
+    const guarded = sessions.guardDevices(tasks, devices, machine => own.leave(machine, chats.sessionsOf(machine)));
     await devices.start();
     // Only once trust is known. Without it nobody there can work anyway.
     if (devices.capability().available) sessions.endUntrusted(tasks);
@@ -209,7 +210,15 @@ export async function assemble(options: AssemblyOptions) {
 
     const actions = createActionProvider({
       db, tasks, sessions, devices: guarded, messages, waking: { ...wakes, most: wakeLimits.most, mostTotal: totalLimits.most, hold: holdLimits }, own, prompts,
-      isRemoteChat: agent => kinds.of(agent) === "remote",
+      // A crash can leave a chat without its kind until its computer lists it again. One that
+      // is connected has a kind or is a guest.
+      isRemoteChat(agent) {
+        const { machine, connected } = sessions.facts([agent]).get(agent)!;
+        if (kinds.of(agent) === null && machine !== null && machine !== self && !connected) {
+          throw new Refusal("forbidden", "It is not known now whether this chat joined on another computer. Look again once the chat is connected.");
+        }
+        return kinds.of(agent) === "remote";
+      },
       viewVersion: () => state.snapshot().version,
       // Taking access away comes first, so nothing before it can fail.
       invalidate() { sessions.dropRevoked(); followSessions(); state.invalidate(); }
@@ -276,7 +285,7 @@ export async function assemble(options: AssemblyOptions) {
         // Paused on another computer of the operator counts like paused here.
         return { name, paused: (session?.paused ?? false) || (own.agent(agent).home?.paused ?? false) };
       },
-      isOwn: own.agreed, machineOf: chats.machineOf, ownTasks,
+      isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf, ownTasks,
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

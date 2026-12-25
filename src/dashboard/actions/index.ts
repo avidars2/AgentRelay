@@ -58,10 +58,12 @@ export type ActionOptions = {
 
 type Delegated = Body<"message"> | Body<"device">;
 type Local = Exclude<Intent, Delegated>;
+type Effect = { run: () => void; goesOn?: string | null };
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
 const lookAgain = "Check what the current view shows, then retry this same action.";
+const notFollowed = " The message service did not follow. Check Messages.";
 const reused = "This action was already used for something else. Start it again.";
 const denied = (code: Extract<Outcome, { status: "denied" }>["code"], message: string): Outcome =>
   ({ status: "denied", code, message });
@@ -97,7 +99,13 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   const taskBar = barOf(own, isRemoteChat);
   // A freeze or a pause also stops the reports of a chat on another computer.
   const alsoSilent = (done: Done, words: string): Done => ({ ...done, summary: `${done.summary} ${words}` });
+  const isFrozen = db.prepare("SELECT frozen FROM task_policy");
   const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
+  // What the message service still owes a stored action, by operation, because it failed
+  // then. A repeat of that action does it, and its receipt alone would not. In memory:
+  // a start reads the freeze, the waiting time and the holders of the roles anyway.
+  // goesOn: it only starts the chains again, for this agent or for nobody in particular.
+  const owed = new Map<string, Effect>();
 
   function capabilities() {
     const yes: Capability = { available: true };
@@ -186,7 +194,8 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       case "session": checkHome(own, intent.agentId, { extend: true }); return extend(step, intent, sessions!);
       case "pause": {
         const done = pause(step, intent, sessions!);
-        return intent.paused && isRemoteChat(intent.agentId) && !taskBar(intent.agentId)
+        // Not isRemoteChat(), which refuses an agent whose kind is not known. A pause always works.
+        return intent.paused && own?.tasksTo(intent.agentId)?.ready === true
           ? { ...done, summary: "Paused the agent. It takes no new work, and it cannot report before you resume it." } : done;
       }
       // The same holds for these.
@@ -206,6 +215,38 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     }
   }
 
+  // What the message service does after the commit. A repeat can come after another action.
+  // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
+  // stored to go by, so forgive() drops what a later action has overtaken.
+  function effectOf(intent: Local, primary: Done["primary"]): Effect | null {
+    switch (intent.kind) {
+      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0) };
+      // The operator takes part again: agents may write to each other from the start.
+      case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
+      case "pause": return intent.paused ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
+      case "text_wait": return { run: () => messages!.followTextWait!() };
+      default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
+    }
+  }
+
+  // The chains that an earlier action should have started again stay as they are now:
+  // for this agent, or for all when none is named.
+  function forgive(agentId?: string) {
+    for (const [operationId, { goesOn }] of owed) {
+      if (goesOn !== undefined && (agentId === undefined || goesOn === agentId)) owed.delete(operationId);
+    }
+  }
+
+  // Returns what to add to the summary.
+  function follow(operationId: string, effect: Effect | null): string {
+    if (!effect) return "";
+    if (tell(effect.run)) {
+      owed.delete(operationId);
+      if (effect.goesOn !== undefined) forgive();
+    } else owed.set(operationId, effect);
+    return owed.has(operationId) ? notFollowed : "";
+  }
+
   function local(intent: Local, request: string): Outcome {
     let done: Done;
     try {
@@ -217,28 +258,25 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     } catch (error) {
       return refusal(error);
     }
-    let { summary } = done;
-    if (intent.kind === "freeze" && messages && !tell(() => messages.freeze(intent.enabled))) {
-      summary += " The message service did not follow. Check Messages.";
-    }
-    // The operator takes part again: agents may write to each other from the start.
-    if (intent.kind === "chain_resume" ? !tell(() => messages!.letGoOn!())
-      : intent.kind === "pause" && !intent.paused && !tell(() => messages?.letGoOn?.())) {
-      summary += " The message service did not follow. Check Messages.";
-    }
-    if (intent.kind === "text_wait" && !tell(() => messages!.followTextWait!())) {
-      summary += " The message service did not follow. Check Messages.";
-    }
-    const { primary } = done;
-    if (primary) tell(() => messages?.primaryChanged?.(primary.role, primary.from, primary.to));
+    // Stopped again, or started again by this action. A resume of everything and work
+    // without the operator start all chains.
+    if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
+    if (intent.kind === "pause" && intent.paused) forgive(intent.agentId);
+    const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);
   }
 
-  function within<T>(work: () => Promise<T>): Promise<T> {
+  // late: gets an answer that came after the deadline.
+  function within<T>(work: () => Promise<T>, late: (answer: T) => void): Promise<T> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Error("No answer in time")), timeoutMs);
-      Promise.resolve().then(work).then(resolve, reject).finally(() => clearTimeout(timer));
+      let over = false;
+      const timer = setTimeout(() => {
+        over = true;
+        reject(Error("No answer in time"));
+      }, timeoutMs);
+      Promise.resolve().then(work).then(answer => { if (over) late(answer); else resolve(answer); })
+        .catch(reject).finally(() => clearTimeout(timer));
     });
   }
 
@@ -246,10 +284,6 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   // treat a repeated operationId as the same action.
   async function delegated(intent: Delegated, request: string): Promise<Outcome> {
     const unknown = (who: string): Outcome => ({ status: "unknown", message: `${who} did not answer. ${lookAgain}` });
-    let summary: string;
-    let target: string | null = null;
-    let result: Record<string, unknown>;
-    let duplicate = false;
     if (intent.kind === "message") {
       let to: string[];
       try {
@@ -260,44 +294,64 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       } catch (error) {
         return refusal(error);
       }
-      let deliveries: Delivery[];
+      const finish = (deliveries: Delivery[]) => deliveries.length
+        ? store(intent, request, { summary: sent(deliveries), target: null,
+          result: { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) } }, false)
+        : denied("failed", "The message service recorded nothing. Nothing was sent.");
       try {
-        deliveries = await within(() => messages!.send(intent, to));
+        return finish(await within(() => messages!.send(intent, to), finish));
       } catch (error) {
         const refused = refusalOf(error);
         return refused ? denied(refused.code, refused.message) : unknown("The message service");
       }
-      if (!deliveries.length) return denied("failed", "The message service recorded nothing. Nothing was sent.");
-      summary = sent(deliveries);
-      result = { deliveries: deliveries.map(({ agent, state }) => ({ agent, state })) };
-    } else {
-      let outcome: Outcome;
-      try {
-        outcome = await within(() => devices!.act(intent));
-      } catch {
-        return unknown("Machine pairing");
-      }
-      if (outcome.status !== "confirmed") return outcome;
-      ({ summary, duplicate } = outcome);
-      target = intent.machineId;
-      result = {};
     }
+    // The provider ends these itself, so afterwards nobody could name them.
+    const before = sessionsOn(intent);
+    const finish = (outcome: Outcome) => outcome.status !== "confirmed" ? outcome
+      : store(intent, request, { summary: outcome.summary, target: intent.machineId, result: {} }, outcome.duplicate, before);
     try {
-      tasks.batch(tx => {
+      return finish(await within(() => devices!.act(intent), finish));
+    } catch {
+      return unknown("Machine pairing");
+    }
+  }
+
+  // The sessions that end when this machine loses its trust. To take trust away must
+  // always work, also when they cannot be read.
+  function sessionsOn(intent: Body<"device">): string[] {
+    if (intent.action !== "revoke" || !sessions) return [];
+    try {
+      return tasks.batch(tx => sessions.onMachine(tx, intent.machineId));
+    } catch {
+      return [];
+    }
+  }
+
+  // The receipt of something that a provider did. Also after the deadline: the operator
+  // was told that the outcome is unknown, and the history then says what happened.
+  function store(intent: Delegated, request: string, done: Done, duplicate: boolean, before: string[] = []): Outcome {
+    let known;
+    try {
+      known = tasks.batch(tx => {
+        // A repeat and an answer that came late can both arrive here.
+        const receipt = ledger.find(intent.operationId);
+        if (receipt) return receipt;
         if (intent.kind === "device" && intent.action === "revoke" && sessions) {
-          const ended = sessions.onMachine(tx, intent.machineId);
-          for (const session of ended) command(tx, { op: "revoke", session });
-          if (ended.length) summary += ` ${ended.length} working ${ended.length === 1 ? "session" : "sessions"} ended.`;
-          result.ended = ended;
+          const left = sessions.onMachine(tx, intent.machineId);
+          for (const session of left) command(tx, { op: "revoke", session });
+          if (left.length) done.summary += ` ${left.length} working ${left.length === 1 ? "session" : "sessions"} ended.`;
+          done.result.ended = [...new Set([...before, ...left])];
         }
-        ledger.record(intent, request, tx.now, { summary, target, result });
+        ledger.record(intent, request, tx.now, done);
+        return null;
       });
     } catch {
       // It happened, but no receipt says so. A retry reaches the provider again.
       return { status: "unknown", message: `It was done, but the workspace service could not record it. ${lookAgain}` };
     }
+    if (known) return known.request === request ? confirmed(intent, known.summary, true) : denied("op_conflict", reused);
     tell(() => options.invalidate());
-    return confirmed(intent, summary, duplicate);
+    return confirmed(intent, done.summary, duplicate);
   }
 
   async function handle(input: unknown): Promise<Outcome> {
@@ -308,7 +362,12 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // The receipt comes first, before any version or rule is checked.
     const receipt = ledger.find(intent.operationId);
     if (receipt) {
-      return receipt.request === request ? confirmed(intent, receipt.summary, true) : denied("op_conflict", reused);
+      if (receipt.request !== request) return denied("op_conflict", reused);
+      const effect = owed.get(intent.operationId);
+      if (!effect) return confirmed(intent, receipt.summary, true);
+      const note = follow(intent.operationId, effect);
+      tell(() => options.invalidate());
+      return confirmed(intent, receipt.summary + note, true);
     }
     const able = capabilities()[intent.kind];
     // An answer to an identity warning goes to the provider in any case. To

@@ -73,6 +73,8 @@ export type MessageService = MessageProvider & {
   // How deep in a chain a stored text is, and the deepest that these agents were handed.
   depthOf(messageId: string): number;
   heardBy(agents: string[]): Depth;
+  // This agent has written as many texts to agents as the one of these that wrote most.
+  countOn(agent: string, earlier: string[]): void;
   // A stored text, or null. Whoever asks decides who may see it.
   read(messageId: string): Stored | null;
   // Whether this text was handed over to this agent.
@@ -189,6 +191,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   const { db, transport, primary, isHere = () => false, clock = Date.now, timers = defaultTimers } = options;
   const store = openStore(db);
   const chains = openChains(db);
+  const countOn = db.prepare(`INSERT INTO dash_chain_written SELECT ?1, MAX(texts) FROM dash_chain_written
+    WHERE agent IN (SELECT value FROM json_each(?2)) HAVING MAX(texts) > 0
+    ON CONFLICT(agent) DO UPDATE SET texts = max(texts, excluded.texts)`);
   const listeners = new Set<() => void>();
   // When the answer to a request that left in this process is late.
   const deadlines = new Map<string, number>();
@@ -196,6 +201,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   const heldFor = new Map<string, Set<string>>();
   const backlog: TransportEvent[] = [];
   let frozen = options.frozen;
+  // The last freeze or resume did not come to its end.
+  let halfDone = false;
   // The service can end between the freeze and this.
   if (frozen) chains.endWindow();
   else chains.closeOver(clock());
@@ -736,6 +743,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       });
     },
     depthOf: (id: string) => chains.depthOf(seqOf(id), clock()),
+    countOn(agent: string, earlier: string[]) { countOn.run(agent, JSON.stringify(earlier)); },
     heardBy: (agents: string[]) => chains.heardBy(agents, clock()),
 
     read(id: string) {
@@ -848,14 +856,22 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     freeze(enabled: boolean) {
       unit(() => {
         if (!enabled) outsideTransaction();
-        if (enabled === frozen) return;
+        if (enabled === frozen && !halfDone) return;
+        halfDone = true;
         frozen = enabled;
-        transport.freeze(enabled);
-        if (enabled) {
-          if (store.explain(reasons.frozen, clock(), null)) dirty = true;
-        } else {
-          letGoOn();
-          offer(store.waitingAgents());
+        try {
+          transport.freeze(enabled);
+          if (enabled) {
+            if (store.explain(reasons.frozen, clock(), null)) dirty = true;
+          } else {
+            letGoOn();
+            offer(store.waitingAgents());
+          }
+          halfDone = false;
+        } catch (error) {
+          // Whichever of the two failed: nothing leaves until one has worked. A repeat does it all.
+          frozen = true;
+          throw error;
         }
       });
     },

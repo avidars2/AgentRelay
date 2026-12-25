@@ -310,6 +310,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
       endsMoved();
       authority.extend(session, expires);
     },
+    pause(session) { db.prepare("UPDATE dash_sessions SET paused=1 WHERE session=?").run(session); },
     setName(session, name) { db.prepare("UPDATE dash_sessions SET name=? WHERE session=? AND name IS NOT ?").run(name, session, name); }
   };
 

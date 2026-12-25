@@ -365,9 +365,10 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 
 - **Tasks.** Between [two computers of your own](#tasks-on-two-computers-of-your-own) they do. Otherwise a message can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
   Work for a builder needs a builder on this computer.
-  In two cases nothing refuses it: right after a crash of the service, until the other computer is connected
-  again, and in the console `node dist/src/tasks.js operator`, which runs only while the service is stopped. Do not hand such a chat a
-  task there. If it happened, hand the task back to a chat of this computer.
+  Right after a crash of the service it may not be known where a chat joined. Then it gets no task and is not made primary
+  orchestrator or builder until that chat is connected again.
+  Only the console `node dist/src/tasks.js operator`, which runs while the service is stopped, does not refuse it. Do not hand such
+  a chat a task there. If it happened, hand the task back to a chat of this computer.
 - **Messages of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
   of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
@@ -501,9 +502,9 @@ it again afterwards with the same agents, messages and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Thirty-one tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+- **Thirty-two tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and five that begin with `dash_own_`. They hold settings, counts, times and ids of
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and six that begin with `dash_own_`. They hold settings, counts, times and ids of
   agents, machines and messages, and no word of a message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
   `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer. Leave them. When you come back, the counts

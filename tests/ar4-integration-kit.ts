@@ -2,6 +2,7 @@
 // HTTP, the event socket, the private agent socket and its own counters. The
 // measurements and the browser tests share it. Real time, a temporary
 // directory, loopback only, no pairing and so no credential store.
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";

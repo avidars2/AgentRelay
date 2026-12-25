@@ -2,6 +2,8 @@
 // view says which agents and clients are such chats. Simulated chats only.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { model } from "../src/neon.js";
 import { confirmed } from "./ar4-actions-fixture.js";
@@ -56,6 +58,37 @@ test("no task is handed to a chat of another machine, whoever owned or directed 
   confirmed(await host.operate("handoff", id, { target: wren.id, evidence: "Moves on." }));
   confirmed(await host.submit({ kind: "replace", agentId: fable.id, replacementId: otto.id, evidence: "Moves on.", tasks: [seen(host, id)] }));
   assert.deepEqual([host.row(id).owner, host.row(id).origin], [wren.id, otto.id]);
+});
+
+test("a chat that a crash left without its kind takes no task and no primary place until it is connected again", slow, async t => {
+  const { f, other, malloryId, iris } = await lied(t);
+  const sable = await joins(f, "Sable", "builder");
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    db.exec(`DELETE FROM dash_link_chats WHERE session = '${malloryId}'; DELETE FROM dash_text_kinds WHERE session = '${malloryId}'`);
+    db.close();
+  });
+  assert.equal(f.agent("Mallory").kind, undefined);
+  const asked = async () => {
+    const outcomes = [];
+    for (const action of [{ kind: "role", agentId: malloryId, role: "builder", primary: true },
+      { kind: "replace", agentId: sable.id, replacementId: malloryId, evidence: "Moves on.", tasks: [] },
+      { kind: "handoff", taskId: randomUUID(), taskVersion: 1, target: malloryId, evidence: "Moves on." }]) outcomes.push(await f.submit(action));
+    return outcomes;
+  };
+  const notKnown = "It is not known now whether this chat joined on another computer. Look again once the chat is connected.";
+  assert.deepEqual(await asked(), Array(3).fill(denied(notKnown)));
+  assert.equal(f.agent("Sable").primary, true);
+  // What a chat of another computer may be is no question.
+  confirmed(await f.submit({ kind: "role", agentId: malloryId, role: "reviewer", primary: true }));
+  confirmed(await f.submit({ kind: "role", agentId: malloryId, role: "builder", primary: false }));
+  // One of this computer is known, also when it is away.
+  confirmed(await f.submit({ kind: "role", agentId: iris.id, role: "builder", primary: true }));
+  confirmed(await f.submit({ kind: "role", agentId: sable.id, role: "builder", primary: true }));
+  const line = await other.open();
+  line.list(["aa".repeat(16)]);
+  await until(() => f.agent("Mallory").kind === "remote", "its kind");
+  assert.deepEqual(await asked(), [denied(noBuilder), denied(noBuilder), denied(noTasks)]);
 });
 
 test("a chat of another machine never becomes the primary builder, so offered work waits for one that can take it", slow, async t => {

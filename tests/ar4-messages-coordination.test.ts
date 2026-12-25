@@ -462,6 +462,32 @@ test("a text under way is not repeated once it is older than two hours, on recon
   }
 });
 
+test("a session whose connected guest never answers says so once that text is too old, and is not busy for good", async t => {
+  const db = new DatabaseSync(join(disposable(t), "store.db"));
+  t.after(() => db.close());
+  const time = fakeTime();
+  const { clock, timers } = time;
+  const transport = createCoordinationTransport({ db, clock, timers });
+  const provider = createMessageProvider({ db, transport, frozen: false, primary: () => null, clock, timers });
+  const packets: object[] = [];
+  const link = transport.attach("sable", packet => { packets.push(packet); return true; });
+  link.receive({ kind: "online", owner: randomUUID(), model });
+  await provider.send(intent("sable", "Old."), ["sable"]);
+  for (let passed = 0; passed < 200_000; passed += 5_000) time.advance(5_000);
+  // The last repeat was after 155 seconds, and nothing else of this guest comes.
+  assert.equal(packets.length, 6);
+  time.advance(maxHoldMs - 200_000);
+  await provider.send(intent("sable", "Waits."), ["sable"]);
+  const reason = () => provider.list(10).find(message => message.text === "Waits.")!.deliveries[0]!.reason;
+  assert.match(reason()!, /is answering an earlier message/);
+  assert.equal(provider.capability("sable").available, true);
+  time.advance(1);
+  assert.equal(packets.length, 6);
+  assert.equal(reason(), ended);
+  const { available, ...why } = provider.capability("sable");
+  assert.deepEqual([available, /too old to repeat/.test(JSON.stringify(why))], [false, true]);
+});
+
 test("text of an agent written while frozen is unsupported at once, not waiting", async t => {
   const f = setup(t, "iris");
   f.guest("sable", async () => "Read.");

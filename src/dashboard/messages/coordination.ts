@@ -120,7 +120,9 @@ export function createCoordinationTransport(
 
   function repeatLater(agent: string, session: Session) {
     stopRepeating(session);
-    const wait = repeatAfter[session.repeats];
+    // After the last repeat only its age is left to end a text without an answer. The
+    // guest may be connected all the time, so nothing else would look at that.
+    const wait = repeatAfter[session.repeats] ?? (session.flight && Math.max(1, session.flight.expires + 1 - clock()));
     if (wait === undefined) return;
     session.timer = timers.set(() => {
       session.timer = undefined;

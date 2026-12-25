@@ -1,6 +1,7 @@
 // The assembled service as the operator runs it: real store, private socket,
 // host and providers in a temporary directory. Only time, the credential store
 // and the page are doubles. Loopback only.
+import "./no-client.js";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { connect, type Socket } from "node:net";

@@ -1,11 +1,13 @@
 // Tasks and the primary builder across two computers of one operator (#64, part B):
 // the twins of ar12-machines-tasks.test.ts with both marks. Simulated chats only.
 import assert from "node:assert/strict";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { confirmed } from "./ar4-actions-fixture.js";
 import { hour } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, cut, freeze, joins, listed, meanwhile } from "./ar12-machines-kit.js";
+import { across, cut, freeze, joins, lied, listed, meanwhile } from "./ar12-machines-kit.js";
 import { appears, mark, markBoth, ownOf, unmark } from "./ar12-own-kit.js";
 import { asks, boards, computers, does, eventually, makePrimary, ready, wire } from "./ar12-own-tasks-kit.js";
 import { chat, settle, type Service } from "./ar12-text-kit.js";
@@ -408,6 +410,38 @@ test("a chat that its own computer does not list as a builder gets no task and n
   await joins(away, "Heron", "builder");
   await appears(host, "Heron");
   assert.equal(host.agent("Heron").takesTasks, undefined);
+});
+
+test("a pause there outlasts the marks, and the chat hears of it when they are set again", slow, async t => {
+  const pair = await boards(t);
+  const { host, away, hostId, awayId, heron, heronThere } = pair;
+  confirmed(await host.submit({ kind: "pause", agentId: heronThere, paused: true }));
+  await eventually(async () => (await asks(heron, hostId, { op: "list" })).error === "paused_there", "the pause there");
+  confirmed(await unmark(host, awayId));
+  await until(() => !host.agent("Heron")?.session, "the end of the session");
+  // Home took its mark back as well, so both are set again.
+  await until(() => !ownOf(away, hostId).here, "the end of the other mark");
+  await markBoth(pair);
+  await until(() => host.view().agents.some(item => item.name === "Heron" && item.session?.paused), "the new session");
+  await eventually(async () => (await asks(heron, hostId, { op: "list" })).error === "paused_there", "the pause there again");
+  const next = host.view().agents.find(item => item.name === "Heron" && item.session)!;
+  assert.deepEqual([next.primary, next.takesTasks], [false, undefined]);
+  confirmed(await host.submit({ kind: "pause", agentId: next.id, paused: false }));
+  await eventually(async () => (await computers(heron))[0]?.ready, "the chat to be ready");
+  assert.equal(away.agent("Heron").worksAt, undefined);
+});
+
+test("an agent whose kind a crash left unknown can always be paused", slow, async t => {
+  const { f, malloryId } = await lied(t);
+  await f.restart(() => {
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"));
+    db.exec(`DELETE FROM dash_link_chats WHERE session = '${malloryId}'; DELETE FROM dash_text_kinds WHERE session = '${malloryId}'`);
+    db.close();
+  });
+  assert.equal(f.agent("Mallory").kind, undefined);
+  assert.equal((await f.submit({ kind: "role", agentId: malloryId, role: "builder", primary: true })).status, "denied");
+  confirmed(await f.submit({ kind: "pause", agentId: malloryId, paused: true }));
+  assert.equal(f.agent("Mallory").session?.paused, true);
 });
 
 test("each board has its own reservations, so the same file can be in use on both", slow, async t => {

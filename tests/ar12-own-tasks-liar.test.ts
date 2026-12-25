@@ -464,6 +464,42 @@ test("the limit of a minute is one for all chats of a home, and used up usage re
   assert.deepEqual([asked(line).length - before, refused], [60, [5, 5]]);
 });
 
+test("neither limit lets more through where one minute ends and the next begins", slow, async t => {
+  const { sable, f, line, other, tell } = await home(t);
+  f.time.advance(minute);
+  await meanwhile([f], () => ownOf(f, other.id).counts, "the marks");
+  // What home sends: one, then up to the limit just before that one is a minute old.
+  const send = async (times: number) => {
+    let sent = 0;
+    for (let count = 0; count < times; count++) {
+      const before = asked(line).length;
+      const call = sable.start("task", { computer: other.id, command: { op: "status" } });
+      await until(() => call.done || asked(line).length > before, "the command");
+      if (!call.done) { sent++; tell(asked(line).at(-1)!.id, { error: "forbidden" }); }
+      await call.answer();
+    }
+    return sent;
+  };
+  assert.equal(await send(1), 1);
+  f.time.advance(minute - 1_000);
+  assert.equal(await send(62), 59);
+  f.time.advance(1_000);
+  assert.equal(await send(5), 1);
+  // What the board reads.
+  f.time.advance(minute);
+  const flood = async (times: number) => {
+    const before = answers(line).length;
+    for (let count = 0; count < times; count++) line.tell({ op: "own_task", v: 1, id: token(), from: mallory, command: { op: "status" } });
+    await settle(150);
+    return answers(line).length - before;
+  };
+  assert.equal(await flood(1), 1);
+  f.time.advance(minute - 1_000);
+  assert.equal(await flood(130), 119);
+  f.time.advance(1_000);
+  assert.equal(await flood(10), 1);
+});
+
 test("each chat of a home has its own four open commands", slow, async t => {
   const { sable, f, line, other } = await home(t);
   const wren = await joins(f, "Wren", "builder");

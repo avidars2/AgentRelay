@@ -38,7 +38,8 @@ export const ownFrame = z.discriminatedUnion("op", [
     // Every chat of the sender that the receiver should know, by its name on the link.
     grants: z.array(z.object({ chat: key, name: z.string().regex(/^[^\p{C}]+$/u).max(nameLength).nullable(), role, tier, left,
       paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
-    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2),
+    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2)
+      .refine(items => new Set(items.map(({ from, to }) => `${from} ${to}`)).size === items.length),
     // Chats of the receiver that own tasks of the sender, are its primary builder or
     // are paused there. A computer that leaves it out has an AgentRelay from before
     // own_task, and takes no task command.

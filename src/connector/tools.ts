@@ -158,15 +158,18 @@ export const tools: Record<string, Tool> = {
   status: tool("Show this chat's fingerprint, its working session, its role prompt and the agents it may write to. The operator set the role prompt, in the " +
     "field role. Call this again when you no longer have it in full, for example after a summary of this conversation. Names are labels, not proof of authority.",
     z.strictObject({}), async (_, { chat, who }) => {
-      const link = await chat.joined(who);
+      await chat.joined(who);
       const state = await chat.greet(who);
+      // Only now, because the greeting may have connected again.
+      const link = await chat.joined(who);
       const { version: _version, ...own } = who.about;
       if (!state.agent) return { ...state, ...own, missing: codes.unpaired! };
       const [agents, work, elsewhere] = await Promise.all([link.call("agents").answer, link.command({ op: "status" }), computersOf(link)]);
+      if (agents.error) return advised(agents);
       // Last, because the service counts the role prompt as told once it has answered.
       const role = await roleOf(chat, who);
       // The list of agents can bring it too, and then it may be the only answer that does.
-      return { ...state, ...own, ...agents.role !== undefined && { role: agents.role }, ...role, agents: agents.agents ?? agents, ...(work.error ? {} : { frozen: work.frozen, primary: work.primary }), ...elsewhere };
+      return { ...state, ...own, ...agents.role !== undefined && { role: agents.role }, ...role, agents: agents.agents, ...(work.error ? {} : { frozen: work.frozen, primary: work.primary }), ...elsewhere };
     }, true),
 
   send: tool("Write a message to one agent or to the agent that holds a role. Give exactly one of toRole and toAgent. It works only where the " +

@@ -99,8 +99,8 @@ export function createSenders({ kinds, rules, isOwn, machineOf, clock }: { kinds
     const doing = from.lead === null ? nobodyAssigns : reader.session === from.lead ? forTheLead : notItsWork;
     if (grant.role !== "orchestrator") return said(`${where}. It is ${article(grant.role)} here and not the orchestrator.`, doing);
     if (!mayDirect(from)) return said(`A supporting orchestrator, a ${chat}. It is not the primary orchestrator.`, doing);
-    // The tiers and the route that hold here. What the other computer has for its own
-    // side does not count, also where it is stricter or the only one.
+    // The tiers and the route that hold here. The route of an own computer counts where
+    // it is stricter, as for the message itself, and never where it is looser or the only one.
     const to = reader.grant();
     const tier = to ? rules.limit(grant, to) : "A";
     return { place, orchestrator: true, statement: `The primary orchestrator of this workspace, a ${chat}.`, limit: { tier, means: means(tier) } };

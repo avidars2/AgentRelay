@@ -366,6 +366,15 @@ test("a chat that is kept at home is named to nobody and cannot write to the oth
   assert.equal(away.view().messages.length, 0);
 });
 
+test("a chat that is kept here is not told that it may write to the other computer", slow, async t => {
+  const { host, away, awayId, sable, irisThere } = await own(t);
+  const wren = await joins(host, "Wren", "builder", { keepHere: true });
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  const may = async (who: { call(name: string): Promise<{ agents?: { id: string; mayWrite: boolean }[] }> }) =>
+    (await who.call("agents")).agents!.find(item => item.id === irisThere)!.mayWrite;
+  assert.deepEqual([await may(sable), await may(wren)], [true, false]);
+});
+
 test("a kept chat stays kept with its next session, whatever way it starts, until he says otherwise", slow, async t => {
   const { host, away } = await own(t);
   const claims = { client: "codex", name: "wren" };
@@ -418,6 +427,24 @@ test("a kept chat stays kept with its next session, whatever way it starts, unti
   back = await chat(host, back.identity, claims);
   await until(() => waiting(back.fingerprint), "the client");
   assert.equal(waiting(back.fingerprint)!.keptBefore, undefined);
+});
+
+test("a message that waits for a chat is not handed to it once he keeps it with its next session", slow, async t => {
+  const { host, away, sable, iris, irisThere } = await own(t);
+  confirmed(await away.submit({ kind: "text_wait", hours: 12, failing: 0 }));
+  await write(sable, irisThere, "Of an agent");
+  await tell(host, irisThere, "Of the operator");
+  for (const text of ["Of an agent", "Of the operator"]) await waits(away, text);
+  // Only its end. Nobody revoked it, so the messages could wait on for an extension.
+  away.time.advance(2 * hour + minute);
+  await until(() => away.agent("Iris").state === "expired", "the end");
+  assert.deepEqual(["Of an agent", "Of the operator"].map(text => stateOf(away, text).state), ["queued", "queued"]);
+  // Sable has ended too, which is another version of the rules.
+  await settle(100);
+  await away.start(iris, "Iris", "reviewer", { keepHere: true });
+  assert.equal(away.agent("Iris").keptHere, true);
+  assert.deepEqual(await iris.reads(), []);
+  assert.deepEqual(["Of an agent", "Of the operator"].map(text => stateOf(away, text).state), ["failed", "failed"]);
 });
 
 test("a kept chat that was revoked before a restart is kept again in its next session without a choice", slow, async t => {
