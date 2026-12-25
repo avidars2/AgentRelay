@@ -10,10 +10,10 @@ The brief has the parts, the threats and the checklist.
 same day and confirmed 1 to 13. He gave decision 3 new numbers. Decision 14 stands, and he wants to look at it
 again later. Items 12.3 to 12.7 and 12.9 are built on the branch `epic/ar12`, not in main and not accepted yet.
 The
-[wake test](#wake-test-result) with a test kit covers all three clients in
-terminal sessions and similar hosts, and in the real VS Code panel four wakes of each
+[wake-up test](#wake-up-test-result) with a test kit covers all three clients in
+terminal sessions and similar hosts, and in the real VS Code panel four wake-ups of each
 client, the last after about 3.5 idle hours in Claude Code and almost four in the others. That is
-the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake](#the-built-wake) was tried in
+the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake-up](#the-built-wake-up) was tried in
 terminal sessions, and by the owner once in the panel.
 
 ## In short
@@ -44,7 +44,7 @@ connector may write to each other where a role communication limit allows it.
 - **Turned down.** Allowing it for guests too. Their working session still cannot
   name an author, so decision 20 stays for them.
 
-### 2. A wake says one fixed thing
+### 2. A wake-up says one fixed thing
 
 *Answered by the owner, 24 December 2026.* The notice says that a message
 waits. It never holds the sender or the message.
@@ -57,24 +57,24 @@ waits. It never holds the sender or the message.
 ### 3. Waking is on, with limits
 
 *Answered by the owner, 24 December 2026.* It is on for an agent with a
-running working session. The start values are 30 wakes per hour for each agent and
+running working session. The start values are 30 wake-ups per hour for each agent and
 a chain of at most 10 messages between agents without an action by the
 operator. The primary orchestrator can ask for a budget, the operator sets
 the ceiling and the service enforces it. No agent raises its own limit.
 
-- **Reason.** Every wake spends a turn of the user's subscription, and two
+- **Reason.** Every wake-up spends a turn of the user's subscription, and two
   chats could answer each other for hours.
 - **Turned down.** Limits kept by the chats themselves. A model that
   ignores its limit is the case they are for.
 - **Changed by the owner, 24 December 2026.** A chain starts at 50 messages and one agent at 200 until he takes part. He can set
-  up to 500 and 2,000, and let agents work without the limit of a chain for 1 to 24 hours. An agent keeps 30 wakes an hour at the
+  up to 500 and 2,000, and let agents work without the limit of a chain for 1 to 24 hours. An agent keeps 30 wake-ups an hour at the
   start and can get up to 120. All agents together have a total of their own, 100 an hour at the start. His own messages wake a chat
   at both limits. How long a message waits is a setting, two hours at the start and 1 to 48 hours.
 
 ### 4. Clients of the first version
 
 *Answered by the owner, 24 December 2026.* Claude Code and Codex with a
-wake. Antigravity joins, exchanges messages and is reached by the next best way
+wake-up. Antigravity joins, exchanges messages and is reached by the next best way
 that item 12.1 finds. The test found one, see decision 11.
 
 - **Reason.** When this was answered, no route was known for Antigravity.
@@ -91,7 +91,7 @@ moved from AR11 to AR12.
   first.
 - **Turned down.** Remote access first, with #51 left in AR11.
 
-### 6. Usage for the wake test
+### 6. Usage for the wake-up test
 
 *Answered by the owner, 24 December 2026.* The Claude subscription, and
 Codex and Antigravity as much as the test needs. No paid API and no credits.
@@ -99,7 +99,7 @@ Codex and Antigravity as much as the test needs. No paid API and no credits.
 - **Reason.** Only a real chat can show whether it wakes.
 - **Turned down.** Planning on documentation alone.
 
-### 7. The wake test starts before the AR4 gate
+### 7. The wake-up test starts before the AR4 gate
 
 *Answered by the owner, 24 December 2026.*
 
@@ -210,7 +210,7 @@ far as its tier allows, and to answer questions of others.
   misled can pass that on to a builder. The service names with each message of the orchestrator the lowest tier of the two
   chats and the role communication limit between them, as for a task to a builder. *Confirmed by the owner,
   24 December 2026.* A task to spend or upload never starts without a profile, so the chat is also told that these two always
-  need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wakes and chains and the freeze bound the damage.
+  need the operator. A request then gets no further without him than a task would, if the chat follows what it is told. The questions of the client, the limits on wake-ups and chains and the freeze bound the damage.
 - **Turned down.** Sending the full prompt with every message, which costs usage each time. A prompt for a single agent, in the
   first version. Taking a role prompt from a message or from another computer.
 
@@ -223,25 +223,25 @@ far as its tier allows, and to answer questions of others.
 | A second process on an open conversation (`claude -p --resume`, `codex exec resume`, `agy -p --conversation`) | It does not reach the open chat and can lose messages. In the test, the open Antigravity terminal showed nothing of the turn that a second process ran |
 | A Codex server of our own | It cannot reach a chat that the extension holds. The extension starts a private server for each window |
 | Simulated keys, or driving the editor's window | It would act as the user in whatever has the focus, and no program could tell its text from the user's |
-| A model that looks on a timer | An empty look costs as much as a wake. A plain program can wait for nothing |
+| A model that looks on a timer | An empty look costs as much as a wake-up. A plain program can wait for nothing |
 | A Claude Code plugin monitor | Plugins in a project folder do not get one. During a running turn the model saw the notice and left it |
 | Antigravity `agentapi send-message` | Documented only for sidecars of the desktop app. From outside, it was refused |
 
-## Wake test result
+## Wake-up test result
 
 Item 12.1, issue #58, started on 24 December 2026 on the project's Mac, with
-each client's own subscription sign-in. A wake counts
+each client's own subscription sign-in. A wake-up counts
 only when the idle chat read its inbox with nothing typed. The details are in
 the AR12.1 reports under `docs/ar12/`, added by issue #58.
 
 ### In the VS Code panel
 
-**Four wakes for each of the three clients, with the test kit.** The second came after 10
+**Four wake-ups for each of the three clients, with the test kit.** The second came after 10
 minutes and 30 seconds of idling in Claude Code (1.2 seconds to the inbox), 10 minutes and 26
 seconds in Codex (11.7 seconds) and almost 14 minutes in Antigravity (5.1 seconds). The
 table has the first.
 
-| Client | First wake |
+| Client | First wake-up |
 | --- | --- |
 | Claude Code, extension 2.1.357 | Woken by the plugin mod. A chat that was idle for 52 seconds read its message 2.4 seconds after the trigger. The plugin was loaded from the folder |
 | Antigravity, extension with `agy` 1.6.4 | Woken by the background listen tool. The chat had listened for 41 seconds when the message was set to wait. It read it 3.5 seconds after the trigger and then called the tool again by itself. The extension loaded the MCP servers from the folder's `.agents/mcp_config.json`, with no change to user settings. |
@@ -260,7 +260,7 @@ the panel. The longest idle time was about 11 minutes.
 | Codex, the extension's bundled 0.180.0-alpha.5.1 and CLI 0.179.0 | `codex queue --thread <id> --message <notice>`, without `--resume` | 2.4 to 11.5 | Not woken. The notice runs after the user's next turn |
 | Antigravity, `agy` 1.6.4 | The chat calls a `listen` tool set to `background: "always"`. Its turn ends. The client starts a turn when the tool returns | 3.4 to 4.8 | Not woken. The chat reads after the user's next message |
 
-### The built wake
+### The built wake-up
 
 What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
 own. [wake.md](../ar12/wake.md#what-was-seen) has the results. The owner then
@@ -275,7 +275,7 @@ woken by the other.
   installed. An idle chat spent no turn in almost 13 minutes, and messages woke it in 0.7 to 0.9
   seconds. Antigravity went on listening through a pause, a freeze and a restart of the service.
   After a restart with another agent away, Codex was held back for ten minutes and then woken.
-- **Still untried**: the built wake in the panel of Antigravity, an hour or a night of idling, sleep of the computer, a
+- **Still untried**: the built wake-up in the panel of Antigravity, an hour or a night of idling, sleep of the computer, a
   window reload, and Windows.
 
 What follows for the build:
@@ -291,7 +291,7 @@ What follows for the build:
   has not read its inbox.
 - **Antigravity.** It counts as "wakes", with the condition "while the chat
   listens". No model runs while the tool waits, and the client starts the
-  turn. One listen gives one wake, so the chat must call the tool again each
+  turn. One listen gives one wake-up, so the chat must call the tool again each
   time. A restart of the chat ends the call, and then nothing can wake it
   until someone asks it to listen again. The dashboard label is "wakes while it
   listens".
@@ -307,16 +307,16 @@ What follows for the build:
   covers.
 - **Secrets.** The environment that Claude Code gives the connector also
   holds a messaging token. The connector never logs its environment.
-- **Cost.** A wake is two to three model calls that read the conversation
+- **Cost.** A wake-up is two to three model calls that read the conversation
   again. A look that finds nothing costs about the same. No model is polled
   on a timer.
 
 **Not established.**
 
-- In the panel: the built wake in Antigravity, and in any client after hours of idling, after Stop, after a
+- In the panel: the built wake-up in Antigravity, and in any client after hours of idling, after Stop, after a
   window reload, and in a chat that was open before the install. With the test kit each client
   woke there after about 3.5 to 4 idle hours.
-- Anywhere with the built wake: idle for hours. Anywhere at all: a resumed chat, sleep of
+- Anywhere with the built wake-up: idle for hours. Anywhere at all: a resumed chat, sleep of
   the computer, and Windows.
 - How often a model ignores the notice or forgets to listen again.
 - Whether a Codex chat stays loaded when the panel shows another chat. Codex
@@ -331,7 +331,7 @@ and decision 10 are looked at again.
 - The [architecture](../ARCHITECTURE.md#chats-that-join-through-the-connector)
   says what a joined chat and a managed guest are each trusted with.
 - Decision 20 of the AR4 handoff holds for guests only.
-- AgentRelay can cause model turns in chats it did not start. Wakes are
+- AgentRelay can cause model turns in chats it did not start. Wake-ups are
   therefore counted, limited and shown, and freeze stops them.
 - The routes depend on features of three clients that can change. Each
   route should be tested again after a client update.

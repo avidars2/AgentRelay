@@ -218,7 +218,7 @@ test("the rules for unread notices and for a chat in a turn hold the operator's 
   // Two were left unread, so there is no third.
   await tell(f, sable.id, "Not a third");
   await codex.ran(3);
-  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wake-ups/);
   await sable.who.reads();
   quiet(f);
   await tell(f, sable.id, "After a look");
@@ -251,7 +251,7 @@ test("after a start of the service the operator's own text waits as every Codex 
   await tell(f, sable.id, "Mine");
   await codex.ran(1);
   const { reason, yours } = wayOf(f, "Sable");
-  assert.match(reason!, /which is its limit/);
+  assert.match(reason!, /which is its wake limit/);
   assert.match(yours!.reason!, /^After its start, the service wakes no Codex chat/);
   await chat(f, quill.who.identity);
   await codex.ran(2);

@@ -28,7 +28,7 @@ const MOST = 2
 // up. It keeps that call in the background, so the connector is stuck and each
 // further call could start a turn when it goes on or ends.
 const STUCK = 300
-// One notice a minute at most, also where the service allows more wakes.
+// One notice a minute at most, also where the service allows more wake-ups.
 const SUBMIT_MS = 60_000
 // The service counts a notice as unread by then.
 const OWED_MS = 60 * 60_000

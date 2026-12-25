@@ -50,7 +50,7 @@ test("his message from the other computer wakes past both limits so often in an 
   assert.deepEqual([away.agent("Iris").textsWaiting, away.agent("Iris").textsFromOwn], [1, 1]);
   assert.equal(spent(away), 3);
   const { entries } = await away.history("?search=your+other+computers");
-  assert.ok(entries.some(item => /^Iris: No wake through Codex\. It had 1 wake .* Your messages from your other computers have lifted limits here as often as you allow/.test(item.summary)),
+  assert.ok(entries.some(item => /^Iris: No wake-up through Codex\. It had 1 wake-up .* Your messages from your other computers have lifted limits here as often as you allow/.test(item.summary)),
     JSON.stringify(entries));
   // For what he writes on this page nothing has changed, and it takes the other along.
   // Later, so that its wake still fills both limits when there is room for one from there.

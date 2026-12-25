@@ -154,7 +154,7 @@ test("two chats join, write to each other while idle, are woken, reach the limit
     await sable.ok("send", { toRole: "reviewer", text: "Over the limit" });
     await settle(100);
     assert.equal(mod.seen.submits.length, submits);
-    assert.match(wayOf(f, "Iris").reason!, /9 wakes in the last hour/);
+    assert.match(wayOf(f, "Iris").reason!, /9 wake-ups in the last hour/);
     assert.equal(f.agent("Iris").textsWaiting, 1);
     await wakes(30);
     assert.deepEqual((await irisWoken()).map(item => item.text), ["Over the limit"]);

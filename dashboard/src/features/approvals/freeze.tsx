@@ -28,7 +28,7 @@ function FreezeImpact({ seen }: { seen: WorkspaceView }) {
     <ul>
       <li><strong>New dispatch stops.</strong> Nothing is offered, accepted, started or handed over
         until you resume.{held.length > 0 && ` ${count(held.length, "open task")} will be held back.`}</li>
-      <li><strong>Messages and wakes stop too.</strong> No message is handed to an agent and no chat is woken until you
+      <li><strong>Messages and wake-ups stop too.</strong> No message is handed to an agent and no chat is woken until you
         resume. New messages wait, and one that waits too long fails.</li>
       <li><strong>Reporting still works.</strong> Agents can report progress and results, and you
         can check them.{ownComputers(seen).length > 0 && " Chats on your other computers cannot report before you resume, and the chats here get no answer about tasks there."}</li>

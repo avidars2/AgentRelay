@@ -30,7 +30,7 @@ flowchart LR
         sessions["Working sessions<br/>length, pause, usage"]
         devices["Machines<br/>pairing, trust, revoke"]
         text["Messages to agents<br/>and their deliveries, limits,<br/>calls of joined chats"]
-        wake["Wake<br/>a fixed notice, counted and limited"]
+        wake["Wake-ups<br/>a fixed notice, counted and limited"]
       end
     end
     subgraph services["Separate programs, not in the dashboard"]
@@ -92,7 +92,7 @@ flowchart LR
 | Working sessions | `sessions` | `src/dashboard/sessions/index.ts` | How long an agent may work, pause, reported usage, who is connected |
 | Machines | `devices` | `src/dashboard/devices/`, `src/lan-discovery.ts` | Pairs, trusts and revokes other computers and keeps the links to them |
 | Messages to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers them to guests here and on paired machines. Hands them to joined chats when they ask, and applies role communication limits and the other limits to messages between agents. For chats of a paired machine both machines apply theirs |
-| Wake | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake |
+| Wake-ups | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake-up |
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
 | SQLite files | `stores` | `src/store.ts`, `src/task-socket.ts` | `ar1/relay.sqlite` for the exchange, `ar3/tasks.sqlite` for the dashboard |

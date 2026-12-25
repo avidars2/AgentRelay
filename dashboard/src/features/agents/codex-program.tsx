@@ -17,7 +17,7 @@ export function WakeProgram({ agent: { wakeProgram: used } }: { agent: Agent }) 
       used.fits ? "" : " It does not have the version that this chat says, or its version is not known."}`
     : used.fits ? "It has the version that this chat says it has."
     : "No program was found with the version that this chat says, so the first one of the list is used.";
-  return <span className="text-muted">Codex program for its wakes: <code>{visible(used.program)}</code>. {places[used.from]}. {why}</span>;
+  return <span className="text-muted">Codex program for its wake-ups: <code>{visible(used.program)}</code>. {places[used.from]}. {why}</span>;
 }
 
 type Folder = NonNullable<CodexSearch["folders"]>[number];

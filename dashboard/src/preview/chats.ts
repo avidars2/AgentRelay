@@ -18,7 +18,7 @@ const whole = (value: number, most: number) => Number.isInteger(value) && value 
 export function wakeSetting(state: State, { enabled, perHour }: WakeSetting): WakeSetting {
   const { waking } = state.view;
   need(waking, "unavailable", none);
-  need(!enabled || whole(perHour, waking.mostPerHour), "invalid", `Choose at most ${waking.mostPerHour} wakes an hour.`);
+  need(!enabled || whole(perHour, waking.mostPerHour), "invalid", `Choose at most ${waking.mostPerHour} wake-ups an hour.`);
   return { enabled, perHour: Math.min(perHour, waking.mostPerHour) };
 }
 
@@ -44,7 +44,7 @@ export function setWakeAll(state: State, { enabled }: Body<"wake_all">) {
 export function setWakeTotal(state: State, { perHour }: Body<"wake_total">) {
   const { waking } = state.view;
   need(waking, "unavailable", none);
-  need(whole(perHour, waking.total.most), "invalid", `Choose at most ${waking.total.most} wakes an hour for the whole workspace.`);
+  need(whole(perHour, waking.total.most), "invalid", `Choose at most ${waking.total.most} wake-ups an hour for the whole workspace.`);
   waking.total.perHour = perHour;
   return changed(state, "wake_total",
     `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.`);
@@ -56,7 +56,7 @@ export function setInboxHold(state: State, { minutes }: Body<"inbox_hold">) {
   const { least, most } = waking.inboxHold;
   need(whole(minutes, most) && minutes >= least, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
   waking.inboxHold.minutes = minutes;
-  return changed(state, "inbox_hold", `At a limit on wakes, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.`);
+  return changed(state, "inbox_hold", `At a limit on wake-ups, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.`);
 }
 
 export function forgetFolder(state: State, { folder }: Body<"forget_folder">) {
@@ -204,7 +204,7 @@ export function addWake(state: State, agent: Agent, outcome: Outcome, why = agen
   if (outcome !== "refused") (state.woken[agent.id] ??= []).push(view.now);
   if (outcome === "unread" && route === "codex") state.ignored[agent.id] = (state.ignored[agent.id] ?? 0) + 1;
   record(state, { actor: "service", category: "authority", action: `wake ${outcome}`,
-    summary: `${agent.name}: ${outcome === "refused" ? `No wake through ${ways[route]}. ${why}`
+    summary: `${agent.name}: ${outcome === "refused" ? `No wake-up through ${ways[route]}. ${why}`
       : `Asked for a turn through ${ways[route]}. ${looks[outcome]}`}`,
     important: outcome === "refused" || outcome === "unread" });
 }
@@ -334,7 +334,7 @@ export function readWaiting(state: State, id: string) {
     count(agent, dayOf(view.now), "inbox", "read", 1);
     (state.woken[id] ??= []).push(view.now);
     record(state, { actor: "service", category: "authority", action: "wake read", important: false,
-      summary: `${agent.name}: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake.` });
+      summary: `${agent.name}: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake-up.` });
   }
   read(state, id);
 }
