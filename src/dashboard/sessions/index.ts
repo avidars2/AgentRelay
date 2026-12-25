@@ -47,8 +47,8 @@ export type SessionFacts = {
 type Guardable = Pick<DeviceProvider, "capability"> & {
   list(): Machine[];
   // See DeviceService. approve holds the commit of another key for a machine, and
-  // settle runs in the commit of every approval.
-  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit, settle?: (again: boolean) => string): Promise<Outcome>;
+  // settle runs in the commit of an approval with currentSettings.
+  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit, settle?: (version: string) => string): Promise<Outcome>;
 };
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -379,10 +379,9 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // commit that accepts it, so a decision that is refused changes nothing.
     // chatsOf: the sessions of the chats of that machine. They end with its mark as
     // the operator's own computer, and those of its guests do not.
-    // approved: runs in the transaction of each approval. See settle in devices/provider.ts.
-    // current: the operator chose the settings of now.
+    // approved: the operator chose the settings of now. See settle in devices/provider.ts.
     guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => [],
-      approved: (machine: string, again: boolean, current: boolean) => string = () => ""):
+      approved?: (machine: string, version: string) => string):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
@@ -391,6 +390,8 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           // The provider refuses to change the machine that runs the service.
           const machine = devices.list().find(item => item.id === machineId);
           if (machine?.host) return devices.act(intent);
+          // Nor does it take this with another action. Asked first, before a session ends.
+          if (intent.currentSettings && action !== "accept_change") return devices.act(intent);
           const open = machine?.identityWarning;
           // A decision about an open warning must name exactly that one. It is
           // checked before any session ends, so a refusal changes nothing.
@@ -419,7 +420,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           try {
             if (action === "revoke" || (action === "trust" && !trusted(machineId))) ended = endOn(tasks, [machineId]);
             if (action === "revoke") dropFrom(machineId);
-            const outcome = await devices.act(intent, approve, again => approved(machineId, again, intent.currentSettings === true));
+            const outcome = await devices.act(intent, approve, approved && (version => approved(machineId, version)));
             // Who arrived while the provider was still at work.
             if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
             // Nothing of a commit that failed has happened.

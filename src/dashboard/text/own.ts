@@ -5,11 +5,11 @@
 // other computer can only take away. Every other rule of a paired machine stays.
 // What arrives here is still a claim, so each is bounded and can only ever make a
 // supporting session of tier B. chats.ts carries the texts themselves.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { readsAsOperator, sessionPresets, type Agent, type Client, type Machine, type Role, type Tier, type WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
-import type { DeviceService } from "../devices/index.js";
+import { NotSettled, type DeviceService } from "../devices/index.js";
 import { longestHoldMs, type Timers } from "../messages/index.js";
 import { chatKey, chatName, maxChats } from "./chat-frames.js";
 import { limiter, pacer } from "./frames.js";
@@ -35,6 +35,8 @@ const changesPerMinute = 20;
 // The longest session. The time never goes back while the service runs, but after a
 // crash it can start before the time at which a session began. That one looks longer.
 const longest = Math.max(...sessionPresets);
+// Chats that one answer names. The history keeps all of it. See longest in actions/ledger.ts.
+const mostNamed = 32;
 // An end that moved less than this did not move: a frame needs time to arrive.
 const driftMs = 30_000;
 
@@ -64,8 +66,8 @@ type Row = { key: string; machine: string; chat: string; session: string | null;
 // What he set here for a chat that has no session here now.
 type Aside = { key: string; machine: string; lowered: number; held: number };
 // A chat whose session had less strict settings when the approval of its computer was lost
-// than what was set aside for it before. tier and paused: of that session.
-type Differs = { key: string; machine: string; name: string | null; tier: Tier; paused: number; lowered: number; held: number };
+// than what was set aside for it before. tier and paused: of that session. loss: which loss.
+type Differs = { key: string; machine: string; loss: string; name: string | null; tier: Tier; paused: number; lowered: number; held: number };
 // The last choice for a chat of this computer, by its key. joined: the name it joined
 // with. kept: 0 when he said otherwise for this key, which wins over its name.
 type Kept = { key: string; session: string; name: string; joined: string | null; kept: number };
@@ -77,7 +79,7 @@ const article = (role: Role) => role === "orchestrator" ? `an ${role}` : `a ${ro
 
 export function createOwnComputers({ db, devices, tasks, sessions, rules, sessionsOf, chatOf, isOwnChat, joinedAs, adopt, dropped, changed, clock, timers }: {
   db: DatabaseSync;
-  devices: Pick<DeviceService, "list" | "mark" | "marked" | "unmark" | "note" | "send">;
+  devices: Pick<DeviceService, "list" | "proven" | "mark" | "marked" | "unmark" | "note" | "send">;
   tasks: Pick<TaskService, "batch" | "openOf">;
   sessions: MirroredSessions;
   rules: Pick<TextRules, "grantOf" | "grantOfKey">;
@@ -102,9 +104,10 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // that it told last. chats: sessions here that home keeps. tier: what was set here
   // last. choice: what the operator set here instead. refused: he revoked it here.
   // aside: he lowered it to tier A here, or paused it, and it has no session here now.
-  // differs: what he can choose when he approves the same key again. Each row is only good
-  // for the row of aside that it was written with and goes with it, also when an earlier
-  // build of AgentRelay changes that one, so the database does this itself.
+  // differs: what he can choose when he approves the same key again. A row is only good for
+  // the loss and the row of aside that it was written with. So the database itself drops it with
+  // any write of that row, and when the approval or the key of the machine changes in any way.
+  // That also holds while an earlier build of AgentRelay writes, which does not know the table.
   // kept: chats of this computer that no other one is told of, by their keys, so that
   // the choice is still known when such a chat gets a new session. lifts: messages from
   // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
@@ -112,9 +115,15 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_aside (key TEXT PRIMARY KEY, machine TEXT NOT NULL, lowered INTEGER NOT NULL, held INTEGER NOT NULL) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS dash_own_differs (key TEXT PRIMARY KEY, machine TEXT NOT NULL, name TEXT, tier TEXT NOT NULL, paused INTEGER NOT NULL,
+    CREATE TABLE IF NOT EXISTS dash_own_differs (key TEXT PRIMARY KEY, machine TEXT NOT NULL, loss TEXT NOT NULL, name TEXT, tier TEXT NOT NULL, paused INTEGER NOT NULL,
       lowered INTEGER NOT NULL, held INTEGER NOT NULL) WITHOUT ROWID;
-    CREATE TRIGGER IF NOT EXISTS dash_own_differs_ends AFTER DELETE ON dash_own_aside BEGIN DELETE FROM dash_own_differs WHERE key = OLD.key; END;
+    CREATE TRIGGER IF NOT EXISTS dash_own_differs_dropped AFTER DELETE ON dash_own_aside BEGIN DELETE FROM dash_own_differs WHERE key = OLD.key; END;
+    CREATE TRIGGER IF NOT EXISTS dash_own_differs_changed AFTER UPDATE ON dash_own_aside BEGIN DELETE FROM dash_own_differs WHERE key IN (OLD.key, NEW.key); END;
+    CREATE TRIGGER IF NOT EXISTS dash_own_differs_replaced AFTER INSERT ON dash_own_aside BEGIN DELETE FROM dash_own_differs WHERE key = NEW.key; END;
+    CREATE TRIGGER IF NOT EXISTS dash_own_differs_decided AFTER UPDATE ON dash_device_machines
+      WHEN NOT (OLD.trust = 'changed' AND NEW.trust = 'changed' AND OLD.fingerprint = NEW.fingerprint)
+      BEGIN DELETE FROM dash_own_differs WHERE machine = OLD.machine; END;
+    CREATE TRIGGER IF NOT EXISTS dash_own_differs_forgotten AFTER DELETE ON dash_device_machines BEGIN DELETE FROM dash_own_differs WHERE machine = OLD.machine; END;
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
@@ -130,13 +139,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const allKept = db.prepare("SELECT * FROM dash_own_kept_keys");
   const addKept = db.prepare("INSERT OR REPLACE INTO dash_own_kept_keys VALUES (?, ?, ?, ?, ?)");
   const dropKept = db.prepare("DELETE FROM dash_own_kept_keys WHERE key = ?");
-  const forgetAll = ["dash_own_chats", "dash_own_aside", "dash_own_differs"].map(table => db.prepare(`DELETE FROM ${table} WHERE machine = ?`));
+  const forgetAll = ["dash_own_chats", "dash_own_aside"].map(table => db.prepare(`DELETE FROM ${table} WHERE machine = ?`));
   const allAside = db.prepare("SELECT * FROM dash_own_aside");
   const addAside = db.prepare("INSERT OR REPLACE INTO dash_own_aside VALUES (?, ?, ?, ?)");
   const dropAside = db.prepare("DELETE FROM dash_own_aside WHERE key = ?");
-  const allDiffers = db.prepare("SELECT * FROM dash_own_differs ORDER BY name, key");
-  const addDiffers = db.prepare("INSERT OR REPLACE INTO dash_own_differs VALUES (?, ?, ?, ?, ?, ?, ?)");
-  const dropDiffers = db.prepare("DELETE FROM dash_own_differs WHERE machine = ?");
+  const differsOn = db.prepare("SELECT * FROM dash_own_differs WHERE machine = ? ORDER BY name, key");
+  const addDiffers = db.prepare("INSERT OR REPLACE INTO dash_own_differs VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   const keyOf = db.prepare("SELECT g.fingerprint, g.tier, g.expires, s.name FROM task_grants AS g LEFT JOIN dash_sessions AS s USING (session) WHERE session = ?");
   const pausedHere = db.prepare("SELECT 1 FROM dash_sessions WHERE session = ? AND paused = 1");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
@@ -154,14 +162,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
 
   // The stored rows, asked for with each text and each view, so they are read only
   // after a change. stored() makes one, and reads them again also when it failed.
-  type Facts = { peers: ReadonlyMap<string, Peer & { rules: OwnState["routes"] }>; rows: Row[]; bySession: ReadonlyMap<string | null, Row>; kept: Kept[]; aside: ReadonlyMap<string, Aside>; differs: Differs[]; keptSessions: ReadonlySet<string>; restarts: number | null };
+  type Facts = { peers: ReadonlyMap<string, Peer & { rules: OwnState["routes"] }>; rows: Row[]; bySession: ReadonlyMap<string | null, Row>; kept: Kept[]; aside: ReadonlyMap<string, Aside>; keptSessions: ReadonlySet<string>; restarts: number | null };
   let read: Facts | null = null;
   function facts(): Facts {
     if (read) return read;
     const rows = allRows.all() as Row[];
     const kept = allKept.all() as Kept[];
     return read = { peers: new Map((allPeers.all() as Peer[]).map(peer => [peer.machine, { ...peer, rules: JSON.parse(peer.routes) as OwnState["routes"] }])),
-      rows, aside: new Map((allAside.all() as Aside[]).map(row => [row.key, row])), differs: allDiffers.all() as Differs[], bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
+      rows, aside: new Map((allAside.all() as Aside[]).map(row => [row.key, row])), bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
   }
   const rowOf = (session: string) => facts().bySession.get(session);
   const isKept = (session: string) => facts().keptSessions.has(session);
@@ -354,11 +362,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   };
   // Keeps what he set here for a chat whose session here ends, also for one that he started
   // himself. Call it before the revoke. Never a tier C: he confirms it again.
-  // stricter: what is stored for the chat already counts as well.
-  function setAside(machine: string, session: string, stricter = false) {
+  // loss: the approval of its computer was lost, and what is stored for the chat counts as well.
+  function setAside(machine: string, session: string, loss: string | null = null) {
     const grant = keyOf.get(session), row = rowOf(session);
     if (!grant) return;
-    const before = stricter ? facts().aside.get(String(grant.fingerprint)) : undefined;
+    const before = loss ? facts().aside.get(String(grant.fingerprint)) : undefined;
     const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A" || before?.lowered === 1;
     const paused = pausedHere.get(session) !== undefined, held = paused || before?.held === 1;
     // A session that has ended says nothing about now, and one that he revoked is over anyway.
@@ -368,7 +376,15 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // What he chose last counts.
     dropAside.run(grant.fingerprint!);
     if (lowered || held) addAside.run(grant.fingerprint!, machine, Number(lowered), Number(held));
-    if (differs) addDiffers.run(before.key, machine, shownName(grant.name), grant.tier!, Number(paused), before.lowered, before.held);
+    if (differs) addDiffers.run(before.key, machine, loss, shownName(grant.name), grant.tier!, Number(paused), before.lowered, before.held);
+  }
+  // What he can choose for the chats of this computer, and the version that his choice names.
+  // Read each time, because the database drops rows by itself. While the approval counts there
+  // is nothing to choose, so most views ask nothing.
+  function differing(machine: string) {
+    if (devices.proven(machine)) return null;
+    const chats = differsOn.all(machine) as Differs[];
+    return chats.length ? { chats, version: createHash("sha256").update(JSON.stringify(chats)).digest("hex") } : null;
   }
   const revokedHere = (key: string) => facts().rows.some(row => row.key === key && row.refused);
   const heldAside = (key: string) => facts().aside.get(key)?.held === 1 && !revokedHere(key);
@@ -381,13 +397,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // A revoke holds for the pairing that it was made under, and so does what is set aside. Without trust the operator
   // has to pair again, which only he can do, and that is a new start for its chats.
   function forgetUnpaired() {
-    const machines = new Set([...facts().rows, ...facts().aside.values(), ...facts().differs].map(row => row.machine));
+    const machines = new Set([...facts().rows, ...facts().aside.values()].map(row => row.machine));
     if (!machines.size) return;
     const trust = new Map(devices.list().map(item => [item.id, item.trust]));
     for (const machine of machines) {
       if (!["paired", "changed"].includes(trust.get(machine) ?? "")) stored(() => { for (const forget of forgetAll) forget.run(machine); });
-      // An earlier build approved it and did not ask. The choice was for that approval.
-      else if (trust.get(machine) === "paired" && facts().differs.some(row => row.machine === machine)) stored(() => { dropDiffers.run(machine); });
     }
   }
 
@@ -646,27 +660,31 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // He removes the mark here, or the approval of that computer was lost, and these sessions
     // of its chats end with it. Inside the transaction that ends them. lost: he decided nothing.
     leave(machine: string, ids: string[], lost = false) {
-      for (const session of ids) setAside(machine, session, lost);
+      const loss = lost ? token() : null;
+      for (const session of ids) setAside(machine, session, loss);
       unsettled();
       return ids;
     },
-    // He approves the key of that computer, inside the transaction of the approval. again: it is
-    // the recorded key. current: he chose the settings of now, which can only take away what an
-    // earlier session added to them. Either way the choice is over then. Returns what to tell him.
-    approved(machine: string, again: boolean, current: boolean) {
-      const { aside, differs } = facts();
-      const chats = again && current ? differs.filter(row => row.machine === machine) : [];
-      dropDiffers.run(machine);
-      const told = chats.flatMap(({ key, name, tier, paused }) => {
-        const kept = aside.get(key);
-        if (!kept) return [];
-        const lowered = kept.lowered && tier === "A" ? 1 : 0, held = kept.held && paused ? 1 : 0;
+    // He approves the same key of that computer again and chose the settings of now, for the list
+    // with this version. Inside the transaction of the approval, whose change of the machine
+    // then ends the choice. It can only take away what an earlier session added to the settings
+    // of now. Returns what to tell him.
+    approved(machine: string, version: string) {
+      const differs = differing(machine), { aside } = facts();
+      if (differs?.version !== version) {
+        throw new NotSettled(`The chats of ${nameOf(machine)} whose settings differ are not the ones that you were shown. ` +
+          "Nothing changed. Look at the list and decide again.");
+      }
+      const told = differs.chats.map(({ key, name, tier, paused }) => {
+        const lowered = aside.get(key)?.lowered && tier === "A" ? 1 : 0, held = aside.get(key)?.held && paused ? 1 : 0;
         dropAside.run(key);
         if (lowered || held) addAside.run(key, machine, lowered, held);
-        return [`${name ?? "a chat without a name"} (${lowered ? "tier A" : "tier B at most"}, ${held ? "paused" : "not paused"})`];
+        return `${name ?? "a chat without a name"} (${lowered ? "tier A" : "tier B at most"}, ${held ? "paused" : "not paused"})`;
       });
       unsettled();
-      return told.length ? ` You chose the current settings, and the stricter ones from before were dropped, for ${told.join(", ")}.` : "";
+      const more = told.length - mostNamed;
+      return ` You chose the current settings for ${told.length} ${told.length === 1 ? "chat" : "chats"}, and the stricter ones from before were dropped: ` +
+        `${told.slice(0, mostNamed).join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
     },
     // For the operator's actions, inside their transaction.
     setRestarts(perHour: number | null) {
@@ -708,10 +726,11 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     // For the view.
     machine(id: string): Machine["own"] {
       const heard = links.get(id)?.heard;
-      const differs = facts().differs.filter(row => row.machine === id).map(({ name, tier, paused, lowered, held }) =>
+      const differs = differing(id);
+      const chats = differs?.chats.map(({ name, tier, paused, lowered, held }) =>
         ({ name, before: { tierA: lowered === 1, paused: held === 1 }, now: { tier, paused: paused === 1 } }));
       return { here: devices.marked(id), agreed: agreed(id) !== null, there: heard ? heard.mark !== null : null, counts: hears(id),
-        ...counts(id) && { tasks: !!heard!.work }, ...differs.length && { differing: differs } };
+        ...counts(id) && { tasks: !!heard!.work }, ...differs && chats && { differing: { version: differs.version, chats } } };
     },
     agent(session: string): Pick<Agent, "home" | "keptHere" | "worksAt" | "takesTasks"> {
       const row = rowOf(session);

@@ -640,11 +640,13 @@ test("the same key is approved again without a word about a new or a refused one
   expect(sent[0]).not.toHaveProperty("warning");
 });
 
-const ownWith = (differing?: DifferingSetting[]) => ({ own: { here: false, there: null, counts: false, agreed: false, ...differing && { differing } } });
+const first = "1".repeat(64), second = "2".repeat(64);
+const ownWith = (chats?: DifferingSetting[], version = first) => ({ own: { here: false, there: null, counts: false, agreed: false, ...chats && { differing: { version, chats } } } });
 const differing: DifferingSetting[] = [
   { name: "Sable", before: { tierA: true, paused: true }, now: { tier: "B", paused: false } },
   { name: null, before: { tierA: false, paused: true }, now: { tier: "C", paused: false } },
-  { name: "Iris", before: { tierA: true, paused: false }, now: { tier: "B", paused: true } }
+  { name: "Iris", before: { tierA: true, paused: false }, now: { tier: "B", paused: true } },
+  { name: "Fable", before: { tierA: false, paused: true }, now: { tier: "A", paused: false } }
 ];
 
 test("an approval for the same key offers the current settings, off each time, and says what differs for each chat", async () => {
@@ -663,8 +665,10 @@ test("an approval for the same key offers the current settings, off each time, a
   expect(lines).toEqual([
     "Sable. Kept from before: tier A, paused. Current: tier B, not paused. With the box clear it comes back with tier A, paused. With the box ticked: tier B at most, not paused.",
     "A chat without a name. Kept from before: paused. Current: tier C, not paused. With the box clear it comes back with tier B at most, paused. With the box ticked: tier B at most, not paused.",
-    "Iris. Kept from before: tier A. Current: tier B, paused. With the box clear it comes back with tier A, paused. With the box ticked: tier B at most, paused."
+    "Iris. Kept from before: tier A. Current: tier B, paused. With the box clear it comes back with tier A, paused. With the box ticked: tier B at most, paused.",
+    "Fable. Kept from before: paused. Current: tier A, not paused. With the box clear it comes back with tier A, paused. With the box ticked: tier A, not paused."
   ]);
+  expect(toggle()).toHaveAccessibleDescription(/For a chat that is not listed the stricter setting holds as well\. If its working session had ended by then, that may not be the last one you set\.$/);
   // The choice alone approves nothing.
   await user.click(toggle());
   expect(toggle()).toHaveAccessibleDescription(/^The stricter settings from before are dropped with this approval\./);
@@ -679,7 +683,38 @@ test("an approval for the same key offers the current settings, off each time, a
   await user.click(dialog().getByRole("button", { name: "Approve again" }));
   // Only the choice goes along, not what the page shows.
   const { operationId: _, expectedVersion: __, ...body } = sent[1]!;
-  expect(body).toEqual({ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47", currentSettings: true });
+  expect(body).toEqual({ kind: "device", machineId: "mobile", action: "accept_change", fingerprint: "b83f-1d06-ce47", currentSettings: first });
+});
+
+test("the choice is off again whenever the list changes while the dialog is open", async () => {
+  const user = userEvent.setup();
+  const view = (...own: Parameters<typeof ownWith>) => unverified("b83f-1d06-ce47", ownWith(...own));
+  const { source, sent, answers } = await open(view([differing[0]!]), <Machines />);
+  const toggle = () => dialog().getByRole("checkbox", { name: "Use the current settings" });
+  const show = (next: WorkspaceView) => act(async () => { source.show(next); });
+  await user.click(pick("Approve Build laptop again"));
+  await user.click(toggle());
+  // An update that leaves the list alone leaves the choice alone.
+  await show(view([differing[0]!]));
+  expect(toggle()).toBeChecked();
+  expect(dialog().queryByRole("status")).toBeNull();
+  await show(view([differing[2]!], second));
+  expect(toggle()).not.toBeChecked();
+  expect(dialog().getByRole("status")).toHaveTextContent("This list changed while the dialog was open, so the box is clear again.");
+  expect(dialog().getByRole("region", { name: "Settings that differ" })).toHaveTextContent(/Iris\. Kept/);
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("Sable. Kept");
+  await user.click(dialog().getByRole("checkbox", { name: /compared this fingerprint/ }));
+  answers.push({ status: "denied", code: "stale", message: "Not the list." }, { status: "denied", code: "stale", message: "Not the list." });
+  await user.click(dialog().getByRole("button", { name: "Approve again" }));
+  expect(sent[0]).not.toHaveProperty("currentSettings");
+  // He looks at the new list and decides again.
+  await user.click(toggle());
+  expect(dialog().queryByRole("status")).toBeNull();
+  await user.click(dialog().getByRole("button", { name: "Approve again" }));
+  expect(sent[1]).toMatchObject({ currentSettings: second });
+  await show(view());
+  expect(dialog().queryByRole("checkbox", { name: "Use the current settings" })).toBeNull();
+  expect(screen.getByRole("dialog")).toHaveTextContent("No chat of Build laptop has settings that differ any more, so there is nothing to choose.");
 });
 
 test("no choice about settings is shown when nothing differs, for another key or for a new machine", async () => {

@@ -390,14 +390,18 @@ working session here until you approve it again, and you mark it as your own onc
 A tier A and a pause that you had set here for its chats come back with them, when it is the same key. A tier C does not. You may
 have set something stricter for a chat before and then started it here by hand with less. The dialog then lists that chat with
 what was kept from before, what is current, and what it gets in each case. "Current" is what its working session had when the
-approval was lost.
+approval was lost, which AgentRelay notices when it starts with `--lan`.
 
 - **With the box "Use the current settings" clear**, as it is at the start, the stricter of the two holds.
 - **With the box ticked** the current settings hold for the chats in the list, and what was kept from before is dropped for them. A
-  chat that had tier C gets tier B at most. The history names the chats.
+  chat that had tier C gets tier B at most. The answer and the history say for how many
+  chats you chose this, and name them. With more than 32 they name the first 32 and say how many more there are.
 
-The choice counts for this approval only. A chat that is not in the list keeps what you set for it. That includes a chat that had
-no running working session when the approval was lost. *Tested with simulated computers and a simulated credential store.*
+The choice counts for this approval only and for the list that you saw. When the list changes while the dialog is open, the box is
+clear again. If the service has another list than the page, it refuses the approval and changes nothing. Look at the list and decide again.
+
+For a chat that is not in the list the stricter setting holds as well. If its working session had ended when the approval was lost,
+that may not be the last one you set. A chat that you revoked here stays out in any case. *Tested with simulated computers and a simulated credential store.*
 
 ### Tasks on two computers of your own
 

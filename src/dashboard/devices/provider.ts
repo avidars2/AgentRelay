@@ -32,7 +32,9 @@ export type DeviceOptions = {
   // How long a link may be quiet before the other end must answer.
   idleMs?: number;
 };
-export type Settle = (again: boolean) => string;
+export type Settle = (version: string) => string;
+// The approval is undone, and the operator gets the message.
+export class NotSettled extends Error {}
 // Connections turned away since the start, by reason. impostor: another key
 // under the id of a machine whose link is open. revoked: by id or by key.
 // key_in_use: the key of another stored machine.
@@ -41,8 +43,8 @@ export type DeviceService = Omit<DeviceProvider, "list" | "act"> & {
   // approve commits a decision that lets another key, or one that did not count
   // any more, into a known machine. Its caller ends the sessions of the key
   // before in the same transaction. A refused decision never calls it.
-  // settle runs in the transaction of every approval, and what it returns is added to the
-  // summary. again: it is for the key that was recorded already.
+  // settle runs in the transaction of an approval with currentSettings, before the change of
+  // the machine. What it returns is added to the summary. It throws NotSettled to refuse.
   act(intent: DeviceIntent, approve?: Commit, settle?: Settle): Promise<Outcome>;
   // Reads the credential store, then listens and reconnects. May be called
   // again after it failed closed.
@@ -141,8 +143,8 @@ const intent = z.object({
   action: z.enum(["trust", "accept_change", "revoke", "forget", "own", "disown"]),
   fingerprint: z.string().max(64).nullable(),
   warning: z.strictObject({ fingerprint: z.string().max(64), firstAt: z.int() }).optional(),
-  currentSettings: z.literal(true).optional()
-});
+  currentSettings: z.string().min(1).max(64).optional()
+}).refine(({ action, currentSettings }) => !currentSettings || action === "accept_change");
 const candidate = z.object({
   event: z.literal("candidate"), host: z.string().max(15), port: z.int().min(1).max(65535)
 });
@@ -190,6 +192,8 @@ class Devices implements DeviceService {
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: DeviceOptions) {
+    // The type says so too, but a caller can still pass on an optional one.
+    if (!options.credentials) throw Error("Credential store required");
     if (!localAddress(options.address)) throw Error("Private IPv4 address required");
     // Peers drop a greeting with a name they would not show.
     if (!machineName.safeParse(options.self.name).success) throw Error("Invalid machine name");
@@ -693,7 +697,7 @@ class Devices implements DeviceService {
     if (!parsed.success) return denied("invalid", "This action is not valid.");
     const { operationId, machineId, action, fingerprint, warning, currentSettings } = parsed.data;
     const request: Request = { ...parsed.data, body: JSON.stringify([machineId, action, fingerprint,
-      ...(warning ? [warning.fingerprint, warning.firstAt] : []), ...(currentSettings ? ["current"] : [])]) };
+      ...(warning ? [warning.fingerprint, warning.firstAt] : []), ...(currentSettings ? [currentSettings] : [])]) };
     const running = this.running.get(operationId) ??
       { body: request.body, machine: machineId, action, calls: 0, withdrawn: false };
     if (running.body !== request.body) return this.reused();
@@ -747,7 +751,8 @@ class Devices implements DeviceService {
     let done: { version: number; summary: string };
     try {
       done = this.records.confirm(operationId, body, text, this.clock(), change, commit);
-    } catch {
+    } catch (error) {
+      if (error instanceof NotSettled) return denied("stale", error.message);
       return denied("failed", "The change could not be saved. Nothing changed.");
     }
     after();
@@ -883,7 +888,7 @@ class Devices implements DeviceService {
     const { outcome: earlier, row } = this.target(request);
     if (earlier) return earlier;
     if (request.action === "forget") return this.forget(request, row);
-    const { action, fingerprint, warning } = request;
+    const { action, fingerprint, warning, currentSettings } = request;
     const withdrawn = () => denied("conflict", `Trust in ${row.name} was removed in the meantime. Nothing was approved.`);
     if (action === "own") {
       return running.withdrawn ? denied("conflict", `The mark of ${row.name} was removed in the meantime. Nothing changed.`) : this.own(request, row);
@@ -906,6 +911,11 @@ class Devices implements DeviceService {
     if (!waiting()) {
       return denied("unavailable", action === "trust"
         ? `${row.name} is not waiting to be trusted.` : `The identity of ${row.name} did not change.`);
+    }
+    // With an open warning this keeps the recorded key or accepts another one. Another key
+    // always opens one, so without it only the recorded key can be approved here.
+    if (currentSettings && (!settle || row.claim)) {
+      return denied("invalid", "The current settings can be chosen only when the same key is approved again. Nothing changed.");
     }
     // The operator keeps the recorded key. Only the warning ends: nothing is
     // approved, also not an approval that could not be verified. So this needs
@@ -981,11 +991,13 @@ class Devices implements DeviceService {
       : `Accepted the new identity of ${row.name}`;
     const outcome = this.confirm(request, `${done}. Its agents still need a working session.`,
     () => {
+      // First, because the store forgets what differs with this change. See text/own.ts.
+      const said = currentSettings && settle ? settle(currentSettings) : "";
       this.store({ ...row, ...next });
       // The mark was given to an approval that ends here.
       this.records.clearMark(row.id);
       this.warn("accepted", row);
-      return settle?.(row.fingerprint === approved);
+      return said;
     },
     () => {
       // A link that is open now was made with the key that this replaces.

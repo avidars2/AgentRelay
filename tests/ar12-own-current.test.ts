@@ -20,8 +20,8 @@ import type { Service } from "./ar12-text-kit.js";
 const slow = { timeout: 60_000 };
 const id = (at: number) => `a${at}`.repeat(16);
 // The chats by what he set for them. Both, Lower, Paused and Over were set back since,
-// Same was not, Away has no session when the approval is lost, and that of Over has ended.
-const names = ["Both", "Lower", "Paused", "Over", "Same", "Away"];
+// Strict got tier A since and lost its pause, Same differs in nothing, Away has no session when the approval is lost, and that of Over has ended.
+const names = ["Both", "Lower", "Paused", "Over", "Same", "Strict", "Away"];
 const all = { grants: names.map((name, at) => grant(id(at), { name, tier: "C", left: 8 * hour })) };
 
 function sql<T>(f: Service, run: (db: DatabaseSync) => T): T {
@@ -37,7 +37,12 @@ function loses(f: Service, machine: string) {
 type Other = Awaited<ReturnType<typeof liar>>;
 const again = (f: Service, other: Pick<Other, "id">, fingerprint: string | null, extra: object = {}): Promise<Outcome> =>
   f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint, ...extra });
-const current = { currentSettings: true };
+// As the page does: the version of the list that it shows.
+const current = (f: Service, other: Pick<Other, "id">) => ({ currentSettings: ownOf(f, other.id).differing!.version });
+const list = (f: Service, other: Pick<Other, "id">) => ownOf(f, other.id).differing?.chats;
+const none = "0".repeat(64);
+const onlyAgain = "The current settings can be chosen only when the same key is approved again. Nothing changed.";
+const otherList = /^The chats of .+ whose settings differ are not the ones that you were shown\. Nothing changed\. Look at the list and decide again\.$/;
 
 // Up to the lost approval.
 async function lost(t: TestContext) {
@@ -47,10 +52,10 @@ async function lost(t: TestContext) {
     if (paused) confirmed(await f.submit({ kind: "pause", agentId: f.agent(name).id, paused }));
   };
   await line.does(all);
-  for (const [name, tier, paused] of [["Both", "A", true], ["Lower", "A", false], ["Paused", "B", true], ["Over", "A", true], ["Away", "A", false]] as const) await set(name, tier, paused);
+  for (const [name, tier, paused] of [["Both", "A", true], ["Lower", "A", false], ["Paused", "B", true], ["Over", "A", true], ["Strict", "B", true], ["Away", "A", false]] as const) await set(name, tier, paused);
   await line.does({ grants: [] });
   // One at a time, so that each is known by its place in the list.
-  for (const [at, name] of names.slice(0, 5).entries()) {
+  for (const [at, name] of names.slice(0, 6).entries()) {
     line.list(names.slice(0, at + 1).map((_, place) => id(place)));
     await until(() => f.view().clients.length === 1, "the chat");
     await f.start(f.view().clients[0]!, name, "builder", { durationMs: name === "Over" ? 2 * hour : 8 * hour });
@@ -58,7 +63,8 @@ async function lost(t: TestContext) {
   await set("Lower", "B", true);
   await set("Paused", "C", false);
   await set("Same", "A", false);
-  assert.equal(ownOf(f, other.id).differing, undefined);
+  await set("Strict", "A", false);
+  assert.equal(list(f, other), undefined);
   await f.restart(() => { loses(f, other.id); f.time.advance(2 * hour + minute); });
   assert.equal(f.machine(other.id)!.trust, "changed");
   const comesBack = async (from?: Parameters<Other["open"]>[0]) => {
@@ -70,23 +76,24 @@ async function lost(t: TestContext) {
   const now = () => Object.fromEntries(names.map(name => [name, [f.agent(name).tier, f.agent(name).session!.paused]]));
   return { f, other, comesBack, now };
 }
-const stricter = { Both: ["A", true], Lower: ["A", true], Paused: ["B", true], Over: ["A", true], Same: ["A", false], Away: ["A", false] };
-const chosen = { ...stricter, Both: ["B", false], Lower: ["B", true], Paused: ["B", false] };
+const stricter = { Both: ["A", true], Lower: ["A", true], Paused: ["B", true], Over: ["A", true], Same: ["A", false], Strict: ["A", true], Away: ["A", false] };
+const chosen = { ...stricter, Both: ["B", false], Lower: ["B", true], Paused: ["B", false], Strict: ["A", false] };
 const differing = [
   { name: "Both", before: { tierA: true, paused: true }, now: { tier: "B", paused: false } },
   { name: "Lower", before: { tierA: true, paused: false }, now: { tier: "B", paused: true } },
-  { name: "Paused", before: { tierA: false, paused: true }, now: { tier: "C", paused: false } }
+  { name: "Paused", before: { tierA: false, paused: true }, now: { tier: "C", paused: false } },
+  { name: "Strict", before: { tierA: false, paused: true }, now: { tier: "A", paused: false } }
 ];
-const said = " You chose the current settings, and the stricter ones from before were dropped, for " +
-  "Both (tier B at most, not paused), Lower (tier B at most, paused), Paused (tier B at most, not paused).";
+const said = " You chose the current settings for 4 chats, and the stricter ones from before were dropped: " +
+  "Both (tier B at most, not paused), Lower (tier B at most, paused), Paused (tier B at most, not paused), Strict (tier A, not paused).";
 
 test("without the choice, as from an older page, the stricter settings hold and nothing is said", slow, async t => {
   const { f, other, comesBack, now } = await lost(t);
-  assert.deepEqual(ownOf(f, other.id).differing, differing);
+  assert.deepEqual(list(f, other), differing);
   const before = aside(f);
   const done = confirmed(await again(f, other, await other.shows()));
   assert.doesNotMatch(done.summary, /current settings/);
-  assert.equal(ownOf(f, other.id).differing, undefined);
+  assert.equal(list(f, other), undefined);
   assert.deepEqual(aside(f), before);
   await comesBack();
   assert.deepEqual(now(), stricter);
@@ -94,117 +101,206 @@ test("without the choice, as from an older page, the stricter settings hold and 
 
 test("with the choice the current settings hold for the chats that differ, never more than those and never tier C", slow, async t => {
   const { f, other, comesBack, now } = await lost(t);
-  const key = await other.shows();
-  const done = confirmed(await again(f, other, key, { ...current, operationId: "chosen" }));
+  const key = await other.shows(), choice = current(f, other);
+  const done = confirmed(await again(f, other, key, { ...choice, operationId: "chosen" }));
   assert.ok(done.summary.endsWith(said), done.summary);
   const { entries } = await f.history();
-  assert.equal(entries.filter(entry => entry.summary.includes(said)).length, 1);
+  assert.equal(entries.filter(entry => entry.summary === done.summary).length, 1);
   // A repeat after a lost answer says the same, and is no other approval.
-  const repeated = confirmed(await again(f, other, key, { ...current, operationId: "chosen" }));
+  const repeated = confirmed(await again(f, other, key, { ...choice, operationId: "chosen" }));
   assert.deepEqual([repeated.duplicate, repeated.summary], [true, done.summary]);
   refused(await again(f, other, key, { operationId: "chosen" }), "op_conflict");
-  assert.equal(ownOf(f, other.id).differing, undefined);
-  // Lower keeps its pause, Paused loses its tier C, and the others keep what was stored.
+  assert.equal(list(f, other), undefined);
+  // Lower keeps its pause, Paused loses its tier C, Strict keeps its tier A, and the others
+  // keep what was stored.
   await comesBack();
   assert.deepEqual(now(), chosen);
 });
 
+for (const [total, more] of [[1, 0], [32, 0], [40, 8]] as const) test(`the answer, the history and a repeat name the chats and count all ${total}`, slow, async t => {
+  const { f, other, line } = await marked(t);
+  await line.does({ grants: [] });
+  await f.restart(() => loses(f, other.id));
+  // More than one computer lists at a time, so they are written as a loss writes them.
+  const name = (at: number) => `${String(at).padStart(2, "0")} ${"long name ".repeat(4)}`.slice(0, 40).trim();
+  sql(f, db => {
+    for (let at = 0; at < total; at++) {
+      db.prepare("INSERT INTO dash_own_aside VALUES (?, ?, 1, 1)").run(`chat-${at}`, other.id);
+      db.prepare("INSERT INTO dash_own_differs VALUES (?, ?, 'loss', ?, 'B', 0, 1, 1)").run(`chat-${at}`, other.id, name(at));
+    }
+  });
+  await f.restart();
+  assert.equal(list(f, other)!.length, total);
+  const key = await other.shows(), choice = current(f, other);
+  const { summary } = confirmed(await again(f, other, key, { ...choice, operationId: "many" }));
+  const named = Array.from({ length: total - more }, (_, at) => `${name(at)} (tier B at most, not paused)`).join(", ");
+  assert.ok(summary.endsWith(` You chose the current settings for ${total} ${total === 1 ? "chat" : "chats"}, and the stricter ones from before were dropped: ` +
+    `${named}${more ? ` and ${more} more` : ""}.`), summary);
+  assert.equal((await f.history()).entries.filter(entry => entry.summary === summary).length, 1);
+  assert.equal(confirmed(await again(f, other, key, { ...choice, operationId: "many" })).summary, summary);
+  assert.deepEqual(aside(f), []);
+});
+
 test("the choice needs the same proof as the approval, and a refused one changes nothing", slow, async t => {
   const { f, other } = await lost(t);
-  const before = aside(f);
+  const before = aside(f), choice = current(f, other);
   const nothing = () => {
     assert.deepEqual(aside(f), before);
-    assert.deepEqual(ownOf(f, other.id).differing, differing);
+    assert.deepEqual(list(f, other), differing);
     assert.equal(f.machine(other.id)!.trust, "changed");
   };
   // It shows no key yet.
-  refused(await again(f, other, f.machine(other.id)!.fingerprint, current), "unavailable");
+  refused(await again(f, other, f.machine(other.id)!.fingerprint, choice), "unavailable");
   const key = await other.shows();
-  refused(await again(f, other, null, current), "confirmation_required");
-  refused(await again(f, other, "0000-0000-0000-0000-0000", current), "conflict");
+  refused(await again(f, other, null, choice), "confirmation_required");
+  refused(await again(f, other, "0000-0000-0000-0000-0000", choice), "conflict");
   nothing();
   // Without the proof of the sign-in the whole action is refused.
   const { app, session } = f;
-  const body = json({ operationId: "stranger", expectedVersion: f.view().version, kind: "device", machineId: other.id, action: "accept_change", fingerprint: key, ...current }, session.write);
+  const body = json({ operationId: "stranger", expectedVersion: f.view().version, kind: "device", machineId: other.id, action: "accept_change", fingerprint: key, ...choice }, session.write);
   const { [proofHeader]: _, ...unsigned } = body.headers as Record<string, string>;
   assert.equal((await call(app, paths.intents, { ...body, headers: unsigned })).status, 401);
   nothing();
-  // Only an approval can carry it, and it is only the word that he chose. Above all it ends no session.
-  for (const action of ["trust", "revoke", "forget", "own", "disown"]) {
-    refused(await f.submit({ kind: "device", machineId: other.id, action, fingerprint: key, ...current }), "invalid");
-  }
-  for (const currentSettings of [false, "true", ["Both"], { chats: ["Both"] }]) refused(await again(f, other, key, { currentSettings }), "invalid");
-  nothing();
   // The approval and the choice are stored together or not at all.
   sql(f, db => db.exec("CREATE TRIGGER broken BEFORE INSERT ON dash_device_receipts BEGIN SELECT RAISE(ABORT, 'broken'); END"));
-  refused(await again(f, other, key, current), "failed");
+  refused(await again(f, other, key, choice), "failed");
   sql(f, db => db.exec("DROP TRIGGER broken"));
   nothing();
   // Without --lan nothing is approved, with or without it.
   const { pairing } = f.setup;
   await f.restart(() => { delete f.setup.pairing; });
-  refused(await again(f, other, key, current), "unavailable");
+  refused(await again(f, other, key, choice), "unavailable");
   assert.deepEqual(aside(f), before);
   await f.restart(() => { f.setup.pairing = pairing!; });
   nothing();
 });
 
-for (const first of [{}, current]) test(`a choice counts for one approval, after one ${"currentSettings" in first ? "with" : "without"} it`, slow, async t => {
+test("the page names the list that it showed, and never a chat or a value", slow, async t => {
+  const { f, other } = await lost(t);
+  const before = aside(f), key = await other.shows();
+  for (const currentSettings of [true, false, "", "true", ["Both"], { chats: ["Both"] }, `${none}0`]) refused(await again(f, other, key, { currentSettings }), "invalid");
+  const stale = async (choice: object) => {
+    assert.match(refused(await again(f, other, key, choice), "stale").message, otherList);
+    assert.equal(f.machine(other.id)!.trust, "changed");
+  };
+  await stale({ currentSettings: none });
+  assert.deepEqual([aside(f), list(f, other)], [before, differing]);
+  // Each part of the list counts: a value, a chat less, and the loss it is from.
+  for (const change of ["tier = 'A' WHERE name = 'Both'", "paused = 1 WHERE name = 'Both'", "held = 0 WHERE name = 'Both'", "name = 'Other' WHERE name = 'Both'", "loss = 'another'"]) {
+    const shown = current(f, other);
+    sql(f, db => db.exec(`UPDATE dash_own_differs SET ${change}`));
+    await f.restart();
+    await other.shows();
+    await stale(shown);
+    assert.deepEqual(aside(f), before);
+  }
+  const shown = current(f, other);
+  sql(f, db => db.exec("DELETE FROM dash_own_differs WHERE name = 'Lower'"));
+  await f.restart();
+  await other.shows();
+  await stale(shown);
+  assert.equal(list(f, other)!.length, 3);
+  // With the list of now it goes.
+  confirmed(await again(f, other, key, current(f, other)));
+});
+
+test("no other action takes the choice, and no working session ends by the attempt", slow, async t => {
+  const { f, other, line } = await marked(t);
+  await line.does({ grants: [grant(id(0), { left: 8 * hour })] });
+  const { fingerprint } = f.machine(other.id)!;
+  const { id: agent } = f.agent("Mallory");
+  const machine = f.machine(other.id);
+  const direct = f.app.sessions.guardDevices(f.app.tasks, f.app.devices);
+  const stays = () => {
+    assert.deepEqual([f.agent("Mallory").id, f.agent("Mallory").session !== null, f.machine(other.id)!.trust, ownOf(f, other.id)], [agent, true, "paired", machine!.own]);
+  };
+  for (const action of ["trust", "revoke", "forget", "own", "disown"] as const) {
+    refused(await f.submit({ kind: "device", machineId: other.id, action, fingerprint, currentSettings: none }), "invalid");
+    stays();
+    // Nor do the parts behind the schema of the page.
+    const past = { kind: "device", machineId: other.id, action, fingerprint, currentSettings: none, operationId: `past-${action}`, expectedVersion: 0 } as const;
+    refused(await direct.act(past), "invalid");
+    refused(await f.app.devices.act(past), "invalid");
+    stays();
+  }
+  // Nothing about its key is open.
+  refused(await again(f, other, fingerprint, { currentSettings: none }), "stale");
+  stays();
+});
+
+for (const first of ["without", "with"]) test(`a choice counts for one approval, after one ${first} it`, slow, async t => {
   const { f, other, comesBack, now } = await lost(t);
-  confirmed(await again(f, other, await other.shows(), first));
+  const choice = current(f, other);
+  confirmed(await again(f, other, await other.shows(), first === "with" ? choice : {}));
   const before = aside(f);
   // Lost once more, before a chat had a session here. Nothing is known about now.
   await f.restart(() => loses(f, other.id));
-  assert.equal(ownOf(f, other.id).differing, undefined);
-  const done = confirmed(await again(f, other, await other.shows(), current));
-  assert.doesNotMatch(done.summary, /current settings/);
+  assert.equal(list(f, other), undefined);
+  const key = await other.shows();
+  assert.match(refused(await again(f, other, key, choice), "stale").message, otherList);
+  assert.equal(f.machine(other.id)!.trust, "changed");
+  confirmed(await again(f, other, key));
   assert.deepEqual(aside(f), before);
   await comesBack();
-  assert.deepEqual(now(), "currentSettings" in first ? chosen : stricter);
+  assert.deepEqual(now(), first === "with" ? chosen : stricter);
 });
 
 test("the choice for one computer leaves what is set for the chats of another one", slow, async t => {
   const { f, other } = await lost(t);
   const third = await liar(f, "d".repeat(32));
   // The same facts under another computer, whose approval is lost as well.
+  await f.restart(() => loses(f, third.id));
   sql(f, db => {
     db.exec(`INSERT INTO dash_own_aside VALUES ('third', '${third.id}', 1, 1)`);
-    db.exec(`INSERT INTO dash_own_differs VALUES ('third', '${third.id}', 'Third', 'B', 0, 1, 1)`);
+    db.exec(`INSERT INTO dash_own_differs VALUES ('third', '${third.id}', 'loss', 'Third', 'B', 0, 1, 1)`);
   });
-  await f.restart(() => loses(f, third.id));
+  await f.restart();
   const theirs = ownOf(f, third.id).differing;
-  assert.equal(theirs!.length, 1);
-  assert.ok(confirmed(await again(f, other, await other.shows(), current)).summary.endsWith(said));
+  assert.equal(theirs!.chats.length, 1);
+  const key = await other.shows();
+  refused(await again(f, other, key, current(f, third)), "stale");
+  assert.ok(confirmed(await again(f, other, key, current(f, other))).summary.endsWith(said));
   assert.deepEqual(ownOf(f, third.id).differing, theirs);
   assert.deepEqual(aside(f).filter(row => row.key === "third"), [{ key: "third", lowered: 1, held: 1 }]);
 });
 
-test("another key gets nothing from the choice, and keeping the recorded one is no approval", slow, async t => {
+test("another key and the recorded one that is only kept take no choice, and an accepted one ends it", slow, async t => {
   const { f, other } = await lost(t);
-  const before = aside(f);
+  const before = aside(f), choice = current(f, other);
   const another = await scripted(f.app.devices.port()!, { machine: other.id });
   await other.shows(another);
-  const { firstAt } = f.machine(other.id)!.identityWarning!;
-  const warning = { fingerprint: another.fingerprint, firstAt };
-  confirmed(await again(f, other, f.machine(other.id)!.fingerprint, { warning, ...current }));
-  assert.deepEqual([aside(f), ownOf(f, other.id).differing, f.machine(other.id)!.trust], [before, differing, "changed"]);
+  const recorded = f.machine(other.id)!.fingerprint;
+  const warning = () => { const { fingerprint, firstAt } = f.machine(other.id)!.identityWarning!; return { warning: { fingerprint, firstAt } }; };
+  for (const fingerprint of [recorded, another.fingerprint]) {
+    assert.equal(refused(await again(f, other, fingerprint, { ...warning(), ...choice }), "invalid").message, onlyAgain);
+    assert.deepEqual([aside(f), list(f, other), f.machine(other.id)!.trust], [before, differing, "changed"]);
+  }
+  // Also when the recorded key shows itself again while the warning is open.
+  await other.shows();
+  assert.equal(refused(await again(f, other, recorded, { ...warning(), ...choice }), "invalid").message, onlyAgain);
+  assert.deepEqual([aside(f), list(f, other), f.machine(other.id)!.trust], [before, differing, "changed"]);
+  // To keep the recorded key approves nothing, so the choice is still there for the approval.
+  confirmed(await again(f, other, recorded, warning()));
+  assert.deepEqual([aside(f), list(f, other), f.machine(other.id)!.trust], [before, differing, "changed"]);
+  assert.deepEqual(current(f, other), choice);
   await other.shows(another);
-  const next = f.machine(other.id)!.identityWarning!;
-  const done = confirmed(await again(f, other, another.fingerprint, { warning: { fingerprint: next.fingerprint, firstAt: next.firstAt }, ...current }));
-  assert.doesNotMatch(done.summary, /current settings/);
-  assert.deepEqual([aside(f), ownOf(f, other.id).differing], [before, undefined]);
+  confirmed(await again(f, other, another.fingerprint, warning()));
+  assert.deepEqual([aside(f), list(f, other)], [before, undefined]);
 });
 
-test("when nothing differs the choice is not offered and changes nothing", slow, async t => {
+test("when nothing differs the choice is not offered and is refused", slow, async t => {
   const { f, other, line } = await marked(t);
   await line.does({ grants: [grant(id(0), { name: "Same", left: 8 * hour })] });
   confirmed(await f.submit({ kind: "tier", agentId: f.agent("Same").id, tier: "A", confirmed: false }));
   confirmed(await f.submit({ kind: "pause", agentId: f.agent("Same").id, paused: true }));
   await f.restart(() => loses(f, other.id));
-  assert.equal(ownOf(f, other.id).differing, undefined);
+  assert.equal(list(f, other), undefined);
   const before = aside(f);
   assert.equal(before.length, 1);
-  assert.doesNotMatch(confirmed(await again(f, other, await other.shows(), current)).summary, /current settings/);
+  const key = await other.shows();
+  assert.match(refused(await again(f, other, key, { currentSettings: none }), "stale").message, otherList);
+  assert.equal(f.machine(other.id)!.trust, "changed");
+  confirmed(await again(f, other, key));
   assert.deepEqual(aside(f), before);
 });
 
@@ -221,39 +317,63 @@ test("a chat that he revoked is not part of the choice and stays out", slow, asy
     if (name === "First") confirmed(await f.submit({ kind: "revoke", agentId: f.agent(name).id }));
   }
   await f.restart(() => loses(f, other.id));
-  assert.equal(ownOf(f, other.id).differing, undefined);
-  confirmed(await again(f, other, await other.shows(), current));
+  assert.equal(list(f, other), undefined);
+  confirmed(await again(f, other, await other.shows()));
   const next = await open(f, other);
   await next.agree(async () => { confirmed(await mark(f, other.id)); });
   await next.inTime(only);
   assert.deepEqual(f.view().agents.map(item => item.name), ["Iris"]);
 });
 
-test("nothing of the choice outlasts the pairing or a change by an earlier build", slow, async t => {
+test("removing trust ends the choice, and pairing again brings nothing back", slow, async t => {
   const { f, other } = await lost(t);
-  const left = () => sql(f, db => db.prepare("SELECT COUNT(*) AS total FROM dash_own_differs").get()!.total);
-  assert.equal(left(), 3);
-  // An earlier build writes only what is set aside. What belonged to it goes with it.
-  sql(f, db => {
-    const { key } = db.prepare("SELECT key FROM dash_own_differs WHERE name = 'Both'").get()!;
-    db.prepare("DELETE FROM dash_own_aside WHERE key = ?").run(key!);
-    db.prepare("INSERT OR REPLACE INTO dash_own_aside VALUES (?, ?, 1, 1)").run(key!, other.id);
-  });
-  assert.equal(left(), 2);
   confirmed(await f.submit({ kind: "device", machineId: other.id, action: "revoke", fingerprint: null }));
-  assert.deepEqual([left(), aside(f)], [0, []]);
+  assert.deepEqual([left(f), aside(f)], [0, []]);
   confirmed(await f.submit({ kind: "device", machineId: other.id, action: "forget", fingerprint: null }));
   confirmed(await f.submit({ kind: "device", machineId: other.id, action: "trust", fingerprint: await other.shows() }));
-  assert.equal(ownOf(f, other.id).differing, undefined);
+  assert.equal(list(f, other), undefined);
 });
 
-test("what an approval by an earlier build left is dropped at the next start", slow, async t => {
+// The statements of every build before this one, as git has them: records.ts saves a machine
+// with an insert that updates, and own.ts deletes a row by its key before it inserts it.
+const left = (f: Service) => sql(f, db => Number(db.prepare("SELECT COUNT(*) AS total FROM dash_own_differs").get()!.total));
+function olderSaves(db: DatabaseSync, machine: string, change: Record<string, string | number | null>) {
+  const row = { ...db.prepare("SELECT * FROM dash_device_machines WHERE machine = ?").get(machine)!, ...change };
+  const columns = Object.keys(row);
+  db.prepare(`INSERT INTO dash_device_machines(${columns}) VALUES(${columns.map(() => "?")}) ON CONFLICT(machine) DO UPDATE SET ` +
+    columns.slice(1).map(name => `${name}=excluded.${name}`).join(", ")).run(...Object.values(row));
+}
+const approval = { trust: "paired", seal: "of an earlier build", claimKey: null, claims: 0 };
+for (const [what, writes, stays] of [
+  ["approves it and loses the approval again", [approval, { trust: "changed", seal: null }], 0],
+  ["approves it, and another key claims it before the next start", [approval, { claimKey: "f".repeat(64), claims: 1, claimedFirst: 1, claimedLast: 1 }], 0],
+  ["accepts another key and loses that approval", [{ ...approval, fingerprint: "f".repeat(64) }, { trust: "changed", seal: null }], 0],
+  ["only notes its last contact and its name", [{ lastContact: 5, name: "Renamed" }], 4]
+] as [string, Record<string, string | number | null>[], number][]) test(`a row of one loss when an earlier build ${what}: ${stays ? "stays" : "ends"}`, slow, async t => {
   const { f, other } = await lost(t);
-  const rows = sql(f, db => db.prepare("SELECT * FROM dash_own_differs").all()) as Record<string, string | number>[];
-  confirmed(await again(f, other, await other.shows()));
-  await f.restart(() => sql(f, db => {
-    for (const row of rows) db.prepare("INSERT INTO dash_own_differs VALUES (?, ?, ?, ?, ?, ?, ?)").run(...Object.values(row));
-  }));
-  await f.restart(() => loses(f, other.id));
-  assert.equal(ownOf(f, other.id).differing, undefined);
+  const before = aside(f), choice = current(f, other);
+  await f.restart(() => sql(f, db => { for (const change of writes) olderSaves(db, other.id, change); }));
+  assert.equal(left(f), stays);
+  assert.equal(list(f, other)?.length ?? 0, stays);
+  assert.deepEqual(aside(f), before);
+  if (what.startsWith("approves it and")) refused(await again(f, other, await other.shows(), choice), "stale");
+});
+
+test("a row ends with each kind of write of what is set aside for its chat, and with the machine", slow, async t => {
+  const { f, other } = await lost(t);
+  const key = (db: DatabaseSync, name: string) => String(db.prepare("SELECT key FROM dash_own_differs WHERE name = ?").get(name)!.key);
+  const names = () => sql(f, db => db.prepare("SELECT name FROM dash_own_differs ORDER BY name").all().map(row => row.name));
+  // An earlier build deletes, and may insert after that. The next two are of no known build.
+  sql(f, db => db.prepare("DELETE FROM dash_own_aside WHERE key = ?").run(key(db, "Both")));
+  assert.deepEqual(names(), ["Lower", "Paused", "Strict"]);
+  sql(f, db => db.prepare("INSERT OR REPLACE INTO dash_own_aside VALUES (?, ?, 1, 1)").run(key(db, "Lower"), other.id));
+  assert.deepEqual(names(), ["Paused", "Strict"]);
+  sql(f, db => db.prepare("UPDATE dash_own_aside SET held = 1 WHERE key = ?").run(key(db, "Paused")));
+  assert.deepEqual(names(), ["Strict"]);
+  // Nor does a known build change the key and leave the approval lost.
+  sql(f, db => db.prepare("UPDATE dash_device_machines SET fingerprint = 'another' WHERE machine = ?").run(other.id));
+  assert.deepEqual(names(), []);
+  sql(f, db => db.prepare("INSERT INTO dash_own_differs VALUES ('one', ?, 'loss', 'One', 'B', 0, 1, 1)").run(other.id));
+  sql(f, db => db.prepare("DELETE FROM dash_device_machines WHERE machine = ?").run(other.id));
+  assert.deepEqual(names(), []);
 });

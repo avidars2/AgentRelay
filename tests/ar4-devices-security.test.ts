@@ -119,6 +119,8 @@ test("nothing is read from a machine without trust and malformed peers are dropp
     assert.throws(() => createDeviceProvider({ db: a.db, self: { name, platform: null }, address: loopback, credentials: a.vault.store }));
   }
   assert.throws(() => createDeviceProvider({ db: a.db, self: { name: "Studio Mac", platform: null }, address: "8.8.8.8", credentials: a.vault.store }));
+  // Without a store there is nothing to fall back to.
+  assert.throws(() => createDeviceProvider({ db: a.db, self: { name: "Studio Mac", platform: null }, address: loopback, credentials: undefined as never }), /Credential store required/);
 });
 
 test("a peer that stalls before it is linked is cut off after five seconds", { timeout: 30_000 }, async t => {
