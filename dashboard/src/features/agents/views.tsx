@@ -90,7 +90,7 @@ function Waiting({ client }: { client: Client }) {
   const place = elsewhere(view, client);
   // A session never stands in for trust in the machine.
   const trusted = !machine || machine.trust === "paired" ? { available: true } as const
-    : { available: false, reason: `Trust ${machine.name} in Machines before you start a session on it.` };
+    : { available: false, reason: `Trust ${machine.name} in Machines before you start a working session on it.` };
   return <li className="agent-client">
     <span><code>{client.fingerprint}</code> on {machine ? machine.name : <Unknown>a machine that is not reported</Unknown>}</span>
     <span className="text-muted">

@@ -32,23 +32,23 @@ export function ReturnOffer({ client }: { client: Client }) {
   const found = returning(view, client);
   if (!found) return null;
   if (found.is === "taken") return <p className="agent-why agent-return">It says the name of {found.agent.name}, whose chat is still
-    connected. Two chats say one name, and only one of them has that session. Nothing is offered here.</p>;
+    connected. Two chats say one name, and only one of them has that working session. Nothing is offered here.</p>;
   if (found.is === "several") return <p className="agent-return">It says the name of {count(found.agents.length, "agent")} whose
     chats are not connected now. This page cannot tell which one you mean. Start a working session with the form.</p>;
   const { name, awaySince } = found.agent;
   return <p className="agent-return">It says the name of <strong>{name}</strong>, whose chat is not connected now. It is another
-    conversation, so it has no session yet.{found.is === "early" && ` The chat of ${name} may come back by itself. When it has been ` +
+    conversation, so it has no working session yet.{found.is === "early" && ` The chat of ${name} may come back by itself. When it has been ` +
       `away for six minutes${awaySince === undefined ? "" : `, about ${span(Math.max(60_000, awaySince + returnMs - view.now))} from now`}, ` +
-      "this page offers to give its session to this chat."}</p>;
+      "this page offers to give its working session to this chat."}</p>;
 }
 export function ReturnButton({ client, gate }: { client: Client; gate: Capability }) {
   const { view } = useWorkspace();
   const { start } = useAgentActions();
   const found = returning(view, client);
   return found?.is === "offer" ? <Button gate={gate} aria-haspopup="dialog"
-    aria-label={`Give it the session of ${found.agent.name}, client ${client.fingerprint}`}
+    aria-label={`Give it the working session of ${found.agent.name}, client ${client.fingerprint}`}
     onClick={() => start({ kind: "return", clientId: client.id, agentId: found.agent.id })}>
-    Give it the session of {found.agent.name}</Button> : null;
+    Give it the working session of {found.agent.name}</Button> : null;
 }
 
 // Everything after the start, each as the action that it is elsewhere on this page.
@@ -57,10 +57,10 @@ function steps(old: Agent, client: Client, seen: WorkspaceView, revoke: boolean)
   const place = `primary ${old.role}`;
   const fresh = (view: WorkspaceView) => view.agents.find(agent => agent.id !== old.id && agent.fingerprint === client.fingerprint);
   const two = `Now two agents have the name ${old.name}. You can revoke one of them in Machines.`;
-  const hidden = "This page does not show its session yet.";
+  const hidden = "This page does not show its working session yet.";
   return [
     ...old.session?.paused ? [{
-      undone: `The new session of ${old.name} was not paused.`,
+      undone: `The new working session of ${old.name} was not paused.`,
       unsure: `No answer about the pause of ${old.name}. It may be paused. Check it in Agents.`,
       body: (view: WorkspaceView) => {
         const agent = fresh(view);
@@ -113,13 +113,13 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
   const after: After = {
     pending: "If you close this, the rest is still done.",
     lost: `Nothing after the start was done: the old ${name} was not revoked${findAgent(view, action.agentId)?.primary
-      ? ", and its position did not move" : ""}. Look in Agents whether the session has started.`,
+      ? ", and its position did not move" : ""}. Look in Agents whether the working session has started.`,
     async run(seen, version) {
       const old = findAgent(seen, action.agentId), client = clientOf(seen, action.clientId);
       return old && client ? follow(steps(old, client, seen, revoke), version, { stop: true }) : [];
     }
   };
-  return <ActionDialog kind="grant" title={`Give it the session of ${name}`} confirm="Start working session" after={after} {...flow}
+  return <ActionDialog kind="grant" title={`Give it the working session of ${name}`} confirm="Start working session" after={after} {...flow}
     impact={(seen, acted) => {
       const client = clientOf(seen, action.clientId), old = findAgent(seen, action.agentId);
       if (!client || !old) return <Gone what={client ? "agent" : "client"} />;
@@ -152,19 +152,19 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
           onChange={event => setCompared(event.target.checked ? client.fingerprint : undefined)} />
           <span>The chat shows the fingerprint <code>{client.fingerprint}</code>.</span></label>
         <p className="callout" data-tone="warn">The old chat may come back by itself, for example after the computer slept, and if you
-          revoke it, it then needs a new session.</p>
+          revoke it, it then needs a new working session.</p>
         <label className="check"><input type="checkbox" checked={revoke} onChange={event => setRevoke(event.target.checked)} />
           <span>Revoke the old {old.name} in the same step. The old chat cannot come back as that agent.</span></label>
         <ul className="agent-plain" aria-label={`What happens to the old ${old.name}`}>{revoke
           ? <><EndedWork seen={seen} agents={[{ ...old, primary: false }]} />
-            {texts > 0 && <li>Texts that wait for it fail.</li>}</>
+            {texts > 0 && <li>Messages that wait for it fail.</li>}</>
           : <li>There are then two agents with the name {old.name}. If the old conversation opens and joins again, it is the old one again.</li>}</ul>
-        <Field label="Session length">
+        <Field label="Working session length">
           <select value={durationMs} onChange={event => setDurationMs(Number(event.target.value) as typeof durationMs)}>
             {sessionPresets.map(item => <option key={item} value={item}>{span(item)}</option>)}
           </select></Field>
         <section className="agent-preview" aria-label="What changes">
-          <p><strong>This chat starts a new session as {old.name}, {position(old.role, primary)}, tier {old.tier}.</strong></p>
+          <p><strong>This chat starts a new working session as {old.name}, {position(old.role, primary)}, tier {old.tier}.</strong></p>
           <ul>
             <li>Tier {old.tier}: {tierText[old.tier].toLowerCase()}.</li>
             {takesOver(seen, old) && <li>The old {old.name} is {position(old.role, true)} now. The new one takes that position from it.</li>}
@@ -173,9 +173,9 @@ export function ReturnFlow({ action, ...flow }: FlowOf<"return">) {
             {wake && <li>{wake.enabled ? `It may be woken up to ${count(wake.perHour, "time")} an hour.` : "It is not woken, as the old one was not."}</li>}
             {(old.keptHere || client.keptBefore) && <li>You keep the old {old.name} on this computer only, and the new one as well. No other computer is told of it.</li>}
             {old.session?.paused && <li>The old {old.name} is paused, so the new one is paused as soon as it has started.</li>}
-            <li>The session ends by itself after {span(durationMs)}. How long the old one was is not known.</li>
+            <li>The working session ends by itself after {span(durationMs)}. How long the old one was is not known.</li>
             <li>Nothing moves to the new chat. Tasks stay with the old {old.name}.{texts > 0 &&
-              ` ${count(texts, "text")} that ${texts === 1 ? "waits" : "wait"} for it ${texts === 1 ? "does" : "do"} not go to the new one.`}</li>
+              ` ${count(texts, "message")} that ${texts === 1 ? "waits" : "wait"} for it ${texts === 1 ? "does" : "do"} not go to the new one.`}</li>
             <li>{approvalsEnd}</li>
           </ul>
         </section>

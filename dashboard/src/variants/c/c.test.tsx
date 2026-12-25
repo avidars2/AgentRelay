@@ -117,7 +117,7 @@ test("the map says what is offline, revoked or silent", async () => {
   expect(at("machine:mobile")).toHaveTextContent("Not connected");
   expect(at("agent:flint")).toHaveTextContent("Offline");
   expect(at("agent:sable")).toHaveTextContent("Not responding");
-  expect(at("agent:moss")).toHaveTextContent("Session expired");
+  expect(at("agent:moss")).toHaveTextContent("Working session expired");
   expect(at("link:iris>flint")).toHaveAccessibleName(/^Iris directs Flint\. Outcome unknown · 4 tasks \(1 outcome unknown, 1 needs approval/);
 });
 

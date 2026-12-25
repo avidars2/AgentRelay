@@ -212,7 +212,7 @@ test("role and group addressing send the chosen address and show each recipient"
   await user.click(within(composer()).getByRole("radio", { name: "A role" }));
   expect(sendButton()).toHaveAccessibleDescription("Choose a role first.");
   await user.selectOptions(within(composer()).getByLabelText(/^Role/), "builder");
-  expect(thread()).toHaveTextContent("Reaches only its primary session, now Flint.");
+  expect(thread()).toHaveTextContent("Reaches only its primary chat, now Flint.");
   expect(thread()).toHaveTextContent("The canyon playtest comes first.");
   await send(user, "Pause new builds.", /^Send to Builder role/);
   await waitFor(() => expect(sent).toHaveBeenCalledOnce());
@@ -314,7 +314,7 @@ test("sending the same text to the same address again warns before it is recorde
   await waitFor(() => expect(field()).toHaveValue(""));
   await user.type(field(), "Wait for my decision.");
   await user.click(sendButton());
-  expect(screen.getByRole("dialog")).toHaveTextContent("You already sent this exact text to Rowan, Moss");
+  expect(screen.getByRole("dialog")).toHaveTextContent("You already sent this exact message to Rowan, Moss");
 });
 
 test("a reply goes to the sender, links the message and its task, and can be followed back", async () => {
@@ -404,7 +404,7 @@ test("a role without a primary session takes a message that waits, and an unsupp
   await user.type(field(), "Review the notes.");
   expect(sendButton()).not.toHaveAttribute("aria-disabled");
   expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(
-    "No session is the primary reviewer now. A message waits for the next one. If it still waits after two hours, it fails and is not sent.");
+    "No chat is the primary reviewer now. A message waits for the next one. If it still waits after two hours, it fails and is not sent.");
   await user.click(sendButton());
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Send to Reviewer role/ }));
   expect(page.submit.mock.calls[0]![0]).toMatchObject({ kind: "message", to: { kind: "role", role: "reviewer" } });
@@ -430,19 +430,19 @@ test("a revoked primary is offered neither as a role nor as an agent that can be
   expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   expect(sendButton()).toHaveAccessibleDescription("Flint cannot receive messages. It no longer has a working session.");
   // The service refuses a new text to an ended session, so none can be sent.
-  expect(within(names()).getByRole("option", { name: "Sable, builder (session ended)" })).toBeInTheDocument();
+  expect(within(names()).getByRole("option", { name: "Sable, builder (working session ended)" })).toBeInTheDocument();
   await user.selectOptions(names(), "sable");
   expect(within(composer()).getByRole("list", { name: "Who gets it" })).toHaveTextContent(held.ended);
   expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   expect(sendButton()).toHaveAccessibleDescription(`Sable cannot receive messages. ${held.ended}`);
   await user.click(within(composer()).getByRole("radio", { name: "A role" }));
   const role = within(composer()).getByLabelText(/^Role/);
-  expect(within(role).getByRole("option", { name: "builder, no primary session" })).toBeInTheDocument();
+  expect(within(role).getByRole("option", { name: "builder, no primary chat" })).toBeInTheDocument();
   await user.selectOptions(role, "builder");
   // The role is not the agent. Its text waits for the next primary, and Flint is not named.
   expect(sendButton()).not.toHaveAttribute("aria-disabled");
   const reached = within(composer()).getByRole("list", { name: "Who gets it" });
-  expect(reached).toHaveTextContent(/No session is the primary builder now\. A message waits for the next one/);
+  expect(reached).toHaveTextContent(/No chat is the primary builder now\. A message waits for the next one/);
   expect(reached).not.toHaveTextContent("Flint");
 });
 
@@ -749,7 +749,7 @@ test("a role whose session ended is offered, and its text waits", async () => {
   const user = userEvent.setup();
   await user.click(within(composer()).getByRole("radio", { name: "A role" }));
   const role = within(composer()).getByLabelText(/^Role/);
-  expect(within(role).getByRole("option", { name: "builder, primary session Flint (session ended, a message waits)" })).toBeInTheDocument();
+  expect(within(role).getByRole("option", { name: "builder, primary chat Flint (working session ended, a message waits)" })).toBeInTheDocument();
   await user.selectOptions(role, "builder");
   await user.type(field(), "For whoever builds.");
   expect(sendButton()).not.toHaveAttribute("aria-disabled");
@@ -777,14 +777,14 @@ test("a text that looks like a secret is sent only after its own tick, and the t
   await user.type(field(), `Use ${token} once.`);
   await user.click(sendButton());
   let dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
-  const warning = dialog.getByRole("group", { name: "This text looks like it holds a secret" });
-  expect(warning).toHaveTextContent("This text looks like it holds a GitHub token.");
-  for (const part of [/A text of an agent that looks like this is refused/, /stored on this computer as you wrote it.*on this page and in the history.*you cannot delete it/,
+  const warning = dialog.getByRole("group", { name: "This message looks like it holds a secret" });
+  expect(warning).toHaveTextContent("This message looks like it holds a GitHub token.");
+  for (const part of [/A message of an agent that looks like this is refused/, /stored on this computer as you wrote it.*on this page and in the history.*you cannot delete it/,
     /handed to Iris, and to no other chat\. A chat gives what it reads to the provider of its model/,
     /The chat keeps it in its own conversation, and can pass it on\. If it is a real key, replace it afterwards\./, /The history says that you confirmed it/]) expect(warning).toHaveTextContent(part);
   expect(warning).not.toHaveTextContent(token);
   const confirm = () => dialog.getByRole("button", { name: "Send to Iris" });
-  const tick = () => dialog.getByRole("checkbox", { name: "Send exactly this text to Iris, with the part that looks like a secret." });
+  const tick = () => dialog.getByRole("checkbox", { name: "Send exactly this message to Iris, with the part that looks like a secret." });
   expect(tick()).not.toBeChecked();
   expect(confirm()).toHaveAttribute("aria-disabled", "true");
   await user.click(confirm());
@@ -816,7 +816,7 @@ test("a text that looks like a secret cannot be sent to another computer", async
   await user.click(within(composer()).getByRole("radio", { name: "A group" }));
   for (const name of [/^Flint/, /^Iris/]) await user.click(within(composer()).getByRole("checkbox", { name }));
   await user.type(field(), `Use ${token} once.`);
-  const why = /This text looks like it holds a GitHub token\. Such a text is never sent to another computer, and Flint is not on this one, or that is not known/;
+  const why = /This message looks like it holds a GitHub token\. Such a message is never sent to another computer, and Flint is not on this one, or that is not known/;
   expect(composer()).toHaveTextContent(why);
   expect(sendButton()).toHaveAttribute("aria-disabled", "true");
   expect(sent).not.toHaveBeenCalled();
@@ -838,10 +838,10 @@ test("for a role the warning says who gets it and that it stays here", async () 
   await user.type(field(), `Use ${token} once.`);
   await user.click(sendButton());
   const dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
-  const warning = dialog.getByRole("group", { name: "This text looks like it holds a secret" });
+  const warning = dialog.getByRole("group", { name: "This message looks like it holds a secret" });
   expect(warning).toHaveTextContent("It is handed to Iris, the primary orchestrator, and to no other chat.");
   expect(warning).toHaveTextContent("If the role goes to another agent before Iris reads it, the message fails and nobody gets it.");
-  expect(dialog.getByRole("checkbox", { name: "Send exactly this text to Iris, the primary orchestrator, with the part that looks like a secret." })).not.toBeChecked();
+  expect(dialog.getByRole("checkbox", { name: "Send exactly this message to Iris, the primary orchestrator, with the part that looks like a secret." })).not.toBeChecked();
 });
 
 test("such a text cannot go to a role that nobody holds, before the dialog and in it", async () => {
@@ -851,7 +851,7 @@ test("such a text cannot go to a role that nobody holds, before the dialog and i
   await user.type(field(), `Use ${token} once.`);
   await user.click(sendButton());
   const dialog = within(screen.getByRole("dialog"));
-  await user.click(dialog.getByRole("checkbox", { name: /^Send exactly this text/ }));
+  await user.click(dialog.getByRole("checkbox", { name: /^Send exactly this message/ }));
   const { version, policyVersion } = await preview.snapshot();
   await act(async () => { await preview.submit({ kind: "revoke", agentId: "iris", policyVersion, operationId: "gone", expectedVersion: version }); });
   const why = "No agent with a working session is the primary orchestrator now, so nobody can be named who would read this message.";
@@ -877,7 +877,7 @@ test("a retry of a confirmed text is refused when another agent would read it no
   await user.type(field(), `Use ${token} once.`);
   await user.click(sendButton());
   const dialog = () => within(screen.getByRole("dialog"));
-  const tick = () => dialog().getByRole("checkbox", { name: /^Send exactly this text/ });
+  const tick = () => dialog().getByRole("checkbox", { name: /^Send exactly this message/ });
   await user.click(tick());
   await user.click(dialog().getByRole("button", { name: /^Send to/ }));
   await user.click(await dialog().findByRole("button", { name: "Close" }));
@@ -908,7 +908,7 @@ test("a retry of a confirmed text repeats the same request, with its confirmatio
   await user.type(field(), `Use ${token} once.`);
   await user.click(sendButton());
   const dialog = within(screen.getByRole("dialog", { name: "Send this instruction" }));
-  await user.click(dialog.getByRole("checkbox", { name: /^Send exactly this text/ }));
+  await user.click(dialog.getByRole("checkbox", { name: /^Send exactly this message/ }));
   await user.click(dialog.getByRole("button", { name: "Send to Iris" }));
   await user.click(await dialog.findByRole("button", { name: "Close" }));
   await user.click(within(notices()).getByRole("button", { name: "Retry same request" }));
@@ -920,7 +920,7 @@ test("a retry of a confirmed text repeats the same request, with its confirmatio
 test("the tick ends when the text, the address or the agent that it reaches changes while the dialog is open", async () => {
   const { user, sent, preview } = await open(joined);
   const write = (value: string) => fireEvent.change(document.getElementById("message-text")!, { target: { value } });
-  const tick = () => within(screen.getByRole("dialog")).getByRole("checkbox", { name: /^Send exactly this text/ });
+  const tick = () => within(screen.getByRole("dialog")).getByRole("checkbox", { name: /^Send exactly this message/ });
   const confirm = () => within(screen.getByRole("dialog")).getByRole("button", { name: /^Send to/ });
   const untickedNow = () => {
     expect(tick()).not.toBeChecked();
@@ -957,7 +957,7 @@ test("the dialog of such a text names whom it reaches now, and says that this ch
   const { user, sent, preview } = await open(joined);
   const dialog = () => within(screen.getByRole("dialog"));
   const names = () => dialog().getByRole("list", { name: "Who gets it" }).textContent;
-  const tick = () => dialog().getByRole("checkbox", { name: /^Send exactly this text/ });
+  const tick = () => dialog().getByRole("checkbox", { name: /^Send exactly this message/ });
   const lead = async (agentId: string) => {
     const { version, policyVersion } = await preview.snapshot();
     await act(async () => { expect(await preview.submit({ kind: "role", agentId, role: "orchestrator", primary: true,
@@ -1019,7 +1019,7 @@ test("a confirmed text that waits is shown as the service reports it, whatever i
   expect(results(article())).toEqual([["Iris", "Waiting to be sent", "It is busy."]]);
   expect(article()).toHaveTextContent("Has waited for 3 h");
   expect(article()).toHaveTextContent("You confirmed that it should be sent.");
-  update(waiting(2, "failed", "Not sent. It waited longer than a text may wait. Send it again if it still applies."));
-  expect(results(article())[0]![2]).toMatch(/waited longer than a text may wait/);
+  update(waiting(2, "failed", "Not sent. It waited longer than a message may wait. Send it again if it still applies."));
+  expect(results(article())[0]![2]).toMatch(/waited longer than a message may wait/);
   expect(article()).not.toHaveTextContent("Has waited for");
 });

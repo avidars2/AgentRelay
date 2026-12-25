@@ -637,7 +637,7 @@ test("a session of 7 days is allowed at every tier, one moment more is not, and 
     expect(state.history.at(-1)!.summary).toMatch(/for 7 days\.$/);
     refused(state, { ...extend(state, "juniper"), durationMs: week + 1 as typeof week }, "invalid");
     const longer = done(state, { ...extend(state, "juniper"), durationMs: week });
-    expect(longer.history.at(-1)!.summary).toBe("The session of Juniper now ends in 7 days.");
+    expect(longer.history.at(-1)!.summary).toBe("The working session of Juniper now ends in 7 days.");
   }
 });
 
@@ -933,7 +933,7 @@ test("text for a role whose session ended goes to the next primary, or to the sa
   const state = done(seed("Overnight"), say("", { to: { kind: "role", role: "reviewer" } }));
   const sent = (from: State) => from.view.messages.at(-1)!.deliveries;
   expect(sent(settled(state))).toEqual([{ agent: "wren", state: "queued",
-    reason: "The session of Wren has ended. It is sent after you extend it or choose another primary reviewer." }]);
+    reason: "The working session of Wren has ended. It is sent after you extend it or choose another primary reviewer." }]);
   expect(sent(settled(done(state, extend(state, "wren"))))).toMatchObject([{ agent: "wren", state: "acknowledged" }]);
 });
 
@@ -941,7 +941,7 @@ test("a primary that cannot receive text does not end the wait of its role", () 
   let state = done(lead(seed("Normal day"), "flint", "builder"), toBuilders());
   state = settled(lead(state, "heron", "builder", true));
   expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "heron", state: "queued",
-    reason: expect.stringContaining("This text waits for another primary builder.") }]);
+    reason: expect.stringContaining("This message waits for another primary builder.") }]);
   state = settled(lead(state, "sable", "builder", true));
   expect(state.view.messages.at(-1)!.deliveries).toMatchObject([{ agent: "sable", state: "acknowledged" }]);
 });
@@ -961,7 +961,7 @@ test("text that waited longer than two hours fails visibly and is never sent lat
   const inTime = lead(waited(maxHoldMs - 10_000), "sable", "builder", true);
   expect(sent(step(inTime)!.state)).toMatchObject([{ agent: "sable", state: "delivered" }]);
   const failed = [{ agent: "next primary builder", state: "failed",
-    reason: "Not sent. It waited longer than a text may wait. Send it again if it still applies." }];
+    reason: "Not sent. It waited longer than a message may wait. Send it again if it still applies." }];
   // It fails by itself, also while everything is frozen.
   for (const state of [waited(maxHoldMs), done(waited(maxHoldMs - 2_000), freeze(start, true))]) {
     const late = step(state)!;

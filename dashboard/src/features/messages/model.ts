@@ -77,7 +77,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
       text: "Cannot receive messages. It no longer has a working session." };
   }
   if (session.expires <= view.now) {
-    return { never: true, short: "session ended", text: `Cannot receive messages. ${held.ended}` };
+    return { never: true, short: "working session ended", text: `Cannot receive messages. ${held.ended}` };
   }
   const waits = (short: string, reason: string) => ({ never: false, short: `${short}, a message waits`,
     text: `A message waits. ${reason}${limit}` });
@@ -85,7 +85,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   if (session.paused) {
     return { never: false, short: "paused, a message waits", text: "Paused, so a message waits until you resume it." + limit };
   }
-  if (agent.home?.paused) return waits("paused on its own computer", "This agent is paused on its own computer. It reads the text after you resume it there.");
+  if (agent.home?.paused) return waits("paused on its own computer", "This agent is paused on its own computer. It reads the message after you resume it there.");
   if (usedUp(agent)) {
     return { never: false, short: "usage used up, a message waits",
       text: "Its usage is used up, so a message waits until its client reports that there is some again." + limit };
@@ -109,7 +109,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
   const earlier = new Set(view.messages.flatMap(message => message.deliveries)
     .flatMap(item => item.agent === agent.id && item.state === "queued" ? item.reason ?? [] : []));
   return earlier.has(held.frozenThere) ? waits("its machine is frozen", held.frozenThere)
-    : earlier.has(held.sent) || earlier.has(held.busy) ? waits("an earlier text is not answered yet", held.busy) : null;
+    : earlier.has(held.sent) || earlier.has(held.busy) ? waits("an earlier message is not answered yet", held.busy) : null;
 }
 
 // Why a message to a role waits, and for whom. Null while its primary works.
@@ -119,7 +119,7 @@ export function roleWait(view: WorkspaceView, role: Role): string | null {
   // Such a chat never takes that place, so it does not end the wait.
   const other = role !== "reviewer" && view.agents.some(agent => agent.role === role && agent.session && elsewhere(view, agent) !== null);
   return (primary ? `The working session of ${primary.name} has ended. A message waits until you extend it or another ` +
-      `session becomes primary ${role}.` : `No session is the primary ${role} now. A message waits for the next one.`) +
+      `chat becomes primary ${role}.` : `No chat is the primary ${role} now. A message waits for the next one.`) +
     (other ? ` A chat on another computer does not count: this computer needs a primary ${role} of its own.` : "") + holdLimit(view);
 }
 

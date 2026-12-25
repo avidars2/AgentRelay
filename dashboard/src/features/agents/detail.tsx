@@ -29,14 +29,14 @@ const stateNotes: Record<Agent["state"], string> = {
 // The same for a chat on another computer, which takes no task.
 const awayNotes: Partial<typeof stateNotes> = {
   waiting: `It is connected on its own computer. ${noTasks}`,
-  offline: "The chat or its computer is not connected now. If it got a new session there, it comes back as a new client. " +
-    "Then revoke this session in Machines.",
-  paused: "You paused it here. Texts to it and from it wait.",
+  offline: "The chat or its computer is not connected now. If it got a new working session there, it comes back as a new client. " +
+    "Then revoke this working session in Machines.",
+  paused: "You paused it here. Messages to it and from it wait.",
   expired: "It has no active working session here."
 };
 // The same where its own computer keeps the session.
 const homeNotes: Partial<typeof stateNotes> = {
-  offline: "The chat or its computer is not connected now. Its session here stays until its time is over there."
+  offline: "The chat or its computer is not connected now. Its working session here stays until its time is over there."
 };
 const checks: Record<TaskView["check"], string> = {
   self: "The owner checks its own result",
@@ -151,12 +151,12 @@ function Detail({ agent }: { agent: Agent }) {
     ["Messages", !agent.messaging.available ? agent.messaging.reason
       : agent.session ? mine ? "Can receive messages. You can write to it from this page, and it sees from which computer you wrote." : "Can receive messages" : "Cannot receive messages without a working session"],
     // Said only where text can reach the agent at all.
-    ...agent.messaging.available && agent.session && place === null ? [["How text reaches it", <ReachFacts agent={agent} />] as Row] : [],
+    ...agent.messaging.available && agent.session && place === null ? [["How messages reach it", <ReachFacts agent={agent} />] as Row] : [],
     ...place !== null && agent.session && !agent.unlisted ? [["Waking", `Only ${place} can wake it, by the settings there. It is not known here whether it does.`] as Row] : [],
     ...agent.keptHere ? [["Other computers", "You keep this chat on this computer only. No other one is told of it, and it cannot write to a chat there. " +
-      "Only a new session can change that."] as Row] : [],
+      "Only a new working session can change that."] as Row] : [],
     ...place === null && (agent.wake || agent.wakes) ? [["Waking", <WakeFacts agent={agent} />] as Row] : [],
-    ...waitingCount(view, agent) || agent.textsWaiting !== undefined ? [["Texts that wait", <WaitingTexts agent={agent} />] as Row] : []
+    ...waitingCount(view, agent) || agent.textsWaiting !== undefined ? [["Messages that wait", <WaitingTexts agent={agent} />] as Row] : []
   ];
   return <section className="agent-panel agent-detail" aria-label={`Details of ${agent.name}`}>
     <div className="agent-row">
@@ -171,9 +171,9 @@ function Detail({ agent }: { agent: Agent }) {
     </div>
     {/* The dialog stays open to show its result when the notice goes. */}
     {place !== null && <div className={agent.unlisted && "callout agent-stack"} data-tone="warn" hidden={!agent.unlisted}>
-      {agent.unlisted && <p>{unlistedText(place)} You can revoke its session here. If the chat got a new session there, it
+      {agent.unlisted && <p>{unlistedText(place)} You can revoke its working session here. If the chat got a new working session there, it
         waits under “Connected without a working session” as a new client.</p>}
-      <RevokeSession agent={agent} label="Revoke its session here" offered={!!agent.unlisted} />
+      <RevokeSession agent={agent} label="Revoke its working session here" offered={!!agent.unlisted} />
     </div>}
     <Facts rows={rows} />
     <WorkGroup title="Current work" tasks={ownedWork(view, agent.id)} kind="owned"

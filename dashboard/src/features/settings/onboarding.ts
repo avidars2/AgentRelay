@@ -35,7 +35,7 @@ export function onboarding(view: WorkspaceView, can: (kind: IntentKind) => Capab
         (ready ? "" : " No paired machine is connected now. Add or reconnect one first.")),
       step("The client is listed in Agents and Machines as connected without a working session. It has no role, tier or work yet."),
       step(`In Agents, grant it a working session. Choose a name, a role, a tier and a length of ${presetList()}.`, "grant"),
-      step("The session ends on time. Reconnecting or trusting a machine never renews it. Extend it in Machines when needed.", "session")
+      step("The working session ends on time. Reconnecting or trusting a machine never renews it. Extend it in Machines when needed.", "session")
     ] }
   ];
 }

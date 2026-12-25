@@ -38,8 +38,8 @@ const covered = (page: Page) => page.getByRole("main").evaluate(main =>
   }).map(item => item.getAttribute("aria-label") ?? item.textContent ?? item.tagName));
 
 async function revoke(page: Page) {
-  await page.getByRole("button", { name: "Revoke the session of Iris" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
+  await page.getByRole("button", { name: "Revoke the working session of Iris" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Revoke working session" }).click();
 }
 // The larger size is checked in the same way, but not pictured.
 const pictured = (design: string, width: number) => design === "B" && width === 1280;
@@ -74,7 +74,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     // It takes no room on purpose, so until then it can lie over the last controls.
     const under = await covered(page);
     // Only these two, which go to Agents. A larger number is a new failure.
-    expect(under.filter(name => !/^Grant a session in Agents to client-/.test(name))).toEqual([]);
+    expect(under.filter(name => !/^Grant a working session in Agents to client-/.test(name))).toEqual([]);
     expect(under.length).toBeLessThanOrEqual(2);
     await end(page);
     let taken = 0;
@@ -89,7 +89,7 @@ for (const size of sizes) for (const design of variations) test.describe(`${desi
     }
     await expect(page.locator(".notice")).toHaveCount(0, { timeout: 7000 });
     expect(await covered(page)).toEqual([]);
-    record("finding", { id: "R3", design, size: sizeName(size), what: "“Grant a session” buttons of Machines under a confirmation, for 6 seconds at most",
+    record("finding", { id: "R3", design, size: sizeName(size), what: "“Grant a working session” buttons of Machines under a confirmation, for 6 seconds at most",
       value: under.length ? `${under.length}, ${taken} of them with the middle` : 0 });
   });
 });

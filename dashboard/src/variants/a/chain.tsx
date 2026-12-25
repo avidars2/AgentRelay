@@ -66,11 +66,11 @@ export function ChainOfCommand() {
     <PanelHead title="Chain of command">
       <span className="cc-keys">Arrow keys move. Enter inspects. Esc returns.</span>
       {clients > 0 && <Button tone="quiet" onClick={() => go("Agents")}>
-        {count(clients, "client")} without a session</Button>}
+        {count(clients, "client")} without a working session</Button>}
     </PanelHead>
     {!links.length ? <Empty>No agent has a working session in this workspace.</Empty> : <div className="cc-scroll">
       <div className="cc-row cc-columns cc-agent" aria-hidden="true">
-        <span>Session and role</span><span>Availability</span><span>Machine and model</span><span>Current work</span>
+        <span>Working session and role</span><span>Availability</span><span>Machine and model</span><span>Current work</span>
         <span className="cc-wide">Reported usage</span></div>
       <ul role="tree" aria-label="Agents by who directs them"
         onKeyDown={event => moveCursor(event, id => show("agent", id))}>

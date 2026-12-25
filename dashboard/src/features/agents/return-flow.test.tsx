@@ -60,8 +60,8 @@ async function page({ before = [], change = () => {}, who = "sable", answer }: O
 async function open(options: Options = {}) {
   const world = await page(options);
   const { user, old, client } = world;
-  await user.click(world.list.getByRole("button", { name: `Give it the session of ${old.name}, client ${client.fingerprint}` }));
-  const dialog = within(screen.getByRole("dialog", { name: `Give it the session of ${old.name}` }));
+  await user.click(world.list.getByRole("button", { name: `Give it the working session of ${old.name}, client ${client.fingerprint}` }));
+  const dialog = within(screen.getByRole("dialog", { name: `Give it the working session of ${old.name}` }));
   const start = () => dialog.getByRole("button", { name: "Start working session" });
   return { ...world, dialog, start,
     compare: () => user.click(dialog.getByRole("checkbox", { name: `The chat shows the fingerprint ${client.fingerprint}.` })),
@@ -75,20 +75,20 @@ const edit = (id: string, fields: Partial<Agent>): Change => view => { Object.as
 
 test("the offer starts a normal session with what the old agent had, and revokes the old one", async () => {
   const { list, dialog, sent, old, client, start, compare, revoke, go, closed } = await open();
-  expect(list.getByText(/^It says the name of/)).toHaveTextContent("It says the name of Sable, whose chat is not connected now. It is another conversation, so it has no session yet.");
+  expect(list.getByText(/^It says the name of/)).toHaveTextContent("It says the name of Sable, whose chat is not connected now. It is another conversation, so it has no working session yet.");
   expect(client.fingerprint).not.toBe(old.fingerprint);
   expect(dialog.getAllByText(client.fingerprint)).not.toHaveLength(0);
   expect(dialog.getByText(old.fingerprint!)).toBeVisible();
   expect(dialog.getByText("The two fingerprints differ, and that is right.")).toBeVisible();
   expect(revoke()).toBeChecked();
   expect(dialog.getByText("Not connected for 6 min")).toBeVisible();
-  const warning = dialog.getByText("The old chat may come back by itself, for example after the computer slept, and if you revoke it, it then needs a new session.");
+  const warning = dialog.getByText("The old chat may come back by itself, for example after the computer slept, and if you revoke it, it then needs a new working session.");
   expect(warning.compareDocumentPosition(revoke()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(dialog.getByRole("region", { name: "What changes" })).toHaveTextContent("Approvals you gave for work that has not started end.");
   // Nothing can start before the fingerprint is compared.
   expect(start()).toHaveAttribute("aria-disabled", "true");
   await compare();
-  expect(dialog.getByLabelText("Session length")).toHaveDisplayValue("8 h");
+  expect(dialog.getByLabelText("Working session length")).toHaveDisplayValue("8 h");
   expect(sent).toEqual([]);
   await go();
   await closed();
@@ -124,7 +124,7 @@ test("an old name that reads as the operator is not used again", async () => {
     edit("sable", { name: "Operator" })(view);
     for (const item of view.clients) if (item.claims?.name === "sable") item.claims.name = "operator";
   } });
-  await user.click(list.getByRole("button", { name: `Give it the session of Operator, client ${client.fingerprint}` }));
+  await user.click(list.getByRole("button", { name: `Give it the working session of Operator, client ${client.fingerprint}` }));
   const dialog = within(screen.getByRole("dialog"));
   const start = () => dialog.getByRole("button", { name: "Start working session" });
   expect(dialog.getByText(/This one could be read as you, the operator/)).toBeVisible();
@@ -165,7 +165,7 @@ test("tier C is named and asked for, and the tick ends when the session length c
   expect(start()).toHaveAttribute("aria-disabled", "true");
   await user.click(pledge());
   expect(start()).not.toHaveAttribute("aria-disabled", "true");
-  const length = dialog.getByLabelText("Session length") as HTMLSelectElement;
+  const length = dialog.getByLabelText("Working session length") as HTMLSelectElement;
   await user.selectOptions(length, [...length.options].find(option => !option.selected)!);
   expect(pledge()).not.toBeChecked();
   expect(start()).toHaveAttribute("aria-disabled", "true");
@@ -179,14 +179,14 @@ test("tier C is named and asked for, and the tick ends when the session length c
 test("a chat that is still connected gets no offer, and the page says that two say one name", async () => {
   const { list } = await page({ change: edit("sable", { state: "waiting" }) });
   expect(list.getByText(/It says the name of Sable, whose chat is still/)).toBeVisible();
-  expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
+  expect(list.queryByRole("button", { name: /^Give it the working session/ })).toBeNull();
 });
 
 test("before six minutes there is no offer, and the page says that the chat may come back", async () => {
   const { list } = await page({ change: view => edit("sable", { awaySince: view.now - 2 * 60_000 })(view) });
   expect(list.getByText(/^It says the name of/)).toHaveTextContent("The chat of Sable may come back by itself. When it has been away " +
-    "for six minutes, about 4 min from now, this page offers to give its session to this chat.");
-  expect(list.queryByRole("button", { name: /^Give it the session/ })).toBeNull();
+    "for six minutes, about 4 min from now, this page offers to give its working session to this chat.");
+  expect(list.queryByRole("button", { name: /^Give it the working session/ })).toBeNull();
   expect(list.queryByText(/gone/)).toBeNull();
 });
 
@@ -201,7 +201,7 @@ test("when the pause is refused, the position does not move and nothing is revok
   await compare();
   await go();
   const alert = await dialog.findByRole("alert");
-  expect(alert).toHaveTextContent("The new session of Sable was not paused. Not this one.");
+  expect(alert).toHaveTextContent("The new working session of Sable was not paused. Not this one.");
   expect(alert).toHaveTextContent("The new chat did not become primary builder. It was not tried.");
   expect(alert).toHaveTextContent("The old Sable was not revoked. It was not tried.");
   expect(kinds(sent)).toEqual(["grant", "pause"]);

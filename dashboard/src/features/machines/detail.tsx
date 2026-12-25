@@ -41,7 +41,7 @@ export function MachineDetail({ machineId, ref }: { machineId: string; ref?: Ref
         ? <><strong>The identity of {machine.name} changed.</strong> It presents a different fingerprint than the
             one you trusted. Compare both, then keep the current identity or accept the new one.</>
         : <><strong>Another key was shown for {machine.name}.</strong> It is not the one you trusted, so it was
-            refused. The approved connection and its sessions go on. Compare both, then keep the current
+            refused. The approved connection and its working sessions go on. Compare both, then keep the current
             identity or accept the new one.</>}
       <Shown machine={machine} />
       <Fingerprints machine={machine} />

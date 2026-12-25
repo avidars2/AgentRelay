@@ -54,7 +54,7 @@ export function activeAgent(view: WorkspaceView, id: string | null) {
   const agent = findAgent(view, id);
   // The service knows only sessions, so an unknown one reads as an ended one.
   need(agent, "expired", "That agent has no active working session. Start a new one first.");
-  need(agent.session, "expired", `${agent.name} no longer has access. Start a new session for it first.`);
+  need(agent.session, "expired", `${agent.name} no longer has access. Start a new working session for it first.`);
   need(isActive(view, agent), "expired", `The working session of ${agent.name} has ended. Extend it first.`);
   return agent;
 }

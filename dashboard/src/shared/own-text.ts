@@ -20,7 +20,7 @@ export function whyYoursWaits(view: Pick<WorkspaceView, "own">, agent: Pick<Agen
   const reach = reachOfYours(agent);
   if (!reach) return null;
   // First what holds it back whatever the limits are. No time can be said then.
-  if (reach.reason) return `Your text wakes nobody now: ${reach.reason}`;
+  if (reach.reason) return `Your message wakes nobody now: ${reach.reason}`;
   const spent = writtenOn !== undefined && agent.reach?.yours ? noLift(view) : null;
   if (spent) return `Your message wakes nobody now: ${agent.reach!.reason} ${spent}`;
   if (agent.claims?.wake !== "codex") return null;
@@ -30,6 +30,6 @@ export function whyYoursWaits(view: Pick<WorkspaceView, "own">, agent: Pick<Agen
 // Beside the reason of a limit. Null while no limit is reached.
 export function yoursAtLimit(view: Pick<WorkspaceView, "own">, { reach }: Pick<Agent, "reach">): string | null {
   if (!reach?.yours) return null;
-  return reach.yours.reason ? `This limit does not hold back your own text, but something else does: ${reach.yours.reason}`
-    : noLift(view) === null ? "Your own text still wakes it." : `Your own text from this page still wakes it. ${noLift(view)}`;
+  return reach.yours.reason ? `This limit does not hold back your own message, but something else does: ${reach.yours.reason}`
+    : noLift(view) === null ? "Your own message still wakes it." : `Your own message from this page still wakes it. ${noLift(view)}`;
 }

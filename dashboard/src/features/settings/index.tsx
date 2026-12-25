@@ -34,7 +34,7 @@ export function WorkspaceFacts() {
     ["Dispatch", view.frozen
       ? <><Chip tone="warn">Frozen</Chip> No new work starts. Running work can still report. Only you resume it.</>
       : <><Chip>Not frozen</Chip> New work can start within each working session.</>],
-    ["Access rules", `Version ${view.policyVersion}. It rises when sessions, tiers, routes or the freeze change.`],
+    ["Access rules", `Version ${view.policyVersion}. It rises when working sessions, tiers, role communication limits or the freeze change.`],
     ["View", `Version ${view.version}. It rises with every visible change and restarts with the service.`]
   ]} />;
 }

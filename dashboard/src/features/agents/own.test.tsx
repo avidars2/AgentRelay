@@ -97,7 +97,7 @@ test("a chat of an own computer is shown as such, and its home decides about rol
   cleanup();
   const view = fixture(own);
   await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
-  expect(screen.getByRole("button", { name: "Extend the session of Heron" })).toHaveAccessibleDescription("This session comes from Build laptop. Extend it there.");
+  expect(screen.getByRole("button", { name: "Extend the working session of Heron" })).toHaveAccessibleDescription("This working session comes from Build laptop. Extend it there.");
   expect(screen.getByText(/joined on your other computer/)).toBeVisible();
   cleanup();
   const low = await open(viewWith(next => { agentOf(next, "heron").home!.tier = "B"; }), <PermissionsPanel />);
@@ -142,7 +142,7 @@ test("a waiting chat of an own computer is not said to need a yes of another ope
   await open(viewWith(view => { view.clients[0]!.machine = "mobile"; }), <Agents />);
   await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
   expect(dialog().getByText("Build laptop is your own computer.")).toBeVisible();
-  expect(dialog().queryByText("Text needs a yes on both computers.")).toBeNull();
+  expect(dialog().queryByText("Messages need a yes on both computers.")).toBeNull();
   expect(dialog().queryByText(/You cannot write to it yourself/)).toBeNull();
 });
 
@@ -191,7 +191,7 @@ test("limits of the other computer are listed, and removing one here says that t
   await open(viewWith(view => { view.own!.routes.push({ machine: "mobile", from: "builder", to: "orchestrator", tier: "B" }); }), <PermissionsPanel />);
   expect(screen.getByText("Build laptop: reviewer to builder, tier B")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Remove the limit from builder to orchestrator" }));
-  expect(dialog().getByText(/^Build laptop has a limit of its own for this route, tier B\. It still lets text pass/)).toBeVisible();
+  expect(dialog().getByText(/^Build laptop has a limit of its own for this direction, tier B\. It still lets messages pass/)).toBeVisible();
 });
 
 test("a stricter limit of the other computer is named when one here is raised or added", async () => {
@@ -204,9 +204,9 @@ test("a stricter limit of the other computer is named when one here is raised or
     await user.click(within(screen.getByRole("group", { name: "Limit from builder to orchestrator" })).getByRole("button", { name: "Tier C" }));
     return screen.getByRole("dialog").textContent!;
   };
-  expect(await raise("A")).toMatch(/Build laptop has a stricter limit for this route, tier A\. .*the stricter one counts, so none pass until you change it there/);
+  expect(await raise("A")).toMatch(/Build laptop has a stricter limit for this direction, tier A\. .*the stricter one counts, so none pass until you change it there/);
   cleanup();
-  expect(await raise("B")).toMatch(/Build laptop has a stricter limit for this route, tier B\. .*so they pass with tier B until/);
+  expect(await raise("B")).toMatch(/Build laptop has a stricter limit for this direction, tier B\. .*so they pass with tier B until/);
   cleanup();
   expect(await raise("C")).not.toContain("stricter limit");
   cleanup();
@@ -216,7 +216,7 @@ test("a stricter limit of the other computer is named when one here is raised or
   await user.selectOptions(screen.getByLabelText("To role"), "builder");
   await user.selectOptions(screen.getByLabelText("Limit"), "B");
   await user.click(screen.getByRole("button", { name: "Add limit" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("Build laptop has a stricter limit for this route, tier A.");
+  expect(screen.getByRole("dialog")).toHaveTextContent("Build laptop has a stricter limit for this direction, tier A.");
 });
 
 test("no name of an agent looks like the operator, also not one from before that rule", async () => {
@@ -234,7 +234,7 @@ test("no name of an agent looks like the operator, also not one from before that
     };
     const { workspace } = await open(viewWith(old), <Agents />);
     act(() => workspace().select({ agent: "iris" }));
-    const waiting = within(screen.getByRole("list", { name: "Texts that wait for Iris" }));
+    const waiting = within(screen.getByRole("list", { name: "Messages that wait for Iris" }));
     expect(waiting.getByText("Of him").closest("li")).toHaveTextContent(/^From you, on Build laptop,/);
     expect(waiting.getByText("Of an agent").closest("li")).toHaveTextContent(`From Agent “${name}”,`);
     cleanup();
@@ -325,7 +325,7 @@ test("the revoke of a chat of a computer that is marked here only promises no re
     Object.assign(machineOf(next, "mobile"), { connected: false, own: { here: true, there: null, counts: false, agreed: false } });
   });
   await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
-  await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
+  await user.click(screen.getByRole("button", { name: "Revoke the working session of Heron" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("Heron loses access now");
   expect(screen.getByRole("dialog")).not.toHaveTextContent("it is an agent here again");
 });
@@ -335,7 +335,7 @@ test("limits offered with a session for a chat of an own computer do not ask for
   await open(viewWith(view => { Object.assign(view.clients[0]!, { kind: "remote", machine: "mobile" }); }), <Agents />);
   await user.click(screen.getByRole("button", { name: /^Start a working session for client/ }));
   await user.click(dialog().getByRole("checkbox", { name: "Reviewers" }));
-  expect(dialog().getByText("These limits are enough for text between Build laptop and this computer.")).toBeVisible();
+  expect(dialog().getByText("These limits are enough for messages between Build laptop and this computer.")).toBeVisible();
   expect(dialog().queryByText(/has to add them/)).toBeNull();
 });
 
@@ -364,7 +364,7 @@ test("a chat that was kept before starts with the tick, and the page says so in 
     expect(dialog().getByText(/^It is ticked because you kept this chat/)).toBeVisible();
     if (untick) {
       await user.click(box);
-      expect(dialog().getByText(/Without the tick the new session is not kept/)).toBeVisible();
+      expect(dialog().getByText(/Without the tick the new working session is not kept/)).toBeVisible();
     }
     await user.click(dialog().getByRole("button", { name: "Start working session" }));
     expect(sent[0]).toMatchObject({ kind: "grant", keepHere: !untick });
@@ -408,8 +408,8 @@ test("the revoke of a chat of an own computer says that a new session there brin
       heron.messaging = { available: false, reason: "Its working session has ended." };
     });
     await open(view, <SessionList agents={[agentOf(view, "heron")]} />);
-    await user.click(screen.getByRole("button", { name: "Revoke the session of Heron" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new session for it on Build laptop, it is an agent here again.");
+    await user.click(screen.getByRole("button", { name: "Revoke the working session of Heron" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("When you start a new working session for it on Build laptop, it is an agent here again.");
     cleanup();
   }
 });
@@ -438,7 +438,7 @@ test("one that he wrote on his other computer says why it wakes nobody at a limi
     const user = userEvent.setup();
     await user.click(screen.getAllByRole("button", { name: /^Iris/ })[0]!);
     const details = within(screen.getByRole("region", { name: "Details of Iris" }));
-    expect(details.getByText(`Not woken for texts of agents: ${why} ${full ? `Your own text from this page still wakes it. ${spent}` : "Your own text still wakes it."}`)).toBeVisible();
+    expect(details.getByText(`Not woken for messages of agents: ${why} ${full ? `Your own message from this page still wakes it. ${spent}` : "Your own message still wakes it."}`)).toBeVisible();
     expect(details.queryAllByText(`Your message wakes nobody now: ${why} ${spent}`)).toHaveLength(full ? 1 : 0);
     cleanup();
   }
@@ -459,7 +459,7 @@ test("what holds his message back whatever the limits are comes before the used-
     const message = screen.getByRole("article", { name: "Human instruction from You, on Build laptop" });
     const check = (element: HTMLElement) => {
       if (blocked) {
-        expect(element).toHaveTextContent(`Your text wakes nobody now: ${paused}`);
+        expect(element).toHaveTextContent(`Your message wakes nobody now: ${paused}`);
         expect(element).not.toHaveTextContent("The next one can at");
       } else expect(element).toHaveTextContent(`The next one can at ${clockFrom(at)}.`);
     };
