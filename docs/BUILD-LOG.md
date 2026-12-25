@@ -760,3 +760,24 @@ waits for the owner to confirm or turn back.
 Next permitted step: the follow-ups above, and the owner's decision on opening
 AR11. Its items 11.1 and 11.2 were started early on `epic/ar11` with his
 approval, and nothing of them is in main.
+
+## 2026-12-25 · AR11 opened
+
+After he accepted AR12 for macOS, Avi opened AR11 and allowed part 3
+([#48](https://github.com/avidars2/AgentRelay/issues/48)) to start. He said so
+by voice, and later the same day chose that part 4
+([#49](https://github.com/avidars2/AgentRelay/issues/49)) may be designed and
+built on the branch too.
+
+- **Where the work is.** On the branch `epic/ar11`. Parts 1 and 2 were built
+  there earlier the same day as a marked early start. Nothing of AR11 is in
+  main, and nothing is merged into main without him.
+- **Part 3.** It starts with a written design proposal for the sealed channel,
+  the relay and the secret that lets only the service take its room. A security
+  review and a second read come before any code. The relay runs on loopback
+  only. Nothing is deployed.
+- **Part 4.** The open points that it needs are not settled. They stand in
+  the decision record, `docs/adr/0003-remote-operator-access.md` on that branch. It is built on the orchestrator's recommendations, each marked as an
+  assumption. Avi confirms or changes them later, and what he changes is redone.
+- **Not allowed yet.** Any deployment, a real host, spending, and parts 5 to 8.
+- **Next permitted step.** Build and review parts 3 and 4 on `epic/ar11`.

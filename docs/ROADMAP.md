@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is next and not open.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is open.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -168,7 +168,8 @@ What was tried is in the [evidence](ar12/evidence.md).
 
 ## Later gates · planning only
 
-- [ ] **AR11 · Remote operator access** Follows AR12, before AR7. Not open yet.
+- [ ] **AR11 · Remote operator access** Follows AR12, before AR7. Open since
+  25 December 2026. Its work is on the branch `epic/ar11` and is not in main.
   See the [brief](milestones/AR11.md). Reach the
   dashboard through a relay that cannot read or act, keep an enrolled
   browser signed in and extend working sessions from there.
