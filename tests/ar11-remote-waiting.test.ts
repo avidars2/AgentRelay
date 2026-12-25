@@ -8,7 +8,7 @@ import { beforeFirstView, earlyTexts } from "../dashboard/src/live/contracts/cha
 import type { ServiceEnd } from "../src/dashboard/remote/channel.js";
 import type { Page } from "../src/dashboard/remote/browsers.js";
 import { keep, keptEvents, keptOfOne, type Entry } from "../src/dashboard/remote/records.js";
-import { mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
+import { enrolFrame, mayWait, ownFrame, passes, waitingMs, type Place } from "../src/dashboard/remote/waiting.js";
 import { wrap, type Line } from "../src/dashboard/remote/wrapper.js";
 import { service, shake } from "./ar11-ends-kit.js";
 import { id, minute, type World } from "./ar11-remote-kit.js";
@@ -26,6 +26,12 @@ test("one list has the kinds before the first view, and it is the one of the cha
   assert.deepEqual(kinds("signed_in"), [...beforeFirstView]);
   assert.deepEqual(kinds("signed_in", "door"), ["intent"]);
   assert.deepEqual(kinds("locked"), ["revoke_all", "prove_begin", "prove"]);
+  // Those of an enrolment pass nowhere else, and nothing else passes there.
+  assert.deepEqual([kinds("enrolment"), kinds("enrolment", "enrol")], [["enrol_key", "enrol_proof", "enrol_cancel"], ["enrol_key", "enrol_proof", "enrol_cancel"]]);
+  for (const type of ["enrol_key", "enrol_proof", "enrol_cancel"]) {
+    assert.deepEqual([mayWait("enrolment", sized({ type }, 8_192)), mayWait("enrolment", sized({ type }, 8_193)), ownFrame(text({ type })), enrolFrame(text({ type }))?.type], [true, false, null, type]);
+  }
+  for (const type of [...beforeFirstView, "beat", "toString"]) assert.deepEqual([mayWait("enrolment", text({ type, purpose: "sign_in" })), enrolFrame(text({ type }))], [false, null], type);
   assert.deepEqual(earlyTexts, { most: 32, bodyBytes: 8_192 });
 });
 

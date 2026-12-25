@@ -33,8 +33,7 @@ import type { Browser, Mode } from "./records.js";
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
 //
-// Built in this folder: 1 to 4, 6 to 9 and 12 to 16. The others come with the parts that
-// wait there.
+// Built in this folder: all but 5, which comes with the changed page address.
 
 export type Look = { mode: Mode; epoch: number; state(browser: string): Browser["state"] | undefined };
 // True only while everything is as it was. No await may stand between this and what follows it.
@@ -43,6 +42,7 @@ export type Ticket = { holds(): boolean };
 export class Guard {
   private service = 0;
   private readonly browsers = new Map<string, number>();
+  private readonly watchers: (() => void)[] = [];
 
   constructor(private readonly look: () => Look) {}
 
@@ -50,11 +50,22 @@ export class Guard {
   // and a stop. It is not the epoch, because it must also count when the database fails.
   rise() {
     this.service++;
+    this.tell();
   }
 
   // For a removal, a suspension or a sign-out of one browser.
   changed(browser: string) {
     this.browsers.set(browser, this.of(browser) + 1);
+    this.tell();
+  }
+
+  // For whoever holds a ticket without waiting for anything. It is called in the turn of the
+  // change and before the change is complete, so it only makes a note to look, and never throws.
+  watch(run: () => void) {
+    this.watchers.push(run);
+  }
+  private tell() {
+    for (const run of this.watchers) run();
   }
 
   private of(browser: string) {

@@ -1429,3 +1429,71 @@ Owed by later steps of #49:
   a browser connects again and gets no answer for the ninth.
 
 Next permitted step: step 4a.
+
+## 2026-12-25 · AR11.4 step 4a: enrolling a remote browser, on the service's side
+
+Scope: the first half of the fourth step of #49, on `feat/ar11-49-step4a-enrolment`, for
+`epic/ar11`. It is the service's side only. The local route and the screens are step 5, the page is
+step 6, and the handshake of an enrolment is step 7. Nothing in the product calls it.
+
+- `enrol-link.ts` has what is shown and compared: the one-time link, the two values that both ends
+  derive from its secret, the fingerprint, and the rules for a name.
+- `enrol.ts` has the enrolment itself. The computer makes a link, which lives five minutes until a
+  browser uses it. The first key that completes a handshake with it owns it, and has five minutes
+  more. A new link, a closed dialog and 90 seconds without a look at it end it. It is only in memory.
+- The browser makes a passkey and uses it once, or chooses the password. Then its key and its passkey
+  are fixed, and only then does the computer show three of the five groups of the fingerprint. The
+  operator types the other two. The third wrong try ends the enrolment.
+- Only that confirmation makes a row. `state.ts` writes the browser's secret to the credential store,
+  looks again, and stores the row with both seals in one transaction. A browser that is replaced ends
+  in the same transaction. Whatever fails or happens meanwhile, nothing is added and nothing is left.
+- An enrolment gives no session, no view and no action. A browser with a passkey is signed in when it
+  connects afterwards, because the first use of the passkey counts as its first proof. Its 30 days
+  count from that use. One with the password starts on the locked page.
+- There are at most eight enrolled browsers, suspended ones included. The ninth is refused before
+  there is a link. No browser is enrolled for the password while none can be used.
+- A second key with the right secret ends the enrolment for both. The log gets one entry for each such
+  link and keeps five. The number since the start is counted beside it.
+- A revoke, a lock, "off" and every other change of the state end an enrolment in the same turn, and
+  the browser is told. For this `guard.ts` tells whoever asked that something changed.
+
+Changed in the earlier steps: `waiting.ts` has the three messages of an enrolment in its one list, and
+no enrolled browser may send them. The state now calls `onProven` in the turn in which it stores a
+proof, and `browsers.ts` looks at the sign-in there. So the steady 30 days begin with the write also
+when the page is gone by then. This was open from step 3.
+
+Taken for now, where the design left it open:
+
+- The operator can confirm only while the browser is connected. A phone that slept connects again and
+  the enrolment goes on.
+- Every wrong answer of a browser ends the enrolment. A message of another kind ends only the connection.
+- A line that breaks under its first message has not used the link.
+- The code to type instead of a link is not built. The design recommends "not now", and the owner has
+  not answered.
+
+In copies of the built files, 135 protections were taken out or weakened, one at a time. A test fails for
+123. The other 12 have a second check behind them or only save work or memory.
+
+Root typecheck passed. The full root suite ran twice. In the first run 1,716 of 1,717 tests passed. The
+other one holds that only the two ends of the channel import `seal.ts`, and `enrol-link.ts` did. It now
+derives the two public keys itself, and in the second run all 1,717 passed, 496 of them for `ar11`. The
+two new test files have 39 tests. The dashboard was not touched and its tests were not run.
+
+Not run: a browser, a real passkey, a phone, the real credential store, Windows, and a hostile relay. The
+test on the real channel uses the handshake of an enrolled browser, because that of an enrolment
+does not exist yet.
+
+Owed by later steps of #49:
+
+- Step 4b: `revoke` and `remove` need nothing for an enrolment. A changed page address has to call
+  `guard.rise()`, which ends one. The time of a removal still needs the check `wholeTime`, also when it
+  comes from a replacement.
+- Step 5: the local route calls `start`, `show`, `confirm` and `cancel`. It asks `show` once a second and
+  shows the link only from the answer of `start`.
+- Step 6: the page counts 120 seconds for each question and connects again when they are over. A late
+  answer ends the enrolment. It shows its fingerprint only after `enrol_wait`.
+- Step 7: the handshake with the key that `meet` gives, the list of knocks from `digests` and the state,
+  and `enrolments.stop()` before `browsers.stop()`. Whoever makes the state joins `onLost` and `onProven`.
+- Step 9: the messages, the two labels, the fingerprint and the form of the link belong in the protocol.
+
+Next permitted step: step 4b, after the review of this one.
