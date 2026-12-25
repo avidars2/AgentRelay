@@ -108,9 +108,9 @@ async function listen($) {
       let result = null
       mine.calls = mine.ticks
       try { result = await $.mcp.call(link.server, 'listen', {}) } catch { /* Cut off, or no such tool. */ }
-      if (isListening(result)) joined = true
-      // Listening ended for good. When it begins again, the chat gets its role prompt anyway.
-      else if (current === mine && isOurs(result)) joined = false
+      // Not from a call that was given up. A newer one may know that listening ended for good.
+      // When it begins again after that, the chat gets its role prompt anyway.
+      if (current === mine && isOurs(result)) joined = isListening(result)
       const overdue = current !== mine || mine.ticks >= LIMIT
       if (overdue && result && !isOurs(result)) pause = STUCK
       else if (!overdue) pause = 0

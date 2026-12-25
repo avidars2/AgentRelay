@@ -857,12 +857,44 @@ async function owed(t: TestContext, options: object = {}) {
   abort.abort();
   await first;
   await until(() => service.calls("stop").length === 1, "its end");
+  const { length } = service.calls("hello");
   service.text(fingerprint, "Hello");
+  // The connector asks at once for which session that was.
+  await until(() => service.calls("hello").length > length, "that question");
   service.order.hang = "";
   service.order.waitMs = 40;
   service.order.asked = true;
   return { service, own, fingerprint };
 }
+
+test("a late notice belongs to the session of its wake, also when the chat had not heard of that one", async t => {
+  const cases = {
+    // The first one ended while nobody listened, and the connection stayed.
+    "a new session": (service: Awaited<ReturnType<typeof fakeChatService>>, fingerprint: string) => service.renew(fingerprint),
+    "a hello that failed": (service: Awaited<ReturnType<typeof fakeChatService>>) => { service.order.refuse.set("hello", "rate"); }
+  };
+  const heard: [string, string][] = [];
+  for (const [what, before] of Object.entries(cases)) {
+    const { service, own, fingerprint } = await joined(t, antigravity);
+    if (what === "a new session") await own.ok("status");
+    before(service, fingerprint);
+    const abort = new AbortController();
+    const first = own.call("listen", {}, undefined, abort.signal).catch(() => null);
+    await until(() => service.calls("wait").length === 1, "the wait");
+    service.order.refuse.clear();
+    service.order.hang = "stop";
+    abort.abort();
+    await first;
+    await until(() => service.calls("stop").length === 1, "its end");
+    service.text(fingerprint, "Hello");
+    service.order.asked = true;
+    const next = own.call("listen");
+    const { length } = service.calls("wait");
+    const said = await Promise.race([next.then(({ text }) => text), until(() => service.calls("wait").length > length, "another wait").then(() => "it waits again")]);
+    heard.push([what, said]);
+  }
+  assert.deepEqual(heard, Object.keys(cases).map(what => [what, notice]));
+});
 
 test("a late notice is held while everything is frozen or the agent is paused, and given after it", async t => {
   for (const held of ["frozen", "held"]) {
@@ -873,9 +905,36 @@ test("a late notice is held while everything is frozen or the agent is paused, a
     const { length } = service.calls("hello");
     await until(() => service.calls("hello").length >= length + 3, "a few looks");
     assert.equal(said, undefined, held);
+    // With again the service would count a second wake for the same message after the resume.
+    assert.ok(service.calls("wait").slice(1).every(({ again }) => again === false), held);
     service.order.held = null;
     assert.equal(await next, notice);
   }
+});
+
+test("a late notice that is dropped lets the service tell of the message again, also with an older dashboard", async t => {
+  const { service, own } = await owed(t);
+  service.order.held = "frozen";
+  const next = own.call("listen");
+  const from = service.calls("wait").length;
+  await until(() => service.calls("wait").length >= from + 2, "waits that hold it");
+  assert.equal(service.calls("wait").at(-1)!.again, false);
+  // Its answers have neither field.
+  service.order.extra = { held: undefined, waiting: undefined };
+  await until(() => service.calls("wait").at(-1)!.again === true, "a wait that may be told again");
+  service.order.asked = false;
+  assert.equal(await next.then(({ text }) => text), notice);
+  assert.equal(service.calls("wait").at(-1)!.again, true);
+
+  // The same from the first look on.
+  const old = await owed(t);
+  old.service.order.extra = { held: undefined, waiting: undefined };
+  const before = old.service.calls("wait").length;
+  const later = old.own.call("listen");
+  await until(() => old.service.calls("wait").length >= before + 2, "the next waits");
+  assert.ok(old.service.calls("wait").slice(before).every(({ again }) => again === true));
+  old.service.order.asked = false;
+  assert.equal((await later).text, notice);
 });
 
 test("a late notice waits while the sender is paused, and comes once after it", async t => {

@@ -261,7 +261,7 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     // Stopped again, or started again by this action. A resume of everything and work
     // without the operator start all chains.
     if (intent.kind === "freeze" || (intent.kind === "unattended" && intent.hours !== null)) forgive();
-    if (intent.kind === "pause" && intent.paused) forgive(intent.agentId);
+    if (intent.kind === "revoke" || (intent.kind === "pause" && intent.paused)) forgive(intent.agentId);
     const summary = done.summary + follow(intent.operationId, effectOf(intent, done.primary));
     tell(() => options.invalidate());
     return confirmed(intent, summary, false);

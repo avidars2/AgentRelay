@@ -482,14 +482,16 @@ test("a chat that heard that its working session has ended is told when the oper
   // One that has not ended has nothing new to say.
   await extend();
   assert.equal(kindOf(await sable.call("inbox")), "-");
-  // By a refusal, and by the end of a wait that hands messages over.
-  for (const hears of ["inbox", "wait"] as const) {
+  // By a refusal, by the end of a wait that hands messages over, by the end of a listen, and
+  // without a word, because it made no call meanwhile.
+  for (const hears of ["inbox", "wait", "listen", "nothing"] as const) {
     f.time.advance(30 * minute - 1_000);
-    const wait = hears === "wait" ? sable.start("wait") : null;
+    const wait = hears === "wait" ? sable.start("wait") : hears === "listen" ? sable.start("wait", { handover: false }) : null;
     await settle();
     f.time.advance(1_000);
     if (wait) assert.equal((await wait.answer()).end, "expired");
-    else assert.equal((await sable.call("inbox")).error, "expired");
+    else if (hears === "inbox") assert.equal((await sable.call("inbox")).error, "expired");
+    else await settle();
     await extend();
     const answer = await sable.call("inbox");
     assert.deepEqual([kindOf(answer), answer.role && "workingSession" in answer.role && answer.role.workingSession], ["prompt", workingSession], hears);

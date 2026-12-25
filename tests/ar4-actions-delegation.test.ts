@@ -353,6 +353,9 @@ test("an old repeat starts no chains again after the operator did something else
   }
   const pause = (agentId: string) => ({ kind: "pause", agentId, paused: true });
   assert.equal(await overtaken(unpause, [pause(f.builder)]), 0);
+  // Its access was taken away, in a workspace that goes on.
+  assert.equal(await overtaken({ ...unpause, agentId: f.reviewer }, [{ kind: "revoke", agentId: f.reviewer }]), 0);
+  assert.equal(await overtaken(unpause, [{ kind: "revoke", agentId: f.lead }]), 1);
   // Another agent, or something else, takes nothing back.
   assert.equal(await overtaken(unpause, [pause(f.spare), { kind: "unattended", hours: null }]), 1);
   assert.equal(await overtaken(resume, [pause(f.builder)]), 1);

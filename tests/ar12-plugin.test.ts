@@ -94,6 +94,19 @@ test("a chat that listens is told of a compaction also during its first call, an
   assert.equal(await carries(), false);
 });
 
+test("a call that was given up says nothing about a chat whose listening ended for good meanwhile", async () => {
+  const ends: ((result: Result) => void)[] = [];
+  const c = await client(() => new Promise(done => { ends.push(done); }));
+  await c.tick(100);
+  assert.equal(ends.length, 2);
+  ends[1]!(says("AgentRelay: listening ended. The operator revoked this agent."));
+  await settle(5);
+  ends[0]!(says("AgentRelay: nothing waits yet."));
+  await settle(5);
+  await c.compact();
+  assert.doesNotMatch(JSON.stringify(await c.prompt()), /this conversation was shortened/);
+});
+
 test("a prompt that was dropped does not take the line from a later one that carries it", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   let enter = (_: object) => {};
