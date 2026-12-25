@@ -7,9 +7,14 @@ enrolment, the threats and the checklist.
 
 **Status.** Avi made decisions 1 to 12 on 23 December 2026. On 24 December he
 put AR12 before AR11, and on 25 December he allowed items 11.1 and 11.2 to start
-before the AR12 gate. That does not open the milestone. Nothing of the relay,
-the enrolment or the remote role is built. His review of this record is still to
-come, and [some points](#open) wait for his answer.
+before the AR12 gate. Later that day he accepted AR12 for macOS and opened AR11.
+He allowed 11.3 and 11.4 to be designed and built on the branch `epic/ar11`.
+Item 11.4 is built on the orchestrator's recommendations for the open points it
+needs, each marked as an assumption. He confirms or changes them later, and what
+he changes is redone. Items 11.5 to 11.8, any deployment and a merge into main
+need him. Nothing of the relay, the enrolment or the remote role is built yet.
+His review of this record is still to come, and [some points](#open) wait for
+his answer.
 
 ## In short
 

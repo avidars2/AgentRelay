@@ -174,12 +174,13 @@ AR7. The operator reaches the dashboard from a browser outside the home network,
 through a relay that he runs. An enrolled browser stays signed in, and working
 sessions can be extended from there.
 
-The owner opened AR11 on 25 December 2026, after he accepted AR12 for macOS, and
-allowed 11.3 to start. Before that, on the same day, 11.1 and 11.2 were built as
-an early start on the branch `epic/ar11`. Work stays on that branch, nothing is
-deployed, and nothing is merged into main without him. The
-[open points](adr/0003-remote-operator-access.md#open) are his to settle before
-11.4, 11.5 and the rest of 11.6.
+The owner opened AR11 on 25 December 2026, after he accepted AR12 for macOS.
+Only 11.3 and 11.4 may be built now, on the branch `epic/ar11`. Before that, on
+the same day, 11.1 and 11.2 were built there as an early start. Item 11.4 is
+built on the orchestrator's recommendations for the
+[open points](adr/0003-remote-operator-access.md#open) it needs, each marked as
+an assumption that the owner confirms or changes later. Items 11.5 to 11.8, any
+deployment and a merge into main need him.
 
 - [ ] **11.1** #46 record the decisions and update the architecture text.
 - [ ] **11.2** #47 separate the view, the actions and the sign-in from HTTP,
