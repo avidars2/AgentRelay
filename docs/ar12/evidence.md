@@ -11,7 +11,7 @@ later is in [a part of its own](#after-fc35e62).
 - **In the VS Code panel the owner tried the built parts once**, between a Claude Code chat and a Codex
   chat and with an earlier state. Each was woken by a message of the other. Nothing is recorded about a freeze.
   See [his first try](#the-owners-first-try-in-the-vs-code-panel).
-- **In terminal sessions the built wake works in all three clients.** In a first run the plugin
+- **In terminal sessions the built wake-up works in all three clients.** In a first run the plugin
   did not load in Claude Code, and turns were spent with no message waiting. Fixes followed. In a
   [second run](#the-built-wake-second-run) the plugin loaded as it is installed, all three clients were
   woken, and none started a turn without a message. In a third run a Claude Code chat and a Codex chat
@@ -65,11 +65,11 @@ MCP clients, a stand-in for the Codex program and the clock are simulated.
 1. A Codex chat and a Claude Code chat join. Without a working session, and then without a role communication limit,
    they cannot write.
 2. Each writes to the other while that one is idle. Codex is woken by its program,
-   Claude Code by the mod. Each gets the fixed notice, reads, and the wake counts as read.
+   Claude Code by the mod. Each gets the fixed notice, reads, and the wake-up counts as read.
 3. They answer each other until the chain ends at 10 messages. "Let them go on" lifts it.
-4. One agent writes 30 messages and reaches its own limit. The hourly limit of wakes refuses.
+4. One agent writes 30 messages and reaches its own limit. The hourly limit of wake-ups refuses.
    The test sets 10 and 30 itself. A new workspace starts at 50 and 200.
-5. "Freeze all" stops messages and wakes. After a resume a message arrives again.
+5. "Freeze all" stops messages and wake-ups. After a resume a message arrives again.
 
 To see that it fails when a step breaks, 14 single faults were put into a copy of the
 build, one at a time: no role communication limit needed, Codex never started, the listening chat never told,
@@ -198,10 +198,10 @@ is still the same agent, because the client keeps the connector.
 - The page shows the count for each agent and day: `dashboard/src/features/agents/chats.test.tsx`,
   "wakes are one line for each day and route, newest first"
 
-**Partly covered.** The service counts the wakes that it asks for, and not a turn that a client starts by
-itself. The first run with real clients had such turns, the second had none. All agents together may have 100 wakes
+**Partly covered.** The service counts the wake-ups that it asks for, and not a turn that a client starts by
+itself. The first run with real clients had such turns, the second had none. All agents together may have 100 wake-ups
 in an hour at the start. A message of the operator, and a look at the inbox once in ten minutes, get through at a limit and are counted
-too, so the count can go above it. The service counts wakes and cannot see what a turn costs.
+too, so the count can go above it. The service counts wake-ups and cannot see what a turn costs.
 
 ### Waking the wrong chat
 
@@ -258,7 +258,7 @@ build does not know the rule, see the [guide](guide.md#before-you-stop-the-new-v
 - wake: "a program that fails or hangs proves nothing and is not run again for the same text"
 
 **Partly covered.** No client tells the service about a Stop. The page can only say that a
-wake was not read, not why. In a terminal session Esc held back the notice in Claude Code until
+wake-up was not read, not why. In a terminal session Esc held back the notice in Claude Code until
 the user wrote again. A notice that the mod holds back may be submitted after the
 operator froze the workspace, because the mod does not hear of that.
 
@@ -376,7 +376,7 @@ script that writes its own frames. What it can still do is in
 - own: "freeze and pause on either computer hold his text, and one that looks like a password never leaves"
 - own: "a text with a password that he confirmed by role never crosses, also when the role goes there while it waits"
 
-**Its messages pass a limit too often.** The restarts of chains and the wakes past a limit share one number.
+**Its messages pass a limit too often.** The restarts of chains and the wake-ups past a limit share one number.
 - own: "his text lets stopped chains on the other computer go on, only so often in an hour"
 - own wake: "a lying own computer gets no more than its number out of a chat that calls listen, whatever it sends". The same for `wait` and `inbox`
 - own wake: "a message that restarts chains and wakes past a limit uses one, not two"
@@ -587,8 +587,8 @@ Known. Most are also in [wake.md](wake.md), [connector.md](connector.md) or [fra
   stopped, in the operator's own terminal. There he can still hand a task to such a chat or make it primary.
 - The page says "On another computer" at such a chat, with the name of the machine. A machine chooses its own name.
 
-Three points that stood here are closed. The workspace has a limit of wakes since #84. The dialog of "Freeze all"
-now says that messages and wakes stop too, and the one of "Resume" names the messages that wait.
+Three points that stood here are closed. The workspace has a limit of wake-ups since #84. The dialog of "Freeze all"
+now says that messages and wake-ups stop too, and the one of "Resume" names the messages that wait.
 
 ## Measures
 
@@ -614,7 +614,7 @@ each chat now says what kind it is.
 | **Idle 60 s, 8 joined chats** | 1 | 0 | 0 | 0 | 0 | **0** | 0 | 11.5 | |
 | **Idle 60 s, 11 joined chats, three with the built connector** | 1 | 0 | 0 | 0 | 0 | **0** | 0 | 15.3 | |
 
-The time of a Codex wake ends when the stand-in program has started. The real one was not
+The time of a Codex wake-up ends when the stand-in program has started. The real one was not
 measured.
 
 Beside AR4, whose own measures were run again on this branch:
@@ -629,7 +629,7 @@ Beside AR4, whose own measures were run again on this branch:
 | Send at the limit of 250 tasks | 422 | 429 | 3 |
 
 So an action that has nothing to do with chats takes 7 statements more than when AR4 was
-measured. A wake adds about 180 statements and one transaction to a message.
+measured. A wake-up adds about 180 statements and one transaction to a message.
 
 Memory: the service had 20 MiB of heap and 91 to 107 MiB resident, no more than in AR4. **Each connector
 is a process of about 70 MiB**, one for each chat. One that only joined used 0.15 s of CPU in the whole run.
@@ -641,7 +641,7 @@ moves the clock and counts. Codex, Claude Code and Antigravity chats, one withou
 and two tabs are connected.
 
 - **Chats that joined and do not listen: nothing.** No statement and no frame in five hours.
-- One hour after a wake there is one look of 60 statements and one update for each tab,
+- One hour after a wake-up there is one look of 60 statements and one update for each tab,
   because the count of the last hour changes. After that, nothing.
 - **A chat that listens is not silent.** That is every Claude Code chat with the plugin, and
   every Antigravity chat that listens. The page and the other chats get nothing of it, and **no model
@@ -891,7 +891,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 
 - Antigravity with the built parts in the VS Code panel, and for Claude Code and Codex there anything beyond
   [the owner's first try](#the-owners-first-try-in-the-vs-code-panel),
-- what came after `6188d4d`: the total of wakes and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
+- what came after `6188d4d`: the total of wake-ups and the looks at a limit, the longer waiting time, the hours without the operator, a confirmed secret, and
   a Codex program that the service found by itself,
 - of the role prompts, the sentences of #95, a reviewer that names the limit unasked, a promoted orchestrator that directs work, and
   the page's own form by clicks,
@@ -903,7 +903,7 @@ So the [guide](guide.md#back-to-the-version-before-ar12) begins with revoking.
 - an Antigravity chat whose working session ran out and was extended. Its listening has ended by then, and the chat must be
   asked to listen again. That follows from the code,
 - the install for one user, the task tools and `report_usage`,
-- the limits of chains and "Let them go on", and the hourly limit of wakes,
+- the limits of chains and "Let them go on", and the hourly limit of wake-ups,
 - a window reload and a resume, and the question before `inbox` when it is not allowed,
 - an outage of the service longer than about a minute,
 - a message exactly between two calls of `listen` in Claude Code, and a message during a long turn there,
@@ -925,10 +925,10 @@ Mac with Windows, an older AgentRelay on the other side, a real crash or power l
 with a real chat of another computer.
 
 **Versions:** only those above. Codex was an alpha. The plugin uses `$.prompt.submit` and
-`$.mcp`, and the wake uses `codex queue`. An update of a client can change them.
+`$.mcp`, and the wake-up uses `codex queue`. An update of a client can change them.
 
-**Time:** the longest idle time before a wake was almost four hours in the panel, with the test
-kit, and about twelve minutes with the built wake. Hours with the built wake, a night and a sleeping computer were not tried. A message fails after two
+**Time:** the longest idle time before a wake-up was almost four hours in the panel, with the test
+kit, and about twelve minutes with the built wake-up. Hours with the built wake-up, a night and a sleeping computer were not tried. A message fails after two
 hours unless the operator sets more, 48 at most. At the start value one that is written in the evening is gone in the morning.
 
 **Length of use:** no store was used for days. `dash_wakes` is never shortened.
@@ -938,16 +938,16 @@ hours unless the operator sets more, 48 at most. At the start value one that is 
 1. A Claude Code chat and a Codex chat in the VS Code panel join, and each is woken by a
    message of the other while idle. Both messages are seen in the dashboard, and "Freeze all" stops a new one.
    This spends turns of both subscriptions. In terminal sessions all of
-   that worked with the built parts. In the panel he saw one wake in each direction in his first try, with an earlier state. Nothing is recorded there about the freeze.
+   that worked with the built parts. In the panel he saw one wake-up in each direction in his first try, with an earlier state. Nothing is recorded there about the freeze.
 2. In the panel: a window reload, Stop and then a message, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
-4. The wake after hours of idle time, with the built parts. Only the test kit was tried for that long.
+4. The wake-up after hours of idle time, with the built parts. Only the test kit was tried for that long.
 5. Messages between two real computers, with a person at each of them.
 6. AR12 on Windows. That follows after the gate and does not hold AR12 back. What Linux needs is open.
-7. Whether one closed agent goes on holding back all Codex wakes for ten minutes after a restart.
+7. Whether one closed agent goes on holding back all Codex wake-ups for ten minutes after a restart.
 
 On 24 December 2026 he decided three points that stood here. Claude Code after `/clear` stays the same agent. The workspace has a
-total of wakes, 100 an hour at the start. How long a message waits is a setting of his, from 1 to 48 hours.
+total of wake-ups, 100 an hour at the start. How long a message waits is a setting of his, from 1 to 48 hours.
 
 ## The gate
 
@@ -961,5 +961,5 @@ was with an earlier one. So no line is met yet.
 | The owner gives each a working session | **Not met.** The same |
 | He sends from one to the other while both are idle | **Not met.** Worked in his first try. In terminal sessions it was shown [in both directions](#claude-code-and-codex-each-woken-by-the-other), with times |
 | He sees both messages in the dashboard | **Not met.** He saw the question there in his first try. In the terminal run the page showed both messages as delivered, in a headless browser of the tester |
-| He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. There a freeze held messages and wakes of this pair, and each chat was woken once after the resume |
+| He stops it with freeze | **Not met.** Shown with simulated clients, and in terminal sessions with real ones. There a freeze held messages and wake-ups of this pair, and each chat was woken once after the resume |
 | He records acceptance | Only the owner |

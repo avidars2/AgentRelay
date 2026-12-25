@@ -30,7 +30,7 @@ The bar at the top has the preview controls:
 | --- | --- |
 | Design | Switches between A Command Center, B Workspace, C Mission Control and D Catch-up. The section, filters and message drafts stay. |
 | Scenario | Loads one of ten situations: Normal day, Overnight, Build failure, Quota exhausted, Laptop offline, Approvals pending, Conflicting instructions, Completed, Joined chats and Paired computers. |
-| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. In Joined chats also a message between the two chats, a refused wake and a chat that looks. |
+| Simulate | Causes an event, such as a machine that disconnects, a lost reply or a machine that shows another key. In Joined chats also a message between the two chats, a refused wake-up and a chat that looks. |
 | Reset | Restores the scenario as it was at the start. |
 
 The address holds the design, section and scenario, for example
@@ -87,10 +87,10 @@ client. The page then shows, for each chat,
 
 - what it says about its client and folder, before you start a working session,
 - how a message reaches it, or why it is not woken now,
-- how many messages wait, and its wakes of the last days with their outcome.
+- how many messages wait, and its wake-ups of the last days with their outcome.
 
 "Waking and chains" in Agents has the switch for all chats, the limit of a chain and
-"Let them go on". Each agent has a switch and a limit of its own. A wake is a model
+"Let them go on". Each agent has a switch and a limit of its own. A wake-up is a model
 turn on the subscription of that client.
 
 The scenario "Joined chats" of the preview shows all of it with invented data. The

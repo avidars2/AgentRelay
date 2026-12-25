@@ -142,7 +142,7 @@ What was tried is in the [evidence](ar12/evidence.md).
   last after about 3.5 idle hours in Claude Code and almost four in Codex and
   Antigravity. The owner then saw a Claude Code chat and a Codex chat wake each other there once with the built parts.
   Stop, a window reload and `/clear` in the panel are not proven, and
-  neither are hours of idling with the built wake.
+  neither are hours of idling with the built wake-up.
 - [ ] **12.2** #59 record the decisions and update the architecture text.
 - [ ] **12.3** #60 carry messages for chats in the service, and between agents by role communication
   limit, with states, limits and freeze.
