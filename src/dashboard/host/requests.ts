@@ -1,7 +1,8 @@
 import { z } from "zod";
-import type { HistoryPage, Outcome } from "../../../dashboard/src/contracts.js";
+import type { HistoryPage, Outcome, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin, ActionProvider, ProofNote, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { isRefusal } from "../../../dashboard/src/shared/remote-role.js";
 import type { Session } from "./sessions.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -15,6 +16,15 @@ export type Proof = ProofNote & { readonly [mark]: true };
 // that the action layer gets. Null: the action came without a proof. A rule must refuse a
 // proof that it did not verify, or the receipt names one that nobody gave.
 export type MayAct = (input: object, session: Session, proof: Proof | null) => boolean;
+// What to tell about a refused action, asked only after mayAct said no. Null: the general sentence.
+export type Why = (input: object, session: Session, proof: Proof | null) => string | null;
+// What leaves for a remote browser in place of the view, of a history page and of the answer of
+// an action. It is all of these or none.
+export type RemoteSent = {
+  view(view: WorkspaceView): WorkspaceView;
+  page(page: HistoryPage): HistoryPage;
+  answer(outcome: Outcome): Outcome;
+};
 
 const historyQuery = z.strictObject({
   search: z.string().max(200).optional(),
@@ -42,9 +52,13 @@ export function parseBody(bytes: Buffer, limit: number): Body {
 // not a request that the service follows any further, so HTTP closes the connection.
 export type Answer = { status: number; body: Outcome | HistoryPage | { error: string }; last?: true };
 
+// A search looks into the stored text, so its hits would tell what the mask of a remote browser
+// hides. The field alone is too much, also when it is blank.
+const asksSearch = (fields: ReadonlyMap<string, string>) => fields.has("search");
+
 const denied = (message: string): Outcome => ({ status: "denied", code: "invalid", message });
-const notAllowed = (): Answer => ({ status: 403,
-  body: { status: "denied", code: "forbidden", message: "This action is not allowed from here. This attempt did nothing." } });
+const notAllowed = (message = "This action is not allowed from here. This attempt did nothing."): Answer =>
+  ({ status: 403, body: { status: "denied", code: "forbidden", message } });
 const unknown = (message: string): Outcome => ({ status: "unknown", message });
 
 const proofNote = z.object({ method: z.enum(["passkey", "password"]), at: z.number() });
@@ -64,12 +78,16 @@ export function createRequests(options: {
   // Whether this session may ask here now.
   holds(session: Session): boolean;
   mayAct: MayAct;
+  // Absent: every refusal is the general sentence.
+  why?: Why;
+  // Absent: everything leaves as it is, for the page at this computer.
+  sent?: RemoteSent;
   state: StateProvider;
   actions: ActionProvider;
   timers: Timers;
   actionMs: number;
 }) {
-  const { holds, mayAct, state, actions, timers } = options;
+  const { holds, mayAct, why, sent, state, actions, timers } = options;
   const ended = (): Answer => ({ status: 401, body: { error: "session" }, last: true });
 
   // What the receipt will say about this action, or null when it may not run. A rule that is
@@ -87,6 +105,17 @@ export function createRequests(options: {
     }
   }
 
+  // Only a fixed sentence is passed on. Anything else, a throw and a promise give the general one.
+  function refusal(input: object, session: Session, proof: Proof | null): Answer {
+    try {
+      const said: unknown = why && holds(session) ? why(input, session, proof) : null;
+      if (said instanceof Promise) said.catch(() => {});
+      return isRefusal(said) ? notAllowed(said) : notAllowed();
+    } catch {
+      return notAllowed();
+    }
+  }
+
   // No answer in time is reported as unknown, never as a refusal.
   function decide(input: object, session: Session, proof: Proof | null, onGone: (stop: () => void) => void): Promise<Answer> {
     return new Promise(resolve => {
@@ -97,8 +126,9 @@ export function createRequests(options: {
         // The last look, after every wait. Put nothing that waits between it and the action.
         if (!holds(session)) return ended();
         const origin = allow(input, session, proof);
-        if (!origin) return notAllowed();
-        return { status: 200, body: await actions.submit(input, origin) };
+        if (!origin) return refusal(input, session, proof);
+        const outcome = await actions.submit(input, origin);
+        return { status: 200, body: sent ? sent.answer(outcome) : outcome };
       }).then(resolve, () => resolve({ status: 500, body: unknown("The service could not confirm the action.") }))
         .finally(() => timers.clear(timer));
     });
@@ -127,9 +157,11 @@ export function createRequests(options: {
         if (fields.has(name)) valid = false;
         fields.set(name, value);
       }
+      if (sent && asksSearch(fields)) return { status: 403, body: { error: "search" } };
       const parsed = historyQuery.safeParse(Object.fromEntries(fields));
       if (!valid || !parsed.success) return { status: 400, body: { error: "query" } };
-      return { status: 200, body: state.history(parsed.data) };
+      const page = state.history(parsed.data);
+      return { status: 200, body: sent ? sent.page(page) : page };
     }
   };
 }

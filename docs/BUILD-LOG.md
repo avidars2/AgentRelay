@@ -1693,3 +1693,41 @@ The view has no field for a frozen computer yet, so the page calls such a handof
 refuses it. Step 2 adds the field.
 
 Next permitted step: a look at these fixes, then step 2.
+
+## 2026-12-25 · AR11.5 step 2: what a remote browser gets
+
+Scope: section E of the design of #50, on `feat/ar11-50-step2-sent`, for `epic/ar11`. Nothing in the
+program turns remote access on.
+
+- `dashboard/src/shared/remote-view.ts` lists every field of the view, of a history entry and of the
+  answer of an action. Each is sent, masked, sent as it is or left out. A field that is added to
+  the contract without a decision stops the build, also inside an object or a list.
+- Free texts are masked, a confirmed message among them. Full paths are left out. Of a folder only
+  the last name is sent.
+- The door of the relay applies this to the snapshot, the deltas, the history pages and the answers.
+  The deltas lead from one masked view to the next. The page at this computer gets the same bytes as
+  before.
+- A history query with the field `search` is refused from afar, also when it is blank. Its hits
+  would tell what the mask hides.
+- A text that is too long for the view is never cut inside something that looks like a secret. This
+  is the one change that the page at this computer can see.
+- A refused action hears whether it is only at the machine or needs a proof. A page whose real proof
+  was overtaken by a change of a rule or of the task hears that something changed. Everything else
+  gets the general sentence.
+- The view tells the remote page what each move needs, and has a field for a frozen computer. Nothing
+  fills that field yet, so handing work on from another computer asks for a proof.
+
+The mask knows shapes. It does not stop somebody who can write to an agent from asking it to spell a
+secret in another way.
+
+Checks: both typechecks pass, all 577 `ar11` tests, and all 1,236 unit tests of the dashboard. The full
+root suite passed 1,821 of 1,822 tests, none skipped. The other one, "one message of his pays for one
+call only, also when others stand before it" of AR12, waited too long for an answer while the computer
+was busy. Its file alone passed, 20 of 20. 83 faults were planted one at a time in copies, four of them
+in the contract for the compiler, and 80 were caught. For the other three a second safeguard gives the
+same result.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the remote view in the assembled
+program, because nothing joins them yet.
+
+Next permitted step: the security review of this revision.

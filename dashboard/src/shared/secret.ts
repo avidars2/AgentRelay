@@ -35,6 +35,34 @@ export const masked = (text: string): string =>
 // itself counts too, because the page could not tell the two apart.
 export const isHidden = (text: string | null): boolean =>
   text !== null && (text.includes(maskMark) || masked(text) !== text);
+// Where a text has to end when it is cut at end, so that the cut falls inside none of these
+// shapes. The beginning of a token has no shape any more, so no mask would find it afterwards.
+export function endBeforeSecret(text: string, end: number): number {
+  const found: { from: number; to: number }[] = [];
+  // One shape after the other, each in what the one before has left, as masked() does it.
+  // places: where each character that is left stood in the text.
+  let left = text, places = Array.from({ length: text.length + 1 }, (_, place) => place);
+  for (const { shape } of secretShapes) {
+    let next = "", start = 0;
+    let kept: number[] = [];
+    for (const match of left.matchAll(shape)) {
+      const stop = match.index + match[0].length, from = places[match.index]!;
+      found.push({ from, to: places[stop]! });
+      next += left.slice(start, match.index) + maskMark;
+      kept = kept.concat(places.slice(start, match.index), Array<number>(maskMark.length).fill(from));
+      start = stop;
+    }
+    if (!start) continue;
+    left = next + left.slice(start);
+    places = kept.concat(places.slice(start));
+  }
+  // Again after each step back, because the new end can lie inside another one.
+  for (;;) {
+    const inside = found.find(({ from, to }) => from < end && end < to);
+    if (!inside) return end;
+    end = inside.from;
+  }
+}
 
 // In place of the text, where the page names a message to tell one request from another.
 export const secretMessage = "A message that looks like it holds a secret";

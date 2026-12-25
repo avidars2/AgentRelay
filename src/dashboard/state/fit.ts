@@ -4,12 +4,14 @@
 // 1. The oldest closed tasks leave, then the oldest messages. They count in
 //    omitted and stay readable through history.
 // 2. If that is not enough, the longest texts of the rows that stay are cut.
-//    Each ends with a marker that says how many characters are left out.
+//    Each ends with a marker that says how many characters are left out. A cut
+//    never falls inside something that looks like a secret.
 // 3. If even that is not enough, there is no view. An error says so.
 // An open task and its approval never leave without that error.
 import { isTerminal } from "../../task-lifecycle.js";
 import type { Agent, WorkspaceView } from "../../../dashboard/src/contracts.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import { endBeforeSecret } from "../../../dashboard/src/shared/secret.js";
 
 // Room for the frame around a view, and for the id lists of a delta that
 // replaces every row.
@@ -84,5 +86,8 @@ function shortText(text: string, most: number) {
     // Never end inside a surrogate pair.
     kept = kept.slice(0, Math.floor(kept.length * most / size)).replace(/[\ud800-\udbff]$/, "");
   }
-  return kept === text ? text : `${kept}… [${text.length - kept.length} more characters are not shown]`;
+  if (kept === text) return text;
+  // A remote browser gets this text masked, and that happens after the cut.
+  kept = kept.slice(0, endBeforeSecret(text, kept.length));
+  return `${kept}… [${text.length - kept.length} more characters are not shown]`;
 }

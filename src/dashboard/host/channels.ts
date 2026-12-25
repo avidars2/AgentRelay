@@ -1,7 +1,8 @@
 import { z } from "zod";
+import type { WorkspaceView } from "../../../dashboard/src/contracts.js";
 import type { StateProvider, Transport } from "../../../dashboard/src/live/contracts/service.js";
 import {
-  limits, protocolVersion, type BeatFrame, type ReplyFrame, type RequestFrame, type ServerFrame
+  diff, limits, protocolVersion, type BeatFrame, type ReplyFrame, type RequestFrame, type ServerFrame
 } from "../../../dashboard/src/live/contracts/wire.js";
 import { parseBody, type Answer, type Timers } from "./requests.js";
 import type { Session } from "./sessions.js";
@@ -43,6 +44,8 @@ export type Ways = {
   submit?(session: Session, body: string, onGone: (stop: () => void) => void): Promise<Answer>;
   // Absent: history does not travel this way.
   history?(session: Session, query: string): Answer;
+  // Absent: the view travels as it is.
+  view?(view: WorkspaceView): WorkspaceView;
   // Absent: no heartbeat, so a channel without news stays silent.
   heartbeatMs?: number;
 };
@@ -179,10 +182,22 @@ export function createChannels(options: {
     push(client, data, Buffer.byteLength(data));
   };
 
+  // For a transport with a view of its own: the one that its live clients have. Its deltas lead
+  // from this one to the next.
+  const kept = new Map<Ways, WorkspaceView>();
+  function viewFor(client: Client): WorkspaceView {
+    const { ways } = client, view = state.snapshot();
+    if (!ways.view) return view;
+    const own = ways.view(view);
+    // While others are live it is current. Without one no change has moved it. A client that
+    // joins is not live before it has its snapshot.
+    if (!live().some(other => other !== client && other.ways === ways)) kept.set(ways, own);
+    return own;
+  }
   function snapshot(client: Client) {
     let data: string;
     try {
-      data = text({ type: "snapshot", protocol: protocolVersion, now: clock(), view: state.snapshot() });
+      data = text({ type: "snapshot", protocol: protocolVersion, now: clock(), view: viewFor(client) });
     } catch {
       // A view that cannot be read must cost this client, never the host.
       return dismiss(client, "failed");
@@ -190,14 +205,32 @@ export function createChannels(options: {
     push(client, data, Buffer.byteLength(data));
   }
 
-  // Serialized once, however many clients are open.
-  const stop = state.onDelta(delta => {
+  // Serialized once for each view, however many clients are open.
+  const stop = state.onDelta((delta, view) => {
     const open = live().filter(client => !expired(client));
-    if (!open.length) return;
-    const data = text({ type: "delta", now: clock(), delta });
-    const bytes = Buffer.byteLength(data);
-    for (const client of open) push(client, data, bytes);
+    // Nobody follows it any more, so it would get old. The next one that joins sets it.
+    for (const ways of kept.keys()) if (!open.some(client => client.ways === ways)) kept.delete(ways);
+    for (const ways of new Set(open.map(client => client.ways))) {
+      const mine = open.filter(client => client.ways === ways);
+      let data: string;
+      try {
+        data = text({ type: "delta", now: clock(), delta: ways.view ? nextFor(ways, ways.view(view)) : delta });
+      } catch {
+        // Costs these clients. They connect again and get a new view.
+        for (const client of mine) dismiss(client, "failed");
+        continue;
+      }
+      const bytes = Buffer.byteLength(data);
+      for (const client of mine) push(client, data, bytes);
+    }
   });
+  // Also when nothing but the version is new there. Without it the next one would leave a gap.
+  function nextFor(ways: Ways, next: WorkspaceView) {
+    const last = kept.get(ways);
+    if (!last) throw Error("A live client has no view");
+    kept.set(ways, next);
+    return diff(last, next);
+  }
 
   // Building a snapshot is the most a client can ask for this way. Requests
   // that come during the pause share one snapshot at its end.

@@ -2,7 +2,7 @@ import type { ActionProvider, StateProvider, Transport } from "../../../dashboar
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
 import { createChannels, type Channel, type Connection, type Ways } from "./channels.js";
 import {
-  createRequests, parseBody, type Answer, type Body, type MayAct, type Proof, type Timers
+  createRequests, parseBody, type Answer, type Body, type MayAct, type Proof, type RemoteSent, type Timers, type Why
 } from "./requests.js";
 import { createSessions, type Session, type Wanted } from "./sessions.js";
 
@@ -15,6 +15,11 @@ export type AccessBounds = {
 export type DoorOptions = {
   // Decides about every action of this transport. There is no default.
   mayAct: MayAct;
+  // What a refused action is told. Absent: the general sentence.
+  why?: Why;
+  // What a remote browser gets, see dashboard/src/shared/remote-view.ts. A history query with a
+  // search is then refused. Absent: the view, the history and the answers as they are.
+  sent?: RemoteSent;
   // Whether history may travel in frames. It belongs to viewing. Off unless it is set.
   history?: boolean;
   // How often a channel proves that it is alive. Absent: never.
@@ -78,7 +83,7 @@ export function createAccess(options: {
 
   // One door for each transport. A second one could pass its actions off as those of the first.
   function door(transport: Transport, options: DoorOptions): Door {
-    const { mayAct, heartbeatMs } = options;
+    const { mayAct, why, sent, heartbeatMs } = options;
     if (heartbeatMs !== undefined && !(Number.isInteger(heartbeatMs) && heartbeatMs > 0 && heartbeatMs <= longestWait)) {
       throw Error("The heartbeat must be a whole number of milliseconds above 0.");
     }
@@ -86,9 +91,9 @@ export function createAccess(options: {
     taken.add(transport);
     // After a stop every door refuses everything.
     const holds = (session: Session) => !stopped && session.transport === transport && sessions.holds(session);
-    const { submit, history } = createRequests({ holds, mayAct, state, actions, timers, actionMs: bounds.actionMs });
+    const { submit, history } = createRequests({ holds, mayAct, why, sent, state, actions, timers, actionMs: bounds.actionMs });
     const ways: Ways = {
-      transport, heartbeatMs,
+      transport, heartbeatMs, view: sent?.view,
       // The local page sends its actions over HTTP. Measured before it is copied.
       ...transport !== "local" && { submit: (session, body, onGone) => submit(session,
         Buffer.byteLength(body) > limits.intentBytes ? { status: 413 } : parseBody(Buffer.from(body), limits.intentBytes), onGone, null) },

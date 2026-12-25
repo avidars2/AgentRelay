@@ -137,8 +137,9 @@ export function factsOfView(view: WorkspaceView, now: number): Facts {
       if (!held?.session) return null;
       const machine = view.machines.find(item => item.id === held.machine);
       return held.session.expires <= now || held.session.paused || held.home?.paused === true ||
-        // The view does not say yet that another computer is frozen. The service asks for a proof then.
-        (held.machine !== null && !(machine && (machine.host || (machine.trust === "paired" && machine.connected === true))));
+        // Of another computer only a plain "not frozen" counts. Until the view says it, that is not known.
+        (held.machine !== null && !(machine && (machine.host ||
+          (machine.trust === "paired" && machine.connected === true && machine.own?.frozen === false))));
     },
     limitOf: (from, to) => view.routes.find(rule => rule.from === from && rule.to === to)?.tier ?? null,
     taskOf(id) {
@@ -181,3 +182,19 @@ export const whyMachine: Readonly<Partial<Record<Move, string>>> = {
   role_prompt: words, role_reminder: words,
   deliver: settling, interrupt: settling, retire: settling, verify: settling, resolve: settling, reconcile: settling
 };
+
+// What a refused remote browser is told. Only these sentences leave the service, besides its
+// general one. That one is for everything else: a page that is not signed in, an action that
+// cannot be read, a proof that does not hold.
+const nothing = "This attempt did nothing.";
+export const machineOnly = (move: Move) => `Only at the machine.${whyMachine[move] ? ` ${whyMachine[move]}` : ""}`;
+export const remoteProofNeeded = `This needs your passkey or password. ${nothing}`;
+// A rule or the task is another one than the action names, or than the proof was given for.
+export const changedMeanwhile = `Something changed in the meantime. Look at the latest state, then try again. ${nothing}`;
+// Null for a move that is free: then something else was wrong, and nobody is told what.
+export const remoteRefusalOf = (move: Move): string | null => {
+  const need: Need | undefined = remoteNeeds[move];
+  return need === "machine" ? `${machineOnly(move)} ${nothing}` : need === "proof" ? remoteProofNeeded : null;
+};
+const refusals: ReadonlySet<unknown> = new Set([changedMeanwhile, ...(Object.keys(remoteNeeds) as Move[]).flatMap(move => remoteRefusalOf(move) ?? [])]);
+export const isRefusal = (text: unknown): text is string => refusals.has(text);
