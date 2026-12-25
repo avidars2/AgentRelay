@@ -1355,24 +1355,61 @@ A right password that is not looked at, because another one of that browser wait
 already, gets the same refusal as a wrong one. The page cannot tell the two apart. Step 6 has
 to choose its words for that.
 
-In copies of the built files, 141 protections were taken out or weakened, one at a time. A test
-failed for 96, and for 19 more after tests were added. Four of the other 26 are caught by the
-tests that read the sources. The remaining 22 have a second check behind them, only free
-memory, or cannot be reached. The report of the step names them.
+A security review and Gemini then read step 3. The review also ran 5,000 random sequences against
+a model of its own. It found no way to a session, a view or an action that the rules do not
+allow, and no session that outlived an end of access. What changed after the two:
 
-Root typecheck passed. The full root suite ran once and all 1,612 tests passed. The two new test
-files of this step have 41 tests. The dashboard was not touched and its tests were not run.
+- A page that ends under its first message, because its line broke or too much waits on it, gets
+  no session, no place at the door and no other timer. Before, four such lines could take the
+  places of a browser until its session ended. When the door or the first view throws, the
+  session that was begun for this page ends too.
+- "Revoke all" from a page whose 30 days have just ended is handed on. Before, the page only
+  heard `expired`. The session ends in the same turn all the same.
+- Four pages that end because their time is over make room for the next one in that turn.
+- A browser has eight lines at most, those that are ending included. `channel.md` has the same
+  number for one knock, but a hostile relay need not keep to it.
+- A clock that gives no whole number stores no time. A row with such a time could not be read
+  again, so remote access stayed closed after a restart. The clock of the computer gives none.
+- Five tests claimed more than they checked. The one for a restart now starts the service again.
+
+The clocks stay as they are, and this is what they do. The last use is written at most once a
+minute, and an open page sends a text every 20 seconds. So while a browser is in use, its clock
+can go back by up to about six minutes and twenty seconds over a restart without being noticed.
+For a browser that nobody used, it is as long as it was not used. While the service runs, the
+steady clock ends the 30 days in every case. The owner has not seen this yet.
+
+In copies of the built files, 160 protections were taken out or weakened, one at a time, 19 of
+them new after the reviews. A test that runs the code fails for 137, all 19 included. One more is
+caught by the tests that read the sources. The remaining 22 have a second check behind them,
+only free memory, or cannot be reached. The report of the step names them.
+
+Root typecheck passed. With `epic/ar11` merged, the full root suite ran once and all 1,676 tests
+passed, 455 of them for `ar11`. The two new test files of this step have 48 tests. The dashboard was
+not touched and its tests were not run.
 
 Not run: a browser, a real passkey, the real credential store, Windows, and a hostile relay,
-which does not exist before step 7. No one has reviewed this step yet.
+which does not exist before step 7. The changes after the reviews have had no review of their own.
 
 Owed by later steps of #49:
 
 - Part 3: the connection that `browsers.ts` is given. It starts the first view when it is that
   page's turn, and closes the old page before a new one takes its place.
-- Step 4a: enrolment has its own way in and adds its messages to the list in `waiting.ts`.
+- Step 4a: enrolment has its own way in and adds its messages to the list in `waiting.ts`. Its
+  arrival also stops when the first message has ended the line, and gives back what it took when
+  something throws. There are at most eight enrolled browsers, because there are eight places for
+  sessions, and a session stays when the last page closes. A ninth would hear `busy` for up to 30
+  days. `link_used_twice` has no browser, so five entries in the log stand for all strangers. If
+  more must be seen, they have to be counted.
 - Step 4b: the answer to "Revoke all" from a page, for which there is a place now, and removal.
-- Step 6: the pages for a locked browser and for each reason that ends a page.
+  The request can also come from a page whose sign-in has just ended, so it does not show that the
+  browser is signed in. The answer can come after the line has ended, and a `say` that returns
+  does not show that it was sent. The revoke needs a test with a page over its queue bound and
+  one with a page that never reads.
+- Step 6: the pages for a locked browser and for each reason that ends a page. The words for a
+  refusal have to fit a wrong password and one that was not looked at. Only the time that the
+  answer takes tells them apart.
+- Step 7: the assembly gives `takeDoor` the relay door of the host without a wrapper, and a source
+  test says so.
 - Steps 7 and 8: the same ends of access against a hostile relay.
 
-Next permitted step: a security review of step 3.
+Next permitted step: a look at the changes after the reviews, then step 4a.
