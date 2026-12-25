@@ -13,6 +13,9 @@ export function ownStatus({ name, own, trust, connected }: Machine): OwnStatus |
   if (!own.here) return { label: "Marked there only", tone: "warn",
     detail: `${name} says that its operator marked this computer as his own. That alone allows nothing here. ` +
       "Mark it here too only if you set that mark yourself." };
+  // Another key was shown for it while it is not connected.
+  if (trust !== "paired") return { label: "Marked here", tone: "warn",
+    detail: `${name} is not trusted now, so your mark allows nothing. Decide about its key first, or remove the mark.` };
   if (own.counts) return { label: "Your own computer", tone: "ok",
     detail: "Marked on both. A chat with a working session on one computer is an agent on the other as well." };
   if (own.there) return { label: "Marked on both", tone: "neutral", detail: "The two computers are still telling each other. It counts in a moment." };

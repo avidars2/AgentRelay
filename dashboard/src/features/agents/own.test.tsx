@@ -43,6 +43,10 @@ test("each state of the two marks has its own words", () => {
   expect(at(true, true, true)).toMatchObject({ label: "Your own computer", tone: "ok" });
   expect(at(true, null)!.detail).toContain("older AgentRelay");
   expect(at(true, null, false, false)!.detail).toContain("not connected");
+  // Another key was shown while it is away. The mark stays, and says nothing of a sync or a link.
+  for (const there of [null, true]) expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "changed", connected: false,
+    own: { here: true, there, counts: false, agreed: true } })).toMatchObject({ label: "Marked here", tone: "warn",
+    detail: expect.stringContaining("is not trusted now, so your mark allows nothing") });
   expect(ownStatus({ ...machineOf(fixture(own), "mobile"), trust: "revoked", own: { here: false, there: true, counts: false, agreed: false } })).toBeNull();
 });
 

@@ -6,7 +6,7 @@ import type {
 import { limits } from "../live/contracts/wire";
 import { ownOperator } from "../shared/elsewhere";
 import { clockFrom } from "../shared/format";
-import { held } from "../shared/held";
+import { endedOf, held } from "../shared/held";
 import { reachOfYours } from "../shared/own-text";
 import { agreed, reportOwn } from "./own";
 import { need, type Meta, type State } from "./types";
@@ -87,7 +87,7 @@ const waits = (reason: string): Stop => ({ state: "queued", reason });
 export function deliveryBarrier(view: WorkspaceView, agent: Agent, sender?: string): Stop | null {
   if (!agent.messaging.available) return { state: "unsupported", reason: agent.messaging.reason };
   if (!agent.session) return { state: "failed", reason: `${agent.name} no longer has access.` };
-  if (!isActive(view, agent)) return { state: "unsupported", reason: held.ended };
+  if (!isActive(view, agent)) return { state: "unsupported", reason: endedOf(agent) };
   if (view.frozen) return waits(held.frozen);
   if (agent.session.paused) return waits(held.paused);
   if (isOutOfUsage(agent)) return waits(held.usage);
@@ -178,7 +178,7 @@ export function reportReach(state: State) {
     const mine = agreed(state, agent.machine);
     Object.assign(agent, { claims: isReachable(view, agent) ? { ...claims } : null, reach: null, wake: null, textsWaiting: 0,
       messaging: isActive(view, agent) && mine ? { available: true }
-        : { available: false, reason: isActive(view, agent) ? ownOperator : held.ended } });
+        : { available: false, reason: isActive(view, agent) ? ownOperator : held.over } });
   }
   if (view.waking) view.waking.total = totalOf(state);
   for (const agent of view.agents) {
