@@ -511,9 +511,9 @@ the upgrade, in this order. So no stranger holds a socket while the relay waits 
 | C5 | This challenge was not used |
 
 A challenge is remembered as used when C0 to C5 have passed, also if the answer is then 409, and
-until its end. Only an answer of 429 leaves it unused. One that failed a check is not remembered, or strangers could fill the relay's
-memory. C5 and the remembering are one step with no wait between them, so the same claim sent
-twice at once gives one place.
+until its end. Only an answer of 429 leaves it unused. One that failed a check is not remembered,
+or strangers could fill the relay's memory. C5 and the remembering are one step with no wait
+between them, so the same claim sent twice at once gives one place.
 
 A room takes 8 right claims at once and one more for every 5 seconds. Beyond that the answer is 429,
 nothing is remembered, and the present holder stays. Like a claim that never reached the relay, such
@@ -529,7 +529,7 @@ most 14 challenges of one room are remembered at any time, and one place taken m
 | 403 | C0, C1 or C4 failed | Reports that the room was refused, and waits a minute |
 | 401 | C2, C3 or C5 failed | Asks for a new challenge after its usual wait, which begins at one second |
 | 409 | All checks passed, but another process holds the room and the claim has no takeover | Waits as a replaced service does |
-| 429 | All checks passed, but there were too many right claims for this room | Its usual wait, as after any other answer |
+| 429 | All checks passed, but there were too many right claims for this room | Asks for a new challenge after its usual wait |
 
 A 401 carries the line `WWW-Authenticate: AgentRelay-Claim`, because HTTP asks for one.
 
@@ -703,6 +703,8 @@ relay does with it is noticed by the sealed frames.
   browsers of one that is gone are closed. So for each of them the service sends its goodbye, then
   `close`, and then the new list. Without the `close` a goodbye has 5 seconds to leave and not 30.
   An `open` that was on its way may still name a digest that is gone. That is no fault.
+- **`admit` and the welcome.** The service sends `admit` before the welcome. A browser answers the
+  welcome at once with its third message, and before `admit` the relay closes it for that with 4103.
 - **Crossing.** The service may name a browser that has ended without its knowing. The relay ignores
   that. A number that it never told the service ends the link.
 - **Faults.** A text message, an unknown kind, a kind of the other side, a wrong length, another
@@ -966,4 +968,4 @@ above.
 | P9 | Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
 | P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms |
 | P11 | Path and form of the answer that gives a challenge, and the target of an upgrade | `/challenge`, 56 raw bytes, and `/` | The design said nothing |
-| P12 | What a refused claim is told | 403, 401 or 409 | One status for all. A service would then wait a minute after a restart of the relay |
+| P12 | What a refused claim is told | 403, 401, 409 or 429. After 429 the service asks for a new challenge after its usual wait | One status for all. A service would then wait a minute after a restart of the relay |

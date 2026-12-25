@@ -1026,7 +1026,8 @@ part of one. What changed:
   without takeover. Now it waits its turn.
 - `stop()` cuts every socket and leaves no timer.
 - Two browsers with many connections could bring down a third with a single large one. All
-  connections of one knock now count together.
+  connections of one knock now count together. It takes at least 8 other knocks to do it now,
+  and the service enrols at most eight browsers in all.
 - What was read before a pause took effect has a limit, and what comes after the end of a
   connection still counts.
 - The test on the imports reads the files with the compiler's parser. It also compares the scripts
@@ -1055,6 +1056,8 @@ Conditions for step 4:
 - `perMessageDeflate: false`, and separate limits for browser and service. `maxPayload` is one byte
   above the relay's own limit, 33,814 and 65,541. So the relay decides, and the code is 4102 or
   4001 and not the 1009 of the library.
+- Test on a real socket that after `pause()` no more messages come than those that were read
+  already. The limit for what one browser has waiting rests on that.
 - Pings never reach the core, so no rate counts them. Step 4 has to bound them itself.
 - A browser that was closed can go on sending for up to 30 seconds, within its rate.
 - `left` runs when the bytes have left, and `closed` when the socket has ended, also after an error.
@@ -1071,7 +1074,12 @@ Conditions for step 5:
 - When a browser has its four places taken, a silent tab is closed for a fifth connection only
   after message 3 and H4. The service sends `close` for the old one, then `admit` for the new one.
 - An `open` with a digest that was just removed is no fault. The service refuses it.
-- After 429 it waits its usual wait.
+- It sends `admit` inside `arrived`, before the welcome. A browser answers the welcome at once, and
+  the relay would close it for a third message before `admit`.
+- After 429 it asks for a new challenge after its usual wait. Repeated 429 without many claims
+  of its own suggests a stolen room key, and the operator is told.
+- Two source tests stop this step on purpose: the ban on importing `relay/src`, and `mayName` in
+  `ar11-remote-state.test.ts`. Both are changed deliberately.
 - It beats every 20 seconds and ends the link after 60 seconds of silence.
 - It ignores numbers that have ended, within the bounds of the design, and refuses an `open` that
   does not grow by one.
