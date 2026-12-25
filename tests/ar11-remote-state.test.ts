@@ -11,6 +11,7 @@ import { inspect } from "node:util";
 import { spawnRun } from "../src/dashboard/devices/credentials.js";
 import { Permit, permitName } from "../src/dashboard/remote/permit.js";
 import { keptEvents, keptRemoved, RemoteRecords, type Browser } from "../src/dashboard/remote/records.js";
+import type { Removed } from "../src/dashboard/remote/state.js";
 import { entryNames, knockOf, pinSealHolds, pinSealOf, sealHolds, sealInput, sealOf } from "../src/dashboard/remote/secrets.js";
 import { addresses, id, keyOf, minute, names, ready, self, world, type Place, type World } from "./ar11-remote-kit.js";
 
@@ -1078,13 +1079,13 @@ test("wait 16: the end of a removal does not take the permit of a later return",
   const later = await ready(t);
   later.failing.add("database");
   const pin = later.hold();
-  const lost = later.state.remove(id(1));
+  const lost = later.state.remove(id(1)) as Promise<Removed>;
   await pin.arrived;
   later.failing.clear();
   later.state.revoke();
   const back = later.state.letBackIn([id(2)]);
   pin.release(true);
-  assert.deepEqual([(await lost)!.database, await back], [true, ok]);
+  assert.deepEqual([(await lost).database, await back], [true, ok]);
   await later.idle();
   assert.equal(later.hasPermit(), true);
   assert.deepEqual(await later.restart(), ok);
@@ -1306,7 +1307,7 @@ test("what is told as saved holds after a restart and switching on, from every m
       for (const place of failing) of.failing.add(place);
       let saved: boolean;
       if (act === "remove") {
-        const result = (await of.state.remove(id(1)))!;
+        const result = (await of.state.remove(id(1))) as Removed;
         saved = result.saved;
         assert.equal(result.permit, !failing.includes("database") ? "kept"
           : from === "on" && !failing.includes("permit") ? "destroyed" : "failed", label);
@@ -1641,11 +1642,11 @@ test("what still stands in the line at a stop does not reach the store", async t
   const { arrived, release } = of.hold();
   const on = of.state.turnOn();
   await arrived;
-  const removal = of.state.remove(id(1));
+  const removal = of.state.remove(id(1)) as Promise<Removed>;
   await of.state.stop();
   const before = of.dump();
   release();
-  assert.deepEqual([await on, (await removal)!.store], [no("changed"), false]);
+  assert.deepEqual([await on, (await removal).store], [no("changed"), false]);
   assert.deepEqual(of.calls, ["get " + names.access(1)]);
   assert.equal(of.dump(), before);
   await of.restart();
@@ -1655,7 +1656,7 @@ test("what still stands in the line at a stop does not reach the store", async t
 test("the repeat of a removal takes a permit that could not be destroyed at first", async t => {
   const of = await ready(t);
   for (const place of ["permit", "database", "store"] as Place[]) of.failing.add(place);
-  assert.equal((await of.state.remove(id(1)))!.permit, "failed");
+  assert.equal((await of.state.remove(id(1)) as Removed).permit, "failed");
   of.failing.delete("permit");
   await of.pass();
   assert.equal(of.hasPermit(), false);
@@ -1733,6 +1734,73 @@ test("a number that is too large closes remote access and stops nothing else", a
   assert.deepEqual(await of.restart(), ok);
   assert.deepEqual(await of.state.letBackIn(both), ok);
   assert.equal(of.state.epoch, 2 ** 48 + 1);
+});
+
+test("a name, a removal and a link that was used twice leave the lock of a damaged row in place", async t => {
+  const acts: [string, (of: World) => unknown, unknown][] = [["rename", of => of.state.rename(id(2), "Other"), no("damaged")],
+    ["rename the damaged one", of => of.state.rename(id(1), "Other"), no("damaged")],
+    ["remove", of => of.state.remove(id(2)), no("damaged")], ["link", of => { of.state.linkUsedTwice(); }, undefined]];
+  for (const [what, act, answer] of acts) {
+    const of = await ready(t);
+    of.db.exec(`UPDATE dash_remote_browsers SET provenAt=1.5 WHERE id='${id(1)}'`);
+    assert.deepEqual(await of.restart(), no("damaged"), what);
+    const before = of.dump(), entries = of.entries();
+    assert.deepEqual(await act(of), answer, what);
+    await of.idle();
+    await of.pass();
+    assert.deepEqual([of.dump(), of.entries(), of.hasPermit()], [before, entries, true], what);
+    assert.deepEqual(await of.state.start(), no("damaged"), what);
+    await of.state.stop();
+    assert.equal(of.dump(), before, what);
+    assert.deepEqual(await of.restart(), no("damaged"), what);
+    closed(of);
+    // The way out for a removal: first off, then the removal, then on.
+    of.state.turnOff();
+    assert.equal((await of.state.remove(id(2)) as Removed).saved, true, what);
+    assert.deepEqual([await of.state.turnOn(), of.inside()], [ok, []], what);
+  }
+});
+
+test("a removal while the numbers of the database are none takes the pin and writes nothing over them", async t => {
+  for (const rows of [2, 1]) {
+    const of = await ready(t);
+    of.db.exec("UPDATE dash_remote_self SET lastEpoch='x'");
+    // A damaged row besides.
+    if (rows === 1) of.db.exec(`UPDATE dash_remote_browsers SET provenAt=1.5 WHERE id='${id(1)}'`);
+    assert.deepEqual(await of.restart(), no("damaged"));
+    const before = of.dump(), known = of.state.browsers().map(browser => browser.id);
+    for (const browser of known) assert.equal((await of.state.remove(browser) as Removed).store, true);
+    assert.deepEqual([of.dump(), of.entries("browser.").length, known.length], [before, 2 - rows, rows]);
+  }
+});
+
+const madeUp = "seven quiet otters by the lake";
+test("whoever hears of a change and throws stops nothing, and the log says so without its words", async t => {
+  const acts: [string, (of: World) => unknown][] = [["revoke", of => of.state.revoke()], ["lock", of => of.state.lock()], ["remove", of => of.state.remove(id(1))],
+    ["signOut", of => of.state.signOut(id(1))], ["removePassword", of => of.state.removePassword()], ["turnOff", of => of.state.turnOff()], ["stop", of => of.state.stop()]];
+  for (const [what, act] of acts) {
+    const seen: unknown[] = [];
+    for (const throws of [false, true]) {
+      const of = await ready(t, 2, true, { password: madeUp });
+      let told = 0;
+      if (throws) of.state.guard.watch(() => { throw Error("SECRET words"); });
+      of.state.guard.watch(() => { told++; });
+      const ticket = of.state.guard.ticket([id(1)]), result = act(of);
+      // In that turn.
+      const now = [of.state.mode, of.state.open, of.inside(), of.hasPermit(), of.lost, ticket.holds(), told];
+      const answer = await result as object | boolean | undefined;
+      const said = typeof answer === "object" && "store" in answer ? { ...answer, store: await answer.store } : answer;
+      if (what !== "stop") await of.idle();
+      const log = new RemoteRecords(of.db).log();
+      assert.equal(log.filter(({ event, browser }) => event === "watcher_failed" && browser === null).length, throws ? 1 : 0, what);
+      assert.equal(of.dump().includes("SECRET"), false);
+      const provenAt = Object.fromEntries(of.state.browsers().map(browser => [browser.id, browser.provenAt]));
+      seen.push([now, inspect(said), of.self().mode, of.rows(), provenAt, of.entries(), of.hasPermit(), log.filter(({ event }) => event !== "watcher_failed").map(({ event }) => event)]);
+      assert.equal(now[5], false, what);
+      assert.equal(told, 1, what);
+    }
+    assert.deepEqual(seen[1], seen[0], what);
+  }
 });
 
 test("tables that cannot be read or made count as damaged", async t => {

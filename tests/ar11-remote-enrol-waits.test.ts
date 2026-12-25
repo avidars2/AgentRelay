@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { computer, enrolKit, type Kit } from "./ar11-remote-enrol-kit.js";
 import { id, minute, names } from "./ar11-remote-kit.js";
+import { unwatchedMs } from "../src/dashboard/remote/waiting.js";
 
 type Prepared = ReturnType<Kit["prepared"]>;
 const confirm = (kit: Kit, made: Prepared, name = "Phone") => kit.enrolments.confirm(made.id, made.typed, name);
@@ -30,7 +31,7 @@ const events: [string, (kit: Kit, made: Prepared) => unknown, string][] = [
   ["the browser leaves", (_, { on }) => on.send({ type: "enrol_cancel" }), "left"],
   ["another passkey", (_, { on, browser }) => on.send(browser.password), "refused"],
   ["a second key", (kit, { link }) => kit.phone(link).connect(), "used_twice"],
-  ["the time", ({ of }) => { of.steady.now += 5 * minute + 1; }, "over"],
+  ["the time", ({ of }) => { of.steady.now += 5 * minute + 1; }, "over"], ["nobody looks", ({ of }) => { of.steady.now += unwatchedMs + 1; }, "unwatched"],
   ["stop", kit => { kit.enrolments.stop(); void kit.of.state.stop(); }, "stopped"]
 ];
 
@@ -179,12 +180,13 @@ test("a browser that replaces another takes its place, and the old one is out in
   assert.deepEqual(of.state.log().slice(-2).map(({ event, browser }) => [event, browser]), [["enrolled", made.browser.id], ["removed", id(1)]]);
   assert.equal(kit.tab(1).page, null);
   // The deletion of the old pin fails: it is noted, and the next start does it.
-  const again = kit.prepared(made.browser.id), held = of.hold(), answer = confirm(kit, again, "Browser 1");
+  // The first call to the store writes the new pin, and the second one deletes the old one.
+  const again = kit.prepared(made.browser.id), held = of.hold(2), answer = confirm(kit, again, "Browser 1");
   await held.arrived;
-  held.release();
-  await answer;
-  of.failing.add("store");
+  held.release(true);
+  assert.equal((await answer).ok, true);
   await of.idle();
+  assert.deepEqual([of.entries(names.pin(made.browser.id)), of.self().leftovers], [[names.pin(made.browser.id)], names.pin(made.browser.id)]);
   assert.deepEqual(await kit.restart(), { ok: true });
   assert.deepEqual(of.entries("browser."), [names.pin(id(2)), names.pin(again.browser.id)].sort());
   // A suspended one can be replaced, a removed one and an unknown one cannot.
@@ -221,6 +223,55 @@ test("a browser that did not hear the last message is in all the same, and one t
   assert.equal((await confirm(kit, made)).ok, true);
   assert.deepEqual(made.on.ends, ["cut"]);
   assert.equal(kit.arrive(made.browser).last("account")!.state, "signed_in");
+});
+
+test("a full line at the end is cut, and the browser is in all the same", async t => {
+  const kit = await enrolKit(t), made = kit.prepared();
+  made.on.waiting = 10_000_000;
+  assert.equal((await confirm(kit, made)).ok, true);
+  assert.deepEqual([made.on.ends, made.on.types().includes("enrol_done"), kit.enrolments.digests()], [["cut"], false, []]);
+  assert.equal(kit.arrive(made.browser).last("account")!.state, "signed_in");
+});
+
+test("a stop with lines that do not close leaves nothing after two seconds", async t => {
+  const kit = await enrolKit(t), first = kit.start(), one = kit.phone(first.link).connect({ stuck: true });
+  const second = kit.start(), two = kit.phone(second.link).connect({ stuck: true });
+  kit.enrolments.stop();
+  assert.deepEqual([one.types().at(-1), two.types().at(-1), kit.enrolments.digests().length], ["enrol_refused cancelled", "enrol_refused ended", 2]);
+  await kit.of.state.stop();
+  const dump = kit.of.dump();
+  kit.pass(2_000);
+  assert.deepEqual([one.ends, two.ends, kit.enrolments.digests(), kit.waiting.size, kit.of.dump()], [["finish", "cut"], ["finish", "cut"], [], 0, dump]);
+});
+
+test("a new password during a confirmation, or a confirmation during its hash: every browser that is in has a seal that holds", async t => {
+  for (const method of ["passkey", "password"] as const) for (const first of ["write", "hash"] as const) {
+    const kit = await enrolKit(t), { of } = kit, made = kit.prepared(null, method), next = "nine loud geese at dawn";
+    let answer: ReturnType<typeof confirm>, change: ReturnType<typeof of.state.setPassword>;
+    if (first === "write") {
+      const held = of.hold();
+      answer = confirm(kit, made);
+      await held.arrived;
+      change = of.state.setPassword(next);
+      await turn();
+      held.release();
+    } else {
+      const held = of.holdHash();
+      change = of.state.setPassword(next);
+      await held.arrived;
+      answer = confirm(kit, made);
+      await answer;
+      held.release();
+    }
+    const label = `${method} ${first}`;
+    assert.deepEqual([(await answer).ok, await change], [true, { ok: true }], label);
+    await of.idle();
+    const { provenAt } = of.state.browser(made.browser.id)!;
+    assert.equal(provenAt > 0, method === "passkey", label);
+    assert.deepEqual(await kit.restart(), { ok: true });
+    assert.deepEqual(of.inside().sort(), [id(1), id(2), made.browser.id].sort(), label);
+    assert.equal(kit.arrive(made.browser).last("account")!.state, method === "passkey" ? "signed_in" : "locked", label);
+  }
 });
 
 test("nobody hears of a failure that belongs to somebody else", async t => {

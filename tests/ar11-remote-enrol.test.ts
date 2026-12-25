@@ -119,7 +119,8 @@ test("the fingerprint covers all three keys, and the machine asks for the part t
 
   const kit = await enrolKit(t), wrong = "0000-0000";
   const first = kit.prepared();
-  assert.equal(JSON.stringify(kit.show(first.id)).includes(first.browser.groups()[3]!), false);
+  // Not a search in the whole text, because the random id can have the same four characters.
+  assert.deepEqual((kit.show(first.id) as { groups: string[] }).groups, first.browser.groups().slice(0, 3));
   assert.deepEqual(await kit.enrolments.confirm(first.id, wrong, "Phone"), { ok: false, why: "fingerprint", left: 2 });
   assert.deepEqual(await kit.enrolments.confirm(first.id, first.browser.groups().slice(0, 2).join("-"), "Phone"), { ok: false, why: "fingerprint", left: 1 });
   assert.equal((kit.show(first.id) as { left: number }).left, 1);
@@ -168,6 +169,7 @@ test("nothing that a browser sends confirms, and everything out of its turn ends
     if (step === "confirm") on.send(phone.firstUse(on));
     const [what, frame, expected] = frames(phone, on)[i] ?? [];
     if (!what) break;
+    const before = on.types();
     on.send(frame!);
     const label = `${step}: ${what}`;
     if (expected === "line") {
@@ -177,7 +179,8 @@ test("nothing that a browser sends confirms, and everything out of its turn ends
       again.page!.onText(typeof frame === "string" ? frame : JSON.stringify(frame));
       assert.deepEqual([again.ends, again.frames.length], [["cut"], 1], label);
     } else {
-      assert.deepEqual([kit.why(link.id), on.ends, on.types().at(-1)], [expected, ["finish"], expected === "left" ? on.types().at(-1) : "enrol_refused refused"], label);
+      // A browser that gives up is told nothing.
+      assert.deepEqual([kit.why(link.id), on.ends, on.types()], [expected, ["finish"], expected === "left" ? before : [...before, "enrol_refused refused"]], label);
       assert.equal(phone.connect().met, false, label);
     }
     await turn();
@@ -204,6 +207,14 @@ test("a passkey that is not right ends the enrolment, at its creation and at its
     assert.deepEqual([kit.why(link.id), on.types().at(-1)], ["refused", "enrol_refused refused"], `${at}: ${what}`);
     assert.equal(phone.connect().met, false);
     kit.nothing(2);
+  }
+  // The answer may leave out the user, as some authenticators do, but not name another passkey.
+  for (const [more, why] of [[{ userHandle: undefined }, "confirm"], [{ id: device().id }, "refused"]] as const) {
+    const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect();
+    on.send(phone.creation(on));
+    const answer = phone.firstUse(on);
+    on.send({ ...answer, passkey: { ...answer.passkey, ...more } });
+    assert.equal(kit.why(link.id), why);
   }
   // A key that nobody has: it passes at the creation and cannot answer.
   const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect();
@@ -291,6 +302,47 @@ test("a second key with the right secret ends the enrolment for both, at every s
     assert.equal(kit.enrolments.usedTwice, 1);
     kit.nothing(2);
   }
+});
+
+test("a key that is in the list already is a second key too, once somebody has the link", async t => {
+  const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link);
+  phone.connect();
+  assert.equal(kit.phone(link.link, { key: Buffer.from(keyOf(1), "hex") }).connect().page, null);
+  assert.equal(kit.why(link.id), "used_twice");
+});
+
+test("neither the time nor the tries begin anew when the browser connects again", async t => {
+  for (const clock of ["clock", "steady"] as const) for (const step of ["key", "use", "confirm"] as const) {
+    const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), first = phone.connect();
+    const { expires } = kit.show(link.id) as { expires: number };
+    if (step !== "key") first.send(phone.creation(first));
+    if (step === "confirm") first.send(phone.firstUse(first));
+    for (let i = 0; i < 5; i++) {
+      kit.of[clock].now += minute;
+      assert.equal((kit.show(link.id) as { expires: number }).expires, expires);
+      assert.equal(phone.connect().types().length, 1);
+    }
+    kit.of[clock].now += 1;
+    assert.deepEqual([phone.connect().met, kit.why(link.id)], [false, "over"], `${clock} ${step}`);
+  }
+  const kit = await enrolKit(t), made = kit.prepared();
+  for (let left = mostTyped - 1; left >= 0; left--) {
+    assert.deepEqual(await kit.enrolments.confirm(made.id, "0000-0000", "Phone"), { ok: false, why: "fingerprint", left });
+    if (!left) break;
+    made.browser.connect();
+    assert.equal((kit.show(made.id) as { left: number }).left, left);
+  }
+  assert.equal(kit.why(made.id), "wrong_fingerprint");
+});
+
+test("an enrolment that ends during the first message of a new connection tells the older one and cuts the new one", async t => {
+  const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect({ stuck: true });
+  const ends: string[] = [];
+  const page = kit.enrolments.meet(readLink(link.link).digest)!.enrolling({ waiting: 0, send() { kit.enrolments.cancel(link.id); }, finish() { ends.push("finish"); }, cut() { ends.push("cut"); } },
+    { key: phone.key, handshake: randomBytes(32) });
+  assert.deepEqual([page, ends, on.types().at(-1), on.ends], [null, ["cut"], "enrol_refused cancelled", ["finish"]]);
+  kit.pass(2_000);
+  assert.deepEqual([on.ends, kit.enrolments.digests(), kit.waiting.size], [["finish", "cut"], [], 0]);
 });
 
 test("links that two browsers used are counted, and the log keeps five of them and everything else", async t => {
@@ -411,8 +463,10 @@ test("at most eight browsers, and the ninth is refused before there is a link", 
   of.state.removePassword();
   assert.equal(of.state.browser(id(2))!.state, "suspended");
   assert.deepEqual(kit.enrolments.start(), { ok: false, why: "full" });
-  // One can still be replaced.
-  assert.equal(kit.enrolments.start(id(2)).ok, true);
+  // One can still be replaced, also a suspended one.
+  const swap = kit.prepared(id(2));
+  assert.equal((await kit.enrolments.confirm(swap.id, swap.typed, "Instead")).ok, true);
+  assert.deepEqual([of.state.browser(id(2))!.state, kit.enrolments.start()], ["removed", { ok: false, why: "full" }]);
   await of.state.remove(id(3));
   const free = kit.prepared();
   assert.equal((await kit.enrolments.confirm(free.id, free.typed, "Again eight")).ok, true);
@@ -443,10 +497,23 @@ test("no browser is enrolled with the password while none can be used", async t 
 
 test("names: what may be stored, what the machine proposes, and no two alike", async t => {
   for (const [given, stored] of [[" My \t phone ", null], ["  My   phone ", "My phone"], ["x".repeat(40), "x".repeat(40)], ["x".repeat(41), null], ["\u{1f600}".repeat(40), "\u{1f600}".repeat(40)],
-    ["", null], ["   ", null], ["a\nb", null], ["a\u202eb", null], ["a\u200bb", null], ["\u3164", null], ["a\u2028b", null], ["\ud800", null], ["e\u0301", "\u00e9"], ["<b>", "<b>"], [null, null], [7, null]] as const) {
+    ["", null], ["   ", null], ["a\nb", null], ["a\u202eb", null], ["a\u200bb", null], ["\u3164", null], ["a\u2028b", null], ["\ud800", null], ["e\u0301", "\u00e9"], ["<b>", "<b>"], [null, null], [7, null],
+    // Nothing to see, alone and behind a name.
+    ...["\u2800", "\u303f", "\u2d7f", "\u{13441}", "\u{13442}", "\u{16fe4}", "\u{1d159}", "\u00ad", "\u200d", "\ufe0f", "\u034f", "\u061c", "\u2066", "\u007f"].flatMap(sign => [[sign, null], ["Phone" + sign, null], ["Phone " + sign, null]] as const),
+    ["\u00a0", null], ["\u3000", null], ["\u1680", null], ["Phone\u00a0", "Phone"],
+    // Signs alone name nothing. A picture does.
+    ["...", null], ["-", null], ["\u{1f4f1}", "\u{1f4f1}"], ["7", "7"],
+    // Marks: three in a row at most, and never without a letter.
+    ["\u0301", null], ["\u0301Phone", null], ["Phone \u0301", null], ["q" + "\u0323".repeat(3), "q" + "\u0323".repeat(3)], ["q" + "\u0323".repeat(4), null],
+    ["\u0e17\u0e35\u0e48", "\u0e17\u0e35\u0e48"], ["\u05e9\u05c1\u05bc\u05b8", "\u05e9\u05c1\u05bc\u05b8".normalize("NFC")]] as [unknown, string | null][]) {
     assert.equal(nameOf(given), stored, JSON.stringify(given));
   }
   assert.deepEqual([alike("My Phone", "my phone"), alike("\uff30hone", "Phone"), alike("Phone", "Phone 2")], [true, true, false]);
+  // What the machine proposes is always a name that it would take.
+  for (const given of ["Phone\u2800", "q" + "\u0323".repeat(9), "x".repeat(36) + "\u0301y", "\u{1f4f1}".repeat(40), "..."]) {
+    const first = freeName(given, []), second = freeName(given, [first]);
+    assert.deepEqual([nameOf(first), nameOf(second), alike(first, second)], [first, second, false]);
+  }
   assert.deepEqual([freeName("Phone", []), freeName("Phone", ["phone", "Phone 2"]), freeName("\n", []), freeName("x".repeat(40), ["x".repeat(40)])], ["Phone", "Phone 3", "Browser", "x".repeat(36) + " 2"]);
   const kit = await enrolKit(t), { of } = kit, made = kit.prepared();
   for (const [name, why] of [["", "name"], ["a\u0000", "name"], ["browser 1", "name_taken"], [undefined, "name"]] as const) {
@@ -461,6 +528,9 @@ test("names: what may be stored, what the machine proposes, and no two alike", a
     [{ ok: false, why: "name_taken" }, { ok: false, why: "name" }, { ok: false, why: "not_now", browser: id(9) }, { ok: true }]);
   assert.deepEqual(await kit.restart(), { ok: true });
   assert.deepEqual([of.state.browser(id(1))!.name, of.inside().length], ["BROWSER 1", 3]);
+  assert.deepEqual(of.state.rename(id(1), "BROWSER 1\u2800"), { ok: false, why: "name" });
+  await of.state.remove(id(2));
+  assert.deepEqual(of.state.rename(id(2), "Gone"), { ok: false, why: "not_now", browser: id(2) });
   of.failing.add("database");
   assert.deepEqual(of.state.rename(id(1), "Other"), { ok: false, why: "database" });
   assert.equal(of.state.browser(id(1))!.name, "BROWSER 1");
@@ -526,18 +596,19 @@ test("a clock that is set back before the confirmation gives no time, and one wi
   assert.deepEqual([phone.connect().page, odd.why(link.id)], [null, "link"]);
 });
 
-test("a line that breaks under its first message takes nothing", async t => {
+test("a line that breaks under its first message leaves the link with its key", async t => {
   for (const how of [{ breaks: true }, { breaks: true, uncut: true }, { waiting: 10_000_000 }, { waiting: 10_000_000, uncut: true }]) {
     const kit = await enrolKit(t), { of } = kit, link = kit.start(), timers = kit.waiting.size, dump = of.dump();
     kit.pass(minute);
-    const { expires } = kit.show(link.id) as { expires: number };
+    const phone = kit.phone(link.link), expires = of.clock.now + linkMs;
     for (let i = 0; i < 5; i++) {
-      const broken = kit.phone(link.link).connect(how);
+      const broken = phone.connect(how);
       assert.deepEqual([broken.page, broken.frames, broken.ends], [null, [], ["cut"]]);
+      kit.pass(1_000);
     }
-    assert.deepEqual([kit.show(link.id), kit.waiting.size, of.dump(), kit.enrolments.usedTwice], [{ id: link.id, replaces: null, step: "link", expires }, timers, dump, 0]);
-    // Another key can still use it.
-    const phone = kit.phone(link.link), on = phone.connect();
+    // Its five minutes began with its first handshake.
+    assert.deepEqual([kit.show(link.id), kit.waiting.size, of.dump(), kit.enrolments.usedTwice], [{ id: link.id, replaces: null, step: "browser", expires, connected: false }, timers, dump, 0]);
+    const on = phone.connect();
     assert.equal(on.types()[0], "enrol_ready");
     // When a second connection of it breaks, the first one stays, with its question.
     const bad = phone.connect(how);
@@ -546,6 +617,11 @@ test("a line that breaks under its first message takes nothing", async t => {
     on.send(phone.firstUse(on));
     assert.equal((await kit.enrolments.confirm(link.id, phone.groups().slice(3).join(""), "Phone")).ok, true);
   }
+  // Another key after such a line is the second one, and is reported.
+  const two = await enrolKit(t), shared = two.start();
+  two.phone(shared.link).connect({ breaks: true });
+  assert.equal(two.phone(shared.link).connect().page, null);
+  assert.deepEqual([two.why(shared.id), two.enrolments.usedTwice, two.of.state.log().at(-1)!.event], ["used_twice", 1, "link_used_twice"]);
   // Later the enrolment stands and the browser may come back.
   const kit = await enrolKit(t), link = kit.start(), phone = kit.phone(link.link), on = phone.connect();
   on.breaks = true;
@@ -654,11 +730,21 @@ test("the bound, the key and the name are looked at once more in the turn of the
       assert.deepEqual(await state.enrol(once, wanted(53), () => true), { ok: true });
       assert.deepEqual(await state.enrol(once, wanted(54), () => true), { ok: false, why: "not_now" });
     }
-    // A look that says no from the start costs nothing, and neither does a time that is none.
-    const dump = of.dump(), calls = of.calls.length;
+    // A look that says no from the start costs nothing, and neither does a time that is none or
+    // a key in another form.
+    const dump = of.dump(), calls = of.calls.length, { now } = of.clock;
     assert.deepEqual(await state.enrol(state.newBrowser(), wanted(56), () => false), { ok: false, why: count < 7 ? "changed" : "full" });
+    if (count < 7) {
+      for (const provenAt of [0, NaN, 0.5]) assert.deepEqual(await state.enrol(state.newBrowser(), wanted(56, { provenAt }), () => true), { ok: false, why: "not_now" });
+      for (const odd of [0.5, NaN]) {
+        of.clock.now = odd;
+        assert.deepEqual(await state.enrol(state.newBrowser(), wanted(56), () => true), { ok: false, why: "not_now" });
+      }
+      of.clock.now = now;
+      for (const key of [keyOf(171).toUpperCase(), keyOf(56).slice(1), "x".repeat(64), ""]) assert.deepEqual(await state.enrol(state.newBrowser(), wanted(56, { key }), () => true), { ok: false, why: "known" });
+    }
+    await of.idle();
     assert.deepEqual([of.dump(), of.calls.length], [dump, calls]);
-    if (count < 7) for (const provenAt of [0, NaN, 0.5]) assert.deepEqual(await state.enrol(state.newBrowser(), wanted(56, { provenAt }), () => true), { ok: false, why: "not_now" });
     assert.deepEqual(await state.enrol({ ...state.newBrowser() }, wanted(55), () => true), { ok: false, why: "not_now" });
   }
 });
@@ -671,6 +757,13 @@ test("the state stores no browser while access is closed, or once the one that i
   state.signOut(id(1));
   held.release();
   assert.deepEqual(await answer, { ok: false, why: "changed" });
+  // A clock that stops to give whole numbers while the store writes.
+  const second = of.hold(), late = state.enrol(state.newBrowser(), { ...wanted, replaces: null }, () => true), { now } = of.clock;
+  await second.arrived;
+  of.clock.now = 0.5;
+  second.release();
+  assert.deepEqual(await late, { ok: false, why: "not_now" });
+  of.clock.now = now;
   state.turnOff();
   assert.deepEqual([state.enrolable(), await state.enrol(state.newBrowser(), wanted, () => true)], [{ ok: false, why: "not_now" }, { ok: false, why: "not_now" }]);
   await of.idle();

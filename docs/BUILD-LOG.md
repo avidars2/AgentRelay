@@ -1577,7 +1577,8 @@ Taken for now, where the design left it open:
 - The operator can confirm only while the browser is connected. A phone that slept connects again and
   the enrolment goes on.
 - Every wrong answer of a browser ends the enrolment. A message of another kind ends only the connection.
-- A line that breaks under its first message has not used the link.
+- The first key that completes the handshake keeps the link, also when its line breaks under the first
+  message.
 - The code to type instead of a link is not built. The design recommends "not now", and the owner has
   not answered.
 
@@ -1606,4 +1607,29 @@ Owed by later steps of #49:
   and `enrolments.stop()` before `browsers.stop()`. Whoever makes the state joins `onLost` and `onProven`.
 - Step 9: the messages, the two labels, the fingerprint and the form of the link belong in the protocol.
 
-Next permitted step: step 4b, after the review of this one.
+A security review said "ready with notes", and another model read the code too. What changed after them:
+
+- What a watcher of `guard.ts` throws no longer stops a revoke, a lock, a removal, a sign-out, "off" or a
+  stop. It cannot happen with the one watcher that there is. The log gets `watcher_failed`, without the
+  words of the error, with the next write or at the stop.
+- While a row of the database is damaged, access is closed until the operator revokes, switches off or
+  starts over. Renaming a browser opened it again at the next start, and so did a removal. Both now
+  answer `damaged`. The removal was a gap of step 2.
+- A name needs a letter, a digit or a picture. Seven characters that show nothing are refused, and so are
+  a mark without a letter and more than three marks in a row. A name with letters of another script that
+  look the same is still possible.
+- A time that is none is refused before anything is written. The key of the handshake is cleared when an
+  enrolment ends. A comment says that a removed key or passkey is refused until 50 more were removed.
+- An enrolment that ends during the first message of a second connection now tells the first one.
+- `channel.md` says that `enrol_done` and `enrol_refused` are the goodbye of an enrolment.
+- Tests hold that neither the five minutes nor the three tries begin anew with a connection. Two weak
+  tests were repaired, and cases that nobody had tested were added.
+
+The fault runs were repeated with these changes. Of the first 135 faults 129 still fit the code, and tests
+catch 117 of them. The same 12 as before are left. Of 47 new ones 45 are caught. One of the other two saves
+a needless write, and the second is the clearing of the key, which no test can see.
+
+With `epic/ar11` merged, both typechecks passed and the full root suite passed with 1,750 tests. After it
+one test of the stored state was made stricter, and the 505 tests for `ar11` passed again.
+
+Next permitted step: step 4b.

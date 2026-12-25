@@ -44,7 +44,8 @@ export class Guard {
   private readonly browsers = new Map<string, number>();
   private readonly watchers: (() => void)[] = [];
 
-  constructor(private readonly look: () => Look) {}
+  // failed: a watcher threw. It is told so without what was thrown.
+  constructor(private readonly look: () => Look, private readonly failed: () => void) {}
 
   // For a revoke, a lock, on, off, a return, a new password, a new page address, starting over
   // and a stop. It is not the epoch, because it must also count when the database fails.
@@ -60,12 +61,13 @@ export class Guard {
   }
 
   // For whoever holds a ticket without waiting for anything. It is called in the turn of the
-  // change and before the change is complete, so it only makes a note to look, and never throws.
+  // change and before the change is complete, so it only makes a note to look. What it throws
+  // stops nothing, because a revoke and every other end begin with this call.
   watch(run: () => void) {
     this.watchers.push(run);
   }
   private tell() {
-    for (const run of this.watchers) run();
+    for (const run of this.watchers) try { run(); } catch { this.failed(); }
   }
 
   private of(browser: string) {

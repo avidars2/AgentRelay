@@ -59,12 +59,21 @@ export function typedRight(groups: readonly string[], typed: unknown): boolean {
 }
 
 export const nameLength = 40;
+// They show nothing, or an empty place, and are neither spaces nor ignorable for Unicode:
+// Braille, two hieroglyphs, a note without a head, two fillers and a joiner.
+const blank = /[\u2800\u303f\u2d7f\u{13441}\u{13442}\u{16fe4}\u{1d159}]/u;
+const shows = /[\p{L}\p{N}\p{Extended_Pictographic}]/u;
+// Accents and vowel signs without a letter before them, or more in a row than writing needs.
+// So many could cover the text beside the name.
+const loose = /(?:^|\s)\p{M}|\p{M}{4}/u;
 // The name as it is stored, or null for one that may not be. Characters that nobody sees, or
-// that turn the direction of the text around, could make one browser look like another.
+// that turn the direction of the text around, could make one browser look like another. Letters
+// of two scripts that look the same still can.
 export function nameOf(text: unknown): string | null {
   if (typeof text !== "string" || text.length > 4 * nameLength || /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(text)) return null;
+  if (blank.test(text)) return null;
   const name = text.normalize("NFC").replace(/\s+/gu, " ").trim();
-  return name && [...name].length <= nameLength ? name : null;
+  return [...name].length <= nameLength && shows.test(name) && !loose.test(name) ? name : null;
 }
 // Two names that a person would read as one.
 const plain = (name: string) => name.normalize("NFKC").toLowerCase().replace(/\s+/gu, " ").trim();

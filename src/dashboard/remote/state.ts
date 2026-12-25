@@ -168,7 +168,7 @@ export class RemoteState {
     this.#unsound = !sound;
     this.#foreign = !whole;
     this.#stored.self.leftovers = this.#stored.self.leftovers.filter(this.#names.ours);
-    this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }));
+    this.guard = new Guard(() => ({ mode: this.mode, epoch: this.epoch, state: id => this.#find(id)?.state }), () => this.#report("watcher_failed"));
   }
 
   get mode() { return this.#stored.self.mode; }
@@ -588,10 +588,14 @@ export class RemoteState {
     browser.seal = sealOf(pin, access, self.addresses!.page, browser, self.password?.number ?? null);
   }
 
-  // At the machine only. It takes effect in this turn. The answer waits for the store.
-  async remove(id: string): Promise<Removed | null> {
+  // At the machine only. It takes effect in this turn. The answer waits for the store. Null:
+  // there is no such browser. While the database is damaged nobody gets in, and a write would
+  // open it again, so the operator has to revoke, switch off or start over first. Numbers that
+  // are none are never written over, so there a removal goes on and takes the pin.
+  async remove(id: string): Promise<Removed | Failed | null> {
     const row = this.#find(id);
     if (this.#stopped || !row || row.state === "removed") return null;
+    if (this.#foreign && !this.#unsound) return no("damaged");
     const pin = this.#names.pin(id), { mode } = this.#records.saved;
     this.guard.changed(id);
     this.#pins.delete(id);
@@ -828,7 +832,9 @@ export class RemoteState {
   #flawOf({ name, key, passkey, replaces }: Wanted): Failed | null {
     const room = this.enrolable(replaces);
     if (!room.ok) return room;
-    // In any state. A key that was removed never comes back as another browser.
+    // In any state. The rows of the last 50 removed browsers are kept, so a removed key or
+    // passkey is refused until 50 more were removed after it. Then it is as new as any other,
+    // and the operator would have to confirm it.
     if (!/^[a-f0-9]{64}$/.test(key) || this.knows(key) ||
       (passkey && this.#stored.browsers.some(item => item.passkey?.id === passkey.id))) return no("known");
     if (!passkey && !this.passwordWorks) return no("no_password");
@@ -848,6 +854,8 @@ export class RemoteState {
     if (flaw) return flaw;
     const ticket = this.guard.ticket(replaces === null ? [] : [replaces], still), name = this.#names.pin(id);
     if (!ticket.holds()) return no("changed");
+    // Before anything is written. The clock is looked at again after the wait.
+    if (!wholeTime(this.#clock()) || (passkey && !wholeTime(wanted.provenAt))) return no("not_now");
     // Good for one try, whatever comes of it.
     this.#unconfirmed.delete(browser);
     return this.#withEntries(structuredClone(this.#stored), [name], async () => {
@@ -860,7 +868,6 @@ export class RemoteState {
       const made = structuredClone(this.#stored);
       // A clock that was set back since the first use must not put that use into the future.
       const provenAt = passkey ? Math.min(wanted.provenAt, at) : 0;
-      if (passkey && !wholeTime(provenAt)) return no("not_now");
       const row: Browser = { id, name: wanted.name, key, method: passkey ? "passkey" : "password", passkey: passkey && { ...passkey },
         enrolledAt: at, connectedAt: null, usedAt: provenAt || null, provenAt, tries: 0, epoch: made.self.epoch, seal: "", pinSeal: "",
         state: "active", removedAt: null };
@@ -885,9 +892,11 @@ export class RemoteState {
     });
   }
 
-  // At the machine only. The name is not sealed, because it proves nothing.
+  // At the machine only. The name is not sealed, because it proves nothing. Every write says
+  // that the rows are whole again, so there is none for a name while they are not.
   rename(id: string, name: string): Result {
     if (this.#stopped) return no("stopped");
+    if (this.#unsound || this.#foreign) return no("damaged");
     const row = this.#find(id);
     if (!row || row.state === "removed") return no("not_now", id);
     const flaw = this.#nameFlaw(name, id);
@@ -899,6 +908,7 @@ export class RemoteState {
 
   // Two browsers had the secret of one link. No browser is named, because neither is enrolled.
   linkUsedTwice() {
+    if (this.#unsound || this.#foreign) return;
     this.#report("link_used_twice");
     this.#save(this.#stored);
   }
@@ -987,6 +997,8 @@ export class RemoteState {
     this.#cancel?.();
     this.#cancel = null;
     const last = this.#repeat();
+    // What the log still has to say. Not over damaged rows, because that would open them again.
+    if (this.#events.length && !this.#foreign) this.#save(this.#stored);
     this.#stopped = true;
     let cancel = () => {};
     await Promise.race([last, new Promise<void>(late => { cancel = this.#schedule(late, stopMs); })]);

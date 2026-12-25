@@ -165,6 +165,7 @@ export function createEnrolments(options: EnrolmentsOptions) {
     current = null;
     timers.clear(timer);
     last = { id: of.id, replaces: of.replaces, step: "ended", why, browser: why === "added" ? of.browser.id : null, failed };
+    of.psk.fill(0);
     const { tab } = of;
     of.tab = null;
     if (tab && !tab.over) leaving.set(tab, of.digest);
@@ -270,23 +271,24 @@ export function createEnrolments(options: EnrolmentsOptions) {
       state.linkUsedTwice();
       return null;
     }
-    // In any state. An honest browser makes a new key for each enrolment.
-    if (state.knows(hex)) return null;
+    // In any state. An honest browser makes a new key for each enrolment. Without a whole time
+    // no question can be asked, and then the link is not used.
+    if (state.knows(hex) || !wholeTime(clock())) return null;
     const tab: Tab = { line, handshake: Uint8Array.from(handshake), over: false, timer: undefined, request: null };
-    const { owner, life, step, tab: old } = of;
     try {
-      if (owner === null) Object.assign(of, { owner: hex, life: lifeFrom({ clock, steady }, linkMs), step: "key" });
-      of.tab = tab;
+      // The handshake proved that this key has the secret. So the link is its own from here on,
+      // also when its first message does not get out, and it can come again.
+      if (of.owner === null) Object.assign(of, { owner: hex, life: lifeFrom({ clock, steady }, linkMs), step: "key" });
       greet(of, tab);
     } catch {
       cut(tab);
     }
-    // It broke under its first message. Then it took nothing: the link is as it was, and an
-    // older connection stays.
-    if (tab.over) {
-      Object.assign(of, { owner, life, step, tab: old });
-      return null;
-    }
+    // An older connection stays until the new one has its first message. It also gets the last
+    // word when the enrolment ends during that.
+    if (!tab.over && current !== of) cut(tab);
+    if (tab.over) return null;
+    const { tab: old } = of;
+    of.tab = tab;
     if (old) cut(old);
     return {
       early: sent => !tab.over && mayWait("enrolment", sent),
