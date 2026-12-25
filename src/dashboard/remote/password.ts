@@ -17,11 +17,13 @@ export const slowHash: SlowHash = (password, salt) => new Promise((done, failed)
 });
 
 // The bytes that are hashed, or null for a text that is not even tried. Two keyboards can
-// write the same letter in two ways, so both are brought to one.
+// write the same letter in two ways, so both are brought to one. That can make a text
+// longer, so the bound holds before and after it.
 export function passwordBytes(password: unknown): Buffer | null {
   if (typeof password !== "string" || !password.length || password.length > passwordLimits.bytes ||
     Buffer.byteLength(password) > passwordLimits.bytes || /\p{Surrogate}/u.test(password)) return null;
-  return Buffer.from(password.normalize("NFC"));
+  const bytes = Buffer.from(password.normalize("NFC"));
+  return bytes.length > passwordLimits.bytes ? null : bytes;
 }
 
 // Words that stand in the lists of common passwords. A password of 12 characters is mostly
@@ -62,9 +64,10 @@ export function weakness(password: unknown, host: string): Weak | null {
   if (typeof password !== "string" || !password.length) return "short";
   if (!passwordBytes(password)) return "long";
   const plain = password.normalize("NFKC").toLowerCase(), points = [...plain];
-  const { length } = [...password.normalize("NFC")];
-  if (length < passwordLimits.fewest) return "short";
-  if (length > passwordLimits.most) return "long";
+  // As it was typed, and as it is hashed. Either can be the shorter one.
+  const lengths = [password, password.normalize("NFC")].map(text => [...text].length);
+  if (Math.min(...lengths) < passwordLimits.fewest) return "short";
+  if (Math.max(...lengths) > passwordLimits.most) return "long";
   // One character or a short group again and again, or a row such as 123456789012.
   if (/^(.{1,4}?)\1+.{0,3}$/su.test(plain)) return "pattern";
   const steps = points.slice(1).map((point, index) => point.codePointAt(0)! - points[index]!.codePointAt(0)!);

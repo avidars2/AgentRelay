@@ -3,9 +3,9 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { cost, entryOf, matches, passwordBytes, passwordLimits, slowHash, usable, weakness } from "../src/dashboard/remote/password.js";
-import { mostTries } from "../src/dashboard/remote/state.js";
+import { mostTries, RemoteState } from "../src/dashboard/remote/state.js";
 import { pinSealHolds, sealHolds } from "../src/dashboard/remote/secrets.js";
-import { addresses, id, names, ready, world, type World } from "./ar11-remote-kit.js";
+import { addresses, id, names, ready, self, world, type World } from "./ar11-remote-kit.js";
 
 const right = "seven quiet herons at noon", wrong = "seven quiet herons at dusk", next = "another quiet morning";
 const ok = { ok: true };
@@ -36,6 +36,13 @@ test("which passwords may be set", () => {
   for (const [text, why] of cases) assert.equal(weakness(text, host), why, text);
   for (const odd of [undefined, null, 7, "", ["a".repeat(20)]]) assert.notEqual(weakness(odd, host), null);
   assert.equal(weakness("a half \uD800 character", host), "long");
+  // What was typed is counted, and what is hashed. A note that is one character becomes three
+  // when it is normalised, and a letter with its accent apart becomes one.
+  const typed = "cafe\u0301-tulips-";
+  assert.equal([...typed].length, 13);
+  for (const [text, why] of [["\u{1D160}".repeat(43), "long"], ["\u{1D160}".repeat(128), "long"], ["\u0958" + mixed(127), "long"], ["\u0958" + mixed(126), null],
+    ["\u0958" + mixed(10), "short"], ["\u0958" + mixed(11), null], ["e\u0301" + mixed(10), "short"], ["e\u0301" + mixed(11), null], [typed, null],
+    ["e\u0301" + mixed(126), null], ["e\u0301" + mixed(127), "long"]] as const) assert.equal(weakness(text, host), why, JSON.stringify(text));
 });
 
 test("what is hashed has at most 512 bytes, and two ways to write a letter are one", () => {
@@ -44,6 +51,14 @@ test("what is hashed has at most 512 bytes, and two ways to write a letter are o
   assert.equal(passwordBytes("a".repeat(513)), null);
   for (const odd of ["", null, undefined, 7, {}, "\uD800"]) assert.equal(passwordBytes(odd), null);
   assert.deepEqual(passwordBytes("cafe\u0301"), Buffer.from("caf\u00e9"));
+  // Three bytes that become six, and four that become twelve. The bound holds for both forms.
+  assert.equal(passwordBytes("\u0958".repeat(85) + "aa")?.length, 512);
+  assert.equal(passwordBytes("\u0958".repeat(85))?.length, 510);
+  assert.equal(passwordBytes("\u0958".repeat(85) + "aaa"), null);
+  assert.equal(passwordBytes("\u{1D160}".repeat(42))?.length, 504);
+  assert.equal(passwordBytes("\u{1D160}".repeat(43)), null);
+  // Shorter only once it is normalised.
+  assert.equal(passwordBytes("e\u0301".repeat(171)), null);
 });
 
 test("the slow hash and the stored value are those of another implementation", async () => {
@@ -102,7 +117,7 @@ test("five wrong tries lock remote access for all, also over two browsers and a 
   await of.idle();
   assert.deepEqual([of.state.mode, of.state.open, of.self().mode, of.hasPermit(), of.entries("remote.access")], ["locked", false, "locked", false, []]);
   assert.deepEqual(states(of), ["suspended", "suspended", "suspended", "suspended"]);
-  assert.deepEqual(of.lost, [[phone, laptop, desk, tablet]]);
+  assert.deepEqual(of.lost, [phone, laptop, desk, tablet]);
   assert.deepEqual(events(of).slice(-2), ["wrong_password", "locked"]);
   assert.equal(events(of).filter(event => event === "wrong_password").length, 6);
   assert.deepEqual(await type(of, right), no("changed"));
@@ -122,11 +137,56 @@ test("a right password at the fifth try is right", async t => {
   assert.deepEqual([of.state.mode, tries(of)], ["on", [0, 0]]);
 });
 
-test("many tries at once are counted one by one, and no sixth is hashed", async t => {
-  const of = await kit(t, 4);
-  const answers = await Promise.all(Array.from({ length: 12 }, (_, at) => type(of, wrong, at % 2 ? laptop : tablet)));
-  assert.deepEqual(answers.map(answer => answer.ok ? "" : answer.why), [...Array(4).fill("refused"), "locked", ...Array(7).fill("changed")]);
-  assert.deepEqual([of.hashes.count, of.hashes.most], [5, 1]);
+test("one try of a browser and five of all wait, and no sixth is hashed", async t => {
+  const of = await kit(t, 14);
+  const [first, ...others] = [2, 4, 6, 8, 10].map(id) as [string, ...string[]];
+  const { arrived, release } = of.holdHash();
+  const running = [first, ...others].map(browser => type(of, wrong, browser));
+  await arrived;
+  const before = of.dump();
+  // The same browser again, whether it is hashed or waits, and a sixth one.
+  for (const browser of [first, others[2]!, id(12), id(14)]) assert.deepEqual(await type(of, right, browser), no("busy"));
+  // Those that can never be tried take no place and are told so.
+  assert.deepEqual(await type(of, right, phone), no("refused"));
+  assert.deepEqual([of.dump(), of.hashes.count], [before, 1]);
+  release();
+  assert.deepEqual(await Promise.all(running), [...Array(4).fill(no("refused")), no("locked")]);
+  assert.deepEqual([of.hashes.count, of.hashes.most, of.state.mode], [5, 1, "locked"]);
+  // The places are free again, whatever became of those who had them.
+  assert.deepEqual(await of.state.letBackIn([first, id(12)]), ok);
+  assert.equal((await type(of, right, first)).ok, true);
+  of.hashes.fails = true;
+  for (let count = 0; count < 2; count++) assert.deepEqual(await type(of, right, id(12)), no("not_now"));
+  of.hashes.fails = false;
+  assert.equal((await type(of, right, id(12))).ok, true);
+  // A place that is taken tells a browser nothing about a password that cannot be read either.
+  assert.deepEqual(await type(of, "a".repeat(513), id(12)), no("refused"));
+  assert.equal((await type(of, right, id(12))).ok, true);
+});
+
+test("a new password goes before every try that waits", async t => {
+  const of = await kit(t, 10);
+  const { arrived, release } = of.holdHash();
+  const order: string[] = [];
+  const note = (name: string) => (answer: unknown) => { order.push(name); return answer; };
+  const running = [2, 4, 6, 8, 10].map(number => type(of, wrong, id(number)).then(note("try " + number)));
+  await arrived;
+  // Two of them stay in the order in which they came.
+  const changing = of.state.setPassword(next).then(note("first")), second = of.state.setPassword("a third quiet evening").then(note("second"));
+  assert.equal(of.hashes.count, 1);
+  // The first waiting try would be the second hash.
+  const store = of.hold();
+  release();
+  await store.arrived;
+  store.release();
+  assert.deepEqual(await changing, ok);
+  assert.deepEqual(await second, no("changed"));
+  const answers = await Promise.all(running);
+  assert.equal(order[0], "try 2");
+  assert.deepEqual(answers[0], no("refused"));
+  // Those that ran while the entry was written counted, and a new password clears all.
+  assert.deepEqual([of.state.mode, tries(of).every(count => count === 0)], ["on", true]);
+  assert.equal((await type(of, next)).ok, true);
 });
 
 test("a crash during a hash gives no free try", async t => {
@@ -142,41 +202,132 @@ test("a crash during a hash gives no free try", async t => {
   }
   assert.deepEqual([of.self().mode, of.hasPermit(), of.entries("remote.access"), states(of)], ["locked", false, [], ["suspended", "suspended"]]);
   assert.deepEqual(events(of), ["locked"]);
-  // The same when access was switched off before the fifth answer came.
+  // The same when access was switched off before the crash.
   const off = await kit(t);
   for (let count = 1; count < mostTries; count++) await type(off, wrong);
-  const { arrived, release } = off.holdHash();
-  const running = type(off, wrong);
+  const { arrived } = off.holdHash();
+  void type(off, wrong);
   await arrived;
   off.state.turnOff();
-  release();
-  assert.deepEqual(await running, no("changed"));
+  assert.deepEqual(await off.restart(), ok);
+  assert.equal(off.state.mode, "off");
   assert.deepEqual(await off.state.turnOn(), no("locked"));
   assert.deepEqual([off.state.mode, off.self().mode], ["locked", "locked"]);
 });
 
-test("a fifth try whose connection went away is judged by the next one", async t => {
+// Four wrong tries, then a fifth that is held in its hash.
+async function fifth(t: TestContext, text = wrong) {
+  const of = await kit(t);
+  for (let count = 1; count < mostTries; count++) assert.deepEqual(await type(of, wrong), no("refused"));
+  const tab = { open: true }, { arrived, release } = of.holdHash();
+  const running = of.state.provePassword(laptop, text, () => tab.open);
+  await arrived;
+  assert.deepEqual([tries(of), stored(of)], [[0, 5], [0, 5]]);
+  return { of, tab, release, running };
+}
+const isLocked = (of: World) => assert.deepEqual([of.state.mode, of.state.open, of.self().mode, of.hasPermit(), states(of)],
+  ["locked", false, "locked", false, ["suspended", "suspended"]]);
+
+test("the fifth wrong try locks and is logged also when nobody waits for its answer", async t => {
+  const ways: [string, (of: World, tab: { open: boolean }) => unknown, string][] = [
+    ["the connection is gone", (_, tab) => { tab.open = false; }, "wrong_password"], ["it was signed out", of => of.state.signOut(laptop), "wrong_password"],
+    ["access is off", of => of.state.turnOff(), "wrong_password"], ["the hash fails", of => { of.hashes.fails = true; }, "unchecked_password"],
+    ["both", (of, tab) => { tab.open = false; of.hashes.fails = true; }, "unchecked_password"]
+  ];
+  for (const [label, happen, event] of ways) {
+    const { of, tab, release, running } = await fifth(t);
+    happen(of, tab);
+    release();
+    assert.deepEqual(await running, no("locked"), label);
+    isLocked(of);
+    await of.idle();
+    assert.deepEqual([of.entries("remote.access"), events(of).slice(-2)], [[], [event, "locked"]], label);
+    assert.deepEqual(await of.restart(), ok);
+    isLocked(of);
+  }
+  // Below five the try stays, is logged, and the answer goes to nobody.
   const of = await kit(t);
   let open = true;
-  for (let count = 1; count <= mostTries; count++) {
-    open = true;
-    const { arrived, release } = of.holdHash();
-    const running = of.state.provePassword(laptop, wrong, () => open);
+  const { arrived, release } = of.holdHash(), running = of.state.provePassword(laptop, wrong, () => open);
+  await arrived;
+  open = false;
+  release();
+  assert.deepEqual([await running, tries(of), stored(of), events(of)], [no("changed"), [0, 1], [0, 1], ["wrong_password"]]);
+});
+
+test("the fifth wrong try locks also while the database fails, and a restart finds access ended", async t => {
+  for (const when of ["the count", "the answer"] as const) for (const restart of [false, true]) {
+    let of: World;
+    if (when === "the answer") {
+      const held = await fifth(t);
+      of = held.of;
+      of.failing.add("database");
+      held.release();
+      assert.deepEqual(await held.running, no("locked"));
+    } else {
+      of = await kit(t);
+      for (let count = 1; count < mostTries; count++) await type(of, wrong);
+      of.hashes.count = 0;
+      of.failing.add("database");
+      assert.deepEqual(await type(of, right), no("locked"));
+      assert.equal(of.hashes.count, 0);
+    }
+    const event = when === "the count" ? "unchecked_password" : "wrong_password";
+    assert.deepEqual([of.state.mode, of.state.open, of.self().mode, of.hasPermit()], ["locked", false, "on", false], when);
+    await of.idle();
+    if (restart) {
+      assert.equal((await of.restart()).ok, when === "the answer");
+      // Four tries and no permit: an end that did not reach the database.
+      assert.equal(of.state.mode, when === "the answer" ? "locked" : "revoked");
+      assert.deepEqual([of.state.open, of.inside(), of.entries("remote.access")], [false, [], []]);
+      continue;
+    }
+    of.failing.clear();
+    await of.pass();
+    isLocked(of);
+    assert.deepEqual(events(of).slice(-2), [event, "locked"], when);
+  }
+});
+
+test("a right password that comes to nothing gives its try back, and only its own", async t => {
+  const ways: [string, string, (of: World, tab: { open: boolean }) => unknown, number[], number[]][] = [
+    ["the connection is gone", "changed", (_, tab) => { tab.open = false; }, [0, 4], [0, 4]],
+    ["it was signed out", "changed", of => of.state.signOut(laptop), [0, 4], [0, 4]],
+    ["access is off", "changed", of => of.state.turnOff(), [0, 4], [0, 4]],
+    ["the database fails", "database", of => of.failing.add("database"), [0, 4], [0, 5]],
+    ["it was removed", "changed", of => of.state.remove(laptop), [0, 0], [0, 0]],
+    ["the password was removed", "changed", of => of.state.removePassword(), [0, 0], [0, 0]]
+  ];
+  for (const [label, why, happen, now, kept] of ways) {
+    const { of, tab, release, running } = await fifth(t, right);
+    const { provenAt } = of.state.browser(laptop)!;
+    of.clock.now += 1_000;
+    void happen(of, tab);
+    release();
+    assert.deepEqual(await running, no(why), label);
+    await of.idle();
+    assert.deepEqual([tries(of), stored(of), of.state.mode], [now, kept, label === "access is off" ? "off" : "on"], label);
+    assert.ok(of.state.browser(laptop)!.provenAt <= provenAt, label);
+    assert.equal(events(of).filter(event => event === "wrong_password").length, 4);
+  }
+  // Five in a row lock nobody out.
+  const of = await kit(t);
+  for (let count = 0; count < mostTries + 1; count++) {
+    let open = true;
+    const { arrived, release } = of.holdHash(), running = of.state.provePassword(laptop, right, () => open);
     await arrived;
     open = false;
     release();
     assert.deepEqual(await running, no("changed"));
   }
-  assert.deepEqual([of.state.mode, tries(of)], ["on", [0, 5]]);
-  of.hashes.count = 0;
-  assert.deepEqual(await type(of, right), no("locked"));
-  assert.deepEqual([of.state.mode, of.hashes.count], ["locked", 0]);
+  assert.deepEqual([of.state.mode, tries(of), events(of)], ["on", [0, 0], []]);
+  assert.equal((await type(of, right)).ok, true);
 });
 
 test("tries that cannot be saved count in memory, and nothing is hashed for them", async t => {
   const of = await kit(t);
   of.failing.add("database");
-  for (let count = 1; count <= mostTries; count++) {
+  for (let count = 1; count < mostTries; count++) {
     assert.deepEqual(await type(of, right), no("database"));
     assert.deepEqual([tries(of), stored(of)], [[0, count], [0, 0]]);
   }
@@ -186,7 +337,7 @@ test("tries that cannot be saved count in memory, and nothing is hashed for them
   const other = await kit(t);
   other.hashes.fails = true;
   assert.deepEqual(await type(other, right), no("not_now"));
-  assert.deepEqual(tries(other), [0, 1]);
+  assert.deepEqual([tries(other), events(other)], [[0, 1], ["unchecked_password"]]);
   other.hashes.fails = false;
   assert.equal((await type(other, right)).ok, true, "the line goes on");
   // The wrong answer that is not saved is told later.
@@ -196,10 +347,49 @@ test("tries that cannot be saved count in memory, and nothing is hashed for them
   other.failing.add("database");
   release();
   assert.deepEqual(await running, no("refused"));
-  assert.deepEqual(events(other), []);
+  assert.equal(events(other).length, 1);
   other.failing.clear();
   assert.equal((await type(other, right)).ok, true);
-  assert.deepEqual(events(other), ["wrong_password"]);
+  assert.deepEqual(events(other), ["unchecked_password", "wrong_password"]);
+});
+
+test("a new password and one that is taken away clear all tries, also five of them", async t => {
+  for (const change of ["setPassword", "removePassword"] as const) for (const on of [true, false]) {
+    const of = await kit(t, 4);
+    await type(of, wrong);
+    await type(of, wrong, tablet);
+    if (!on) of.state.turnOff();
+    assert.deepEqual(await of.state[change](next), ok);
+    assert.deepEqual([tries(of), stored(of)], [[0, 0, 0, 0], [0, 0, 0, 0]]);
+  }
+  // A crash left five while access was off.
+  const of = await kit(t, 2, false);
+  of.db.exec("UPDATE dash_remote_browsers SET tries=5 WHERE method='password'");
+  await of.restart();
+  assert.deepEqual(of.state.removePassword(), ok);
+  await of.restart();
+  assert.deepEqual([await of.state.turnOn(), of.inside(), of.state.mode], [ok, [phone], "on"]);
+});
+
+test("a count of tries that no program wrote keeps access closed, and a lower one gives tries and no proof", async t => {
+  for (const value of ["-1", "-5", "1.5", "'x'", "281474976710657", "1152921504606846976"]) {
+    const of = await kit(t);
+    of.db.exec(`UPDATE dash_remote_browsers SET tries=${value} WHERE id='${laptop}'`);
+    assert.deepEqual(await of.restart(), no("damaged"), value);
+    assert.deepEqual([of.state.open, of.inside()], [false, []]);
+  }
+  // Of a browser that may do nothing it counts as well.
+  for (const [value, mode] of [[4, "on"], [5, "locked"], [2 ** 48, "locked"]] as const) {
+    const of = await kit(t, 4);
+    of.db.exec(`UPDATE dash_remote_browsers SET tries=${value}, state='suspended' WHERE id='${tablet}'`);
+    await of.restart();
+    assert.equal(of.state.mode, mode, String(value));
+  }
+  const of = await kit(t);
+  for (let count = 1; count < mostTries; count++) await type(of, wrong);
+  of.db.exec("UPDATE dash_remote_browsers SET tries=0");
+  await of.restart();
+  assert.deepEqual([await type(of, wrong), tries(of)], [no("refused"), [0, 1]]);
 });
 
 test("a password of a passkey browser, an oversized one and one without a password set are no tries", async t => {
@@ -209,14 +399,15 @@ test("a password of a passkey browser, an oversized one and one without a passwo
   assert.deepEqual(await type(of, "a".repeat(513)), no("refused"));
   assert.deepEqual(await type(of, 7 as unknown as string), no("refused"));
   assert.deepEqual(await type(of, right, id(9)), no("changed"));
-  assert.deepEqual(await of.state.provePassword(laptop, right, () => { throw Error("x"); }).catch(() => "threw"), "threw");
+  assert.deepEqual(await of.state.provePassword(laptop, right, () => { throw Error("x"); }), no("changed"));
   assert.deepEqual(await of.state.provePassword(laptop, right, () => 1 as unknown as boolean), no("changed"));
   assert.deepEqual([of.dump(), of.hashes.count], [before, 0]);
   // 512 bytes are tried, though no password has more than 128 characters.
   assert.deepEqual(await type(of, "a".repeat(512)), no("refused"));
   assert.deepEqual([tries(of), of.hashes.count], [[0, 1], 1]);
-  const none = await ready(t, 2, true, { tries: 0 });
-  assert.deepEqual(await type(none, right), no("no_password"));
+  const none = await ready(t, 2, true, { tries: 0, bare: true });
+  assert.deepEqual([none.inside(), states(none)], [[phone], ["active", "suspended"]]);
+  assert.deepEqual(await type(none, right), no("changed"));
   assert.deepEqual(tries(none), [0, 0]);
   assert.equal(await of.state.remove(laptop) !== null, true);
   assert.deepEqual(tries(of), [0, 0]);
@@ -233,7 +424,7 @@ test("a new password while access is on puts its browsers on the locked page and
   assert.deepEqual(await running, ok);
   told = JSON.stringify(of.lost);
   await of.idle();
-  assert.equal(told, JSON.stringify([[laptop, tablet]]));
+  assert.equal(told, JSON.stringify([laptop, tablet]));
   assert.deepEqual(of.state.browsers()[0], before);
   assert.deepEqual(of.state.browsers().map(item => [item.state, item.provenAt > 0, item.tries]), [["active", true, 0], ["active", false, 0], ["active", true, 0], ["active", false, 0]]);
   assert.deepEqual(of.calls, ["set " + names.pass(2), "delete " + names.pass(1)]);
@@ -292,7 +483,7 @@ test("without its password a browser is suspended, and an edited row does not br
     const of = await kit(t, 4, on);
     of.lost.length = of.calls.length = 0;
     assert.deepEqual(of.state.removePassword(), ok);
-    assert.deepEqual(of.lost, [[laptop, tablet]]);
+    assert.deepEqual(of.lost, [laptop, tablet]);
     assert.deepEqual([of.state.hasPassword, of.inside()], [false, on ? [phone, desk] : []]);
     await of.idle();
     assert.deepEqual([of.calls, of.entries("remote.pass"), of.self().passwordCheck], [["delete " + names.pass(1)], [], null]);
@@ -302,6 +493,8 @@ test("without its password a browser is suspended, and an edited row does not br
     if (!on) assert.deepEqual(await of.state.turnOn(), ok);
     assert.deepEqual(of.inside(), [phone, desk]);
     assert.deepEqual(of.state.removePassword(), no("no_password"));
+    // Nobody comes back who could prove nothing.
+    assert.deepEqual(await of.state.letBackOne(laptop), { ...no("no_password"), browser: laptop });
     // The second seal is whole, so with a new password the browser can come back.
     assert.deepEqual(await of.state.setPassword(next), ok);
     assert.deepEqual(await of.state.letBackOne(laptop), ok);
@@ -441,10 +634,19 @@ test("a missing or damaged entry of the password costs only its browsers, a lock
     spoil(of);
     assert.deepEqual(await of.restart(), ok);
     of.hashes.count = 0;
-    assert.deepEqual(await type(of, right), no("damaged"));
+    assert.deepEqual(await type(of, right), no("changed"));
     assert.deepEqual([tries(of), of.hashes.count], [[0, 0], 0]);
-    assert.deepEqual(of.inside(), [phone, laptop]);
+    assert.deepEqual([of.inside(), states(of)], [[phone], ["active", "suspended"]]);
+    // Not back before there is a new one, over neither way.
+    const useless = { ...no("no_password"), browser: laptop };
+    assert.deepEqual(await of.state.letBackOne(laptop), useless);
+    of.state.revoke();
+    await of.idle();
+    assert.deepEqual(await of.state.letBackIn([phone, laptop]), useless);
+    assert.deepEqual([of.state.mode, of.entries("remote.access")], ["revoked", []]);
+    assert.deepEqual(await of.state.letBackIn([phone]), ok);
     assert.deepEqual(await of.state.setPassword(next), ok);
+    assert.deepEqual(await of.state.letBackOne(laptop), ok);
     assert.equal((await type(of, next)).ok, true);
   }
   const of = await kit(t);
@@ -471,18 +673,192 @@ test("a proof keeps the row sealed, and whoever holds sessions is told in the sa
   const of = await kit(t);
   await type(of, right);
   const row = of.state.browser(laptop)!;
-  assert.equal(sealHolds(of.vault.get(names.pin(laptop))!, of.vault.get(names.access(1))!, addresses.page, row), true);
+  assert.equal(sealHolds(of.vault.get(names.pin(laptop))!, of.vault.get(names.access(1))!, addresses.page, row, 1), true);
   row.tries = 9;
   assert.equal(of.state.browser(laptop)!.tries, 0, "a copy");
   assert.equal(of.state.browser(id(9)), null);
   of.lost.length = 0;
   of.state.signOut(phone);
-  assert.deepEqual(of.lost, [[phone]]);
+  assert.deepEqual(of.lost, [phone]);
   const removal = of.state.remove(phone);
-  assert.deepEqual(of.lost, [[phone], [phone]]);
+  assert.deepEqual(of.lost, [phone, phone]);
   await removal;
   of.state.turnOff();
-  assert.deepEqual(of.lost, [[phone], [phone], [laptop]]);
+  assert.deepEqual(of.lost, [phone, phone, laptop]);
   of.state.revoke();
   assert.equal(of.lost.length, 3, "nobody was in");
+});
+
+// The row of a password browser as it was before a new password, put back with what the
+// database had around it. The state and the epoch are the same, since neither changed.
+test("an old row of a password browser signs nobody in after a new or a removed password", async t => {
+  for (const change of ["setPassword", "removePassword"] as const) for (const on of [true, false]) for (const also of ["row", "password"] as const) {
+    const label = `${change} ${on ? "on" : "off"} ${also}`;
+    const of = await kit(t, 4, on);
+    if (on) assert.equal((await type(of, right)).ok, true);
+    const old = of.db.prepare("SELECT provenAt, seal, pinSeal, state, epoch, tries FROM dash_remote_browsers WHERE id=?").get(laptop) as Record<string, string | number>;
+    const { passwordNumber, passwordSalt, passwordCost, passwordCheck } = of.self() as Record<string, string | number>;
+    assert.ok(Number(old.provenAt) > 0 && old.state === "active");
+    assert.deepEqual(await of.state[change](next), ok);
+    await of.idle();
+    of.db.prepare("UPDATE dash_remote_browsers SET provenAt=?, seal=?, pinSeal=?, state=?, epoch=?, tries=? WHERE id=?")
+      .run(old.provenAt!, old.seal!, old.pinSeal!, old.state!, old.epoch!, old.tries!, laptop);
+    if (also === "password") of.db.prepare("UPDATE dash_remote_self SET passwordNumber=?, passwordSalt=?, passwordCost=?, passwordCheck=?")
+      .run(passwordNumber!, passwordSalt!, passwordCost!, passwordCheck!);
+    assert.deepEqual(await of.restart(), ok, label);
+    if (!on) assert.deepEqual(await of.state.turnOn(), ok, label);
+    assert.equal(of.state.browser(laptop)!.state, "suspended", label);
+    assert.ok(!of.inside().includes(laptop), label);
+    assert.ok(of.inside().includes(phone) && of.inside().includes(desk), label);
+    for (const text of [right, next]) assert.deepEqual(await type(of, text), no("changed"), label);
+  }
+  // A number that somebody wrote there without the rest changes the seal as well.
+  const of = await kit(t);
+  await of.state.setPassword(next);
+  await of.state.setPassword("a third quiet evening");
+  await of.idle();
+  of.db.exec("UPDATE dash_remote_self SET passwordNumber=1");
+  await of.restart();
+  assert.deepEqual(of.inside(), [phone]);
+});
+
+test("every row that a change of the state seals holds after a restart", async t => {
+  // A sign-in, a sign-out, a return and a new password, each with the number of its time.
+  const of = await kit(t, 4);
+  const again = async (label: string, expected: string[]) => {
+    assert.deepEqual(await of.restart(), ok, label);
+    assert.deepEqual(of.inside(), expected, label);
+  };
+  await type(of, right);
+  await again("proof", [phone, laptop, desk, tablet]);
+  of.state.signOut(laptop);
+  await again("sign-out", [phone, laptop, desk, tablet]);
+  await of.state.setPassword(next);
+  await again("password", [phone, laptop, desk, tablet]);
+  assert.equal((await type(of, next)).ok, true);
+  await again("proof of the new one", [phone, laptop, desk, tablet]);
+  of.state.revoke();
+  await of.idle();
+  assert.deepEqual(await of.state.letBackIn([laptop]), ok);
+  await again("return", [laptop]);
+  assert.deepEqual(await of.state.letBackOne(tablet), ok);
+  await again("later return", [laptop, tablet]);
+});
+
+test("whoever is told of a lost browser cannot undo it, and what fails there is logged", async t => {
+  // It signs another browser out in the middle of a removal.
+  for (const lost of ["remove", "signOut"] as const) {
+    const of = await kit(t, 4);
+    of.onLost = browser => { if (browser === phone) of.state.signOut(desk); };
+    await of.state[lost](phone);
+    const row = () => of.state.browser(desk)!.provenAt;
+    assert.deepEqual([of.lost, row(), of.db.prepare("SELECT provenAt FROM dash_remote_browsers WHERE id=?").get(desk)!.provenAt], [[phone, desk], 0, 0], lost);
+    await of.restart();
+    assert.deepEqual([row(), of.inside()], [0, lost === "remove" ? [laptop, desk, tablet] : [phone, laptop, desk, tablet]]);
+  }
+  // It is stored before anybody is told.
+  const of = await kit(t);
+  let seen: unknown[] = [];
+  of.onLost = browser => { seen = [of.state.browser(browser)!.state, of.db.prepare("SELECT state FROM dash_remote_browsers WHERE id=?").get(browser)!.state]; };
+  await of.state.remove(phone);
+  assert.deepEqual(seen, ["removed", "removed"]);
+
+  const ends: [string, (of: World) => unknown, string[], unknown][] = [
+    ["remove", of => of.state.remove(laptop), [laptop], { saved: true, database: true, store: true, permit: "kept" }],
+    ["signOut", of => of.state.signOut(laptop), [laptop], true], ["removePassword", of => of.state.removePassword(), [laptop, tablet], ok],
+    ["setPassword", of => of.state.setPassword(next), [laptop, tablet], ok], ["revoke", of => of.state.revoke().database, [phone, laptop, desk, tablet], true],
+    ["turnOff", of => of.state.turnOff().database, [phone, laptop, desk, tablet], true]
+  ];
+  for (const [label, end, browsers, answer] of ends) {
+    const of = await kit(t, 4);
+    of.onLost = () => { throw Error("SECRET cause"); };
+    assert.deepEqual(await end(of), answer, label);
+    // Each one is told, also after the first one failed.
+    assert.deepEqual(of.lost, browsers, label);
+    const told = of.state.log().filter(({ event }) => event === "session_not_ended");
+    assert.deepEqual(told.map(({ browser }) => browser), browsers, label);
+    assert.ok(!of.dump().includes("SECRET"));
+  }
+  // Not saved at first: the next write has it.
+  const later = await kit(t);
+  later.onLost = () => { throw Error("x"); };
+  later.failing.add("database");
+  assert.equal(later.state.signOut(phone), false);
+  assert.deepEqual([later.state.browser(phone)!.provenAt, events(later)], [0, []]);
+  later.failing.clear();
+  await type(later, wrong);
+  assert.deepEqual(events(later), ["session_not_ended", "wrong_password"]);
+});
+
+test("while nothing can be written at most 200 events wait", async t => {
+  const of = await kit(t);
+  of.failing.add("database");
+  for (let count = 1; count <= 250; count++) {
+    of.clock.now = 1_800_000_000_000 + count;
+    of.onLost = () => { throw Error("x"); };
+    of.state.signOut(phone);
+  }
+  of.failing.clear();
+  of.onLost = null;
+  of.state.signOut(phone);
+  const log = of.state.log();
+  assert.deepEqual([log.length, log[0]!.at, log.at(-1)!.at], [200, 1_800_000_000_051, 1_800_000_000_250]);
+});
+
+test("a new password is written over the state as it is after each wait", async t => {
+  // During the wait for the store, and with a change that does not end the attempt.
+  for (const where of ["hash", "store"] as const) {
+    const of = await kit(t, 4);
+    const held = where === "hash" ? of.holdHash() : of.hold();
+    const running = of.state.setPassword(next);
+    await held.arrived;
+    of.state.signOut(phone);
+    // Of a browser that nothing is written for.
+    const removal = of.state.remove(desk);
+    held.release();
+    assert.deepEqual(await running, ok, where);
+    await removal;
+    assert.deepEqual([of.state.browser(phone)!.provenAt, states(of)], [0, ["active", "active", "removed", "active"]], where);
+    await of.restart();
+    assert.deepEqual([of.state.browser(phone)!.provenAt, of.inside(), of.vault.has(names.pin(desk))], [0, [phone, laptop, tablet], false], where);
+  }
+});
+
+test("each new password has a salt and a secret of its own", async t => {
+  const of = await kit(t);
+  const salts = new Set([of.self().passwordSalt]), secrets = new Set(of.entries("remote.pass").map(name => of.vault.get(name)));
+  for (let count = 0; count < 4; count++) {
+    // The same one again.
+    assert.deepEqual(await of.state.setPassword(right), ok);
+    await of.idle();
+    salts.add(of.self().passwordSalt);
+    for (const name of of.entries("remote.pass")) secrets.add(of.vault.get(name));
+  }
+  assert.deepEqual([salts.size, secrets.size], [5, 5]);
+});
+
+test("a browser that is suspended while access is on loses its seal with a new password", async t => {
+  const of = await kit(t, 4);
+  of.vault.delete(names.pin(tablet));
+  await of.restart();
+  assert.equal(of.state.browser(tablet)!.state, "suspended");
+  assert.notEqual(of.state.browser(tablet)!.seal, "");
+  assert.deepEqual(await of.state.setPassword(next), ok);
+  assert.deepEqual([of.state.browser(tablet)!.seal, of.state.browser(tablet)!.provenAt, of.state.browser(laptop)!.seal === ""], ["", 0, false]);
+});
+
+test("a password and its hash are overwritten when they are done with", async t => {
+  const of = await kit(t);
+  const given: Buffer[] = [];
+  const state = new RemoteState({ db: of.db, directory: of.home, self, credentials: of.store, clock: () => of.clock.now,
+    freezeAll: async () => ({ frozen: false }), slowHash: async (password, salt) => {
+      const hash = Buffer.concat([password, salt, Buffer.alloc(32)]).subarray(0, 32);
+      given.push(password, hash);
+      return hash;
+    } } as ConstructorParameters<typeof RemoteState>[0]);
+  assert.deepEqual(await state.start(), ok);
+  assert.deepEqual(await state.setPassword(next), ok);
+  for (const text of [wrong, next]) await state.provePassword(laptop, text, go);
+  assert.equal(given.length, 6);
+  for (const data of given) assert.ok(data.every(byte => byte === 0));
 });

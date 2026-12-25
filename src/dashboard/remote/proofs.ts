@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Intent } from "../../../dashboard/src/contracts.js";
-import type { ProofNote } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
+import type { Proof } from "../host/requests.js";
 import type { Session } from "../host/sessions.js";
 import type { RemoteState, Why } from "./state.js";
 
@@ -46,13 +46,14 @@ export type ProveWith = {
   credential: string | null;
 };
 // why stays in the service. send is what the page gets.
-type Refused = { ok: false; why: Why | "form" | "busy" | "over" | "too_large" | "not_signed_in" | "kind" | "unconfirmed"; send: RefusedFrame };
+type Refused = { ok: false; why: Why | "form" | "over" | "too_large" | "not_signed_in" | "kind" | "unconfirmed"; send: RefusedFrame };
 export type Begun = { ok: true; send: ProveWith } | Refused;
 export type ProofResult = Refused
-  // at is stored already. Whoever begins the session asks holds() in the same turn.
+  // at is stored already. Whoever begins the session asks holds() in the same turn. It says
+  // no as well once the time of the request is up.
   | { ok: true; purpose: "sign_in"; at: number; holds(): boolean; send: { type: "proved"; ref: string } }
   // For the door, exactly these three objects. The page gets the door's answer.
-  | { ok: true; purpose: "action"; at: number; action: object; session: Session; given: ProofNote; send: null };
+  | { ok: true; purpose: "action"; at: number; action: object; session: Session; given: Proof; send: null };
 
 // The one place that says what a proof is bound to: 32 bytes, whose request it is, and what
 // has to go on for it. Should connections break while the operator looks at the prompt of a
@@ -82,6 +83,9 @@ export function lifeFrom({ clock, steady }: Pick<ProofOptions, "clock" | "steady
   return { expires: wall + ms, fresh: () => Math.max(clock() - wall, steady() - even) <= ms };
 }
 
+// Half a character would be hashed as another one than the action has.
+const half = (text: string) => /\p{Surrogate}/u.test(text);
+
 function freezeDeep<T>(value: T): T {
   if (typeof value === "object" && value !== null) Object.values(Object.freeze(value)).forEach(freezeDeep);
   return value;
@@ -99,7 +103,10 @@ const proveFrame = z.union([
 ]);
 
 type Request = {
-  ref: string; challenge: Buffer; still: () => boolean;
+  ref: string; challenge: Buffer;
+  // stands: nothing has changed, and the connection and its session are the same. still: that,
+  // and there is time left.
+  stands: () => boolean; still: () => boolean;
   wanted: { action: object; session: Session } | null;
 };
 
@@ -108,7 +115,7 @@ export type Proofs = ReturnType<typeof createProofs>;
 export function createProofs({ state, read, working, clock, steady }: ProofOptions) {
   // One for each owner. A new one replaces it.
   const open = new WeakMap<object, Request>();
-  // Those whose password waits or is being hashed. So nobody fills the line.
+  // Those whose password waits or is being hashed. They can ask for nothing new meanwhile.
   const busy = new WeakSet<object>();
   // What each object stands for that was made here. Nothing else can get in, so a copy or
   // one that was made by hand stands for nothing.
@@ -136,14 +143,18 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
   // Everything that can be refused without a proof is refused here, or the operator would
   // touch in vain.
   function wantedFrom(body: string, session: Session | null, browser: string): Request["wanted"] | Refused {
-    if (!session || session.id !== browser) return refuse("not_signed_in");
+    if (!session || session.id !== browser || !(session.expires > clock())) return refuse("not_signed_in");
     // Before anything is parsed.
     if (Buffer.byteLength(body) > limits.intentBytes) return refuse("too_large");
     let intent: Intent;
     // Outside code is asked in here. What it throws is a no.
     try {
-      // Half a character would be hashed as another one than the action has.
-      const parsed = read(/\p{Surrogate}/u.test(body) ? null : JSON.parse(body));
+      if (half(body)) return refuse("form");
+      // It can also be written as an escape, in a value or in the name of a field.
+      const parsed = read(JSON.parse(body, (name, value: unknown) => {
+        if (half(name) || (typeof value === "string" && half(value))) throw Error("Half a character");
+        return value;
+      }));
       if (!("intent" in parsed)) return refuse("form");
       ({ intent } = parsed);
       const why = flaw(intent);
@@ -164,17 +175,19 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       if (!asked.success) return refuse("form");
       const row = state.browser(channel.browser);
       if (!state.open || row?.state !== "active" || still() !== true) return refuse("not_now");
-      if (row.method === "password" && !state.hasPassword) return refuse("no_password");
-      const { data } = asked;
-      const wanted = data.purpose === "action" ? wantedFrom(data.body, channel.session, row.id) : null;
+      const { data } = asked, { session } = channel;
+      const wanted = data.purpose === "action" ? wantedFrom(data.body, session, row.id) : null;
       if (wanted && "ok" in wanted) return wanted;
 
       const nonce = randomBytes(32), ref = randomBytes(16).toString("base64url");
-      const ticket = state.guard.ticket([row.id], still);
+      // A locked page has no session, and then it must not have got one meanwhile.
+      const ticket = state.guard.ticket([row.id], () => still() === true && channel.session === session);
+      const stands = () => ticket.holds();
       const { expires, fresh } = lifeFrom({ clock, steady });
       const challenge = challengeOf({ binding: bytes, browser: row.id, nonce, expires, purpose: data.purpose,
         action: data.purpose === "action" ? data.body : null });
-      open.set(owner, { ref, challenge, wanted, still: () => fresh() && ticket.holds() });
+      open.set(owner, { ref, challenge, wanted, stands,
+        still: () => fresh() && (session === null || session.expires > clock()) && stands() });
       return { ok: true, send: { type: "prove_with", ref, nonce: nonce.toString("base64url"), expires, method: row.method,
         credential: row.passkey?.id ?? null } };
     },
@@ -187,7 +200,7 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       open.delete(owner);
       const sent = proveFrame.safeParse(frame);
       if (!request || !sent.success) return refuse("form");
-      const { data } = sent, { still, wanted, ref } = request;
+      const { data } = sent, { stands, still, wanted, ref } = request;
       if (data.ref !== ref) return refuse("form");
       if (!still()) return refuse("over");
       let result;
@@ -197,23 +210,26 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
         try { result = await state.provePassword(channel.browser, data.password, still); } finally { busy.delete(owner); }
       }
       if (!result.ok) return refuse(result.why);
-      // The answer took some turns of its own, and a revoke can fall into them.
-      if (!still()) return refuse("changed");
+      // The answer took some turns of its own, and a revoke can fall into them. The time was
+      // looked at before the proof was stored, so it is not asked again.
+      if (!stands()) return refuse("changed");
       const { at } = result;
       if (!wanted) return { ok: true, purpose: "sign_in", at, holds: still, send: { type: "proved", ref } };
-      const given: ProofNote = Object.freeze({ method: "passkey" in data ? "passkey" : "password", at });
+      const given = Object.freeze({ method: "passkey" in data ? "passkey" : "password", at }) as Proof;
       made.set(given, { ...wanted, still });
       return { ok: true, purpose: "action", at, ...wanted, given, send: null };
     },
 
     // The rule for the door of the relay. The door asks it directly before the action runs.
-    // Each object is good for one question, whatever the answer is.
-    allows(input: object, session: Session, given: ProofNote | null): boolean {
+    // Each object is good for one question, whatever the answer is. Whatever throws is a no.
+    allows(input: object, session: Session, given: Proof | null): boolean {
       const stands = given === null ? undefined : made.get(given);
       if (!given || !stands) return false;
       made.delete(given);
       // Only what was parsed and frozen in begin() is ever kept.
-      return stands.action === input && stands.session === session && flaw(input as Intent) === null && stands.still();
+      try {
+        return stands.action === input && stands.session === session && flaw(input as Intent) === null && stands.still();
+      } catch { return false; }
     }
   };
 }

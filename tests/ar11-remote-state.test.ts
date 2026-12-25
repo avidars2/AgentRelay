@@ -66,29 +66,34 @@ const page = "https://agents.example.com";
 test("seal and knock have the fixed form", () => {
   // Made with a second implementation, in Python with hmac and hashlib.
   assert.equal(knockOf(pin), "002882fee3214e3ecc9bba21b6999f93ab3c65928f23ddd1bb87abf8d1b44101");
-  assert.equal(sealOf(pin, access, page, sample("passkey")), "8da53bee303a4780c58f371decd97a623f7aa7ba3d371a3e6f3c8bcaeca55396");
-  assert.equal(sealOf(pin, access, page, sample("password")), "aa3d4f3c03df89a3324b004aa06531b41b11e5482f897bb5a1a84a5d387dc9e2");
+  assert.equal(sealOf(pin, access, page, sample("passkey"), 3), "8da53bee303a4780c58f371decd97a623f7aa7ba3d371a3e6f3c8bcaeca55396");
+  assert.equal(sealOf(pin, access, page, sample("password"), 3), "fd25df459fa394a1e0c41d29bbb240136e088bf394be5dde88d2af2a83c6f570");
   assert.equal(pinSealOf(pin, page, 3, sample("passkey")), "a979fb9a58e563f058cc3f17391171b540ff90e93218413eb9e727a1aa73438a");
   assert.equal(pinSealOf(pin, page, 3, sample("password")), "ccea7f2b07f26d594238f3563c931e980c49b9bd01f98dc6b5b854bead262126");
 });
 
 test("the seal covers what the operator decided and nothing that changes by itself", () => {
   const row = sample("passkey");
-  row.seal = sealOf(pin, access, page, row);
-  assert.equal(sealHolds(pin, access, page, row), true);
+  row.seal = sealOf(pin, access, page, row, 3);
+  assert.equal(sealHolds(pin, access, page, row, 3), true);
   const key = row.passkey!;
   const covered: Partial<Browser>[] = [{ id: id(2) }, { key: "a0b2" }, { method: "password" }, { epoch: 8 }, { provenAt: 0 },
     { passkey: null }, { passkey: { ...key, id: "x" } }, { passkey: { ...key, user: "x" } }, { passkey: { ...key, key: "x" } },
     { passkey: { ...key, algorithm: -8 } }, { passkey: { ...key, eligible: false } }];
-  for (const change of covered) assert.equal(sealHolds(pin, access, page, { ...row, ...change }), false, JSON.stringify(change));
+  for (const change of covered) assert.equal(sealHolds(pin, access, page, { ...row, ...change }, 3), false, JSON.stringify(change));
   const free: Partial<Browser>[] = [{ name: "x" }, { connectedAt: 5 }, { usedAt: 5 }, { tries: 4 },
     { passkey: { ...key, counter: 9 } }, { passkey: { ...key, backedUp: true } }];
-  for (const change of free) assert.equal(sealHolds(pin, access, page, { ...row, ...change }), true, JSON.stringify(change));
-  assert.equal(sealHolds(pin, access, page + ":444", row), false);
-  assert.equal(sealHolds(access, pin, page, row), false);
-  assert.equal(sealHolds(pin, access, page, { ...row, seal: "" }), false);
+  for (const change of free) assert.equal(sealHolds(pin, access, page, { ...row, ...change }, 3), true, JSON.stringify(change));
+  assert.equal(sealHolds(pin, access, page + ":444", row, 3), false);
+  assert.equal(sealHolds(access, pin, page, row, 3), false);
+  assert.equal(sealHolds(pin, access, page, { ...row, seal: "" }, 3), false);
   // The same characters, cut at another place.
-  assert.notDeepEqual(sealInput(page, { ...row, passkey: { ...key, id: "cre", user: "duser" } }), sealInput(page, row));
+  assert.notDeepEqual(sealInput(page, { ...row, passkey: { ...key, id: "cre", user: "duser" } }, 3), sealInput(page, row, 3));
+  // The number of the password belongs to a password browser, and to no other.
+  assert.equal(sealHolds(pin, access, page, row, 4), true);
+  const other = sample("password");
+  other.seal = sealOf(pin, access, page, other, 3);
+  assert.deepEqual([3, 2, 4, null].map(number => sealHolds(pin, access, page, other, number)), [true, false, false, false]);
 });
 
 test("the seal of the pin covers the same without the epoch and the proof", () => {
@@ -332,7 +337,7 @@ test("a row that is sealed for another epoch does not count", async t => {
   const of = await ready(t);
   const row = of.state.browsers()[0]!;
   row.epoch = 2;
-  const seal = sealOf(of.vault.get(names.pin(row.id))!, of.vault.get(names.access(1))!, addresses.page, row);
+  const seal = sealOf(of.vault.get(names.pin(row.id))!, of.vault.get(names.access(1))!, addresses.page, row, null);
   of.db.prepare("UPDATE dash_remote_browsers SET epoch=2, seal=? WHERE id=?").run(seal, row.id);
   assert.deepEqual(await of.restart(), ok);
   assert.deepEqual(of.inside(), [id(2)]);
@@ -1834,8 +1839,24 @@ test("of two calls at once only one counts", async t => {
   assert.deepEqual(one.inside(), [id(1)]);
 });
 
+test("a removal in any turn of a return is a change, and never an altered row", async t => {
+  for (let turns = 0; turns < 24; turns++) {
+    const of = await ready(t);
+    await revoked(of);
+    const back = of.state.letBackIn(both);
+    for (let turn = 0; turn < turns; turn++) await null;
+    const removal = of.state.remove(id(1));
+    const result = await back;
+    assert.ok(result.ok || (result.why === "changed" && result.browser === undefined), `${turns} ${JSON.stringify(result)}`);
+    await removal;
+    assert.equal(of.inside().includes(id(1)), false, String(turns));
+    of.db.close();
+  }
+});
+
 test("nobody can change a row or a ticket from outside", async t => {
-  const of = await ready(t);
+  const typed = "seven quiet herons at noon";
+  const of = await ready(t, 2, true, { password: typed });
   const rows = of.state.browsers();
   rows[0]!.key = "ff";
   rows[0]!.passkey!.key = "ff";
@@ -1871,7 +1892,7 @@ test("nothing of the program imports the remote folder yet", () => {
 test("no file of the remote folder gets the action layer or a store of the platform", () => {
   // The files that may name what the host hands out. Each later step adds its own on purpose.
   const mayName: Record<string, string[]> = {
-    createAccess: [], RelayDoor: [], DoorOptions: [], mayAct: [], MayAct: [], Proof: [], createRemote: []
+    createAccess: [], RelayDoor: [], DoorOptions: [], mayAct: [], MayAct: [], Proof: ["proofs.ts"], createRemote: []
   };
   // Comments may speak of the seams. Only the code counts.
   const code = new Map(here.map(file => [file, textOf(file).replace(/^\s*\/\/.*$/gm, "")]));

@@ -46,8 +46,27 @@ export function partyOf(page: string, local = false): Party | null {
   return { origin: page, id };
 }
 
-const flag = { present: 0x01, verified: 0x04, eligible: 0x08, backedUp: 0x10, attested: 0x40, extensions: 0x80, reserved: 0x22 } as const;
+// Bits 1 and 5 have no meaning yet, and the standard does not ask to refuse them. A later
+// one may use them, as it did with 3 and 4.
+const flag = { present: 0x01, verified: 0x04, eligible: 0x08, backedUp: 0x10, attested: 0x40, extensions: 0x80 } as const;
 const fixedBytes = 37;
+
+// Whether an object in this JSON names a member twice. JSON.parse would take the last one and
+// say nothing. Only for a text that JSON.parse has accepted.
+function repeats(text: string): boolean {
+  const levels: (Set<string> | null)[] = [];
+  const parts = text.match(/"(?:[^"\\]|\\.)*"|[{}[\]:]/g) ?? [];
+  return parts.some((part, index) => {
+    if (part === "{" || part === "[") levels.push(part === "{" ? new Set() : null);
+    else if (part === "}" || part === "]") levels.pop();
+    else if (part !== ":" && parts[index + 1] === ":") {
+      const names = levels.at(-1)!, name = JSON.parse(part) as string;
+      if (names.has(name)) return true;
+      names.add(name);
+    }
+    return false;
+  });
+}
 
 type Seen = { client: Buffer; data: Buffer; flags: number; counter: number };
 
@@ -59,8 +78,9 @@ function common(type: "webauthn.create" | "webauthn.get", answer: Pick<Asserted,
   let said: Record<string, unknown>;
   try {
     // toString would replace wrong bytes. A mark at the beginning is no JSON.
-    const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(client));
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return no("client_data");
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(client);
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || repeats(text)) return no("client_data");
     said = parsed as Record<string, unknown>;
   } catch {
     return no("client_data");
@@ -76,12 +96,13 @@ function common(type: "webauthn.create" | "webauthn.get", answer: Pick<Asserted,
   if (!same(data.subarray(0, 32), sha256(expected.id))) return no("party");
   const flags = data[32]!;
   const has = (bit: number) => (flags & bit) !== 0;
-  if (!has(flag.present) || !has(flag.verified) || has(flag.reserved) || (has(flag.backedUp) && !has(flag.eligible))) return no("flags");
+  if (!has(flag.present) || !has(flag.verified) || (has(flag.backedUp) && !has(flag.eligible))) return no("flags");
   return { client, data, flags, counter: data.readUInt32BE(33) };
 }
 
-// The end of one CBOR item, or -1. Extensions are not read, but nothing may follow them.
-// CTAP2 allows four levels and no length that is left open.
+// The end of one CBOR item, or -1. Extensions are not used, but they have to be written as
+// CTAP2 asks: four levels, no length that is left open, every number in its shortest form, no
+// key twice in a map and no tag. Only the order of the keys is not looked at.
 function itemEnd(data: Buffer, at: number, depth = 4): number {
   if (at >= data.length || depth < 0) return -1;
   const major = data[at]! >> 5, short = data[at]! & 31;
@@ -90,13 +111,28 @@ function itemEnd(data: Buffer, at: number, depth = 4): number {
     const size = 2 ** (short - 24);
     if (short > 27 || next + size > data.length) return -1;
     value = size === 8 ? Number(data.readBigUInt64BE(next)) : data.readUIntBE(next, size);
+    // The smallest number that needs this size. For major 7 these are floats, which keep their size.
+    if (major === 7 ? size === 1 && value < 32 : value < (size === 1 ? 24 : 2 ** (size * 4))) return -1;
     next += size;
   }
   if (major === 0 || major === 1 || major === 7) return next;
-  if (major === 2 || major === 3) return next + value <= data.length ? next + value : -1;
+  if (major === 2 || major === 3) {
+    if (next + value > data.length) return -1;
+    if (major === 3) try { new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(next, next + value)); } catch { return -1; }
+    return next + value;
+  }
   if (major === 6) return -1;
   // Each item takes a byte at least, so a large number ends with the data.
-  for (let left = major === 5 ? value * 2 : value; left > 0 && next !== -1; left--) next = itemEnd(data, next, depth - 1);
+  const keys = new Set<string>();
+  for (let left = value; left > 0 && next !== -1; left--) {
+    const from = next;
+    next = itemEnd(data, next, depth - 1);
+    if (major !== 5 || next === -1) continue;
+    const key = data.toString("hex", from, next);
+    if (keys.has(key)) return -1;
+    keys.add(key);
+    next = itemEnd(data, next, depth - 1);
+  }
   return next;
 }
 // Whether the data ends at this place, or one map of extensions ends it.

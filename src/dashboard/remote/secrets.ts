@@ -115,20 +115,23 @@ const equal = (stored: string, right: string) => {
 // Version, then each field with its length in front. Without the lengths two different rows
 // could give the same bytes. Name, last connection, last use, counter, backup state, tries
 // and state are left out on purpose: they change without the operator.
-export function sealInput(page: string, browser: Sealed): Buffer {
+//
+// password is the number of the password. A password browser has it as one more field, so a row
+// from before a new password is worth nothing after it.
+export function sealInput(page: string, browser: Sealed, password: number | null): Buffer {
   return layout([page, browser.id, browser.key, browser.method, String(browser.epoch), String(browser.provenAt),
-    ...passkeyOf(browser)]);
+    ...passkeyOf(browser), ...browser.method === "password" ? [String(password ?? 0)] : []]);
 }
 
 // Ties a row to the pin of its browser and to the access secret of the epoch. So a changed
 // or an old row can take trust away and never add it.
-export function sealOf(pin: string, access: string, page: string, browser: Sealed): string {
+export function sealOf(pin: string, access: string, page: string, browser: Sealed, password: number | null): string {
   const key = derive(Buffer.concat([bytes(pin), bytes(access)]), "seal");
-  return createHmac("sha256", key).update(sealInput(page, browser)).digest("hex");
+  return createHmac("sha256", key).update(sealInput(page, browser, password)).digest("hex");
 }
 
-export function sealHolds(pin: string, access: string, page: string, browser: Browser): boolean {
-  return equal(browser.seal, sealOf(pin, access, page, browser));
+export function sealHolds(pin: string, access: string, page: string, browser: Browser, password: number | null): boolean {
+  return equal(browser.seal, sealOf(pin, access, page, browser, password));
 }
 
 // The seal above ends with its epoch. This one ties what never changes to the pin alone, so

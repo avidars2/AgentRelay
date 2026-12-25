@@ -10,7 +10,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } fr
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
 import { CredentialFailure, type CredentialStore } from "../src/dashboard/devices/credentials.js";
-import { RemoteState } from "../src/dashboard/remote/state.js";
+import { RemoteState, type StateOptions } from "../src/dashboard/remote/state.js";
 import { permitName, type Files } from "../src/dashboard/remote/permit.js";
 import { RemoteRecords, type Addresses, type Browser, type Passkey } from "../src/dashboard/remote/records.js";
 import { entryNames, newSecret, pinSealOf, sealOf } from "../src/dashboard/remote/secrets.js";
@@ -46,7 +46,7 @@ export function world(t: TestContext, home = temporaryHome()) {
   // Stands in for scrypt. A test can hold it at its call number at, counted from now.
   const hashes = { count: 0, running: 0, most: 0, fails: false };
   let heldHash: { at: number; reached: () => void; free: Promise<void> } | null = null;
-  const lost: string[][] = [];
+  const lost: string[] = [];
   const timers = new Set<{ run: () => void; delayMs: number }>();
   // count goes up at each step that touches a disk or the store. From crashAt on nothing works.
   const steps = { count: 0, crashAt: Infinity };
@@ -137,6 +137,8 @@ export function world(t: TestContext, home = temporaryHome()) {
     // before: the commit fails. after: it works and reports an error all the same.
     commitFails: null as "before" | "after" | null,
     hasStore: true,
+    // What a holder of sessions does besides, when a test has one.
+    onLost: null as ((browser: string) => void) | null,
     // False while an old run and a new one share the store. Their lines do not know each other.
     alone: true,
     db: undefined as unknown as DatabaseSync,
@@ -156,14 +158,14 @@ export function world(t: TestContext, home = temporaryHome()) {
         return typeof value === "function" ? value.bind(target) : value;
       } });
     },
-    open(own = self) {
+    open(own = self, more: { localPage?: boolean | undefined } = {}) {
       made.db = made.connect();
       return made.state = new RemoteState({ db: made.db, directory: home, self: own, credentials: store, files,
-        clock: () => clock.now, slowHash, onLost: browsers => { lost.push([...browsers]); }, schedule(run, delayMs) {
+        clock: () => clock.now, slowHash, onLost: browser => { lost.push(browser); made.onLost?.(browser); }, schedule(run, delayMs) {
           const entry = { run, delayMs };
           timers.add(entry);
           return () => { timers.delete(entry); };
-        } });
+        }, ...more } as StateOptions);
     },
     abandon() {
       timers.clear();
@@ -216,19 +218,21 @@ export function world(t: TestContext, home = temporaryHome()) {
 }
 
 // Stands in for the enrolment, which does not exist yet: the pin and a sealed row.
-export function enrol(of: World, count: number, passkeyOf?: (number: number) => Passkey, tries = 2) {
+export function enrol(of: World, count: number, passkeyOf?: (number: number) => Passkey, tries = 2, bare = false) {
   const db = new DatabaseSync(join(of.home, "tasks.sqlite"));
   const records = new RemoteRecords(db);
   const { stored } = records.load();
   const access = of.vault.get(names.access(stored.self.epoch))!;
+  // Without a password nobody can be enrolled with one, unless the test asks for just that.
+  const passkey = (number: number) => number % 2 === 1 || !(stored.self.password || bare);
   for (let number = 1; number <= count; number++) {
     const pin = newSecret();
-    const row: Browser = { id: id(number), name: "Browser " + number, key: "aa" + number, method: number % 2 ? "passkey" : "password",
-      passkey: number % 2 ? passkeyOf?.(number) ?? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
+    const row: Browser = { id: id(number), name: "Browser " + number, key: "aa" + number, method: passkey(number) ? "passkey" : "password",
+      passkey: passkey(number) ? passkeyOf?.(number) ?? { id: "cred" + number, user: "user" + number, key: "spki" + number, algorithm: -7, counter: 3,
         eligible: true, backedUp: false } : null,
       enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number === 2 ? tries : 0,
       epoch: stored.self.epoch, seal: "", pinSeal: "", state: "active", removedAt: null };
-    row.seal = sealOf(pin, access, stored.self.addresses!.page, row);
+    row.seal = sealOf(pin, access, stored.self.addresses!.page, row, stored.self.password?.number ?? null);
     row.pinSeal = pinSealOf(pin, stored.self.addresses!.page, stored.self.keySet, row);
     of.vault.set(names.pin(row.id), pin);
     of.seen.add(pin);
@@ -239,16 +243,16 @@ export function enrol(of: World, count: number, passkeyOf?: (number: number) => 
 }
 
 // Remote access that is on, with this many browsers. on = false leaves it switched off.
-export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number } = {}) {
+export async function ready(t: TestContext, count = 2, on = true, more: { password?: string; passkeyOf?: (number: number) => Passkey; tries?: number; bare?: boolean } = {}) {
   const made = world(t);
   assert.deepEqual(await made.open().setUp(addresses), { ok: true });
   if (more.password) assert.deepEqual(await made.state.setPassword(more.password), { ok: true });
   made.abandon();
-  enrol(made, count, more.passkeyOf, more.tries);
+  enrol(made, count, more.passkeyOf, more.tries, more.bare);
   const state = made.open();
   if (on) {
     assert.deepEqual(await state.turnOn(), { ok: true });
-    assert.equal(made.inside().length, count);
+    if (!more.bare) assert.equal(made.inside().length, count);
   }
   await made.idle();
   made.calls.length = 0;

@@ -13,7 +13,7 @@ import { createRequests, type MayAct, type Proof } from "../src/dashboard/host/r
 import type { Session } from "../src/dashboard/host/sessions.js";
 import { createProofs, lifeFrom, requestMs, type Begun, type ProofChannel, type ProofResult, type Working } from "../src/dashboard/remote/proofs.js";
 import { sealHolds } from "../src/dashboard/remote/secrets.js";
-import { device, id, minute, names, ready, addresses, type Making, type World } from "./ar11-remote-kit.js";
+import { device, enrol, id, minute, names, ready, addresses, world, type Making, type World } from "./ar11-remote-kit.js";
 
 const right = "seven quiet herons at noon", wrong = "seven quiet herons at dusk";
 const [phoneId, laptopId] = [id(1), id(2)];
@@ -93,7 +93,7 @@ const pass = (of: World, ms: number, by: "both" | "clock" | "steady" = "both") =
 };
 // Whether the seal of a stored row is the right one. The access secret and the pin come from the store.
 const sealed = (of: World, browser: string) =>
-  sealHolds(of.vault.get(names.pin(browser))!, of.vault.get(names.access(of.state.epoch))!, addresses.page, of.state.browser(browser)!);
+  sealHolds(of.vault.get(names.pin(browser))!, of.vault.get(names.access(of.state.epoch))!, addresses.page, of.state.browser(browser)!, 1);
 
 test("a passkey signs a browser in, and what changed is stored and sealed", async t => {
   const { of, tab, begin, touch, proofs, row } = await kit(t);
@@ -208,8 +208,9 @@ test("what can be refused without a proof is refused before the operator touches
   const { of, tab, begin, refused, working, proofs } = await kit(t);
   const cases: [string, string][] = [
     ["form", ""], ["form", "null"], ["form", "[]"], ["form", "7"], ["form", "{"], ["form", "{}"], ["form", thaw({ extra: 1 })], ["form", thaw({ policyVersion: 0 })],
-    // Half a character, in an action that is right otherwise.
-    ["form", approve().replace("Go on", "Go \uD800 on")],
+    // Half a character, in an action that is right otherwise. As it is, and as an escape.
+    ["form", approve().replace("Go on", "Go \uD800 on")], ["form", approve().replace("Go on", "Go \\uD800 on")], ["form", approve().replace("Go on", "Go \\udc00\\ud800 on")],
+    ["form", approve("\uDFFF")],
     ["kind", action({ kind: "freeze", enabled: true, ...policy })], ["kind", action({ kind: "pause", agentId: "builder", paused: true, ...policy })],
     ["kind", action({ kind: "decide", approvalId: "a1", approved: false, note: "No", taskId: "t", taskVersion: 1, ...policy })],
     ["kind", action({ kind: "revoke", agentId: "builder", ...policy })], ["kind", action({ kind: "tier", agentId: "builder", tier: "C", confirmed: true, ...policy })],
@@ -219,7 +220,23 @@ test("what can be refused without a proof is refused before the operator touches
     ["kind", thaw().replace("relay:", "local:")], ["kind", thaw().replace("relay:", "")]
   ];
   for (const [why, body] of cases) refused(begin(tab(), body), why);
+  // Deeper, and in the name of a field. Nobody reads that action.
+  let read = 0;
+  const lax = createProofs({ state: of.state, working: () => null, clock: () => of.clock.now, steady: () => 1,
+    read: () => { read++; return { intent: JSON.parse(thaw()) }; } });
+  const ask = (body: string) => lax.begin(tab(), { type: "prove_begin", purpose: "action", body });
+  for (const body of ['{"a":["\\ud800"]}', '{"a":{"b":"x\\uDC00"}}', '{"\\ud800":1}', '["\\udfff\\ud800"]']) refused(ask(body), "form");
+  assert.equal(read, 0);
+  assert.equal(ask('{"a":["\\ud83d\\udd12"]}').ok, true);
+  // Two halves that belong together are one character, however they are written.
+  for (const note of ["\u{1F512}", "\\ud83d\\udd12"]) assert.equal(begin(tab(), approve().replace("Go on", note)).ok, true);
   refused(begin(tab(phoneId, false), thaw()), "not_signed_in");
+  // A session that is over is none, also while the channel still names it.
+  for (const [left, fine] of [[1, true], [0, false], [-1, false], [Number.NaN, false]] as const) {
+    const on = tab();
+    on.session = { ...on.session!, expires: of.clock.now + left };
+    if (fine) assert.equal(begin(on, thaw()).ok, true); else refused(begin(on, thaw()), "not_signed_in");
+  }
   // The session of another browser is none.
   const mixed = tab();
   mixed.session = { ...mixed.session!, id: laptopId };
@@ -250,13 +267,14 @@ test("an action of 16,384 bytes may ask for a proof, one byte more is not even p
   let read = 0;
   const proofs = createProofs({ state: of.state, working: () => null, clock: () => of.clock.now, steady: () => of.steady.now,
     read: input => { read++; return parseIntent(input); } });
-  // Two bytes for each letter, so characters are not what is counted.
-  const sized = (bytes: number) => { const body = thaw(), rest = bytes - Buffer.byteLength(body); return body + (rest % 2 ? " " : "") + "\u0020\u0020".repeat(Math.floor(rest / 2)); };
+  // Filled up with spaces.
+  const sized = (bytes: number) => { const body = thaw(); return body + " ".repeat(bytes - Buffer.byteLength(body)); };
   const ask = (body: string) => proofs.begin(tab(), { type: "prove_begin", purpose: "action", body });
   assert.equal(Buffer.byteLength(sized(16_384)), 16_384);
   assert.equal(ask(sized(16_384)).ok, true);
   assert.equal(read, 1);
   refused(ask(sized(16_385)), "too_large");
+  // Two bytes for each letter, so characters are not what is counted.
   refused(ask(JSON.stringify("\u00e9".repeat(8_192))), "too_large");
   refused(ask("{".repeat(16_385)), "too_large");
   assert.equal(read, 1);
@@ -295,7 +313,7 @@ test("a request lives 120,000 ms, by each clock, up to the start of the action",
 
 test("a hash that ends too late starts nothing, and a clock that is set back adds no time", async t => {
   for (const [ms, fine] of [[120_000, true], [120_001, false]] as const) {
-    const { of, tab, begin, typed, proofs, refused, row } = await kit(t);
+    const { of, tab, begin, typed, proofs, refused, row, events } = await kit(t);
     const on = tab(laptopId), before = row(laptopId).provenAt, { arrived, release } = of.holdHash();
     const running = proofs.prove(on, typed(begin(on, thaw())));
     await arrived;
@@ -306,7 +324,8 @@ test("a hash that ends too late starts nothing, and a clock that is set back add
     assert.equal(result.ok, fine);
     if (fine) continue;
     refused(result, "changed");
-    assert.deepEqual([row(laptopId).provenAt, row(laptopId).tries], [before, 1]);
+    // It was right, so it costs no try.
+    assert.deepEqual([row(laptopId).provenAt, row(laptopId).tries, events()], [before, 0, []]);
   }
   const broken = { wall: 5 }, life = lifeFrom({ clock: () => broken.wall, steady: () => 5 });
   assert.equal(life.fresh(), true);
@@ -372,9 +391,6 @@ test("the state asks again by itself whether a passkey may prove anything", asyn
   of.db.exec("UPDATE dash_remote_self SET page='https://127.0.0.1'");
   await of.restart();
   assert.deepEqual(prove(), no("changed"), "the seals cover the address");
-  const bare = await ready(t, 2, true, { tries: 0 });
-  const proofs = createProofs({ state: bare.state, read: parseIntent, working: () => null, clock: () => 1, steady: () => 1 });
-  refused(proofs.begin(tab(laptopId, false), { type: "prove_begin", purpose: "sign_in" }), "no_password");
   refused(begin(tab(), null), "not_now");
 });
 
@@ -386,12 +402,24 @@ test("a counter that went back is refused, kept and shown at the machine", async
   const before = row(phoneId);
   for (const counter of [20, 19, 0]) refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter })), "refused");
   assert.deepEqual(row(phoneId), before);
-  assert.deepEqual(events(), ["counter_went_back", "counter_went_back", "counter_went_back"]);
+  // Once, however often the copy comes. Or it could push everything else out of the log.
+  assert.deepEqual(events(), ["counter_went_back"]);
+  for (let count = 0; count < 250; count++) refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter: 20 })), "refused");
+  assert.deepEqual(events(), ["counter_went_back"]);
   // Any other flaw writes nothing.
   const dump = of.dump();
   refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter: 3, flags: 0x09 })), "refused");
   assert.equal(of.dump(), dump);
   assert.equal((await proofs.prove(on, touch(on, begin(on, body), body, { counter: 21 }))).ok, true);
+  // After a good proof it is news again.
+  for (let count = 0; count < 2; count++) refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter: 5 })), "refused");
+  assert.deepEqual(events(), ["counter_went_back", "counter_went_back"]);
+  // A good one that was not saved is none.
+  of.failing.add("database");
+  refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter: 22 })), "database");
+  of.failing.clear();
+  refused(await proofs.prove(on, touch(on, begin(on, body), body, { counter: 5 })), "refused");
+  assert.equal(events().length, 2);
 });
 
 type Event = "revoke" | "lock" | "turnOff" | "remove" | "signOut" | "setPassword" | "removePassword" | "startOver" | "stop" | "close";
@@ -419,24 +447,29 @@ test("waits 6, 7 and 9: what happens before the answer or before the action wins
     for (const handed of [false, true]) {
       const late = await kit(t), tab = late.tab(browser), done = await late.proven(tab, body);
       const running = handed ? late.act(done.action, done.session, done.given) : null;
+      // A new password changes nothing before its hash and its entry are made, and an action
+      // that was handed over runs before that. Everything else counts in its first turn.
+      const first = handed && what === "setPassword" ? 200 : 403;
       const happening = happen(late, tab, what);
-      if (what !== "setPassword" && what !== "startOver") assert.equal(await (running ?? late.act(done.action, done.session, done.given)), 403, label);
+      if (running) assert.equal(await running, first, label);
       await happening;
       if (!running) {
+        assert.equal(await late.act(done.action, done.session, done.given), 403, label);
         assert.equal(late.proofs.allows(done.action, done.session, done.given), false, label);
-        assert.equal(late.ran.length, 0, label);
       }
+      assert.equal(late.ran.length, first === 200 ? 1 : 0, label);
     }
   }
 });
 
 test("wait 6: what happens while a password waits in the line or is hashed wins, and only the try stays", async t => {
   for (const what of events.filter(name => name !== "setPassword")) for (const text of [right, wrong]) {
-    const kitted = await kit(t), { of, tab, begin, typed, proofs, refused, row } = kitted;
+    const kitted = await kit(t, 4), { of, tab, begin, typed, proofs, refused, row, events: log } = kitted;
     const [on, second] = [tab(laptopId), tab(laptopId)];
     const { arrived, release } = of.holdHash();
     const running = proofs.prove(on, typed(begin(on, thaw()), text));
-    const waiting = proofs.prove(second, typed(begin(second, thaw()), text));
+    refused(await proofs.prove(second, typed(begin(second, thaw()), text)), "busy");
+    const waiting = of.state.provePassword(id(4), text, () => second.open);
     await arrived;
     assert.equal(row(laptopId).tries, 1, "counted and saved before the hash");
     assert.equal(of.db.prepare("SELECT tries FROM dash_remote_browsers WHERE id=?").get(laptopId)!.tries, 1);
@@ -445,18 +478,26 @@ test("wait 6: what happens while a password waits in the line or is hashed wins,
     await happen(kitted, on, what);
     // What the store still does after a revoke is not the point here.
     await of.idle();
-    const [before, after] = [of.dump(), row(laptopId)];
+    const after = row(laptopId), logged = log();
     release();
     refused(await running, "changed");
-    refused(await waiting, "changed");
-    assert.equal(of.hashes.count, 1, "what waited is not hashed");
+    // Of another browser, so what happened to this one alone does not touch it.
+    const alone = what === "remove" || what === "signOut";
+    if (alone) assert.equal((await waiting).ok, text === right, what);
+    else assert.deepEqual(await waiting, { ok: false, why: "changed" });
+    assert.equal(of.hashes.count, alone ? 2 : 1, "what waited is not hashed");
     if (what !== "stop") await of.idle();
-    assert.deepEqual(row(laptopId), after, what);
-    if (what !== "startOver" && what !== "removePassword") assert.equal(of.dump(), before, what);
+    // A right one gives its try back. A wrong one stays counted, where there is still a count.
+    const tries = after ? Math.max(0, after.tries - (text === right ? 1 : 0)) : 0;
+    if (what !== "stop") assert.deepEqual(row(laptopId), after && { ...after, tries }, what);
+    assert.equal(tries, text === wrong && !["remove", "removePassword", "startOver"].includes(what) ? 1 : what === "stop" ? tries : 0, what);
+    const more = what === "stop" || text === right ? [] : Array(alone ? 2 : 1).fill("wrong_password");
+    assert.deepEqual(log(), [...logged, ...more], what);
   }
 });
 
 test("a revoke in any turn after the last answer still wins", async t => {
+  const before = new Set<string>(), after = new Set<string>();
   for (const browser of [phoneId, laptopId]) for (let turns = 0; turns < 12; turns++) {
     const { of, tab, begin, touch, typed, proofs, act, ran } = await kit(t);
     const on = tab(browser), body = thaw(), begun = begin(on, body);
@@ -466,6 +507,7 @@ test("a revoke in any turn after the last answer still wins", async t => {
     const done = await running;
     if (done.ok && done.purpose === "action") {
       const lost = revoked;
+      (lost ? before : after).add(browser);
       const acted = act(done.action, done.session, done.given);
       await other;
       // What the caller holds already is worth nothing after a revoke.
@@ -475,6 +517,8 @@ test("a revoke in any turn after the last answer still wins", async t => {
     await other;
     of.db.close();
   }
+  // Both ways really occurred, for each of the two.
+  assert.deepEqual([before, after].map(seen => [...seen].sort()), [[phoneId, laptopId], [phoneId, laptopId]]);
 });
 
 test("a browser that was let back in needs a proof of its own time", async t => {
@@ -513,7 +557,9 @@ test("a proof that is not saved did not happen", async t => {
   of.failing.add("database");
   release();
   refused(await running, "database");
-  assert.deepEqual(row(laptopId), { ...before, tries: 1 });
+  // It was right, so its try is given back, and the next write saves that.
+  assert.deepEqual(row(laptopId), before);
+  assert.equal(of.db.prepare("SELECT tries FROM dash_remote_browsers WHERE id=?").get(laptopId)!.tries, 1);
 });
 
 test("a later end is compared at the moment of the action", async t => {
@@ -535,14 +581,15 @@ test("one connection has one password in the line, and one hash runs at a time",
   const { arrived, release } = of.holdHash();
   const on = tab(laptopId), others = [tab(laptopId), tab(laptopId), tab(laptopId)];
   const running = proofs.prove(on, typed(begin(on, null)));
-  const waiting = others.map(item => proofs.prove(item, typed(begin(item, null))));
+  // Other connections of the same browser have no place of their own.
+  for (const item of others) refused(await proofs.prove(item, typed(begin(item, null))), "busy");
   await arrived;
   for (let more = 0; more < 5; more++) refused(begin(on, null), "busy");
   refused(await proofs.prove(on, typed({ ok: true, send: { ref: "x" } } as Begun)), "form");
   assert.equal(of.hashes.count, 1);
   release();
   assert.equal((await running).ok, true);
-  for (const item of waiting) assert.equal((await item).ok, true);
+  for (const item of others) assert.equal((await proofs.prove(item, typed(begin(item, null)))).ok, true);
   assert.deepEqual([of.hashes.count, of.hashes.most], [4, 1]);
   assert.equal(begin(on, null).ok, true);
 });
@@ -554,10 +601,12 @@ test("no secret, password, challenge or key shows in an answer, the state, the d
     await proofs.prove(laptop, typed(begin(laptop, body), wrong)), begin(on, body), await proofs.prove(on, answer)];
   of.hashes.fails = true;
   said.push(await proofs.prove(laptop, typed(begin(laptop, body))));
+  const challenge = JSON.parse(Buffer.from(answer.passkey.clientData, "base64url").toString()).challenge as string;
+  assert.equal(challenge.length, 43);
   const text = said.map(item => inspect(item, { depth: 9, showHidden: true })).join("\n");
   const stored = of.dump() + fs.readdirSync(of.home).map(file => fs.readFileSync(join(of.home, file), "latin1")).join("\n");
   assert.equal(phone.id.length > 10 && answer.passkey.signature.length > 60, true);
-  for (const hidden of [right, wrong, answer.passkey.signature, ...of.seen]) {
+  for (const hidden of [right, wrong, answer.passkey.signature, challenge, Buffer.from(challenge, "base64url").toString("hex"), ...of.seen]) {
     assert.equal(text.includes(hidden), false);
     assert.equal(stored.includes(hidden), false);
   }
@@ -565,9 +614,125 @@ test("no secret, password, challenge or key shows in an answer, the state, the d
 
 test("only proofs.ts makes the object that the door gets", () => {
   const folder = "src/dashboard/remote";
-  const makes = fs.readdirSync(folder).filter(file => /\bProofNote\b/.test(fs.readFileSync(join(folder, file), "utf8")));
+  const makes = fs.readdirSync(folder).filter(file => /\bProof\b/.test(fs.readFileSync(join(folder, file), "utf8")));
   assert.deepEqual(makes, ["proofs.ts"]);
   const text = fs.readFileSync(join(folder, "proofs.ts"), "utf8");
   assert.equal(text.match(/made\.set\(/g)!.length, 1);
   assert.equal(text.match(/Object\.freeze\(\{ method/g)!.length, 1);
+  assert.equal(text.match(/\bas Proof\b/g)!.length, 1);
+});
+
+test("a request and its proof do not outlive the session of their channel, or a change of it", async t => {
+  type Change = [string, (on: Tab, of: World) => void];
+  const changes: Change[] = [["ended", on => { on.session = null; }], ["another one", on => { on.session = { ...on.session! }; }],
+    ["over by the clock", (on, of) => { (on.session as { expires: number }).expires = of.clock.now; }],
+    ["cannot be asked", on => Object.defineProperty(on, "session", { get() { throw Error("x"); } })]];
+  for (const [label, change] of changes) for (const browser of [phoneId, laptopId]) for (const body of [thaw(), null]) {
+    const { of, tab, begin, touch, typed, proofs, refused, row, host, ran } = await kit(t);
+    const own = () => { const on = tab(browser); on.session = { ...on.session! }; return on; };
+    const answer = (on: Tab, begun: Begun) => browser === phoneId ? touch(on, begun, body) : typed(begun);
+    // Between the request and the answer.
+    const early = own(), asked = begin(early, body), before = row(browser), sent = answer(early, asked);
+    change(early, of);
+    refused(await proofs.prove(early, sent), "over");
+    assert.deepEqual([row(browser), of.hashes.count], [before, 0], label);
+    // During the hash.
+    if (browser === laptopId) {
+      const on = own(), { arrived, release } = of.holdHash(), running = proofs.prove(on, typed(begin(on, body)));
+      await arrived;
+      change(on, of);
+      release();
+      refused(await running, "changed");
+      assert.deepEqual(row(browser), before, label);
+    }
+    // Between the proof and what it was for.
+    const late = own(), done = await proofs.prove(late, answer(late, begin(late, body)));
+    assert.ok(done.ok);
+    const { session } = late;
+    change(late, of);
+    if (done.purpose === "sign_in") assert.equal(done.holds(), false, label);
+    else assert.equal((await host.submit(session!, { value: done.action }, () => {}, done.given)).status, 403, label);
+    assert.equal(ran.length, 0);
+  }
+  // A locked page that got a session meanwhile.
+  const { tab, begin, touch, proofs, refused, sessionOf } = await kit(t);
+  const on = tab(phoneId, false), sent = touch(on, begin(on, null), null);
+  on.session = sessionOf(phoneId);
+  refused(await proofs.prove(on, sent), "over");
+});
+
+test("a proof that is stored is answered as one, also when its time runs out in that turn", async t => {
+  const { of, tab, begin, typed, touch, row } = await kit(t);
+  for (const browser of [phoneId, laptopId]) {
+    // The clock passes the end as soon as the proof is stored.
+    const steady = () => of.state.browser(browser)!.provenAt === of.clock.now ? 200_000 : 0;
+    const proofs = createProofs({ state: of.state, read: parseIntent, working: () => null, clock: () => of.clock.now, steady });
+    pass(of, 1_000);
+    const on = tab(browser), body = thaw(), begun = proofs.begin(on, { type: "prove_begin", purpose: "action", body });
+    const done = await proofs.prove(on, browser === phoneId ? touch(on, begun, body) : typed(begun));
+    assert.deepEqual([done.ok, row(browser).provenAt], [true, of.clock.now]);
+    // The action still looks at its own time.
+    assert.ok(done.ok && done.purpose === "action");
+    assert.equal(proofs.allows(done.action, done.session, done.given), false);
+  }
+  assert.equal(begin(tab(), thaw()).ok, true);
+});
+
+test("whatever throws while the door asks is a no, and uses the proof up", async t => {
+  const { of, tab, touch, ran, working } = await kit(t);
+  let broken: "working" | "clock" | null = null;
+  const proofs = createProofs({ state: of.state, read: parseIntent, steady: () => of.steady.now,
+    working: agent => { if (broken === "working") throw Error("x"); return working.get(agent) ?? null; },
+    clock: () => { if (broken === "clock") throw Error("x"); return of.clock.now; } });
+  for (const what of ["working", "clock"] as const) {
+    const on = tab(), body = extend(7_200_000);
+    const done = await proofs.prove(on, touch(on, proofs.begin(on, { type: "prove_begin", purpose: "action", body }), body));
+    assert.ok(done.ok && done.purpose === "action");
+    broken = what;
+    assert.equal(proofs.allows(done.action, done.session, done.given), false, what);
+    broken = null;
+    assert.equal(proofs.allows(done.action, done.session, done.given), false, what);
+  }
+  assert.equal(ran.length, 0);
+});
+
+test("each request has a nonce, a name and a challenge of its own", async t => {
+  const { tab, begin, touch, proofs, refused } = await kit(t);
+  const on = tab(), body = thaw(), seen = { nonce: new Set<string>(), ref: new Set<string>() };
+  for (let count = 0; count < 20; count++) {
+    const begun = begin(on, body);
+    assert.ok(begun.ok);
+    seen.nonce.add(begun.send.nonce);
+    seen.ref.add(begun.send.ref);
+  }
+  assert.deepEqual([seen.nonce.size, seen.ref.size], [20, 20]);
+  // Same connection, action and time: an answer for the first is none for the second.
+  const first = touch(on, begin(on, body), body), second = begin(on, body);
+  assert.ok(second.ok);
+  refused(await proofs.prove(on, { ...first, ref: second.send.ref }), "refused");
+});
+
+test("an answer of a passkey with a field that nobody knows is refused", async t => {
+  const { of, tab, begin, touch, proofs, refused } = await kit(t);
+  const on = tab(), before = of.dump();
+  for (const more of [{ key: "x" }, { algorithm: -7 }, { type: "public-key" }, { __proto: 1 }]) {
+    const answer = touch(on, begin(on, null), null);
+    refused(await proofs.prove(on, { ...answer, passkey: { ...answer.passkey, ...more } }), "form");
+  }
+  assert.equal(of.dump(), before);
+  assert.equal((await proofs.prove(on, touch(on, begin(on, null), null))).ok, true);
+});
+
+test("a page at localhost proves something only where a test asks for it", async t => {
+  const phone = device(), challenge = Buffer.alloc(32, 5), page = "http://localhost:4180";
+  const answer = () => phone.get({ challenge, origin: page, party: "localhost" });
+  for (const localPage of [undefined, false, true]) {
+    const of = world(t);
+    assert.deepEqual(await of.open(undefined, { localPage }).setUp({ ...addresses, page }), { ok: true });
+    of.abandon();
+    enrol(of, 1, () => phone.row());
+    assert.deepEqual(await of.open(undefined, { localPage }).turnOn(), { ok: true });
+    const result = of.state.provePasskey(phoneId, answer(), challenge, () => true);
+    assert.deepEqual(result.ok ? "ok" : result.why, localPage ? "ok" : "refused", String(localPage));
+  }
 });

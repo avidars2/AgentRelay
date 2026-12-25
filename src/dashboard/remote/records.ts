@@ -60,7 +60,11 @@ export type Stored = { self: Self; browsers: Browser[] };
 export type Loaded = { stored: Stored; sound: boolean; whole: boolean };
 
 export type RemoteEvent = "enrolled" | "removed" | "revoked" | "locked" | "returned" | "wrong_password" |
-  "link_used_twice" | "counter_went_back";
+  "link_used_twice" | "counter_went_back" |
+  // A try that counts although its hash gave no answer.
+  "unchecked_password" |
+  // Whoever holds sessions failed when it was told that this browser lost its place.
+  "session_not_ended";
 export type Entry = { at: number; event: RemoteEvent; browser: string | null };
 
 export const keptEvents = 200;

@@ -84,7 +84,7 @@ def one(name):
     bad = {
         "signature": [answer(change=lambda s: s[:-1] + bytes([s[-1] ^ 1])), answer(change=lambda s: s + b"\0"), answer(change=lambda s: s[:-1])],
         "party": [answer(party="example.com")],
-        "flags": [answer(flags=flags & ~1), answer(flags=flags & ~4), answer(flags=flags & ~8), answer(flags=flags | 2), answer(flags=flags | 0x20)],
+        "flags": [answer(flags=flags & ~1), answer(flags=flags & ~4), answer(flags=flags & ~8)],
         "eligibility": [answer(flags=0x05)],
         "length": [answer(tail=b"\0"), answer(flags=flags | 0x80), answer(flags=flags | 0x80, tail=b"\xa0\0"), answer(flags=flags | 0x40)],
         "counter": [answer(counter=7), answer(counter=0)],
@@ -94,7 +94,8 @@ def one(name):
         "frame": [answer(said=client("webauthn.get", right, crossOrigin=True)), answer(said=client("webauthn.get", right, topOrigin=ORIGIN))],
     }
     return {"name": name, "user": b64(user), "creation": creation, "creationChallenge": made["challenge"],
-            "proof": answer(), "withExtensions": answer(flags=flags | 0x80, tail=cbor({1: 2, 3: b"abc"})), "proofChallenge": asked["challenge"],
+            "proof": answer(), "withExtensions": answer(flags=flags | 0x80, tail=cbor({1: 2, 3: b"abc"})),
+            "reserved": [answer(flags=flags | 2), answer(flags=flags | 0x20)], "proofChallenge": asked["challenge"],
             "bad": bad}, [made, asked]
 
 

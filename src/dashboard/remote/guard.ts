@@ -26,8 +26,8 @@ import type { Browser, Mode } from "./records.js";
 // 13  Letting one browser back in later: the store, to read its pin. It stays suspended.
 // 14  Setting or removing the password: the hash and the store. The new entry is deleted
 //     and the old password stays.
-// 15  Deletions that were put off: the store. Nothing to look at, because no later entry has
-//     the name of an earlier one.
+// 15  Deletions that were put off: the store. Directly before each one: is the name still
+//     on the list, and is no entry of that name being made? If not, it is left alone.
 // 16  A revoke, a removal or a lock, after its first turn: the store. It wins over all that
 //     began before it, and not over what the operator does at the machine after it. Its
 //     repeat is bound to its epoch, that of a removal to its browser.
