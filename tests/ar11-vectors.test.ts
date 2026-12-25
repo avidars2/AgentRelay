@@ -35,9 +35,10 @@ const refusal = (run: () => unknown) => {
 test("the document, the shared values and the frames of #47 name the same numbers", () => {
   const text = readFileSync("docs/ar11/channel.md", "utf8");
   const rows = new Map([...text.matchAll(/^\| `(\w+)` \| ([\d,]+) \|/gm)].map(row => [row[1], Number(row[2]!.replaceAll(",", ""))]));
-  const { channelVersion, handshakeMs, rememberedKeys, tagBytes, headerBytes, beatMs, reportMs, challengeMs } = channel;
+  const { channelVersion, handshakeMs, rememberedKeys, tagBytes, headerBytes, beatMs, reportMs, challengeMs, challengeWaitMs } = channel;
   assert.deepEqual(Object.fromEntries(rows), { channelVersion, handshakeMs, rememberedKeys, tagBytes, headerBytes,
-    ...sizes, reportMs, lastFrame, beatMs, ageMs, largeAgeMs, pauseMs, challengeMs });
+    ...sizes, reportMs, lastFrame, beatMs, ageMs, largeAgeMs, pauseMs, challengeMs, challengeWaitMs });
+  assert.ok(text.includes(`GET ${channel.challengePath} HTTP/1.1`));
   const fields = (heading: string) => [...text.split(heading)[1]!.split("\n\n")[1]!.matchAll(/^\| (\d+) \| (\d+) \| `(\w+)`/gm)]
     .map(row => [Number(row[1]), row[3], Number(row[2])]);
   const placed = (table: Record<string, number>) => {
@@ -515,7 +516,9 @@ type ClaimFile = {
   note: string; relayName: string; relayMac: string; roomSeed: string; workspace: string; workspaceShown: string; signedBytes: string;
   knock: string; knockShown: string; knockDigest: string;
   browserOffers: string[];
-  claims: { name: string; check: string | null; now: number; used: boolean; headers: string[];
+  relay: { name: string; events: { at: Clocks; do: "ask" | "claim" | "restart"; mac?: string; random?: string; headers?: string[];
+    then: { challenge?: string; check?: string | null; status?: number } }[] }[];
+  claims: { name: string; check: string | null; status: number; holder: string | null; now: number; used: boolean; headers: string[];
     signedAs?: { relayName?: string; process?: string; version?: number; takeover?: number } }[];
 };
 type Fields = { roomPublic: string; challenge: string; signature: string; process: string; version: number; takeover: number };
@@ -535,6 +538,14 @@ function fieldsOf(headers: string[]) {
   return fields;
 }
 
+// What the relay answers, by the table in the document. 101 is a place.
+function statusOf(check: string | null, holder: string | null, fields: Fields | null) {
+  const row = [...readFileSync("docs/ar11/channel.md", "utf8").matchAll(/^\| (\d{3}) \| (C.+?) failed \|/gm)]
+    .find(([, , checks]) => check && checks!.includes(check));
+  if (check) return Number(row?.[1]);
+  return holder && fields && holder !== fields.process && !fields.takeover ? 409 : 101;
+}
+
 test("the claim: workspace id, signed bytes, knock and the order of its checks", () => {
   const file = read<ClaimFile>("claim");
   const idOf = (room: Buffer) => sha256(Buffer.from(`${labels.room}\0`), room);
@@ -545,7 +556,7 @@ test("the claim: workspace id, signed bytes, knock and the order of its checks",
     return Buffer.concat([Buffer.alloc(64, " "), Buffer.from(`${labels.claim}\0`), length, name,
       idOf(hex(claim.roomPublic)), hex(claim.challenge), hex(claim.process), Buffer.from([claim.version, claim.takeover])]);
   };
-  assert.equal(file.claims.length, 25);
+  assert.equal(file.claims.length, 29);
   const first = fieldsOf(file.claims[0]!.headers);
   assert.equal(file.claims[0]!.headers[0]!.length, 227);
   assert.equal(publicOf("70", hex(file.roomSeed)).toString("hex"), first.roomPublic);
@@ -563,18 +574,25 @@ test("the claim: workspace id, signed bytes, knock and the order of its checks",
   assert.equal(channel.claimSizes.challenge, random + end + mac);
   assert.equal(Number(hex(first.challenge).readBigUInt64BE(random)) - file.claims[0]!.now, channel.challengeMs);
 
-  const seen = new Set<string | number | null>();
-  for (const claim of file.claims) {
-    assert.equal(failure(() => {
-      const fields = fieldsOf(claim.headers);
+  const checked = (headers: string[], mac: Buffer, now: number, used: (challenge: string) => boolean) => {
+    let kept: Fields | null = null;
+    const check = failure(() => {
+      const fields = kept = fieldsOf(headers);
       const challenge = hex(fields.challenge);
       const start = challenge.subarray(0, random + end);
       if (idOf(hex(fields.roomPublic)).toString("hex") !== file.workspace) throw new Failed("C1");
-      if (!createHmac("sha256", hex(file.relayMac)).update(start).digest().equals(challenge.subarray(random + end))) throw new Failed("C2");
-      if (claim.now >= Number(challenge.readBigUInt64BE(random))) throw new Failed("C3");
+      if (!createHmac("sha256", mac).update(start).digest().equals(challenge.subarray(random + end))) throw new Failed("C2");
+      if (now >= Number(challenge.readBigUInt64BE(random))) throw new Failed("C3");
       if (!verify(null, signed(fields), publicKey("70", hex(fields.roomPublic)), hex(fields.signature))) throw new Failed("C4");
-      if (claim.used) throw new Failed("C5");
-    }), claim.check, claim.name);
+      if (used(fields.challenge)) throw new Failed("C5");
+    });
+    return { check: check === null ? null : String(check), fields: kept as Fields | null };
+  };
+  const seen = new Set<string | number | null>();
+  for (const claim of file.claims) {
+    const { check, fields: given } = checked(claim.headers, hex(file.relayMac), claim.now, () => claim.used);
+    assert.equal(check, claim.check, claim.name);
+    assert.equal(statusOf(check, claim.holder, given), claim.status, claim.name);
     seen.add(claim.check);
     const as = claim.signedAs;
     if (as) {
@@ -583,6 +601,32 @@ test("the claim: workspace id, signed bytes, knock and the order of its checks",
     }
   }
   assert.deepEqual([...seen].sort(), ["C0", "C1", "C2", "C3", "C4", "C5", null]);
+  assert.deepEqual([...new Set(file.claims.map(claim => claim.status))].sort(), [101, 401, 403, 409]);
+
+  // One relay over time. It looks at its steady clock alone, for the end and for forgetting.
+  assert.equal(file.relay.length, 4);
+  for (const { name, events } of file.relay) {
+    let mac = nothing;
+    let used: { challenge: string; end: number }[] = [];
+    events.forEach((event, i) => {
+      const steady = event.at[1];
+      used = used.filter(item => item.end > steady);
+      if (event.do === "restart") {
+        mac = hex(event.mac!);
+        used = [];
+        assert.equal(steady, 0);
+      } else if (event.do === "ask") {
+        const ends = Buffer.alloc(end);
+        ends.writeBigUInt64BE(BigInt(steady + channel.challengeMs));
+        const start = Buffer.concat([hex(event.random!), ends]);
+        assert.equal(Buffer.concat([start, createHmac("sha256", mac).update(start).digest()]).toString("hex"), event.then.challenge);
+      } else {
+        const { check, fields } = checked(event.headers!, mac, steady, challenge => used.some(item => item.challenge === challenge));
+        assert.deepEqual({ check, status: statusOf(check, null, fields) }, event.then, `${name}, event ${i + 1}`);
+        if (!check) used.push({ challenge: fields!.challenge, end: Number(hex(fields!.challenge).readBigUInt64BE(random)) });
+      }
+    });
+  }
 });
 
 test("every file says at its top that it is test data", () => {

@@ -83,3 +83,6 @@ export const claimHeader = "x-agentrelay-claim";
 export const claimSizes = { roomPublic: 32, challenge: 56, signature: 64, process: 16, version: 1, takeover: 1 } as const;
 export const challengeSizes = { random: 16, end: 8, mac: 32 } as const;
 export const challengeMs = 30_000;
+// Where a service asks the relay for a challenge, and how long all of that may take.
+export const challengePath = "/challenge";
+export const challengeWaitMs = 5_000;

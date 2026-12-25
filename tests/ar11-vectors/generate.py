@@ -932,17 +932,22 @@ def claim_file():
     shown = lambda raw: base64.urlsafe_b64encode(raw).decode().rstrip("=")
     names = {"at": "relayName", "who": "process", "version": "version", "takeover": "takeover"}
 
-    def claim(title, check, text=None, room=seed, now_=now, used=False, takes=0, **fields):
+    def claim(title, check, text=None, room=seed, now_=now, used=False, takes=0, holder=None, **fields):
         text = text or challenge()
         key = ed25519(room, b"")[0]
         workspace = workspace_id(key)
         signature = ed25519(room, signed(text=text, workspace=workspace, **{"takeover": takes, **fields}))[1]
         signed_as = {names[field]: value.hex() if isinstance(value, bytes) else value for field, value in fields.items()}
-        return {"name": title, "check": check, **({"signedAs": signed_as} if fields else {}), "now": now_, "used": used,
-                "headers": [shown(key + text + signature + process + bytes([1, takes]))]}
+        return {"name": title, "check": check, **({"signedAs": signed_as} if fields else {}), "status": answer(check, holder, takes),
+                "now": now_, "used": used, "holder": holder, "headers": [shown(key + text + signature + process + bytes([1, takes]))]}
+
+    def answer(check, holder, takes):
+        if check:
+            return 401 if check in ("C2", "C3", "C5") else 403
+        return 409 if holder not in (None, process.hex()) and not takes else 101
 
     def form(title, headers):
-        return {"name": title, "check": "C0", "now": now, "used": False, "headers": headers}
+        return {"name": title, "check": "C0", "status": 403, "now": now, "used": False, "holder": None, "headers": headers}
 
     other = bytearray(challenge())
     other[-1] ^= 1
@@ -953,6 +958,7 @@ def claim_file():
     letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     # 227 letters hold two bits more than 170 bytes. They must be 0.
     spelled = right[:-1] + letters[letters.index(right[-1]) + 1]
+    second = made("other process")[:16].hex()
     elsewhere = {"at": "agents.example.org"}
     rows = [
         claim("The claim", None),
@@ -981,12 +987,54 @@ def claim_file():
         claim("Signed for another version", "C4", version=2),
         claim("Signed by another process", "C4", who=made("other process")[:16]),
         claim("A challenge that was used", "C5", used=True),
+        claim("Another process holds the room", None, holder=second),
+        claim("Another process holds the room, with takeover", None, holder=second, takes=1),
+        claim("The same process holds the room", None, holder=process.hex()),
+        claim("Order: the used challenge before the holder", "C5", used=True, holder=second),
+    ]
+
+    # One relay over time. `out` are challenges as it gave them, by the steady clock alone.
+    macs = [made("relay start 1"), made("relay start 2")]
+
+    def out(mac, drawn, steady):
+        start = made(drawn)[:16] + (steady + 30_000).to_bytes(8, "big")
+        return start + hmac.digest(mac, start, "sha256")
+
+    def ask(at, drawn, given):
+        return {"at": both_clocks(at), "do": "ask", "random": made(drawn)[:16].hex(), "then": {"challenge": given.hex()}}
+
+    def bring(at, given, check):
+        return {"at": both_clocks(at), "do": "claim", "headers": claim("", None, text=given)["headers"],
+                "then": {"check": check, "status": answer(check, None, 0)}}
+
+    one, two = out(macs[0], "draw 1", 1_000), out(macs[0], "draw 2", 40_000)
+    fresh = out(macs[1], "draw 3", 500)
+    day = 86_400_000
+    start = {"at": [day, 0], "do": "restart", "mac": macs[0].hex(), "then": {}}
+    relay_rows = [
+        ("A used claim comes back while the wall clock is set back an hour", [
+            start, ask((day + 1_000, 1_000), "draw 1", one), bring((day + 2_000, 2_000), one, None),
+            bring((day + BACK, 30_999), one, "C5"), bring((day + BACK, 31_000), one, "C3"),
+            # Asking and claiming again gives the relay every reason to clear its list.
+            ask((day + BACK, 40_000), "draw 2", two), bring((day + BACK, 40_100), two, None),
+            bring((day + BACK, 40_200), one, "C3")]),
+        ("The wall clock is set ahead an hour before the claim", [
+            start, ask((day + 1_000, 1_000), "draw 1", one), bring((day - BACK, 30_999), one, None),
+            bring((day - BACK, 30_999), one, "C5")]),
+        ("The relay starts anew between challenge and claim", [
+            start, ask((day + 1_000, 1_000), "draw 1", one),
+            {"at": [day + 2_000, 0], "do": "restart", "mac": macs[1].hex(), "then": {}},
+            bring((day + 2_100, 100), one, "C2"), ask((day + 2_500, 500), "draw 3", fresh), bring((day + 2_600, 600), fresh, None)]),
+        ("The relay starts anew after the claim", [
+            start, ask((day + 1_000, 1_000), "draw 1", one), bring((day + 2_000, 2_000), one, None),
+            {"at": [day + 3_000, 0], "do": "restart", "mac": macs[1].hex(), "then": {}}, bring((day + 3_100, 100), one, "C2")]),
     ]
     knock = made("knock")
     return {"note": NOTE, "relayName": name, "relayMac": relay.hex(), "roomSeed": seed.hex(),
             "workspace": WORKSPACE.hex(), "workspaceShown": shown(WORKSPACE), "signedBytes": signed().hex(),
             "knock": knock.hex(), "knockShown": shown(knock), "knockDigest": sha256(knock).hex(),
-            "browserOffers": ["agentrelay.channel.1", shown(WORKSPACE), shown(knock)], "claims": rows}
+            "browserOffers": ["agentrelay.channel.1", shown(WORKSPACE), shown(knock)], "claims": rows,
+            "relay": [{"name": title, "events": events} for title, events in relay_rows]}
 
 
 # --- Writing -------------------------------------------------------------------------

@@ -11,14 +11,12 @@ Nothing in the product uses this yet. So far there are this document, the shared
 values in [`channel.ts`](../../dashboard/src/live/contracts/channel.ts) and the
 [test vectors](#test-vectors).
 
-Three things on the way through the relay are still missing, and the step that builds
-the relay adds them: the path and the form of the answer when a service asks for a
-challenge (**P11**), the envelope around the frames between relay and service, and the
-close codes.
+Two things on the way through the relay are still missing, and the step that builds the
+relay adds them: the envelope around the frames between relay and service, and the close
+codes.
 
-**P1** to **P11** mark places where the design allowed two readings. Where one of
-them is stricter, this document takes it, except at P6. They are listed under
-[points to confirm](#points-to-confirm).
+**P1** to **P12** mark places where the design allowed two readings or said nothing. All but
+P12 are decided. They are listed under [open and decided points](#open-and-decided-points).
 
 ## Rules for the whole document
 
@@ -65,6 +63,7 @@ them is stricter, this document takes it, except at P6. They are listed under
 | `largeAgeMs` | 120,000 | Six beats. The browser's bound while a large message arrives |
 | `pauseMs` | 60,000 | Longest pause since an end last sent, see rule N5 |
 | `challengeMs` | 30,000 | Life of a challenge of the relay |
+| `challengeWaitMs` | 5,000 | Longest time for asking for a challenge, from the start of the connection to the last byte |
 
 The labels are ASCII, and one zero byte follows each of them where it is used:
 
@@ -256,8 +255,11 @@ a beat is made. If it joined later, a message with a newer `seen` could leave be
 `seen` would fall, and check 4 would end the connection. So asynchronous work is done
 before `seen` is read or after the place is taken. Nothing holds the queue while the page
 waits for the operator, for example for a passkey, or no beat would be answered. What he then
-gives is a new message with a `seen` of its own. Beats of the service wait their turn in this
-queue too, also behind a full window.
+gives is a new message with a `seen` of its own. For an action with such a proof the 60
+seconds therefore count from the touch, or from sending the password, and from the first
+press it is at most about three minutes. The exact rule belongs to the document of #49.
+
+Beats of the service wait their turn in this queue too, also behind a full window.
 
 Opening is strictly one frame after another too.
 
@@ -381,7 +383,7 @@ longer bound, it is *updating*, and what it shows can be two minutes old.
 
 | What | Bound |
 | --- | --- |
-| An action starts | at most 60 seconds after the press |
+| An action starts | at most 60 seconds after the press that hands it over |
 | What the page calls live is behind the service | at most 60 seconds |
 | What an updating page shows is behind the service | at most 120 seconds |
 
@@ -430,16 +432,28 @@ workspace id = SHA-256("AgentRelay room 1" || 0x00 || room public key)
 
 It has 32 bytes and is written as 43 characters of base64url without padding.
 
-**The challenge.** The service asks the relay for one with a GET. It has 56 bytes:
+**The challenge.** The relay gives one to everybody who [asks](#asking-for-a-challenge). It has
+56 bytes:
 
 | Offset | Bytes | Content |
 | --- | --- | --- |
 | 0 | 16 | `random` |
-| 16 | 8 | `end`, 30,000 ms ahead, in milliseconds since 1970 by the relay's wall clock (**P6**) |
+| 16 | 8 | `end`, 30,000 ms ahead, in whole milliseconds of the relay's steady clock since its start (**P6**) |
 | 24 | 32 | `mac`, HMAC-SHA-256 over the first 24 bytes, under 32 random bytes that the relay draws at each start |
 
-The relay stores nothing for it. The answer has `Cache-Control: no-store`, or a proxy
-could hand out a used one. To the service the challenge is 56 bytes without a meaning.
+The relay stores nothing for it. To the service the challenge is 56 bytes without a meaning.
+
+The end, check C3 and the forgetting of used challenges all count by that one steady clock. A
+wall clock that is set back could revive a used challenge that was already forgotten. Whoever
+asks can read from the end how long the relay has been running. That is no secret.
+
+A relay that starts anew draws a new key for the HMAC. Every challenge that is out then fails at
+C2, and the service asks for another. The list of used ones is lost, and nothing needs it.
+
+One case stays open. When a relay is brought back from a saved running state, key, clock and
+list go back together. It can accept a claim that was used after the saving once more, within
+the time that its challenge had left. Whoever replays it holds the place until the real service
+takes it back. He reads nothing.
 
 **The signature** is Ed25519 over these bytes. With a name of `L` bytes they are 196 + `L`.
 
@@ -474,27 +488,95 @@ request. It keeps a false relay from passing on a challenge of the real one.
 | 169 | 1 | `takeover` |
 
 Nothing of the claim comes in a WebSocket message (**P7**). The relay checks before it answers
-the upgrade, in this order, and a claim that fails gets an ordinary refusal. So no stranger
-holds a socket while the relay waits for him.
+the upgrade, in this order. So no stranger holds a socket while the relay waits for him.
 
 | # | Check |
 | --- | --- |
 | C0 | The header is there exactly once, has 227 characters in the one right spelling, and takeover is 0 or 1 |
 | C1 | The hash of the room public key is a workspace id in its configuration |
 | C2 | The HMAC of the challenge is its own, compared in constant time |
-| C3 | The challenge has not ended. At its end it has (**P6**) |
+| C3 | The challenge has not ended, by the same steady clock. At its end it has (**P6**) |
 | C4 | The signature is right, over the relay's own name and the fields as they were sent |
 | C5 | This challenge was not used |
 
 A challenge is remembered as used when C0 to C5 have passed, and until its end. One that
 failed an earlier check is not remembered, or strangers could fill the relay's memory.
 
+**The answer to a claim that is refused** has no body. Its status tells the service what to do
+(**P12**):
+
+| Status | When | What the service does |
+| --- | --- | --- |
+| 403 | C0, C1 or C4 failed | Reports that the room was refused, and waits a minute |
+| 401 | C2, C3 or C5 failed | Asks for a new challenge after its usual wait, which begins at one second |
+| 409 | All checks passed, but another process holds the room and the claim has no takeover | Waits as a replaced service does |
+
+The *usual wait* is 1 second, doubled up to 60, each with a random part of up to half. It begins
+at 1 again after a connection to the relay has held for 60 seconds.
+
 A log or a monitoring library near the relay may record the header. It then holds the room
-public key, which opens nothing, and a signature over a challenge that was used.
+public key, which opens nothing, and a signature over a challenge that was used or has ended. A
+claim that never reached the relay is worth one use within its 30 seconds. Its holder takes the
+place without the room key and reads nothing, and the real service takes it back. Hosts should
+not log this header.
+
+### Asking for a challenge
+
+The service sends this request over TLS, as it does for the claim (**P11**). It says nothing
+about the service or its room.
+
+```
+GET /challenge HTTP/1.1
+Host: <the relay's name>
+Accept-Encoding: identity
+```
+
+The relay checks in this order. A refusal has no body.
+
+| # | Check | On failure |
+| --- | --- | --- |
+| Q1 | There is exactly one `Host`, and it is the relay's name byte by byte | 421 |
+| Q2 | The target is exactly `/challenge`, in lower case and without a query | 404 |
+| Q3 | The method is `GET` | 405 with `Allow: GET`, also for `HEAD` |
+
+A relay behind a proxy sends a request that came over http on to https, after Q1. It never reads
+a body of the request. The good answer is:
+
+```
+HTTP/1.1 200 OK
+Content-Type: application/octet-stream
+Content-Length: 56
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+```
+
+Its body is the 56 raw bytes of the challenge, without base64url, line end or compression.
+Without `no-store` a proxy could hand out a used one.
+
+The service checks the answer in this order:
+
+| # | Check |
+| --- | --- |
+| T1 | The status is 200. A redirect is not followed |
+| T2 | There is no `Content-Encoding` |
+| T3 | The body has exactly 56 bytes. The service stops reading at the 57th |
+
+From the start of the connection to the last byte it may take 5,000 ms. If anything fails, the
+service signs nothing and tries again after its usual wait. It does not look into the 56 bytes.
+A false relay may choose them, but the signature holds the name of the true one.
+
+### Where an upgrade request goes
+
+Its target is `/`, for a service, a browser and an enrolment alike. Any other target gets 404
+before the relay looks at anything of the request but the `Host`.
+
+### Who holds the room
 
 **When the room is taken.** With takeover the present holder is closed as "replaced".
 Without it the claim succeeds only if the room is empty or its holder has the same process
-id. A replaced service does not take over again until it is started anew. "Replaced" names the
+id. A replaced service does not take over again until it is
+started anew. It claims without takeover after 5, 10, 20, 40 and then every 60 minutes, and
+begins at 5 again once it has held the room. "Replaced" names the
 process id of the new holder. A service that finds its own there was replaced by its own newer
 connection and ignores it.
 
@@ -514,9 +596,11 @@ WebSocket and offers exactly three subprotocols in this order:
 They are never in the address, because hosts log addresses. The relay takes the 32 bytes of
 the knock and compares their SHA-256 with the digests that the service gave it for this
 room. The hash is over the bytes and not over their text (**P8**). If the knock is known, the
-service is connected and the origin is that of the page, the relay accepts and answers with
-the first name only. If one of the three is wrong it gives the same 403, so nobody learns which.
-Nothing reaches the service then. The limits of the relay come with the step that builds it.
+service is connected and the origin is that of the page, the relay accepts and answers with the
+first name only. It gives the same 403 for another number or form of the three names, an unknown
+workspace id, an unknown knock, no service and a wrong origin, so nobody learns which it was.
+Nothing reaches the service then. The limits of the relay are checked after that and answer
+503. The step that builds the relay describes them.
 
 The relay tells the service the digest with each new browser. The service knows which browser
 key belongs to which digest, see H4. An enrolment offers `agentrelay.enrol.1` as the first name.
@@ -526,7 +610,7 @@ key belongs to which digest, see H4. An enrolment offers `agentrelay.enrol.1` as
 | It sees | It cannot learn |
 | --- | --- |
 | Workspace id, network addresses, type of browser, origin of the page | The view, actions, replies, history |
-| Which knock connects. That is a lasting pseudonym of each browser | Names and public keys of browsers |
+| Which knock connects. That is a lasting pseudonym of each browser, also for the host that ends TLS | Names and public keys of browsers |
 | How many browsers are enrolled, and when one is added or removed | Who they are |
 | When an enrolment is open, and which new digest follows it | Whom it is for, and the secret of the link |
 | Number, size, direction and time of frames | Kind and content. It can guess: a large burst is a view, a short frame every 20 seconds a beat |
@@ -544,7 +628,7 @@ There is no padding.
 | Both | Stays sealed | Both of the above, and so a full man in the middle |
 | Keys of an open connection | That connection only | That connection only |
 | Knock | Nothing | He can use up the attempts of that one browser. No view, no action |
-| Room public key | Nothing | Nothing. It still belongs in no log |
+| Room public key | Nothing | Nothing. AgentRelay does not log it. A proxy that keeps the header of a claim has it, which is harmless |
 | Room private key | Nothing | He can take the place and hold it, so remote access is lost. He reads nothing. The remedy is a new room key, and with it a new workspace id, a new configuration of the relay and a new enrolment of every browser |
 
 "Stays sealed" rests on X25519. A future quantum computer could open recorded traffic.
@@ -586,6 +670,12 @@ number of frames the receiver had sent. Their age is 0.
 **One fault each.** `madeWith` and `signedAs` hold the value with which a bad message or claim
 would have been right. A second value of `serviceEphemeral` is that of the receiving service.
 
+**Claims.** `now` is the relay's steady clock since its start. It is large so that the end needs
+more than four bytes. `holder` is who has the room: nobody, a process, by its id. `status` is the
+answer, where 101 stands for a place that was given. `relay` holds sequences with one relay: it
+is asked for a challenge (`ask`), gets a `claim` or starts anew (`restart`). There `at` is the
+wall clock and the steady clock since the start, and `mac` the key of the HMAC from then on.
+
 **Rules.** `at` is what the wall clock and the steady clock show since this end sent its
 last handshake message: message 3 at the browser, message 2 at the service. At each event
 the clocks are set first, then the browser looks at its deadline, then the event happens,
@@ -616,8 +706,26 @@ the size of a finished message.
 - UTF-8 that is wrong only after the parts are joined
 - the digests of old ephemeral keys, and a browser key with the knock of another browser (H4)
 
-The relay's step tests how a room is taken and what a browser is refused for. The order in which
-several connections send is no part of the protocol.
+The order in which several connections send is no part of the protocol.
+
+**Cases for the step that builds the relay.** They need a server, so no vector holds them:
+
+| Case | Expected |
+| --- | --- |
+| Q1: no `Host`, where Node does not answer 400 by itself, two of them, another name, capitals, a dot at the end, a wrong port | 421 |
+| Q2: `/Challenge`, `/challenge/`, `/challenge?`, `/challenge?a=1`, an encoded letter | 404 |
+| Q3: `HEAD`, `POST`, `OPTIONS` | 405 with `Allow: GET`, no body |
+| Q1 before Q2 and Q2 before Q3: two faults at once | The status of the first |
+| A good request, also with a body | 200, the five lines above, 56 bytes. The body of the request is not read |
+| T1: 204, 301 to a good answer, 401, 500 | Nothing signed, no second address asked, a new try after the usual wait |
+| T2: `Content-Encoding: gzip`, and `identity` | The same |
+| T3: 0, 55 and 57 bytes, and a body without an end | The same. Reading stops at the 57th byte |
+| An answer whose last byte comes after 5,000 ms, one that never begins, and a connection that is never made | The same |
+| An upgrade to `/challenge`, `/x` or `/?a=1` with a right claim or knock | 404, and no place is given |
+| A claim that gets 403, 401 or 409 | No body, and the service waits as the table says |
+| A restart of the relay between challenge and claim | 401, and the service is back after its usual wait |
+| The sequences of `relay`, with a wall clock that is moved | As in the file |
+| Each reason for which a browser is refused | The same 403, and the service hears nothing |
 
 **Enrolment.** `enrol` in `handshake.json` is the place for the `XKpsk3` vectors of
 [#49](https://github.com/avidars2/AgentRelay/issues/49). It is empty.
@@ -641,21 +749,22 @@ it writes nothing. Change it from this document and never from the TypeScript co
 `tests/ar11-vectors.test.ts` reads the files and checks them with `node:crypto`. It also
 compares the numbers of this document with `channel.ts`.
 
-## Points to confirm
+## Open and decided points
 
-The design allowed two readings at these points. Where one is stricter, it stands above, except
-at P6. P1, P7 and P9 are decided.
+The design allowed two readings at these points or said nothing. P1 to P11 are decided as they
+stand above. P12 waits for a review.
 
-| # | Point | Taken | The other reading |
+| # | Point | Taken | Turned down |
 | --- | --- | --- | --- |
-| P1 | Decided. Last frame. One place says at most 2^20, another that the connection ends before frame 2^20 | The highest number is 1,048,575 | 1,048,576 |
+| P1 | Last frame. One place says at most 2^20, another that the connection ends before frame 2^20 | The highest number is 1,048,575 | 1,048,576 |
 | P2 | Clock for the rate of early beats | The steady clock alone. A wall clock that is set ahead earns nothing | The larger of both, as for ages |
 | P3 | Number of the check for a message that is too large, for bad UTF-8 and for a beat too many. The table of checks named none | 7, the use of the body | 3 for the message that is too large. It ends the connection either way |
 | P4 | The longer bound at exactly 60,000 ms after the last part | It is over | It still holds, as an age of 60,000 ms passes |
 | P5 | A frame with a newer `seen` arrives after the deadline, but before the timer ran | The connection ends | The frame moves the deadline |
-| P6 | The end of a challenge: clock, unit and last moment. The design names no clock | The relay's wall clock in milliseconds, over at its end. **Not the safer reading.** If this clock is set back after a used challenge was forgotten, a recorded claim is valid again | The relay's steady clock since its start, for the end and for forgetting. Bytes and vectors stay as they are. This is the advice, and it waits for the designer |
-| P7 | Decided. How the fields of a claim travel. The design says "in" the WebSocket | In one header of the upgrade request | As the first message. Strangers could then fill waiting places |
+| P6 | The end of a challenge: clock, unit and last moment | The relay's steady clock since its start, in milliseconds, for the end, for C3 and for forgetting. Over at its end | The wall clock. Set back, it could revive a used challenge |
+| P7 | How the fields of a claim travel. The design says "in" the WebSocket | In one header of the upgrade request | As the first message. Strangers could then fill waiting places |
 | P8 | What the digest of a knock is over | The 32 bytes | The text of 43 characters |
-| P9 | Decided. Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
-| P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms. The design gives N5 as a guard for a restored machine and names no exception |
-| P11 | Path and form of the answer that gives a challenge | Open until the relay is built | |
+| P9 | Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
+| P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms |
+| P11 | Path and form of the answer that gives a challenge, and the target of an upgrade | `/challenge`, 56 raw bytes, and `/` | The design said nothing |
+| P12 | What a refused claim is told | **To be reviewed.** 403, 401 or 409 | One status for all. A service would then wait a minute after a restart of the relay |
