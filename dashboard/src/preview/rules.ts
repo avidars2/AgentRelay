@@ -111,7 +111,7 @@ export const wakeReasons = {
   shared: "Another agent named the same chat, so nobody knows whose it is.",
   contested: "It is not clear whose chat this is. Another agent has named it too, or this agent named another chat before. " +
     "Revoke the access of the agent that is false or old.",
-  ignored: "This chat did not read its last two wakes. It gets no further notice before it looks at its inbox itself.",
+  ignored: "This chat did not read its last two wake-ups. It gets no further notice before it looks at its inbox itself.",
   none: "Its connector named no way to wake it."
 };
 export const hourMs = 3_600_000;
@@ -123,7 +123,7 @@ function totalOf({ view, woken }: State) {
   return { ...total, lastHour: times.length, roomAt: over < 0 ? null : times[over]! + hourMs };
 }
 function noRoom({ perHour, lastHour, roomAt }: WakeTotal) {
-  return roomAt === null ? null : `The whole workspace had ${lastHour} ${lastHour === 1 ? "wake" : "wakes"} in the last hour, and its limit is ${perHour}. ` +
+  return roomAt === null ? null : `The whole workspace had ${lastHour} ${lastHour === 1 ? "wake-up" : "wake-ups"} in the last hour, and its limit is ${perHour}. ` +
     `There is room again at ${clockFrom(roomAt)}.`;
 }
 
@@ -152,7 +152,7 @@ function reachOf(state: State, agent: Agent): Agent["reach"] {
     : !wake.enabled ? wakeReasons.agent
     : agent.wakeShared ? wakeReasons.shared : null;
   if (stop) return told(stop);
-  const limit = (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`
+  const limit = (wakes?.lastHour ?? 0) >= perHour ? `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its wake limit.`
     : noRoom(view.waking!.total);
   const way = told(rivals(state, agent).length ? wakeReasons.contested
     : (state.ignored[agent.id] ?? 0) >= 2 ? wakeReasons.ignored : null);

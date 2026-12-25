@@ -717,3 +717,46 @@ Outstanding:
   changed in another tab is refused as out of date.
 
 Next permitted step: the owner's gate. No merge into main without him.
+
+## 2026-12-25 · AR12 accepted for macOS
+
+Avi ran the gate himself on this Mac, in the VS Code panel, with the built
+plugin, connector and service of `epic/ar12` at `4c4cbec` (code as at
+`8ccd519`). He reported each step by voice while he did it. No output was
+captured.
+
+- **Clients.** The Claude Code extension 2.1.358 and the Codex extension
+  26.1218.51550, each signed in as he uses it. How each is signed in was not
+  recorded. No API key of this project was used.
+- **Setup.** He started the dashboard from the built copy and set a chain of 50
+  and 200 messages per agent in his existing workspace. In a test folder the
+  setup prompt from "Add an agent" wrote the plugin for Claude Code over an
+  older copy. For Codex the prompt stopped, because the folder's configuration
+  still named the connector of an older build. He removed that entry and ran
+  the prompt again.
+- **Join.** After a window reload, a new Claude Code chat and a new Codex chat
+  joined. He started a working session for each at tier B, Claude Code as
+  orchestrator and Codex as builder, with a role communication limit in each
+  direction. The role prompts and the reminder were the defaults.
+- **Messages and wake-ups.** The Claude Code chat sent a message to the Codex
+  chat. The idle Codex chat was woken, answered, and the Claude Code chat got
+  the answer. Then the Codex chat sent one to the idle Claude Code chat. Asked
+  whether he had to type into that chat first, he said: "It happened
+  automatically. I didn't need to send anything extra." He saw the messages in
+  the history.
+- **Freeze.** After "Freeze all" he asked each chat to write to the other. Both
+  said they could not, because the operator has frozen AgentRelay.
+
+Avi then said: "Yep, this is accepted. Please merge it." Pull request #104
+merged `epic/ar12` into main with the admin override, as for AR4.
+
+Not run, by anyone: in the VS Code panel a window reload with a chat that has a
+name, Stop followed by a message, `/clear`, a join with a name and the
+Keychain, and hours of idle time with the built parts. Messages between two
+real computers. Everything on Windows, which follows on the branch
+`fix/windows-by-reading` and in #119. The list of rulings made while building
+waits for the owner to confirm or turn back.
+
+Next permitted step: the follow-ups above, and the owner's decision on opening
+AR11. Its items 11.1 and 11.2 were started early on `epic/ar11` with his
+approval, and nothing of them is in main.

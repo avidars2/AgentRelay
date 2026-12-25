@@ -112,15 +112,15 @@ What each is trusted with:
   thread is a claim, shown as what the agent said and used only for that same
   agent. It never logs its environment, which can hold a client's secrets.
 - **The service** alone decides who may write to whom, names the sender from
-  the proven key, and counts and limits wakes. A wake says only that a message
+  the proven key, and counts and limits wake-ups. A wake-up says only that a message
   waits. In Codex that notice appears as if the user typed it, so it holds
-  nothing that a sender chose. A wake is proven only by the chat's own next
+  nothing that a sender chose. A wake-up is proven only by the chat's own next
   inbox call, never by the exit code of a command or by a wait that the
   connector renews.
 
 Claude Code is woken by a mod in a plugin and Codex by `codex queue`.
 Antigravity is woken only while its chat listens: the connector's background
-listen tool stays open, and the chat must call it again after each wake. The
+listen tool stays open, and the chat must call it again after each wake-up. The
 service's `wait` frame ends after at most 45 seconds, and the connector renews
 it without a model turn. It asks with `"handover":false`, so the answer says
 only that a message waits, and nothing counts as delivered until the chat calls
@@ -131,9 +131,9 @@ calls of 80 seconds.
 **What was seen.** In the real VS Code panel, the test kit of issue #58 woke each of the
 three four times, the last after about 3.5 idle hours in Claude Code and almost four in the
 others. That was the kit, not the built plugin and service.
-In terminal sessions the built wake worked in all three clients, and none started
+In terminal sessions the built wake-up worked in all three clients, and none started
 a turn without a message. An idle Claude Code chat spent none in almost 13 minutes. The
-built wake was not tried in the panel, nor for hours anywhere. Stop, a window reload and `/clear` in the panel are
+built wake-up was not tried in the panel, nor for hours anywhere. Stop, a window reload and `/clear` in the panel are
 not proven, also not with the kit.
 [wake.md](ar12/wake.md#what-was-seen) has the details.
 

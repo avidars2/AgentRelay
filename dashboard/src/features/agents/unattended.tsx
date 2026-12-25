@@ -31,7 +31,7 @@ export function Unattended() {
       confirm={hours === null || hours > mostHours ? "Let them work" : `Let them work until ${clockOn(view, view.now + hours * 3_600_000)}`}
       impact={seen => <>
         <p>Until the time you pick, no chain of messages between agents is stopped. What still caps the work: {seen.chains?.perAgent === undefined ? "the number of messages"
-          : count(seen.chains.perAgent, "message")} of each agent, the wakes of each agent in an hour and those of the workspace. {takenText}</p>
+          : count(seen.chains.perAgent, "message")} of each agent, the wake-ups of each agent in an hour and those of the workspace. {takenText}</p>
         <Field label="Hours from now" hint={`A whole number from 1 to ${mostHours}.`}>
           <input inputMode="numeric" value={text} maxLength={5} required autoComplete="off"
             onChange={event => setText(event.target.value)} /></Field>

@@ -134,5 +134,5 @@ pruning. Revisit indexing and retention before sustained use.
 The CLI assumes trusted operator stdin and local account isolation.
 Separate keys identify processes, not independent humans. The service
 coordinates participating clients only. Notification is via explicit reads.
-There is no autonomous build runner, arbitrary prompt execution, IDE wake,
+There is no autonomous build runner, arbitrary prompt execution, IDE wake-up,
 Windows service, LAN access, deployment or migration of AR1 state.

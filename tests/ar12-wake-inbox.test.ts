@@ -54,7 +54,7 @@ test("a look counts once when it gets a text that nobody was woken for, and not 
   assert.deepEqual(spent(f, "Sable"), [2, 2]);
   await codex.ran(1);
   const { entries } = await f.history("?search=inbox");
-  assert.ok(entries.some(item => item.summary === "Sable: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake."));
+  assert.ok(entries.some(item => item.summary === "Sable: Looked at its inbox by itself and got messages that nobody had woken it for. This counts as a wake-up."));
   // More than one answer holds: each look that gets some counts.
   await act(f, { kind: "wake_all", enabled: false });
   for (let count = 0; count < 10; count++) await quill.writes(id, `Q${count}`);
@@ -114,7 +114,7 @@ test("a chat that loops on its inbox gets six more an hour at its limit, and the
   // Iris had no wake and gets none for the text of an agent before there is room.
   await quill.writes(iris.id, "For Iris");
   await codex.ran(0);
-  assert.match(reported(f, "Iris").reach!.reason!, /^The whole workspace had 7 wakes in the last hour, and its limit is 7\./);
+  assert.match(reported(f, "Iris").reach!.reason!, /^The whole workspace had 7 wake-ups in the last hour, and its limit is 7\./);
 });
 
 test("at a limit the first look after a wake gets all that waits by then, and the next one nothing", slow, async t => {
@@ -193,7 +193,7 @@ test("the operator alone sets the time between two looks, within its range, and 
   assert.deepEqual((await look()).texts, []);
   await act(f, { kind: "inbox_hold", minutes: 60 });
   assert.ok((await f.history()).entries.some(item => item.action === "inbox_hold" && item.actor === "operator" &&
-    item.summary === "At a limit on wakes, a chat that looks at its inbox gets messages of agents once in 60 minutes."));
+    item.summary === "At a limit on wake-ups, a chat that looks at its inbox gets messages of agents once in 60 minutes."));
   assert.deepEqual((await look()).texts, []);
   await act(f, { kind: "inbox_hold", minutes: 5 });
   assert.deepEqual((await look()).texts, ["Third"]);

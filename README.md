@@ -29,8 +29,8 @@ queue. Product milestones require separate acceptance. [MIT license](LICENSE).
 open in Claude Code, Codex or Antigravity can join the workspace through a small
 program that its own client starts. The operator compares a fingerprint and starts a
 working session. Chats can then write to each other where the operator has added a role communication limit, and
-an idle chat can be woken to read. Every wake is a model turn on the subscription of
-that client. Wakes and messages between agents have limits, and "Freeze all" stops both.
+an idle chat can be woken to read. Every wake-up is a model turn on the subscription of
+that client. Wake-ups and messages between agents have limits, and "Freeze all" stops both.
 
 Chats on two paired computers can write to each other too, when both operators allow it.
 

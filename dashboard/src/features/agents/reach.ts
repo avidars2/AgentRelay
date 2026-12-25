@@ -29,7 +29,7 @@ export const sharedNote = "Another agent names the same Codex chat, so neither o
 export const unwakeable = (claims: Agent["claims"]) => claims?.wake === "none"
   ? "Its connector says that nothing can wake it now. This choice counts once it names a way." : null;
 // Beside the limits on wakes, wherever they are named as what still caps the work.
-export const takenText = "Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too.";
+export const takenText = "Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake-up too.";
 export const codexNote = "The notice that wakes it appears in the Codex chat as if you had typed it.";
 
 const outcomes: Record<WakeCount["outcome"], string> = {
@@ -51,7 +51,7 @@ export function wakeLines(days: WakeCount[]) {
     const { day, route } = rows[0]!;
     const date = new Date(`${day}T00:00:00Z`);
     const left = rows.reduce((sum, row) => sum + (row.outcome === "refused" ? 0 : row.count), 0);
-    return { key, total: left ? count(left, "wake") : "No wake",
+    return { key, total: left ? count(left, "wake-up") : "No wake-up",
       day: Number.isNaN(date.getTime()) ? day
         : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
       detail: rows.toSorted((a, b) => Number(a.outcome === "refused") - Number(b.outcome === "refused"))

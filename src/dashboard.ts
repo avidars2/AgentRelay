@@ -31,7 +31,7 @@ served on this computer only.
   --codex PROGRAM  The Codex program that wakes idle Codex chats, as a full
                  path, or as a name that is looked up in the PATH. Without it "codex" is looked up in the PATH, then
                  in the Codex extension of VS Code. The page shows which one is
-                 used. Each wake uses the Codex sign-in of this computer.
+                 used. Each wake-up uses the Codex sign-in of this computer.
   --link         Ask the dashboard that already runs for a new sign-in link. It is
                  printed in the terminal where the dashboard was started, never
                  here. An earlier link that was not used stops working. Browsers

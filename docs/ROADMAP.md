@@ -1,6 +1,6 @@
 # AgentRelay roadmap
 
-**Product frontier — AR6 accepted. AR4 accepted for macOS. AR12 active.** AR-C1 accepted.
+**Product frontier — AR6 accepted. AR4 and AR12 accepted for macOS. AR11 is open.** AR-C1 accepted.
 Neither the contributor's availability nor completion of onboarding blocks
 product work. [Open milestones](https://github.com/avidars2/AgentRelay/milestones)
 show progress. This checklist defines acceptance even if every issue is closed.
@@ -118,7 +118,7 @@ See the [build log](BUILD-LOG.md).
 - [ ] **Gate** Owner reviews design and service behavior, verifies live
   Mac–Windows operation and records acceptance separately from PR merge.
 
-## AR12 · Existing chats · active on `epic/ar12`
+## AR12 · Existing chats · accepted for macOS
 
 [Brief](milestones/AR12.md) · [Decision record](adr/0002-existing-chats.md) ·
 [Epic #57](https://github.com/avidars2/AgentRelay/issues/57). After AR4, before
@@ -128,12 +128,17 @@ in an idle chat where its client supports that.
 
 **Early start.** On 24 December 2026 the owner allowed AR12 to be built
 before AR4 was accepted, on the branch `epic/ar12`. He accepted AR4 for macOS
-later that day. Nothing is merged into main without him.
+later that day.
 
-Items 12.1 to 12.9 are merged into `epic/ar12`, and none is accepted. Between the operator's own computers, 12.7 carries
-his messages and a builder's work on tasks. A primary orchestrator across them is not built. Still open is the gate.
-A second model read the whole branch at the end, and what held of its findings is fixed (#98 to #103). 12.9 was tried three times with real chats, in terminal sessions with small
-models. Not tried are its role prompts in the VS Code panel, which the owner tries at the gate, and the two sentences that #95 added.
+Avi passed the gate and accepted AR12 for macOS on 2026-12-25, and `epic/ar12`
+was merged into main (#104). Two real computers, Windows and the further
+checks in the VS Code panel are not run and follow separately. See the
+[build log](BUILD-LOG.md).
+
+Items 12.1 to 12.9 are merged. Between the operator's own computers, 12.7 carries
+his messages and a builder's work on tasks. A primary orchestrator across them is not built.
+A second model read the whole branch at the end, and what held of its findings is fixed (#98 to #103). 12.9 was tried six times with real chats, in terminal sessions with small
+models, and the owner ran the gate with its default role prompts in the VS Code panel.
 What was tried is in the [evidence](ar12/evidence.md).
 
 - [ ] **12.1** #58 test each client's way to start a turn in an idle chat.
@@ -142,7 +147,7 @@ What was tried is in the [evidence](ar12/evidence.md).
   last after about 3.5 idle hours in Claude Code and almost four in Codex and
   Antigravity. The owner then saw a Claude Code chat and a Codex chat wake each other there once with the built parts.
   Stop, a window reload and `/clear` in the panel are not proven, and
-  neither are hours of idling with the built wake.
+  neither are hours of idling with the built wake-up.
 - [ ] **12.2** #59 record the decisions and update the architecture text.
 - [ ] **12.3** #60 carry messages for chats in the service, and between agents by role communication
   limit, with states, limits and freeze.
@@ -156,12 +161,12 @@ What was tried is in the [evidence](ar12/evidence.md).
 - [ ] **12.8** #65 verify end to end with two clients, write the install,
   recovery and rollback guides and state every gap.
 - [ ] **12.9** #81 state a role prompt to each chat, editable on the dashboard.
-- [ ] **Gate** The owner has a Claude Code chat and a Codex chat in VS Code
+- [x] **Gate** The owner has a Claude Code chat and a Codex chat in VS Code
   join, gives each a working session, sends from one to the other while both are idle,
   sees both messages in the dashboard, stops it with freeze and records acceptance.
   He set it for macOS, in the VS Code panel. Windows is a quick follow-up that does not gate AR12.
 
-## AR11 · Remote operator access · planned, not open
+## AR11 · Remote operator access · open
 
 [Brief](milestones/AR11.md) · [Decision record](adr/0003-remote-operator-access.md) ·
 [Epic #45](https://github.com/avidars2/AgentRelay/issues/45). After AR12, before
@@ -169,9 +174,12 @@ AR7. The operator reaches the dashboard from a browser outside the home network,
 through a relay that he runs. An enrolled browser stays signed in, and working
 sessions can be extended from there.
 
-**Early start.** On 25 December 2026 the owner allowed 11.1 and 11.2 to be built
-before the AR12 gate, on the branch `epic/ar11`. This does not open the
-milestone, and no other item starts. Nothing is merged into main without him.
+The owner opened AR11 on 25 December 2026, after he accepted AR12 for macOS, and
+allowed 11.3 to start. Before that, on the same day, 11.1 and 11.2 were built as
+an early start on the branch `epic/ar11`. Work stays on that branch, nothing is
+deployed, and nothing is merged into main without him. The
+[open points](adr/0003-remote-operator-access.md#open) are his to settle before
+11.4, 11.5 and the rest of 11.6.
 
 - [ ] **11.1** #46 record the decisions and update the architecture text.
 - [ ] **11.2** #47 separate the view, the actions and the sign-in from HTTP,
