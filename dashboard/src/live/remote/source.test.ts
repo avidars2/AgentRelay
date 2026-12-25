@@ -1158,3 +1158,90 @@ test("no text of the page and nothing on the console names a key, a knock or an 
   for (const spy of written) expect(spy).not.toHaveBeenCalled();
   expect(view().name).toBe("Studio");
 });
+
+// --- Five rules that had no test (#48, step 7) ---
+
+test("each clock alone ends the two seconds for what arrived before the close", async () => {
+  for (const [wall, steady] of [[1, 0], [0, 1]] as const) {
+    const page = await online();
+    page.web.stall();
+    page.wire.beat();
+    page.wire.drop();
+    page.time.sleep(2_000 * wall, 2_000 * steady);
+    page.wake();
+    expect(page.now.state).toBe("online");
+    page.time.sleep(wall, steady);
+    page.wake();
+    expect(page.now.reason, `${wall} ${steady}`).toBe(remoteText.lost);
+  }
+});
+
+test("a gap whose request for a fresh view finds no room ends the connection at once", async () => {
+  const page = await online();
+  const big = { ...freeze, note: "x".repeat(16_000) } as Intent;
+  // The first two messages belong to the handshake. Everything after them has no answer yet.
+  const room = () => sizes.windowBytes - page.wire.sent.slice(2).reduce((sum, data) => sum + data.length, 0);
+  let id = 0;
+  while (room() > 17_000) {
+    void page.source.submit({ ...big, operationId: `big-${++id}` });
+    await page.idle();
+  }
+  // To the last byte.
+  const least = JSON.stringify({ type: "history", id: ++id, query: "search=" }).length + sizes.smallestFrame;
+  void page.source.history({ search: "x".repeat(room() - least) }).catch(() => {});
+  await page.idle();
+  expect(room()).toBe(0);
+  const sent = page.wire.sent.length;
+  page.wire.say({ type: "delta", now: 1, delta: { from: 4, to: 5, set: {}, upsert: {}, remove: {}, order: {} } });
+  await page.idle();
+  // Without it no fresh view would come, and the page would show an old one.
+  expect([page.wires[0]!.closed, page.wire.sent.length, page.now.state]).toEqual([true, sent, "reconnecting"]);
+  await page.pass(1_000);
+  await page.online();
+  expect(page.now.state).toBe("online");
+});
+
+test("the number of a text of #49 is there once its frame is sealed, and is the one that the service names", async () => {
+  let line: AccountLine | null = null;
+  const page = await online({ listener: { frame: (_, given) => { line = given; }, goodbye: () => "again" } });
+  page.wire.say({ type: "account" });
+  await page.idle();
+  page.web.hold();
+  const said = [line!.say('{"type":"prove"}')!, line!.say('{"type":"prove_begin"}')!, line!.say('{"type":"prove"}')!];
+  expect(said[1]!.drop()).toBe(true);
+  expect([said[1]!.number, said[2]!.number]).toEqual([null, null]);
+  page.web.go();
+  await page.idle();
+  // Message 1 and 3 of the handshake have none.
+  const last = page.wire.sent.length - 2;
+  expect(said.map(item => item.number)).toEqual([last - 1, null, last]);
+  expect(page.wire.service!.opened).toBe(last);
+});
+
+test("a first attempt that never left is no refusal while a second one of the same action is open", async () => {
+  const page = await online();
+  page.web.hold();
+  void page.source.history({}).catch(() => {});
+  const first = watch(page.source.submit(freeze));
+  await page.pass(5_000);
+  const second = watch(page.source.submit(freeze));
+  await page.pass(5_000);
+  expect([first.outcome, second.outcome]).toEqual([{ status: "unknown", message: unsent(remoteText.uncertain) }, null]);
+  page.web.go();
+  await page.idle();
+  expect(page.wire.texts.filter(text => text.type === "intent").length).toBe(1);
+  await page.answer(200, done);
+  expect(second.outcome).toEqual(done);
+});
+
+test("a retry that is too large says nothing about the attempt before it", async () => {
+  const page = await online();
+  const large = { ...cancel, note: "x".repeat(limits.intentBytes) } as Intent;
+  expect(await page.source.submit(large)).toEqual({ status: "denied", code: "invalid", message: remoteText.tooLarge });
+  const first = watch(page.source.submit(cancel));
+  await page.idle();
+  expect(await page.source.submit(large)).toEqual({ status: "unknown", message: remoteText.uncertain });
+  expect(first.outcome).toBeNull();
+  await page.answer(200, done);
+  expect(first.outcome).toEqual(done);
+});

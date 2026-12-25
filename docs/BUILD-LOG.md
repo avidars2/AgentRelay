@@ -1622,3 +1622,50 @@ four files passed, 84 of 84.
 - #49: `arrived` answers in the same turn. An answer that is a promise refuses the browser.
 
 Next permitted step: the review of this one.
+
+## 2026-12-25 · AR11.3 step 7: the attack kit
+
+Scope: step 7 of #48, on `feat/ar11-step7-attack-kit` for `epic/ar11`. Tests only. No product file changed.
+
+`tests/ar11-attack-kit.ts` puts a relay that keeps to no rule between the two real ends: `createRemote` with
+the door of the host, and `openRemote` of the page. It can hold, change, repeat, swap, drop and invent
+messages. Its lines have a speed. The service, the relay and each page have clocks of their own, which move
+apart when a test says so. The kit also writes down each pair of key and number that this process seals
+with, at both ends, and a pair that comes twice fails the test. It uses the kits of steps 2 and 5, each of
+which got a few lines for it. It is not the real relay.
+
+- `ar11-attack-frames.test.ts`: what the relay can read, and messages that are changed, repeated, reordered,
+  dropped or invented.
+- `ar11-attack-time.test.ts`: delay to the millisecond, computers that sleep, the time before a view, actions
+  that hang, and what arrives right before a close.
+- `ar11-attack-lines.test.ts`: slow lines, a busy workspace, tabs that ask too much, and a relay that does
+  not read.
+- `ar11-attack-relay.test.ts`: strangers, a stolen knock, restarts and a second service, against the real relay.
+- `dashboard/e2e/relay/remote.live.ts`: the built page in Chromium through the real relay. `e2e/remote.config.ts`
+  finds it without a change.
+- Five cases in `source.test.ts` for rules of the page that no test covered.
+
+No fault was found in the product. What the tests showed beside that:
+
+- A view of 1 MiB comes through 70 kbit/s and not through 68. The design says that 80 fails. The line of
+  the kit counts the bytes of the messages alone, so a real one needs somewhat more.
+- The page stops after five slow views only when its own clock ends the attempts. The service gives a silent
+  page up after 60 seconds too. A relay that drops the view and passes that close on keeps the page trying, with
+  its usual waits. This is as the protocol document says.
+- 32 pages with 2 MiB each are exactly 64 MiB, so the bound for all pages together is never reached before
+  the bound for one.
+- A relay that pings and reads no answer is let go because the `ws` library limits the answers that wait. The
+  service does not set that limit itself, and the document does not name it.
+
+Checked: the three typechecks are clean and `generate.py --check` found the same files. The dashboard tests under
+`src/live` passed, 142 of 142, and the browser tests, 10 of 10. The full root suite ran once: 1,893 of 1,893. The
+four new files take about 5 seconds together, the browser test about 4. In copies, 55 changes took out one
+protection each, and a test fails for 52. The other three are the page's own check of the age of an arriving
+frame, which its deadline comes before, the bound for all pages above, and the relay's turns between browsers, which
+an older test has. After the full run a few unused lines of the kit were removed, and the four files and the root
+typecheck ran again.
+
+Not tested here: attached to another app (step 4b), enrolments, which the service refuses until part 4 is
+joined, and the cost of memory in bytes, which is step 8.
+
+Next permitted step: the security review of this one, then a second read by another model.
