@@ -33,7 +33,7 @@ const SUBMIT_MS = 60_000
 // The service counts a notice as unread by then.
 const OWED_MS = 60 * 60_000
 
-let current = null // the listening that counts, with the ticks of its call
+let current = null // the listening that counts, with the ticks of its call and the one at which that began
 let open = 0 // listenings that are not over, also one that was given up
 let pause = 0 // ticks to wait before the next call
 let submitting = false // a submit waits until the chat is idle
@@ -44,7 +44,7 @@ let last = -Infinity // when a notice last did
 // A prompt that the client makes itself, such as a notice from a background
 // task, ends this too. The client then refuses once more, which costs nothing.
 let held = false
-let joined = false // the connector has listened for this chat
+let joined = false // the connector listens for this chat, as far as its last answer said
 let shortened = 0 // how often the client has shortened the conversation of a joined chat
 let told = 0 // how many of those the line has reached the chat for
 let sent = 0 // the same, also counting a prompt with the line that is still on its way
@@ -58,11 +58,16 @@ const isOurs = result => !!result?.content?.[0]?.text?.startsWith('AgentRelay:')
 // Only a chat that joined gets one of these two.
 const isListening = result => isNotice(result) || (isOurs(result) && result.content[0].text.startsWith(NOTHING))
 
+// A chat that has not joined, or has no session, is answered at once. So a call that
+// stays open is that of a chat that listens, before its first answer says so.
+const listens = () => joined || (!!current && current.ticks - current.calls >= PAUSE)
+
 // Whether the next prompt takes the line. It is told only once that prompt got through.
 const owesLine = () => shortened > Math.max(told, sent)
 function settleLine(count, through) {
   if (through) told = Math.max(told, count)
-  else sent = told
+  // A later prompt with the line may still be on its way.
+  else if (sent === count) sent = told
 }
 
 async function submit($) {
@@ -91,17 +96,21 @@ function deliver($) {
 }
 
 async function listen($) {
-  const mine = current = { ticks: 0 }
+  const mine = current = { ticks: 0, calls: Infinity }
   open++
   try {
     while (current === mine && !owed && !held) {
       mine.ticks = 0
+      mine.calls = Infinity
       const link = await $.mcp.connect('agentrelay')
       if (current !== mine) return
       if (!link.isConnected) return void (pause = PAUSE)
       let result = null
+      mine.calls = mine.ticks
       try { result = await $.mcp.call(link.server, 'listen', {}) } catch { /* Cut off, or no such tool. */ }
       if (isListening(result)) joined = true
+      // Listening ended for good. When it begins again, the chat gets its role prompt anyway.
+      else if (current === mine && isOurs(result)) joined = false
       const overdue = current !== mine || mine.ticks >= LIMIT
       if (overdue && result && !isOurs(result)) pause = STUCK
       else if (!overdue) pause = 0
@@ -164,7 +173,7 @@ export function register(on) {
     const result = await next(e)
     try {
       // Not for a subagent, nor for a summary that is only made ahead of time.
-      if (joined && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened++
+      if (listens() && !e.agentId && e.trigger !== 'precompute' && !result?.skip) shortened++
     } catch { /* The chat can still call status. */ }
     return result
   })

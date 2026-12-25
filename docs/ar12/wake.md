@@ -425,6 +425,9 @@ then gives up the call and tells nobody. A message that arrives before the next 
 connector ends the abandoned one, and nobody is told of it before the chat calls `inbox` or
 a newer message arrives.
 
+**A shortened conversation** gets its line when the plugin listens for the chat: when the last answer of
+`listen` said so, or the call of now has been open for six seconds. After listening ended for good it gets none.
+
 **How to see that the plugin is loaded.** The dashboard says "wakes" for the chat, a few
 seconds after its working session has started. When it says "The AgentRelay plugin does not listen in this chat
 now" for longer than that, Claude Code may have refused the plugin. **The chat shows nothing of

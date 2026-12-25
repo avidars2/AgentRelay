@@ -366,6 +366,15 @@ test("a chat that is kept at home is named to nobody and cannot write to the oth
   assert.equal(away.view().messages.length, 0);
 });
 
+test("a chat that is kept here is not told that it may write to the other computer", slow, async t => {
+  const { host, away, awayId, sable, irisThere } = await own(t);
+  const wren = await joins(host, "Wren", "builder", { keepHere: true });
+  await meanwhile([host, away], () => ownOf(host, awayId).counts, "the marks");
+  const may = async (who: { call(name: string): Promise<{ agents?: { id: string; mayWrite: boolean }[] }> }) =>
+    (await who.call("agents")).agents!.find(item => item.id === irisThere)!.mayWrite;
+  assert.deepEqual([await may(sable), await may(wren)], [true, false]);
+});
+
 test("a kept chat stays kept with its next session, whatever way it starts, until he says otherwise", slow, async t => {
   const { host, away } = await own(t);
   const claims = { client: "codex", name: "wren" };

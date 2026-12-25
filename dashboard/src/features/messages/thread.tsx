@@ -7,7 +7,7 @@ import { useWorkspace, writeHash, type Selection } from "../../shared/workspace"
 import { whyYoursWaits } from "../../shared/own-text";
 import { useCompose } from "./compose";
 import {
-  addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, reach, recipientLabel, roleWait, type Conversation
+  addressKey, addressLabel, barrier, deliveryText, excerpt, kindText, plainText, reach, recipientLabel, roleWait, type Conversation
 } from "./model";
 
 // A real link, so it can be copied or opened like any other.
@@ -93,7 +93,7 @@ function MessageItem({ message, jump, reply }: {
         : <Unknown>Answers a message that is not in this view</Unknown>}
     </p>}
     {/* Message text is data. Plain text only: nothing is parsed or linked. */}
-    <p className="msg-text">{message.text}</p>
+    <p className="msg-text">{human && elsewhere === null ? message.text : plainText(message.text)}</p>
     {message.secretConfirmed && <p className="msg-facts msg-warn">It looks like it holds a secret. You confirmed that it should be sent.</p>}
     {(message.taskId !== null || message.ackRequested || waits) && <p className="msg-facts">
       {message.taskId !== null && <span>About {task

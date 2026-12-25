@@ -10,7 +10,6 @@ import {
   type RefusalCode, type Result, type Stop, type StopCode, type WaitEnd
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
-import { limiter } from "./frames.js";
 import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
 import type { RolePrompts } from "./role-prompts.js";
@@ -108,7 +107,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, isKept, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -119,6 +118,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   isGuest(caller: Caller): boolean;
   // Whether the agent of this key may read this task.
   mayRead(key: string, task: string): boolean;
+  // Whether the operator keeps this agent on this computer, so that its text goes to no other one.
+  isKept(agent: string): boolean;
   // An agent takes text from now on, or shown() or shared() have changed.
   changed(): void;
   // Decides whether a wait may say that a text waits, and hears of each inbox
@@ -148,17 +149,21 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   const telling = createTelling(prompts);
   const settledAt = clock() + settleMs;
   const connections = new Map<Caller, Connection>();
-  // By key, so that a new connection does not start a new minute.
-  const rates = new Map<string, { since: number; admit(): boolean }>();
+  // When each key made the calls that still count, oldest first. By key, so that a new
+  // connection does not start a new minute.
+  const rates = new Map<string, number[]>();
 
+  // In no minute more than the limit, wherever it starts. A refused call does not count.
   function admitFrame(key: string) {
-    let rate = rates.get(key);
-    if (!rate || clock() - rate.since >= 60_000) {
-      for (const [old, { since }] of rates) if (clock() - since >= 60_000) rates.delete(old);
-      rate = { since: clock(), admit: limiter(callsPerMinute, clock) };
-      rates.set(key, rate);
-    }
-    return rate.admit();
+    const now = clock();
+    // A clock that was set back must not hold a key for longer than a minute.
+    const recent = (times: number[]) => times.map(at => Math.min(at, now)).filter(at => now - at < 60_000);
+    const mine = recent(rates.get(key) ?? []);
+    if (!mine.length) for (const [other, times] of rates) if (!recent(times).length) rates.delete(other);
+    const admitted = mine.length < callsPerMinute;
+    if (admitted) mine.push(now);
+    rates.set(key, mine);
+    return admitted;
   }
 
   const running = <G extends Grant>(grant: G | null) => grant && grant.expires > clock() ? grant : null;
@@ -172,7 +177,11 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     const agent = running(grant)?.session ?? null;
     if (agent === connection.agent) return;
     connection.agent = agent;
-    if (agent === null) return;
+    if (agent === null) {
+      // Its chat hears that the session has ended, so it is told in full once it goes on.
+      connection.told.key = null;
+      return;
+    }
     // Its session may have begun after it said hello.
     remember(connection);
     if (connection.claims) heard(connection.fingerprint, agent, connection.claims);
@@ -334,13 +343,17 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     announce();
     const { agent } = connection;
     const grant = agent === null ? null : rules.grantOf(agent);
-    return { fingerprint: caller.fingerprint, limits: callLimits, agent: grant && { id: grant.session, name: nameOf(grant.session),
+    const stop = agent === null ? null : stopOf(agent);
+    // As for an open wait: an agent that something stops does not learn how many texts wait.
+    return { fingerprint: caller.fingerprint, limits: callLimits, held: stop && (stop.code === "frozen" ? "frozen" : "held"),
+      waiting: agent === null || stop ? 0 : waitingCount(agent), agent: grant && { id: grant.session, name: nameOf(grant.session),
       role: grant.role, tier: grant.tier, expires: grant.expires } };
   }
 
   function agents(self: Grant): Result {
+    const takes = isKept(self.session) ? ["client"] : ["client", "remote"];
     return { agents: rules.others(self.session, clock()).map(({ session, role, leads }) => ({ id: session, name: nameOf(session),
-      role, primary: leads === 1, mayWrite: ["client", "remote"].includes(kinds.of(session)!) && !rules.denial(self, role, session) })) };
+      role, primary: leads === 1, mayWrite: takes.includes(kinds.of(session)!) && !rules.denial(self, role, session) })) };
   }
 
   // Who gets a text now. Throws the first rule that forbids it.
@@ -588,8 +601,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
     if (!connection.claims) refuse("hello_first");
     if (call.call === "stop") return stop(connection, call);
     connection.calledAt = clock();
-    const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     follow(connection, grant);
+    const self = running(grant) ?? refuse(grant ? "expired" : "no_session");
     switch (call.call) {
       case "agents": return told(connection, self, () => agents(self));
       case "send": return told(connection, self, () => sendText(caller, self, call));

@@ -73,6 +73,51 @@ test("after a compaction the next prompt of a joined chat brings one fixed line"
   assert.deepEqual(c.seen.submits, []);
 });
 
+test("a chat that listens is told of a compaction also during its first call, and not after listening ended", async () => {
+  let end = (_: Result) => {};
+  const c = await client(() => new Promise(done => { end = done; }));
+  const carries = async () => /this conversation was shortened/.test(JSON.stringify(await c.prompt()));
+  // A chat that has not joined is told so at once, so a call that stays open is that of one that has.
+  await c.tick(2);
+  await c.compact();
+  assert.equal(await carries(), false);
+  await c.tick(6);
+  await c.compact();
+  assert.deepEqual([await carries(), await carries()], [true, false]);
+  end(says("AgentRelay: nothing waits yet."));
+  await settle(5);
+  await c.compact();
+  assert.equal(await carries(), true);
+  end(says("AgentRelay: listening ended. The operator revoked this agent."));
+  await settle(5);
+  await c.compact();
+  assert.equal(await carries(), false);
+});
+
+test("a prompt that was dropped does not take the line from a later one that carries it", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  let enter = (_: object) => {};
+  const c = await client(async () => says(notice), () => new Promise(done => { enter = done; }));
+  await c.tick(2);
+  enter({ text: notice });
+  await c.tick();
+  await c.compact();
+  t.mock.timers.tick(60_000);
+  await c.tick(2);
+  assert.match(JSON.stringify(c.seen.submits.at(-1)), /this conversation was shortened/);
+  await c.compact();
+  let typed: object = {};
+  let through = () => {};
+  const first = c.submitted({ text: "Hi" }, e => { typed = e; return new Promise(done => { through = () => done(e); }); });
+  assert.match(JSON.stringify(typed), /this conversation was shortened/);
+  enter({ drop: "not now" });
+  await settle(5);
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+  through();
+  await first;
+  assert.deepEqual(await c.prompt(), { text: "Hi" });
+});
+
 test("a fault in the mod holds back no prompt and no compaction", async () => {
   const c = await client(async () => says("AgentRelay: nothing waits yet."));
   await c.tick(2);

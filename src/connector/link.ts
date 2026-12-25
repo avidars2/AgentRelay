@@ -103,6 +103,9 @@ export class Link {
   private take(frame: unknown) {
     if (!frame || typeof frame !== "object" || Array.isArray(frame)) throw Error("No object");
     const { op, id, ...answer } = frame as Answer;
+    // No answer to a command has an op. A frame that a later service sends by itself
+    // must not be taken for one, or each later answer would go to the wrong call.
+    if (op !== undefined && op !== "text") return;
     let waiting: Waiting | undefined;
     if (op === "text") {
       waiting = this.calls.get(id as number);
@@ -139,8 +142,8 @@ export class Link {
     const id = ++this.lastId;
     const answer = this.expect(waiting => { this.calls.set(id, waiting); }, { op: "text", call, id, ...fields }, holdMs + this.answerMs)
       .then(result => {
-        // A wait without a session is refused at once, so one that was cut off had it.
-        if (result.error ? call === "wait" && result.error === lost : call === "hello" ? result.agent : call !== "stop") this.hadSession = true;
+        // A wait that was cut off says nothing: its refusal may have been on the way.
+        if (!result.error && (call === "hello" ? result.agent : call !== "stop")) this.hadSession = true;
         return result;
       });
     return { id, answer };

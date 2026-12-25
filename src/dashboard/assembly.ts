@@ -280,7 +280,7 @@ export async function assemble(options: AssemblyOptions) {
         // Paused on another computer of the operator counts like paused here.
         return { name, paused: (session?.paused ?? false) || (own.agent(agent).home?.paused ?? false) };
       },
-      isOwn: own.agreed, machineOf: chats.machineOf,
+      isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf,
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

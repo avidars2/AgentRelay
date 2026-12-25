@@ -201,6 +201,8 @@ export function createMessageProvider(options: MessageOptions): MessageService {
   const heldFor = new Map<string, Set<string>>();
   const backlog: TransportEvent[] = [];
   let frozen = options.frozen;
+  // The last freeze or resume did not come to its end.
+  let halfDone = false;
   // The service can end between the freeze and this.
   if (frozen) chains.endWindow();
   else chains.closeOver(clock());
@@ -854,14 +856,22 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     freeze(enabled: boolean) {
       unit(() => {
         if (!enabled) outsideTransaction();
-        if (enabled === frozen) return;
+        if (enabled === frozen && !halfDone) return;
+        halfDone = true;
         frozen = enabled;
-        transport.freeze(enabled);
-        if (enabled) {
-          if (store.explain(reasons.frozen, clock(), null)) dirty = true;
-        } else {
-          letGoOn();
-          offer(store.waitingAgents());
+        try {
+          transport.freeze(enabled);
+          if (enabled) {
+            if (store.explain(reasons.frozen, clock(), null)) dirty = true;
+          } else {
+            letGoOn();
+            offer(store.waitingAgents());
+          }
+          halfDone = false;
+        } catch (error) {
+          // Whichever of the two failed: nothing leaves until one has worked. A repeat does it all.
+          frozen = true;
+          throw error;
         }
       });
     },
