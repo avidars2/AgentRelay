@@ -57,7 +57,7 @@ function endSession(state: State, agent: Agent) {
   agent.session = null;
   // Nothing is known of its chat any more, and it stands in the way of no other.
   for (const key of ["claims", "reach", "wake", "wakes", "wakeShared", "fingerprint", "awaySince"] as const) delete agent[key];
-  if (state.away[agent.id]) agent.messaging = { available: false, reason: held.ended };
+  if (state.away[agent.id]) agent.messaging = { available: false, reason: held.over };
   delete state.away[agent.id];
   delete agent.unlisted;
   delete agent.home;

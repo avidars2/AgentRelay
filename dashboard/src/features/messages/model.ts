@@ -1,7 +1,7 @@
 import type { Address, Agent, Delivery, Message, Role, WorkspaceView } from "../../contracts";
 import { usedUp, waitLimit, type Tone } from "../../shared/format";
 import { elsewhere } from "../../shared/elsewhere";
-import { busyBefore, held } from "../../shared/held";
+import { busyBefore, endedOf, held } from "../../shared/held";
 import { recipientOf } from "../../shared/recipient";
 import { reachOfYours } from "../../shared/own-text";
 
@@ -77,7 +77,7 @@ export function barrier(view: WorkspaceView, agent: Agent): Barrier | null {
       text: "Cannot receive messages. It no longer has a working session." };
   }
   if (session.expires <= view.now) {
-    return { never: true, short: "working session ended", text: `Cannot receive messages. ${held.ended}` };
+    return { never: true, short: "working session ended", text: `Cannot receive messages. ${endedOf(agent)}` };
   }
   const waits = (short: string, reason: string) => ({ never: false, short: `${short}, a message waits`,
     text: `A message waits. ${reason}${limit}` });
