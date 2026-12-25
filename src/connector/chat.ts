@@ -295,9 +295,14 @@ export class Chat {
     this.hello = answer;
     const { agent, held, waiting } = answer as { agent?: { id: unknown } | null; held?: unknown; waiting?: unknown };
     const over = performance.now() - this.owed.at >= (this.options.owedMs ?? owedMs) || !agent || agent.id !== this.owed.session;
-    if (!over && (held !== null || typeof waiting !== "number")) return false;
+    // A dashboard from before these fields cannot say it. Then the service may tell again.
+    if (typeof waiting !== "number") {
+      this.owed = null;
+      return false;
+    }
+    if (!over && held !== null) return false;
     // With 0 the message can come back: its sender may only be paused.
-    if (!over) return Number(waiting) > 0;
+    if (!over) return waiting > 0;
     this.owed = null;
     return false;
   }
@@ -337,7 +342,7 @@ export class Chat {
     // this in every chat by itself, and nobody has asked for those to join.
     if (!this.key) await this.joined(who, who.about.client !== "claude-code");
     // A chat that was told and did not look is not told of the same text again.
-    const fields = { handover: false, again: !this.told };
+    const again = !this.told;
     let tried = false, known = false;
     while (!signal.aborted && !this.gone.signal.aborted) {
       const left = Math.ceil(until - performance.now());
@@ -370,10 +375,11 @@ export class Chat {
         return notice;
       }
       const [ms, start] = [Math.min(this.longestWait, left), performance.now()];
-      const answer = await this.wait(link, ms, fields, signal);
+      // While this connector still has to tell of a wake, the service counts no second one for it.
+      const answer = await this.wait(link, ms, { handover: false, again: again && !this.owed }, signal);
       const end = String(answer.error ?? answer.end);
       if (signal.aborted) {
-        if (end === "waiting") this.owe();
+        if (end === "waiting") await this.owe(who, link);
         break;
       }
       if (end === "waiting") {
@@ -391,8 +397,15 @@ export class Chat {
     return listeningEnded(this.moved ? "moved" : "stopped");
   }
 
-  private owe() {
-    this.owed = { at: performance.now(), session: (this.hello?.agent as { id?: unknown } | null | undefined)?.id };
+  // The service counted this wake for the working session of now. The one that this chat
+  // heard of last can have ended since, and another one can have started.
+  private async owe(who: Chatter, link: Link) {
+    const sessionOf = (hello: Answer | undefined) => (hello?.agent as { id?: unknown } | null | undefined)?.id;
+    const owed = this.owed = { at: performance.now(), session: sessionOf(this.hello) };
+    const answer = await link.call("hello", introduction(who.about, this.name)).answer;
+    if (answer.error) return;
+    this.hello = answer;
+    owed.session = sessionOf(answer);
   }
 
   // Ends early with the call, with the client, and when this chat is connected
