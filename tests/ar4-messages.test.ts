@@ -217,6 +217,47 @@ test("a resume or a freeze that failed on the way is done in full by the next tr
   assert.deepEqual(f.freezes, [true]);
 });
 
+test("a change of a role that is told late moves messages to the primary one of now, and not to the one that it names", async t => {
+  const f = setup(t, { primaries: { builder: "sable" } });
+  const role = { kind: "role", role: "builder" } as const;
+  f.provider.freeze(true);
+  await f.provider.send(intent(role, "For the builder."), ["sable"]);
+  const at = () => f.provider.list(9)[0]!.deliveries[0]!.agent;
+  // From sable to flint was not told. Then rowan got the role, and that was.
+  f.primaries.builder = "rowan";
+  f.provider.primaryChanged("builder", "flint", "rowan");
+  assert.equal(at(), "rowan");
+  f.provider.primaryChanged("builder", "sable", "flint");
+  assert.equal(at(), "rowan");
+  // Back to the first one, or to nobody.
+  f.primaries.builder = "sable";
+  f.provider.primaryChanged("builder", "sable", "flint");
+  assert.equal(at(), "sable");
+  delete f.primaries.builder;
+  f.provider.primaryChanged("builder", "sable", "flint");
+  assert.equal(at(), "sable");
+  f.primaries.builder = "sable";
+  f.provider.freeze(false);
+  assert.deepEqual(f.taken.map(item => item.agent), ["sable"]);
+});
+
+test("while a resume is half done nothing new leaves, and a freeze reaches the transport again", async t => {
+  const f = setup(t);
+  f.provider.freeze(true);
+  await f.provider.send(intent("sable", "Waits."), ["sable"]);
+  const { freeze } = f.transport;
+  // The transport goes on, and what comes after it fails.
+  f.transport.freeze = enabled => { freeze(enabled); throw Error("broken"); };
+  assert.throws(() => f.provider.freeze(false), /broken/);
+  f.transport.freeze = freeze;
+  assert.equal(f.freezes.at(-1), false);
+  f.emit({ type: "route", agent: "sable" });
+  await f.provider.send(intent("flint", "New."), ["flint"]);
+  assert.equal(f.taken.length, 0);
+  f.provider.freeze(true);
+  assert.equal(f.freezes.at(-1), true);
+});
+
 test("a provider restarted while frozen holds dispatch until it is resumed", async t => {
   const first = setup(t, { frozen: true });
   assert.deepEqual(first.freezes, [true]);

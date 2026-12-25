@@ -432,7 +432,8 @@ message over and over. The next answer with `"waiting"` means that another messa
 came. With `"again":true` it also ends at once for messages that it told about
 before, but no message is told of more than twice. The connector sends it with every wait of a `listen`
 until it has told the chat of a message, also when it only renews the wait. It has to: when a freeze, a pause or a limit held back a
-message that was told of before, only a wait with `again` tells of it afterwards. For a chat with the route `claude-code`, whose plugin starts by
+message that was told of before, only a wait with `again` tells of it afterwards. While the connector holds back a
+late notice it sends `"again":false`, because that wake was counted already. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for messages that waited when the chat last called
 `inbox`.
 
