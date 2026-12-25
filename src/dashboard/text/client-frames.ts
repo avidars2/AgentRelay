@@ -81,8 +81,9 @@ export type HandedText = {
 };
 export type WaitEnd = "texts" | "waiting" | "time" | "frozen" | "held" | "expired" | "stopped";
 // What the operator set for the role of the chat that asks. Never part of a text.
-// standing: whether it is the primary one of its role, in fixed words.
-export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: string } & ({ prompt: string; replaces?: string } | { reminder: string });
+// standing: whether it is the primary one of its role, in fixed words. workingSession:
+// that it has one, in fixed words.
+export type RolePart = { name: Role; tier: Tier; tierMeans: string; standing: string } & ({ workingSession: string; prompt: string; replaces?: string } | { reminder: string });
 type Texts = { role?: RolePart; texts: HandedText[]; waiting: number; unacknowledged: number };
 export type Result =
   | { fingerprint: string; agent: { id: string; name: string | null; role: Role; tier: Tier; expires: number } | null;

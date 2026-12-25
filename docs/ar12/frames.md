@@ -235,7 +235,8 @@ No other fields. Answer: `role`, with
 | `name` | The role of this agent: `"orchestrator"`, `"builder"` or `"reviewer"` |
 | `tier` | Its permission tier |
 | `tierMeans` | What the tier asks of it, in fixed words |
-| `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it does not direct the work here, before its role prompt |
+| `standing` | Whether it is the primary one of its role or a supporting one, in fixed words. For a supporting orchestrator also that it does not direct the work here, before its role prompt. When this connection was told another place before, also that the place has changed since it connected and that this replaces the earlier words |
+| `workingSession` | That the operator has started a working session for this agent and that it has not ended, in fixed words |
 | `prompt` | The [role prompt](guide.md#role-prompts) in full, up to 2,000 characters |
 | `replaces` | Only after this connection was told another prompt before. Fixed words which say that this prompt replaces every earlier one, and that what only an earlier one asked for no longer holds |
 
@@ -248,7 +249,7 @@ while everything is frozen. A service from before issue
 refusal, because such a call can be the first one of a chat. They bring no reminder and count nothing.
 
 **The answers to `inbox` and `wait` bring it when `prompt` or a reminder is due.** It then holds either `prompt` in full or
-`reminder`, a text of at most 300 characters, in place of `prompt`:
+`reminder`, a text of at most 300 characters, in place of `prompt` and `workingSession`. With a reminder `standing` does not say that the place has changed:
 
 | What is due | When |
 | --- | --- |
@@ -261,8 +262,8 @@ empty `inbox` and a `wait` that ends with `"time"` can bring the prompt as well.
 stopped never do.
 
 The service counts in memory for each connection. After a restart of the service or of the connector
-the connection is new, so the prompt comes in full and the count starts at 0. It then has no `replaces`, also when the operator changed the
-prompt shortly before the restart and the chat had not heard of it.
+the connection is new, so the prompt comes in full and the count starts at 0. It then has no `replaces` and does not say that the place has changed, also when the operator changed the
+prompt or the place shortly before the restart and the chat had not heard of it.
 
 `role` is a field of the answer beside `texts`. Nothing inside a text can become one.
 
