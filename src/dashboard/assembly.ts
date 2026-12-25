@@ -17,6 +17,7 @@ import { createTextLinks } from "./text-links.js";
 import { createMachineChats, type MachineChats } from "./text/chats.js";
 import { createOwnComputers } from "./text/own.js";
 import { machineOfOperator } from "./text/own-frames.js";
+import { createOwnTasks } from "./text/own-tasks.js";
 import type { Stop } from "./text/client-frames.js";
 import { createClientTransport } from "./text/client-transport.js";
 import { createClientCalls } from "./text/clients.js";
@@ -171,8 +172,12 @@ export async function assemble(options: AssemblyOptions) {
       isOwnChat: session => kinds.of(session) === "client", joinedAs: key => calls?.shown().get(key)?.name, adopt: (...chat) => chats.adopt(...chat), sessionsOf: machine => chats.sessionsOf(machine),
       chatOf: session => chats.chatOf(session), dropped: sessions.dropRevoked, changed: sessions.changed
     });
+    const ownTasks = createOwnTasks({
+      devices, tasks, rules, kinds, own, stopOf, clock, timers,
+      chatOf: session => chats.chatOf(session), isFrozen: machine => channel?.isFrozen(machine) ?? false
+    });
     const chats: MachineChats = createMachineChats({
-      db, devices, rules, kinds, own, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
+      db, devices, rules, kinds, own, ownTasks, stopOf, standingOf, primary, clock, timers, frozen: isFrozen,
       ownClaims: () => calls?.shown() ?? new Map(), isConnected: sessions.isConnected, connect: sessions.connect,
       // Its listeners below follow the sessions and build the view again.
       together: sessions.together, changed: sessions.changed
@@ -280,7 +285,7 @@ export async function assemble(options: AssemblyOptions) {
         // Paused on another computer of the operator counts like paused here.
         return { name, paused: (session?.paused ?? false) || (own.agent(agent).home?.paused ?? false) };
       },
-      isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf,
+      isOwn: own.agreed, isKept: own.isKept, machineOf: chats.machineOf, ownTasks,
       machineName: id => devices.list().find(item => item.id === id)?.name ?? null,
       lastOf: agent => sessions.past([agent]).get(agent) ?? null
     });

@@ -363,7 +363,7 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 
 ### What does not cross
 
-- **Tasks.** A message can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
+- **Tasks.** Between [two computers of your own](#tasks-on-two-computers-of-your-own) they do. Otherwise a message can go to such a chat, a task cannot. The dashboard offers none for it, and the service refuses one.
   Work for a builder needs a builder on this computer.
   Right after a crash of the service it may not be known where a chat joined. Then it gets no task and is not made primary
   orchestrator or builder until that chat is connected again.
@@ -372,12 +372,35 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
 - **Messages of the operator.** Each operator writes only to the chats of his own computer. The exception is two computers
   of one person who has marked each as his own on the page of the other, under Machines. He writes to the chats of both from either page. See
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
-- **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. It can be the
+- **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. On a computer of your own a builder can be the primary one. It can be the
   primary reviewer, and then gets the messages for that role. Each computer has its own orchestrator for the copies.
 - **Waking.** The computer of a chat wakes it, with its own switch and limit.
 - **Role prompts.** Each computer tells its own to the chats that joined there.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
+
+### Tasks on two computers of your own
+
+When both computers are marked as your own, a builder on one can do tasks of the other. **This was tested with two
+services on one Mac and simulated clients.** Nobody has tried it with two real computers or a real chat.
+
+1. On the computer where the task is, open Agents and choose the builder of the other computer. Hand it a task, or make it the
+   primary builder. Both need the two computers to be connected.
+2. The task stays on that page. It names the owner with its computer, such as "Linden on Design PC". Approve, check
+   and move the task there. The page of the other computer only says how many such tasks the chat has.
+3. Ask the chat to call `task_list`. The answer names the other computer, and the chat uses that for its next calls.
+
+Keep these in mind:
+
+- **No files go along.** The chat works with the files of its own computer. Each computer reserves files only for its own
+  tasks, so two tasks can change the same files at the same time. Check that before you hand over a task.
+- **Research and documentation stay on this computer.** Only the owner may check such work, and a chat on the other
+  computer cannot do that. The same holds for a task with text that looks like a password. Give these to a builder here.
+- **Freeze or pause on either computer stops reports too.** The chat reports after you resume.
+- **While the computers are not connected** the chat gets a refusal and tries again later. The task stays with it.
+- **An outcome can be unknown,** for example when the connection ends while the chat starts the task. You settle it on
+  the page of the task, as on one computer.
+- When you remove the mark, a running task has an unknown outcome and the others wait until you move them.
 
 ### When a message does not arrive
 

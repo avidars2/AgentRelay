@@ -10,6 +10,7 @@ import {
   type RefusalCode, type Result, type Stop, type StopCode, type WaitEnd
 } from "./client-frames.js";
 import type { ClientTransport } from "./client-transport.js";
+import type { OwnTasks } from "./own-tasks.js";
 import type { Look } from "../wake/index.js";
 import { placeOf } from "../wake/programs.js";
 import type { RolePrompts } from "./role-prompts.js";
@@ -44,7 +45,7 @@ const reasons = {
   op_conflict: "This opId was already used for another message."
 } satisfies Partial<Record<RefusalCode, string>>;
 
-const taskElsewhere = "The reader is a chat on another machine, which cannot read a task of this one. Send the message without the task.";
+const taskElsewhere = "The reader is a chat on another machine, and the name of a task does not go there with a message. Send the message without the task.";
 
 class Refused extends Error {
   constructor(readonly code: RefusalCode, message: string) { super(message); }
@@ -107,7 +108,7 @@ const listenBreakMs = 10_000;
 // The connector of a chat that is still open is back within five minutes.
 const settleMs = 10 * 60_000;
 
-export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, isKept, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, clock, timers }: {
+export function createClientCalls({ messages, transport, rules, kinds, stopOf, isGuest, mayRead, isKept, changed, wakes, prompts, factsOf, lastOf, machineName, isOwn, machineOf, ownTasks, clock, timers }: {
   messages: MessageService;
   transport: ClientTransport;
   rules: TextRules;
@@ -139,6 +140,8 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
   isOwn(machine: string): boolean;
   // The paired machine of a chat that lives there, or null.
   machineOf(agent: string): string | null;
+  // Tasks of other computers of the operator. Absent: there are none.
+  ownTasks?: Pick<OwnTasks, "computers" | "ask">;
   // The last role and tier of an agent whose access was revoked.
   lastOf(agent: string): { role: Role; tier: Tier } | null;
   clock: () => number;
@@ -611,6 +614,10 @@ export function createClientCalls({ messages, transport, rules, kinds, stopOf, i
       case "wait": return void wait(caller, connection, self, call);
       case "reply": return told(connection, self, () => reply(self, call));
       case "acknowledge": return told(connection, self, () => acknowledge(self, call));
+      case "computers": return { computers: ownTasks?.computers(self) ?? [] };
+      // Mostly answered later, when the other computer has.
+      case "task": return !ownTasks ? refuse("invalid")
+        : ownTasks.ask(self, call.computer, call.command, result => { answer(caller, call.id, result); }) ?? undefined;
     }
   }
 

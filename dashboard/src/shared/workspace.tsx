@@ -6,6 +6,7 @@ import {
   type Capability, type Connection, type Intent, type IntentBody, type IntentKind, type Outcome,
   type Scenario, type Section, type Variation, type WorkspaceSource, type WorkspaceView
 } from "../contracts";
+import { elsewhere } from "./elsewhere";
 import { clock } from "./format";
 import { operatorAt } from "./own";
 import { settleDrafts } from "./role-prompt-drafts";
@@ -75,6 +76,8 @@ export type Workspace = {
   // while it is waiting or unknown. The newest ones are kept.
   outcomeOf(operationId: string): Settled | undefined;
   nameOf(id: string | null): string;
+  // The same for the owner of a task, with its computer when that is another one.
+  ownerOf(id: string | null): string;
 };
 
 const Context = createContext<Workspace | null>(null);
@@ -243,6 +246,11 @@ export function WorkspaceProvider({ source, view, connection, children }: {
     latest: () => latest.current,
     retry: notice => notice.intent ? send(notice.intent)
       : Promise.resolve({ status: "unknown", message: "Nothing to retry." }),
+    ownerOf: id => {
+      const agent = view.agents.find(item => item.id === id);
+      const place = agent ? elsewhere(view, agent) : null;
+      return (agentName(agent?.name) ?? id ?? "Nobody") + (place === null ? "" : ` on ${place}`);
+    },
     nameOf: id => id === null ? "Nobody" : id === "operator" ? "You"
       : id === "service" ? "Service"
       // Himself, at another computer of his.

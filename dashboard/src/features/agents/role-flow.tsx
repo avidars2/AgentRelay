@@ -2,7 +2,7 @@ import { useState } from "react";
 import { roles, type Agent, type Role, type TaskView, type WorkspaceView } from "../../contracts";
 import { ActionDialog } from "../../components/action-dialog";
 import { Field, TaskChip } from "../../components/ui";
-import { elsewhere, noTasks, primaryBar, reviewerTexts } from "../../shared/elsewhere";
+import { aboutTasks, elsewhere, filesApart, primaryBar, roleTexts } from "../../shared/elsewhere";
 import { waitLimit } from "../../shared/format";
 import { roleThere } from "../../shared/own";
 import { useWorkspace } from "../../shared/workspace";
@@ -80,8 +80,11 @@ function RolePreview({ seen, agent, role, primary }: {
       {impact.lowered && <li>Its tier goes from C to B. Tier C needs a new confirmation in the new role.</li>}
       {primary && <TierLine agent={impact.lowered ? { ...agent, tier: "B" } : agent} />}
       {primary && <MessageLine seen={seen} role={role} next={agent.id} name={agent.name} />}
-      {place !== null && <li>It joined on {place}. {noTasks}</li>}
-      {place !== null && primary && <li>{reviewerTexts(place, agent.messaging.available)}</li>}
+      {place !== null && <li>It joined on {place}. {aboutTasks(seen, agent)}</li>}
+      {place !== null && primary && role === "builder" && <li>Tasks that are offered go to it. While {place} is not connected they wait,
+        and nobody else gets them.</li>}
+      {place !== null && primary && role === "builder" && <li>{filesApart(place)}</li>}
+      {place !== null && primary && <li>{roleTexts(role, place, agent.messaging.available)}</li>}
       <li>Accepted work stays with its owner. To move work, hand over single tasks or replace the agent.</li>
     </ul>
     <WorkList title={`${agent.name} keeps ${count(impact.kept.length, "open task")}`} tasks={impact.kept} />
@@ -178,7 +181,8 @@ function ReplacePreview({ seen, agent, next, moving, lapsed, toggle }: {
     <ul>
       <TierLine agent={next} />
       {becomesPrimary && <MessageLine seen={seen} role={role} next={next.id} name={next.name} maybe={maybe} />}
-      {becomesPrimary && place !== null && <li>{reviewerTexts(place, next.messaging.available)}</li>}
+      {place !== null && role === "builder" && <li>{filesApart(place)}</li>}
+      {becomesPrimary && place !== null && <li>{roleTexts(role, place, next.messaging.available)}</li>}
     </ul>
     {work.length > 0
       ? <fieldset className="agent-tasks">
