@@ -288,7 +288,7 @@ test("nothing that such a chat must not get is offered while nobody knows whethe
       messaging: { available: true }, wake: { enabled: true, perHour: 30 } });
     view.machines.find(item => item.id === "mobile")!.connected = false;
   }, Agents, paired);
-  const sentence = "It is not known now whether this chat joined on another computer. Look again once its computer is connected.";
+  const sentence = "It is not known now whether this chat joined on another computer. Look again once the chat is connected.";
   await user.click(screen.getAllByRole("button", { name: /^Heron/ })[0]!);
   expect(details("Heron").getByRole("button", { name: "Hand a task to Heron" })).toHaveAccessibleDescription(sentence);
   expect(details("Heron").getByRole("button", { name: "Change waking" })).toHaveAccessibleDescription(sentence);
