@@ -41,6 +41,9 @@ export const relayLimits = {
   // Before admission a browser sends messages 1 and 3 of the handshake and nothing else.
   earlyMessages: 2,
   earlyBytes: handshakeSizes[2],
+  // Open connections of one room, also those that are ending and those of another version.
+  // A sixteenth of what the server takes, so that one stolen room key does not fill it.
+  connections: 240,
   // New connections of one knock.
   opensAtOnce: 8,
   opensPerSecond: 1,

@@ -1,13 +1,9 @@
 // #48, step 3. The envelope between relay and service, the close codes and the limits:
-// the document against the code, and the relay's own package. One test runs the compiler.
+// the document against the code, and what the relay's files may use. No program is started.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { sizes } from "../dashboard/src/live/contracts/channel.js";
 import {
@@ -35,9 +31,9 @@ function importsOf(text: string): string[] {
 // Names of the surroundings that the relay's files may use. Every other free name is a fault, so
 // a new way to load code, to ask for the time or to reach the network does not need to be known.
 const surroundings = new Set(["Array", "BigInt", "Buffer", "DataView", "Error", "Infinity", "Map", "Math", "Number", "Object", "Set", "URL", "Uint8Array", "undefined"]);
-function forbiddenIn(text: string): string[] {
+function forbiddenIn(text: string, more: readonly string[] = []): string[] {
   const file = parsed(text);
-  const known = new Set<string>(surroundings);
+  const known = new Set<string>([...surroundings, ...more]);
   const names: string[] = [];
   const bad: string[] = [];
   const bind = (name: ts.Node) => {
@@ -55,7 +51,7 @@ function forbiddenIn(text: string): string[] {
     if (ts.isImportEqualsDeclaration(node) || ts.isMetaProperty(node) || node.kind === ts.SyntaxKind.ImportKeyword) bad.push(node.getText());
     if (ts.isExportDeclaration(node)) return;
     if (ts.isVariableDeclaration(node) || ts.isParameter(node)) bind(node.name);
-    if (ts.isFunctionDeclaration(node) && node.name) bind(node.name);
+    if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) bind(node.name);
     // What hangs on a value leads from there to the constructor of all functions.
     if (ts.isPropertyAccessExpression(node) && (["constructor", "__proto__"].includes(node.name.text) || node.getText() === "Math.random")) bad.push(node.getText());
     if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) bad.push(node.getText());
@@ -63,7 +59,7 @@ function forbiddenIn(text: string): string[] {
       const { parent } = node;
       const label = (ts.isPropertyAccessExpression(parent) && parent.name === node) || (ts.isPropertyAssignment(parent) && parent.name === node)
         || (ts.isBindingElement(parent) && parent.propertyName === node) || (ts.isMethodDeclaration(parent) && parent.name === node)
-        || (ts.isGetAccessorDeclaration(parent) && parent.name === node);
+        || ((ts.isGetAccessorDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.name === node);
       if (!label) names.push(node.text);
     }
     ts.forEachChild(node, look);
@@ -104,6 +100,7 @@ test("the document names the kinds, codes and limits of the code", () => {
     ["Offered names of an upgrade", `${relayLimits.offered} characters together`],
     ["Right claims for one room", `${relayLimits.claimsAtOnce} at once, and one more for every ${1 / relayLimits.claimsPerSecond} seconds`],
     ["Before `admit`, from one browser", `${relayLimits.earlyMessages} messages of at most ${relayLimits.earlyBytes} bytes`],
+    ["Open connections of browsers in one room", `${relayLimits.connections}, with those that are ending or have another version`],
     ["New connections of one knock", `${relayLimits.opensAtOnce} at once, and one more for every second`],
     ["Message from an admitted browser", `1 to ${n(relayLimits.fromBrowser)} bytes`],
     ["Rate from one admitted browser", `${2 * relayLimits.messagesPerSecond} messages and ${n(2 * relayLimits.bytesPerSecond)} bytes at once, and ${relayLimits.messagesPerSecond} and ${n(relayLimits.bytesPerSecond)} more for every second`],
@@ -180,25 +177,44 @@ test("each message of the envelope has the bytes of the document, and nothing el
 });
 const plain = (item: unknown) => JSON.parse(JSON.stringify(item, (_, value) => value instanceof Uint8Array ? hex(value) : value?.type === "Buffer" ? hex(Buffer.from(value.data)) : value)) as unknown;
 
-test("the relay takes in one file from outside, asks nobody for time or chance, and the product does not use it", () => {
+// The core is given time, chance, timers and sockets through its options. The app around it brings
+// them, and each of its files may use only what stands here.
+const core = ["claim.ts", "core.ts", "rooms.ts", "socket.ts", "wire.ts"];
+const app: Record<string, { modules: string[]; names: string[] }> = {
+  "config.ts": { modules: ["node:net"], names: ["Boolean"] },
+  "index.ts": { modules: [], names: [] },
+  "limits.ts": { modules: [], names: [] },
+  "main.ts": { modules: [], names: ["JSON", "process"] },
+  "page.ts": { modules: ["node:fs", "node:path"], names: [] },
+  "prepare.ts": { modules: ["node:fs", "node:path"], names: ["process"] },
+  "server.ts": { modules: ["node:crypto", "node:http", "node:net", "node:perf_hooks"], names: ["Promise", "WeakSet", "clearTimeout", "setTimeout"] },
+  "websocket.ts": { modules: ["node:http", "node:net", "ws"], names: ["clearTimeout", "queueMicrotask", "setTimeout"] }
+};
+
+test("the relay takes in one file from outside, each of its files uses only what it may, and the product does not use it", () => {
   const shared = "../../dashboard/src/live/contracts/channel.js";
-  const outside = new Set<string>();
   const files = sources(join("relay", "src"));
-  assert.deepEqual(files.map(({ file }) => file).sort(), ["claim.ts", "index.ts", "rooms.ts", "socket.ts", "wire.ts"].map(file => join("relay", "src", file)));
+  assert.deepEqual(files.map(({ file }) => file).sort(), [...core, ...Object.keys(app)].sort().map(file => join("relay", "src", file)));
   for (const { file, text } of files) {
+    const { modules, names } = app[basename(file)] ?? { modules: ["node:crypto"], names: [] };
     for (const name of importsOf(text)) {
-      if (!/^\.\/[a-z]+\.js$/.test(name)) outside.add(name);
+      if (/^\.\/[a-z]+\.js$/.test(name)) assert.ok(!core.includes(basename(file)) || core.includes(name.slice(2).replace(".js", ".ts")), `${file} ${name}`);
+      else assert.ok(name === shared || modules.includes(name), `${file} ${name}`);
     }
-    // Time, chance, timers and sockets come in through the options.
-    assert.deepEqual(forbiddenIn(text), [], file);
+    assert.deepEqual(forbiddenIn(text, names), [], file);
   }
-  assert.deepEqual([...outside].sort(), [shared, "node:crypto"]);
   assert.deepEqual(importsOf(readFileSync("dashboard/src/live/contracts/channel.ts", "utf8")), []);
   const manifest = JSON.parse(readFileSync("relay/package.json", "utf8")) as Record<string, unknown>;
   assert.equal(manifest.private, true);
   // Nothing that npm runs by itself when it installs, packs or publishes.
   assert.deepEqual(manifest.scripts, { build: "tsc", typecheck: "tsc --noEmit" });
-  for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "bundleDependencies", "bin", "gypfile", "imports"]) assert.equal(manifest[field], undefined);
+  const root = JSON.parse(readFileSync("package.json", "utf8")) as { dependencies: Record<string, string> };
+  assert.deepEqual(manifest.dependencies, { ws: root.dependencies.ws });
+  type Lock = { packages: Record<string, { version: string; resolved: string; integrity: string; hasInstallScript?: boolean }> };
+  const [own, whole] = ["relay/package-lock.json", "package-lock.json"].map(file => JSON.parse(readFileSync(file, "utf8")) as Lock);
+  assert.deepEqual(Object.keys(own!.packages), ["", "node_modules/ws"]);
+  for (const field of ["version", "resolved", "integrity", "hasInstallScript"] as const) assert.equal(own!.packages["node_modules/ws"]![field], whole!.packages["node_modules/ws"]![field]);
+  for (const field of ["devDependencies", "peerDependencies", "optionalDependencies", "bundleDependencies", "bin", "gypfile", "imports"]) assert.equal(manifest[field], undefined);
   for (const { file, text } of [...sources("src"), ...sources(join("dashboard", "src"))]) {
     assert.ok(!importsOf(text).some(name => /(^|\/)relay\/src\/|agentrelay-relay/.test(name)), file);
   }
@@ -219,20 +235,4 @@ test("the look at the relay's files finds each way out of them", () => {
     assert.notDeepEqual(forbiddenIn(text), [], text);
   }
   assert.deepEqual(forbiddenIn("import { a } from \"node:crypto\"; const b = (c: number) => ({ process: a(c), d: Math.max(b.length, 1) });"), []);
-});
-
-test("the relay's own package builds and runs without the repository", async () => {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "agentrelay-relay-")));
-  try {
-    const compiler = createRequire(import.meta.url).resolve("typescript/lib/tsc.js");
-    execFileSync(process.execPath, [compiler, "-p", "relay", "--outDir", join(folder, "dist")], { stdio: "pipe" });
-    copyFileSync(join("relay", "package.json"), join(folder, "package.json"));
-    const { main } = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as { main: string };
-    const built = await import(pathToFileURL(join(folder, main)).href) as { createRelayCore: unknown };
-    assert.equal(typeof built.createRelayCore, "function");
-    const files = readdirSync(join(folder, "dist"), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".js"));
-    assert.deepEqual(files.filter(file => !file.startsWith("relay")), [join("dashboard", "src", "live", "contracts", "channel.js")]);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
 });

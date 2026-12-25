@@ -1,0 +1,16 @@
+# Nothing of the repository goes into the build but these paths.
+*
+!package.json
+!package-lock.json
+!dashboard/package.json
+!dashboard/package-lock.json
+!dashboard/index.html
+!dashboard/tsconfig.json
+!dashboard/vite.config.ts
+!dashboard/src
+!relay/package.json
+!relay/tsconfig.json
+!relay/src
+!relay/package-lock.json
+**/node_modules
+**/.env*

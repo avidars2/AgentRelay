@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import * as channel from "../dashboard/src/live/contracts/channel.js";
-import { createRelayCore, type Answer, type LogEntry, type RelayCoreOptions, type Receiver, type Socket } from "../relay/src/index.js";
+import { createRelayCore, type Answer, type LogEntry, type RelayCoreOptions, type Receiver, type Socket } from "../relay/src/core.js";
 import {
   encode, readFromRelay, type FromRelay, type FromService, type KnockEntry, type Purpose
 } from "../relay/src/wire.js";
