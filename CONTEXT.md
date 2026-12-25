@@ -211,6 +211,26 @@ The machine serving the operator dashboard for a workspace. Hosting
 the dashboard does not by itself confer coordinator authority.
 _Avoid_: Coordinator, orchestrator
 
+**Remote browser**:
+A browser away from the dashboard host that the operator has linked, so
+that he can see the workspace and act in it through the relay.
+_Avoid_: Phone app, remote session, client
+
+**Relay**:
+A server between a remote browser and the dashboard host. It passes
+their messages on and can neither read them nor act.
+_Avoid_: Mirror, proxy, hosted dashboard
+
+**Proof**:
+The operator's passkey or password, given once for one action that asks
+for it.
+_Avoid_: Sign-in, approval, confirmation
+
+**At the machine**:
+Done in the dashboard on the dashboard host itself. Some actions are
+possible only there and never from a remote browser.
+_Avoid_: Locally, offline
+
 **Dashboard variation**:
 One of the alternative designs Avi can use to try the same workspace
 and compare how each presents the same actions and information.
