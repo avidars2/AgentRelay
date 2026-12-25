@@ -760,3 +760,45 @@ waits for the owner to confirm or turn back.
 Next permitted step: the follow-ups above, and the owner's decision on opening
 AR11. Its items 11.1 and 11.2 were started early on `epic/ar11` with his
 approval, and nothing of them is in main.
+
+## 2026-12-25 · AR11.3 step 1: the sealed channel written down
+
+Scope: the first step of #48, on `feat/ar11-step1-protocol` for `epic/ar11`. Nothing in
+the product uses it yet, and there is no channel code and no relay code in it.
+
+- The [protocol document](ar11/channel.md) describes the channel between an enrolled
+  browser and the local service, the claim with which the service takes its place at
+  the relay, and what the relay can see. P1 to P12 are the points where the design
+  left room. All are decided there.
+- `dashboard/src/live/contracts/channel.ts` holds the sizes, times, kinds and labels
+  that the page, the service and the relay will share. It imports nothing.
+- `tests/ar11-vectors` holds the test vectors: the two published Noise vectors, one
+  handshake with 23 messages that must fail, 34 frames, 87 sequences for the window,
+  the reports and the delay, 29 claims, and 4 sequences of a relay over time.
+  `tests/ar11-vectors.test.ts` checks them with `node:crypto` in 9 tests.
+
+How the generator was checked: it is Python with the standard library only and shares
+no code with the product. Before it writes, it must reproduce the published examples
+for X25519, Ed25519 and AES-256-GCM and both Noise vectors, and agree with
+`node:crypto` on 1,000 random inputs for each of the three. `--check` compares the
+files without writing. The generator has no model for the 4 relay sequences: their
+expected results are written by hand, and the only model is in the test.
+
+Reviews: a second agent and Gemini read the first commit. What held of their findings
+is fixed in the second. The second agent then checked the second and third commits,
+wrote its own model of the window and delay rules and found no difference on the 87
+sequences. Its verdict was ready with notes. The fourth commit, with this entry, takes
+the notes into the document and has no review of its own.
+
+The full root suite at the third commit (`59c0465`) ran twice. The reviewer's run
+passed 1,196 of 1,196. In the builder's run 1,194 passed and two tests ran into their
+time limits, one in `ar12-own.test.ts` and one in `ar12-text-wait.test.ts`. Alone,
+both files passed. The cause is not known. If it happens again, keep the output of
+the single test and look for what it waits for.
+
+Not run: any browser, Web Crypto, a real proxy, a relay. The document lists the cases
+that need a server for the step that builds the relay. That step also adds the
+envelope between relay and service, the close codes, the relay's limits and the beat
+between the two.
+
+Next permitted step: step 2 of #48, the channel itself.
