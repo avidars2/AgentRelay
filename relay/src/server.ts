@@ -56,8 +56,10 @@ function linesOf({ rawHeaders }: IncomingMessage): Lines {
 export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimits) {
   const { name, rooms, behindProxy, page, log } = options;
   const secure = options.plain !== true;
-  const origin = "origin" in page ? page.origin : `${secure ? "https" : "http"}://${name}`;
-  checkOptions({ name, rooms, origin });
+  const own = `${secure ? "https" : "http"}://${name}`;
+  // The core looks at the origin of a page elsewhere. This one shows that http is for this computer.
+  checkOptions({ name, rooms, origin: own });
+  const origin = "origin" in page ? page.origin : own;
   const files = "folder" in page ? loadPage(page.folder, { name, rooms, secure }) : new Map<string, PageFile>();
   const headersOfPage = pageHeaders({ name, rooms, secure });
   const steady = () => performance.now();
@@ -67,9 +69,12 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
   });
   const accept = createWebSockets({ limits, steady, tooManyPings: () => core.refused("tooFast") });
 
-  // Every open connection, and those among them that are no WebSocket, the oldest first.
+  // Every open connection, and what it is: without an answer yet, with an answer on its way, or
+  // a WebSocket. The oldest comes first.
   const open = new Set<NetSocket>();
-  const ordinary = new Set<NetSocket>();
+  const waiting = new Set<NetSocket>();
+  const leaving = new Set<NetSocket>();
+  const webSockets = new Set<NetSocket>();
   const answered = new WeakSet<NetSocket>();
 
   const server = createServer({
@@ -95,14 +100,16 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
   server.on("connection", socket => {
     socket.on("error", () => {});
     open.add(socket);
-    ordinary.add(socket);
+    waiting.add(socket);
     socket.once("close", () => {
-      open.delete(socket);
-      ordinary.delete(socket);
+      for (const kind of [open, waiting, leaving, webSockets]) kind.delete(socket);
     });
-    if (ordinary.size <= limits.ordinary) return;
-    const [oldest] = ordinary;
-    ordinary.delete(oldest!);
+    if (waiting.size + leaving.size <= limits.ordinary) return;
+    // Silent connections do not push out an answer that is on its way. Answers that nobody reads
+    // do not take all places either, or whoever has just come would be cut before it can speak.
+    const from = leaving.size > limits.answers ? leaving : waiting;
+    const [oldest] = from;
+    from.delete(oldest!);
     oldest!.destroy();
     core.refused("connections");
   });
@@ -121,6 +128,8 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
   // All answers leave here, written to the socket itself. Then the connection ends.
   function answer(socket: NetSocket, { status, headers = [], body }: Reply) {
     answered.add(socket);
+    if (socket.destroyed) return void socket.destroy();
+    if (waiting.delete(socket)) leaving.add(socket);
     const kind = kindOf[status];
     if (kind) core.refused(kind);
     const own = body ? headers : [["Content-Length", "0"], ["Cache-Control", "no-store"], ...headers];
@@ -183,11 +192,11 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
     // The library refuses these too, but only after a claim or a knock was used up.
     const [key = "", secondKey] = lines("sec-websocket-key");
     const [version, secondVersion] = lines("sec-websocket-version");
-    const right = secondKey === undefined && /^[+/0-9A-Za-z]{22}==$/.test(key) && secondVersion === undefined && version === "13";
+    const right = req.httpVersion === "1.1" && secondKey === undefined && /^[+/0-9A-Za-z]{22}==$/.test(key) && secondVersion === undefined && version === "13";
     // The bytes of a body would be read as frames.
     const body = lines("content-length").length + lines("transfer-encoding").length > 0;
     if (!right || body) return { status: 400 };
-    if (open.size - ordinary.size >= limits.webSockets) {
+    if (webSockets.size >= limits.webSockets) {
       core.refused("connections");
       return { status: 503 };
     }
@@ -197,7 +206,8 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
         const taken = accept(protocol, req, socket, head, receiver);
         if (taken) {
           answered.add(socket);
-          ordinary.delete(socket);
+          waiting.delete(socket);
+          webSockets.add(socket);
         }
         return taken;
       }
@@ -208,9 +218,13 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
   }
 
   let stopping: Promise<void> | null = null;
+  // Tells a listen() that has no answer yet.
+  let giveUp = () => {};
   return {
-    // Port 0 takes a free one.
+    // Port 0 takes a free one. It fails when the relay has stopped or is stopped meanwhile.
     listen: (port: number, host: string) => new Promise<number>((done, failed) => {
+      giveUp = () => failed(new Error("The relay has stopped."));
+      if (stopping) return giveUp();
       server.once("error", failed);
       server.listen({ port, host }, () => {
         server.off("error", failed);
@@ -222,8 +236,9 @@ export function createRelay(options: RelayOptions, limits: HttpLimits = httpLimi
       server.close(() => done());
       core.stop();
       for (const socket of open) socket.destroy();
+      giveUp();
     }),
     // Numbers for tests and measurements.
-    counts: () => ({ ...core.counts(), connections: open.size, ordinary: ordinary.size })
+    counts: () => ({ ...core.counts(), connections: open.size, ordinary: waiting.size + leaving.size, webSockets: webSockets.size })
   };
 }

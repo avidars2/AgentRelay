@@ -598,8 +598,11 @@ test("no key can be taken out of the browser's end", async () => {
   while (seen.out.length < 2) await new Promise(done => { setImmediate(done); });
   assert.ok(kept.length > 10 && kept.every(extractable => extractable === false));
 
-  // An error on the way in names no byte of the key.
-  assert.throws(() => privateKeyOf(new Uint8Array(31).fill(7)), error => error instanceof TypeError && !/07|7,/.test(inspect(error)));
+  // An error on the way in names no byte of the key. All that hangs on it is looked at, but for the
+  // stack: that has the message again and the path of this folder, which may have a 07 of its own.
+  const own = (error: object) => Object.fromEntries(Object.getOwnPropertyNames(error)
+    .filter(key => key !== "stack").map(key => [key, Reflect.get(error, key) as unknown]));
+  assert.throws(() => privateKeyOf(new Uint8Array(31).fill(7)), error => error instanceof TypeError && !/07|7,/.test(inspect(own(error))));
 });
 
 test("one changed byte anywhere in a handshake message ends the connection", async () => {

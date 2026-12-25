@@ -3,6 +3,7 @@
 // never its value.
 import { isIP } from "node:net";
 import { checkOptions, OptionError } from "./core.js";
+import { httpLimits } from "./limits.js";
 import type { RelayOptions } from "./server.js";
 
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -44,6 +45,15 @@ export function readConfig(env: Environment): Config {
   const port = env.PORT ?? "";
   if (!/^(0|[1-9][0-9]{0,4})$/.test(port) || Number(port) > 65_535) throw wrong("PORT must be a number from 0 to 65535.");
   return { name, rooms, page: folder ? { folder } : { origin: origin! }, behindProxy: proxy === "yes", port: Number(port), host };
+}
+
+// With fewer files than connections the system drops new ones before they reach the program. The
+// relay would be deaf then and could not log it. False when the limit cannot be told.
+export function enoughFiles(limit: unknown): boolean {
+  if (limit === "unlimited") return true;
+  if (typeof limit !== "number") return false;
+  if (!(limit >= httpLimits.openFiles)) throw wrong(`The system must let the relay open at least ${httpLimits.openFiles} files.`);
+  return true;
 }
 
 // What may be told about an error at the start: its text if it is ours, else the system's code.

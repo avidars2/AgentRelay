@@ -1,6 +1,7 @@
 // #48, step 4a. The relay as a package: its build, its start from the environment, its end, and
 // the folder for a static host. The tests start the compiler, main.js and prepare.js of that build
-// and nothing else, each with an environment of its own and on a free port of loopback.
+// and nothing else, each with an environment of its own, on a free port of loopback and with the
+// stand-in for the store of keys.
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -9,16 +10,18 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
-import { readConfig, tellable, type Environment } from "../relay/src/config.js";
+import { enoughFiles, readConfig, tellable, type Environment } from "../relay/src/config.js";
 import { OptionError } from "../relay/src/core.js";
+import { httpLimits } from "../relay/src/limits.js";
 import { ask, key, name, pageFolder, script, temporary } from "./ar11-relay-app-kit.js";
 import { roomKey } from "./ar11-relay-kit.js";
+import { noStore } from "./helpers.js";
 
 // The package as it would be unpacked elsewhere, with the one library beside it.
 const place = realpathSync(mkdtempSync(join(tmpdir(), "agentrelay-relay-")));
 after(() => rmSync(place, { recursive: true, force: true }));
 const { resolve } = createRequire(import.meta.url);
-execFileSync(process.execPath, [resolve("typescript/lib/tsc.js"), "-p", "relay", "--outDir", join(place, "dist")], { stdio: "pipe" });
+execFileSync(process.execPath, [...noStore(), resolve("typescript/lib/tsc.js"), "-p", "relay", "--outDir", join(place, "dist")], { stdio: "pipe" });
 copyFileSync(join("relay", "package.json"), join(place, "package.json"));
 mkdirSync(join(place, "node_modules"));
 symlinkSync(dirname(resolve("ws/package.json")), join(place, "node_modules", "ws"));
@@ -35,7 +38,7 @@ test("the package builds and loads without the repository", async () => {
 });
 
 function start(t: TestContext, env: Record<string, string>) {
-  const child = spawn(process.execPath, [program("main.js")], { env, cwd: place, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [...noStore(), program("main.js")], { env, cwd: place, stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => { child.kill("SIGKILL"); });
   let out = "";
   let changed = () => {};
@@ -128,6 +131,43 @@ test("a wrong configuration ends the program and names the setting, never its va
   }
 });
 
+test("with too few open files the program does not start, and without the number it says so once", async t => {
+  const { openFiles } = httpLimits;
+  for (const limit of [openFiles, openFiles + 1, "unlimited"]) assert.equal(enoughFiles(limit), true);
+  for (const limit of [undefined, null, "", "4500", {}]) assert.equal(enoughFiles(limit), false);
+  for (const limit of [openFiles - 1, 0, NaN]) assert.throws(() => enoughFiles(limit), (error: Error) => error instanceof OptionError && /at least 4500 files/.test(error.message));
+
+  // Loaded before the program. It gives another report, with a secret wherever the real one could
+  // have something of the environment.
+  const report = join(temporary(t), "report.mjs");
+  const run = (body: string) => {
+    writeFileSync(report, `process.report.getReport = () => { ${body} };`);
+    return start(t, { ...right(pageFolder(t)), NODE_OPTIONS: `--import=${pathToFileURL(report).href}` });
+  };
+  const few = run(`return { environmentVariables: { A: "secret" }, userLimits: { open_files: { soft: ${openFiles - 1}, hard: "unlimited" } } };`);
+  assert.equal(await few.ended, 1);
+  assert.equal(few.out(), "The relay did not start. The system must let the relay open at least 4500 files.\n");
+  for (const body of ["throw new Error('secret');", "return {};", "return { userLimits: { open_files: { soft: 'secret' } } };",
+    // Asked for without the two switches it would hold the environment and names of the network.
+    `return process.report.excludeEnv && process.report.excludeNetwork ? {} : { userLimits: { open_files: { soft: ${openFiles} } } };`]) {
+    const relay = run(body);
+    const port = await relay.port();
+    relay.child.kill("SIGTERM");
+    assert.equal(await relay.ended, 0);
+    assert.deepEqual(relay.out().trim().split("\n").map(line => JSON.parse(line) as unknown), [{ event: "openFilesUnknown" }, { event: "started" }, { event: "listening", port }, { event: "stopped" }]);
+  }
+});
+
+test("a signal while the program starts ends it as later, without a fault", async t => {
+  const early = join(temporary(t), "early.mjs");
+  writeFileSync(early, `import { Server } from "node:net";
+const { listen } = Server.prototype;
+Server.prototype.listen = function (...args) { const made = listen.apply(this, args); process.emit("SIGTERM"); return made; };`);
+  const relay = start(t, { ...right(pageFolder(t)), NODE_OPTIONS: `--import=${pathToFileURL(early).href}` });
+  assert.equal(await relay.ended, 0);
+  assert.equal(relay.out(), '{"event":"started"}\n{"event":"stopped"}\n');
+});
+
 test("an error that nobody caught ends the program with one fixed line", async t => {
   // Loaded before the program. It throws what a request could have left in an error.
   const fault = join(temporary(t), "fault.mjs");
@@ -146,7 +186,7 @@ test("prepare makes a new folder for a static host and writes over nothing", t =
   const to = join(temporary(t), "static");
   const env = { AGENTRELAY_RELAY_NAME: name, AGENTRELAY_RELAY_ROOMS: key.workspace };
   const run = (args: string[], more: Record<string, string> = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [program("prepare.js"), ...args], { env: { ...env, ...more }, cwd: place, encoding: "utf8" });
+    const { status, stdout, stderr } = spawnSync(process.execPath, [...noStore(), program("prepare.js"), ...args], { env: { ...env, ...more }, cwd: place, encoding: "utf8" });
     return { status, text: stdout + stderr };
   };
   assert.deepEqual(run([from, to]), { status: 0, text: "" });

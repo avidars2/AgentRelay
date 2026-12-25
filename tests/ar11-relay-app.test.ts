@@ -1,18 +1,22 @@
 // #48, step 4a. The relay as its own app over HTTP: its answers, the page and the limits of
 // connections. Every server and client is on loopback with a free port. No program is started.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import crypto from "node:crypto";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { claimHeader, subprotocols } from "../dashboard/src/live/contracts/channel.js";
 import { httpLimits } from "../relay/src/limits.js";
 import { loadPage } from "../relay/src/page.js";
 import { createRelay } from "../relay/src/server.js";
+import { OptionError } from "../relay/src/core.js";
+import { relayLimits } from "../relay/src/wire.js";
 import {
-  arrive, ask, browser, builtPage, claimFor, dial, eventually, key, name, offerOf, pageFolder, pair, readAnswer, requestText, script,
+  arrive, ask, browser, builtPage, challengeOf, claimFor, dial, eventually, key, name, offerOf, pageFolder, pair, readAnswer, requestText, script,
   service, startRelay, temporary, upgradeLines
 } from "./ar11-relay-app-kit.js";
-import { claimOf, createRig, entry, made } from "./ar11-relay-kit.js";
+import { claimOf, createRig, entry, made, roomKey } from "./ar11-relay-kit.js";
 
 const host = `Host: ${name}`;
 const refusal = ["Content-Length: 0", "Cache-Control: no-store"];
@@ -23,16 +27,22 @@ test("the document names the limits of the app", () => {
   for (const row of [
     `| Time for the headers of a request | ${n(httpLimits.headersMs)} ms, looked at every ${n(httpLimits.checkMs)} ms | 408 |`,
     `| Time for an answer to leave | ${n(httpLimits.answerMs)} ms | The connection is cut |`,
-    `| Target and headers of a request | ${n(httpLimits.headerBytes)} bytes together | 431 |`,
-    `| Connections that are no WebSocket | ${n(httpLimits.ordinary)} | The oldest of them is cut |`,
+    `| Target and headers of a request | Fewer than ${n(httpLimits.headerBytes)} bytes together, without the \`: \` and the line ends | 431 |`,
+    `| Connections that are no WebSocket | ${n(httpLimits.ordinary)} | The oldest without an answer is cut. If more than ${httpLimits.answers} have an answer on its way, the oldest of those |`,
     `| WebSockets | ${n(httpLimits.webSockets)} | 503 |`,
     `| Connections in all | ${n(httpLimits.sockets)} | The new one is closed without an answer |`,
+    `| Files that the system lets the process open | At least ${n(httpLimits.openFiles)} | The relay does not start |`,
     `| Pings and pongs of one WebSocket | ${httpLimits.pingsAtOnce} at once, and one more for every second | It is cut without a code |`,
     `| Pieces of one message | ${httpLimits.fragments} frames, and ${n(httpLimits.chunks)} parts as they come from the network | 4102, or 4001 for the service |`
   ]) assert.ok(text.includes(row), row);
   assert.equal(httpLimits.pingsPerSecond, 1);
   // Room for the connections that are closing, so that WebSockets alone never fill the server.
   assert.ok(httpLimits.webSockets + 2 * httpLimits.ordinary <= httpLimits.sockets);
+  assert.ok(httpLimits.sockets + 100 <= httpLimits.openFiles);
+  assert.equal(2 * httpLimits.answers, httpLimits.ordinary);
+  // A room is a sixteenth of all, and there may be sixteen.
+  assert.equal(relayLimits.connections * relayLimits.rooms, httpLimits.webSockets);
+  assert.ok(text.includes("at most 512 files and 67,108,864 bytes"));
 });
 
 test("Q1 to Q3: name, target and method, in this order", async t => {
@@ -120,7 +130,11 @@ test("a request that is no HTTP gets a short answer, and so does one that is too
     const answer = readAnswer((await dial(t, port, text).ended).text);
     assert.deepEqual(answer, { status, first: status === 400 ? "HTTP/1.1 400 Bad Request" : "HTTP/1.1 431 Request Header Fields Too Large", headers: [...refusal, "Connection: close"], body: "" }, JSON.stringify(text.slice(0, 40)));
   }
-  assert.equal((await ask(t, port, "GET /challenge HTTP/1.1", [host, `Cookie: ${"a".repeat(httpLimits.headerBytes - 200)}`])).status, 200);
+  // At the bound. Only the target, the names and the values count.
+  const rest = httpLimits.headerBytes - ["/challenge", "Host", name, "Cookie"].join("").length;
+  for (const [size, status] of [[rest - 1, 200], [rest, 431]] as const) {
+    assert.equal((await ask(t, port, "GET /challenge HTTP/1.1", [host, `Cookie: ${"a".repeat(size)}`])).status, status);
+  }
 });
 
 test("a connection gets one answer, whatever else it asks", async t => {
@@ -176,6 +190,8 @@ test("the page is served from memory by exact path with its headers", async t =>
   mkdirSync(join(folder, ".git"));
   writeFileSync(join(folder, ".git", "config.txt"), "hidden");
   writeFileSync(join(folder, "robots.txt"), "robots");
+  mkdirSync(join(folder, "assets", "more"));
+  writeFileSync(join(folder, "assets", "more", "a.txt"), "more");
   const { port } = await startRelay(t, { page: { folder } });
   rmSync(folder, { recursive: true });
   const policy = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; worker-src 'none'; connect-src wss://${name}; manifest-src 'self'; base-uri 'none'; form-action 'none'`;
@@ -192,8 +208,14 @@ test("the page is served from memory by exact path with its headers", async t =>
   const asset = await ask(t, port, "GET /assets/index-A1_b-2.js HTTP/1.1");
   assert.deepEqual([asset.status, asset.body, asset.headers], [200, script, headers("text/javascript; charset=utf-8", script.length, "private, max-age=31536000, immutable")]);
   assert.deepEqual((await ask(t, port, "GET /robots.txt HTTP/1.1")).headers[2], "Cache-Control: no-store");
-  // An Upgrade to something else is an ordinary request.
-  assert.equal((await ask(t, port, "GET / HTTP/1.1", [host, "Upgrade: h2c", "Connection: Upgrade"])).status, 200);
+  // Only the names directly in assets/ come from the build.
+  assert.deepEqual((await ask(t, port, "GET /assets/more/a.txt HTTP/1.1")).headers[2], "Cache-Control: no-store");
+  // An Upgrade to something else is an ordinary request, and so is one that Connection does not name.
+  const upgrade = "Connection: Upgrade";
+  for (const lines of [["Upgrade: h2c", upgrade], ["Upgrade: websocket, h2c", upgrade], ["Upgrade: websocket", "Upgrade: websocket", upgrade], ["Upgrade: websocket", "Upgrade: h2c", upgrade],
+    ["Upgrade: websocket"], ["Upgrade: websocket", "Connection: keep-alive"], ["Upgrade: websocket", "Connection: close"]]) {
+    assert.equal((await ask(t, port, "GET / HTTP/1.1", [host, ...lines, ...upgradeLines.slice(2)])).status, 200, `${lines}`);
+  }
   for (const target of ["/.hidden.js", "/.git/config.txt", "/assets/../index.html", "/assets/../../page/index.html", "/../page/index.html", "/..", "/%2e%2e/page/index.html", "/assets/%2e%2e/index.html",
     "/assets%2findex-A1_b-2.js", "/assets\\index-A1_b-2.js", "/assets/index-A1_b-2.js%00", "/assets/index-A1_b-2.js?a", "/ASSETS/index-A1_b-2.js", "/assets//index-A1_b-2.js", "/./", "/__proto__", "/constructor"]) {
     const answer = await ask(t, port, `GET ${target} HTTP/1.1`);
@@ -207,6 +229,8 @@ test("a folder that holds anything but a fresh page is refused, without a path i
   assert.ok(read.get("/")!.body.toString().includes(`content="${options.rooms.join(" ")}"`));
   const outside = join(temporary(t), "outside.txt");
   writeFileSync(outside, "outside");
+  const large = 64 * 1_048_576;
+  const sizeOf = (folder: string) => statSync(join(folder, "index.html")).size + script.length;
   const faults: ((folder: string) => void)[] = [
     folder => symlinkSync(outside, join(folder, "assets", "a.txt")),
     folder => symlinkSync(join(folder, "assets"), join(folder, "more")),
@@ -222,14 +246,30 @@ test("a folder that holds anything but a fresh page is refused, without a path i
     folder => writeFileSync(join(folder, "index.html"), builtPage.replace("</head>", '<meta name="agentrelay-mode" content="live" /></head>')),
     folder => writeFileSync(join(folder, "index.html"), read.get("/")!.body),
     folder => { for (let i = 0; i < 511; i++) writeFileSync(join(folder, `${i}.txt`), ""); },
-    folder => writeFileSync(join(folder, "a.txt"), Buffer.alloc(64 * 1_048_576)),
-    folder => rmSync(folder, { recursive: true })
+    folder => {
+      writeFileSync(join(folder, "a.txt"), "");
+      truncateSync(join(folder, "a.txt"), large - sizeOf(folder) + 1);
+    },
+    // Neither can be read, so it was refused by the sizes alone.
+    folder => {
+      writeFileSync(join(folder, "a.txt"), "a");
+      chmodSync(join(folder, "a.txt"), 0);
+      writeFileSync(join(folder, "z.txt"), "");
+      truncateSync(join(folder, "z.txt"), 8 * 1_073_741_824);
+    }
   ];
+  const texts = [/a link/, /a link/, /a kind of file/, /a kind of file/, /a name/, /a name/, /no built page/, ...Array.from({ length: 6 }, () => /no fresh build/), /is larger/, /is larger/, /is larger/];
+  assert.equal(texts.length, faults.length);
   for (const [i, fault] of faults.entries()) {
     const folder = pageFolder(t);
     fault(folder);
-    assert.throws(() => loadPage(folder, options), (error: Error) => (error as NodeJS.ErrnoException).code === "ENOENT" || !error.message.includes(folder), `${i}`);
+    assert.throws(() => loadPage(folder, options), (error: Error) => error instanceof OptionError && texts[i]!.test(error.message) && !error.message.includes(folder), `${i}`);
   }
+  assert.throws(() => loadPage(join(outside, "..", "none"), options), { code: "ENOENT" });
+  const exact = pageFolder(t);
+  writeFileSync(join(exact, "a.txt"), "");
+  truncateSync(join(exact, "a.txt"), large - sizeOf(exact));
+  assert.equal(loadPage(exact, options).get("/a.txt")!.body.length, large - sizeOf(exact));
   const most = pageFolder(t);
   for (let i = 0; i < 510; i++) writeFileSync(join(most, `${i}.txt`), "");
   assert.equal(loadPage(most, options).size, 512);
@@ -256,7 +296,9 @@ test("behind a proxy only https passes, and without one the header says nothing"
   const secure = [host, "X-Forwarded-Proto: https"];
   assert.equal((await ask(t, proxied.port, "GET / HTTP/1.1", secure)).status, 200);
   assert.equal((await ask(t, proxied.port, "GET /secret HTTP/1.1", secure)).status, 404);
-  assert.equal((await ask(t, proxied.port, "GET /health HTTP/1.1", ["Host: a", "X-Forwarded-Proto: http"])).status, 200);
+  for (const lines of [["Host: a", "X-Forwarded-Proto: http"], [host, "X-Forwarded-Proto: http"], [host]]) {
+    assert.equal((await ask(t, proxied.port, "GET /health HTTP/1.1", lines)).body, "ok");
+  }
   assert.equal((await ask(t, proxied.port, "GET / HTTP/1.1", ["Host: a", "X-Forwarded-Proto: http"])).status, 421);
   // A claim that came over http is not looked at, and is still good over https.
   const challenge = readAnswer((await dial(t, proxied.port, requestText("GET /challenge HTTP/1.1", secure)).ended).text).body;
@@ -278,6 +320,7 @@ test("an upgrade: target, method, key, version and body come before the claim, w
     ["GET / HTTP/1.1", right.slice(1), 421],
     ["GET /challenge HTTP/1.1", right, 404], ["GET /x HTTP/1.1", right, 404], ["GET /?a=1 HTTP/1.1", right, 404], ["POST /x HTTP/1.1", right, 404],
     ["POST / HTTP/1.1", right, 405], ["HEAD / HTTP/1.1", right, 405],
+    ["GET / HTTP/1.0", right, 400], ["GET / HTTP/2.0", right, 400],
     ["GET / HTTP/1.1", without("Sec-WebSocket-Key"), 400], ["GET / HTTP/1.1", [...without("Sec-WebSocket-Key"), "Sec-WebSocket-Key: short=="], 400],
     ["GET / HTTP/1.1", [...right, upgradeLines[3]!], 400],
     ["GET / HTTP/1.1", without("Sec-WebSocket-Version"), 400], ["GET / HTTP/1.1", [...without("Sec-WebSocket-Version"), "Sec-WebSocket-Version: 8"], 400],
@@ -297,7 +340,8 @@ test("an upgrade: target, method, key, version and body come before the claim, w
   assert.deepEqual([relay.counts().rooms, relay.counts().rememberedChallenges], [0, 0]);
 
   // The same claim, now right in all. Every extension that is offered stays without an answer.
-  const taken = dial(t, port, requestText("GET / HTTP/1.1", [...right, "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits, x-other"]));
+  // The letters of the word do not matter.
+  const taken = dial(t, port, requestText("GET / HTTP/1.1", [...right.map(line => line === "Upgrade: websocket" ? "Upgrade: WebSocket" : line), "Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits, x-other"]));
   await eventually(() => taken.got().includes("\r\n\r\n"), "an answer");
   assert.deepEqual(readAnswer(taken.got()), { status: 101, first: "HTTP/1.1 101 Switching Protocols", body: "",
     headers: ["Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", `Sec-WebSocket-Protocol: ${subprotocols.room}`] });
@@ -371,22 +415,149 @@ test("an answer that nobody reads is cut when its time is over", async t => {
 });
 
 test("one ordinary connection too many closes the oldest, and never a WebSocket", async t => {
-  const { port, relay, log } = await startRelay(t, {}, { ordinary: 3 });
+  const { port, relay, log } = await startRelay(t, {}, { ordinary: 3, answers: 1 });
   const { home, page } = await pair(t, port);
   const waiting = [];
   for (let i = 0; i < 3; i++) {
     const one = dial(t, port);
+    // Ends nothing by itself, so only the relay can.
+    one.socket.removeAllListeners("end");
     await one.open;
     waiting.push(one);
     await eventually(() => relay.counts().ordinary === i + 1, "it is open");
   }
   assert.equal(relay.counts().connections, 5);
   assert.equal((await ask(t, port, "GET /health HTTP/1.1")).status, 200);
+  const asked = performance.now();
+  await eventually(() => relay.counts().connections === 4, "the oldest is gone");
+  // One that was only told to go would stay until the time for its headers is over.
+  assert.ok(performance.now() - asked < 2_000);
+  waiting[0]!.socket.end();
   assert.equal((await waiting[0]!.ended).text, "");
   assert.deepEqual(waiting.map(one => one.socket.destroyed), [true, false, false]);
   assert.deepEqual([home.socket.readyState, page.socket.readyState], [1, 1]);
   await relay.stop();
   assert.ok(log.some(item => item.event === "refused" && item.kind === "connections" && item.times === 1));
+});
+
+// A page with one file that no buffer of the network takes whole.
+function largePage(t: TestContext) {
+  const folder = pageFolder(t);
+  writeFileSync(join(folder, "assets", "large.txt"), Buffer.alloc(48 * 1_048_576, "a"));
+  return { folder };
+}
+const large = requestText("GET /assets/large.txt HTTP/1.1");
+
+test("a flood of silent connections does not cut a long answer that is on its way", async t => {
+  const { port, relay } = await startRelay(t, { page: largePage(t) }, { ordinary: 16, answers: 8 });
+  const page = dial(t, port, large);
+  page.socket.pause();
+  await eventually(() => page.socket.bytesRead > 0 || relay.counts().ordinary === 1, "it is open");
+  for (let i = 0; i < 100; i++) await dial(t, port).open;
+  await eventually(() => relay.counts().connections === 16, "the flood has cut its own");
+  page.socket.resume();
+  assert.equal(readAnswer((await page.ended).text).body.length, 48 * 1_048_576);
+});
+
+test("answers that nobody reads take half of the places, and a request that comes late still gets in", async t => {
+  const { port, relay } = await startRelay(t, { page: largePage(t) }, { ordinary: 16, answers: 8 });
+  const slow = [];
+  for (let i = 0; i < 16; i++) {
+    const one = dial(t, port, large);
+    one.socket.pause();
+    slow.push(one);
+    await eventually(() => relay.counts().ordinary === i + 1, "it is open");
+  }
+  // Each time an old answer goes, down to half of the places. Then the oldest silent one goes.
+  const quiet: ReturnType<typeof dial>[] = [];
+  for (let i = 0; i < 12; i++) {
+    quiet.push(dial(t, port));
+    await quiet[i]!.open;
+  }
+  await eventually(() => quiet.filter(one => one.socket.destroyed).length === 4, "four of the silent ones are cut");
+  assert.deepEqual(quiet.map(one => one.socket.destroyed), quiet.map((_, i) => i < 4));
+  quiet.at(-1)!.socket.write(requestText("GET /challenge HTTP/1.1"));
+  assert.equal(readAnswer((await quiet.at(-1)!.ended).text).status, 200);
+  assert.equal(relay.counts().ordinary, 15);
+  // The youngest eight answers are still whole.
+  slow.at(-8)!.socket.resume();
+  assert.equal(readAnswer((await slow.at(-8)!.ended).text).body.length, 48 * 1_048_576);
+});
+
+test("one room takes 240 connections, and then another room still gets its service", async t => {
+  const other = roomKey("app two");
+  const { port, relay } = await startRelay(t, { rooms: [key.workspace, other.workspace] }, { webSockets: 242 });
+  const knocks = Array.from({ length: 64 }, (_, i) => made(`many ${i}`));
+  await service(t, port, ...knocks.map(knock => entry(knock)));
+  await arrive(() => browser(t, port, knocks[0]!));
+  const answers = [];
+  for (let i = 1; i < 256; i++) answers.push((await browser(t, port, knocks[i % 64]!)).status);
+  assert.deepEqual([answers.filter(status => status === 101).length, answers.filter(status => status === 503).length], [239, 16]);
+  const lines = [host, ...upgradeLines, `Sec-WebSocket-Protocol: ${subprotocols.room}`, `${claimHeader}: ${claimOf(other, await challengeOf(t, port))}`];
+  const second = dial(t, port, requestText("GET / HTTP/1.1", lines));
+  await eventually(() => second.got().includes("\r\n\r\n"), "an answer");
+  assert.equal(second.got().split(" ")[1], "101");
+  assert.deepEqual([relay.counts().rooms, relay.counts().webSockets], [2, 242]);
+});
+
+test("no offer of names gets an answer from the library", async t => {
+  const { port, relay } = await startRelay(t);
+  const id = Buffer.from(key.workspace, "base64url");
+  const good = made("knock offers");
+  await service(t, port, entry(id), entry(good));
+  await arrive(() => browser(t, port, good));
+  const offers = [offerOf(id), offerOf(good)].flatMap(([first, room, knock]) => [
+    `${first}, ${room}, ${knock}`, `${first},${room},${knock}`, `${first}\t,\t${room} , ${knock}`, `${first}, ${room}, ${knock} `, `${first}, ${room}, ${knock},`, `,${first}, ${room}, ${knock}`,
+    `${first}, ${first}, ${knock}`, `${first}, ${room}, ${first}`, `${first},, ${knock}`, `${first} ${room} ${knock}`, `"${first}", ${room}, ${knock}`, `${first}, ${room}, ${knock}\u00e9`,
+    `${subprotocols.enrol}, ${room}, ${knock}`, `${subprotocols.room}, ${subprotocols.room}`, first!, ""]);
+  const seen = new Map<string, number>();
+  for (const offer of offers) for (const lines of [[offer], offer.split(",")]) {
+    const one = dial(t, port, requestText("GET / HTTP/1.1", [host, ...upgradeLines, `Origin: https://${name}`, ...lines.map(line => `Sec-WebSocket-Protocol: ${line}`)]));
+    await eventually(() => one.got().includes("\r\n\r\n") || one.socket.destroyed, "an answer");
+    const { status, headers } = readAnswer(one.got());
+    assert.ok(!/html/i.test(one.got()), offer);
+    if (status !== 101) assert.deepEqual(headers, [...refusal, "Connection: close"], offer);
+    one.socket.destroy();
+    seen.set(offer, status);
+    await eventually(() => relay.counts().webSockets === 2, "it is gone");
+  }
+  // The right offer with the room's own id as knock is refused, and costs that knock nothing.
+  assert.equal(seen.get(offers[0]!), 403);
+  assert.ok([101, 503].includes(seen.get(offers[16]!)!));
+});
+
+test("an error while a request is decided gives 503, and nobody hears what it was", async t => {
+  // The system's source of random bytes fails. Nothing else in a decision can throw.
+  const real = crypto.randomBytes;
+  let broken = false;
+  const set = (made: unknown) => {
+    crypto.randomBytes = made as typeof real;
+    syncBuiltinESMExports();
+  };
+  set((size: number) => {
+    if (broken) throw new Error("a secret value");
+    return real(size);
+  });
+  t.after(() => set(real));
+  const { port, relay, log } = await startRelay(t);
+  broken = true;
+  const answer = await ask(t, port, "GET /challenge HTTP/1.1");
+  broken = false;
+  assert.deepEqual(answer, { status: 503, first: "HTTP/1.1 503 Service Unavailable", headers: [...refusal, "Connection: close"], body: "" });
+  assert.equal((await ask(t, port, "GET /challenge HTTP/1.1")).status, 200);
+  await relay.stop();
+  assert.deepEqual(log, [{ event: "started" }, { event: "stopped" }]);
+});
+
+test("a relay that has stopped listens no more, and stop() lets a listen() under way settle", async t => {
+  const { relay } = await startRelay(t);
+  await relay.stop();
+  await assert.rejects(relay.listen(0, "127.0.0.1"), /has stopped/);
+  assert.equal(relay.counts().connections, 0);
+  const next = createRelay({ name, rooms: [key.workspace], page: { folder: pageFolder(t) }, behindProxy: false, log: () => {} });
+  const starting = next.listen(0, "127.0.0.1").then(port => ({ port }), (error: Error) => error.message);
+  await next.stop();
+  assert.equal(await starting, "The relay has stopped.");
 });
 
 test("WebSockets have a limit of their own, and so have all connections together", async t => {
@@ -400,6 +571,9 @@ test("WebSockets have a limit of their own, and so have all connections together
   assert.equal((await ask(t, few.port, "GET / HTTP/1.1", lines)).status, 503);
   assert.equal(few.relay.counts().rememberedChallenges, 1);
   assert.equal((await ask(t, few.port, "GET /health HTTP/1.1")).status, 200);
+  assert.equal(few.relay.counts().webSockets, 2);
+  await few.relay.stop();
+  assert.deepEqual(few.log.filter(item => item.event === "refused" && item.kind === "connections"), [{ event: "refused", kind: "connections", times: 2 }]);
 
   const { port, relay, log } = await startRelay(t, {}, { sockets: 2 });
   const held = [dial(t, port), dial(t, port)];
@@ -450,6 +624,8 @@ test("nothing of a request is in a log line or an answer", async t => {
 
 test("the plain form for tests works for this computer only", async t => {
   assert.throws(() => createRelay({ name, rooms: [key.workspace], page: { folder: pageFolder(t) }, behindProxy: false, log: () => {}, plain: true }), /must be https/);
+  // Also when the page is elsewhere, so that its own origin is right.
+  assert.throws(() => createRelay({ name, rooms: [key.workspace], page: { origin: "https://page.example.com" }, behindProxy: false, log: () => {}, plain: true }), /must be https/);
   const local = "127.0.0.1:8080";
   const { port } = await startRelay(t, { name: local, plain: true });
   const page = await ask(t, port, "GET / HTTP/1.1", [`Host: ${local}`]);

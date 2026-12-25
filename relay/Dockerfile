@@ -1,7 +1,7 @@
 # The relay as a container. Nobody has built or run this file yet.
 # The context is the repository, because the build takes in the page and one shared file:
 #   docker build -f relay/Dockerfile -t agentrelay-relay .
-# Dockerfile.dockerignore lets only the paths below into the build.
+# Dockerfile.dockerignore lets only the paths below into the build. Only BuildKit reads it.
 
 FROM node:24.19.0-slim AS build
 WORKDIR /build

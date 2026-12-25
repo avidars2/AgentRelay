@@ -73,7 +73,8 @@ type Link = {
   beatWaits: boolean;
   beat: unknown; silence: unknown;
 };
-type Room = { link: Link | null; browsers: Set<Browser>; held: number };
+// `open` counts the connections of browsers, also those that the service can no longer name.
+type Room = { link: Link | null; browsers: Set<Browser>; open: number; held: number };
 
 const emptyPlaces = Buffer.alloc(limits.knocks * digestBytes);
 const placesOf: Record<Purpose, number> = { browser: limits.browsers, enrol: limits.enrolments };
@@ -85,7 +86,7 @@ export type BrowserAnswer = 403 | 503 | null;
 export function createRooms(options: RoomsOptions) {
   const { now, timers, count, event } = options;
   const highest = Math.min(options.lastNumber ?? lastNumber, lastNumber);
-  const rooms = new Map<string, Room>([...options.rooms].map(id => [id, { link: null, browsers: new Set(), held: 0 }]));
+  const rooms = new Map<string, Room>([...options.rooms].map(id => [id, { link: null, browsers: new Set(), open: 0, held: 0 }]));
   let held = 0;
 
   const lines = createLines({ timers, event });
@@ -381,7 +382,8 @@ export function createRooms(options: RoomsOptions) {
       const refuse = (kind: Refused) => { count(kind); return 403 as const; };
       const [protocol, workspace = "", shown = ""] = names;
       const knockBytes = exactBytes(shown, digestBytes);
-      if (names.length !== 3 || !knockBytes) return refuse("names");
+      // The library that answers the upgrade refuses a name that comes twice.
+      if (names.length !== 3 || !knockBytes || shown === workspace) return refuse("names");
       const purpose: Purpose = protocol === subprotocols.enrol ? "enrol" : "browser";
       const room = rooms.get(workspace);
       const link = room?.link ?? null;
@@ -394,7 +396,7 @@ export function createRooms(options: RoomsOptions) {
       // A browser that has all its own places may pass: the service can close a dead one of
       // them first. Places that others hold cannot come free that way.
       const full = link.admitted[purpose] >= placesOf[purpose] && knock.admitted < admittedOf[purpose];
-      if (full || knock.waiting >= limits.waitingForAdmit || !knock.opens.take(1, time)) {
+      if (full || room.open >= limits.connections || knock.waiting >= limits.waitingForAdmit || !knock.opens.take(1, time)) {
         count("limit");
         return 503;
       }
@@ -407,8 +409,9 @@ export function createRooms(options: RoomsOptions) {
         const line = lines.take(accept, protocol!, {
           // It may have sent its first message already. A flood costs it the code.
           message: () => { if (++early > limits.earlyMessages) line!.cut(); },
-          over: () => {}
+          over: () => { room.open--; }
         });
+        if (line) room.open++;
         count(line ? "otherVersion" : "socketGone");
         line?.close(closeCodes.otherVersion + link.version, limits.closeMs);
         return null;
@@ -417,9 +420,13 @@ export function createRooms(options: RoomsOptions) {
       let browser: Browser | null = null;
       const line = lines.take(accept, protocol!, {
         message: (bytes, binary) => fromBrowser(browser!, bytes, binary),
-        over: () => socketEnded(browser!)
+        over: () => {
+          room.open--;
+          socketEnded(browser!);
+        }
       });
       if (!line) { count("socketGone"); return null; }
+      room.open++;
       browser = {
         room, link, knock, n: ++link.last, line, live: true, admitted: false, placed: true, reported: false, opened: time,
         queue: [], queued: 0, down: 0, paused: false, early: 0, messages: null, volume: null, timer: null

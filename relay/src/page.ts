@@ -1,7 +1,7 @@
 // The built page. It is read once, at the start, and is served from memory by exact path. So no
 // text of a request ever reaches the file system. prepare.ts writes the same files for a host
 // that serves files only.
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { OptionError } from "./core.js";
 
@@ -52,7 +52,7 @@ export function pageHeaders(options: PageOptions): [string, string][] {
 
 // The keys are the targets of requests. The errors name no path.
 export function loadPage(folder: string, options: PageOptions): Map<string, PageFile> {
-  const files = new Map<string, PageFile>();
+  const found: { path: string; target: string; type: string; cache: string }[] = [];
   let bytes = 0;
   const walk = (from: string, prefix: string) => {
     for (const entry of readdirSync(from, { withFileTypes: true })) {
@@ -69,14 +69,16 @@ export function loadPage(folder: string, options: PageOptions): Map<string, Page
       if (!entry.isFile()) throw new OptionError("The folder of the page holds a link or something else that is no plain file.");
       const type = types[extname(entry.name)];
       if (!type) throw new OptionError("The folder of the page holds a kind of file that is not served.");
-      const body = readFileSync(path);
-      bytes += body.length;
-      if (files.size >= mostFiles || bytes > mostBytes) throw new OptionError("The page is larger than the relay serves.");
-      // The build names everything under assets/ after its content.
-      files.set(`${prefix}/${entry.name}`, { type, body, cache: prefix === "/assets" ? "private, max-age=31536000, immutable" : "no-store" });
+      bytes += lstatSync(path).size;
+      if (found.length >= mostFiles || bytes > mostBytes) throw new OptionError("The page is larger than the relay serves.");
+      // The build names what lies directly in assets/ after its content. A folder below it would be
+      // copied as it is.
+      found.push({ path, target: `${prefix}/${entry.name}`, type, cache: prefix === "/assets" ? "private, max-age=31536000, immutable" : "no-store" });
     }
   };
   walk(folder, "");
+  // Only now, so that nothing of a folder that is too large comes into memory.
+  const files = new Map(found.map(({ path, target, type, cache }): [string, PageFile] => [target, { type, cache, body: readFileSync(path) }]));
   const index = files.get("/index.html");
   if (!index) throw new OptionError("The folder holds no built page.");
   // It has one address.

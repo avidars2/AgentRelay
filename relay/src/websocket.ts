@@ -19,6 +19,7 @@ class LibrarySocket extends WebSocket {
   closeWith(code: number, reason?: string) { super.close(code, reason); }
   override close(code?: number, reason?: string | Buffer) {
     queueMicrotask(() => {
+      if (this.readyState === WebSocket.CLOSED) return;
       super.close(code, reason);
       // Whoever has said goodbye has no reason to keep the connection open.
       this.timer ??= setTimeout(() => this.terminate(), relayLimits.closeMs);
@@ -42,6 +43,8 @@ export function createWebSockets({ limits, steady, tooManyPings }: { limits: Htt
     };
     const server = new WebSocketServer(options);
     server.on("error", () => {});
+    // With a listener the library never writes a refusal of its own, which would be HTML.
+    server.on("wsClientError", (_error, socket) => { socket.destroy(); });
     return server;
   };
   const browsers = serverFor(relayLimits.fromBrowser);

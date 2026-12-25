@@ -100,6 +100,7 @@ test("the document names the kinds, codes and limits of the code", () => {
     ["Offered names of an upgrade", `${relayLimits.offered} characters together`],
     ["Right claims for one room", `${relayLimits.claimsAtOnce} at once, and one more for every ${1 / relayLimits.claimsPerSecond} seconds`],
     ["Before `admit`, from one browser", `${relayLimits.earlyMessages} messages of at most ${relayLimits.earlyBytes} bytes`],
+    ["Open connections of browsers in one room", `${relayLimits.connections}, with those that are ending or have another version`],
     ["New connections of one knock", `${relayLimits.opensAtOnce} at once, and one more for every second`],
     ["Message from an admitted browser", `1 to ${n(relayLimits.fromBrowser)} bytes`],
     ["Rate from one admitted browser", `${2 * relayLimits.messagesPerSecond} messages and ${n(2 * relayLimits.bytesPerSecond)} bytes at once, and ${relayLimits.messagesPerSecond} and ${n(relayLimits.bytesPerSecond)} more for every second`],

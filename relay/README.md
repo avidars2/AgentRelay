@@ -14,6 +14,9 @@ been built, and the relay has not run on a real host, behind a proxy or with TLS
 - **Run exactly one process.** The rooms are in its memory. With two, browsers land on the one that
   the service is not connected to. Switch off automatic scaling and overlapping deploys.
 - **Nothing else may answer under its name.** Another page there could use a browser's key.
+- **It needs at least 4,500 open files.** Each connection takes one. With a lower limit of the system it
+  does not start, because it would lose new connections without a word in the log. `ulimit -n` shows the
+  limit in a shell. If the system does not tell the number, the relay writes `openFilesUnknown` and starts.
 - **Trust the host.** It serves the page, and whoever can change the page can act as the operator.
 - The host should not log the headers `x-agentrelay-claim` and `Sec-WebSocket-Protocol`.
 - A restart ends all connections. The service and the browsers then have to connect again.
@@ -33,8 +36,14 @@ not repeat the value. An unknown name that begins with `AGENTRELAY_RELAY_` is wr
 | `AGENTRELAY_RELAY_HOST` | The IP address to listen on. The default is `127.0.0.1`. The container file sets `0.0.0.0` |
 | `PORT` | The port to listen on. 0 takes a free one and logs it. Needed |
 
-Set `BEHIND_PROXY` to `yes` only if the proxy always sets that header itself. If it never does, every
-request is sent on to https without end.
+A proxy in front has to meet one of these:
+
+- With `AGENTRELAY_RELAY_BEHIND_PROXY=yes` it must set `X-Forwarded-Proto` itself on every request, with one
+  value. It must not pass on or add to a header that the client has sent, or a client on http could claim
+  to be on https. If it never sets the header, every request is sent on to https without end. Two proxies
+  in a row often make a list of two values, which counts as http.
+- Without that setting nothing in front may pass on plain http. The relay would serve the page over it, and
+  whoever sits on the way could change the page and then act as the operator.
 
 `GET /health` answers `ok` under every name. Hosts can use it to see that the relay runs.
 
@@ -60,6 +69,9 @@ The [container file](Dockerfile) is built with the repository as its context:
 docker build -f relay/Dockerfile -t agentrelay-relay .
 ```
 
+It needs BuildKit, the builder that Docker uses by default. The older builder does not read
+`relay/Dockerfile.dockerignore`. It would take in the whole repository, also files with secrets.
+
 ## The page on another host
 
 ```
@@ -67,11 +79,20 @@ node relay/dist/relay/src/prepare.js dashboard/dist <new folder>
 ```
 
 This makes a folder for a host that serves files only. It needs the name and the rooms from the settings.
-Some hosts read the headers from the file `_headers` in it. On others, set them by hand. Without
-them another site can show the page in a frame.
+Some hosts read the headers from the file `_headers` in it. On others, set them by hand. The policy is also
+in the page itself, but without the part that forbids frames. These are lost without the headers:
+
+| Header | What happens without it |
+| --- | --- |
+| `Content-Security-Policy` with `frame-ancestors 'none'`, and `X-Frame-Options` | Another site can show the page in a frame and lead clicks into it |
+| `X-Content-Type-Options` | A browser may guess the kind of a file |
+| `Referrer-Policy` | Other sites can learn the address of the page |
+| `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy` | Other sites can keep a hold on the page's window and load its files |
+| `Strict-Transport-Security` | A later visit may begin over http |
+| `Cache-Control` | An old page may stay in a cache, with the names of the rooms |
 
 ## Log
 
-One line of JSON for each event: started, listening, room taken, room lost, stopped, failed. Refusals
+One line of JSON for each event: started, listening, room taken, room lost, stopped, failed, open files unknown. Refusals
 are counted by kind and written at most once a minute. The log names no room, browser, address or
 path.
