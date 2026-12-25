@@ -2,6 +2,7 @@
 // describes it. It keeps nothing for later: when it ends, so does every call.
 import { connect, type Socket } from "node:net";
 import { addAbortSignal } from "node:stream";
+import { startLine } from "../dashboard/program.js";
 import type { Endpoint } from "../dashboard/sessions/ipc.js";
 import { receive, send, type Identity } from "../wire.js";
 import { Problem } from "./problem.js";
@@ -18,7 +19,7 @@ export type Place = {
 };
 const frameBytes = 32_768;
 const notRunning = () => new Problem("service_off",
-  "The AgentRelay service is not running on this computer. Nothing was sent or kept. The user can start it with: npm run dashboard");
+  "The AgentRelay service is not running on this computer. Nothing was sent or kept. The user can start it with: " + startLine());
 export const lost = "connection_lost";
 
 // Connects to the private place, or says why not.
@@ -27,7 +28,6 @@ async function dial({ endpoint, gone }: Place): Promise<Socket> {
   try {
     const place = endpoint();
     place.directory(false);
-    if (place.present) await place.present();
     place.channel("client");
     socket = addAbortSignal(gone, connect(place.address));
     socket.on("error", () => {});

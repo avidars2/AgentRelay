@@ -142,29 +142,34 @@ test("a new sign-in link appears only in the terminal of the service, at most on
   assert.equal(existsSync(join(f.root, "elsewhere")), false);
 });
 
-test("on Windows a request without a dashboard says so, and one to a pipe that is not private is refused", async t => {
-  const before = process.cwd();
-  const { root } = place(t);
-  process.chdir(root);
-  t.after(() => process.chdir(before));
-  // The answers of the two checks. The pipe is a socket file in this folder.
-  const answers = { folder: "private", pipe: "" };
-  const host = { platform: "win32" as const, env: { SystemRoot: "C:\\Windows" }, run: (_file: string, args: readonly string[]) =>
-    ({ code: 0, stdout: args.at(-1) === windowsScripts.pipe ? answers.pipe : answers.folder }) };
-  await assert.rejects(requestLink("C:\\state", host), /No dashboard is running/);
-  answers.folder = "";
-  await assert.rejects(requestLink("C:\\state", host), /Private user-owned directory required/);
-  answers.folder = "private";
-  let heard = "";
-  const server = createServer(socket => { socket.on("error", () => {}); socket.on("data", chunk => { heard += chunk; socket.end('{"shown":true}\n'); }); });
-  t.after(() => { server.close(); });
-  server.listen(taskEndpoint(join("C:\\state", "launch"), host).address);
-  await once(server, "listening");
-  await assert.rejects(requestLink("C:\\state", host), /Private user-owned pipe required/);
-  assert.equal(heard, "");
-  answers.pipe = "private";
-  assert.equal(await requestLink("C:\\state", host), true);
-});
+// It shows what is said and sent for each answer of the checks, not what Windows answers.
+test("on Windows a request without a dashboard says so, and one to a pipe that is not private is refused",
+  { skip: process.platform === "win32" && "A socket file stands in for the pipe, and here it would be a real one" }, async t => {
+    const before = process.cwd();
+    const { root } = place(t);
+    process.chdir(root);
+    t.after(() => process.chdir(before));
+    const state = "C:\\state", answers = { folder: "", pipe: "" };
+    let pipes = ["another pipe"];
+    const host = { platform: "win32" as const, env: { SystemRoot: "C:\\Windows" }, pipes: () => pipes, run: (_file: string, args: readonly string[]) =>
+      ({ code: 0, stdout: args.at(-1) === windowsScripts.pipe ? answers.pipe : answers.folder }) };
+    await assert.rejects(requestLink(state, host), /No dashboard is running/);
+    mkdirSync(join(state, "launch"), { recursive: true });
+    await assert.rejects(requestLink(state, host), { message: "Private user-owned directory required" });
+    answers.folder = "private";
+    await assert.rejects(requestLink(state, host), /No dashboard is running/);
+    let came = 0;
+    const server = createServer(socket => { came++; socket.on("error", () => {}); socket.on("data", () => { socket.end('{"shown":true}\n'); }); });
+    t.after(() => { server.close(); });
+    const { address } = taskEndpoint(join(state, "launch"), host);
+    server.listen(address);
+    await once(server, "listening");
+    pipes = [address.split("\\").at(-1)!];
+    await assert.rejects(requestLink(state, host), { message: "Private user-owned pipe required" });
+    assert.equal(came, 0);
+    answers.pipe = "private";
+    assert.equal(await requestLink(state, host), true);
+  });
 
 test("silent clients cannot hold the place of one that asks for a link", async t => {
   const f = await assembled(t);

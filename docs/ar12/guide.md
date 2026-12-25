@@ -104,15 +104,18 @@ three clients. For the plugin it was *not tried*.
 
 - PowerShell can refuse to run `npm`, because its script policy blocks `npm.ps1`. Type `npm.cmd` in its place, or use
   cmd.exe.
-- PowerShell can swallow the first `--` of a command, and then the options after it do not arrive. To name the Codex program, start
-  the dashboard without npm:
+- Start the dashboard without npm, because PowerShell can swallow the first `--` of a command, and then the options after it do not arrive:
 
   ```powershell
+  node dist/src/dashboard.js
   node dist/src/dashboard.js --codex "C:\...\codex.exe"
   ```
 
-  The path has to be a full one and end in `.exe`. The service does not start the `codex.cmd` that npm installs. Name the `codex.exe`
-  inside that package.
+  The second line names the Codex program. The path has to be a full one with its drive and end in `.exe`. The service does not start the
+  `codex.cmd` that npm installs. That package may hold a `codex.exe` that can be named. Nobody has looked where it is or whether it wakes a
+  chat. The first try on Windows will show it.
+- A checkout in a path with `$`, `%` or a backtick is not supported. The shells change such a path, and the page shows `<node>` and
+  `<checkout>` in the place of the real paths.
 - Copy the JSON or TOML for a client from the page, under Agents, "Add an agent". A path of Windows needs each backslash doubled there, and
   the page writes it so.
 - Start the dashboard and the client as the same normal user, neither of them as administrator.

@@ -2,7 +2,7 @@
 // it comes from the client and is a claim: it can restrict this process to one
 // conversation, and it never grants anything.
 import { homedir } from "node:os";
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
 import { Problem } from "./problem.js";
 
 type Environment = Record<string, string | undefined>;
@@ -38,8 +38,12 @@ function fromEnvironment(env: Environment) {
 // its folder it would keep every program in the home folder from being started. The top of
 // another drive is a folder like any other.
 function isTop(folder: string, platform: NodeJS.Platform, home: string) {
-  const { parse, relative } = platform === "win32" ? win32 : posix;
-  return folder === "/" || (parse(folder).root === folder && relative(parse(home).root, folder) === "");
+  if (folder === "/") return true;
+  if (platform !== "win32") return false;
+  // C:\\ and C:\. and \\?\C:\ are one folder, and none of it depends on where this runs.
+  const plain = (path: string) => win32.normalize(path.replace(/^\\\\\?\\(?=[a-z]:\\)/i, "")).toLowerCase();
+  const { root } = win32.parse(plain(home));
+  return root !== "" && plain(folder) === root;
 }
 
 function describe({ meta, client }: Caller, env: Environment, workingFolder: string, platform: NodeJS.Platform, home: string): Chatter {

@@ -54,7 +54,7 @@ const reasons = {
   program: "The Codex program could not be started on this computer.",
   noProgram: "No Codex program that AgentRelay may start was found on this computer. Install Codex, or name its program " +
     "when you start the dashboard.",
-  launcher: "Only the launcher of npm for Codex was found on this computer, and AgentRelay does not start it. " +
+  launcher: "No Codex program that AgentRelay may start was found on this computer. The launcher of npm is there, and AgentRelay does not start it. " +
     "Under Waking and chains on the page you see what to do.",
   inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works or has worked, so AgentRelay does not start it. " +
     "Under Waking and chains on the page you see which folder. Name another program when you start the dashboard, or look at this one and remove the folder there.",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { taskEndpoint, windowsScripts, type Host } from "../src/dashboard/sessions/ipc.js";
 import { applicationData } from "../src/paths.js";
@@ -109,6 +110,41 @@ test("on Windows anything but a clear answer fails closed", () => {
   }
   for (const env of [{}, { SystemRoot: "Windows" }]) assert.throws(() => windows(undefined, env), /installed/);
 });
+
+test("on Windows a refusal says that there is nothing only where that is known, and only to a client", t => {
+  const before = process.cwd();
+  process.chdir(disposable(t));
+  t.after(() => process.chdir(before));
+  const refused = (pipes: () => string[]) => taskEndpoint("C:\\nowhere", { platform: "win32", env: { SystemRoot: "C:\\Windows" }, pipes, run: () => ({ code: 3, stdout: "" }) });
+  const none = { code: "ENOENT", message: /^Private user-owned (directory|pipe) required\. There is none/ };
+  const one = (what: string) => (error: NodeJS.ErrnoException) => error.code === undefined && error.message === `Private user-owned ${what} required`;
+  assert.throws(() => refused(() => ["x"]).channel("client"), none);
+  assert.throws(() => refused(() => ["x"]).directory(false), none);
+  assert.throws(() => refused(() => ["x"]).directory(true), one("directory"));
+  assert.throws(() => refused(() => ["x"]).channel("service"), one("pipe"));
+  for (const pipes of [() => [], () => { throw Error("No list"); }]) assert.throws(() => refused(pipes).channel("client"), one("pipe"));
+});
+
+// The real list and a real folder, but on this system: a folder with that name where the
+// client works stands in for the pipes. Another file stands in for PowerShell.
+test("on Windows the console client of the tasks tells a stopped service from a pipe that is not private",
+  { skip: process.platform === "win32" && "It would start the real PowerShell or ask the real pipes" }, t => {
+    const root = disposable(t);
+    // The name of the program has backslashes, so here it is one file name in a folder of the PATH.
+    const shell = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    writeFileSync(join(root, shell), "#!/bin/sh\nread -r line\ncase \"$*\" in *NamedPipeClientStream*) exit 3;; esac\nprintf private\n", { mode: 0o755 });
+    const env = { HOME: root, PATH: root, SystemRoot: "C:\\Windows", LOCALAPPDATA: "C:\\none" };
+    const run = () => spawnSync(process.execPath, ["--import", "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})",
+      resolve("dist/src/tasks.js"), "client"], { cwd: root, env, encoding: "utf8", timeout: 10_000 }).stderr;
+    const pipes = join(root, "\\\\.\\pipe\\");
+    assert.match(run(), /Private user-owned pipe required\n/);
+    mkdirSync(pipes);
+    writeFileSync(join(pipes, "another pipe"), "");
+    assert.match(run(), /pipe required\. There is none, so the service is not running/);
+    const { address } = taskEndpoint("C:\\none\\AgentRelay\\ar3", { platform: "win32", env });
+    writeFileSync(join(pipes, address.split("\\").at(-1)!), "");
+    assert.match(run(), /Private user-owned pipe required\n/);
+  });
 
 test("a channel that is not proven private serves nobody and opens no store", async t => {
   const home = disposable(t);

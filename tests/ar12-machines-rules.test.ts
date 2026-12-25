@@ -501,16 +501,68 @@ test("only the last name of a folder crosses the link", slow, async t => {
 
 test("the home folder is known by its name as the system compares names", () => {
   const home = "C:\\Users\\Someone";
-  for (const path of [home, "c:\\Users\\Someone", "C:/users/SOMEONE/", "c:\\users\\someone\\\\"]) assert.equal(folderOf(path, "win32", home), null, path);
-  for (const [path, name] of [["c:\\users\\someone\\Site", "Site"], ["D:\\Users\\Someone", "Someone"], ["C:\\Lights", "Lights"]] as const) {
+  // Also with the marks of a device, through other folders, with what Windows drops, and from Git Bash.
+  for (const path of ["\\\\?\\C:\\Users\\Someone", "\\\\.\\C:\\Users\\Someone", "C:\\Users\\.\\Someone", "C:\\Users\\other\\..\\Someone", "C:\\..\\Users\\Someone",
+    "C:\\Users\\Someone.", "C:\\Users\\Someone ", "C:\\Users.\\Someone. .\\", "C:\\Users\\Someone\\Site\\..", "/c/Users/Someone", "/C/users/someone/", home, "c:\\Users\\Someone", "C:/users/SOMEONE/", "c:\\users\\someone\\\\"]) assert.equal(folderOf(path, "win32", home), null, path);
+  for (const [path, name] of [["c:\\users\\someone\\Site", "Site"], ["D:\\Users\\Someone", "Someone"], ["C:\\Lights", "Lights"],
+    ["/c/Users/Someone/Site", "Site"], ["/d/Users/Someone", "Someone"], ["\\\\?\\C:\\Users\\Someone\\Site", "Site"]] as const) {
     assert.equal(folderOf(path, "win32", home), name);
   }
-  // Elsewhere as before: exact, and what crossed there still does.
+  const share = "\\\\server\\share\\Someone";
+  for (const path of [share, "\\\\?\\UNC\\server\\share\\Someone", "\\\\.\\unc\\SERVER\\share\\someone"]) assert.equal(folderOf(path, "win32", share), null, path);
+  // Known gap: only Windows can tell what a short name stands for.
+  assert.equal(folderOf("C:\\Users\\SOMEON~1", "win32", home), "SOMEON~1");
+  // Elsewhere exact, but for dots on the way to the home folder. Its name crossed with them.
   for (const platform of ["darwin", "linux"] as const) {
     assert.equal(folderOf("/home/Someone/", platform, "/home/Someone"), null);
+    for (const path of ["/home/./Someone", "/home/other/../Someone", "/../home/Someone"]) assert.equal(folderOf(path, platform, "/home/Someone"), null, path);
+    for (const [path, name] of [["/home/Someone/.", "."], ["/home/Someone.", "Someone."], ["/home/Someone ", "Someone "], ["/c/Users/Someone", "Someone"], ["/home/Someone/../Site", "Site"]] as const) {
+      assert.equal(folderOf(path, platform, "/home/Someone"), name);
+    }
     assert.equal(folderOf("/home/someone", platform, "/home/Someone"), "someone");
     assert.equal(folderOf("/home/Someone/Site", platform, "/home/Someone"), "Site");
   }
+});
+
+test("no other name of a folder crosses than with an exact comparison, and on macOS and Linux only the name of the home folder is kept back", () => {
+  // The comparison as it was before Windows had its own.
+  const exact = (path: string, home: string) => {
+    const names = (text: string) => text.split(/[\\/]/).filter(Boolean);
+    const last = names(path).at(-1);
+    return !last || names(path).join("/") === names(home).join("/") ? null : last.slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") || null;
+  };
+  // Always the same made-up paths, from parts that matter here.
+  let seed = 7;
+  const pick = <T>(items: readonly T[]) => items[(seed = (seed * 48271) % 2147483647) % items.length]!;
+  const parts = ["Users", "users", "home", "Someone", "someone", "SOMEON~1", "Someone.", "C:", "c:", "C", "c", "d", "D:", "mnt", "?", ".", "..", "Site", "\u0130", "\ud83d", "x".repeat(201)];
+  const starts = ["", "/", "\\", "//", "\\\\", "\\\\?\\", "/c/", "C:\\", "c:/"], between = ["/", "\\", "//"];
+  const homes = ["C:\\Users\\Someone", "/home/Someone", "/Users/Someone", "\\\\?\\C:\\Users\\Someone"];
+  const made = () => {
+    // Some are a home folder with something between its parts.
+    if (pick([0, 1, 2, 3]) === 0) return pick(homes).replace(/(?<=\w)[\\/]/g, sign => sign + pick(["", "", "./", ".\\", "Site/../", "/"]));
+    let path = pick(starts);
+    for (let left = pick([0, 1, 2, 3, 3, 3, 4, 5]); left > 0; left--) path += pick(parts) + (left > 1 ? pick(between) : pick(["", "", "/", "\\"]));
+    return path;
+  };
+  let dots = 0;
+  const less: Record<string, number> = Object.fromEntries(homes.map(home => [home, 0]));
+  for (let run = 0; run < 50_000; run++) {
+    const path = made();
+    for (const home of homes) {
+      const before = exact(path, home);
+      for (const platform of ["darwin", "linux"] as const) {
+        const now = folderOf(path, platform, home);
+        if (now === before) continue;
+        assert.deepEqual([now, before], [null, home.split(/[\\/]/).at(-1)], path);
+        assert.match(path, /(^|[\\/])\.\.?[\\/]/);
+        dots++;
+      }
+      const now = folderOf(path, "win32", home);
+      if (now !== before) { assert.equal(now, null, path); less[home]!++; }
+    }
+  }
+  assert.ok(dots > 20, "too few paths with dots");
+  assert.ok(less["C:\\Users\\Someone"]! > 20, "too few paths that name the home folder in another way");
 });
 
 const agents = (f: Service, text: string) => f.view().messages.find(item => item.text === text)!.deliveries.map(item => item.agent);

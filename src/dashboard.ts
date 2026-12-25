@@ -8,16 +8,17 @@ import { platformCredentialStore } from "./dashboard/devices/index.js";
 import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
 import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
-import { runsFrom } from "./dashboard/program.js";
+import { runsFrom, startLine } from "./dashboard/program.js";
 import { badName, codexNamed } from "./dashboard/wake/programs.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
 
 // The live launch of the operator dashboard. Explicit: nothing else starts
 // it and it opens no browser. It never reads stdin. Stop it with a signal.
-const usage = `Usage: npm run dashboard -- [--port NUMBER] [--lan ADDRESS] [--codex PROGRAM]
-       npm run dashboard -- --link
-       npm run dashboard -- --demo [--port NUMBER]
+const command = startLine() + (process.platform === "win32" ? "" : " --");
+const usage = `Usage: ${command} [--port NUMBER] [--lan ADDRESS] [--codex PROGRAM]
+       ${command} --link
+       ${command} --demo [--port NUMBER]
 
 Starts the AgentRelay service of this computer and its dashboard. The page is
 served on this computer only.

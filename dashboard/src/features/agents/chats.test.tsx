@@ -403,10 +403,25 @@ test("without the paths the prompt keeps its placeholders and says so, and Windo
     .toBe('"/opt/node/bin/node" "/work/agentrelay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
   // PowerShell does not run a line that starts with a quoted path.
   expect(plugin(windows)).toBe('node "C:\\work\\new relay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
-  // The chat runs its command in one of two shells there, and this form works in both.
+  // The chat runs the Node of the service, in PowerShell with & in front.
   const asked = (setups: typeof windows) => setups["claude-code"].chat.snippet.text.split("\n").find(line => line.includes("install.mjs"));
-  expect(asked(windows)).toBe('node "C:\\work\\new relay/plugins/install.mjs" --out ".claude/skills/agentrelay"');
+  expect(asked(windows)).toBe('"C:\\Program Files\\nodejs\\node.exe" "C:/work/new relay/plugins/install.mjs" --out ".claude/skills/agentrelay"');
+  expect(asked(setupsFor({ ...paths, checkout: "\\\\server\\share\\relay" }))).toContain('"\\\\server\\share\\relay/plugins/install.mjs"');
+  expect(windows["claude-code"].chat.snippet.text).toContain("In PowerShell put & and a space in front of it. In any other shell run it as it is:\n\n\"");
+  for (const other of [setupsFor(), setupsFor({ node: "/opt/node/bin/node", checkout: "/work/agentrelay" })]) {
+    expect(other["claude-code"].chat.snippet.text).toMatch(/changes nothing else:\n\n"/);
+  }
   expect(asked(setupsFor())).toBe('"<node>" "<checkout>/plugins/install.mjs" --out ".claude/skills/agentrelay"');
+});
+
+test("on Windows the dashboard is started without npm, as the guide says", () => {
+  const starts = (setups: ReturnType<typeof setupsFor>) => setupClients.flatMap(client => [...setups[client].once, ...setups[client].know])
+    .flatMap(step => step.snippets ?? []).filter(item => item.label.startsWith("Dashboard")).map(item => item.text);
+  const own = "npm run dashboard", there = "node dist/src/dashboard.js";
+  for (const setups of [setupsFor(), setupsFor({ node: "/opt/node/bin/node", checkout: "/work/agentrelay" })]) {
+    expect(starts(setups)).toEqual([own, own, `${own} -- --codex "<absolute path>"`, own]);
+  }
+  expect(starts(setupsFor({ node: "C:\\node\\node.exe", checkout: "C:\\work" }))).toEqual([there, there, `${there} --codex "<absolute path>"`, there]);
 });
 
 test("no text to copy holds a path of a home folder or a key", () => {
@@ -591,7 +606,7 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   // The launcher of npm is there, so nobody is told to install Codex.
   const why = "It is the launcher of npm.";
   later(view => { view.waking!.codex = { unchecked: true, programs: [], refused: [{ program: "C:\\npm\\codex.cmd", from: "path", why, launcher: true }] }; });
-  expect(panelText()).toHaveTextContent("so no Codex chat can be woken. Start the dashboard with --codex and the full path of the program.");
+  expect(panelText()).toHaveTextContent("so no Codex chat can be woken. Start the dashboard with --codex and the full path of the program. It has to be a codex.exe. The package of npm may hold one.");
   expect(panelText()).not.toHaveTextContent("Install Codex");
   expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/on the PATH, but not used\. It is the launcher of npm\./)).toBeVisible();
   // Blocked by a chat: the list names it, and the details say why another one is used.

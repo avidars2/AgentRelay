@@ -37,14 +37,19 @@ test("the launch refuses to start away from a terminal", () => {
 
 test("on Windows a full path for --codex that is no .exe is refused at the start, with the reason", () => {
   // Only the name of the system is pretended. Without a terminal nothing starts either way.
+  // On this system a path with a drive counts as relative and gets the usage instead, so these
+  // show only that the start asks. ar12-wake-programs.test.ts has the paths of Windows.
   const windows = (program: string) => spawnSync(process.execPath, ["--import", "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})",
     "dist/src/dashboard.js", "--codex", program], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LOCALAPPDATA: "C:\\none" } });
-  for (const program of ["/no/such/codex.cmd", "/no/such/codex"]) {
+  for (const program of ["/no/such/codex.cmd", "/no/such/codex", "/no/such/codex.exe", ...process.platform === "win32" ? ["C:\\no\\such\\codex.cmd"] : []]) {
     const { status, stderr } = windows(program);
     assert.equal(status, 1);
-    assert.match(stderr, /^On Windows --codex needs the full path of a program that ends in \.exe\./, program);
+    assert.match(stderr, /^On Windows --codex needs the full path of a program, with its drive, that ends in \.exe\./, program);
   }
-  for (const program of ["/no/such/codex.EXE", "codex"]) assert.match(windows(program).stderr, /^Run this in a terminal/, program);
+  for (const program of ["//no/such/codex.EXE", "codex", ...process.platform === "win32" ? ["C:\\no\\such\\codex.EXE"] : []]) assert.match(windows(program).stderr, /^Run this in a terminal/, program);
+  // The way to start it that the guide gives for each system.
+  assert.match(windows("tools\\codex.exe").stderr, /^Usage: node dist\/src\/dashboard\.js \[--port[^]*\n +node dist\/src\/dashboard\.js --link\n/);
+  if (process.platform !== "win32") assert.match(launch("--codex", "").stderr, /^Usage: npm run dashboard -- \[--port[^]*\n +npm run dashboard -- --link\n/);
 });
 
 test("a second Ctrl+C during the stop changes nothing and the lock is removed", async t => {

@@ -44,10 +44,12 @@ function FolderOfChat({ item: { folder, here, chats } }: { item: Folder }) {
 
 export function CodexPrograms({ search: { programs, refused, unchecked, folders = [] } }: { search: CodexSearch }) {
   const named = programs[0]?.from === "named";
+  // Only on Windows, and only where no other program was found.
+  const launcher = refused.some(item => item.launcher);
   return <span className="agent-stack">
     {programs.length === 0 && <span className="agent-why">No Codex program that AgentRelay may start was found, so no
-      Codex chat can be woken. {refused.some(item => item.launcher) ? "Start" : "Install Codex, or start"} the dashboard
-      with <code>--codex</code> and the full path of the program.</span>}
+      Codex chat can be woken. {launcher ? "Start" : "Install Codex, or start"} the dashboard
+      with <code>--codex</code> and the full path of the program.{launcher && " It has to be a codex.exe. The package of npm may hold one."}</span>}
     {programs.length > 0 && <ul className="agent-texts" aria-label="Codex programs that wake chats">{programs.map(item =>
       <li key={item.program}><code>{visible(item.program)}</code>
         <span className="text-muted">{places[item.from]}. {named ? "Its version was not looked up." : item.version === null ? "Version not known." : `Version ${item.version}.`}</span>

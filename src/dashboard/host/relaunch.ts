@@ -65,11 +65,10 @@ export async function requestLink(stateDirectory: string, host?: Host): Promise<
   const none = () => Error("No dashboard is running for this workspace. Start it first.");
   try {
     endpoint.directory(false);
-    if (endpoint.present) await endpoint.present();
+    endpoint.channel("client");
   } catch (error) {
     throw (error as NodeJS.ErrnoException).code === "ENOENT" ? none() : error;
   }
-  endpoint.channel("client");
   return new Promise((resolve, reject) => {
     const socket = connect(endpoint.address);
     socket.setTimeout(waitMs, () => socket.destroy());

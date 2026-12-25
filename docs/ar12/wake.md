@@ -319,8 +319,9 @@ and an older extension that is still on the disk does not take its place.
 
 **Windows.** Built and never run there: `codex.exe` on the PATH and in the extension, whose folder name
 `windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. When it is on the
-PATH and no `codex.exe` is, the page lists it as not used and says to name the `codex.exe` inside the package. A full path with `--codex` that
-does not end in `.exe` is refused at the start of the dashboard. **Owner and
+PATH and no program was found that can be started, the page lists it and says to name a `codex.exe`. The package of npm may hold one, which
+nobody has looked at yet. A full path with `--codex` that
+does not end in `.exe`, or has no drive or share, is refused at the start of the dashboard. **Owner and
 permissions of a file are not checked there**, because Node does not tell them. So another user of the computer could place a
 `codex.exe` in a folder of the PATH that is open to all, for example one directly under `C:\`, and it would run with the
 rights of the operator. It was so before the search too. The page says it there. A full path with `--codex` avoids it. On Linux the folder names in the extension are a guess too.

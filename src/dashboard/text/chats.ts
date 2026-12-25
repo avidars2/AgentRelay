@@ -89,13 +89,31 @@ const refused: Record<CarriedCode, string> = {
   own_limit: "as many messages of yours from this computer as it takes in an hour came there. Send it again later.",
   closed: "the access rules there no longer let the sender write to this chat, or its working session is over."
 };
+// The parts of a path, so that two ways to write one folder are the same. For a comparison
+// only. Windows takes a path in any case, with \\?\ or \\.\ in front and with dots and
+// spaces behind a name, and Git Bash writes C:\ as /c/. Not known here: the short form of
+// a name, such as NAME~1, which only the system can tell.
+function partsOf(names: string[], platform: NodeJS.Platform) {
+  const windows = platform === "win32";
+  let parts = windows ? names.map(name => name.toLowerCase()) : names;
+  if (windows) {
+    if (/^[?.]$/.test(parts[0] ?? "")) parts = parts.slice(parts[1] === "unc" ? 2 : 1);
+    parts = parts.map((part, index) => index === 0 && /^[a-z]$/.test(part) ? part + ":" : part);
+  }
+  const way: string[] = [];
+  for (const part of parts) {
+    if (part === "..") { if (way.length > (windows ? 1 : 0)) way.pop(); }
+    else if (part !== ".") way.push(windows ? part.replace(/[. ]+$/, "") : part);
+  }
+  return way.join("/");
+}
 // Only the last name of the path. The others can name a person or a customer,
-// and for the home folder itself also the last one names the person. Windows takes
-// a path in any case, and a client can write the letter of the drive in another one.
+// and for the home folder itself also the last one names the person.
 export function folderOf(path: string, platform = process.platform, home = homedir()) {
   const names = (text: string) => text.split(/[\\/]/).filter(Boolean);
-  const whole = (text: string) => platform === "win32" ? names(text).join("/").toLowerCase() : names(text).join("/");
   const last = names(path).at(-1);
+  // On macOS and Linux a path that ends in a dot gives the dot, which names nobody.
+  const whole = (text: string) => platform !== "win32" && /^\.\.?$/.test(last!) ? names(text).join("/") : partsOf(names(text), platform);
   if (!last || whole(path) === whole(home)) return null;
   // A cut must not leave half a character.
   return last.slice(0, folderLength).replace(/[\uD800-\uDBFF]$/, "") || null;
