@@ -30,7 +30,7 @@ is one connector, one key and one chat.
 | Answers that a connector has not read | 1,048,576 bytes, then the connection ends |
 | Time to prove the key | 5 seconds, then the connection ends |
 | Connections at the same time, all clients together | 16. The next one is closed at once |
-| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute |
+| New frames (part 2) in one minute and key | 120, then the refusal `rate`. A new connection does not start a new minute, and no 60 seconds hold more, wherever they start. A refused frame does not count |
 
 # Part 1 · What exists today
 
@@ -224,7 +224,7 @@ running session:
 | `name` | String or `null`. A label for people. It identifies nobody |
 | `role` | As above |
 | `primary` | Whether it holds that role now |
-| `mayWrite` | Whether a route allows a text from this agent to it now, and it takes text from agents |
+| `mayWrite` | Whether a route allows a text from this agent to it now, and it takes text from agents. `false` for a chat of another computer when the operator keeps this agent on its own |
 
 ## `role`: the role prompt of this agent
 
@@ -253,7 +253,7 @@ refusal, because such a call can be the first one of a chat. They bring no remin
 
 | What is due | When |
 | --- | --- |
-| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, session or primary place of the agent changed. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
+| `prompt` | The first answer on a connection. The first one after the operator changed the prompt, or the role, tier, session or primary place of the agent changed. The first one after the operator extended a session that had ended. Every `inbox` with `"repeat":true` and without `after`, because that chat has lost an answer |
 | `reminder` | The answer with which N messages were handed over since the prompt or the last reminder. The operator sets N for each role: 25 at first, 1 to 1,000, or off |
 | Nothing | Otherwise |
 

@@ -348,7 +348,7 @@ the messages it receives. A chat gets only the one for its own role, in the fiel
 | Tool | What it says about the role |
 | --- | --- |
 | `join`, `status` | The role prompt in full, once the chat has a working session |
-| `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the prompt, the role, the tier or its place as the primary one changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
+| `inbox`, `wait` | The role prompt in full with the first answer after the session started, after the operator extended one that had ended, after the prompt, the role, the tier or its place as the primary one changed, and after the connector connected again. In between a short reminder with every 25th message, or as the operator set it |
 | `send`, `reply`, `acknowledge` | The role prompt in full when it is due as above, also with a refusal. Never a reminder |
 | `listen` | Nothing. Its notice stays fixed. The chat then calls `inbox` |
 

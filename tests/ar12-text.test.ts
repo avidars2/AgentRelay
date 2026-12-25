@@ -274,6 +274,26 @@ test("the sender is the proven key, and no field of a call can name another", sl
   assert.equal((await iris.call("send", { opId: "same", to: { agent: sableId }, text: "B" })).repeat, false);
 });
 
+test("two waits of one key are never open together, and a message after both goes to the next look", slow, async t => {
+  const { f, sable, iris, irisId } = await pair(t);
+  const first = iris.start("wait", { handover: true });
+  // Its key is taken until the first connection has ended, with its wait.
+  const early = await chat(f, iris.identity, null);
+  assert.equal(early.closed(), true);
+  assert.equal(first.done, false);
+  await iris.leave();
+  const second = await chat(f, iris.identity);
+  const wait = second.start("wait", { handover: true });
+  await settle();
+  await second.call("stop");
+  assert.equal((await wait.answer()).end, "stopped");
+  await write(sable, { agent: irisId }, "After both");
+  await settle();
+  assert.equal(stateOf(f, "After both").state, "queued");
+  await second.leave();
+  assert.deepEqual(await (await chat(f, iris.identity)).reads(), ["After both"]);
+});
+
 test("a repeated send is recorded once, and its record is there while frozen", slow, async t => {
   const { f, sable, iris, irisId } = await pair(t);
   const call = { opId: "a1", to: { agent: irisId }, text: "Only once" };

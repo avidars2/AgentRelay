@@ -143,6 +143,22 @@ test("the calls in a minute are counted for the key, also over new connections",
   assert.equal((await who.call("hello", { client: "other" })).error, undefined);
 });
 
+test("no minute has more calls than the limit, wherever it starts", slow, async t => {
+  const { f, sable } = await pair(t);
+  f.time.advance(minute);
+  const calls = async (count: number) => (await Promise.all(Array.from({ length: count }, () => sable.call("agents")))).filter(item => item.error === undefined).length;
+  assert.equal(await calls(1), 1);
+  f.time.advance(minute - 1);
+  assert.equal(await calls(119), 119);
+  f.time.advance(1);
+  // Only the first one is a minute old. Refused calls take no place.
+  assert.equal(await calls(120), 1);
+  f.time.advance(minute - 2);
+  assert.equal(await calls(1), 0);
+  f.time.advance(1);
+  assert.equal(await calls(120), 119);
+});
+
 test("one agent can write only so many texts until the operator takes part, however they are read", slow, async t => {
   const { f, sable, iris, irisId } = await pair(t);
   for (let count = 0; count < 200; count++) {
@@ -472,7 +488,7 @@ test("an answer that could not be sent leaves its text unknown, not delivered", 
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => 1, stopOf: () => null,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
+    timers: { set: () => 0, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => true, read() { looks++; }, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => true, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   let open = true, looks = 0;
@@ -513,7 +529,7 @@ test("an open wait ends with its session by its own timer, with that reason", ()
   const calls = createClientCalls({ messages, transport, kinds: createKinds(db), clock: () => now, stopOf,
     rules: { grantOfKey: () => grant, grantOf: () => grant, senderOf: () => ({ grant, lead: null }), holder: () => null, active: () => [], others: () => [], denial: () => null, limit: () => "A",
       judge: () => null, standing: () => { throw Error("not asked here"); } },
-    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, isOwn: () => false, machineOf: () => null, changed() {},
+    timers: { set(run: () => void, ms: number) { due = { run, ms }; return 0; }, clear() {} }, isGuest: () => false, mayRead: () => true, isKept: () => false, isOwn: () => false, machineOf: () => null, changed() {},
     wakes: { tell: () => false, read() {}, look: () => ({ takes: () => true, count() {}, until: null }), mayHand: () => false, hasRoom: () => true, count() {}, limited: () => false, keepFolder() {} }, factsOf: () => ({ name: null, paused: false }), lastOf: () => null,
     prompts: { of: defaultRolePrompt } });
   const ends: unknown[] = [];
