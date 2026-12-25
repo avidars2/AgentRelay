@@ -372,6 +372,32 @@ test("over the service a confirmed text whose agent is revoked says that only th
   assert.ok(secretWaits("orchestrator").length <= 240);
 });
 
+test("over the service a confirmed text to a role never reaches another agent, whether its reader loses the role before, after or while it is sent", slow, async t => {
+  const f = await assembled(t);
+  const role = { kind: "role", role: "builder" };
+  const [sable, moss] = [await joins(f, "Sable", "builder"), await joins(f, "Moss", "builder")];
+  const { version } = f.view();
+  const at = (more: string) => f.view().messages.find(item => item.text === `${text} ${more}`)?.deliveries[0];
+  const say = (more: string) => f.app.actions.submit({ operationId: opId(), expectedVersion: version, ...body(role, { ...sure(sable.id), text: `${text} ${more}` }) });
+  const lead = (agentId: string, primary: boolean) => f.app.actions.submit({ operationId: opId(), expectedVersion: version,
+    kind: "role", agentId, role: "builder", primary, policyVersion: f.view().policyVersion });
+  // In one turn of the loop: the readers are looked up, the role moves, the text is sent.
+  const [during, moved] = await Promise.all([say("During."), lead(moss.id, true)]);
+  confirmed(moved);
+  assert.ok(during.status === "denied" || at("During.")!.state === "failed", JSON.stringify([during, at("During.")]));
+  // Only made supporting. Nobody holds the role, and the text waits for the named one.
+  confirmed(await lead(sable.id, true));
+  confirmed(await say("After."));
+  confirmed(await lead(sable.id, false));
+  assert.deepEqual([at("After.")!.state, at("After.")!.reason], ["queued", secretWaits("builder")]);
+  assert.deepEqual([await sable.reads(), await moss.reads()], [[], []]);
+  confirmed(await lead(moss.id, true));
+  assert.deepEqual([at("After.")!.state, at("After.")!.reason], ["failed", secretMoved]);
+  assert.equal((await say("Before.")).status, "denied");
+  confirmed(await lead(sable.id, true));
+  assert.deepEqual([await sable.reads(), await moss.reads()], [[], []]);
+});
+
 // Wren is the primary reviewer here, and a confirmed text waits for her. Then a guest
 // or a chat of the other computer gets the role.
 const reviewer = { kind: "role", role: "reviewer" };

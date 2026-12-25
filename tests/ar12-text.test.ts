@@ -388,6 +388,31 @@ test("a text of an agent whose access was revoked is not handed over any more", 
   assert.deepEqual([stateOf(f, "Last words").state, /revoked/.test(stateOf(f, "Last words").reason!)], ["failed", true]);
 });
 
+test("what the operator does fails the waiting texts that the rules then forbid, in the store and at once", slow, async t => {
+  // What the page shows is worked out each time, so only the store says what the action did.
+  const cases: [string, (ids: { sableId: string; irisId: string }) => { kind: string; [field: string]: unknown }, string][] = [
+    ["a removed limit", () => ({ kind: "route", from: "builder", to: "reviewer", tier: null }), "failed"],
+    ["a limit too low", () => ({ kind: "route", from: "builder", to: "reviewer", tier: "A" }), "failed"],
+    ["another role", ({ sableId }) => ({ kind: "role", agentId: sableId, role: "reviewer", primary: false }), "failed"],
+    ["a revoked sender", ({ sableId }) => ({ kind: "revoke", agentId: sableId }), "failed"],
+    ["a revoked reader", ({ irisId }) => ({ kind: "revoke", agentId: irisId }), "failed"],
+    // Held, and it leaves after the pause.
+    ["a paused sender", ({ sableId }) => ({ kind: "pause", agentId: sableId, paused: true }), "queued"]
+  ];
+  for (const [what, act, state] of cases) {
+    const { f, sable, sableId, irisId } = await pair(t);
+    await write(sable, { agent: irisId }, "Waiting");
+    const db = new DatabaseSync(join(f.stateDirectory, "tasks.sqlite"), { readOnly: true });
+    const stored = () => db.prepare("SELECT state FROM dash_deliveries WHERE agent = ?").get(irisId)?.state;
+    try {
+      assert.equal(stored(), "queued", what);
+      confirmed(await f.submit(act({ sableId, irisId })));
+      assert.equal(stored(), state, what);
+    } finally { db.close(); }
+    await f.stop();
+  }
+});
+
 test("a chain between agents ends at the stored limit, also after a restart, until the operator acts", slow, async t => {
   const { f, sable, iris, sableId, irisId } = await pair(t);
   assert.equal(f.app.messages.chains().limit, 50);
