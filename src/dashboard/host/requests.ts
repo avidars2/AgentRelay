@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { HistoryPage, Outcome } from "../../../dashboard/src/contracts.js";
 import type { ActionOrigin, ActionProvider, StateProvider } from "../../../dashboard/src/live/contracts/service.js";
 import { limits } from "../../../dashboard/src/live/contracts/wire.js";
-import type { Session, Sessions } from "./sessions.js";
+import type { Session } from "./sessions.js";
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 
@@ -40,13 +40,14 @@ export type Requests = ReturnType<typeof createRequests>;
 // The checks of an action and of a history page that do not depend on how the
 // request came. Every transport asks here, so none can leave one out.
 export function createRequests(options: {
-  sessions: Pick<Sessions, "holds">;
+  // Whether this session may ask here now.
+  holds(session: Session): boolean;
   state: StateProvider;
   actions: ActionProvider;
   timers: Timers;
   actionMs: number;
 }) {
-  const { sessions, state, actions, timers } = options;
+  const { holds, state, actions, timers } = options;
   const ended = (): Answer => ({ status: 401, body: { error: "session" }, last: true });
 
   // No answer in time is reported as unknown, never as a refusal.
@@ -64,9 +65,9 @@ export function createRequests(options: {
 
   return {
     // onGone gets what to call when nobody waits for the answer any more.
-    async submit(session: Session, body: Body, origin: ActionOrigin, onGone: (stop: () => void) => void): Promise<Answer> {
+    async submit(session: Session, body: Body, onGone: (stop: () => void) => void): Promise<Answer> {
       // The body may take its time. The session can end while it arrives.
-      if (!sessions.holds(session)) return ended();
+      if (!holds(session)) return ended();
       if ("status" in body) {
         return { status: body.status, last: true, body: denied(body.status === 413
           ? "The action is larger than the service accepts." : "The action must be sent as JSON.") };
@@ -74,11 +75,11 @@ export function createRequests(options: {
       if (typeof body.value !== "object" || body.value === null || Array.isArray(body.value)) {
         return { status: 400, body: denied("The action must be a JSON object.") };
       }
-      return decide(body.value, origin, onGone);
+      return decide(body.value, { transport: session.transport, session: session.id }, onGone);
     },
     // query is the text that the route has after "?".
     history(session: Session, query: string): Answer {
-      if (!sessions.holds(session)) return ended();
+      if (!holds(session)) return ended();
       const fields = new Map<string, string>();
       let valid = query.length <= maxQuery;
       for (const [name, value] of new URLSearchParams(valid ? query : "")) {

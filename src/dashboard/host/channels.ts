@@ -23,11 +23,13 @@ export interface Channel {
   send(text: string): void;
   // Ends it after everything that was sent before.
   close(why: Ending): void;
-  // Ends it at once. Harmless when it is over already.
+  // Ends it at once. Harmless when it is over already. closed() must follow, unless this throws.
   cut(): void;
 }
 // What the transport reports about its channel.
 export type Connection = {
+  // Sends the first snapshot. Call it once, when the other two can be called.
+  start(): void;
   // Null for a message that is not text.
   receive(text: string | null): void;
   // Called once, whoever ended it.
@@ -45,8 +47,9 @@ export type Ways = {
   heartbeatMs?: number;
 };
 
-// The most characters in one frame of the other side. Room for an action of
-// limits.intentBytes whose every character is escaped.
+// The most bytes in one frame of the other side. Room for an action of
+// limits.intentBytes whose every character is escaped. A longer frame ends the
+// channel, as a longer message ends the event socket of the local page.
 export const requestFrameSize = 2 * limits.intentBytes + 1_024;
 // The number only joins a reply to its request.
 const id = z.int().nonnegative();
@@ -69,10 +72,8 @@ type Client = {
   // Asked for another snapshot during the pause.
   again: boolean;
   beat: unknown;
-  // Said something since the last beat.
-  heard: boolean;
-  // Actions that still run. stop() gives up waiting for the answer.
-  running: Set<{ stop(): void }>;
+  // Beats since it last said something.
+  unanswered: number;
 };
 const text = (frame: ServerFrame | ReplyFrame | BeatFrame) => JSON.stringify(frame);
 
@@ -92,19 +93,37 @@ export function createChannels(options: {
   resyncMs: number;
   // How long a dismissed client has to finish closing.
   closeMs: number;
-  // Actions that one channel may have running at the same time.
+  // Actions that one transport may have running in frames at the same time.
   maxRunning: number;
+  // History pages that one session may ask for in frames within historyMs.
+  maxHistory: number;
+  historyMs: number;
 }) {
   const { state, clock, timers } = options;
   // Every channel still open.
   const clients = new Set<Client>();
+  // Actions from frames that still run, also when their channel is gone. Hanging
+  // up frees no place, or a client could start more than its share.
+  const running = new Set<{ transport: string; stop(): void }>();
+  const asked = new WeakMap<Session, { since: number; pages: number }>();
+  let wakeDrained: (() => void)[] = [];
   const live = () => [...clients].filter(client => client.phase === "live");
 
   function rest(client: Client) {
     timers.clear(client.timer);
     timers.clear(client.beat);
-    for (const action of client.running) action.stop();
-    client.running.clear();
+  }
+  function forget(client: Client) {
+    client.phase = "leaving";
+    rest(client);
+    clients.delete(client);
+    if (clients.size) return;
+    for (const wake of wakeDrained) wake();
+    wakeDrained = [];
+  }
+  // A channel that cannot even be cut keeps no place.
+  function cut(client: Client) {
+    try { client.channel.cut(); } catch { forget(client); }
   }
 
   function dismiss(client: Client, why: Ending) {
@@ -115,10 +134,10 @@ export function createChannels(options: {
       if (byes.includes(why)) client.channel.send(text({ type: "bye", reason: why as Bye }));
       client.channel.close(why);
     } catch {
-      client.channel.cut();
+      return cut(client);
     }
     // A client that never reads would keep its queue. Cut it off after a moment.
-    if (clients.has(client)) client.timer = timers.set(() => client.channel.cut(), options.closeMs);
+    if (clients.has(client)) client.timer = timers.set(() => cut(client), options.closeMs);
   }
 
   // The deadline timer can fire late, for example after the computer slept.
@@ -129,11 +148,15 @@ export function createChannels(options: {
   }
 
   function push(client: Client, data: string, bytes: number) {
+    // Ended since the caller looked, for example by the send to another one.
+    if (client.phase === "leaving") return;
     // The contract keeps a view inside one frame. Never send a larger one.
     if (bytes > limits.frameBytes) return dismiss(client, "failed");
-    if (client.channel.waiting + bytes > options.queueBytes) return dismiss(client, "slow");
     // One channel that fails must not keep the update from the others.
-    try { client.channel.send(data); } catch { dismiss(client, "failed"); }
+    try {
+      if (client.channel.waiting + bytes > options.queueBytes) return dismiss(client, "slow");
+      client.channel.send(data);
+    } catch { dismiss(client, "failed"); }
   }
   const say = (client: Client, frame: ReplyFrame | BeatFrame) => {
     const data = text(frame);
@@ -172,15 +195,23 @@ export function createChannels(options: {
     }, options.resyncMs);
   }
 
-  // Every beat wants an answer before the next one. It extends no session.
+  // Two beats in a row without a word end the channel. After one alone the answer may
+  // lie there unread, when this timer is late after a sleep. It extends no session.
   function keepAlive(client: Client, ms: number) {
     client.beat = timers.set(() => {
       if (expired(client)) return;
-      if (!client.heard) return dismiss(client, "silent");
-      client.heard = false;
+      if (client.unanswered >= 2) return dismiss(client, "silent");
+      client.unanswered++;
       say(client, { type: "beat" });
       if (client.phase === "live") keepAlive(client, ms);
     }, ms);
+  }
+
+  function mayAsk(session: Session) {
+    const now = clock();
+    let last = asked.get(session);
+    if (!last || now - last.since >= options.historyMs || now < last.since) asked.set(session, last = { since: now, pages: 0 });
+    return ++last.pages <= options.maxHistory;
   }
 
   function serve(client: Client, frame: RequestFrame, requests: NonNullable<Ways["requests"]>) {
@@ -190,19 +221,21 @@ export function createChannels(options: {
     // Says nothing about the cause. It may hold operator data.
     const internal: Answer = { status: 500, body: { error: "internal" } };
     if (frame.type === "history") {
+      if (!mayAsk(client.session)) return reply({ status: 429, body: { error: "busy" } });
       let answer = internal;
       try { answer = requests.history(client.session, frame.query); } catch { /* internal */ }
       return reply(answer);
     }
-    if (client.running.size >= options.maxRunning) {
+    const { transport } = client.ways;
+    if ([...running].filter(action => action.transport === transport).length >= options.maxRunning) {
       return reply({ status: 429, body: { status: "denied", code: "failed",
         message: "Too many actions wait for an answer. Nothing was sent. Try again in a moment." } });
     }
-    const action = { stop() {} };
-    client.running.add(action);
+    const action = { transport, stop() {} };
+    running.add(action);
     requests.submit(client.session, frame.body, give => { action.stop = give; })
       .catch(() => internal).then(answer => {
-        client.running.delete(action);
+        running.delete(action);
         reply(answer);
       });
   }
@@ -210,7 +243,7 @@ export function createChannels(options: {
   function receive(client: Client, data: string | null) {
     if (client.phase !== "live" || expired(client)) return;
     if (data === null) return dismiss(client, "binary");
-    if (data.length > requestFrameSize) return dismiss(client, "invalid");
+    if (Buffer.byteLength(data) > requestFrameSize) return dismiss(client, "invalid");
     let read: unknown = null;
     try { read = JSON.parse(data); } catch { /* refused below */ }
     const parsed = clientFrame.safeParse(read);
@@ -218,7 +251,7 @@ export function createChannels(options: {
     const frame = parsed.data;
     const { requests, heartbeatMs } = client.ways;
     if (frame.type === "beat" ? !heartbeatMs : frame.type !== "resync" && !requests) return dismiss(client, "invalid");
-    client.heard = true;
+    client.unanswered = 0;
     if (frame.type === "resync") {
       if (client.timer === undefined) resync(client);
       else client.again = true;
@@ -234,39 +267,42 @@ export function createChannels(options: {
     // Call only for a session that holds and while there is room.
     join(channel: Channel, session: Session, ways: Ways): Connection {
       const client: Client = { channel, session, ways, phase: "joining", timer: undefined, again: false,
-        beat: undefined, heard: true, running: new Set() };
+        beat: undefined, unanswered: 0 };
       clients.add(client);
-      // Snapshot first and join in the same turn, so no delta can fall between.
-      snapshot(client);
-      if (client.phase === "joining") {
-        client.phase = "live";
-        if (ways.heartbeatMs) keepAlive(client, ways.heartbeatMs);
-      }
       return {
+        start() {
+          if (client.phase !== "joining" || expired(client)) return;
+          // Snapshot first and join in the same turn, so no delta can fall between.
+          snapshot(client);
+          // A snapshot that could not be sent has dismissed the client.
+          if ((client.phase as Client["phase"]) === "leaving") return;
+          client.phase = "live";
+          if (ways.heartbeatMs) keepAlive(client, ways.heartbeatMs);
+        },
         receive: data => receive(client, data),
-        closed() {
-          client.phase = "leaving";
-          rest(client);
-          clients.delete(client);
-        }
+        closed: () => forget(client)
       };
     },
     // The session ended. Its clients must stop receiving at once.
     end(session: Session) {
-      for (const client of clients) if (client.session === session) dismiss(client, "expired");
+      for (const client of [...clients]) if (client.session === session) dismiss(client, "expired");
     },
     shutdown() {
       stop();
-      for (const client of live()) dismiss(client, "shutdown");
+      for (const client of [...clients]) dismiss(client, "shutdown");
     },
+    drained: () => clients.size ? new Promise<void>(done => { wakeDrained.push(done); }) : Promise.resolve(),
     // Cuts every channel and forgets it, close deadlines included.
-    terminate() {
-      for (const client of [...clients]) {
-        client.phase = "leaving";
-        rest(client);
-        client.channel.cut();
+    terminate(transport?: string) {
+      const gone = (from: string) => transport === undefined || from === transport;
+      for (const client of [...clients]) if (gone(client.ways.transport)) {
+        cut(client);
+        forget(client);
       }
-      clients.clear();
+      for (const action of running) if (gone(action.transport)) {
+        action.stop();
+        running.delete(action);
+      }
     }
   };
 }

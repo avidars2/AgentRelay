@@ -10,6 +10,7 @@ import { createEvents } from "./events.js";
 import { createGate } from "./gate.js";
 import { acquireLock } from "./lock.js";
 import type { Timers } from "./requests.js";
+import type { Session } from "./sessions.js";
 
 export type { Timers } from "./requests.js";
 
@@ -39,8 +40,11 @@ export const defaults = {
   checkMs: 1_000,
   keepAliveMs: 5_000,
   actionMs: 15_000,
-  // For channels that carry actions. The local page sends each one by HTTP.
+  // For each transport that carries requests in frames: actions running at the same
+  // time, and history pages for one session within historyMs. HTTP has neither.
   maxRunning: 8,
+  maxHistory: 20,
+  historyMs: 10_000,
   closeMs: 2_000
 };
 
@@ -56,6 +60,9 @@ export type HostOptions = {
   port?: number;
   timers?: Timers;
   bounds?: Partial<typeof defaults>;
+  // Gets a function that begins a session of the second transport, because nothing in
+  // the service can do that yet. The assembly does not pass it on.
+  forTests?: (begin: () => Session) => void;
 };
 
 export type Host = {
@@ -120,13 +127,13 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
   const origin = `http://${loopback}:${(server.address() as { port: number }).port}`;
   const authority = new URL(origin).host;
   let stopped: Promise<void> | undefined;
-  const { sessions } = access;
+  options.forTests?.(access.beginRelayed);
   // No actions in frames and no heartbeat: on loopback the HTTP routes carry the
   // actions, and an idle service sends nothing.
   const door = access.door("local");
   const events = createEvents({ door, clientFrameBytes: bounds.clientFrameBytes });
-  const gate = createGate(origin, sessions);
-  const api = createApi({ gate, sessions, door });
+  const gate = createGate(origin, access);
+  const api = createApi({ gate, exchange: access.exchange, door });
 
   const headers = {
     "content-security-policy": [
@@ -193,6 +200,9 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
       server.closeAllConnections();
     }, bounds.closeMs);
     await closed;
+    // The server has no socket any more. Another transport may still say goodbye.
+    access.cut("local");
+    await access.drained();
     timers.clear(force);
     access.cut();
     release();
@@ -202,7 +212,7 @@ export async function createHost(options: HostOptions): Promise<OpenHost> {
     origin,
     port: Number(new URL(origin).port),
     launch: () => `${origin}/#launch=${access.mint()}`,
-    access: { sessions, door: access.door },
+    access: { door: access.door },
     stop: () => stopped ??= stop()
   };
 }

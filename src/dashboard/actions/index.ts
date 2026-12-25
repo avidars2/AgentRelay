@@ -3,7 +3,7 @@ import type {
   Address, Capability, Delivery, Intent, IntentKind, Outcome, Role
 } from "../../../dashboard/src/contracts.js";
 import type {
-  ActionOrigin, ActionProvider, DeviceProvider, MessageProvider
+  ActionOrigin, ActionProvider, DeviceProvider, MessageProvider, Transport
 } from "../../../dashboard/src/live/contracts/service.js";
 import type { OperatorConsole, TaskService } from "../../task-service.js";
 import { nextPrimary } from "../messages/input.js";
@@ -15,7 +15,7 @@ import { createActionHistory, type ActionHistory } from "./history.js";
 import { barOf, checkHome, noOwn, ownRestarts, type OwnControls } from "./own.js";
 import { noPrompts, rolePrompt, roleReminder, type RolePromptControls } from "./prompts.js";
 import { command, explain, need, nothingChanged, refusalOf } from "./refusal.js";
-import { commandIds, parseIntent, requestDigest, taskIdFor } from "./schema.js";
+import { commandIds, mayName, parseIntent, problemWith, requestDigest, taskIdFor } from "./schema.js";
 import { extend, grant, noSessions, pause, type WorkingSessions } from "./sessions.js";
 import { advance, create, decide, readTask, type Body, type Done } from "./tasks.js";
 import { forgetFolder, inboxHold, noWaking, setWake, wake, wakeAll, wakeTotal, type WakeControls } from "./waking.js";
@@ -62,6 +62,7 @@ type Effect = { run: () => void; goesOn?: string | null };
 
 // Message and device actions that still wait for their provider.
 const waitingLimit = 32;
+const unsureLimit = 1_000;
 const lookAgain = "Check what the current view shows, then retry this same action.";
 const notFollowed = " The message service did not follow. Check Messages.";
 const reused = "This action was already used for something else. Start it again.";
@@ -88,7 +89,10 @@ function sent(deliveries: Delivery[]) {
 
 // The actor is always the authenticated local operator. Nothing in the
 // input names one, and the host only calls this for that operator.
-export function createActionProvider(options: ActionOptions): ActionProvider & {
+export function createActionProvider(options: ActionOptions): Pick<ActionProvider, "capabilities"> & {
+  // Without an origin only for callers inside the service and tests. The receipt then says
+  // that the origin is not known. Nothing may take that for a local one.
+  submit(input: unknown, origin?: ActionOrigin): Promise<Outcome>;
   audit: Ledger["page"]; history: ActionHistory;
 } {
   const { db, tasks, messages, devices, sessions, waking, own, prompts, isRemoteChat = () => false, timeoutMs = 10_000 } = options;
@@ -100,7 +104,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
   // A freeze or a pause also stops the reports of a chat on another computer.
   const alsoSilent = (done: Done, words: string): Done => ({ ...done, summary: `${done.summary} ${words}` });
   const isFrozen = db.prepare("SELECT frozen FROM task_policy");
-  const waiting = new Map<string, { request: string; answer: Promise<Outcome> }>();
+  const waiting = new Map<string, { request: string; answer: Promise<Outcome>; transport?: Transport }>();
+  // Who first asked for an action whose outcome is unknown. In memory, the newest ones.
+  const unsure = new Map<string, ActionOrigin | undefined>();
   // What the message service still owes a stored action, by operation, because it failed
   // then. A repeat of that action does it, and its receipt alone would not. In memory:
   // a start reads the freeze, the waiting time and the holders of the roles anyway.
@@ -360,6 +366,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
     const parsed = parseIntent(input);
     if ("problem" in parsed) return denied("invalid", parsed.problem);
     const { intent } = parsed;
+    // Before anything is looked up, so the answer says nothing about what exists. The other
+    // providers keep receipts by the same id, and this covers those too.
+    if (!mayName(origin, intent.operationId)) return denied("invalid", problemWith("operationId"));
     const request = requestDigest(intent);
     // The receipt comes first, before any version or rule is checked.
     const receipt = ledger.find(intent.operationId);
@@ -389,13 +398,23 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       const outcome = await first.answer;
       return outcome.status === "confirmed" ? { ...outcome, duplicate: true } : outcome;
     }
-    if (waiting.size >= waitingLimit) {
+    // Counted for each transport, so none can take the places of another.
+    if ([...waiting.values()].filter(({ transport }) => transport === origin?.transport).length >= waitingLimit) {
       return denied("failed", "Too many actions wait for an answer. Nothing was sent. Try again in a moment.");
     }
-    const answer = delegated(intent, request, origin);
-    waiting.set(intent.operationId, { request, answer });
+    // The receipt names who asked first, also when a repeat brings the answer.
+    const same = `${intent.operationId} ${request}`;
+    const by = unsure.has(same) ? unsure.get(same) : origin;
+    const answer = delegated(intent, request, by);
+    waiting.set(intent.operationId, { request, answer, transport: origin?.transport });
     try {
-      return await answer;
+      const outcome = await answer;
+      if (outcome.status === "confirmed") unsure.delete(same);
+      if (outcome.status === "unknown") {
+        unsure.set(same, by);
+        if (unsure.size > unsureLimit) unsure.delete(unsure.keys().next().value!);
+      }
+      return outcome;
     } finally {
       waiting.delete(intent.operationId);
     }

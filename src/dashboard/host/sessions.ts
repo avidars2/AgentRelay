@@ -1,10 +1,13 @@
+import type { Transport } from "../../../dashboard/src/live/contracts/service.js";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 // What a request stands for once it presented the proof. The proof itself is
 // handed out once and never kept, only its digest. The id is no secret and
-// says nothing about the proof. Receipts name the session by it.
-export type Session = { readonly id: string; readonly expires: number };
-type Held = { session: Session; key: Buffer };
+// says nothing about the proof. Receipts name the session by it. A session
+// counts only on the transport that it began on.
+export type Session = { readonly id: string; readonly transport: Transport; readonly expires: number };
+// Without a key no proof finds the session.
+type Held = { session: Session; key: Buffer | null };
 
 // 256 bits from the system generator, safe in a URL, a header and a
 // WebSocket subprotocol.
@@ -20,6 +23,7 @@ export function createSessions(options: {
   clock: () => number;
   launchMs: number;
   sessionMs: number;
+  // For each transport, so that no other one can sign out the local operator.
   limit: number;
   // Called once for every session that stops being valid while the host runs.
   onEnd: (session: Session) => void;
@@ -33,7 +37,19 @@ export function createSessions(options: {
     for (const item of gone) onEnd(item.session);
   }
 
+  function begin(transport: Transport, key: Buffer | null): Session {
+    const near = held.filter(item => item.session.transport === transport);
+    // The oldest session makes room. Its tabs are signed out.
+    if (near.length >= options.limit) drop(near.slice(0, near.length - options.limit + 1));
+    const session = { id: randomUUID(), transport, expires: clock() + options.sessionMs };
+    held.push({ session, key });
+    return session;
+  }
+
   return {
+    // For a browser that another transport has recognised in its own way. No
+    // such transport exists yet, so only tests call it.
+    begin: (transport: Exclude<Transport, "local">) => begin(transport, null),
     // Replaces any unused token, so only the newest link works.
     mint(): string {
       const token = secret();
@@ -46,17 +62,13 @@ export function createSessions(options: {
       if (!offered || !matches(offered.key, token)) return null;
       launch = null;
       if (offered.expires <= clock()) return null;
-      // The oldest session makes room. Its tabs are signed out.
-      if (held.length >= options.limit) drop(held.slice(0, held.length - options.limit + 1));
       const proof = secret();
-      const session = { id: randomUUID(), expires: clock() + options.sessionMs };
-      held.push({ session, key: digest(proof) });
-      return { proof, session };
+      return { proof, session: begin("local", digest(proof)) };
     },
     find(proof: string): Session | null {
       let found: Session | null = null;
       // Compare against every session. No early exit.
-      for (const item of held) if (matches(item.key, proof)) found = item.session;
+      for (const item of held) if (item.key && matches(item.key, proof)) found = item.session;
       return found && found.expires > clock() ? found : null;
     },
     // For work that waited after the gate let it in.

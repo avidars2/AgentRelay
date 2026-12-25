@@ -36,6 +36,7 @@ export function createEvents({ door, clientFrameBytes }: { door: Door; clientFra
         if (!connection) return client.terminate();
         client.on("close", connection.closed);
         client.on("message", (data, binary) => connection.receive(binary ? null : data.toString()));
+        connection.start();
       });
     }
   };

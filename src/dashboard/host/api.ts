@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { limits, paths, type SessionReply } from "../../../dashboard/src/live/contracts/wire.js";
-import type { Access, Door } from "./access.js";
+import type { createAccess, Door } from "./access.js";
 import type { Gate } from "./gate.js";
 import { parseBody, type Answer, type Body } from "./requests.js";
 
@@ -43,10 +43,11 @@ const close = { connection: "close" };
 // body. Nothing from the request but the JSON body reaches a provider.
 export function createApi(options: {
   gate: Gate;
-  sessions: Access["sessions"];
+  // Turns the launch token of a link into a session.
+  exchange: ReturnType<typeof createAccess>["exchange"];
   door: Door;
 }) {
-  const { gate, sessions, door } = options;
+  const { gate, exchange, door } = options;
 
   const wrongMethod = (res: ServerResponse, allow: string) => send(res, 405, { error: "method" }, { allow });
 
@@ -57,7 +58,7 @@ export function createApi(options: {
       const body = await readJson(req, 1024);
       if ("status" in body) return send(res, body.status, { error: "body" }, close);
       const launch = launchBody.safeParse(body.value);
-      const made = launch.success ? sessions.exchange(launch.data.token) : null;
+      const made = launch.success ? exchange(launch.data.token) : null;
       // One answer for a wrong, used or late token.
       if (!made) return send(res, 401, { error: "launch" });
       return send(res, 200, { proof: made.proof, expires: made.session.expires } satisfies SessionReply);
@@ -70,7 +71,7 @@ export function createApi(options: {
     if (req.method === "DELETE") {
       const pass = gate.admit(req, { write: true, proof: "header" });
       if ("status" in pass) return send(res, pass.status, { error: pass.error });
-      sessions.end(pass.session!);
+      door.end(pass.session!);
       return send(res, 200, {});
     }
     wrongMethod(res, "GET, POST, DELETE");
