@@ -455,6 +455,99 @@ test("one knock opens eight at once and one more each second, and sending the li
   assert.equal(open(), 503);
 });
 
+test("one room has 240 connections with those that are ending, and new lists of knocks change nothing", () => {
+  const keys = [roomKey("one"), roomKey("two")];
+  const rig = createRig({ keys });
+  const service = rig.service();
+  // As somebody with the room key would: each new list has knocks with fresh rates, each
+  // connection is closed by the service, and no client ever leaves.
+  let opened = 0;
+  let refused = 0;
+  for (let round = 0; round < 4; round++) {
+    const knocks = Array.from({ length: limits.knocks }, (_, i) => made(`round ${round} ${i}`));
+    service.knocks(...knocks.map(knock => entry(knock)));
+    for (const knock of knocks) for (let i = 0; i < 8; i++) {
+      const { answer } = rig.browser(knock);
+      if (answer) { assert.equal(statusOf(answer), 503); refused++; continue; }
+      opened++;
+      service.say({ kind: "close", n: opened, code: 1000 });
+    }
+  }
+  assert.deepEqual([opened, refused, rig.core.counts().places, rig.core.counts().sockets], [240, 4 * 64 * 8 - 240, 0, 241]);
+  // The other room has its own service and browsers.
+  const other = rig.service({ key: keys[1]! });
+  const knock = made("other");
+  other.knocks(entry(knock));
+  rig.enter(other, knock, { key: keys[1]! });
+  // A full room does not keep its own service out.
+  const next = rig.service({ takeover: 1 });
+  const own = made("own");
+  next.knocks(entry(own));
+  for (let i = 0; i < 20; i++) assert.equal(statusOf(rig.browser(own).answer), 503);
+  // One that has left frees one place, and the refusals before cost the knock nothing.
+  rig.sockets.find(socket => socket.closedWith?.code === 1000)!.gone();
+  for (let i = 0; i < 20; i++) assert.equal(statusOf(rig.browser(own).answer), i === 0 ? null : 503);
+  rig.time.advance(limits.goodbyeMs);
+  assert.ok(rig.core.counts().sockets < 5);
+  assert.equal(statusOf(rig.browser(own).answer), null);
+  rig.core.stop();
+  assert.equal(rig.core.counts().sockets, 0);
+});
+
+test("connections of another version count for the 240 of a room too, until they have ended", () => {
+  const rig = createRig();
+  const service = rig.service({ version: 2 });
+  const knocks = Array.from({ length: limits.knocks }, (_, i) => made(`version ${i}`));
+  service.knocks(...knocks.map(knock => entry(knock)));
+  const round = () => knocks.flatMap(knock => Array.from({ length: 8 }, () => statusOf(rig.browser(knock).answer)));
+  const answers = round();
+  assert.deepEqual([answers.filter(status => status === null).length, answers.filter(status => status === 503).length], [240, 512 - 240]);
+  assert.equal(rig.core.counts().sockets, 241);
+  rig.time.advance(limits.closeMs);
+  assert.equal(rig.core.counts().sockets, 1);
+  assert.equal(statusOf(rig.browser(knocks.at(-1)!).answer), null);
+  // A socket that closed before its answer takes no place.
+  for (let i = 0; i < 300; i++) rig.browser(knocks[i % 64]!, { dead: true });
+  assert.equal(statusOf(rig.browser(knocks.at(-2)!).answer), null);
+});
+
+test("a browser gives its connection back to the room, however it ends", () => {
+  type Way = (socket: TestSocket, service: ReturnType<Rig["service"]>, n: number) => void;
+  const ways: [string, Way][] = [
+    ["it leaves by itself", socket => socket.gone()],
+    ["it leaves after its admission", (socket, service, n) => { service.say({ kind: "admit", n }); socket.gone(); }],
+    ["the relay closes it, and it goes", socket => { say(socket, 0); socket.gone(); }],
+    ["the relay cuts it", socket => { say(socket, 0); say(socket, 0); assert.equal(socket.wasCut, true); }],
+    ["the service closes it, and it goes", (socket, service, n) => { service.say({ kind: "close", n, code: 1000 }); socket.gone(); }]
+  ];
+  for (const version of [1, 2]) for (const [name, way] of version === 1 ? ways : ways.slice(0, 1)) {
+    const rig = createRig();
+    const service = rig.service({ version });
+    service.knocks(entry(knock));
+    // One after another, more than a room may have at once.
+    for (let n = 1; n <= limits.connections + 10; n++) {
+      const { answer, socket } = rig.browser(knock);
+      assert.equal(statusOf(answer), null, `${name}, version ${version}, visit ${n}`);
+      way(socket!, service, n);
+      assert.equal(rig.core.counts().sockets, 1, name);
+      // Its knock gets one more connection each second, and the service is heard.
+      rig.time.advance(1_000);
+      service.say({ kind: "beat" });
+    }
+  }
+});
+
+test("the workspace id as a knock is refused, also when the service lists it, and costs nothing", () => {
+  const rig = createRig();
+  const service = rig.service();
+  const id = Buffer.from(rig.key.workspace, "base64url");
+  service.knocks(entry(id), entry(sha256(id), "enrol"));
+  for (let i = 0; i < 20; i++) assert.equal(statusOf(rig.browser(id).answer), 403);
+  assert.deepEqual(service.heard(), []);
+  rig.core.stop();
+  assert.ok(rig.log.some(item => item.event === "refused" && item.kind === "names" && item.times === 20));
+});
+
 test("the lists hold 64 knocks, and one more ends the link", () => {
   const knocks = knocksOf(65);
   const { rig, service } = withService(knocks.slice(0, 64));
