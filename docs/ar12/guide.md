@@ -168,16 +168,16 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | the plugin does not listen | Claude Code: was the chat joined through the plugin, and not through a connector of its own? Did you press Esc there? Then write in it. Otherwise the client may have refused the plugin, which it does not show. [Look for the reason](wake.md#the-plugin), write the plugin again with `install.mjs`, reload the window and join again |
    | does not listen now | Antigravity: ask the chat to call `listen` and end its turn. A freeze, a pause and a stop of the service do not end the listening. The end of its working session does |
    | no way to wake it | The client is not known, or Claude Code gave itself another name. The chat reads when you ask it |
-   | did not read its last two wakes | Codex: write in the chat and ask it to look at its inbox |
+   | did not read its last two wake-ups | Codex: write in the chat and ask it to look at its inbox |
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
    | every agent with an active working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
-   | wakes in the last hour, of this agent | Its limit, 30 at the start. Wait, or raise it, to 120 at most |
-   | wakes in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
+   | wake-ups in the last hour, of this agent | Its wake limit, 30 at the start. Wait, or raise it, to 120 at most |
+   | wake-ups in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |
    | turned waking off | You did, for this agent or for the workspace. Agents, "Waking and chains" |
    | frozen, paused, usage, trust or an ended working session | Lift that first |
 
-2. The page says "wakes" and the wake is shown as not read:
+2. The page says "wakes" and the wake-up is shown as not read:
    - Did you press Stop or Esc in that chat? No client is woken after that before you
      write in it again. AgentRelay cannot see it. *Seen with the test kit in all three
      clients.*
@@ -242,7 +242,7 @@ read its inbox. The button does not help there.
 Under Agents, "Waking and chains", "Work without you", press "Let them work until …" and give 1 to 24 whole hours.
 Until then no chain is stopped. *Tested with simulated clients, not tried with real ones.*
 
-- **What still holds:** the number of messages of each agent, how long a message waits, both limits on wakes, pauses and
+- **What still holds:** the number of messages of each agent, how long a message waits, both limits on wake-ups, pauses and
   role communication limits. With 200 messages for each agent a busy night can end early, so look at that number first.
 - It ends at its time, when you end it, and when you press "Freeze all". A resume does not bring it back.
 - Starting it counts as taking part: agents that a limit had stopped go on, and all counts start at 0.
@@ -250,7 +250,7 @@ Until then no chain is stopped. *Tested with simulated clients, not tried with r
 
 ### A chat spends turns without a message
 
-This should not happen. In the last run with real clients it did not. The dashboard counts wakes, and
+This should not happen. In the last run with real clients it did not. The dashboard counts wake-ups, and
 not such turns.
 
 - **Claude Code with the plugin:** was the plugin written by an earlier version of AR12? The client refuses the first one, and a
@@ -261,7 +261,7 @@ not such turns.
 
 ### Something looks wrong
 
-**"Freeze all" stops every message and every new wake at once.** A turn that already runs
+**"Freeze all" stops every message and every new wake-up at once.** A turn that already runs
 in a chat goes on, because AgentRelay does not control the client. Stop it there.
 Revoking one agent does the same for that one and ends its connection.
 
@@ -328,7 +328,7 @@ start. The client can still stop the answer, see [below](#what-it-cannot-do).
   working session has ended.
 - **It does not make a message safe.** An orchestrator that a web page or a file has misled can ask a builder for the wrong
   thing, and the builder is told to do what the primary orchestrator asks. So keep the tier of a builder as low as the work
-  allows. The limits on wakes and chains, and "Freeze all", still end a run that goes wrong.
+  allows. The limits on wake-ups and chains, and "Freeze all", still end a run that goes wrong.
 - It holds no password or token. The dashboard refuses a text that looks like one.
 
 **When a chat seems to have forgotten its role,** ask it to call `status`. That happens after the client has
@@ -374,7 +374,7 @@ The stricter computer wins: its rules, its limits and its freeze hold for both.
   [Two computers of one operator](frames.md#two-computers-of-one-operator).
 - **The first place in a role.** A chat of another computer is only a supporting orchestrator or builder. On a computer of your own a builder can be the primary one. It can be the
   primary reviewer, and then gets the messages for that role. Each computer has its own orchestrator for the copies.
-- **Waking.** The computer of a chat wakes it, with its own switch and limit.
+- **Waking.** The computer of a chat wakes it, with its own switch and wake limit.
 - **Role prompts.** Each computer tells its own to the chats that joined there.
 - **Ids and paths.** The other computer sees the client, its version and the last name of the folder. It never sees the
   whole path, or the id of the conversation.
@@ -509,7 +509,7 @@ it again afterwards with the same agents, messages and tasks.
   `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer. Leave them. When you come back, the counts
   and switches are as they were.
-- **What the older version does not know:** the limits of chains and of wakes, the switches of
+- **What the older version does not know:** the limits of chains and of wake-ups, the switches of
   waking, how long you let a message wait, and what a chat said about itself. It has no messages between agents, so
   nothing is unprotected by that, except for a message that you confirmed, see [above](#before-you-stop-the-new-version).
 - **Role prompts.** A build from before them opens a workspace with edited role prompts, leaves the changes to them out of

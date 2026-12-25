@@ -75,7 +75,7 @@ test("the wakes of all three clients count together, and at the total no chat is
   for (const { id } of [sable, iris, moss]) await quill.writes(id, "Two");
   await codex.ran(1);
   assert.deepEqual([plugin.wakes, listening.wakes], [1, 1]);
-  const why = `The whole workspace had 3 wakes in the last hour, and its limit is 3. There is room again at ${clockOf(first + hour)}.`;
+  const why = `The whole workspace had 3 wake-ups in the last hour, and its limit is 3. There is room again at ${clockOf(first + hour)}.`;
   for (const name of ["Sable", "Iris", "Moss"]) {
     const { way, reason } = wayOf(f, name);
     assert.deepEqual([way, reason], ["on request", why]);
@@ -165,8 +165,8 @@ test("what an agent may not do comes before the total, and its own limit stays b
   await codex.ran(1);
   await sable.who.reads();
   const why = (name: string) => wayOf(f, name).reason!;
-  assert.match(why("Sable"), /^It had 1 wake in the last hour, which is its limit/);
-  assert.match(why("Iris"), /^The whole workspace had 1 wake in the last hour, and its limit is 1\./);
+  assert.match(why("Sable"), /^It had 1 wake-up in the last hour, which is its wake limit/);
+  assert.match(why("Iris"), /^The whole workspace had 1 wake-up in the last hour, and its limit is 1\./);
   await act(f, { kind: "freeze", enabled: true });
   assert.match(why("Iris"), /frozen/);
   await act(f, { kind: "freeze", enabled: false });
@@ -184,7 +184,7 @@ test("what an agent may not do comes before the total, and its own limit stays b
   await quill.writes(sable.id, "Two");
   await limit(f, 600);
   await codex.ran(1);
-  assert.match(why("Sable"), /which is its limit/);
+  assert.match(why("Sable"), /which is its wake limit/);
   // Below what is spent already: no wake before enough of them are an hour old.
   await limit(f, 2);
   await quill.writes(iris.id, "One");
@@ -223,7 +223,7 @@ test("a revoked agent keeps its share, and a Codex program that did not start gi
   await quill.writes(moss.id, "One");
   await settle();
   assert.equal(open.done, false);
-  assert.match(wayOf(f, "Moss").reason!, /^The whole workspace had 1 wake/);
+  assert.match(wayOf(f, "Moss").reason!, /^The whole workspace had 1 wake-up/);
 });
 
 test("the total and what is spent of it survive a restart, also in a store from before", slow, async t => {
@@ -245,7 +245,7 @@ test("the total and what is spent of it survive a restart, also in a store from 
   assert.deepEqual(total(f), { perHour: 2, most: 600, lastHour: 2, roomAt: first + hour });
   await chat(f, who.identity, codexHello("sable"));
   await codex.ran(2);
-  assert.match(wayOf(f, "Sable").reason!, /^The whole workspace had 2 wakes/);
+  assert.match(wayOf(f, "Sable").reason!, /^The whole workspace had 2 wake-ups/);
   f.time.advance(first + hour - f.time.clock());
   f.settled("room after a restart");
   await codex.ran(3);
@@ -291,7 +291,7 @@ test("each of two paired machines counts and limits only its own wakes", slow, a
   await write(sable, irisThere, "Two");
   await waits(away, "Two");
   await there.ran(1);
-  assert.match(wayOf(away, "Iris").reason!, /^The whole workspace had 1 wake in the last hour, and its limit is 1\./);
+  assert.match(wayOf(away, "Iris").reason!, /^The whole workspace had 1 wake-up in the last hour, and its limit is 1\./);
   // That one is full, and this one still wakes its own chat.
   quiet(host);
   await write(iris, sableThere, "Back");

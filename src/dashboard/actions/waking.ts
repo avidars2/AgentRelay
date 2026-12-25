@@ -26,7 +26,7 @@ export const noWaking = "Waking chats is not connected to this workspace service
 // Inside the transaction of the action that starts the session, too.
 export function setWake(agentId: string, { enabled, perHour }: WakeSetting, waking: WakeControls) {
   // To turn it off must never fail because of the number that goes with it.
-  need(!enabled || perHour <= waking.most, "invalid", `Choose at most ${waking.most} wakes an hour.`);
+  need(!enabled || perHour <= waking.most, "invalid", `Choose at most ${waking.most} wake-ups an hour.`);
   need(waking.applies(agentId), "invalid", "This agent is a managed guest, or a chat on another computer. Nothing here can wake it.");
   waking.set(agentId, { enabled, perHour: Math.min(perHour, waking.most) });
 }
@@ -51,7 +51,7 @@ export function wakeAll({ tx }: Step, { enabled, policyVersion }: Body<"wake_all
 // The limit for all agents together. It never lifts the limit of one agent.
 export function wakeTotal({ tx }: Step, { perHour, policyVersion }: Body<"wake_total">, waking: WakeControls): Committed {
   checkPolicy(tx, policyVersion);
-  need(perHour <= waking.mostTotal, "invalid", `Choose at most ${waking.mostTotal} wakes an hour for the whole workspace.`);
+  need(perHour <= waking.mostTotal, "invalid", `Choose at most ${waking.mostTotal} wake-ups an hour for the whole workspace.`);
   waking.setTotal(perHour);
   return { target: null, result: { perHour },
     summary: `AgentRelay may wake the chats of this workspace up to ${perHour} ${perHour === 1 ? "time" : "times"} an hour together.` };
@@ -64,7 +64,7 @@ export function inboxHold({ tx }: Step, { minutes, policyVersion }: Body<"inbox_
   need(minutes >= least && minutes <= most, "invalid", `Choose ${least} to ${most} minutes between two looks at a limit.`);
   waking.setHold(minutes);
   return { target: null, result: { minutes },
-    summary: `At a limit on wakes, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.` };
+    summary: `At a limit on wake-ups, a chat that looks at its inbox gets messages of agents once in ${minutes} minutes.` };
 }
 
 // A folder where a chat worked keeps programs from being started until the operator

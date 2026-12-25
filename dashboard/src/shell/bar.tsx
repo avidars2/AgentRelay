@@ -149,10 +149,10 @@ function Simulate() {
             className="menu-item" onSelect={() => preview.textBetween?.(from.id, to.id)}>
             Send a message from {from.name} to {to.name}</DropdownMenu.Item>))}
           {chats.filter(chat => chat.reach?.reason === null).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
-            onSelect={() => preview.spendWakes?.(chat.id)}>Use up the wakes of {chat.name}
+            onSelect={() => preview.spendWakes?.(chat.id)}>Use up the wake-ups of {chat.name}
             <small>The next message for it waits.</small></DropdownMenu.Item>)}
           {chats.length > 0 && view.waking?.total.roomAt === null && <DropdownMenu.Item className="menu-item"
-            onSelect={() => preview.spendTotal?.()}>Use up the wakes of the workspace
+            onSelect={() => preview.spendTotal?.()}>Use up the wake-ups of the workspace
             <small>By agents that are gone since.</small></DropdownMenu.Item>}
           {chats.filter(chat => chat.textsWaiting).map(chat => <DropdownMenu.Item key={chat.id} className="menu-item"
             onSelect={() => preview.readWaiting?.(chat.id)}>Ask {chat.name} to look</DropdownMenu.Item>)}
