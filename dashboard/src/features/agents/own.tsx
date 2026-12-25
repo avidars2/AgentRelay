@@ -31,7 +31,7 @@ export function KeepHere({ seen, client, keep, change }: { seen: WorkspaceView; 
   </div>;
 }
 
-const often = (perHour: number | null) => `Your messages from there let stopped chains go on and wake chats past the limits on wakes ${perHour === null ? "every time, without a limit" : `up to ${count(perHour, "time")} an hour together`}`;
+const often = (perHour: number | null) => `Your messages from there let stopped chains go on and wake chats past the limits on wake-ups ${perHour === null ? "every time, without a limit" : `up to ${count(perHour, "time")} an hour together`}`;
 
 export function OwnRestarts() {
   const { view, can } = useWorkspace();
@@ -53,13 +53,13 @@ export function OwnRestarts() {
     <ActionDialog kind="own_restarts" title="Your messages from your other computers" confirm="Save" open={open} onOpenChange={setOpen}
       impact={seen => <>
         <p>Agents that answer each other stop after {seen.chains ? count(seen.chains.limit, "message") : "some messages"} in a row until you take part, and
-          chats are not woken any more when the wakes of an hour are used up. A message that you write on this page lifts both every
+          chats are not woken any more when the wake-ups of an hour are used up. A message that you write on this page lifts both every
           time. One that you write on another computer of yours does so only this often. A message that does both counts once. Above
-          that it still arrives, but it restarts no chain, and at a limit on wakes it waits.</p>
+          that it still arrives, but it restarts no chain, and at a limit on wake-ups it waits.</p>
         <label className="check"><input type="checkbox" checked={always} onChange={event => setAlways(event.target.checked)} />
           No limit</label>
         {always ? <p className="callout" data-tone="warn">Without a limit, whoever takes over your other computer can keep the agents
-          here running in a loop and wake your chats without end, whatever the limits on wakes say. Each wake uses up turns of your
+          here running in a loop and wake your chats without end, whatever the limits on wake-ups say. Each wake-up uses up turns of your
           subscription. Then only a pause, turning waking off, removing the mark, or Freeze stop that.</p>
           : <Field label="Most times in one hour" hint={`From 1 to ${own.mostRestarts}. A new workspace starts with 15.`}>
             <input inputMode="numeric" value={text} maxLength={4} required autoComplete="off"

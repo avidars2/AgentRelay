@@ -218,7 +218,7 @@ test("the rules for unread notices and for a chat in a turn hold the operator's 
   // Two were left unread, so there is no third.
   await tell(f, sable.id, "Not a third");
   await codex.ran(3);
-  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wakes/);
+  assert.match(wayOf(f, "Sable").reason!, /did not read its last two wake-ups/);
   await sable.who.reads();
   quiet(f);
   await tell(f, sable.id, "After a look");

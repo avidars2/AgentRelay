@@ -94,7 +94,7 @@ test("a new session sends the choice about waking only to a service that can wak
     return { user, submit, dialog, go: () => user.click(dialog.getByRole("button", { name: "Start working session" })) };
   };
   const able = await start();
-  const limit = able.dialog.getByLabelText(/Most wakes in one hour/);
+  const limit = able.dialog.getByLabelText(/Most wake-ups in one hour/);
   await able.user.clear(limit);
   await able.user.type(limit, "none");
   await able.go();
@@ -106,7 +106,7 @@ test("a new session sends the choice about waking only to a service that can wak
   cleanup();
 
   const unable = await start(view => { view.capabilities.wake = off; });
-  expect(unable.dialog.queryByLabelText(/Most wakes/)).toBeNull();
+  expect(unable.dialog.queryByLabelText(/Most wake-ups/)).toBeNull();
   await unable.go();
   expect(unable.submit.mock.calls[0]![0]).not.toHaveProperty("wake");
 });
@@ -199,7 +199,7 @@ test("a session for a chat of another computer has no choice about waking and na
   const { user, submit, view } = show(() => {}, Agents, paired);
   await user.click(awayClient(view));
   const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.queryByLabelText(/Most wakes/)).toBeNull();
+  expect(dialog.queryByLabelText(/Most wake-ups/)).toBeNull();
   expect(dialog.queryByRole("checkbox", { name: /Wake/ })).toBeNull();
   expect(dialog.getByText(/operator of Design PC must also start a working session\s+there for your own chat, and set the limits there/)).toBeVisible();
   expect(dialog.getByText(/^Only Design PC can wake it/)).toBeVisible();
@@ -416,9 +416,9 @@ test("wakes are one line for each day and route, newest first", () => {
     { day: "2026-12-24", route: "codex", outcome: "asked", count: 1 },
     { day: "2026-12-24", route: "codex", outcome: "refused", count: 4 }, { day: "2026-12-22", route: "codex", outcome: "refused", count: 1 }]))
     // A refused one never left, so it is no wake.
-    .toMatchObject([{ total: "3 wakes", detail: "2 read, 1 not read yet, 4 refused" }, { total: "1 wake" }, { total: "No wake", detail: "1 refused" }]);
+    .toMatchObject([{ total: "3 wake-ups", detail: "2 read, 1 not read yet, 4 refused" }, { total: "1 wake-up" }, { total: "No wake-up", detail: "1 refused" }]);
   expect(wakeLines([{ day: "2026-12-24", route: "codex", outcome: "asked", count: 2, failed: 1 }, { day: "2026-12-24", route: "codex", outcome: "read", count: 1 }]))
-    .toMatchObject([{ total: "3 wakes", detail: "2 not read yet (the Codex program failed for 1), 1 read" }]);
+    .toMatchObject([{ total: "3 wake-ups", detail: "2 not read yet (the Codex program failed for 1), 1 read" }]);
   expect(["5", "05", " 5 ", "0", "-1", "1.5", "1.", "1e2", "0x10", "", "x"].map(wholeNumber)).toEqual([5, 5, ...Array(9).fill(null)]);
 });
 
@@ -472,12 +472,12 @@ test("a choice about waking is never dropped without a word", async () => {
 test("turning waking off for one agent needs no number and is never called stale", async () => {
   const { user, submit, later } = show();
   const dialog = await openText(user, "Change waking");
-  await user.clear(dialog.getByLabelText(/Most wakes in one hour/));
+  await user.clear(dialog.getByLabelText(/Most wake-ups in one hour/));
   later(view => { view.policyVersion++; });
   expect(dialog.getByText(/refuses an action on the older state/)).toBeVisible();
   await user.click(dialog.getByRole("checkbox"));
   expect(dialog.queryByText(/refuses an action on the older state/)).toBeNull();
-  expect(dialog.queryByLabelText(/Most wakes/)).toBeNull();
+  expect(dialog.queryByLabelText(/Most wake-ups/)).toBeNull();
   await user.click(dialog.getByRole("button", { name: "Save waking" }));
   expect(submit.mock.calls[0]![0]).toMatchObject({ kind: "wake", agentId: "iris", enabled: false, perHour: 30 });
 });
@@ -495,25 +495,25 @@ test("turning waking off for all stays off when somebody else was faster", async
 const panelText = () => screen.getByRole("region", { name: "Waking and chains" });
 test("the total of the workspace shows what is spent, until when it is full, and the reason beside the text that waits", async () => {
   const roomAt = new Date(2026, 8, 14, 14, 31, 20).getTime();
-  const why = "The whole workspace had 100 wakes in the last hour, and its limit is 100. There is room again at 14:32.";
+  const why = "The whole workspace had 100 wake-ups in the last hour, and its limit is 100. There is room again at 14:32.";
   const { user, later } = show();
-  expect(panelText()).toHaveTextContent("The whole workspace had 3 of its 100 wakes in the last hour");
-  expect(panelText()).not.toHaveTextContent(/reached its wakes|stops nothing/);
-  expect(details("Iris").getByText("The whole workspace had 3 of its 100 wakes in the last hour")).toBeVisible();
+  expect(panelText()).toHaveTextContent("The whole workspace had 3 of its 100 wake-ups in the last hour");
+  expect(panelText()).not.toHaveTextContent(/reached its limit on wake-ups|stops nothing/);
+  expect(details("Iris").getByText("The whole workspace had 3 of its 100 wake-ups in the last hour")).toBeVisible();
   later(view => {
     Object.assign(view.waking!.total, { lastHour: 100, roomAt });
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why };
   });
-  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour. Messages of agents wait. There is room again at 14:32. Your own message still wakes its chat, and counts.");
+  expect(panelText()).toHaveTextContent("The workspace reached its limit on wake-ups for this hour. Messages of agents wait. There is room again at 14:32. Your own message still wakes its chat, and counts.");
   expect(panelText()).toHaveTextContent("Messages wait for 3 chats now.");
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
-  expect(details("Sable").getByText(`No wake for a message of an agent now: ${why}`)).toBeVisible();
+  expect(details("Sable").getByText(`No wake-up for a message of an agent now: ${why}`)).toBeVisible();
 });
 
 test("the total is changed for the whole workspace, and the dialog says when a number stops nothing", async () => {
   const { user, submit, view } = show();
   const dialog = await openText(user, "Change the total");
-  const field = dialog.getByLabelText(/Most wakes in one hour, all agents together/);
+  const field = dialog.getByLabelText(/Most wake-ups in one hour, all agents together/);
   await user.click(dialog.getByRole("button", { name: "Save the total" }));
   expect(submit).not.toHaveBeenCalled();
   await user.type(field, "600");
@@ -552,7 +552,7 @@ test("the time between two looks at a limit is shown with what it trades, and ch
 });
 
 test("a limit is said not to hold back the operator's own text, and another rule is named when it does", async () => {
-  const why = "It had 30 wakes in the last hour, which is its limit.", other = "This chat did not read its last two wakes.";
+  const why = "It had 30 wake-ups in the last hour, which is its limit.", other = "This chat did not read its last two wake-ups.";
   const { user, later } = show(view => {
     view.agents.find(agent => agent.id === "sable")!.reach = { way: "on request", reason: why, yours: { way: "wakes", reason: null } };
   });
@@ -573,7 +573,7 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   expect(list.getByText(path!.program)).toBeVisible();
   expect(list.getByText("Found in the Codex extension of VS Code. Version 0.180.0.")).toBeVisible();
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
-  const line = () => details("Sable").getByText(/^Codex program for its wakes:/);
+  const line = () => details("Sable").getByText(/^Codex program for its wake-ups:/);
   expect(line()).toHaveTextContent(`${code!.program}. Found in the Codex extension of VS Code. It has the version that this chat says it has.`);
   later(view => { view.agents.find(agent => agent.id === "sable")!.wakeProgram = { program: path!.program, from: "path", fits: false }; });
   expect(line()).toHaveTextContent("Found on the PATH. No program was found with the version that this chat says, so the first one of the list is used.");
@@ -583,7 +583,7 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   });
   expect(panelText()).toHaveTextContent("No Codex program that AgentRelay may start was found, so no Codex chat can be woken. Install Codex, or start the dashboard with --codex");
   expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/not used\. It is no program file/)).toBeVisible();
-  expect(details("Sable").queryByText(/^Codex program for its wakes:/)).toBeNull();
+  expect(details("Sable").queryByText(/^Codex program for its wake-ups:/)).toBeNull();
   // Blocked by a chat: the list names it, and the details say why another one is used.
   later(view => {
     view.waking!.codex = { unchecked: true, refused: [], programs: [{ ...path!, blockedBy: ["/work/iris"] }, code!],
@@ -626,21 +626,21 @@ test("a total above the limits of all agents is called idle, and a limit above t
   cleanup();
   // Wakes of agents that are gone can fill it all the same. Then it does stop something.
   show(view => { Object.assign(view.waking!.total, { perHour: 122, lastHour: 122, roomAt: view.now }); });
-  expect(panelText()).toHaveTextContent("The workspace reached its wakes for this hour.");
+  expect(panelText()).toHaveTextContent("The workspace reached its limit on wake-ups for this hour.");
   expect(panelText()).not.toHaveTextContent("stops nothing");
   cleanup();
   const { user } = show(view => { view.waking!.total.perHour = 10; });
   const dialog = await openText(user, "Change waking");
   const first = /^This limit is above the total of all agents together: the workspace total of 10 is reached first\./;
   expect(dialog.getByText(first)).toBeVisible();
-  await user.clear(dialog.getByLabelText(/Most wakes in one hour/));
-  await user.type(dialog.getByLabelText(/Most wakes in one hour/), "10");
+  await user.clear(dialog.getByLabelText(/Most wake-ups in one hour/));
+  await user.type(dialog.getByLabelText(/Most wake-ups in one hour/), "10");
   expect(dialog.queryByText(first)).toBeNull();
   cleanup();
   const all = show(view => { view.agents.find(agent => agent.id === "iris")!.wake!.perHour = 120; });
-  expect(details("Iris").getByText("On, up to 120 wakes an hour, but the workspace total of 100 is reached first")).toBeVisible();
+  expect(details("Iris").getByText("On, up to 120 wake-ups an hour, but the workspace total of 100 is reached first")).toBeVisible();
   const total = await openText(all.user, "Change the total");
-  const field = total.getByLabelText(/Most wakes in one hour, all agents together/);
+  const field = total.getByLabelText(/Most wake-ups in one hour, all agents together/);
   await all.user.type(field, "119");
   expect(total.getByText("Iris has a limit above this: the workspace total of 119 is reached first.")).toBeVisible();
   await all.user.clear(field);
@@ -650,10 +650,10 @@ test("a total above the limits of all agents is called idle, and a limit above t
 
 test("texts that a waiting chat took are named beside its wakes, and both dialogs say that they count", async () => {
   expect(wakeLines([{ day: "2026-09-14", route: "wait", outcome: "read", count: 2 }, { day: "2026-09-14", route: "wait", outcome: "refused", count: 1 }]))
-    .toMatchObject([{ total: "2 wakes", detail: "2 read, 1 refused", route: "the wait tool, in a turn that went on" }]);
+    .toMatchObject([{ total: "2 wake-ups", detail: "2 read, 1 refused", route: "the wait tool, in a turn that went on" }]);
   for (const name of ["Change waking", "Change the total"]) {
     const { user } = show();
-    expect((await openText(user, name)).getByText(/One notice also pays for the first look at the inbox after it\. .* or by looking without a notice, count as a wake too\./)).toBeVisible();
+    expect((await openText(user, name)).getByText(/One notice also pays for the first look at the inbox after it\. .* or by looking without a notice, count as a wake-up too\./)).toBeVisible();
     cleanup();
   }
 });
@@ -661,7 +661,7 @@ test("texts that a waiting chat took are named beside its wakes, and both dialog
 test("a limit that the Claude Code plugin cannot reach says so", async () => {
   const { user } = show();
   const dialog = await openText(user, "Change waking");
-  const field = dialog.getByLabelText(/Most wakes in one hour/);
+  const field = dialog.getByLabelText(/Most wake-ups in one hour/);
   expect(dialog.getByText(/The service accepts up to 120\./)).toBeVisible();
   expect(dialog.queryByText(/at most one notice a minute/)).toBeNull();
   await user.clear(field);
@@ -777,7 +777,7 @@ test("a limit above the old ceiling says what it can cost, and what still caps a
     await user.type(field, String(most));
     expect(dialog.getByRole("status")).toHaveTextContent(new RegExp(`${kind === "chain" ? "write 500 messages to each other in a row"
       : "write 2000 messages and two agents can exchange 4000"},?\\s+without you\\. Each message can cost a turn of your subscription\\. What still ` +
-      "limits an hour are the wakes of each agent and the total of the workspace\\. Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\\.$"));
+      "limits an hour are the wake-ups of each agent and the total of the workspace\\. Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake-up too\\.$"));
     await user.click(dialog.getByRole("button", { name: save }));
     expect(submit.mock.lastCall![0]).toMatchObject({ kind, limit: most, policyVersion: 9 });
   }
@@ -789,7 +789,7 @@ test("the time without the operator says what still caps the work, and shows its
   expect(region()).toHaveTextContent("Off. A chain stops after 50 messages.");
   expect(within(region()).queryByRole("note")).toBeNull();
   const dialog = await openText(user, "Let them work until …");
-  expect(dialog.getByText(/^Until the time you pick, no chain of messages between agents is stopped\. What still caps the work: 200 messages of each agent, the wakes of each agent in an hour and those of the workspace\. Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake too\.$/)).toBeVisible();
+  expect(dialog.getByText(/^Until the time you pick, no chain of messages between agents is stopped\. What still caps the work: 200 messages of each agent, the wake-ups of each agent in an hour and those of the workspace\. Messages that a chat takes with the tool wait, or by looking at its inbox without a notice, count as a wake-up too\.$/)).toBeVisible();
   for (const line of [/all counts start at 0/, /“Freeze all” ends it too/, /on this computer only/]) expect(dialog.getByText(line)).toBeVisible();
   const hours = dialog.getByLabelText(/^Hours from now/);
   await user.type(hours, "25");
@@ -862,15 +862,15 @@ test("the overview lists each chat with what waits, what failed and why nothing 
   expect(chat("Iris")).toHaveTextContent("Wakes");
   expect(chat("Sable")).toHaveTextContent("1 message waits, the oldest from 12 min ago");
   expect(chat("Sable")).toHaveTextContent("2 messages of other agents failed");
-  expect(chat("Sable")).toHaveTextContent("This chat did not read its last two wakes.");
-  expect(chat("Flint")).toHaveTextContent("It had 2 wakes in the last hour, which is its limit.");
+  expect(chat("Sable")).toHaveTextContent("This chat did not read its last two wake-ups.");
+  expect(chat("Flint")).toHaveTextContent("It had 2 wake-ups in the last hour, which is its limit.");
   expect(chat("Moss")).toHaveTextContent("Another agent names the same Codex chat, so neither is woken");
 });
 
 test("the detail says why a chat cannot be woken, also without a reported way", async () => {
   const { user } = show(view => { for (const agent of view.agents) if (agent.id !== "sable") delete agent.reach; });
   await user.click(screen.getAllByRole("button", { name: /^Sable/ })[0]!);
-  expect(details("Sable").getByText(/^Cannot be woken: This chat did not read its last two wakes\./)).toBeVisible();
+  expect(details("Sable").getByText(/^Cannot be woken: This chat did not read its last two wake-ups\./)).toBeVisible();
   await user.click(screen.getAllByRole("button", { name: /^Rowan/ })[0]!);
   expect(details("Rowan").getByText(/Another agent names the same Codex chat, so neither.*Revoke the access of the one that is false or old/)).toBeVisible();
 });
