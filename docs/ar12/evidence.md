@@ -940,6 +940,7 @@ hours unless the operator sets more, 48 at most. At the start value one that is 
    message of the other while idle. Both messages are seen in the dashboard, and "Freeze all" stops a new one.
    This spends turns of both subscriptions. In terminal sessions all of
    that worked with the built parts. In the panel he saw one wake-up in each direction in his first try, with an earlier state. Nothing is recorded there about the freeze.
+   The owner ran the gate on 2026-12-25, and the [build log](../BUILD-LOG.md) has that run.
 2. In the panel: a window reload, Stop and then a message, and `/clear`.
 3. A join with a name, and whether the Keychain asks a question.
 4. The wake-up after hours of idle time, with the built parts. Only the test kit was tried for that long.

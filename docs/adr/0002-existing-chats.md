@@ -15,7 +15,8 @@ The
 terminal sessions and similar hosts, and in the real VS Code panel four wake-ups of each
 client, the last after about 3.5 idle hours in Claude Code and almost four in the others. That is
 the kit, not the built plugin and service. Stop, a window reload and `/clear` in the panel are not proven yet. [The built wake-up](#the-built-wake-up) was tried in
-terminal sessions, and by the owner once in the panel.
+terminal sessions, and by the owner once in the panel. He used it there again on 25 December 2026, when he ran the gate
+([build log](../BUILD-LOG.md)).
 
 ## In short
 
@@ -266,7 +267,8 @@ the panel. The longest idle time was about 11 minutes.
 What issues #61 and #62 built was tried on 24 December 2026 in terminal sessions of the tester's
 own. [wake.md](../ar12/wake.md#what-was-seen) has the results. The owner then
 [tried it once](../ar12/evidence.md#the-owners-first-try-in-the-vs-code-panel) in the panel, between Claude Code and Codex, and each was
-woken by the other.
+woken by the other. On 25 December 2026 he ran the gate there, and each was again woken by the other
+([build log](../BUILD-LOG.md)).
 
 - **A first run found faults.** Claude Code did not load the plugin, and a patched copy of it spent a
   turn about every two minutes with no message waiting, because the client moves a tool call to the

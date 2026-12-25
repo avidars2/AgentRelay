@@ -94,8 +94,9 @@ client. The page then shows, for each chat,
 turn on the subscription of that client.
 
 The scenario "Joined chats" of the preview shows all of it with invented data. The
-live page showed a real Claude Code chat and a real Codex chat of terminal sessions, in a headless browser. Nobody has tried it with
-chats in the VS Code panel. A chat of a paired machine is marked "On another computer", needs a working
+live page showed a real Claude Code chat and a real Codex chat of terminal sessions, in a headless browser. On 2026-12-25 the owner
+used it with a Claude Code chat and a Codex chat in the VS Code panel and saw their messages in the history, see the
+[build log](../docs/BUILD-LOG.md). A chat of a paired machine is marked "On another computer", needs a working
 session and role communication limits on both, and gets no task. The scenario "Paired computers" shows that. Nobody has tried that with two real computers. See the
 [guide](../docs/ar12/guide.md) for install, recovery and rollback, and the
 [evidence](../docs/ar12/evidence.md) for what is proven.
