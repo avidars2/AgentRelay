@@ -1,7 +1,7 @@
 import { Guard, type RemoteParts, type Ticket } from "./guard.js";
 import { entryOf, matches, newSalt, passwordBytes, slowHash, usable, weakness, type SlowHash, type Weak } from "./password.js";
 import { Permit, type Files } from "./permit.js";
-import { keptEvents, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored } from "./records.js";
+import { keep, keptRemoved, RemoteRecords, type Addresses, type Browser, type Entry, type Stored, wholeTime } from "./records.js";
 import { entryNames, knockOf, newSecret, pinSealHolds, sealHolds, sealOf, Secrets, type EntryNames, type Read } from "./secrets.js";
 import { checkProof, partyOf, type Asserted } from "./webauthn.js";
 
@@ -68,6 +68,8 @@ type Failed = Extract<Result, { ok: false }>;
 // Of all browsers together.
 export const mostTries = 5;
 const repeatMs = 60_000;
+// The times of the last connection and the last use are written at most this often.
+const useMs = 60_000;
 const stopMs = 3_000;
 const done: Result = { ok: true };
 const no = (why: Why, browser?: string): Failed => ({ ok: false, why, ...browser !== undefined && { browser } });
@@ -601,6 +603,20 @@ export class RemoteState {
     return saved;
   }
 
+  // A page of this browser connected, or a signed-in one is there. For the list at the machine,
+  // and to notice a clock that was set back. Neither is sealed, so nothing is allowed because
+  // of them. The last use never goes back here. Only a proof sets it anew.
+  noteUse(id: string, what: { connected: boolean; used: boolean }) {
+    const row = this.#find(id), now = this.#clock();
+    if (!this.open || row?.state !== "active" || !wholeTime(now)) return;
+    const connected = what.connected && Math.abs(now - (row.connectedAt ?? -Infinity)) >= useMs;
+    const used = what.used && now - (row.usedAt ?? -Infinity) >= useMs;
+    if (!connected && !used) return;
+    const next = structuredClone(this.#stored);
+    Object.assign(next.browsers.find(item => item.id === id)!, connected && { connectedAt: now }, used && { usedAt: now });
+    if (!this.#save(next)) this.#stored = next;
+  }
+
   // Comes after the write, so nothing that happens in there is written over. What fails there
   // stops nothing, and the log says so.
   #lost(browsers: readonly string[]) {
@@ -612,9 +628,9 @@ export class RemoteState {
     if (failed) this.#save(this.#stored);
   }
 
-  // The next write carries it. While none works, only as many wait as the log can hold.
+  // The next write carries it. While none works, only those wait that the log would keep.
   #report(event: Entry["event"], browser: string | null = null) {
-    this.#events = [...this.#events, this.#entry(event, browser)].slice(-keptEvents);
+    this.#events = keep([...this.#events, this.#entry(event, browser)]);
   }
 
   // Only a password browser has any. They are not sealed, so whoever can write to the
@@ -728,8 +744,11 @@ export class RemoteState {
     const next = structuredClone(this.#stored), at = this.#clock();
     const browser = next.browsers.find(item => item.id === id)!, pin = this.#pins.get(id);
     if (pin === undefined) return no("changed");
+    if (!wholeTime(at)) return no("not_now");
     change(browser);
-    browser.provenAt = at;
+    // Also the last use, whatever it was. When the clock was set back, the old one lies ahead of
+    // it and would ask for one proof after another.
+    browser.provenAt = browser.usedAt = at;
     this.#seal(next, browser, pin, this.#keys!.access);
     return this.#save(next) ? { ok: true, at } : no("database");
   }

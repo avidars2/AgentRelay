@@ -240,6 +240,19 @@ test("a service that starts again speaks first to a machine whose chats had a se
   await until(() => second.last("chat_state")?.ask, "its question");
 });
 
+test("a state that the other machine does not confirm is still sent again after an hour", slow, async t => {
+  const { f, line, iris, malloryId } = await lied(t);
+  await write(iris, malloryId, "Nobody confirms");
+  await until(() => line.asked().length === 1, "the text");
+  // From here on the other machine reads and says nothing.
+  const sent = counted(f);
+  f.time.advance(hour);
+  const before = sent.chat_state!;
+  assert.ok(before > 100, `${before} states in the hour`);
+  f.time.advance(31_000);
+  assert.ok(sent.chat_state! > before, "no state after the hour");
+});
+
 test("the end of a freeze comes after what the same state holds or takes back", slow, async t => {
   for (const [want, state] of [["hold", "queued"], ["recall", "failed"]] as const) {
     const { f, line, iris, irisName, mallory } = await lied(t);

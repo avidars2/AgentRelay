@@ -487,8 +487,12 @@ test("only proofs.ts makes a proof, and only the assembly creates a remote trans
   const naming = (what: RegExp) => [...new Set(places(what))];
   assert.deepEqual(naming(/\bcreateAccess\b/g), host("access", "api", "index"));
   const [assembly, remote] = [join("src", "dashboard", "assembly.ts"), join("src", "dashboard", "remote", "index.ts")];
-  assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), remote]);
-  assert.deepEqual(naming(/\bmayAct\b/gi), host("access", "index", "requests"));
+  // The sign-in of #49 is given the door. Its rule is the one of proofs.ts, and nothing calls it yet.
+  const signIn = join("src", "dashboard", "remote", "browsers.ts");
+  assert.deepEqual(naming(/\bRelayDoor\b/g), [...host("access", "index"), signIn, remote]);
+  assert.deepEqual(naming(/\bmayAct\b/gi), [...host("access", "index", "requests"), signIn]);
+  assert.deepEqual(readFileSync(join(root, signIn), "utf8").match(/.*\bmayAct\b.*/gi),
+    ["  const door = options.takeDoor({ mayAct: proofs.allows, history: true, heartbeatMs: beatMs });"]);
   const proofs = join("src", "dashboard", "remote", "proofs.ts");
   assert.deepEqual(naming(/\bProof\b/g), [...host("access", "requests"), proofs]);
   // The note is what the receipt keeps of one. A file that wrote one by hand would name it.

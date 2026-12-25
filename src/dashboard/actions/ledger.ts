@@ -82,6 +82,10 @@ function entry(row: Record<string, unknown>): AuditEntry {
   };
 }
 
+// The answer to a device action can name each chat that a choice was for. The only other
+// one that can pass 400 is that of removed trust in a machine with a very long name.
+const longest = (kind: IntentKind) => kind === "device" ? 4_000 : 400;
+
 // One row is both the receipt of an operation and its audit record. It is
 // written in the transaction of the action, so it exists exactly when the
 // action happened.
@@ -107,7 +111,7 @@ export function openLedger(db: DatabaseSync) {
           JSON.stringify({ ...redact(intent), result: done.result,
             // By name, so nothing else of a session can get in here.
             ...origin && { origin: { transport: origin.transport, session: origin.session,
-              ...origin.proven && { proven: { method: origin.proven.method, at: origin.proven.at } } } } }), done.summary.slice(0, 400));
+              ...origin.proven && { proven: { method: origin.proven.method, at: origin.proven.at } } } } }), done.summary.slice(0, longest(intent.kind)));
     },
 
     // Newest first. Pass the last seq of a page to read the page before it.

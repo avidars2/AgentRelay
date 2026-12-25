@@ -12,7 +12,7 @@ import { Identity } from "../src/wire.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
-import { joins, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
+import { joins, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
 import { own } from "./ar12-own-kit.js";
 import { marked, open } from "./ar12-own-liar-kit.js";
 import { chat, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
@@ -284,7 +284,7 @@ test("a message that woke past a limit does not do it again as long as it can wa
   says(first, "His");
   assert.equal((await at.answer()).end, "waiting");
   assert.equal(spent(f), 2);
-  f.time.advance(48 * hour - 10 * minute);
+  sleeps([f], 48 * hour - 10 * minute);
   assert.equal(roomAt(f), null);
   const line = await open(f, other);
   await line.inTime({ mark: first.mark });

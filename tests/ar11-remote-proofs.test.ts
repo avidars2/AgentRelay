@@ -109,7 +109,7 @@ test("a passkey signs a browser in, and what changed is stored and sealed", asyn
   assert.ok(result.ok && result.purpose === "sign_in");
   assert.deepEqual([result.at, result.holds(), result.send], [of.clock.now, true, { type: "proved", ref: begun.send.ref }]);
   // Nothing else in the row, and nothing that the seal of the pin covers.
-  assert.deepEqual(row(phoneId), { ...before, provenAt: of.clock.now, seal: row(phoneId).seal, passkey: { ...before.passkey!, counter: 8, backedUp: true } });
+  assert.deepEqual(row(phoneId), { ...before, provenAt: of.clock.now, usedAt: of.clock.now, seal: row(phoneId).seal, passkey: { ...before.passkey!, counter: 8, backedUp: true } });
   assert.equal(sealed(of, phoneId), true);
   assert.deepEqual(await of.restart(), { ok: true });
   assert.deepEqual([of.inside().length, of.state.browser(phoneId)!.provenAt], [2, result.at]);

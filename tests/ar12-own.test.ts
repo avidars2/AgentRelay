@@ -9,7 +9,7 @@ import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { hour, minute } from "./ar4-assembly-fixture.js";
 import { twoMachines } from "./ar4-assembly-text-kit.js";
 import { until } from "./ar4-devices-kit.js";
-import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, waits, write } from "./ar12-machines-kit.js";
+import { across, becomes, cut, freeze, joins, listed, meanwhile, openRoutes, sleeps, waits, write } from "./ar12-machines-kit.js";
 import { appears, closeRoutes, mark, markBoth, own, ownOf, unmark } from "./ar12-own-kit.js";
 import { chat, opId, route, settle, stateOf, tell, type Service } from "./ar12-text-kit.js";
 
@@ -605,8 +605,9 @@ test("a chat can answer his text also days later, and an answer without its text
   }
   const [first, second] = (await iris.call("inbox")).texts!;
   await becomes(host, "Second", "delivered");
-  // Longer than the names of other texts are kept.
-  for (const f of [host, away]) f.time.advance(80 * hour);
+  // Longer than the names of other texts are kept, and without the link that they crossed.
+  await cut(host, away, awayId);
+  sleeps([host, away], 80 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   // Each text that crosses clears what is old, on both computers.
   assert.equal((await write(sable, irisThere, "Of a chat")).error, undefined);
@@ -619,9 +620,9 @@ test("a chat can answer his text also days later, and an answer without its text
   const back = await chat(away, iris.identity);
   await meanwhile([host, away], () => ownOf(away, away.view().machines.find(item => !item.host)!.id).counts, "the marks");
   await back.call("reply", { opId: opId(), message: second!.message, text: "Without its text" });
-  const cut = () => away.view().messages.find(item => item.text === "Without its text")!.deliveries.find(item => item.agent.startsWith("operator@"))!;
-  await until(() => cut().state === "unsupported", "the end of it");
-  assert.match(cut().reason!, /You can read it here/);
+  const unnamed = () => away.view().messages.find(item => item.text === "Without its text")!.deliveries.find(item => item.agent.startsWith("operator@"))!;
+  await until(() => unnamed().state === "unsupported", "the end of it");
+  assert.match(unnamed().reason!, /You can read it here/);
   assert.equal(host.view().messages.some(item => item.text === "Without its text"), false);
 });
 
@@ -633,7 +634,8 @@ test("his text waits as long as the computer of its reader allows, up to 48 hour
   confirmed(await away.submit({ kind: "text_wait", hours: 48, failing: 0 }));
   await tell(host, irisThere, "For two days");
   await waits(away, "For two days");
-  for (const f of [host, away]) f.time.advance(40 * hour);
+  await cut(host, away, awayId);
+  sleeps([host, away], 40 * hour);
   await meanwhile([host, away], () => ownOf(host, awayId).counts && host.agent("Iris").state === "waiting", "the link");
   assert.equal(host.view().textWait!.hours, 2);
   await meanwhile([host, away], () => stateOf(host, "For two days").state === "queued", "what became of it");
