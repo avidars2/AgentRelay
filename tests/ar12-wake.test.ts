@@ -1,9 +1,11 @@
 // Waking idle chats (#62) on the assembled service: simulated connectors on the
 // private socket and a stand-in for the Codex program. No real client.
 import assert from "node:assert/strict";
+import processes from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
 import { join as path } from "node:path";
 import { test } from "node:test";
 import { notice } from "../src/connector/chat.js";
@@ -718,6 +720,44 @@ test("a failure that cannot be stored leaves the wake counted and the service ru
   lock.release();
   await settle(100);
   assert.deepEqual([counts(f, "Sable"), failures(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 0, 1]);
+  await who.reads();
+  assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
+});
+
+test("a program that cannot start, while that cannot be stored, leaves the wake counted and the service running", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const missing = path(f.stateDirectory, "no-such-program");
+  f.setup.codex = missing;
+  await f.restart();
+  const { who, id } = await join("Sable", codexHello("sable"));
+  // A chat that was just active is woken later, by a timer, so no request of the page is open then.
+  await who.reads();
+  await tell(f, id, "One");
+  const lock = lockOf(t, f), { spawn } = processes;
+  t.after(() => { processes.spawn = spawn; syncBuiltinESMExports(); });
+  // The wake is stored already when the program is started, and that it did not start comes
+  // before anything else that waits.
+  // Nothing but the missing program is ever started here.
+  let tries = 0;
+  processes.spawn = (() => {
+    tries++;
+    if (tries === 1) { lock.take(); setImmediate(lock.release); }
+    return spawn(missing, [], { stdio: "ignore", env: {} });
+  }) as typeof spawn;
+  syncBuiltinESMExports();
+  assert.equal(tries, 0);
+  const before = performance.now();
+  quiet(f);
+  await until(() => tries === 1, "the start");
+  await settle(100);
+  // It did try to write, for the three seconds that the store waits for a lock.
+  assert.ok(performance.now() - before > 2_000);
+  assert.deepEqual([counts(f, "Sable"), reported(f, "Sable").wakes!.lastHour], [{ "codex asked": 1 }, 1]);
+  // It is no second start for this message, also when the program may be tried again.
+  f.time.advance(11 * minute);
+  await settle(100);
+  assert.equal(tries, 1);
+  await codex.ran(0);
   await who.reads();
   assert.deepEqual(counts(f, "Sable"), { "codex read": 1 });
 });

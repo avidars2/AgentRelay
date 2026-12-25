@@ -257,8 +257,11 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
       if (closed) return;
       broken.set(program.program, clock() + tryAgainMs);
       running.delete(agent);
-      store.refuse(seq, reasons.program);
-      if (pass && pass.pays !== null) own.notWoken(pass.pays);
+      // As in failed() below. What cannot be stored leaves the wake asked and counted.
+      try {
+        store.refuse(seq, reasons.program);
+        if (pass && pass.pays !== null) own.notWoken(pass.pays);
+      } catch { return; }
       plan();
       changed();
       // It spent nothing, so another agent may have its place in the total.
