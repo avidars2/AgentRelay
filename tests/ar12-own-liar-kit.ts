@@ -26,8 +26,8 @@ export async function marked(t: TestContext) {
   await line.agree();
   return { f, other, line, iris, irisName: chatName(iris.id, other.id) };
 }
-export async function open(f: Service, other: Awaited<ReturnType<typeof liar>>) {
-  const line = await other.open();
+export async function open(f: Service, other: Awaited<ReturnType<typeof liar>>, from?: Parameters<typeof other.open>[0]) {
+  const line = await other.open(from);
   const states = () => line.own.filter(frame => frame.op === "own_state") as State[];
   const last = () => states().at(-1);
   const mine = token();

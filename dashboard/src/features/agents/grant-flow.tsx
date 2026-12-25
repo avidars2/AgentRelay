@@ -105,6 +105,7 @@ export function GrantFlow({ action, ...flow }: FlowOf<"grant">) {
             <li>The working session ends by itself after {span(durationMs)}. Being connected never extends it.</li>
             {becomesPrimary && <MessageLine seen={seen} role={role} next={null}
               name={shown === "This client" ? "this client" : shown} />}
+            {client.pausedBefore && <li>You had paused this chat before. The pause ends with this start.</li>}
             <li>No task is assigned and trust in the machine does not change.</li>
             <li>{approvalsEnd}</li>
             {place !== null && mine && <>

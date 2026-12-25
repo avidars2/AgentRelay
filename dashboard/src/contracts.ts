@@ -234,6 +234,9 @@ export type Client = {
   // The operator kept the last session of this chat, or of one with its name, on this
   // computer. A new session is kept as well unless he says otherwise.
   keptBefore?: true;
+  // The operator had paused this chat, and its last session ended since, but not because he
+  // revoked it. A new one that he starts is not paused.
+  pausedBefore?: true;
   // Null: it is connected, but said nothing about itself.
   claims?: Claims | null;
 };

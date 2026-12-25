@@ -182,7 +182,9 @@ export function createActionProvider(options: ActionOptions): ActionProvider & {
       // capabilities() refused these three already when nothing is injected.
       case "grant": {
         need(!intent.wake || waking, "unavailable", noWaking);
+        const paused = own?.pausedBefore(intent.clientId);
         const done = grant(step, intent, sessions!, db);
+        if (paused) done.summary += " You had paused this chat before, and the pause ended with this start.";
         if (intent.wake) setWake(done.target!, intent.wake, waking!);
         need(own || !intent.keepHere, "unavailable", noOwn);
         if (own?.keep({ session: done.target!, key: intent.clientId, name: intent.name, keepHere: intent.keepHere })) {
