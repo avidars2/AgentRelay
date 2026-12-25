@@ -64,6 +64,8 @@ test("a revoked agent holds no role and is never reachable, and an ended session
   expect(barrier(without, revoked)).toMatchObject({ never: true, short: "no working session" });
   const ended = { ...flint, session: { expires: view.now, paused: false } };
   expect(barrier(view, ended)).toEqual({ never: true, short: "working session ended", text: `Cannot receive messages. ${held.ended}` });
+  // Only a guest has a text session to connect again.
+  for (const kind of ["client", "remote"] as const) expect(barrier(view, { ...ended, kind })!.text).toBe(`Cannot receive messages. ${held.over}`);
   // What the client cannot do comes first. No session changes that.
   expect(barrier(view, { ...ended, messaging: { available: false, reason: "No inbox." } }))
     .toEqual({ never: true, short: "cannot receive messages", text: "Cannot receive messages. No inbox." });

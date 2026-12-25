@@ -889,6 +889,13 @@ test("a retry of a confirmed text is refused when another agent would read it no
   await user.click(tick());
   await user.click(dialog().getByRole("button", { name: /^Send to/ }));
   await user.click(await dialog().findByRole("button", { name: "Close" }));
+  // Neither the list nor the notice repeats a part of it.
+  const named = "A message that looks like it holds a secret, to Orchestrator role";
+  const row = () => rows()[0]!;
+  const quoted = () => [row(), notices()].some(area => area.outerHTML.includes(token.slice(0, 12)));
+  expect(row()).toHaveTextContent(named);
+  expect(within(notices()).getByRole("article", { name: /A message that looks like it holds a secret, to/ })).toBeVisible();
+  expect(quoted()).toBe(false);
   const { version, policyVersion } = await preview.snapshot();
   await act(async () => { await preview.submit({ kind: "role", agentId: "sable", role: "orchestrator", primary: true,
     policyVersion, operationId: "moved", expectedVersion: version }); });
@@ -898,6 +905,8 @@ test("a retry of a confirmed text is refused when another agent would read it no
   expect(await outcomes(sent)).toMatchObject([{ status: "denied", code: "stale" }]);
   expect(await within(composer()).findByRole("alert")).toHaveTextContent("Who would read this message changed since you confirmed it. Look again at who gets it, then confirm it again.");
   expect((await preview.snapshot()).messages.some(message => message.text.includes(token))).toBe(false);
+  expect(row()).toHaveTextContent(/^A message that looks like it holds a secret, to .*Not sent\./);
+  expect(quoted()).toBe(false);
   // The draft is still there, and the dialog names the new one without a tick.
   expect(field()).toHaveValue(`Use ${token} once.`);
   await user.click(sendButton());

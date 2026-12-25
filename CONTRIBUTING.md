@@ -29,7 +29,7 @@ required upstream. The exception ends with #21.
 
 Claude Code contributors should also read the
 [Claude Code guide](docs/handoffs/claude-code.md) on upstream main,
-even if the session began outside the clone.
+even if the chat began outside the clone.
 
 Use the contributor's existing authorization for the whole active session.
 Do not ask again at every claim, test, commit, fork push or PR. Repository
@@ -135,8 +135,8 @@ Stop on conflicting scope and ask the owner. Do not silently change risk.
 - Decide routine details, record reversible design choices, and ask about
   architecture, permissions, scope, security and cost before acting.
 - Run checks and self-review, including the
-  [writing check](AGENTS.md#writing) for prose. Request a fresh review by another agent
-  session or developer on the exact diff. Use approved tools and data only.
+  [writing check](AGENTS.md#writing) for prose. Request a fresh review by another agent's
+  chat or a developer on the exact diff. Use approved tools and data only.
   Resolve findings and verify fixes. If unavailable, open a **draft** PR
   documenting the missing review and move to independent work. Do not
   integrate unreviewed work or approve your own change.
