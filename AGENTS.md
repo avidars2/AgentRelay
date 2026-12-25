@@ -8,9 +8,9 @@ The [interview](docs/design-interview.md) records Avi's decisions.
 ## Scope and authority
 
 - Avi approves milestones individually through AR2. This repository’s primary orchestrator
-  coordinates and verifies. A dedicated Astra 6.3 session built AR1.
+  coordinates and verifies. A dedicated Astra 6.3 chat built AR1.
   Preserve the specified model. Report unavailable capabilities or missing
-  evidence. Never silently substitute another session or model.
+  evidence. Never silently substitute another chat or model.
 - Check the current branch, HEAD and dirty paths. Preserve existing work.
   Limit edits and commits to the authorized slice. Report what changed,
   what was tested, remaining risks and the commit ID when applicable.
