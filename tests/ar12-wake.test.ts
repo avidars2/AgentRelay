@@ -669,3 +669,26 @@ test("the waking of a managed guest cannot be set", slow, async t => {
   if (message !== undefined) assert.match(message, /managed guest/);
   assert.deepEqual([reported(f, "Neon").wake, reported(f, "Neon").reach], [null, null]);
 });
+
+test("a Codex chat that leaves before its quiet time is over leaves no timer that fires again and again", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  // It called just now, so the service plans to look again in 20 seconds.
+  await who.call("agents");
+  await tell(f, id, "One");
+  await settle();
+  await who.leave();
+  await settle();
+  const { timers } = f.time, set = timers.set;
+  t.after(() => { timers.set = set; });
+  let planned = 0;
+  timers.set = (run, ms) => { if (ms <= 1) planned++; return set(run, ms); };
+  f.time.advance(20_000);
+  f.time.advance(1_000);
+  assert.equal(planned, 0);
+  timers.set = set;
+  // It is woken all the same when it is back.
+  await codex.ran(0);
+  await chat(f, who.identity, codexHello("sable"));
+  await codex.ran(1);
+});

@@ -1,15 +1,16 @@
 // How the service finds the Codex program that wakes a chat (#62). Everything is
 // in temporary folders, with stand-ins. No real Codex is looked for or started.
+import { nodeFolder } from "./no-client.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type Found } from "../src/dashboard/wake/programs.js";
+import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type FindCodex, type Found } from "../src/dashboard/wake/programs.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -52,6 +53,27 @@ function place(t: TestContext) {
       home, platform, arch: "arm64", written });
   return { home, put, extension, npm, look };
 }
+
+test("no search from this test process can reach a real client", () => {
+  assert.notEqual(homedir(), userInfo().homedir);
+  assert.deepEqual([process.env.PATH, fs.readdirSync(nodeFolder), fs.readdirSync(homedir())], [nodeFolder, [process.platform === "win32" ? "node.exe" : "node"], []]);
+  assert.deepEqual(findCodex({ written: [] }), { programs: [], refused: [], path: nodeFolder, ...process.platform === "win32" && { unchecked: true } });
+  // The two ways around the folders above. See no-client.ts.
+  for (const file of fs.readdirSync("src/dashboard/wake")) assert.doesNotMatch(readFileSync(join("src/dashboard/wake", file), "utf8"), /execPath|argv0|userInfo/, file);
+});
+
+test("no program is taken from the checkout of AgentRelay, wherever the service was started", slow, t => {
+  // Beside the test home, so it goes with it. The other tests have their home folder in the
+  // checkout, which then does not count. So this one has a home folder elsewhere, and works there.
+  const folder = mkdtempSync(join(dirname(nodeFolder), "checkout-"));
+  writeFileSync(join(folder, "codex"), "", { mode: 0o755 });
+  const { home } = place(t), before = process.cwd();
+  t.after(() => process.chdir(before));
+  process.chdir(home);
+  const options = { env: { PATH: folder }, home };
+  assert.deepEqual(findCodex(options).programs, []);
+  assert.deepEqual(findCodex({ ...options, written: [] }).programs.map(item => item.program), [join(folder, "codex")]);
+});
 
 test("the program on the PATH comes first, then that of the newest Codex extension, each with its version", slow, t => {
   const { look, extension, npm, put } = place(t);
@@ -361,7 +383,7 @@ const used = (f: Service, name: string) => (f.agent(name) as unknown as Agent).w
 // Two programs, and a finder that a test can change.
 function two(t: TestContext) {
   const [first, second] = [fakeCodex(t), fakeCodex(t)];
-  const found: Found = { refused: [], path: dirname(process.execPath), programs: [
+  const found: Found = { refused: [], path: nodeFolder, programs: [
     { program: first.program, from: "path", version: "0.179.0" }, { program: second.program, from: "vscode", version: "0.180.0-alpha.5.1" }] };
   return { first, second, now: { found }, all: found };
 }
@@ -492,7 +514,7 @@ function planted(t: TestContext) {
   const program = put("tools/codex", readFileSync(real.program, "utf8").replace(/^.*\n/, "#!/usr/bin/env node\n"));
   const plant = (path: string) => put(path, `#!/bin/sh\necho ran >> "${log}"\n`);
   plant("work/bin/node");
-  const path = [join(home, "work/bin"), dirname(program), dirname(process.execPath)].join(delimiter);
+  const path = [join(home, "work/bin"), dirname(program), nodeFolder].join(delimiter);
   const found: Found = { refused: [], path, written: [], programs: [{ program, from: "path", version: null }] };
   return { home, real, program, found, plant, ran: () => existsSync(log) };
 }
@@ -505,7 +527,7 @@ test("a found program is not run by a node from the folder of a chat, also after
   await tell(f, sable.id, "One");
   await real.ran(1);
   assert.equal(ran(), false);
-  assert.ok(!real.runs()[0]!.env.PATH!.includes("work"));
+  assert.ok(!real.runs()[0]!.env.PATH!.split(delimiter).some(folder => folder.startsWith(join(home, "work"))));
   const iris = await joins("Iris", says("iris"), "reviewer");
   await sable.who.leave();
   quiet(f);
@@ -543,7 +565,7 @@ test("a named script takes node from no written folder, also when no chat has na
   await tell(f, sable.id, "Two");
   await real.ran(2);
   assert.equal(ran(), false);
-  assert.equal(real.runs()[1]!.env.PATH, dirname(process.execPath));
+  assert.equal(real.runs()[1]!.env.PATH, nodeFolder);
   // Without the real one nothing is started.
   process.env.PATH = found.path!.split(delimiter).slice(0, 2).join(delimiter);
   f.time.advance(minute);
@@ -846,4 +868,40 @@ test("known limit: 32 folders of a chat are kept, the first ones, so a later one
   quiet(f);
   await tell(f, iris.id, "Two");
   await until(ran, "the program in the 33rd folder");
+});
+
+for (const name of [undefined, "codex"]) test(`the search stops at a program on the PATH that the folder of a chat blocks, and wakes nobody, ${name ? "also with a plain name" : "by default"}`, slow, async t => {
+  // The order of the PATH protects too: whoever says a folder, or works there, brings no later program into use.
+  const { home, real, program, plant, ran } = planted(t);
+  plant("later/codex");
+  const path = [dirname(program), join(home, "later"), nodeFolder].join(delimiter);
+  const { f, join: joins } = await desk(t, "", real, codexNamed(name, { env: { PATH: path }, home, written: [] }) as FindCodex);
+  const iris = await joins("Iris", says("iris"), "reviewer");
+  await joins("Sable", says("sable", undefined, dirname(program)));
+  quiet(f);
+  await tell(f, iris.id, "One");
+  // Also when the service has looked again.
+  f.time.advance(10 * minute);
+  await settle(200);
+  await real.ran(0);
+  assert.equal(ran(), false);
+  assert.match(wayOf(f, "Iris").reason!, /in a folder where a chat works or has worked/);
+  assert.deepEqual(search(f)!.programs.map(item => [item.program, item.blockedBy]), [[program, [dirname(program)]]]);
+  assert.equal(used(f, "Iris"), undefined);
+});
+
+test("what the page says of a program is not from an earlier time when the same chats worked in the same folders", slow, async t => {
+  const { home, put } = place(t);
+  const runner = put("tools/runner"), program = put("tools/codex", `#!${runner}\n`);
+  const { f, join: joins } = await desk(t, "", fakeCodex(t), () => ({ programs: [{ program, from: "named", version: null }], refused: [], path: dirname(runner), written: [] }));
+  // No Codex chat, so nothing looks for the programs again.
+  const hello = (name: string) => ({ client: "claude-code", wake: { route: "claude-code", session: name }, folder: join(home, name) });
+  await joins("Sable", hello("a"));
+  const iris = await joins("Iris", hello("b"), "reviewer");
+  assert.equal(search(f)!.programs.length, 1);
+  await iris.who.leave();
+  chmodSync(runner, 0o777);
+  await chat(f, iris.who.identity, hello("b"));
+  assert.deepEqual(search(f)!.programs, []);
+  assert.match(search(f)!.refused[0]!.why, /could be changed by somebody else/);
 });
