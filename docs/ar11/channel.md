@@ -7,12 +7,13 @@ dashboard service. A relay forwards every byte and can read none of the content.
 Follow the [AR11 brief](../milestones/AR11.md) and the
 [decision record](../adr/0003-remote-operator-access.md).
 
-Nothing in the product uses this yet. There are this document, the shared values in
+The product cannot use this yet. There are this document, the shared values in
 [`channel.ts`](../../dashboard/src/live/contracts/channel.ts), the
-[test vectors](#test-vectors), the code of both ends without a network, and the relay: the
-browser's end in `dashboard/src/live/remote/`, the service's in `src/dashboard/remote/` and the
-relay in `relay/`. The relay can run [as its own app](#the-relay-as-its-own-app). No code joins the
-two ends to it yet, and nothing in the product starts it.
+[test vectors](#test-vectors), the code of both ends without a network, the relay, and the page's
+side: the browser's end and the page's connection are in `dashboard/src/live/remote/`, the service's
+end is in `src/dashboard/remote/` and the relay in `relay/`. The relay can run
+[as its own app](#the-relay-as-its-own-app). A page that a relay serves connects by itself, but only
+with the record of an enrolment, and nothing makes one yet.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).
@@ -676,6 +677,32 @@ The relay's WebSocket server offers no extension and accepts none, because both 
 close when one was agreed. Its own limit for a message is one byte above the relay's, 33,814 for a
 browser and 65,541 for a service, so that the relay decides and the close code is the one
 [below](#close-codes) and not the 1009 of a library.
+
+### What the page does around the channel
+
+These rules are the page's own. The service and the relay see only their effect.
+
+- It makes no connection inside a frame of another page, and none without the record of an
+  enrolment.
+- It takes the address of the relay and the workspace ids from the two tags of the page only, and
+  checks both again. The address is `wss://` with a host name and perhaps a port. `ws://` is
+  allowed for `localhost` and `127.0.0.1` alone. The workspace of the record must be one of the ids.
+- It gives a WebSocket 10,000 ms to open. The 10,000 ms of the handshake begin after that. If the
+  relay answered with another name than `agentrelay.channel.1`, the page ends the connection before
+  it sends a byte.
+- After every end it connects again. The wait is 1,000 ms, doubles with each end up to 60,000 ms,
+  and a random part of up to half is added. It begins at 1,000 ms again after a channel was open for
+  60,000 ms. No close code and no status of an answer changes this.
+- After five attempts in a row whose first view missed the deadline or the bound of an age, the page
+  stops until the operator asks again. It counts them by its own clocks. A view that was there for
+  60,000 ms sets the count back.
+- What it has sent and what has no answer yet is at most 262,144 bytes, sealed. A text that has no
+  answer of its own counts until a `seen` covers it. Above that the page sends nothing and says so.
+- When the socket closes less than 500 ms after a message came, the page waits until these 500 ms
+  are over before it takes the end, so that a sealed goodbye can still be opened. It sends nothing
+  in that time.
+- A text that it does not know ends the connection. So does an answer to nothing that it asked, and
+  a change of a view before the first view of this connection.
 
 ## Between relay and service
 

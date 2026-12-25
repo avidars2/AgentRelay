@@ -461,8 +461,11 @@ export function openTransport(store: ViewStore, storage: () => Storage = () => s
   };
 }
 
-export function connectWorkspace(): LiveSource {
+// A relay writes its address into the page that it serves. Only such a page loads the code of
+// the sealed channel. Whatever else the tag says is checked there, and never leads back here.
+export function connectWorkspace(): LiveSource | Promise<LiveSource> {
   const store = ticking(createViewStore());
-  const source = openTransport(store);
-  return { ...source, close() { source.close(); store.stop(); } };
+  const whole = (source: LiveSource): LiveSource => ({ ...source, close() { source.close(); store.stop(); } });
+  return document.querySelector("meta[name=agentrelay-relay]")
+    ? import("./remote/source").then(({ openRemote }) => whole(openRemote(store))) : whole(openTransport(store));
 }

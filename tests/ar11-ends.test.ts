@@ -1095,10 +1095,12 @@ function forbidden(file: string, source: string, allowed: string[]) {
   return [...named(code).map(name => resolved(file, name)).filter(name => !allowed.includes(name)), ...(code.match(words) ?? [])];
 }
 
-test("the two ends import nothing else of the product, and nothing imports them yet", () => {
+test("the two ends import nothing else of the product, and only the live source of a remote page imports one", () => {
   const browserEnd = ["seal.ts", "channel.ts"].map(name => join("dashboard", "src", "live", "remote", name));
   const serviceEnd = ["seal.ts", "channel.ts"].map(name => join("src", "dashboard", "remote", name));
   const shared = ["channel.ts", "ends.ts"].map(name => join("dashboard", "src", "live", "contracts", name));
+  // What joins the browser's end to a WebSocket and to the record of the browser.
+  const pageSource = ["source.ts", "keys.ts"].map(name => join("dashboard", "src", "live", "remote", name));
   const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => join(folder, file)));
   assert.ok(files.length > 100);
@@ -1108,7 +1110,8 @@ test("the two ends import nothing else of the product, and nothing imports them 
     const allowed = [...own, ...shared, ...(own === serviceEnd ? ["node:crypto"] : [])];
     if (own.length) assert.deepEqual(forbidden(file, source, allowed), [], file);
     else if (!/remote.*\.test\.ts$/.test(file)) {
-      assert.deepEqual(named(source).map(name => resolved(file, name)).filter(name => [...browserEnd, ...serviceEnd].includes(name)), [], file);
+      const others = pageSource.includes(file) ? serviceEnd : [...browserEnd, ...serviceEnd];
+      assert.deepEqual(named(source).map(name => resolved(file, name)).filter(name => others.includes(name)), [], file);
       assert.doesNotMatch(source, /BrowserSeams|ServiceSeams/, file);
     }
   }

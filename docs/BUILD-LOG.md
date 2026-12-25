@@ -1321,3 +1321,51 @@ Conditions for step 8:
 - Try the container file, a proxy with TLS, and a real host.
 
 Next permitted step: the merge of this one into the epic.
+
+## 2026-12-25 · AR11.3 step 6: the page's side of the sealed channel
+
+Scope: step 6 of #48, on `feat/ar11-step6-browser-side` for `epic/ar11`. A page that a relay serves now
+connects through the sealed channel, shows the view and hands actions over. It needs the record of an
+enrolment, which nothing makes before #49. The service's link to the relay is step 5.
+
+- `remote/keys.ts` reads the record of the browser from IndexedDB. It writes nothing, makes no key and
+  leaves no empty database behind. A record whose private key can be exported is refused.
+- `remote/source.ts` is the live source over the channel. It has the start with its checks, connecting
+  again, the bound of 262,144 bytes, taking an action back after 20 seconds (10 for a freeze and a
+  pause), the states and all texts that the operator can read.
+- `transport.ts` chooses it when the page has the tag of a relay. It is a file of its own in the build,
+  and the local page does not load it.
+- For the frames of #49 there is one listener. Without it such a frame ends the connection.
+- The protocol document has a new section, "What the page does around the channel".
+
+Found while building: a sealed goodbye that comes right before the socket closes was lost, because opening
+a frame takes a moment. The page now waits up to 500 ms for it. An action that was being sealed while the
+tab slept could leave late, so there is a last look at the clocks before a frame leaves.
+
+The test of step 2 that nothing imports the two ends now allows `source.ts` and `keys.ts` to import the
+browser's end. The service's end is still forbidden to every page.
+
+The full root suite passed, 1,628 of 1,628, with 407 of `ar11`. The dashboard has 1,214 unit tests, 60 of them for this
+step, and all passed. Nine browser tests passed in Playwright's headless Chromium 161, on the built page with
+the relay's own policy. Both typechecks and the build are clean. An earlier full run found two mistakes of this step
+against tests of the structure, a test kit in the page's folder and a field named like the door of the relay. Both
+were changed in this step and the tests stayed. In that run one test of `ar12-own.test.ts` also failed after 112
+seconds. It passed with its file alone and in the last run.
+
+In a copy, 103 protections were taken out one by one. Tests catch 95. Tests were extended or added for ten of
+these, and one is caught by a browser test alone. The other eight have a second protection or change nothing that can be seen.
+
+Not run: Safari, Firefox, an iPhone, a real relay with this page, and a slow line.
+
+### For later steps
+
+1. The page has no state for "updating" and none for "waiting for the view". Both are "reconnecting" with
+   the cause `view`, so the page offers no action while it updates. #50 decides what it shows.
+2. The bar and the gate still have texts that say "on this computer" or name the terminal. They are the
+   local page's.
+3. After a sealed goodbye such as `locked` the source clears its view. The app keeps a copy of its own,
+   which #49 has to cover.
+4. A dialog adds a style to the page that the policy stops. The relay's page showed it, and the local
+   service has the same rule for styles. The dialog works. The style should keep the page behind from scrolling, and whether it now scrolls was not tried.
+
+Next permitted step: the reviews of this step, then its merge into the epic.
