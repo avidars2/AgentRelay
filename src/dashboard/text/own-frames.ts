@@ -36,7 +36,8 @@ export const ownFrame = z.discriminatedUnion("op", [
     // Every chat of the sender that the receiver should know, by its name on the link.
     grants: z.array(z.object({ chat: key, name: z.string().regex(/^[^\p{C}]+$/u).max(nameLength).nullable(), role, tier, left,
       paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
-    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2) }),
+    routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2)
+      .refine(items => new Set(items.map(({ from, to }) => `${from} ${to}`)).size === items.length) }),
   // A text of the operator to a chat of the receiver (from null), or the answer of
   // a chat of the sender to such a text (to null). The answer names its text.
   z.object({ op: z.literal("own_text"), v: z.literal(1), id: key, from: key.nullable(), to: key.nullable(), text,

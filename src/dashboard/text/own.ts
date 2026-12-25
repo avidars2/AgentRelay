@@ -43,6 +43,8 @@ export type MirroredSessions = {
   start(tx: OperatorConsole, request: { fingerprint: string; machine: string; name: string | null; role: Role; tier: Tier; ttlMs: number }): string;
   setEnd(session: string, expires: number): void;
   setName(session: string, name: string | null): void;
+  // For one that has just started.
+  pause(session: string): void;
 };
 type Content = Pick<OwnState, "mark" | "yours" | "routes"> &
   { grants: (Omit<Grant, "left"> & { expires: number })[] | null };
@@ -59,6 +61,8 @@ type Link = {
 type Peer = { machine: string; mine: string; theirs: string; routes: string };
 type Row = { key: string; machine: string; chat: string; session: string | null; tier: Tier; choice: Tier | null; home: Tier;
   paused: number; refused: number };
+// What he set here for a chat that has no session here now.
+type Aside = { key: string; machine: string; lowered: number; held: number };
 // The last choice for a chat of this computer, by its key. joined: the name it joined
 // with. kept: 0 when he said otherwise for this key, which wins over its name.
 type Kept = { key: string; session: string; name: string; joined: string | null; kept: number };
@@ -94,12 +98,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   // peers: computers where both marks were seen, mine and theirs, with the limits
   // that it told last. chats: sessions here that home keeps. tier: what was set here
   // last. choice: what the operator set here instead. refused: he revoked it here.
+  // aside: he lowered it to tier A here, or paused it, and it has no session here now.
   // kept: chats of this computer that no other one is told of, by their keys, so that
   // the choice is still known when such a chat gets a new session. lifts: messages from
   // there that lifted a limit, and when last. woke: it cannot wake past a limit again.
   db.exec(`CREATE TABLE IF NOT EXISTS dash_own_peers (machine TEXT PRIMARY KEY, mine TEXT NOT NULL, theirs TEXT NOT NULL, routes TEXT NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_chats (key TEXT PRIMARY KEY, machine TEXT NOT NULL, chat TEXT NOT NULL, session TEXT UNIQUE, tier TEXT NOT NULL,
       choice TEXT, home TEXT NOT NULL, paused INTEGER NOT NULL, refused INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS dash_own_aside (key TEXT PRIMARY KEY, machine TEXT NOT NULL, lowered INTEGER NOT NULL, held INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_kept_keys (key TEXT PRIMARY KEY, session TEXT NOT NULL, name TEXT NOT NULL, joined TEXT, kept INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_lifts (message TEXT PRIMARY KEY, at INTEGER NOT NULL, woke INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS dash_own_settings (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), restarts INTEGER);`);
@@ -115,8 +121,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   const allKept = db.prepare("SELECT * FROM dash_own_kept_keys");
   const addKept = db.prepare("INSERT OR REPLACE INTO dash_own_kept_keys VALUES (?, ?, ?, ?, ?)");
   const dropKept = db.prepare("DELETE FROM dash_own_kept_keys WHERE key = ?");
-  const forgetRefused = db.prepare("DELETE FROM dash_own_chats WHERE machine = ? AND refused = 1");
+  const forgetAll = ["dash_own_chats", "dash_own_aside"].map(table => db.prepare(`DELETE FROM ${table} WHERE machine = ?`));
+  const allAside = db.prepare("SELECT * FROM dash_own_aside");
+  const addAside = db.prepare("INSERT OR REPLACE INTO dash_own_aside VALUES (?, ?, ?, ?)");
+  const dropAside = db.prepare("DELETE FROM dash_own_aside WHERE key = ?");
   const keyOf = db.prepare("SELECT fingerprint, tier FROM task_grants WHERE session = ?");
+  const pausedHere = db.prepare("SELECT 1 FROM dash_sessions WHERE session = ? AND paused = 1");
   const setting = db.prepare("SELECT restarts FROM dash_own_settings");
   const setSetting = db.prepare("UPDATE dash_own_settings SET restarts = ?");
   const forgetLifts = db.prepare("DELETE FROM dash_own_lifts WHERE at <= ?");
@@ -132,14 +142,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
 
   // The stored rows, asked for with each text and each view, so they are read only
   // after a change. stored() makes one, and reads them again also when it failed.
-  type Facts = { peers: ReadonlyMap<string, Peer & { rules: OwnState["routes"] }>; rows: Row[]; bySession: ReadonlyMap<string | null, Row>; kept: Kept[]; keptSessions: ReadonlySet<string>; restarts: number | null };
+  type Facts = { peers: ReadonlyMap<string, Peer & { rules: OwnState["routes"] }>; rows: Row[]; bySession: ReadonlyMap<string | null, Row>; kept: Kept[]; aside: ReadonlyMap<string, Aside>; keptSessions: ReadonlySet<string>; restarts: number | null };
   let read: Facts | null = null;
   function facts(): Facts {
     if (read) return read;
     const rows = allRows.all() as Row[];
     const kept = allKept.all() as Kept[];
     return read = { peers: new Map((allPeers.all() as Peer[]).map(peer => [peer.machine, { ...peer, rules: JSON.parse(peer.routes) as OwnState["routes"] }])),
-      rows, bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
+      rows, aside: new Map((allAside.all() as Aside[]).map(row => [row.key, row])), bySession: new Map(rows.map(row => [row.session, row])), kept, keptSessions: new Set(kept.filter(row => row.kept).map(row => row.session)), restarts: setting.get()!.restarts as number | null };
   }
   const rowOf = (session: string) => facts().bySession.get(session);
   const isKept = (session: string) => facts().keptSessions.has(session);
@@ -304,14 +314,26 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     read = null;
     saveRow.run(row.key, row.machine, row.chat, row.session, row.tier, row.choice, row.home, row.paused, row.refused);
   };
-  // A revoke holds for the pairing that it was made under. Without trust the operator
+  // Keeps what he set here for a chat whose session here ends, also for one that he started
+  // himself. Call it before the revoke. Never a tier C: he confirms it again.
+  function setAside(machine: string, session: string) {
+    const grant = keyOf.get(session), row = rowOf(session);
+    if (!grant) return;
+    const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A";
+    const held = pausedHere.get(session) !== undefined;
+    read = null;
+    // What he chose last counts.
+    dropAside.run(grant.fingerprint!);
+    if (lowered || held) addAside.run(grant.fingerprint!, machine, Number(lowered), Number(held));
+  }
+  // A revoke holds for the pairing that it was made under, and so does what is set aside. Without trust the operator
   // has to pair again, which only he can do, and that is a new start for its chats.
   function forgetUnpaired() {
-    const machines = new Set(facts().rows.filter(row => row.refused).map(row => row.machine));
+    const machines = new Set([...facts().rows, ...facts().aside.values()].map(row => row.machine));
     if (!machines.size) return;
     const trust = new Map(devices.list().map(item => [item.id, item.trust]));
     for (const machine of machines) {
-      if (!["paired", "changed"].includes(trust.get(machine) ?? "")) stored(() => forgetRefused.run(machine));
+      if (!["paired", "changed"].includes(trust.get(machine) ?? "")) stored(() => { for (const forget of forgetAll) forget.run(machine); });
     }
   }
 
@@ -319,6 +341,7 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   function end(machine: string) {
     stored(tx => {
       const ids = sessionsOf(machine);
+      for (const session of ids) setAside(machine, session);
       for (const session of ids) tx.run({ op: "revoke", session });
       forgetChats.run(machine);
       dropPeer.run(machine);
@@ -367,6 +390,8 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
         if (wanted.has(key) || row.refused) continue;
         // Its session at home is over for good, or it is kept there from now on.
         if (row.session !== null && rules.grantOf(row.session)) {
+          // Home can name it again: a full list leaves chats out too.
+          setAside(machine, row.session);
           changes();
           tx.run({ op: "revoke", session: row.session });
           note(null, "its working session ended here, because it ended there.");
@@ -384,10 +409,14 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
           const byHand = rules.grantOfKey(key);
           // The operator here started one himself. It is his while it lasts.
           if (left < 1_000 || (byHand && byHand.expires > tx.now) || !may()) continue;
-          const tier = lower(grant.tier, "B");
+          if (byHand) setAside(machine, byHand.session);
+          const aside = facts().aside.get(key);
+          const tier = lower(grant.tier, aside?.lowered ? "A" : "B");
           const session = sessions.start(tx, { fingerprint: key, machine, name, role, tier, ttlMs: left });
-          save({ key, machine, chat, session, tier, choice: null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
-          note(name, `it has a working session here now, as supporting ${role}, tier ${tier}.${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
+          if (aside?.held) sessions.pause(session);
+          if (aside) dropAside.run(key);
+          save({ key, machine, chat, session, tier, choice: aside?.lowered ? "A" : null, home: grant.tier, paused: Number(grant.paused), refused: 0 });
+          note(name, `it has a working session here now, as supporting ${role}, tier ${tier}.${aside?.held ? " You had paused it here, so it is paused." : ""}${refusedName ? " Its name there is not used, because it could be read as the operator." : ""}`);
           continue;
         }
         const { session } = row;
@@ -528,6 +557,12 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     notWoken(message: string) { forgetWoke.run(message); },
     roomAt,
 
+    // He removes the mark here, and these sessions of its chats end with it.
+    leave(machine: string, ids: string[]) {
+      for (const session of ids) setAside(machine, session);
+      unsettled();
+      return ids;
+    },
     // For the operator's actions, inside their transaction.
     setRestarts(perHour: number | null) {
       setSetting.run(perHour);

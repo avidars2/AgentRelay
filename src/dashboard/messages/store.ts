@@ -78,10 +78,11 @@ export const lapsedOnce = "Not sent. It waited longer than a text may wait. Send
 const lapsedBefore = "Not sent. It waited longer than two hours. Send it again if it still applies.";
 const problem = "('failed', 'unsupported', 'unknown')";
 // Waiting text for a role: addressed to the role, or the orchestrator's copy.
-const forRole = `message IN (SELECT seq FROM dash_messages
-  WHERE (json_extract(address, '$.kind') = 'role' AND json_extract(address, '$.role') = ?2 AND copy = 0)
-    OR (copy = 1 AND ?2 = 'orchestrator'))`;
-const ofRole = `state = 'queued' AND agent = ?1 AND ${forRole}`;
+const forRole = `(CASE WHEN copy = 1 THEN ?2 = 'orchestrator' ELSE (SELECT json_extract(address, '$.kind') = 'role'
+  AND json_extract(address, '$.role') = ?2 FROM dash_messages WHERE seq = message) END)`;
+// The first term lets SQLite use the partial index, so settled rows cost nothing.
+const isQueued = "state IN ('queued', 'sent') AND state = 'queued'";
+const ofRole = `${isQueued} AND agent = ?1 AND ${forRole}`;
 // The same rule for one row d of message m: the role, or null for any other text.
 const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
   WHEN json_extract(m.address, '$.kind') = 'role' THEN json_extract(m.address, '$.role') END`;
@@ -90,7 +91,6 @@ const roleOf = `CASE WHEN d.copy = 1 THEN 'orchestrator'
 export const ownOperation = (machine: string, id: string) => `own:${machine}:${id}`;
 export const originOf = (operation: string) => /^own:([a-f0-9]{32}):/.exec(operation)?.[1] ?? null;
 const origin = "CASE WHEN m.operation LIKE 'own:%' THEN substr(m.operation, 5, 32) END AS origin";
-// The first term lets SQLite use the partial index, so settled rows cost nothing.
 const queued = "d.state IN ('queued', 'sent') AND d.state = 'queued'";
 
 // Also for a transport that reads what became of its texts and is built first.
@@ -157,7 +157,7 @@ export function openStore(db: DatabaseSync) {
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} AND m.at < ?`);
   const expire = prepare(`UPDATE dash_deliveries AS d SET state = 'failed', reason = ?1, changed = ?2
     WHERE ${queued} AND (SELECT at FROM dash_messages WHERE seq = d.message) < ?3`);
-  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, m.at, ${roleOf} AS role, ${origin} FROM dash_deliveries d
+  const waitingRoutes = prepare<WaitingRoute>(`SELECT d.message, d.agent, d.copy, m.sender, m.at, ${roleOf} AS role, ${origin} FROM dash_deliveries d INDEXED BY dash_deliveries_open
     JOIN dash_messages m ON m.seq = d.message WHERE ${queued} ORDER BY d.message, d.position`);
   // Handed over and not confirmed, by age. A replaced text is not worth reading twice.
   const unread = "FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message WHERE d.agent = ? " +
@@ -169,26 +169,26 @@ export function openStore(db: DatabaseSync) {
     FROM dash_deliveries d JOIN dash_messages m ON m.seq = d.message
     WHERE d.state = 'failed' AND d.reason IN (?, ?, ?) AND m.sender <> 'operator' GROUP BY d.agent`);
   const waitingAgents = prepare<{ agent: string }>(
-    "SELECT DISTINCT agent FROM dash_deliveries WHERE state = 'queued' ORDER BY agent");
+    `SELECT DISTINCT agent FROM dash_deliveries WHERE ${isQueued} ORDER BY agent`);
   const move = prepare(`UPDATE dash_deliveries SET state = ?, reason = ?, request = ?, changed = ?
     WHERE message = ? AND agent = ?`);
   const explain = prepare(`UPDATE dash_deliveries SET reason = ?1, changed = ?2
-    WHERE state = 'queued' AND (?3 IS NULL OR agent = ?3) AND reason IS NOT ?1`);
+    WHERE ${isQueued} AND (?3 IS NULL OR agent = ?3) AND reason IS NOT ?1`);
   const lose = prepare(`UPDATE dash_deliveries SET state = 'unknown', reason = ?, changed = ?
-    WHERE state = 'sent'`);
+    WHERE state IN ('queued', 'sent') AND state = 'sent'`);
   const supersede = prepare(`UPDATE dash_messages SET superseded_by = ?1 WHERE task = ?2 AND seq < ?1
     AND kind IN ('instruction', 'correction') AND superseded_by IS NULL
     AND (?3 = 'operator' OR sender = ?3 OR (?4 = 1 AND sender <> 'operator'))`);
   const takeBack = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
     WHERE state = 'queued' AND message = ?`);
   const withdraw = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?, changed = ?
-    WHERE state = 'queued' AND message IN (SELECT seq FROM dash_messages WHERE superseded_by = ?)`);
+    WHERE ${isQueued} AND (SELECT superseded_by FROM dash_messages WHERE seq = message) = ?`);
   const handOver = prepare(`UPDATE dash_deliveries SET agent = ?3, moved_from = ?1, reason = NULL, changed = ?4
     WHERE ${ofRole} AND NOT EXISTS (SELECT 1 FROM dash_deliveries other
       WHERE other.message = dash_deliveries.message AND other.agent = ?3)
     AND NOT EXISTS (SELECT 1 FROM dash_messages own WHERE own.seq = dash_deliveries.message AND own.sender = ?3)`);
   const holders = prepare<{ agent: string }>(`SELECT DISTINCT agent FROM dash_deliveries
-    WHERE state = 'queued' AND agent <> ?1 AND ${forRole} ORDER BY agent`);
+    WHERE ${isQueued} AND agent <> ?1 AND ${forRole} ORDER BY agent`);
   const dropDouble = prepare(`UPDATE dash_deliveries SET state = 'withdrawn', reason = ?3, changed = ?4
     WHERE ${ofRole}`);
 

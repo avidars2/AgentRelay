@@ -72,8 +72,11 @@ export function createTextRules(db: DatabaseSync, elsewhere: Elsewhere = () => n
       judge(from, to, together((routeOf.get(from.role, to)?.tier ?? null) as Tier | null, elsewhere(from.session, reader, from.role, to))),
     // The lowest tier of the two and of the route between them, as for a task. The
     // operator can remove a route after a text went over it. Then it is the lowest one.
-    limit: (from: Pick<Grant, "role" | "tier">, to: Pick<Grant, "role" | "tier">): Tier =>
-      [from.tier, to.tier, (routeOf.get(from.role, to.role)?.tier ?? "A") as Tier].sort()[0]!,
+    // The route of another computer of his can only make it lower.
+    limit(from: Pick<Grant, "session" | "role" | "tier">, to: Pick<Grant, "session" | "role" | "tier">): Tier {
+      const here = (routeOf.get(from.role, to.role)?.tier ?? "A") as Tier;
+      return [from.tier, to.tier, here, elsewhere(from.session, to.session, from.role, to.role) ?? here].sort()[0]!;
+    },
     // The same rule for a stored text. role: the role that it is for, if any.
     standing(sender: string, agent: string, role: Role | null): Standing {
       const row = standing.get(sender, agent, role)!;
