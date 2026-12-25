@@ -48,7 +48,8 @@ export type ServerFrame =
 export type ClientFrame = { type: "resync" };
 // For a transport without HTTP. The event socket of the local page refuses all of these.
 // body is the text that POST of paths.intents takes, and query what paths.history
-// has after "?", so both ways pass the same checks. id joins the reply to its request. The
+// has after "?", so both ways pass the same checks. Only the size differs: body has at most
+// intentBytes here, also for a role prompt. id joins the reply to its request. The
 // operationId in body begins with the transport, see ActionOrigin.
 export type RequestFrame =
   | { type: "intent"; id: number; body: string }
