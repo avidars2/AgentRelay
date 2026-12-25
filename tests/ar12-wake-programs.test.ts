@@ -58,6 +58,21 @@ test("no search from this test process can reach a real client", () => {
   assert.notEqual(homedir(), userInfo().homedir);
   assert.deepEqual([process.env.PATH, fs.readdirSync(nodeFolder), fs.readdirSync(homedir())], [nodeFolder, [process.platform === "win32" ? "node.exe" : "node"], []]);
   assert.deepEqual(findCodex({ written: [] }), { programs: [], refused: [], path: nodeFolder, ...process.platform === "win32" && { unchecked: true } });
+  // The two ways around the folders above. See no-client.ts.
+  for (const file of fs.readdirSync("src/dashboard/wake")) assert.doesNotMatch(readFileSync(join("src/dashboard/wake", file), "utf8"), /execPath|argv0|userInfo/, file);
+});
+
+test("no program is taken from the checkout of AgentRelay, wherever the service was started", slow, t => {
+  // Beside the test home, so it goes with it. The other tests have their home folder in the
+  // checkout, which then does not count. So this one has a home folder elsewhere, and works there.
+  const folder = mkdtempSync(join(dirname(nodeFolder), "checkout-"));
+  writeFileSync(join(folder, "codex"), "", { mode: 0o755 });
+  const { home } = place(t), before = process.cwd();
+  t.after(() => process.chdir(before));
+  process.chdir(home);
+  const options = { env: { PATH: folder }, home };
+  assert.deepEqual(findCodex(options).programs, []);
+  assert.deepEqual(findCodex({ ...options, written: [] }).programs.map(item => item.program), [join(folder, "codex")]);
 });
 
 test("the program on the PATH comes first, then that of the newest Codex extension, each with its version", slow, t => {
