@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash, createPublicKey } from "node:crypto";
 import { test } from "node:test";
-import { beatText, kinds, noiseName, sizes } from "../dashboard/src/live/contracts/channel.js";
+import { beatText, earlyTexts, kinds, noiseName, sizes } from "../dashboard/src/live/contracts/channel.js";
 import type { Said } from "../dashboard/src/live/remote/channel.js";
 import { createInitiator, openFrame as openInBrowser, sealFrame as sealInBrowser } from "../dashboard/src/live/remote/seal.js";
 import { createResponder, openFrame, privateKeyOf, sealFrame } from "../src/dashboard/remote/seal.js";
@@ -47,7 +47,7 @@ test("the handshake code of both ends gives the published vectors", async () => 
         assert.equal(shown(openFrame(got.keys.toService, number, bytes)!), shown(payload));
       } else {
         assert.equal(shown(sealFrame(got.keys.toBrowser, number, payload)), shown(bytes));
-        assert.equal(shown(await openInBrowser(crypto.subtle, last.keys.toBrowser, number, bytes)), shown(payload));
+        assert.equal(shown((await openInBrowser(crypto.subtle, last.keys.toBrowser, number, bytes))!), shown(payload));
       }
     }
   }
@@ -141,6 +141,8 @@ test("a bad frame ends the end that gets it, at the check that is named", async 
     assert.deepEqual([bytes.length, sha256(bytes)], [bad.sealedBytes, bad.sealedSha256], bad.name);
     const numbers = { sent: bad.sentByReceiver, opened: bad.number - 1, heard: bad.lastSeen };
     const to = bad.to === "browser" ? await browser({ upTo: "third", seams: { numbers } }) : service({ upTo: "third", seams: { numbers } });
+    // The largest body is no action, so it may only come once the door has started.
+    if ("ends" in to) to.end.doorStarted();
     const before = to.out.length;
     to.end.receive(bytes);
     if ("idle" in to) await to.idle();
@@ -154,7 +156,10 @@ type Rule = { at: At; do: string; times?: number; sealed?: number; kind?: number
   name?: string; then: Record<string, unknown> };
 const rules = vectors<Record<"browser" | "service", { name: string; events: Rule[] }[]>>("rules");
 function made(to: "browser" | "service", number: number, event: Rule) {
-  const body = event.beat ? beatText : filled(event.sealed!);
+  // Before the door has started only an action may have a large body.
+  const action = '{"type":"intent","body":""}';
+  const body = event.beat ? beatText : event.sealed! > sizes.smallestFrame + earlyTexts.bodyBytes && to === "service"
+    ? action.slice(0, -2) + "x".repeat(event.sealed! - sizes.smallestFrame - action.length) + action.slice(-2) : filled(event.sealed!);
   // Too short for a header.
   const bytes = event.sealed! < sizes.smallestFrame ? sealed(transport[to], number, Buffer.alloc(event.sealed! - 16))
     : frame(transport[to], number, event.kind!, event.seen!, body);

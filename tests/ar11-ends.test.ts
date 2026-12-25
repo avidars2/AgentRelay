@@ -2,18 +2,21 @@
 // of sealing, repeated keys, times, sizes, and how a connection ends. docs/ar11/channel.md
 // is the reference. Nothing here starts a program or opens a socket.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, type KeyObject } from "node:crypto";
+import { createPublicKey, createSecretKey, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import {
-  ageMs, beatText, byeReasons, handshakeMs, kinds, lastFrame, pauseMs, rememberedKeys, reportMs, sizes
+  ageMs, beatText, byeReasons, earlyTexts, handshakeMs, kinds, largeAgeMs, lastFrame, pauseMs, rememberedKeys, reportMs, sizes
 } from "../dashboard/src/live/contracts/channel.js";
 import { endedBy, type Ending } from "../dashboard/src/live/contracts/ends.js";
-import { privateKeyOf, sealFrame } from "../src/dashboard/remote/seal.js";
+import { openBrowserEnd } from "../dashboard/src/live/remote/channel.js";
+import { createInitiator, openFrame as openInBrowser, sealFrame as sealInBrowser } from "../dashboard/src/live/remote/seal.js";
+import { createServiceEnds } from "../src/dashboard/remote/channel.js";
+import { createResponder, openFrame, privateKeyOf, sealFrame } from "../src/dashboard/remote/seal.js";
 import {
-  browser, browserKeys, filled, frame, hex, keyPair, reached, service, shake, shown, spoiled, transport, webCrypto, type At
+  browser, browserKeys, collected, filled, frame, hex, keyPair, reached, service, shake, shown, spoiled, transport, webCrypto, type At
 } from "./ar11-ends-kit.js";
 
 const { part, last, welcome } = kinds;
@@ -188,6 +191,29 @@ test("a browser holds 2.25 MiB of unopened frames and not a byte more", async ()
   }
 });
 
+test("empty and tiny messages count as the smallest frame, and only 9,216 may wait", async () => {
+  // Room for one more of 21 bytes beside 36 full frames, and not for two.
+  for (const [size, more, ended] of [[0, 1, false], [0, 2, true], [1, 2, true], [21, 1, false]] as const) {
+    const page = await browser();
+    for (let i = 0; i < 36; i++) page.end.receive(page.make(last, 0, full));
+    for (let i = 0; i < more; i++) page.end.receive(new Uint8Array(size));
+    // Not over yet, when it only waits to be opened.
+    assert.deepEqual(page.endings, ended ? [{ by: "unopenedBytes" }] : [], `${more} of ${size}`);
+  }
+  for (const [count, ended] of [[9_216, false], [9_217, true]] as const) for (const size of [0, 21]) {
+    const page = await browser();
+    for (let i = 0; i < count; i++) page.end.receive(new ArrayBuffer(size));
+    assert.deepEqual(page.endings, ended ? [{ by: "unopenedBytes" }] : [], `${count} of ${size}`);
+    await page.idle();
+    // Opened after all, the first of them is a bad frame.
+    if (!ended) assert.deepEqual(page.endings.map(ending => ending.check), [size ? 2 : 1]);
+  }
+  // Good ones give their place back.
+  const page = await browser();
+  for (let round = 0; round < 2; round++) await page.give(...Array.from({ length: 5_000 }, () => page.make(last, 0, "x")));
+  assert.deepEqual([page.endings, page.texts.length], [[], 10_000]);
+});
+
 test("a message that is not binary, or an agreed extension, ends the connection at any time", async () => {
   for (const upTo of ["start", "third", "welcome"] as const) {
     for (const data of ["{\"type\":\"beat\"}", "", null, { size: 21 }]) {
@@ -204,8 +230,9 @@ test("a message that is not binary, or an agreed extension, ends the connection 
   const extensions = "permessage-deflate";
   const page = await browser({ upTo: "start", options: { extensions } });
   assert.deepEqual([page.endings, page.out.length, page.closes], [[{ by: "extension" }], 0, 1]);
-  const home = service({ upTo: "second", options: { extensions } });
-  assert.deepEqual([home.endings, home.out.length, home.closes], [[{ by: "extension" }], 0, 1]);
+  // At the service before open() returns, so without a message.
+  const home = service({ upTo: "start", options: { extensions } });
+  assert.deepEqual([home.endings, home.out.length, home.closes, home.time.pending], [[{ by: "extension" }], 0, 1, 0]);
 });
 
 test("no end takes a text that it may not send, and a mark at the start arrives unchanged", async () => {
@@ -234,6 +261,33 @@ test("before the door has started only a beat and what early() allows get throug
   other.say(1, "anything");
   other.report(1);
   assert.deepEqual([other.texts, asked, other.endings], [["ä", "anything", beatText], [["ä", 2]], []]);
+});
+
+test("before the door has started 32 texts may come, and only an action may be large", () => {
+  const { most, bodyBytes } = earlyTexts;
+  for (const count of [most, most + 1]) {
+    const home = service();
+    for (let i = 0; i < count; i++) {
+      // Beats are not counted.
+      if (i < 5) home.report(1);
+      home.say(1, "{}");
+    }
+    assert.deepEqual([home.texts.length, home.endings], [most, count > most ? [{ by: "early", check: 7 }] : []]);
+  }
+  const sized = (type: string, bytes: number) => {
+    const empty = JSON.stringify({ type, body: "" });
+    return JSON.stringify({ type, body: "x".repeat(bytes - empty.length) });
+  };
+  for (const [text, passes] of [[sized("prove", bodyBytes), true], [sized("prove", bodyBytes + 1), false], ["x".repeat(bodyBytes + 1), false],
+    [sized("intent", bodyBytes + 1), true], [sized("intent", sizes.requestBytes), true]] as const) {
+    const home = service();
+    home.say(1, text);
+    assert.deepEqual([home.texts.length, home.endings], passes ? [1, []] : [0, [{ by: "early", check: 7 }]]);
+  }
+  const free = service();
+  free.end.doorStarted();
+  for (let i = 0; i < 2 * most; i++) free.say(1, "x".repeat(bodyBytes + 1));
+  assert.deepEqual([free.texts.length, free.endings], [2 * most, []]);
 });
 
 test("of several faults in a frame the first check decides, at both ends", async () => {
@@ -356,6 +410,43 @@ test("the browser's timer reports after 10 seconds and ends after 60 without a n
   assert.deepEqual(large.endings, [{ by: "deadline", check: 6 }]);
 });
 
+test("a deadline that passes while a frame is opened or sealed ends the connection", async () => {
+  let slow = false;
+  const page = await browser({ answer({ time }, { name }) { if (slow && name === "decrypt") time.set([ageMs + 1, ageMs + 1]); } });
+  page.time.set([50_000, 50_000]);
+  page.end.say("x");
+  await page.idle();
+  slow = true;
+  // It names a new frame, so by its own age it would pass and move the deadline.
+  await page.say(last, 1, "a view");
+  assert.deepEqual([page.endings, page.texts], [[{ by: "deadline", check: 6 }], []]);
+
+  const sending = await browser({ seal: () => { sending.time.set([ageMs + 1, ageMs + 1]); } });
+  sending.end.say("x");
+  await sending.idle();
+  assert.deepEqual([sending.endings, sending.out.length], [[{ by: "deadline", check: 6 }], 2]);
+});
+
+test("the page calls itself neither live nor updating once its bound is over", async () => {
+  // Nobody calls look() and no timer has fired.
+  const page = await browser();
+  page.time.set([ageMs, 0]);
+  assert.equal(page.end.page, "live");
+  page.time.set([ageMs + 1, 0]);
+  assert.deepEqual([page.end.page, page.endings], [null, []]);
+  // Nothing is taken over then either.
+  assert.equal(page.end.say("too late"), null);
+  assert.deepEqual([page.endings, page.joined], [[{ by: "deadline", check: 6 }], []]);
+  const large = await browser();
+  await large.say(part, 0, full);
+  large.time.set([0, ageMs + 1]);
+  assert.equal(large.end.page, "updating");
+  large.time.set([0, largeAgeMs]);
+  assert.equal(large.end.page, "updating");
+  large.time.set([0, largeAgeMs + 1]);
+  assert.equal(large.end.page, null);
+});
+
 test("a clock that is set forward ends a connection, and one that is set back saves none", async () => {
   const hour = 3_600_000;
   const jumps: [string, At, boolean][] = [
@@ -470,10 +561,10 @@ test("each connection makes its own ephemeral key, and only when it is needed", 
   assert.notEqual(shown(pages[0]!.out[0]!), shown(pages[1]!.out[0]!));
 });
 
-test("no key can be taken out of the browser's end, and none shows in an end or an error", async () => {
+test("no key can be taken out of the browser's end", async () => {
   const given = await browserKeys();
   const pair = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]) as CryptoKeyPair;
-  await assert.rejects(browser({ options: { keys: { ...given, privateKey: pair.privateKey } } }), TypeError);
+  await assert.rejects(browser({ options: { keys: { ...given, privateKey: pair.privateKey } } }), /extractable/);
 
   const { subtle } = webCrypto(undefined, "");
   const kept: boolean[] = [];
@@ -490,17 +581,7 @@ test("no key can be taken out of the browser's end, and none shows in an end or 
   while (seen.out.length < 2) await new Promise(done => { setImmediate(done); });
   assert.ok(kept.length > 10 && kept.every(extractable => extractable === false));
 
-  const page = await browser();
-  const home = service();
-  const secrets = [...Object.values(shake.scalars), shake.transport.toService, shake.transport.toBrowser];
-  await page.give(spoiled(page.make(last, 0, "the view")));
-  home.end.receive(spoiled(frame(transport.service, 1, last, 1, "an action")));
-  const text = inspect([page.end, home.end, home.ends, page.endings, home.endings], { depth: 20, showHidden: true, maxArrayLength: null });
-  for (const secret of secrets) for (const form of ["hex", "base64", "base64url"] as const) {
-    assert.ok(!text.replaceAll(" ", "").includes(Buffer.from(secret, "hex").toString(form)));
-  }
-  assert.doesNotMatch(text, /the view|an action/);
-  assert.deepEqual([page.endings, home.endings], [[{ by: "tag", check: 2 }], [{ by: "tag", check: 2 }]]);
+  // An error on the way in names no byte of the key.
   assert.throws(() => privateKeyOf(new Uint8Array(31).fill(7)), error => error instanceof TypeError && !/07|7,/.test(inspect(error)));
 });
 
@@ -514,6 +595,226 @@ test("one changed byte anywhere in a handshake message ends the connection", asy
     assert.equal(to.endings.length, 1, `message ${i + 1}, byte ${at}`);
     if ("arrivals" in to) assert.equal(to.arrivals.length, 0);
   }
+});
+
+// What the browser's end held as bytes and must not keep: what it gave to Web Crypto as a
+// key or as the input of an HMAC, and the results that are secret.
+type Seen = { name: string; args: unknown[]; result: unknown };
+function secretsOf({ name, args, result }: Seen): Uint8Array[] {
+  if (name === "importKey") return (args[2] as { name?: string }).name === "X25519" ? [] : [args[1] as Uint8Array];
+  if (name === "sign") return [args[2] as Uint8Array, new Uint8Array(result as ArrayBuffer)];
+  return name === "deriveBits" ? [new Uint8Array(result as ArrayBuffer)] : [];
+}
+const stillFull = (list: Uint8Array[]) => list.filter(bytes => bytes.some(byte => byte !== 0)).length;
+
+test("the browser's end overwrites its own buffers with secrets, also when a handshake stops", async () => {
+  const kept: Uint8Array[] = [];
+  let operations = 0;
+  let real = 0;
+  await browser({ upTo: "third", answer(_page, operation) {
+    operations++;
+    const found = secretsOf(operation);
+    real += stillFull(found);
+    kept.push(...found);
+  } });
+  assert.ok(real > 25, "they were seen while they were in use");
+  assert.equal(stillFull(kept), 0);
+  assert.ok(operations > 30);
+
+  const over: Record<string, Ending> = { leave: { by: "own" }, time: { by: "handshakeMs" }, fault: { by: "failed" } };
+  for (const how of Object.keys(over)) for (let at = 0; at < operations; at++) {
+    const list: Uint8Array[] = [];
+    let sent = -1;
+    const page = await browser({ upTo: "third", answer({ end, time, out }, operation) {
+      // The end never gets the result of an operation that fails.
+      const failing = how === "fault" && operation.call === at;
+      list.push(...secretsOf(operation).slice(0, failing ? operation.name === "deriveBits" ? 0 : 1 : undefined));
+      if (operation.call !== at) return;
+      sent = out.length;
+      if (how === "leave") end.leave();
+      if (how === "time") time.set([0, handshakeMs + 1]);
+      if (how === "fault") throw Error("Web Crypto is gone");
+    } });
+    // Neither message 1 nor message 3 leaves after that.
+    assert.deepEqual([page.out.length, stillFull(list)], [sent, 0], `${how} during operation ${at}`);
+    if (how !== "fault") assert.deepEqual(page.endings, [over[how]], `${how} during operation ${at}`);
+    else assert.equal(page.endings.length, 1);
+  }
+  const list: Uint8Array[] = [];
+  const page = await browser({ upTo: "start", answer: (_page, operation) => { list.push(...secretsOf(operation)); } });
+  await page.give(spoiled(hex(shake.messages[1]!.bytes)));
+  assert.deepEqual([page.endings, stillFull(list)], [[{ by: "tag", check: "H3" }], 0]);
+});
+
+test("an end that is over before it began asks nothing of Web Crypto", async () => {
+  for (const [late, extensions, ending] of [[false, "", { by: "own" }], [true, "", { by: "handshakeMs" }], [false, "x", { by: "extension" }]] as const) {
+    let operations = 0;
+    const { subtle, idle } = webCrypto(undefined, undefined, () => { operations++; });
+    let ms = 0;
+    let given: Ending | null = null;
+    const end = openBrowserEnd({ keys: await browserKeys(), servicePublic: hex(shake.points.serviceStatic), workspace: hex(shake.workspace),
+      clocks: { wall: () => ms, steady: () => ms }, timers: { set: () => 0, clear() {} }, socket: { send() {}, close() {} }, extensions,
+      onOpen() {}, onText() {}, onEnd(why) { given = why; } }, { subtle });
+    if (late) ms = handshakeMs + 1;
+    else if (!extensions) end.leave();
+    await idle();
+    assert.deepEqual([operations, given], [0, ending]);
+  }
+});
+
+test("the handshake code runs once and in order, with keys of the right kind", async () => {
+  const bytes = shake.messages.map(message => hex(message.bytes));
+  const prologue = hex(shake.prologue);
+  const servicePublic = hex(shake.points.serviceStatic);
+  const keys = await browserKeys();
+  const { subtle } = webCrypto();
+  const make = () => createInitiator({ subtle, prologue, servicePublic, keys });
+  const order = /once and in order/;
+  const one = make();
+  await assert.rejects(one.second(bytes[1]!), order);
+  await assert.rejects(one.third(), order);
+  await one.first();
+  await assert.rejects(one.first(), order);
+  await assert.rejects(one.third(), order);
+  await one.second(bytes[1]!);
+  await assert.rejects(one.second(bytes[1]!), order);
+  assert.equal(shown((await one.third()).message), shake.messages[2]!.bytes);
+  await assert.rejects(one.third(), order);
+  const dropped = make();
+  dropped.drop();
+  await assert.rejects(dropped.first(), order);
+
+  const key = privateKeyOf(hex(shake.scalars.serviceStatic));
+  const fresh = privateKeyOf(hex(shake.scalars.serviceEphemeral));
+  const two = createResponder({ prologue, key });
+  assert.throws(() => two.second(fresh), order);
+  assert.throws(() => two.third(bytes[2]!), order);
+  two.first(bytes[0]!);
+  assert.throws(() => two.first(bytes[0]!), order);
+  assert.throws(() => two.third(bytes[2]!), order);
+  two.second(fresh);
+  assert.throws(() => two.second(fresh), order);
+  assert.equal(shown(two.third(bytes[2]!).hash), shake.handshakeHash);
+  assert.throws(() => two.third(bytes[2]!), order);
+
+  const ed = await crypto.subtle.generateKey({ name: "Ed25519" }, false, ["sign", "verify"]) as CryptoKeyPair;
+  const other = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]) as CryptoKeyPair;
+  const open = await crypto.subtle.importKey("raw", keys.publicKey, { name: "X25519" }, false, []);
+  const der = Buffer.concat([Buffer.from("302e020100300506032b656e04220420", "hex"), hex(shake.scalars.browserStatic)]);
+  const wrongUse = await crypto.subtle.importKey("pkcs8", der, { name: "X25519" }, false, ["deriveKey"]);
+  for (const privateKey of [ed.privateKey, other.privateKey, open, wrongUse]) {
+    await assert.rejects(browser({ options: { keys: { ...keys, privateKey } } }), /private X25519 key/);
+  }
+  const short = new Uint8Array(31);
+  await assert.rejects(browser({ options: { keys: { ...keys, publicKey: short } } }), /32 bytes/);
+  await assert.rejects(browser({ options: { servicePublic: short } }), /32 bytes/);
+  await assert.rejects(browser({ options: { workspace: short } }), /32 bytes/);
+  const { clocks, timers } = service().time;
+  const ends = (given: { key?: KeyObject; workspace?: Uint8Array }) => () =>
+    createServiceEnds({ key, workspace: hex(shake.workspace), clocks, timers, onRepeatedKey() {}, ...given });
+  assert.throws(ends({ key: createPublicKey(key) }), /private X25519 key/);
+  assert.throws(ends({ key: generateKeyPairSync("ed25519").privateKey }), /private X25519 key/);
+  assert.throws(ends({ workspace: short }), /32 bytes/);
+});
+
+test("no frame is sealed or opened under a number that does not exist", async () => {
+  const raw = new Uint8Array(32).fill(1);
+  const forBrowser = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+  const forService = createSecretKey(raw);
+  const plain = new Uint8Array(5);
+  for (const number of [0, -1, 1.5, NaN, Infinity, lastFrame + 1, 2 ** 32 + 1]) {
+    await assert.rejects(sealInBrowser(crypto.subtle, forBrowser, number, plain), RangeError);
+    await assert.rejects(openInBrowser(crypto.subtle, forBrowser, number, new Uint8Array(21)), RangeError);
+    assert.throws(() => sealFrame(forService, number, plain), RangeError);
+    assert.throws(() => openFrame(forService, number, new Uint8Array(21)), RangeError);
+  }
+  for (const number of [1, lastFrame]) {
+    const bytes = await sealInBrowser(crypto.subtle, forBrowser, number, plain);
+    assert.deepEqual([shown(sealFrame(forService, number, plain)), shown(openFrame(forService, number, bytes)!)], [shown(bytes), shown(plain)]);
+  }
+  // No room for a tag.
+  for (const length of [0, 1, 15]) {
+    assert.equal(openFrame(forService, 1, new Uint8Array(length)), null);
+    assert.equal(await openInBrowser(crypto.subtle, forBrowser, 1, new Uint8Array(length)), null);
+  }
+});
+
+test("handshake messages that come twice or out of order end the connection", async () => {
+  const [one, two, three] = shake.messages.map(message => hex(message.bytes));
+  const page = await browser({ upTo: "start" });
+  await page.give(two, two);
+  // The second one is looked at as a frame.
+  assert.deepEqual([page.endings, page.out.length], [[{ by: "tag", check: 2 }], 2]);
+  for (const [upTo, message, check] of [["start", three, "H1"], ["second", one, "H1"], ["third", three, 2]] as const) {
+    const home = service({ upTo });
+    home.end.receive(message!);
+    assert.deepEqual(home.endings.map(ending => ending.check), [check]);
+  }
+});
+
+// --- Memory ---
+
+test("an end that is over holds no key, no content and no place", async () => {
+  const refs: WeakRef<object>[] = [];
+  const page = await browser({ answer(_page, { name, args, result }) {
+    if (name === "importKey" && args[2] === "AES-GCM") refs.push(new WeakRef(result as object));
+    // Frames alone. A part of a message that is not complete stays until then.
+    if (name === "decrypt" && !(args[0] as AesGcmParams).additionalData) refs.push(new WeakRef(result as object));
+  } });
+  await page.say(part, 0, full);
+  await collected();
+  const held = () => refs.filter(ref => ref.deref()).length;
+  assert.equal(held(), 3, "two keys and one part");
+  page.end.leave();
+  await collected();
+  assert.deepEqual([held(), page.end.ending], [0, { by: "own" }]);
+
+  const { ends, time } = service();
+  const used: WeakRef<KeyObject>[] = [];
+  const connections: WeakRef<object>[] = [];
+  const home = service({ seams: { seal: (key, ...rest) => { used.push(new WeakRef(key)); return sealFrame(key, ...rest); } } });
+  await collected();
+  assert.ok(used[0]!.deref());
+  home.end.cut();
+  await collected();
+  assert.equal(used[0]!.deref(), undefined);
+  // The owner forgets them, and so must the service.
+  (() => {
+    for (let i = 0; i < 20; i++) {
+      const connection = { socket: { send() {}, close() {} }, extensions: "", arrived: () => "refuse" as const, onText() {}, onReady() {}, onEnd() {} };
+      connections.push(new WeakRef(connection));
+      ends.open(connection)!.closed();
+    }
+  })();
+  await collected();
+  assert.deepEqual([connections.filter(ref => ref.deref()).length, time.pending], [0, 0]);
+});
+
+test("the times of frames that were named are forgotten", async () => {
+  const heap = async () => { await collected(); return process.memoryUsage().heapUsed; };
+  const count = 20_000;
+  const page = await browser({ seams: { joined() {} } });
+  for (let i = 0; i < count; i++) page.end.say("x");
+  await page.idle();
+  const before = await heap();
+  await page.say(last, count, "x");
+  assert.ok(before - await heap() > count * 50, "the browser lets go of them");
+  assert.deepEqual([page.endings, page.end.heard], [[], count]);
+
+  const home = service({ options: { socket: { send() {}, close() {} } } });
+  let seen = 1;
+  const round = () => {
+    for (let i = 0; i < 1_000; i++) home.end.say("x");
+    home.all();
+    seen += 1_000;
+    home.end.doorStarted();
+    home.say(seen, "x");
+  };
+  round();
+  const start = await heap();
+  for (let i = 0; i < 20; i++) round();
+  assert.ok(await heap() - start < count * 50, "the service keeps none");
+  assert.deepEqual(home.endings, []);
 });
 
 // --- Beginning and ending ---
@@ -600,6 +901,95 @@ test("a goodbye leaves sealed after everything before it, and the browser knows 
   assert.deepEqual([stopped.endings, stopped.open()], [[{ by: "own" }], null]);
 });
 
+test("no text of the browser is delivered after goodbye() or finish(), and its reports still count", () => {
+  for (const close of ["goodbye", "finish"] as const) for (const door of [true, false]) {
+    let asked = 0;
+    const home = service({ options: { early: () => { asked++; return true; } } });
+    if (door) home.end.doorStarted();
+    for (let i = 0; i < 5; i++) home.end.say(full);
+    home.all();
+    if (close === "goodbye") home.end.goodbye("revoked");
+    else home.end.finish();
+    for (let i = 0; i < 5; i++) home.say(1, "an action");
+    assert.deepEqual([home.texts, asked, home.endings, home.end.opened], [[], 0, [], 5]);
+    home.report(4);
+    home.all();
+    assert.deepEqual([home.endings, home.end.waiting], [[close === "goodbye" ? { by: "bye", reason: "revoked" } : { by: "own" }], 0]);
+  }
+  // The first reason stays.
+  const home = service();
+  home.end.goodbye("revoked");
+  home.end.goodbye("idle");
+  home.end.finish();
+  home.all();
+  assert.deepEqual([home.endings, home.out.length], [[{ by: "bye", reason: "revoked" }], 3]);
+});
+
+test("a goodbye that is the last frame ends as a goodbye at both ends", async () => {
+  const home = service({ upTo: "third", seams: { numbers: { sent: lastFrame - 1, opened: 5, heard: lastFrame - 1 } } });
+  home.end.goodbye("off");
+  home.all();
+  const page = await browser({ upTo: "third", seams: { numbers: { sent: 5, opened: lastFrame - 1, heard: 5 } } });
+  await page.give(home.out[1]);
+  for (const kit of [home, page]) assert.deepEqual([kit.endings, kit.closes], [[{ by: "bye", reason: "off" }], 1]);
+});
+
+test("a callback may end the connection, and nothing goes on after it", async () => {
+  const cutThenAccept = service({ upTo: "second", options: { arrived() { cutThenAccept.end.cut(); return "accept"; } } });
+  cutThenAccept.end.receive(hex(shake.messages[2]!.bytes));
+  assert.deepEqual([cutThenAccept.endings, cutThenAccept.closes, cutThenAccept.end.step(), cutThenAccept.end.say("x"), cutThenAccept.ready],
+    [[{ by: "own" }], 1, false, false, 0]);
+  const cutThenAllow = service({ options: { early() { cutThenAllow.end.cut(); return true; } } });
+  cutThenAllow.say(1, "x");
+  assert.deepEqual([cutThenAllow.texts, cutThenAllow.endings], [[], [{ by: "own" }]]);
+  const saysThenRefuses = service({ upTo: "second", options: { arrived() { saysThenRefuses.end.say("account"); return "refuse"; } } });
+  saysThenRefuses.end.receive(hex(shake.messages[2]!.bytes));
+  assert.deepEqual([saysThenRefuses.endings, saysThenRefuses.end.step(), saysThenRefuses.out.length], [[{ by: "unknown", check: "H4" }], false, 1]);
+
+  const opening = await browser({ upTo: "third", options: { onOpen() { opening.end.say("at once"); } } });
+  await opening.say(welcome, 0);
+  assert.deepEqual(opening.left(), [{ seen: 1, text: "at once" }]);
+  const leaving = await browser({ options: { onText(text) { leaving.texts.push(text); leaving.end.leave(); } } });
+  await leaving.give(leaving.make(last, 0, "one"), leaving.make(last, 0, "two"));
+  assert.deepEqual([leaving.texts, leaving.endings, leaving.out.length], [["one"], [{ by: "own" }], 2]);
+  // Bytes that lie in a larger buffer.
+  const inside = (bytes: Uint8Array) => new Uint8Array([9, 9, 9, ...bytes, 9]).subarray(3, 3 + bytes.length);
+  const [page, home] = [await browser(), service()];
+  await page.give(inside(page.make(last, 0, "x")));
+  home.end.receive(inside(home.make(1, "x")));
+  assert.deepEqual([page.texts, home.texts], [["x"], ["x"]]);
+});
+
+test("an end is wholly over before onEnd is called, and what that throws goes nowhere", async () => {
+  const seen: unknown[] = [];
+  const gone = () => { throw Error("the owner failed"); };
+  const page = await browser({ options: { onEnd() {
+    seen.push([page.end.ending?.by, page.end.say("x"), page.end.page, page.closes, page.time.pending]);
+    page.end.leave();
+    gone();
+  } } });
+  const home = service({ options: { onEnd() {
+    seen.push([home.end.ending?.by, home.end.say("x"), home.end.waiting, home.closes, home.time.pending]);
+    home.end.cut();
+    gone();
+  } } });
+  home.end.say("waits");
+  await page.give(spoiled(page.make(last, 0, "x")));
+  home.end.receive(spoiled(home.make(1, "x")));
+  assert.deepEqual(seen, [["tag", null, null, 1, 0], ["tag", false, 0, 1, 0]]);
+  // Out of a timer, out of the other calls, and for the others after a repeated key.
+  const waiting = service({ upTo: "second", options: { onEnd: gone } });
+  waiting.time.pass(handshakeMs + 1);
+  assert.deepEqual(waiting.end.ending, { by: "handshakeMs" });
+  const late = await browser({ options: { onEnd: gone } });
+  late.time.pass(ageMs + 1);
+  assert.deepEqual(late.end.ending, { by: "deadline", check: 6 });
+  const first = service({ options: { onEnd: gone } });
+  const others = [first.open()!, first.open()!];
+  others[1]!.receive(hex(shake.messages[0]!.bytes));
+  assert.deepEqual([first.end, ...others].map(end => end.ending), Array(3).fill({ by: "repeatedKey" }));
+});
+
 test("an end that is over does nothing more", async () => {
   const page = await browser();
   page.end.say("x");
@@ -631,7 +1021,24 @@ test("a socket or a receiver that throws ends the connection with a name and no 
   await reading.say(last, 0, "x");
   const taking = service({ options: { onText: gone } });
   taking.say(1, "x");
-  for (const kit of [reading, taking]) assert.deepEqual([kit.endings, kit.closes], [[{ by: "failed" }], 1]);
+  // onReady in each place where it is called: at the welcome, by say(), by goodbye() and by a report.
+  const ready = [service({ upTo: "third", options: { onReady: gone } })];
+  for (const act of [(home: typeof taking) => { home.end.say("x"); }, (home: typeof taking) => { home.end.goodbye("off"); },
+    (home: typeof taking) => { home.report(2); }]) {
+    let broken = false;
+    const home = service({ options: { onReady() { if (broken) gone(); } } });
+    home.end.say("x");
+    home.end.step();
+    home.end.say("waits");
+    broken = true;
+    act(home);
+    ready.push(home);
+  }
+  for (const kit of [reading, taking, ...ready]) assert.deepEqual([kit.endings, kit.closes], [[{ by: "failed" }], 1]);
+  // An error in early() is a no.
+  const asking = service({ options: { early: text => JSON.parse(text) } });
+  asking.say(1, "{");
+  assert.deepEqual(asking.endings, [{ by: "early", check: 7 }]);
 });
 
 test("every reason in the shared list was brought about by some test here", () => {
@@ -642,6 +1049,16 @@ test("every reason in the shared list was brought about by some test here", () =
 
 // --- Where the code may be used ---
 
+// Every module that a source names, in any quotes: import, from, import() and require().
+const named = (code: string) => [...code.matchAll(/(?<![.\w])(?:import|from|require)\s*\(?\s*(["'`])([^"'`]+)\1/g)].map(match => match[2]!);
+const resolved = (file: string, name: string) => name.startsWith(".") ? join(dirname(file), name).replace(/(\.[jt]s)?$/, ".ts") : name;
+// What a source of an end does that it may not. Comments may speak of anything.
+function forbidden(file: string, source: string, allowed: string[]) {
+  const code = source.replace(/\/\*[^]*?\*\/|\/\/.*/g, "");
+  const words = /\b(?:Date|performance|set(?:Timeout|Interval|Immediate)|console|process|fetch|WebSocket|XMLHttpRequest|EventSource|localStorage|sessionStorage|indexedDB|navigator|globalThis|require|eval)\b|Math\.random|\bimport\s*\(/g;
+  return [...named(code).map(name => resolved(file, name)).filter(name => !allowed.includes(name)), ...(code.match(words) ?? [])];
+}
+
 test("the two ends import nothing else of the product, and nothing imports them yet", () => {
   const browserEnd = ["seal.ts", "channel.ts"].map(name => join("dashboard", "src", "live", "remote", name));
   const serviceEnd = ["seal.ts", "channel.ts"].map(name => join("src", "dashboard", "remote", name));
@@ -649,22 +1066,20 @@ test("the two ends import nothing else of the product, and nothing imports them 
   const files = ["src", join("dashboard", "src")].flatMap(folder => readdirSync(folder, { recursive: true, encoding: "utf8" })
     .filter(file => /\.[cm]?[jt]sx?$/.test(file)).map(file => join(folder, file)));
   assert.ok(files.length > 100);
-  // Every text in quotes that could be a module, so also one in import() or require().
-  const modules = (file: string) => [...readFileSync(file, "utf8").matchAll(/["'`](\.{1,2}\/[^"'`\s]*|node:[^"'`\s]*)["'`]/g)]
-    .map(([, name]) => name!.startsWith("node:") ? name! : join(dirname(file), name!).replace(/\.js$/, "").replace(/(\.ts)?$/, ".ts"));
   for (const file of files) {
+    const source = readFileSync(file, "utf8");
     const own = browserEnd.includes(file) ? browserEnd : serviceEnd.includes(file) ? serviceEnd : [];
-    const used = modules(file);
-    if (own.length) {
-      const allowed = [...own, ...shared, ...(own === serviceEnd ? ["node:crypto"] : [])];
-      assert.deepEqual(used.filter(name => !allowed.includes(name)), [], file);
-      const code = readFileSync(file, "utf8");
-      assert.doesNotMatch(code, /\bDate\b|\bperformance\b|\bset(Timeout|Interval|Immediate)\b|\bconsole\b|\bprocess\b|Math\.random/, file);
-      // Every package import too: only what is named above.
-      assert.doesNotMatch(code, /from "(?!\.|node:crypto")/, file);
-    } else if (!/remote.*\.test\.ts$/.test(file)) {
-      assert.deepEqual(used.filter(name => [...browserEnd, ...serviceEnd].includes(name)), [], file);
-      assert.doesNotMatch(readFileSync(file, "utf8"), /BrowserSeams|ServiceSeams/, file);
+    const allowed = [...own, ...shared, ...(own === serviceEnd ? ["node:crypto"] : [])];
+    if (own.length) assert.deepEqual(forbidden(file, source, allowed), [], file);
+    else if (!/remote.*\.test\.ts$/.test(file)) {
+      assert.deepEqual(named(source).map(name => resolved(file, name)).filter(name => [...browserEnd, ...serviceEnd].includes(name)), [], file);
+      assert.doesNotMatch(source, /BrowserSeams|ServiceSeams/, file);
     }
   }
+  // It sees each way to write one.
+  for (const line of ['await import("crypto");', "import x from 'crypto';", 'import "ws";', "import { x } from `ws`;", 'require("node:fs");',
+    'export * from "../host/gate.js";', "import('./channel.js');", 'await fetch("/x");', "new WebSocket(address);", "localStorage.x = 1;", "indexedDB.open(name);", "Date.now();"]) {
+    assert.notDeepEqual(forbidden(browserEnd[0]!, line, [...browserEnd, ...shared]), [], line);
+  }
+  assert.deepEqual(forbidden(browserEnd[0]!, '// fetch\nimport { a } from "./channel.js";', browserEnd), []);
 });

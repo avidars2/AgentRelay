@@ -3,9 +3,11 @@
 // node:crypto from docs/ar11/channel.md. No socket, no program and no real key.
 import { createCipheriv, createDecipheriv } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { beatText, kinds, sizes } from "../dashboard/src/live/contracts/channel.js";
 import type { Ending } from "../dashboard/src/live/contracts/ends.js";
-import { openBrowserEnd, type BrowserEndOptions, type BrowserSeams } from "../dashboard/src/live/remote/channel.js";
+import { openBrowserEnd, type BrowserEnd, type BrowserEndOptions, type BrowserSeams } from "../dashboard/src/live/remote/channel.js";
 import type { Bytes } from "../dashboard/src/live/remote/seal.js";
 import { createServiceEnds, type ServiceEndOptions, type ServiceSeams } from "../src/dashboard/remote/channel.js";
 import { privateKeyOf } from "../src/dashboard/remote/seal.js";
@@ -84,10 +86,14 @@ export const spoiled = (bytes: Bytes) => {
 const turnOver = () => new Promise<void>(done => { setImmediate(done); });
 
 // Web Crypto with a given ephemeral key. seal stands before each sealing of a frame.
-export function webCrypto(seal?: (call: number) => Promise<void> | void, ephemeral = shake.scalars.browserEphemeral) {
+// answer is called when an operation is done and before its caller hears of it.
+type Operation = { name: string; args: unknown[]; result: unknown; call: number };
+export function webCrypto(seal?: (call: number) => Promise<void> | void, ephemeral = shake.scalars.browserEphemeral,
+  answer?: (operation: Operation) => void) {
   const real = crypto.subtle;
   let busy = 0;
   let calls = 0;
+  let operations = 0;
   const used: string[] = [];
   const names = new Map<CryptoKey, number>();
   const counted = <T>(run: () => Promise<T>) => {
@@ -97,7 +103,12 @@ export function webCrypto(seal?: (call: number) => Promise<void> | void, ephemer
   const subtle = new Proxy(real, { get(target, name) {
     const method = (target as unknown as Record<PropertyKey, (...args: unknown[]) => Promise<unknown>>)[name]!;
     return (...args: unknown[]) => counted(async () => {
-      if (name === "generateKey" && ephemeral) return keyPair(ephemeral, "browserEphemeral");
+      const call = operations++;
+      const done = (result: unknown) => {
+        answer?.({ name: String(name), args, result, call });
+        return result;
+      };
+      if (name === "generateKey" && ephemeral) return done(await keyPair(ephemeral, "browserEphemeral"));
       const algorithm = args[0] as AesGcmParams;
       // Frames have no associated data, the messages of the handshake have.
       if (name === "encrypt" && !algorithm.additionalData) {
@@ -106,7 +117,7 @@ export function webCrypto(seal?: (call: number) => Promise<void> | void, ephemer
         used.push(`${names.get(key)}:${shown(algorithm.iv as Uint8Array)}`);
         await seal?.(calls++);
       }
-      return method.apply(target, args);
+      return done(await method.apply(target, args));
     });
   } });
   // Until Web Crypto has nothing left to do and nobody asks for more.
@@ -131,17 +142,19 @@ export const browserKeys = async () => ({
 
 // The product's browser end, with the keys of the vectors, and this file as its service.
 export async function browser(given: { seal?: (call: number) => Promise<void> | void; upTo?: "start" | "third" | "welcome";
+  // Gets the end and its clocks too, since the first operations come before this returns.
+  answer?(page: { end: BrowserEnd; time: ReturnType<typeof twoClocks>; out: Bytes[] }, operation: Operation): void;
   options?: Partial<BrowserEndOptions>; seams?: BrowserSeams } = {}) {
   const time = twoClocks();
-  const web = webCrypto(given.seal);
   const out: Bytes[] = [];
+  const web = webCrypto(given.seal, undefined, operation => given.answer?.({ end, time, out }, operation));
   const texts: string[] = [];
   const endings: Ending[] = [];
   const joined: { text: string; seen: number }[] = [];
   const hashes: string[] = [];
   let closes = 0;
   let number = given.seams?.numbers?.opened ?? 0;
-  const end = openBrowserEnd({
+  const end: BrowserEnd = openBrowserEnd({
     keys: await browserKeys(), servicePublic: hex(shake.points.serviceStatic), workspace: hex(shake.workspace),
     clocks: time.clocks, timers: time.timers, extensions: "",
     socket: { send: bytes => { out.push(bytes); }, close: () => { closes++; } },
@@ -210,6 +223,16 @@ export function service(given: { upTo?: "start" | "second" | "third" | "welcome"
   if (upTo === "third" || upTo === "welcome") end.receive(hex(shake.messages[2]!.bytes));
   if (upTo === "welcome") end.step();
   return kit;
+}
+
+// Collects what nobody holds any more, after the work of this turn is done.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
+export async function collected() {
+  for (let round = 0; round < 3; round++) {
+    await turnOver();
+    collect();
+  }
 }
 
 // The text of a frame of this sealed size.

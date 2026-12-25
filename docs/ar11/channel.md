@@ -7,9 +7,10 @@ dashboard service. A relay forwards every byte and can read none of the content.
 Follow the [AR11 brief](../milestones/AR11.md) and the
 [decision record](../adr/0003-remote-operator-access.md).
 
-Nothing in the product uses this yet. So far there are this document, the shared
-values in [`channel.ts`](../../dashboard/src/live/contracts/channel.ts) and the
-[test vectors](#test-vectors).
+Nothing in the product uses this yet. There are this document, the shared values in
+[`channel.ts`](../../dashboard/src/live/contracts/channel.ts), the
+[test vectors](#test-vectors), and the code of both ends without a network: the browser's in
+`dashboard/src/live/remote/` and the service's in `src/dashboard/remote/`. There is no relay.
 
 Four things on the way through the relay are still missing, and the step that builds the
 relay adds them: the envelope around the frames between relay and service, the close codes,
@@ -26,11 +27,13 @@ decided. They are listed under [decided points](#decided-points).
   other spelling of the same bytes: padding, another length, or unused bits at the
   end that are not 0. 32 bytes make 43 characters.
 - Sizes of frames are those of the **sealed** frame, unless the text says body.
-- Times are whole milliseconds.
+- Times are in milliseconds. A clock that gives fractions is not rounded: 60,000.5 is more than
+  60,000.
 - Both ends watch two clocks: the wall clock, and a steady clock that nobody can
   set. *Time since* an event is the larger of what the two clocks say, and a
   negative result counts as 0. A phone's steady clock may stop while it sleeps,
-  and its wall clock may be set back, so neither is enough alone.
+  and its wall clock may be set back, so neither is enough alone. A clock that gives no
+  number ends the connection.
 - Handshake messages and frames are binary WebSocket messages. A text message ends the
   connection at any time.
 - The first error ends the connection. Nothing is retried or skipped, the other
@@ -56,7 +59,7 @@ decided. They are listed under [decided points](#decided-points).
 | `reportBytes` | 131,070 | Two full frames. The browser reports at this many bytes |
 | `reportFrames` | 512 | The browser reports at this many frames |
 | `reportMs` | 10,000 | The browser reports after this time |
-| `unopenedBytes` | 2,359,296 | Sealed bytes of the frames that a browser has received and not finished opening. Above it the browser ends the connection. It is 2.25 MiB, nine windows |
+| `unopenedBytes` | 2,359,296 | Sealed bytes of the frames that a browser has received and not finished opening. Above it the browser ends the connection. It is 2.25 MiB, nine windows. Each message counts as at least 21 bytes, and more than nine windows of frames, 9,216, end the connection too |
 | `lastFrame` | 1,048,575 | Highest number of a frame in one direction. **P1** |
 | `beatMs` | 20,000 | Time between two beats of the service |
 | `ageMs` | 60,000 | Three beats. The bound for an age |
@@ -230,10 +233,17 @@ part that would make the joined message larger ends the connection.
 `bye` are `expired`, `shutdown`, `slow`, `tabs`, `busy`, `locked`, `revoked`,
 `removed`, `signed_out`, `off` and `idle`. Only a sealed `bye` is a goodbye of the
 service. A closed socket alone says nothing about it. A sender writes no byte order mark
-at the start of a text, because some decoders remove it silently.
+at the start of a text, because some decoders remove it silently. A receiver keeps one that arrives
+anyway, so reading that text as JSON fails.
+
+After a sealed `bye` the browser ends the connection and closes the socket. Once the service has
+decided to close, it uses no text of the browser any more. It still checks the frames and takes
+their `seen`, so that the goodbye can leave.
 
 **No compression**, neither before sealing nor by the WebSocket. It would show
 content through sizes. Neither end offers or accepts `permessage-deflate`.
+Any agreed extension of the WebSocket ends the connection before the handshake, because an
+unknown one could change frames too.
 
 | What a relay does | What happens |
 | --- | --- |
@@ -308,10 +318,10 @@ connected.
 Before the door has started, the channel takes every `beat` of the browser for itself. Eight
 may come at once, and one more for every 5,000 ms of the steady clock (**P2**). The count is
 a store that starts with eight and is never above eight. It fills evenly, a fifth of a beat
-in each second, and a remainder is kept. Each beat takes one, and a beat that finds less
-than one ends the connection. So the ninth at once does. Only the exact 15 bytes are a beat
-here. Another spelling of the same JSON is one of the texts that end the connection. After
-the door has started there is no such rate.
+in each second, and a remainder is kept. A steady clock that goes back earns nothing. Each
+beat takes one, and a beat that finds less than one ends the connection. So the ninth at once
+does. Only the exact 15 bytes are a beat here. Another spelling of the same JSON is one of the
+texts that end the connection. After the door has started there is no such rate.
 
 ### What a browser may send before its first view
 
@@ -368,13 +378,15 @@ does not. That these errors belong to check 7 is **P3**.
 
 The bound is 60,000 ms. It is 120,000 ms from the opening of a first part (kind 0)
 until 60,000 ms after the last part of that message was opened. At exactly 60,000 ms the
-longer bound is over (**P4**). The first part itself is checked with the bound before it.
+longer bound is over (**P4**). Once an end has found it over, it stays over, also if a clock is
+set back. The first part itself is checked with the bound before it.
 
 The browser also looks at `age(highest seen received)` by a timer and whenever the tab
 wakes. Above the bound it ends the connection. A frame that arrives late cannot move this
 deadline, because only a higher `seen` does. When the longer bound ends and the age is
 above 60,000 ms, the connection ends at once. When a frame arrives, the deadline is looked
-at first (**P5**).
+at first (**P5**). The browser looks at it again when the frame is opened, and after a seal
+before the sealed frame leaves. N5 is not looked at a second time after the seal.
 
 The page calls itself *live* while the age is at most 60,000 ms. Above that, under the
 longer bound, it is *updating*, and what it shows can be two minutes old.
@@ -404,7 +416,9 @@ action that has started and hangs is not stopped by any of this.
    since it last sent something. Exactly 60,000 ms pass. The time starts with the last
    handshake message that this end sent. An open connection sends about every 20 seconds.
 
-An end that reaches its last frame or fails N5 closes without a word. It can seal no `bye`.
+An end closes directly after it has sent frame 1,048,575, also in the middle of a message. If that
+frame was a `bye`, it counts as one. An end that reaches its last frame or fails N5 closes
+without a word. It can seal no `bye`.
 
 The browser's longer bound does not lift N5 (**P10**). While a large message arrives, the
 browser reports at most 10 seconds after each frame that it opens. It is silent for more

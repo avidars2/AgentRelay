@@ -1,6 +1,6 @@
 // The browser's half of Noise_XK_25519_AESGCM_SHA256 over Web Crypto, and the seal of a
 // frame. docs/ar11/channel.md has every step. This file knows no socket and no clock.
-import { handshakeSizes, noiseName, tagBytes } from "../contracts/channel.js";
+import { handshakeSizes, lastFrame, noiseName, tagBytes } from "../contracts/channel.js";
 import { Refusal } from "../contracts/ends.js";
 
 export type Bytes = Uint8Array<ArrayBuffer>;
@@ -22,8 +22,9 @@ export function join(...parts: Uint8Array[]): Bytes {
 }
 const bytes = (buffer: ArrayBuffer) => new Uint8Array(buffer);
 
-// 4 zero bytes and the counter in 8. A counter stays far below 2^32.
+// 4 zero bytes and the counter in 8. The last frame has the highest counter.
 function gcm(counter: number, extra?: Bytes) {
+  if (!Number.isInteger(counter) || counter < 0 || counter >= lastFrame) throw RangeError("No frame has this number");
   const iv = new Uint8Array(12);
   new DataView(iv.buffer).setUint32(8, counter);
   return { name: "AES-GCM", iv, tagLength: tagBytes * 8, ...(extra && { additionalData: extra }) };
@@ -31,13 +32,21 @@ function gcm(counter: number, extra?: Bytes) {
 // The first frame of a direction is number 1 and has counter 0.
 export const sealFrame = async (subtle: SubtleCrypto, key: CryptoKey, number: number, plain: Bytes) =>
   bytes(await subtle.encrypt(gcm(number - 1), key, plain));
-export const openFrame = async (subtle: SubtleCrypto, key: CryptoKey, number: number, sealed: Bytes) =>
-  bytes(await subtle.decrypt(gcm(number - 1), key, sealed));
+// Null when the tag does not match, or when there is no room for one.
+export async function openFrame(subtle: SubtleCrypto, key: CryptoKey, number: number, sealed: Bytes) {
+  const how = gcm(number - 1);
+  if (sealed.length < tagBytes) return null;
+  try { return bytes(await subtle.decrypt(how, key, sealed)); } catch { return null; }
+}
 
 export function createInitiator(options: {
   subtle: SubtleCrypto; prologue: Bytes; keys: BrowserKeys; servicePublic: Bytes;
 }) {
   const { subtle, prologue, keys, servicePublic } = options;
+  const { type, algorithm, usages } = keys.privateKey;
+  if (type !== "private" || algorithm.name !== "X25519" || !usages.includes("deriveBits")) {
+    throw TypeError("The key of this browser is a private X25519 key for deriveBits");
+  }
   if (keys.privateKey.extractable) throw TypeError("The key of this browser must not be extractable");
   if (keys.publicKey.length !== keyBytes || servicePublic.length !== keyBytes) throw TypeError("A public key has 32 bytes");
 
@@ -48,24 +57,39 @@ export function createInitiator(options: {
   let n = 0;
   let ephemeral: CryptoKey | null = null;
   let peer: Bytes = nothing;
+  // The last of the three calls that began. drop() goes past all of them.
+  let stage = 0;
+  function enter(next: number) {
+    if (stage !== next - 1) throw Error("The handshake is called once and in order");
+    stage = next;
+  }
 
   const mixHash = async (data: Uint8Array) => { h = bytes(await subtle.digest("SHA-256", join(h, data))); };
   async function hmac(key: Bytes, ...data: Uint8Array[]) {
     const signing = await subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    return bytes(await subtle.sign("HMAC", signing, join(...data)));
+    const joined = join(...data);
+    try { return bytes(await subtle.sign("HMAC", signing, joined)); } finally { joined.fill(0); }
   }
-  // Web Crypto gives the result of an HMAC only as bytes. They are overwritten after use.
+  // Web Crypto gives the result of an HMAC only as bytes. This file overwrites the buffers
+  // that it holds itself. What Web Crypto and the engine keep is out of its reach.
   async function expand(input: Bytes) {
     const t = await hmac(ck, input);
-    const first = await hmac(t, Uint8Array.of(1));
-    const second = await hmac(t, first, Uint8Array.of(2));
-    t.fill(0);
-    return [first, second] as const;
+    let first: Bytes = nothing;
+    try {
+      first = await hmac(t, Uint8Array.of(1));
+      return [first, await hmac(t, first, Uint8Array.of(2))] as const;
+    } catch (error) {
+      first.fill(0);
+      throw error;
+    } finally { t.fill(0); }
   }
   async function cipherKey(raw: Bytes, ...uses: KeyUsage[]) {
-    const key = await subtle.importKey("raw", raw, "AES-GCM", false, uses);
-    raw.fill(0);
-    return key;
+    try { return await subtle.importKey("raw", raw, "AES-GCM", false, uses); } finally { raw.fill(0); }
+  }
+  function drop() {
+    stage = Infinity;
+    ck.fill(0);
+    k = ephemeral = null;
   }
   async function agree(mine: CryptoKey, theirs: Bytes) {
     let shared: Bytes;
@@ -75,10 +99,18 @@ export function createInitiator(options: {
     } catch { throw new Refusal("zero", "H2"); }
     // Web Crypto must refuse this by itself.
     if (shared.every(byte => byte === 0)) throw new Refusal("zero", "H2");
-    const [next, raw] = await expand(shared);
-    shared.fill(0);
-    ck.fill(0);
-    ck = next;
+    let raw: Bytes;
+    try {
+      const both = await expand(shared);
+      ck.fill(0);
+      [ck, raw] = both;
+    } finally { shared.fill(0); }
+    // Dropped while Web Crypto was at work, so the new values go too.
+    if (stage > 3) {
+      raw.fill(0);
+      ck.fill(0);
+      throw Error("The handshake was dropped");
+    }
     k = await cipherKey(raw, "encrypt", "decrypt");
     n = 0;
   }
@@ -94,11 +126,12 @@ export function createInitiator(options: {
     return plain;
   }
 
-  // Each function is called once, in this order. A payload is empty in this protocol. The
+  // Each of the three is called once, in this order. A payload is empty in this protocol. The
   // published vectors have some.
   return {
     // Message 1. The ephemeral key is made here and nowhere else.
     async first(payload = nothing) {
+      enter(1);
       await mixHash(prologue);
       await mixHash(servicePublic);
       const pair = await subtle.generateKey({ name: "X25519" }, false, ["deriveBits"]) as CryptoKeyPair;
@@ -110,6 +143,7 @@ export function createInitiator(options: {
     },
     // Message 2 of the service.
     async second(message: Bytes, payloadBytes = 0) {
+      enter(2);
       if (message.length !== handshakeSizes[1] + payloadBytes) throw new Refusal("length", "H1");
       peer = message.slice(0, keyBytes);
       await mixHash(peer);
@@ -120,15 +154,19 @@ export function createInitiator(options: {
     // Message 3, and what the connection goes on with. All of it is ready before the
     // message leaves, because the welcome can follow at once.
     async third(payload = nothing): Promise<{ message: Bytes; hash: Bytes; keys: TransportKeys }> {
+      enter(3);
       const name = await seal(keys.publicKey);
       await agree(keys.privateKey, peer);
       const message = join(name, await seal(payload));
       const [toService, toBrowser] = await expand(nothing);
-      ck.fill(0);
-      k = null;
-      return { message, hash: h.slice(), keys: {
-        toService: await cipherKey(toService, "encrypt"), toBrowser: await cipherKey(toBrowser, "decrypt")
-      } };
-    }
+      drop();
+      try {
+        return { message, hash: h.slice(), keys: {
+          toService: await cipherKey(toService, "encrypt"), toBrowser: await cipherKey(toBrowser, "decrypt")
+        } };
+      } finally { toBrowser.fill(0); }
+    },
+    // The handshake is over, however it went. Overwrites the chaining key.
+    drop
   };
 }

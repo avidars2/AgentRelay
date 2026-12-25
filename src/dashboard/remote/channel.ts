@@ -3,7 +3,7 @@
 // sockets, both clocks and timers. Nothing uses it yet.
 import { createHash, type KeyObject } from "node:crypto";
 import {
-  ageMs, beatText, earlyBeats, handshakeMs, headerBytes, kinds, labels, lastFrame, pauseMs, rememberedKeys, sizes
+  ageMs, beatText, earlyBeats, earlyTexts, handshakeMs, headerBytes, kinds, labels, lastFrame, pauseMs, rememberedKeys, sizes
 } from "../../../dashboard/src/live/contracts/channel.js";
 import {
   Refusal, type ByeReason, type Clocks, type Ending, type Timers
@@ -24,19 +24,21 @@ export type ServiceEndsOptions = {
 export type ServiceEndOptions = {
   // One browser, already open. close() is called once, unless the socket closed first.
   socket: { send(bytes: Uint8Array): void; close(): void };
-  // What the WebSocket below says was agreed. Anything but an empty text ends the connection.
+  // What the WebSocket below says was agreed. Anything but an empty text ends the
+  // connection before open() returns.
   extensions: string;
   // Check H4, and the place of this browser. Only exactly "accept" lets it in, in the same
   // turn. What say() is given here leaves after the welcome.
   arrived(browserKey: Uint8Array, handshakeHash: Uint8Array): "accept" | "refuse";
   // Whether a text may come before the door has started. Beats never get here. Without it
-  // none may.
+  // none may, and an error is a no. The number and the size of such texts are checked before.
   early?(text: string, bytes: number): boolean;
-  // Every text that passed. Beats too once the door has started.
+  // Every text that passed. Beats too once the door has started. None after goodbye() or
+  // finish().
   onText(text: string): void;
   // step() may have a frame to send now.
   onReady(): void;
-  // Called once.
+  // Called once, when everything else is over. What it throws is lost.
   onEnd(ending: Ending): void;
 };
 export type ServiceEnd = {
@@ -100,8 +102,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
   let stopped = false;
   function endAll(why: Ending) {
     stopped = true;
-    // One that throws in its onEnd is over by then, and must not save the others.
-    for (const end of [...live]) try { end.stop(why); } catch { /* over */ }
+    for (const end of [...live]) end.stop(why);
   }
   // Oldest first.
   const remembered = new Set<string>();
@@ -141,6 +142,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     let opened = 0;
     let heard = 0;
     let door = false;
+    let earlyCount = 0;
     // The store of early beats, in milliseconds of the steady clock.
     const full = earlyBeats.atOnce * earlyBeats.everyMs;
     let store = full;
@@ -150,13 +152,15 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       if (over()) return;
       phase = "over";
       ending = why;
+      responder?.drop();
       responder = keys = null;
       queue.length = 0;
       left.clear();
       timers.clear(timer);
       live.delete(end);
       if (why.by !== "closed") try { socket.close(); } catch { /* it is over either way */ }
-      connection.onEnd(why);
+      // Out of here it would reach the handler of a socket or a timer and stop the program.
+      try { connection.onEnd(why); } catch { /* it has no other place to go */ }
     }
     // Everything that can fail runs in here. The other side is told nothing.
     function guarded(run: () => void) {
@@ -190,7 +194,6 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     }
     function admit(message: Uint8Array) {
       const third = responder!.third(message);
-      inTime();
       responder = null;
       keys = third.keys;
       phase = "arriving";
@@ -224,6 +227,14 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       if (store < earlyBeats.everyMs) throw new Refusal("beats", 7);
       store -= earlyBeats.everyMs;
     }
+    // Only an action may be larger than the other texts before the door.
+    function mayComeEarly(text: string, bytes: number) {
+      if (++earlyCount > earlyTexts.most) return false;
+      try {
+        if (bytes > earlyTexts.bodyBytes && JSON.parse(text)?.type !== "intent") return false;
+        return connection.early?.(text, bytes) === true;
+      } catch { return false; }
+    }
     function take(sealed: Uint8Array) {
       const number = opened + 1;
       if (sealed.length < sizes.smallestFrame || sealed.length > sizes.browserFrame) throw new Refusal("size", 1);
@@ -245,8 +256,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       try { text = decoder.decode(plain.subarray(headerBytes)); } catch { throw new Refusal("utf8", 7); }
       const early = !door;
       if (early && text === beatText) beat();
-      else {
-        if (early && connection.early?.(text, plain.length - headerBytes) !== true) throw new Refusal("early", 7);
+      else if (!closing) {
+        if (early && !mayComeEarly(text, plain.length - headerBytes)) throw new Refusal("early", 7);
         if (!over()) connection.onText(text);
       }
       if (more && queue.length && !over()) connection.onReady();
@@ -283,8 +294,9 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       item.offset += body.length;
       if (item.offset >= item.body.length) queue.shift();
       give(sealed);
-      if (number === lastFrame) stop({ by: "lastFrame" });
+      // A goodbye that is the last frame is still a goodbye.
       if (closing && !queue.length) stop(closing);
+      else if (number === lastFrame) stop({ by: "lastFrame" });
       return true;
     }
     function close(why: Ending) {
@@ -299,7 +311,6 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       receive(data) {
         if (over()) return;
         guarded(() => {
-          if (connection.extensions !== "") throw new Refusal("extension");
           if (typeof data === "string" || !(data instanceof Uint8Array)) throw new Refusal("text");
           if (phase === "open") return take(data);
           inTime();
@@ -310,7 +321,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       },
       say(text) {
         if (!enter(text)) return false;
-        if (phase === "open") connection.onReady();
+        if (phase === "open") guarded(() => { connection.onReady(); });
         return true;
       },
       step() {
@@ -323,7 +334,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
         const why: Ending = { by: "bye", reason };
         if (!enter(JSON.stringify({ type: "bye", reason }))) return close(why);
         closing = why;
-        if (phase === "open") connection.onReady();
+        if (phase === "open") guarded(() => { connection.onReady(); });
       },
       finish: () => close({ by: "own" }),
       cut: () => stop({ by: "own" }),
@@ -333,7 +344,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       get ending() { return ending; }
     };
     live.add(end);
-    watch();
+    if (connection.extensions !== "") stop({ by: "extension" });
+    else watch();
     return end;
   }
 

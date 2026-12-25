@@ -5,7 +5,7 @@ import {
   createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, createSecretKey, diffieHellman,
   generateKeyPairSync, hkdfSync, type KeyObject
 } from "node:crypto";
-import { handshakeSizes, noiseName, tagBytes } from "../../../dashboard/src/live/contracts/channel.js";
+import { handshakeSizes, lastFrame, noiseName, tagBytes } from "../../../dashboard/src/live/contracts/channel.js";
 import { Refusal } from "../../../dashboard/src/live/contracts/ends.js";
 
 export type TransportKeys = { toService: KeyObject; toBrowser: KeyObject };
@@ -27,8 +27,9 @@ export const publicBytesOf = (key: KeyObject): Buffer =>
   Buffer.from(createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-keyBytes));
 export const newEphemeral = (): KeyObject => generateKeyPairSync("x25519").privateKey;
 
-// 4 zero bytes and the counter in 8.
+// 4 zero bytes and the counter in 8. The last frame has the highest counter.
 function nonce(counter: number) {
+  if (!Number.isInteger(counter) || counter < 0 || counter >= lastFrame) throw RangeError("No frame has this number");
   const iv = Buffer.alloc(12);
   iv.writeBigUInt64BE(BigInt(counter), 4);
   return iv;
@@ -37,9 +38,11 @@ function encrypt(key: KeyObject, counter: number, plain: Uint8Array, extra: Uint
   const cipher = createCipheriv("aes-256-gcm", key, nonce(counter), { authTagLength: tagBytes }).setAAD(extra);
   return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
 }
-// Null when the tag does not match.
+// Null when the tag does not match, or when there is no room for one.
 function decrypt(key: KeyObject, counter: number, sealed: Uint8Array, extra: Uint8Array = nothing) {
-  const cipher = createDecipheriv("aes-256-gcm", key, nonce(counter), { authTagLength: tagBytes }).setAAD(extra);
+  const iv = nonce(counter);
+  if (sealed.length < tagBytes) return null;
+  const cipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: tagBytes }).setAAD(extra);
   cipher.setAuthTag(sealed.subarray(-tagBytes));
   const plain = cipher.update(sealed.subarray(0, -tagBytes));
   try { cipher.final(); } catch { return null; }
@@ -57,6 +60,17 @@ export function createResponder(options: { prologue: Uint8Array; key: KeyObject 
   let n = 0;
   let ephemeral: KeyObject | null = null;
   let peer: Buffer = nothing;
+  // The last of the three calls that began. drop() goes past all of them.
+  let stage = 0;
+  function enter(next: number) {
+    if (stage !== next - 1) throw Error("The handshake is called once and in order");
+    stage = next;
+  }
+  function drop() {
+    stage = Infinity;
+    ck.fill(0);
+    k = ephemeral = null;
+  }
 
   const mixHash = (data: Uint8Array) => { h = createHash("sha256").update(h).update(data).digest(); };
   // The two results as one buffer. Whoever takes them overwrites it.
@@ -69,12 +83,16 @@ export function createResponder(options: { prologue: Uint8Array; key: KeyObject 
     } catch { throw new Refusal("zero", "H2"); }
     // Node refuses this by itself today.
     if (shared.every(byte => byte === 0)) throw new Refusal("zero", "H2");
-    const both = expand(shared);
-    shared.fill(0);
-    ck.fill(0);
-    ck = Buffer.from(both.subarray(0, keyBytes));
-    k = createSecretKey(both.subarray(keyBytes));
-    both.fill(0);
+    let both: Buffer = nothing;
+    try {
+      both = expand(shared);
+      ck.fill(0);
+      ck = Buffer.from(both.subarray(0, keyBytes));
+      k = createSecretKey(both.subarray(keyBytes));
+    } finally {
+      shared.fill(0);
+      both.fill(0);
+    }
     n = 0;
   }
   function open(sealed: Uint8Array) {
@@ -87,10 +105,11 @@ export function createResponder(options: { prologue: Uint8Array; key: KeyObject 
     if (message.length !== handshakeSizes[number - 1]! + payloadBytes) throw new Refusal("length", "H1");
   }
 
-  // Each function is called once, in this order. A payload is empty in this protocol. The
+  // Each of the three is called once, in this order. A payload is empty in this protocol. The
   // published vectors have some.
   return {
     first(message: Uint8Array, payloadBytes = 0) {
+      enter(1);
       checkLength(message, 1, payloadBytes);
       mixHash(options.prologue);
       mixHash(publicBytesOf(options.key));
@@ -101,6 +120,7 @@ export function createResponder(options: { prologue: Uint8Array; key: KeyObject 
     },
     // The key is made for this message, after message 1 has passed.
     second(fresh: KeyObject, payload: Uint8Array = nothing) {
+      enter(2);
       ephemeral = fresh;
       const shown = publicBytesOf(fresh);
       mixHash(shown);
@@ -110,17 +130,23 @@ export function createResponder(options: { prologue: Uint8Array; key: KeyObject 
       return Buffer.concat([shown, sealed]);
     },
     third(message: Uint8Array, payloadBytes = 0): { browserKey: Buffer; payload: Buffer; hash: Buffer; keys: TransportKeys } {
+      enter(3);
       checkLength(message, 3, payloadBytes);
       const browserKey = open(message.subarray(0, nameBytes));
       agree(ephemeral!, browserKey);
       ephemeral = null;
       const payload = open(message.subarray(nameBytes));
       const both = expand(nothing);
-      const keys = { toService: createSecretKey(both.subarray(0, keyBytes)), toBrowser: createSecretKey(both.subarray(keyBytes)) };
-      both.fill(0);
-      ck.fill(0);
-      k = null;
-      return { browserKey, payload, hash: Buffer.from(h), keys };
-    }
+      try {
+        const keys = { toService: createSecretKey(both.subarray(0, keyBytes)), toBrowser: createSecretKey(both.subarray(keyBytes)) };
+        return { browserKey, payload, hash: Buffer.from(h), keys };
+      } finally {
+        both.fill(0);
+        drop();
+      }
+    },
+    // The handshake is over, however it went. Overwrites the chaining key. Copies that
+    // node:crypto and the engine made are out of its reach.
+    drop
   };
 }

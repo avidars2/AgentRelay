@@ -22,13 +22,14 @@ export type BrowserEndOptions = {
   onOpen(handshakeHash: Bytes): void;
   // Every text of the service but beats and the goodbye.
   onText(text: string): void;
-  // Called once.
+  // Called once, when everything else is over. What it throws is lost.
   onEnd(ending: Ending): void;
 };
 export type Said = {
   // What this browser had opened when the message was handed over.
   readonly seen: number;
   // The number of its frame, null while it waits. The service has it once heard is as high.
+  // Still null when the connection is over: it was not sent.
   readonly number: number | null;
   // Takes it back while it waits. False when it is too late for that.
   drop(): boolean;
@@ -45,7 +46,7 @@ export type BrowserEnd = {
   closed(): void;
   // The page ends the connection.
   leave(): void;
-  // Null while there is no connection to speak of.
+  // Null while there is no open connection, and once the age is past its bound.
   readonly page: "live" | "updating" | null;
   // How many frames of this browser the service has opened, as far as it said.
   readonly heard: number;
@@ -60,6 +61,9 @@ export type BrowserSeams = {
   joined?(text: string, seen: number): void;
   numbers?: { sent: number; opened: number; heard: number };
 };
+
+// As many windows of frames as unopenedBytes has windows of bytes.
+const unopenedFrames = sizes.unopenedBytes / sizes.windowBytes * sizes.windowFrames;
 
 type Moment = readonly [wall: number, steady: number];
 type Waiting = { body: Bytes; seen: number; number: number | null };
@@ -107,6 +111,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   let opened = 0;
   let heard = 0;
   let unopened = 0;
+  let unopenedCount = 0;
   // Opened, and not covered by a seen that has left.
   let fresh: { number: number; sealed: number; at: Moment }[] = [];
   let parts: Bytes[] = [];
@@ -118,6 +123,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     if (over()) return;
     phase = "over";
     ending = why;
+    initiator?.drop();
     initiator = keys = sealing = null;
     queue.length = 0;
     fresh = [];
@@ -125,7 +131,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     sentAt.clear();
     timers.clear(timer);
     if (why.by !== "closed") try { socket.close(); } catch { /* it is over either way */ }
-    options.onEnd(why);
+    try { options.onEnd(why); } catch { /* it has no other place to go */ }
   }
   function fail(error: unknown) { end(error instanceof Refusal ? error.ending : { by: "failed" }); }
 
@@ -227,6 +233,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
   async function begin() {
     // So that no callback runs before the caller has this end.
     await null;
+    if (!alive()) return;
     if (options.extensions !== "") throw new Refusal("extension");
     const message = await initiator!.first();
     if (alive()) give(message);
@@ -256,7 +263,7 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     const number = opened + 1;
     if (sealed.length < sizes.smallestFrame || sealed.length > sizes.serviceFrame) throw new Refusal("size", 1);
     if (number > lastFrame) throw new Refusal("tag", 2);
-    const plain = await openFrame(subtle, keys!.toBrowser, number, sealed).catch(() => null);
+    const plain = await openFrame(subtle, keys!.toBrowser, number, sealed);
     if (!alive()) return;
     if (!plain) throw new Refusal("tag", 2);
     const kind = plain[0];
@@ -303,12 +310,15 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
       if (!alive()) return;
       const view = data instanceof ArrayBuffer ? new Uint8Array(data) : data instanceof Uint8Array ? new Uint8Array(data) : null;
       if (!view) return end({ by: "text" });
-      unopened += view.length;
-      if (unopened > sizes.unopenedBytes) return end({ by: "unopenedBytes" });
+      // An empty message takes memory too.
+      const counted = Math.max(view.length, sizes.smallestFrame);
+      unopened += counted;
+      if (unopened > sizes.unopenedBytes || ++unopenedCount > unopenedFrames) return end({ by: "unopenedBytes" });
       turn = turn.then(async () => {
         if (!alive()) return;
         await take(view);
-        unopened -= view.length;
+        unopened -= counted;
+        unopenedCount--;
         look();
       }).catch(fail);
     },
@@ -331,7 +341,11 @@ export function openBrowserEnd(options: BrowserEndOptions, seams: BrowserSeams =
     look,
     closed: () => end({ by: "closed" }),
     leave: () => end({ by: "own" }),
-    get page() { return phase !== "open" ? null : age() <= ageMs ? "live" : "updating"; },
+    get page() {
+      if (phase !== "open") return null;
+      const passed = age();
+      return passed > bound() ? null : passed <= ageMs ? "live" : "updating";
+    },
     get heard() { return heard; },
     get ending() { return ending; }
   };
