@@ -110,7 +110,8 @@ export function openWakeStore(db: DatabaseSync) {
     "ON CONFLICT(agent) DO UPDATE SET wake=excluded.wake");
   const sinceLook = "outcome='unread' AND route='codex' AND seq>coalesce((SELECT wake FROM dash_wake_looks AS l WHERE l.agent=dash_wakes.agent), 0)";
   const ignored = db.prepare(`SELECT COUNT(*) AS count FROM dash_wakes WHERE agent=? AND ${sinceLook}`);
-  const refuseWake = db.prepare("UPDATE dash_wakes SET outcome='refused', reason=? WHERE seq=? AND outcome='asked'");
+  const refuseWake = db.prepare("UPDATE dash_wakes SET outcome='refused', reason=? WHERE seq=? AND outcome='asked' " +
+    "AND seq>coalesce((SELECT wake FROM dash_wake_used AS u WHERE u.agent=dash_wakes.agent), 0)");
   const failWake = db.prepare("UPDATE dash_wakes SET reason=? WHERE seq=? AND outcome<>'refused'");
   const refuseTexts = db.prepare("UPDATE dash_wake_texts SET state='refused' WHERE wake=?");
   const days = db.prepare(`SELECT day, route, outcome, COUNT(*) AS count,
@@ -272,8 +273,14 @@ export function openWakeStore(db: DatabaseSync) {
       leftAll?.push(at);
       counted.delete(agent);
     },
-    // A wake that never left after all.
-    refuse(seq: number, reason: string) { unit(() => { if (refuseWake.run(reason, seq).changes) refuseTexts.run(seq); }); },
+    // A wake that never left after all. False when it paid for a look or was read meanwhile.
+    refuse(seq: number, reason: string) {
+      return unit(() => {
+        const taken = refuseWake.run(reason, seq).changes > 0;
+        if (taken) refuseTexts.run(seq);
+        return taken;
+      });
+    },
     // The Codex program of a wake ran and ended with a failure. Changes nothing that is counted.
     fail(seq: number) { unit(() => { failWake.run(programFailed, seq); }); },
     // The chat called its inbox. False when that changes nothing about its wakes.

@@ -494,7 +494,8 @@ test("while agents work without the operator, his messages from there get no mor
   }
 });
 
-test("a Codex program that could not be started leaves his message its one use, and takes no second", withCodex, async t => {
+for (const late of [false, true]) test(`a Codex program that could not be started leaves his message its one use, and takes no second${
+  late ? ", also when that could not be stored at first" : ""}`, withCodex, async t => {
   const codex = fakeCodex(t);
   const program = join(dirname(codex.program), "later");
   const { host, away, irisThere } = await own(t, { away: program });
@@ -507,8 +508,19 @@ test("a Codex program that could not be started leaves his message its one use, 
   await tell(away, id, "The one wake of this hour");
   assert.equal((await first.answer()).end, "waiting");
   quiet(away);
+  const db = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  if (late) db.exec("CREATE TRIGGER broken BEFORE UPDATE OF woke ON dash_own_lifts WHEN NEW.woke=0 BEGIN SELECT RAISE(ABORT, 'no'); END");
   await tell(host, irisThere, "His");
   await until(() => /could not be started/.test(wayOf(away, "Iris").yours?.reason ?? ""), "the failed start");
+  if (late) {
+    // The page shows the refused wake at once. Only the use is still missing.
+    await settle(100);
+    away.settled("the failed start");
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM dash_own_lifts WHERE woke=1").get()!.count, 1);
+    db.exec("DROP TRIGGER broken");
+  }
+  db.close();
   const used = roomAt(away);
   assert.notEqual(used, null);
   assert.equal(spent(away), 1);
@@ -524,6 +536,30 @@ test("a Codex program that could not be started leaves his message its one use, 
   assert.ok(roomAt(away)! > used!);
   await tell(host, irisThere, "Another");
   await codex.ran(1);
+});
+
+test("a failed Codex start that is stored only after the chat has looked gives his message no second use", withCodex, async t => {
+  const { host, away, iris, irisThere } = await own(t, { away: join(dirname(fakeCodex(t).program), "missing") });
+  await act(away, { kind: "own_restarts", perHour: 1 });
+  await act(away, { kind: "wake_total", perHour: 1 });
+  const moss = await chat(away, new Identity(), listenHello);
+  const id = await away.start(moss, "Moss", "builder");
+  const first = watch(moss);
+  await settle();
+  await tell(away, id, "The one wake of this hour");
+  assert.equal((await first.answer()).end, "waiting");
+  quiet(away);
+  const db = new DatabaseSync(join(away.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE OF outcome ON dash_wakes WHEN NEW.outcome='refused' BEGIN SELECT RAISE(ABORT, 'no'); END");
+  await tell(host, irisThere, "His");
+  await until(() => /could not be started/.test(wayOf(away, "Iris").yours?.reason ?? ""), "the failed start");
+  assert.deepEqual(await iris.reads(), ["His"]);
+  db.exec("DROP TRIGGER broken");
+  away.time.advance(2 * minute);
+  await settle(100);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM dash_own_lifts WHERE woke=1").get()!.count, 1);
+  assert.equal(spent(away), 2);
 });
 
 test("a failed Codex start and the wake after it are one use, so a second message still has the other", withCodex, async t => {

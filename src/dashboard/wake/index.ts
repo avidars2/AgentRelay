@@ -253,26 +253,39 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     // At most one program for each agent.
     running.get(agent)?.();
     running.delete(agent);
+    // Both of these run in an event of the program. Nobody catches a fault there, and it
+    // would end the service.
     const notStarted = () => {
       if (closed) return;
       broken.set(program.program, clock() + tryAgainMs);
       running.delete(agent);
-      // As in failed() below. What cannot be stored leaves the wake asked and counted.
+      takeBack();
+    };
+    let refused = false, pays = pass?.pays ?? null;
+    // Until all of it is stored the wake stays counted and a lift of a limit used up, and it
+    // is tried again. Otherwise nothing would look at these texts again.
+    function takeBack() {
+      if (closed) return;
       try {
-        store.refuse(seq, reasons.program);
-        if (pass && pass.pays !== null) own.notWoken(pass.pays);
-      } catch { return; }
+        if (!refused) {
+          // The chat may have looked meanwhile. Then the wake is spent, and its lift too.
+          if (!store.refuse(seq, reasons.program)) pays = null;
+          refused = true;
+        }
+        if (pays !== null) own.notWoken(pays);
+      } catch { timers.set(takeBack, minuteMs); }
       plan();
-      changed();
+      try { changed(); } catch { /* The next change shows it. */ }
       // It spent nothing, so another agent may have its place in the total.
       soon();
-    };
+    }
     // It stays counted and is not asked again, because nobody knows what the program did.
     const failed = () => {
       if (closed) return;
-      // Nobody catches a fault in the event of a program, and it would end the service.
-      try { store.fail(seq); } catch { return; }
-      changed();
+      try {
+        store.fail(seq);
+        changed();
+      } catch { /* The page does not say it then. */ }
     };
     const askCodex = codexQueue(program.program, process.env, undefined, path);
     try { running.set(agent, askCodex(thread, notStarted, failed)); } catch { notStarted(); }
@@ -341,17 +354,21 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     queueMicrotask(() => { try { review(); } catch { /* The next change looks again. */ } });
   }
 
-  // One timer, for the next moment that changes something without a commit.
+  // One timer, for the next moment that changes something without a commit. Throws nothing,
+  // because a fault in a timer would end the service.
   function plan() {
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
     if (closed) return;
     const now = clock();
-    const hold = chats()?.unsettledUntil() ?? null;
-    // The reason names the minutes that are left, so each one changes the view.
-    const minute = hold === null ? null : hold - (minutesTo(hold, now) - 1) * minuteMs;
-    const due = [store.nextEnd(now), minute, quietAt, ...[...broken.values()].filter(at => at > now)]
-      .filter(at => at !== null);
+    let due: number[];
+    try {
+      const hold = chats()?.unsettledUntil() ?? null;
+      // The reason names the minutes that are left, so each one changes the view.
+      const minute = hold === null ? null : hold - (minutesTo(hold, now) - 1) * minuteMs;
+      due = [store.nextEnd(now), minute, quietAt, ...[...broken.values()].filter(at => at > now)]
+        .filter(at => at !== null);
+    } catch { due = [now + minuteMs]; } // The store cannot be read now.
     if (due.length) timer = timers.set(tick, Math.max(1, Math.min(...due) - now));
   }
   function tick() {
