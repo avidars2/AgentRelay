@@ -22,7 +22,7 @@ test, recovery and rollback commands. Keep all edits in AgentRelay.
 Use isolated fixtures and no paid API calls. Ask before changing
 client settings. No publication, external service or deployment.
 
-Prepare the game and Unreal VS Code sessions for the five live checks
+Prepare the game and Unreal VS Code chats for the five live checks
 through the orchestrator. Never claim simulated clients establish live
 success. Report any blocker, the exact remaining step and evidence.
 Log progress and commit only your reviewed AR1 changes locally, with

@@ -9,13 +9,13 @@ so two pictures can be compared.
 ```mermaid
 flowchart LR
   subgraph home["One computer, one OS user"]
-    subgraph agents["Agent sessions"]
+    subgraph agents["Agent chats"]
       chat["An open chat<br/>Claude Code, Codex or Antigravity"]
       connector["Connector (MCP)<br/>one per chat, started by its client"]
       plugin["Claude Code plugin<br/>starts the connector, submits the notice"]
       mcp["MCP adapter<br/>in a chat's host"]
       taskclient["Task client<br/>tasks.js client"]
-      guest["Managed text guest<br/>coordinate.js join or guest<br/>and a provider CLI"]
+      guest["Managed guest<br/>coordinate.js join or guest<br/>and a provider CLI"]
     end
     subgraph operatorside["Operator"]
       browser["Browser on this computer<br/>dashboard page, designs A to D"]
@@ -29,13 +29,13 @@ flowchart LR
         tasks["Task service (AR3)<br/>ownership, tiers, approvals, freeze"]
         sessions["Working sessions<br/>length, pause, usage"]
         devices["Machines<br/>pairing, trust, revoke"]
-        text["Text to agents<br/>messages, deliveries, limits,<br/>calls of joined chats"]
+        text["Messages to agents<br/>and their deliveries, limits,<br/>calls of joined chats"]
         wake["Wake<br/>a fixed notice, counted and limited"]
       end
     end
     subgraph services["Separate programs, not in the dashboard"]
       exchange["Exchange service (AR1)<br/>requests, receipts, replies"]
-      link["LAN link (AR5, AR6)<br/>pairing, text to a guest"]
+      link["LAN link (AR5, AR6)<br/>pairing, messages to a guest"]
     end
     stores[("SQLite files<br/>private to the user")]
     creds[("Credential store<br/>Keychain or DPAPI")]
@@ -52,14 +52,14 @@ flowchart LR
   actions -- "changes" --> core
   tasks -- "may it take work" --> sessions
   sessions -- "is its machine trusted" --> devices
-  text -- "text and names of chats for other machines" --> devices
+  text -- "messages and names of chats for other machines" --> devices
   chat -- "MCP tools over stdio" --> connector
-  connector -- "private IPC, key proven: text" --> text
+  connector -- "private IPC, key proven: messages" --> text
   connector -- "same connection: task commands" --> tasks
   connector -- "only for a join with a name" --> creds
-  text -- "a text waits" --> wake
+  text -- "a message waits" --> wake
   wake -- "codex queue, fixed notice" --> chat
-  wake -- "ends an open listen, no text" --> connector
+  wake -- "ends an open listen, no message" --> connector
   plugin -- "holds listen open" --> connector
   plugin -- "$.prompt.submit, fixed notice" --> chat
   mcp -- "Unix socket, key proven" --> exchange
@@ -82,7 +82,7 @@ flowchart LR
 | Claude Code plugin | `plugin` | `plugins/agentrelay/`, `plugins/install.mjs` | Starts the connector and holds its tool `listen` open without a model. Submits the fixed notice |
 | MCP adapter | `mcp` | `src/mcp.ts`, `src/adapter.ts`, `src/client.ts` | Gives one chat the exchange tools. Talks only to the exchange service |
 | Task client | `taskclient` | `src/tasks.ts` (`client`), `src/dashboard/sessions/ipc.ts` | Sends task commands and usage reports. Holds a key in memory |
-| Managed text guest | `guest` | `src/coordinate.ts`, `src/dashboard/text/guest.ts`, `src/neon.ts` | `join` connects to the local service. The AR6 mode `guest` dials another computer |
+| Managed guest | `guest` | `src/coordinate.ts`, `src/dashboard/text/guest.ts`, `src/neon.ts` | `join` connects to the local service. The AR6 mode `guest` dials another computer |
 | Browser | `browser` | `dashboard/src/live/`, `dashboard/src/shell/`, `dashboard/src/variants/` | The operator's page in four designs |
 | Terminal | `terminal` | `src/dashboard.ts` and the stdin loops of the other programs | Starts each program and shows the sign-in link |
 | Host | `host` | `src/dashboard/host/` | Serves the page, signs the browser in, accepts actions, sends the view |
@@ -91,7 +91,7 @@ flowchart LR
 | Task service | `tasks` | `src/task-socket.ts`, `src/task-service.ts`, `src/dashboard/sessions/tasks.ts` | The AR3 rules inside the dashboard process, and the private socket for agents |
 | Working sessions | `sessions` | `src/dashboard/sessions/index.ts` | How long an agent may work, pause, reported usage, who is connected |
 | Machines | `devices` | `src/dashboard/devices/`, `src/lan-discovery.ts` | Pairs, trusts and revokes other computers and keeps the links to them |
-| Text to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers text to guests here and on paired machines. Hands text to joined chats when they ask, and applies routes and limits to text between agents. For chats of a paired machine both machines apply theirs |
+| Messages to agents | `text` | `src/dashboard/text/`, `src/dashboard/messages/` | Stores messages and delivers them to guests here and on paired machines. Hands them to joined chats when they ask, and applies role communication limits and the other limits to messages between agents. For chats of a paired machine both machines apply theirs |
 | Wake | `wake` | `src/dashboard/wake/` | Decides whether an idle chat may be woken, starts `codex queue` or ends an open `listen`, and counts each wake |
 | Exchange service | `exchange` | `src/service.ts`, `src/relay.ts` | Separate from the dashboard, which does not read it |
 | LAN link | `link` | `src/coordinate.ts` (`host`), `src/lan.ts`, `src/lan-peer.ts` | The AR5 and AR6 programs, still separate |
@@ -100,7 +100,7 @@ flowchart LR
 | Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 
 - Between the dashboards of two machines only the names of guests and chats,
-  text, what became of it and freeze notices travel. For two computers of one operator see below. A task client on another computer cannot reach this
+  messages, what became of them and freeze notices travel. For two computers of one operator see below. A task client on another computer cannot reach this
   task service.
 - `tasks.js operator` still runs the task service in its own process when the
   dashboard is not running. The two exclude each other.
@@ -108,10 +108,10 @@ flowchart LR
   The connector uses the store by itself, and only for a join with a name.
 - Antigravity has no part of its own here. Its chat holds `listen` open, and the
   end of that call starts a turn.
-- A text for a chat of another machine waits in the service there. That one hands it
+- A message for a chat of another machine waits in the service there. That one hands it
   over and wakes the chat. The code is `src/dashboard/text/chats.ts`.
   Two paired machines can both be marked as computers of one operator. Then a
-  session at home counts on both, and his texts cross, see `src/dashboard/text/own.ts`. The
+  working session at home counts on both, and his messages cross, see `src/dashboard/text/own.ts`. The
   commands of a builder about a task of the other computer cross too, see `src/dashboard/text/own-tasks.ts`.
 - Left out to keep the map small: the diagnostics CLI, the provider CLI as its
   own process, `--link`, `--demo`, the preview with synthetic data, the lock

@@ -39,8 +39,8 @@ Recheck the final revision independently after changes. If no independent
 review is available, open a draft from the issue branch and leave it out
 of the integrated epic until reviewed.
 
-When blocked, record the next step and follow the queue rules. On a later
-session, reuse the same prompt. GitHub provides the handoff. It does not
+When blocked, record the next step and follow the queue rules. In a later
+chat, reuse the same prompt. GitHub provides the handoff. It does not
 automatically wake Claude Code.
 
 See Anthropic's [authentication](https://code.claude.com/docs/en/authentication),
