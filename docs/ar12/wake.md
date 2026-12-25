@@ -447,7 +447,8 @@ for a [shortened conversation](connector.md#the-role-prompt). The check accepted
 the notice. Claude Code loaded the last one in a terminal session, and the line came with a wake-up.
 
 `plugins/install.mjs` writes only into a folder of a project. It refuses the user's
-own `.claude`, `.codex` and `.gemini` folders, and a folder or file that is a link.
+own `.claude`, `.codex` and `.gemini` folders, and a link: the plugin folder, a folder on the way
+to it from the project folder, or a file that it would write.
 
 ## Known points
 

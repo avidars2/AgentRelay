@@ -465,3 +465,42 @@ test("the plugin can be written into a folder, and never over something else", t
   assert.equal(existsSync(join(home, ".claude")), false);
   assert.equal(install(join(home, ".claude-site/agentrelay")).status, 0);
 });
+
+test("the plugin is not written through a link on the way to its folder, or in it", t => {
+  const home = disposable(t);
+  const other = join(home, "other");
+  const install = (project: string, to = ".claude/skills/agentrelay") => spawnSync(process.execPath, [join(root, "plugins/install.mjs"), "--out", to],
+    { cwd: project, encoding: "utf8", env: { ...process.env, HOME: home, USERPROFILE: home } });
+  // Each project has one link, to a folder or a file that is not part of it.
+  for (const [name, at] of [["first", ".claude"], ["second", ".claude/skills"], ["third", ".claude/skills/agentrelay"],
+    ["fourth", ".claude/skills/agentrelay/hooks"], ["fifth", ".claude/skills/agentrelay/hooks/register.js"], ["sixth", ".claude/skills/agentrelay/.mcp.json"]] as const) {
+    const project = join(home, name);
+    rmSync(other, { recursive: true, force: true });
+    mkdirSync(other);
+    const file = /\.js(on)?$/.test(at);
+    if (file) writeFileSync(join(other, "mine"), "mine");
+    mkdirSync(join(project, at, ".."), { recursive: true });
+    symlinkSync(file ? join(other, "mine") : other, join(project, at));
+    // Named from the project folder, and in full from elsewhere.
+    for (const { status, stderr } of [install(project), install(root, join(project, ".claude/skills/agentrelay"))]) {
+      assert.deepEqual([status, stderr.trim().split("\n").length], [1, 1], name);
+      assert.match(stderr, /^Refused\..*is a link/, name);
+    }
+    assert.deepEqual(readdirSync(other), file ? ["mine"] : [], name);
+    if (file) assert.equal(readFileSync(join(other, "mine"), "utf8"), "mine");
+    assert.equal(existsSync(join(project, ".claude/skills/agentrelay/.claude-plugin")), false, name);
+  }
+  // A link that leads nowhere yet, and any other folder of the project.
+  const project = join(home, "seventh");
+  mkdirSync(project);
+  symlinkSync(join(home, "nowhere"), join(project, "tools"));
+  assert.match(install(project, "tools/agentrelay").stderr, /is a link/);
+  assert.equal(existsSync(join(home, "nowhere")), false);
+  // A normal folder, also when the project itself was opened through a link.
+  const plain = join(home, "plain");
+  mkdirSync(plain);
+  assert.equal(install(plain).status, 0);
+  symlinkSync(plain, join(home, "short"));
+  assert.equal(install(root, join(home, "short/.claude/skills/agentrelay")).status, 0);
+  assert.equal(existsSync(join(plain, ".claude/skills/agentrelay/.mcp.json")), true);
+});
