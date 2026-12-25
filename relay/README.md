@@ -15,8 +15,10 @@ been built, and the relay has not run on a real host, behind a proxy or with TLS
   the service is not connected to. Switch off automatic scaling and overlapping deploys.
 - **Nothing else may answer under its name.** Another page there could use a browser's key.
 - **It needs at least 4,500 open files.** Each connection takes one. With a lower limit of the system it
-  does not start, because it would lose new connections without a word in the log. `ulimit -n` shows the
-  limit in a shell. If the system does not tell the number, the relay writes `openFilesUnknown` and starts.
+  does not start, because it would lose new connections without a word in the log. The hard limit
+  counts, which `ulimit -Hn` shows in a shell. Node raises the soft one by itself. A host with a hard limit
+  below 4,500, such as 4,096, cannot start the relay with its default limits. If the system does not tell
+  the number, the relay writes `openFilesUnknown` and starts.
 - **Trust the host.** It serves the page, and whoever can change the page can act as the operator.
 - The host should not log the headers `x-agentrelay-claim` and `Sec-WebSocket-Protocol`.
 - A restart ends all connections. The service and the browsers then have to connect again.

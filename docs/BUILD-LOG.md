@@ -1269,6 +1269,12 @@ passed, with all of `ar11`. Three tests of AR12 that wait for late answers (two 
 work. No assertion failed. With its file alone the third passed. The first two hit the limit again with their
 file, and passed when only the two ran, in 19 and 2 seconds. This step changes nothing that they use.
 
+A check of this round by the same reviewer said "ready" and confirmed which connection is cut. It planted 44
+faults, and five were not caught. Tests were added for four: a browser that leaves by itself gives its
+connection back to the 240 of its room, a full room takes nothing from the rate of a knock, an answer that
+is cut is gone at once, and a setting named `AGENTRELAY_RELAY_NAMEX` is refused. The fifth changes nothing
+that can be seen: a connection that was cut already would be listed as leaving for a moment.
+
 Left without a test of their own: the 30 seconds of a goodbye on a real socket, which the core's tests
 check with a clock moved by hand, and the two guards above.
 
@@ -1286,6 +1292,10 @@ From the review, for step 5, the service's link:
 5. Send `close` for each browser before the new list of knocks.
 6. Send no body and no more than ten pings.
 
+7. Answer a 503 on a claim by waiting, as for a flood.
+8. Do not take over the own room again and again: 8 claims at once, then one each 5 seconds.
+9. Close dead browsers early, because those that are ending count for the 240 of the room.
+
 Its upgrade request has no `Content-Length` either, and it sends one frame for each message.
 
 From the review, for step 6, the browser's side:
@@ -1295,8 +1305,10 @@ From the review, for step 6, the browser's side:
 2. Bound what is sent and not yet answered to 262,144 bytes.
 3. Compress the page once at the start, and prove that it arrives at 100 kbit/s. Its largest file has about
    900 KB, and an answer has 30 seconds.
-4. With it, cut connections without an answer before answered ones. This is done here already.
+4. With it, cut connections without an answer before answered ones. This is done here already, so only the
+   compressed page is left.
 5. Read nothing but the two tags, and check them again in the page.
+6. A 503 can now also mean that the room has 240 connections. Wait and try again.
 
 The policy of the page allows a connection to the relay's WebSocket and to nothing else, so also not to the
 page's own origin over http. For tests on this computer `createRelay` has the option `plain`, with http and

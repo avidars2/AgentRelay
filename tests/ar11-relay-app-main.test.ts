@@ -105,7 +105,7 @@ test("a wrong configuration ends the program and names the setting, never its va
     ...["", "true", "1", "YES", "secret"].map((value): [Environment, RegExp] => [set("BEHIND_PROXY", value), /_BEHIND_PROXY must/]),
     ...["", "localhost", "secret", "0.0.0", "127.0.0.1:1"].map((value): [Environment, RegExp] => [set("HOST", value), /_HOST must/]),
     ...["", "-1", "65536", "080", "1e3", "80 ", "secret"].map((value): [Environment, RegExp] => [set("PORT", value), /PORT must/]),
-    [set("BEHIND_PROXI", "secret"), /is no setting/]
+    [set("BEHIND_PROXI", "secret"), /is no setting/], [set("NAMEX", "secret"), /is no setting/]
   ];
   for (const [env, text] of cases) {
     assert.throws(() => readConfig(env), (error: Error) => {

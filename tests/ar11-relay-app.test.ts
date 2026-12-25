@@ -478,7 +478,8 @@ test("answers that nobody reads take half of the places, and a request that come
   assert.deepEqual(quiet.map(one => one.socket.destroyed), quiet.map((_, i) => i < 4));
   quiet.at(-1)!.socket.write(requestText("GET /challenge HTTP/1.1"));
   assert.equal(readAnswer((await quiet.at(-1)!.ended).text).status, 200);
-  assert.equal(relay.counts().ordinary, 15);
+  // Those that were cut are gone, and none of them still waits for its reader.
+  assert.deepEqual([relay.counts().ordinary, relay.counts().connections], [15, 15]);
   // The youngest eight answers are still whole.
   slow.at(-8)!.socket.resume();
   assert.equal(readAnswer((await slow.at(-8)!.ended).text).body.length, 48 * 1_048_576);
