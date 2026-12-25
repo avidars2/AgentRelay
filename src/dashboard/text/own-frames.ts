@@ -40,8 +40,8 @@ export const ownFrame = z.discriminatedUnion("op", [
       paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).nullable(),
     routes: z.array(z.object({ from: role, to: role, tier })).max(roles.length ** 2),
     // Chats of the receiver that own tasks of the sender, are its primary builder or
-    // are paused there. A computer that leaves it
-    // out has an AgentRelay from before own_task, and takes no task command.
+    // are paused there. A computer that leaves it out has an AgentRelay from before
+    // own_task, and takes no task command.
     work: z.array(z.object({ chat: key, tasks: z.int().min(0).max(10_000), running: z.int().min(0).max(10_000), primary: z.boolean(),
       paused: z.boolean() })).max(maxChats).refine(items => new Set(items.map(item => item.chat)).size === items.length).optional() }),
   // A text of the operator to a chat of the receiver (from null), or the answer of

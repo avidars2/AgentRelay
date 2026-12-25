@@ -336,6 +336,11 @@ as escapes such as `\u202e`, so that they can be seen. Some emoji look odd.
 | `acknowledge` | Says that a text was read |
 | `task_list`, `task_read`, `task_create`, `task_update`, `report_usage` | The task commands of AR3 and the usage report of AR4 |
 
+`status` and `task_list` name in `computers` the other computers of the operator where a builder can have tasks
+as well. With `computer`, the `id` from there, `task_list`, `task_read` and `task_update` work on the tasks of that
+computer. `task_create` and the actions `deliver`, `cancel`, `correct` and `verify` do not. No files come with such a task, and the
+answer of `task_read` says so. The rules are in [frames.md](frames.md#tasks-between-them).
+
 `send`, `reply` and task changes answer with an `opId`. When the outcome is
 not known, the same call with that `opId` tells it and changes nothing twice.
 Nothing is queued in the connector.

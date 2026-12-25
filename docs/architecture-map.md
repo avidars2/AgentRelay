@@ -100,7 +100,7 @@ flowchart LR
 | Another computer | `peer` | the same programs | A paired machine with its own dashboard service, or an AR5 or AR6 program |
 
 - Between the dashboards of two machines only the names of guests and chats,
-  text, what became of it and freeze notices travel. A task client on another computer cannot reach this
+  text, what became of it and freeze notices travel. For two computers of one operator see below. A task client on another computer cannot reach this
   task service.
 - `tasks.js operator` still runs the task service in its own process when the
   dashboard is not running. The two exclude each other.
@@ -111,7 +111,8 @@ flowchart LR
 - A text for a chat of another machine waits in the service there. That one hands it
   over and wakes the chat. The code is `src/dashboard/text/chats.ts`.
   Two paired machines can both be marked as computers of one operator. Then a
-  session at home counts on both, and his texts cross, see `src/dashboard/text/own.ts`.
+  session at home counts on both, and his texts cross, see `src/dashboard/text/own.ts`. The
+  commands of a builder about a task of the other computer cross too, see `src/dashboard/text/own-tasks.ts`.
 - Left out to keep the map small: the diagnostics CLI, the provider CLI as its
   own process, `--link`, `--demo`, the preview with synthetic data, the lock
   file for one host per workspace and mDNS address hints.

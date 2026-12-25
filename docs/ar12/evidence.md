@@ -400,7 +400,22 @@ script that writes its own frames. What it can still do is in
 
 The page and the service give no such chat the primary place here, so these tests write it into the store. The task console, while the service is stopped, does not check it and is the way that remains.
 
-**Not covered.** When a message waits at a limit, only the page of the chat's computer says why and until
+**It works on tasks here.** What a lying computer can still do is to take what it is given and to report falsely.
+- own tasks liar: "it takes and reports as its own chat, false as that may be, and reaches no approval"
+- own tasks liar: "no command of another role has a shape, and none is answered"
+- own tasks liar: "it speaks for no chat but its own, by the names that this computer knows"
+- own tasks liar: "a tier, a role or a session that it claims gives it no more, and one that it takes away counts at once"
+- own tasks liar: "a freeze and a pause here stop it whatever it says, and its flood ends at the limit"
+- own tasks liar: "one frame that arrives many times has one effect"
+- own tasks liar: "after either mark is gone nothing of it is even answered"
+- own tasks liar: "a computer of a task that lies allows work only by the one answer to a start"
+- own tasks: "without both marks no task crosses, whichever mark is missing"
+- own tasks: "the rules of the board hold for it: approvals there alone, tier B at most, no profile, no other role's command"
+- own tasks: "an answer that is lost: the repeat has one effect, and a start allows no work a second time"
+- own tasks: "a password in a note or in a task does not go to the other computer"
+
+**Not covered.** Two tasks of the two computers can use the same file, and neither service sees it. The page and the
+connector say so. When a message waits at a limit, only the page of the chat's computer says why and until
 when. The computer where he wrote says only that the message waits there.
 
 ## Holes that the reviews found
