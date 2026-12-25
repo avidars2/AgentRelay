@@ -15,8 +15,9 @@ import { PassThrough } from "node:stream";
 
 const { searchParams } = new URL(import.meta.url);
 const log = searchParams.get("log"), all = searchParams.has("all");
-// PowerShell also checks private folders on Windows. Only the script of the store has this word.
-const ofStore = (call: string[]) => /(^|\/)security(\s|$)/.test(call[0]!) || call.some(part => part.includes("ProtectedData"));
+// PowerShell also checks private folders on Windows. Only the scripts of the store have this word,
+// and all four of them do, the one that deletes too.
+const ofStore = (call: string[]) => /(^|\/)security(\s|$)/.test(call[0]!) || call.some(part => part.includes("DataProtectionScope"));
 
 let asked = false;
 function note(what: string[]) {

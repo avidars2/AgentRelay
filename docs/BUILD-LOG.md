@@ -800,7 +800,7 @@ do, on the Machines page.
   It is refused when it next tries to connect.
 - **Credential store.** Without `--lan` the service uses it only to delete the
   secret of that machine, when the operator asks for it, and never at a start.
-  It can delete no other entry. If deleting fails, the machine stays listed
+  It can delete no other kind of entry. If deleting fails, the machine stays listed
   without trust, and the page and the history say so.
 - **Own computers.** The page also shows the mark of an own computer without
   `--lan`, and it can be removed there.
