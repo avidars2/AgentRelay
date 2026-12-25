@@ -1539,3 +1539,86 @@ The other six have a second guard, or change a moment of less than a millisecond
 Still open for the owner: whether the page should go on slowly after five slow views in place of stopping.
 
 Next permitted step: the merge of this step into the epic.
+
+## 2026-12-25 · AR11.3 step 5: the service's side of the link
+
+Scope: step 5 of #48, on `feat/ar11-step5-service-link` for `epic/ar11`. The service can now hold a
+connection to the relay and serve browsers over it. The shipped program does not do so, and has no
+option for it.
+
+- `src/dashboard/remote/link.ts` is the one connection to the relay: challenge, claim, the list of knocks,
+  the beat, the way back after a loss and the bounds against a relay that keeps to no rule. It also decides
+  whose turn it is to send.
+- `src/dashboard/remote/index.ts` joins the link, the sealed channels of step 2 and the host's door. It checks
+  that the knock and the proven key belong to the same browser, gives out four places for each browser,
+  sends the beats until the door has started, and ends everything within two seconds of a stop.
+- `assemble({ remote })` turns it on. Without the option the folder is not loaded.
+- Of the 8 places for running actions one session has 2 at most. A freeze takes none of them: each session
+  has 2 places of its own for freezes, with no common limit. Ending a freeze counts as any other action.
+- The channel's end of step 2 now also tells how many messages wait and how many have left.
+
+Who may come in is not decided here. `createRemote` is given `arrived`, and without it every browser is
+refused. Enrolments are refused whatever is given. The sign-in of #49 is joined in a later step.
+
+Stricter than the design, or not settled by it:
+
+- An answer to a claim has 10 seconds. A goodbye behind a full window has 10 seconds too. After 429 the
+  service waits at least 5 seconds.
+- A changed list reaches the relay 2 seconds later at the most. In the service it holds at once.
+- A service that was replaced waits 5, 10, 20, 40 and 60 minutes. It never asks for the place of another
+  again until it is started anew. A 409 to a claim with takeover does not count as replaced.
+- The bounds are in the [protocol document](ar11/channel.md), "What the service allows a relay".
+
+A new test starts the built program as a child in every way that starts a service, with a file loaded
+first that makes every program start, outgoing connection, UDP socket and DNS question throw. Each run must
+show that the page and the sign-in work. Then no module of the remote folder may have been loaded, and nothing
+may have been refused. An added connection, an added listener and a loaded remote module each fail it.
+
+Four tests that read the sources changed on purpose, because they said that nothing uses these files yet. They
+now name the files that may.
+
+Checked: both typechecks are clean and `generate.py --check` found the same files. The step has 74 new tests
+in four files. Real sockets are on loopback with a free port. In a copy, 162 changes took out or weakened
+one protection each, and a test fails for 143. For the other 19 a second check stands behind the first, the
+library or Node does the same by itself, or the change cannot be seen from outside.
+
+The full root suite ran once: 1,700 of 1,702 passed. One failure was a new test of this step, over the goodbye
+described below for step 6. The test now gives the browser's end time to open what has arrived, and its file
+passed nine times in a row, four of them with ten busy processes beside it. The other was "a chat can answer
+his text also days later" of AR12, which hit its limit of 60 seconds. Its file alone passed, 43 of 43. The
+full suite was not run again after that change. All `ar11` tests were.
+
+### What the reviews changed
+
+The security review ran a hostile relay and the real one against this step and asked for two changes.
+
+- One enrolled browser could end the link for all others in about a second: nine connections with 120 bad
+  messages each pass 1,000 messages for browsers that are gone. **The bound is now 89,120 and departs from
+  row 6 of E5 of the design, which has 1,000.** It is derived in the code from the relay's own limits, as twice
+  the worst that 8 browsers can bring about. The attack is a test against the real relay.
+- A freeze could get 429 when four other browsers hung, or when two actions of its own browser did. Hence
+  the places for freezes above. The page at this computer is as before, and a test shows 8 at once.
+
+Smaller: the 409 above. A session begun for a line that ended before it came in is given back. A stop that
+runs out of time no longer logs a lost link. New tests cover the certificate and the TLS version of the second
+connection, a new key for a known knock, and a proxy in the environment.
+
+Checked after the merge of `epic/ar11` at abc5022: both typechecks are clean and `generate.py --check` found the
+same files. Nine tests are new. In a copy, 33 changes took out or weakened what this round touched, and a
+test fails for 31. The other two only keep memory from growing. The full root suite ran once: 1,780 of 1,785
+passed, with all of `ar11`. The five others are tests of AR12 in four files that wait for something, and each
+hit its time limit. The run took seven minutes, more than twice the one before it. One after another, the
+four files passed, 84 of 84.
+
+### For later steps
+
+- Step 6: a browser hears `tabs` as its first text when four of its pages are open. It is let in for
+  that goodbye alone.
+- Step 6: the browser's end opens frames in later turns, and its `closed()` drops those that have arrived and
+  are not open yet. So a sealed goodbye is lost when the socket closes right behind it, and the page sees a
+  lost line. A test here failed once in the full suite because of it. Step 6 has to open what has arrived
+  before it reports the close. This step does not change that file.
+- Step 7: the tests' relay in memory and its browser are in `tests/ar11-link-kit.ts`.
+- #49: `arrived` answers in the same turn. An answer that is a promise refuses the browser.
+
+Next permitted step: the review of this one.

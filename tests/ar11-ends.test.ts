@@ -1123,9 +1123,11 @@ function forbidden(file: string, source: string, allowed: string[]) {
   return [...named(code).map(name => resolved(file, name)).filter(name => !allowed.includes(name)), ...(code.match(words) ?? [])];
 }
 
-test("the two ends import nothing else of the product, and only the live source of a remote page imports one", () => {
+test("the two ends import nothing else of the product, and only the link of the service and the live source of a remote page import one", () => {
   const browserEnd = ["seal.ts", "channel.ts"].map(name => join("dashboard", "src", "live", "remote", name));
   const serviceEnd = ["seal.ts", "channel.ts"].map(name => join("src", "dashboard", "remote", name));
+  // The files that join the service's end to the relay and to the host.
+  const link = ["index.ts", "link.ts"].map(name => join("src", "dashboard", "remote", name));
   const shared = ["channel.ts", "ends.ts"].map(name => join("dashboard", "src", "live", "contracts", name));
   // What joins the browser's end to a WebSocket and to the record of the browser.
   const pageSource = ["source.ts", "keys.ts"].map(name => join("dashboard", "src", "live", "remote", name));
@@ -1138,7 +1140,7 @@ test("the two ends import nothing else of the product, and only the live source 
     const allowed = [...own, ...shared, ...(own === serviceEnd ? ["node:crypto"] : [])];
     if (own.length) assert.deepEqual(forbidden(file, source, allowed), [], file);
     else if (!/remote.*\.test\.ts$/.test(file)) {
-      const others = pageSource.includes(file) ? serviceEnd : [...browserEnd, ...serviceEnd];
+      const others = pageSource.includes(file) ? serviceEnd : link.includes(file) ? browserEnd : [...browserEnd, ...serviceEnd];
       assert.deepEqual(named(source).map(name => resolved(file, name)).filter(name => others.includes(name)), [], file);
       assert.doesNotMatch(source, /BrowserSeams|ServiceSeams/, file);
     }

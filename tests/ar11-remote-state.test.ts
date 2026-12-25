@@ -1877,13 +1877,14 @@ const sources = ["src", join("dashboard", "src")].flatMap(base => fs.readdirSync
 const textOf = (file: string) => fs.readFileSync(join(root, file), "utf8");
 const here = sources.filter(file => file.startsWith(folder + sep));
 
-test("nothing of the program imports the remote folder yet", () => {
+test("only the assembly imports the remote folder, and only its index", () => {
   assert.ok(here.length >= 4);
   for (const file of sources.filter(name => !here.includes(name))) {
     const text = textOf(file);
     assert.doesNotMatch(text, /dashboard\/remote/, file);
     for (const [, path] of text.matchAll(/["'`](\.{1,2}\/[^"'`\n]*)["'`]/g)) {
       const target = relative(folder, join(dirname(file), path!));
+      if (file === join("src", "dashboard", "assembly.ts") && target === "index.js") continue;
       assert.ok(target.startsWith(".."), `${file} names ${path}`);
     }
   }
@@ -1892,7 +1893,8 @@ test("nothing of the program imports the remote folder yet", () => {
 test("no file of the remote folder gets the action layer or a store of the platform", () => {
   // The files that may name what the host hands out. Each later step adds its own on purpose.
   const mayName: Record<string, string[]> = {
-    createAccess: [], RelayDoor: ["browsers.ts"], DoorOptions: ["browsers.ts"], mayAct: ["browsers.ts"], MayAct: [], Proof: ["proofs.ts"], createRemote: []
+    createAccess: [], RelayDoor: ["browsers.ts", "index.ts"], DoorOptions: ["browsers.ts", "index.ts"], mayAct: ["browsers.ts"], MayAct: [],
+    Proof: ["proofs.ts"], createRemote: ["index.ts"]
   };
   // Comments may speak of the seams. Only the code counts.
   const code = new Map(here.map(file => [file, textOf(file).replace(/^\s*\/\/.*$/gm, "")]));
@@ -1907,7 +1909,10 @@ test("no file of the remote folder gets the action layer or a store of the platf
       ? ["submit(session, { value: action }, end => { tab.running.add(stop = end); }, given);"] : [], file);
     assert.doesNotMatch(text, /\bactions\b|ActionProvider|\/actions\//, file);
     assert.doesNotMatch(text, /platformCredentialStore|keychainStore|dpapiStore|spawnRun|child_process/, file);
-    assert.doesNotMatch(text, /node:(net|http|https|tls|dgram|http2)|from "ws"|\bfetch\(|\bWebSocket\b|\bconsole\b/, file);
+    // Only the link reaches out. It may never listen, nor use what does.
+    const link = file === join(folder, "link.ts");
+    assert.doesNotMatch(text, link ? /node:(tls|dgram|http2)|\bfetch\(|\bconsole\b|createServer|\blisten\(|WebSocketServer/
+      : /node:(net|http|https|tls|dgram|http2)|from "ws"|\bfetch\(|\bWebSocket\b|\bconsole\b/, file);
   }
   // What this folder is given, by name. freezeAll can only freeze.
   const [, parts] = /export type RemoteParts = \{\n([\s\S]*?)\n\};/.exec(code.get(join(folder, "guard.ts"))!)!;
