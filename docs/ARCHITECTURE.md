@@ -187,11 +187,38 @@ Require explicit pairing, authenticated encryption and revocation.
 Prefer LAN, then self-managed WireGuard, then an optional reachable
 self-hosted coordinator. Otherwise queue locally. Without an online
 intermediary, both peers must be reachable at the same time to sync.
+These routes connect machines. An optional route for the operator's browser is
+[planned](#remote-access-for-the-operator).
 
 Keep file bytes outside the message store. Use local references, Git or
 resumable authenticated direct transfer. Record source, locations,
 SHA-256 and verification. Apply [storage policies](design-interview.md#round-4--agreed-with-avi-2026-12-22)
 before transfer or cleanup. Drive, Wormhole and Blip remain optional.
+
+## Remote access for the operator
+
+Planned for [AR11](milestones/AR11.md), not built. The
+[decision record](adr/0003-remote-operator-access.md) has the reasons.
+
+LAN, WireGuard and a self-hosted coordinator connect machines with each other. A
+relay is one more optional route, only for the operator's browser away from home.
+The local service and the browser both connect outward to it, and it forwards
+sealed frames between them. It carries nothing between machines and has no say in
+ownership or permissions. The service stays bound to loopback and decides what a
+remote browser may do. Remote access is off by default, and the core works
+without it.
+
+The operator runs the relay, and there are three ways to deploy it. Whoever
+serves the page's code can read the view and alter what is approved.
+
+| Way | The page host is trusted with | The relay is trusted with |
+| --- | --- | --- |
+| Attached to a Node app that already runs | The view and what is approved. That includes the app's code, its dependencies and everyone who can deploy it | The same, because it is the same server |
+| Alone, one small app for both | The view and what is approved | The same, because it is the same server |
+| Apart, the page on a static host | The view and what is approved | Nothing that it could read or alter. It learns sizes and times, and can drop the connection |
+
+In each way the page and the relay have a hostname of their own. The sealed
+channel keeps the view from anyone who reads the traffic or a server's logs.
 
 ## AR1 implementation notes
 
