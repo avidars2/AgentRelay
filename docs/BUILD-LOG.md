@@ -832,6 +832,14 @@ Left for the step that joins the service: the times of the service's beats, the 
 two without an answer, the 32 texts, the 8,192 bytes and the kinds before the first view.
 Until then the service's end refuses every such text unless its owner allows it.
 
+The full root suite ran once: 1,257 of 1,258 passed. "A chat can answer his text also
+days later" in `ar12-own.test.ts` ran into its limit of 60 seconds. The same file had a
+timeout in step 1. It imports nothing of this step. On this branch it timed out in two
+of four later runs of the whole file and in none of eleven runs of the test alone, which
+took 1 to 18 seconds. On the head of `epic/ar11` (`a4839c2`), without this step, it timed
+out in one of ten runs of the test alone. What it waits for is not known, and it needs an
+issue of its own. The dashboard's 1,144 tests and its build passed.
+
 Not run: any browser. Web Crypto was the one of Node.
 
 Next permitted step: the review of this step, then step 3 of #48, the relay.
