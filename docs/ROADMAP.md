@@ -183,7 +183,9 @@ milestone, and no other item starts. Nothing is merged into main without him.
 - [ ] **11.5** #50 enforce in the service what a remote browser may do, and show
   it in the page.
 - [ ] **11.6** #51 give clients a lasting key. Moved to AR12, where the connector
-  has one. The task client and the managed guest still make a new key at each start.
+  has one. The task client and the managed guest still make a new key at each start,
+  and the guest's life and turns (decision 12) cannot be set yet. Where this rest is
+  built is [open](adr/0003-remote-operator-access.md#open), point 8.
 - [ ] **11.7** #52 verify remote access end to end, write the deploy, rollback and
   recovery guides and state every gap.
 - [ ] **11.8** #54 add one compact view for a phone.

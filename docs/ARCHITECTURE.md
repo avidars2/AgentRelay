@@ -212,18 +212,21 @@ The operator runs the relay, and there are three ways to deploy it. In each one 
 server serves the page's code, and whoever controls that code controls the page
 in an enrolled browser. It can read the view, alter what is approved and use the
 browser's key for all that the remote role allows without a proof. It can take a
-password that is typed, and with it give the proofs too. It can also show "Revoke
-all remote access" as done when it was not.
+password that is typed, and with it give the proofs too. It can show "Revoke all
+remote access" as done when it was not. While a browser is enrolled, it can put in
+a key and a passkey of its own and show the operator the matching fingerprint.
+That key then works from elsewhere, until the browser is removed at the machine.
 
 | Way | The page host is trusted with | The relay is trusted with |
 | --- | --- | --- |
 | Attached to a Node app that already runs | All of the above. That includes the app's code, its dependencies and everyone who can deploy it | The same, because it is the same server |
 | Alone, one small app for both | All of the above | The same, because it is the same server |
-| Apart, the page on a static host | All of the above | By design, to be shown in 11.3: nothing that it could read or alter. It sees sizes, times, network addresses and the workspace id, and can delay frames or drop the connection |
+| Apart, the page on a static host | All of the above | By design, to be shown in 11.3: nothing that it could read or alter. It sees sizes, times, network addresses and the workspace id, and can delay frames or drop the connection. So it can keep an action from arriving, also a freeze or "Revoke all remote access" |
 
 What holds in each way is the remote role, because the service at home enforces
 it. Revoking at the machine holds as long as the password was not taken, because
-the password brings access back in a browser that was enrolled before.
+the password brings access back in a browser that was enrolled before. A revoke
+from a remote browser is not sure to arrive.
 
 In each way the page and the relay have a hostname of their own. By design the
 sealed channel keeps the view from anyone who reads the traffic or a server's
