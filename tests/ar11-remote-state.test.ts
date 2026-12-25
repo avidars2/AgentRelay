@@ -68,8 +68,8 @@ test("seal and knock have the fixed form", () => {
   assert.equal(knockOf(pin), "002882fee3214e3ecc9bba21b6999f93ab3c65928f23ddd1bb87abf8d1b44101");
   assert.equal(sealOf(pin, access, page, sample("passkey")), "8da53bee303a4780c58f371decd97a623f7aa7ba3d371a3e6f3c8bcaeca55396");
   assert.equal(sealOf(pin, access, page, sample("password")), "aa3d4f3c03df89a3324b004aa06531b41b11e5482f897bb5a1a84a5d387dc9e2");
-  assert.equal(pinSealOf(pin, page, sample("passkey")), "7c60e3d7ee8aedd294e4b6e736d1eb44efc816a27f9cc206453d3523e53a2e20");
-  assert.equal(pinSealOf(pin, page, sample("password")), "e484932b8dd1a6032b3111cf3f83265aa566e07c4a1497a91ba378a940d2df4e");
+  assert.equal(pinSealOf(pin, page, 3, sample("passkey")), "a979fb9a58e563f058cc3f17391171b540ff90e93218413eb9e727a1aa73438a");
+  assert.equal(pinSealOf(pin, page, 3, sample("password")), "ccea7f2b07f26d594238f3563c931e980c49b9bd01f98dc6b5b854bead262126");
 });
 
 test("the seal covers what the operator decided and nothing that changes by itself", () => {
@@ -93,15 +93,16 @@ test("the seal covers what the operator decided and nothing that changes by itse
 
 test("the seal of the pin covers the same without the epoch and the proof", () => {
   const row = sample("passkey");
-  row.pinSeal = pinSealOf(pin, page, row);
+  row.pinSeal = pinSealOf(pin, page, 3, row);
   const key = row.passkey!;
   for (const change of [{ epoch: 8 }, { provenAt: 0 }, { name: "x" }, { tries: 4 }, { passkey: { ...key, counter: 9 } }]) {
-    assert.equal(pinSealHolds(pin, page, { ...row, ...change }), true, JSON.stringify(change));
+    assert.equal(pinSealHolds(pin, page, 3, { ...row, ...change }), true, JSON.stringify(change));
   }
-  assert.equal(pinSealHolds(pin, page, { ...row, id: id(2) }), false);
-  assert.equal(pinSealHolds(pin, page + ":444", row), false);
-  assert.equal(pinSealHolds(access, page, row), false);
-  assert.equal(pinSealHolds(pin, page, { ...row, pinSeal: "" }), false);
+  assert.equal(pinSealHolds(pin, page, 3, { ...row, id: id(2) }), false);
+  assert.equal(pinSealHolds(pin, page + ":444", 3, row), false);
+  assert.equal(pinSealHolds(pin, page, 4, row), false);
+  assert.equal(pinSealHolds(access, page, 3, row), false);
+  assert.equal(pinSealHolds(pin, page, 3, { ...row, pinSeal: "" }), false);
 });
 
 test("a permit counts only when every byte is right", t => {
@@ -1691,19 +1692,93 @@ test("the log has every end and removal once, also when the first write failed",
     { at: at + 5, event: "revoked", browser: null }]);
 });
 
+test("a number that is too large closes remote access and stops nothing else", async t => {
+  const large = [2n ** 60n, 2n ** 53n, 2n ** 48n + 1n];
+  for (const field of ["epoch", "lastEpoch", "keySet", "lastKeySet", "lastPassword", "revision", "passwordNumber"]) for (const value of large) {
+    const of = await ready(t);
+    // The others rise with it, so that only the size is wrong.
+    const more = field === "epoch" ? `, lastEpoch=${value}` : field === "keySet" ? `, lastKeySet=${value}` : "";
+    of.db.exec(`UPDATE dash_remote_self SET ${field}=${value}${more}`);
+    const label = `${field}=${value}`;
+    assert.deepEqual(await of.restart(), no("damaged"), label);
+    for (const result of [await of.state.turnOn(), await of.state.letBackIn([]), await of.state.startOver()]) {
+      assert.deepEqual(result, no("damaged"), label);
+    }
+    assert.equal(of.state.revoke().database, false);
+    closed(of);
+    of.db.close();
+  }
+  for (const field of ["enrolledAt", "connectedAt", "usedAt", "provenAt", "tries", "epoch", "removedAt", "passkeyCounter", "passkeyAlgorithm"]) {
+    const of = await ready(t);
+    of.db.exec(`UPDATE dash_remote_browsers SET ${field}=${2n ** 60n} WHERE id='${id(1)}'`);
+    assert.deepEqual(await of.restart(), no("damaged"), field);
+    closed(of);
+    // Only that row is lost.
+    assert.deepEqual(Object.keys(of.rows()), [id(2)], field);
+    assert.deepEqual(await of.state.startOver(), ok);
+    of.db.close();
+  }
+  const of = await ready(t);
+  of.state.revoke();
+  await of.idle();
+  of.db.exec(`UPDATE dash_remote_log SET at=${2n ** 60n}`);
+  assert.equal(of.state.log().length, 1);
+  // The highest one that counts can still rise.
+  of.db.exec(`UPDATE dash_remote_self SET lastEpoch=${2n ** 48n}, revision=${2n ** 48n}`);
+  assert.deepEqual(await of.restart(), ok);
+  assert.deepEqual(await of.state.letBackIn(both), ok);
+  assert.equal(of.state.epoch, 2 ** 48 + 1);
+});
+
+test("tables that cannot be read or made count as damaged", async t => {
+  for (const change of ["DROP TABLE dash_remote_self; CREATE TABLE dash_remote_self(slot INTEGER)",
+    "DROP TABLE dash_remote_self; CREATE TABLE dash_remote_self(slot, mode, epoch, lastEpoch, keySet, lastKeySet, page, relayAddress, way, a, b, c, d, e, f, g); DELETE FROM dash_remote_self",
+    "DROP TABLE dash_remote_browsers; CREATE TABLE dash_remote_browsers(other)"]) {
+    const of = await ready(t);
+    of.db.exec(change);
+    assert.deepEqual(await of.restart(), no("damaged"), change);
+    closed(of);
+    assert.equal(of.state.revoke().database, false);
+    assert.deepEqual([of.hasPermit(), of.calls], [false, []]);
+    of.db.close();
+  }
+});
+
+test("a row from before starting over is not let back in", async t => {
+  const of = await ready(t);
+  const old = of.db.prepare(`SELECT * FROM dash_remote_browsers WHERE id='${id(1)}'`).get()!;
+  // It is missing while the operator starts over, so its pin stays in the store.
+  of.db.exec(`DELETE FROM dash_remote_browsers WHERE id='${id(1)}'`);
+  await of.restart();
+  assert.deepEqual(await of.state.startOver(), ok);
+  await of.idle();
+  assert.deepEqual(of.entries("browser"), [names.pin(id(1))]);
+  of.state.revoke();
+  await of.idle();
+  of.db.prepare(`INSERT INTO dash_remote_browsers VALUES(${Object.keys(old).map(() => "?").join()})`)
+    .run(...Object.values({ ...old, state: "suspended" }));
+  assert.deepEqual(await of.restart(), ok);
+  assert.deepEqual(await of.state.letBackIn([id(1)]), { ok: false, why: "altered", browser: id(1) });
+  assert.deepEqual(await of.state.letBackIn([]), ok);
+  assert.deepEqual(await of.state.letBackOne(id(1)), { ok: false, why: "altered", browser: id(1) });
+  assert.deepEqual(of.inside(), []);
+});
+
 test("starting over that fails has done nothing but revoke", async t => {
   // At the revoke, and at the write after it.
-  for (const commits of [0, 1]) {
+  // Either all writes from there on fail, or only that one.
+  for (const [first, last] of [[1, Infinity], [2, Infinity], [1, 1], [2, 2]] as const) {
     const of = await ready(t);
-    let left = commits;
+    let write = 0;
     const real = DatabaseSync.prototype.exec;
     t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
-      if (sql.startsWith("BEGIN") && left-- <= 0) throw Error("Simulated failure of the database");
+      if (sql.startsWith("BEGIN") && ++write >= first && write <= last) throw Error("Simulated failure of the database");
       real.call(this, sql);
     });
     assert.deepEqual(await of.state.startOver(), no("database"));
     t.mock.restoreAll();
     assert.deepEqual([of.state.mode, of.rows()], ["revoked", { [id(1)]: "suspended", [id(2)]: "suspended" }]);
+    assert.deepEqual(of.entries("remote.key"), [names.key(1)]);
     await of.pass();
     assert.deepEqual([of.self().keySet, of.self().mode], [1, "revoked"]);
     assert.deepEqual(of.state.log().map(({ event }) => event), ["revoked"]);

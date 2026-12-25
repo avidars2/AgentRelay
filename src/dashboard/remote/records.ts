@@ -67,12 +67,14 @@ export const keptEvents = 200;
 export const keptRemoved = 50;
 
 const ids = /^[a-f0-9]{32}$/;
-const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+// Far below what a number can hold exactly, so each one that is accepted can still rise.
+const highest = 2 ** 48;
+const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= highest;
 // Independent of the order of rows and fields.
 const shape = ({ self, browsers }: Stored) => JSON.stringify([self, [...browsers].sort((a, b) => a.id < b.id ? -1 : 1)],
   (_, value: unknown) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : 1)) : value);
-const flag = (value: unknown) => value === 1;
+const flag = (value: unknown) => Number(value) === 1;
 
 // The non-secret facts about remote access. New tables only, so an older build that opens
 // the same database does not notice them.
@@ -82,8 +84,10 @@ export class RemoteRecords {
   // A commit that reported an error and may have worked all the same.
   private doubt: string | null = null;
 
-  constructor(private readonly db: DatabaseSync) {
-    db.exec(`CREATE TABLE IF NOT EXISTS dash_remote_self (
+  constructor(private readonly db: DatabaseSync) {}
+
+  private create() {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS dash_remote_self (
       slot INTEGER PRIMARY KEY CHECK(slot = 1),
       mode TEXT NOT NULL CHECK(mode IN ('off','on','revoked','locked')), epoch INTEGER NOT NULL, lastEpoch INTEGER NOT NULL,
       keySet INTEGER NOT NULL, lastKeySet INTEGER NOT NULL, page TEXT, relayAddress TEXT, way TEXT,
@@ -98,14 +102,23 @@ export class RemoteRecords {
       removedAt INTEGER);
       CREATE TABLE IF NOT EXISTS dash_remote_log (
       sequence INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, event TEXT NOT NULL, browser TEXT)`);
-    db.exec("INSERT OR IGNORE INTO dash_remote_self VALUES(1,'off',0,0,0,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,'',0)");
+    this.db.exec("INSERT OR IGNORE INTO dash_remote_self VALUES(1,'off',0,0,0,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,0,'',0)");
   }
 
   // The last mode and epoch that are known to be stored.
   get saved(): { mode: Mode; epoch: number } { return this.known; }
 
+  // Never throws. What cannot be read counts as damaged, so remote access stays closed and
+  // the rest of the service still starts.
   load(): Loaded {
-    const stored = this.read();
+    let stored: ReturnType<typeof this.read>;
+    try {
+      this.create();
+      stored = this.read();
+    } catch {
+      return { stored: { self: { mode: "off", epoch: 0, lastEpoch: 0, keySet: 0, lastKeySet: 0, addresses: null, password: null,
+        lastPassword: 0, leftovers: [] }, browsers: [] }, sound: false, whole: false };
+    }
     const { self, browsers } = stored;
     const sound = [self.epoch, self.lastEpoch, self.keySet, self.lastKeySet, self.lastPassword, self.revision,
       ...self.password ? [self.password.number] : []].every(count) && ["off", "on", "revoked", "locked"].includes(self.mode) &&
@@ -120,7 +133,7 @@ export class RemoteRecords {
   }
 
   private read(): { self: Self & { revision: number }; browsers: Browser[] } {
-    const row = this.db.prepare("SELECT * FROM dash_remote_self").get()!;
+    const row = this.all("SELECT * FROM dash_remote_self")[0]!;
     const number = (value: unknown) => Number(value);
     const text = (value: unknown) => String(value);
     const maybe = (value: unknown) => value === null ? null : Number(value);
@@ -134,7 +147,7 @@ export class RemoteRecords {
         lastPassword: number(row.lastPassword), leftovers: text(row.leftovers).split(" ").filter(Boolean),
         revision: number(row.revision)
       },
-      browsers: this.db.prepare("SELECT * FROM dash_remote_browsers ORDER BY enrolledAt, id").all().map(item => ({
+      browsers: this.all("SELECT * FROM dash_remote_browsers ORDER BY enrolledAt, id").map(item => ({
         id: text(item.id), name: text(item.name), key: text(item.key), method: item.method as Browser["method"],
         passkey: item.passkeyId === null ? null : { id: text(item.passkeyId), user: text(item.passkeyUser),
           key: text(item.passkeyKey), algorithm: number(item.passkeyAlgorithm), counter: number(item.passkeyCounter),
@@ -227,8 +240,15 @@ export class RemoteRecords {
   }
 
   log() {
-    return this.db.prepare("SELECT at, event, browser FROM dash_remote_log ORDER BY sequence").all()
-      .map(({ at, event, browser }) => ({ at, event, browser }) as Entry);
+    return this.all("SELECT at, event, browser FROM dash_remote_log ORDER BY sequence")
+      .map(({ at, event, browser }) => ({ at: Number(at), event, browser }) as Entry);
+  }
+
+  // SQLite holds larger numbers than JavaScript, and reading one as a number throws.
+  private all(sql: string) {
+    const statement = this.db.prepare(sql);
+    statement.setReadBigInts(true);
+    return statement.all();
   }
 
   private run(sql: string, ...values: SQLInputValue[]) {

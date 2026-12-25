@@ -132,13 +132,14 @@ export function sealHolds(pin: string, access: string, page: string, browser: Br
 }
 
 // The seal above ends with its epoch. This one ties what never changes to the pin alone, so
-// that a key which somebody put into the database after a revoke is not let back in. It is
+// that a key which somebody put into the database after a revoke is not let back in. With the
+// number of the key set, a row from before "Start over" is not let back in either. It is
 // made once, at the enrolment, and lets nobody in by itself.
-export function pinSealOf(pin: string, page: string, browser: Sealed): string {
-  return createHmac("sha256", derive(bytes(pin), "pin seal"))
-    .update(layout([page, browser.id, browser.key, browser.method, ...passkeyOf(browser)])).digest("hex");
+export function pinSealOf(pin: string, page: string, keySet: number, browser: Sealed): string {
+  return createHmac("sha256", derive(bytes(pin), "identity"))
+    .update(layout([page, String(keySet), browser.id, browser.key, browser.method, ...passkeyOf(browser)])).digest("hex");
 }
 
-export function pinSealHolds(pin: string, page: string, browser: Browser): boolean {
-  return equal(browser.pinSeal, pinSealOf(pin, page, browser));
+export function pinSealHolds(pin: string, page: string, keySet: number, browser: Browser): boolean {
+  return equal(browser.pinSeal, pinSealOf(pin, page, keySet, browser));
 }

@@ -270,7 +270,7 @@ export class RemoteState {
   // Everything that is needed to open. The caller goes on in the same turn.
   async #load(ticket: Ticket): Promise<Loaded | Failed> {
     if (!this.#secrets.available()) return no("no_store");
-    const { page } = this.#stored.self.addresses!;
+    const { keySet } = this.#stored.self, { page } = this.#stored.self.addresses!;
     const access = await this.#secrets.read(this.#names.access(this.epoch));
     if (!ticket.holds()) return no("changed");
     // A locked store has not said that the secret is gone. A damaged one can never be used again.
@@ -287,7 +287,7 @@ export class RemoteState {
       const row = this.#find(id);
       if (row?.state !== "active") continue;
       if (read.secret !== null && row.epoch === this.epoch && sealHolds(read.secret, access.secret, page, row) &&
-        pinSealHolds(read.secret, page, row)) {
+        pinSealHolds(read.secret, page, keySet, row)) {
         pins.set(id, read.secret);
       } else unusable.push(id);
     }
@@ -467,8 +467,8 @@ export class RemoteState {
   }
 
   #enrolled(id: string, pin: string) {
-    const row = this.#find(id);
-    return row !== undefined && pinSealHolds(pin, this.#stored.self.addresses!.page, row);
+    const row = this.#find(id), { addresses, keySet } = this.#stored.self;
+    return row !== undefined && pinSealHolds(pin, addresses!.page, keySet, row);
   }
 
   // It needs a proof first, because somebody else may hold it by now.

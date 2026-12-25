@@ -199,7 +199,7 @@ export function enrol(of: World, count: number) {
       enrolledAt: of.clock.now + number, connectedAt: null, usedAt: null, provenAt: of.clock.now, tries: number,
       epoch: stored.self.epoch, seal: "", pinSeal: "", state: "active", removedAt: null };
     row.seal = sealOf(pin, access, stored.self.addresses!.page, row);
-    row.pinSeal = pinSealOf(pin, stored.self.addresses!.page, row);
+    row.pinSeal = pinSealOf(pin, stored.self.addresses!.page, stored.self.keySet, row);
     of.vault.set(names.pin(row.id), pin);
     of.seen.add(pin);
     stored.browsers.push(row);
