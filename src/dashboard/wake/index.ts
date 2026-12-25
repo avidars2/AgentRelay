@@ -273,9 +273,8 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
           refused = true;
         }
         if (pays !== null) own.notWoken(pays);
-        pays = null;
-        plan();
       } catch { timers.set(takeBack, minuteMs); }
+      plan();
       try { changed(); } catch { /* The next change shows it. */ }
       // It spent nothing, so another agent may have its place in the total.
       soon();
@@ -355,17 +354,21 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
     queueMicrotask(() => { try { review(); } catch { /* The next change looks again. */ } });
   }
 
-  // One timer, for the next moment that changes something without a commit.
+  // One timer, for the next moment that changes something without a commit. Throws nothing,
+  // because a fault in a timer would end the service.
   function plan() {
     if (timer !== undefined) timers.clear(timer);
     timer = undefined;
     if (closed) return;
     const now = clock();
-    const hold = chats()?.unsettledUntil() ?? null;
-    // The reason names the minutes that are left, so each one changes the view.
-    const minute = hold === null ? null : hold - (minutesTo(hold, now) - 1) * minuteMs;
-    const due = [store.nextEnd(now), minute, quietAt, ...[...broken.values()].filter(at => at > now)]
-      .filter(at => at !== null);
+    let due: number[];
+    try {
+      const hold = chats()?.unsettledUntil() ?? null;
+      // The reason names the minutes that are left, so each one changes the view.
+      const minute = hold === null ? null : hold - (minutesTo(hold, now) - 1) * minuteMs;
+      due = [store.nextEnd(now), minute, quietAt, ...[...broken.values()].filter(at => at > now)]
+        .filter(at => at !== null);
+    } catch { due = [now + minuteMs]; } // The store cannot be read now.
     if (due.length) timer = timers.set(tick, Math.max(1, Math.min(...due) - now));
   }
   function tick() {

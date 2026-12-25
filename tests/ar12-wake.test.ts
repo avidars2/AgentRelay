@@ -797,6 +797,67 @@ test("a store that cannot be read right after a program did not start loses no l
   await until(() => counts(f, "Sable")["codex refused"] === 2, "the next try");
 });
 
+test("a store that cannot be read when a timer looks does not end the service, and it looks again", slow, async t => {
+  const { f, codex, join } = await desk(t);
+  const { who, id } = await join("Sable", codexHello("sable"));
+  await who.reads();
+  await tell(f, id, "One");
+  const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  db.exec("BEGIN EXCLUSIVE");
+  // The timers of a test run in this call, so a fault in one fails the test here.
+  try { quiet(f); } finally { db.exec("ROLLBACK"); }
+  await codex.ran(0);
+  f.time.advance(minute);
+  await codex.ran(1);
+});
+
+// Until it is called again, no refused wake can be stored.
+function keepRefusedOut(t: Parameters<typeof fakeCodex>[0], f: Service) {
+  const db = new DatabaseSync(path(f.stateDirectory, "tasks.sqlite"));
+  t.after(() => { if (db.isOpen) db.close(); });
+  db.exec("CREATE TRIGGER broken BEFORE UPDATE OF outcome ON dash_wakes WHEN NEW.outcome='refused' BEGIN SELECT RAISE(ABORT, 'no'); END");
+  return () => { db.exec("DROP TRIGGER broken"); db.close(); };
+}
+
+test("a place that comes free late goes to the next agent at once", slow, async t => {
+  const { f, join } = await desk(t);
+  f.setup.codex = path(f.stateDirectory, "no-such-program");
+  await f.restart();
+  const quill = await writer(f);
+  const sable = await join("Sable", codexHello("sable"));
+  const iris = await join("Iris", listenHello, "reviewer");
+  quiet(f);
+  await act(f, { kind: "wake_total", perHour: 1 });
+  const again = keepRefusedOut(t, f);
+  await quill.writes(sable.id, "One");
+  await until(() => counts(f, "Sable")["codex asked"], "the wake");
+  // One wait is shorter than the minute until the next try.
+  f.time.advance(minute / 2);
+  const open = watch(iris.who);
+  await settle();
+  await quill.writes(iris.id, "Two");
+  await settle(100);
+  assert.deepEqual([open.done, counts(f, "Sable"), counts(f, "Iris")], [false, { "codex asked": 1 }, { "listen refused": 1 }]);
+  again();
+  f.time.advance(minute / 2);
+  await until(() => open.done, "the wake of the other one");
+  assert.deepEqual([(await open.answer()).end, counts(f, "Sable")], ["waiting", { "codex refused": 1 }]);
+});
+
+test("nothing is tried again after the service has stopped", slow, async t => {
+  const { f, join } = await desk(t);
+  f.setup.codex = path(f.stateDirectory, "no-such-program");
+  await f.restart();
+  const { id } = await join("Sable", codexHello("sable"));
+  keepRefusedOut(t, f);
+  await tell(f, id, "One");
+  await until(() => /could not be started/.test(wayOf(f, "Sable").reason ?? ""), "the failed start");
+  let left = -1;
+  await f.restart(() => { f.time.advance(2 * minute); left = f.time.pending; });
+  assert.equal(left, 0);
+});
+
 test("a wake that paid for a look is not taken back later", () => {
   const db = new DatabaseSync(":memory:");
   db.function("dash_matches", { varargs: true }, () => 1);
