@@ -16,7 +16,7 @@ chat [join and write to each other](evidence.md#the-owners-first-try-in-the-vs-c
 A result in a terminal says nothing about the panel. The versions were Claude Code
 2.1.345 and 2.1.358, Codex 0.180.0-alpha.5.1 (the program inside the VS Code
 extension, run in a terminal) and Antigravity 1.6.4 (`agy --no-server`). It
-was the connector before issue #62. What was seen of the wake later the same day is in
+was the connector before issue #62. What was seen of the wake-ups later the same day is in
 [wake.md](wake.md#what-was-seen): there the connector was that of issue #62, the plugin loaded and
 Antigravity's `listen` lasted through a pause, a freeze and a restart of the service.
 
@@ -400,7 +400,7 @@ read in its documentation on 2026-12-24:
 
 | Client | Can something tell the chat? |
 | --- | --- |
-| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. With a typed prompt and with a wake that was seen in Claude Code 2.1.358. For a wake the plugin puts the line under its notice, because the client skips the hook of a plugin for a prompt that this plugin submits. Without the plugin nothing does |
+| Claude Code | Yes. The plugin adds a fixed line to the next prompt of a chat that has joined, which asks it to call `status`. With a typed prompt and with a wake-up that was seen in Claude Code 2.1.358. For a wake-up the plugin puts the line under its notice, because the client skips the hook of a plugin for a prompt that this plugin submits. Without the plugin nothing does |
 | Codex | Only with a `SessionStart` hook for `compact` in the user's own configuration, which the user has to trust. AgentRelay installs none |
 | Antigravity | No. Its documentation lists no hook for this |
 
@@ -413,7 +413,7 @@ reached the service, or has no working session yet, is told so at once. After a 
 tell of the same message again until the chat has called `inbox` or `wait`. When the service ends the wait of a call that was given up at the same moment, a later
 call of `listen` gives that notice. It asks the service first: during a freeze or a pause, and while no message waits that the chat could get, the notice is held back. It is
 dropped after an hour, and when that working session has ended or another one has started. The service has counted that
-wake already, so the notice can still come within the hour after the operator turned waking off. A dashboard that was
+wake-up already, so the notice can still come within the hour after the operator turned waking off. A dashboard that was
 started before this check existed cannot answer it. The late notice is then dropped, and the service may tell of the message again.
 
 In Claude Code the plugin calls `listen`, not the model. A call there ends after 80
@@ -455,6 +455,6 @@ without a name and messages between the two there. Also:
 12. The task tools and `report_usage`.
 13. A question from one chat to another is answered with the default role prompts, and nobody types anything into the
     chat that receives it. Seen in terminal sessions, with `reply` allowed for the session.
-14. Claude Code with the plugin: after `/compact` a wake brings the line, and the chat calls `status`. Seen in a terminal session.
+14. Claude Code with the plugin: after `/compact` a wake-up brings the line, and the chat calls `status`. Seen in a terminal session.
 
 What to try about waking is in [wake.md](wake.md#to-be-tried).

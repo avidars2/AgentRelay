@@ -599,10 +599,10 @@ test("a warning about another key reads apart from its end", async () => {
 
 test("wakes have their own names, in the words of the service", async () => {
   render(<Host source={previewSource("Joined chats")}><HistoryView /></Host>);
-  for (const name of ["Wake read", "Wake refused"]) expect((await screen.findAllByText(`Access · ${name}`))[0]).toBeVisible();
+  for (const name of ["Wake-up read", "Wake-up refused"]) expect((await screen.findAllByText(`Access · ${name}`))[0]).toBeVisible();
   const [entry] = seed("Joined chats").history;
   expect(["wake asked", "wake unread"].map(action => kindText({ ...entry!, category: "authority", action })))
-    .toEqual(["Access · Wake asked for", "Access · Wake not read"]);
-  expect(screen.getByText(/^Flint: No wake through its open listen call\. It had 2 wakes in the last hour/)).toBeVisible();
+    .toEqual(["Access · Wake-up asked for", "Access · Wake-up not read"]);
+  expect(screen.getByText(/^Flint: No wake-up through its open listen call\. It had 2 wake-ups in the last hour/)).toBeVisible();
   expect(screen.queryByText(/· wake /)).toBeNull();
 });

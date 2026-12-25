@@ -188,7 +188,7 @@ it as `invalid`, so restart the dashboard after an update.
 When two connected agents with running working sessions name the same `thread`, the
 service wakes neither of them, because nobody knows whose chat it
 is. This is only so for Codex. A chat with another route is woken over its own connection,
-so what it names cannot move a wake. Upper and lower case count as the same. Both calls succeed, and the dashboard
+so what it names cannot move a wake-up. Upper and lower case count as the same. Both calls succeed, and the dashboard
 marks both agents. An agent whose connection ended still counts with what it
 named last, until its working session ends or it says something else. A restart of the
 service forgets that, so after a start it wakes no Codex chat before every agent
@@ -215,7 +215,7 @@ Answer:
 
 The service does not tell a connector when the operator starts its working session.
 Send `hello` again to look, when the chat asks. The connector also sends it before it
-passes on a notice late, because `held` and `waiting` say whether a wake is still allowed and of any use.
+passes on a notice late, because `held` and `waiting` say whether a wake-up is still allowed and of any use.
 
 ## `agents`: whom this agent may write to
 
@@ -353,11 +353,11 @@ Answer:
 | `role` | Only when it is [due](#role-the-role-prompt-of-this-agent): the role prompt or the reminder |
 | `waiting` | How many more messages wait for this agent |
 | `unacknowledged` | How many messages were handed over and not acknowledged, with those of this answer |
-| `reason` | Only when a limit on wakes held messages back: a sentence for the chat, with the time of day at which a look gets them |
+| `reason` | Only when a limit on wake-ups held messages back: a sentence for the chat, with the time of day at which a look gets them |
 
-**A wake that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake was asked for
-counts like a wake,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was
-woken for, all that waits at the first call after a wake, and all that waits together with a message of the operator, are handed over at any time. With `"repeat":true` nothing
+**A wake-up that ended an open `listen` or left a notice pays for the first `inbox` after it that hands messages over. A `wait` pays for none. Another `inbox` that hands over a message which no wake-up was asked for
+counts like a wake-up,** once for each call. When a limit is reached, messages for such a call are handed over only once in a while, ten minutes at first, see [wake.md](wake.md#a-look-at-the-inbox). Messages that the chat was
+woken for, all that waits at the first call after a wake-up, and all that waits together with a message of the operator, are handed over at any time. With `"repeat":true` nothing
 is counted or held back. `reason` names no number and does not say which limit it is. A chat that is held back should not
 call again before that time.
 
@@ -369,7 +369,7 @@ call again before that time.
 | `handover` | Optional, default `true`. With `false` the wait only says that a message waits. See [below](#a-wait-that-hands-nothing-over) |
 | `again` | Optional, default `false`. Only with `"handover":false` |
 
-If a message waits already, the answer comes at once, unless a limit on wakes is reached. Otherwise the service holds
+If a message waits already, the answer comes at once, unless a limit on wake-ups is reached. Otherwise the service holds
 the call and spends nothing until it ends. It ends exactly once:
 
 | `end` | When |
@@ -386,7 +386,7 @@ Every end but `"texts"` has an empty `texts`. The answer also has `waiting`,
 `unacknowledged` and at times `role`, as for `inbox`. While something stops the agent, such as a freeze or a pause, `waiting` is 0 in
 the answer of every `wait`: `inbox` is refused then, and `wait` does not say more.
 
-**A `wait` that hands messages over counts like a wake** in the limit of the agent and in that of the
+**A `wait` that hands messages over counts like a wake-up** in the wake limit of the agent and in the total of the
 workspace, once for each call, see [wake.md](wake.md#a-message-for-a-chat-that-waits). When one of them is reached and
 the operator wrote none of the messages that wait, the call stays open. It hands them over as soon as there is room.
 Otherwise it ends with `"time"` after its `ms`, and the answer has `reason` too, a sentence for the
@@ -422,9 +422,9 @@ meanwhile. It is told of nothing then. When a message waits after the freeze or 
 with `"waiting"`. The end of the working session ends it with `"expired"`. The end of a tool call can start
 a model turn, so a program should not end its call for something that passes.
 
-Each such answer counts as a wake. While the operator has turned waking off, or
-the agent has reached its limit for the hour, a message does not end the wait. It
-ends when a wake is allowed again. See [wake.md](wake.md).
+Each such answer counts as a wake-up. While the operator has turned waking off, or
+the agent has reached its wake limit for the hour, a message does not end the wait. It
+ends when a wake-up is allowed again. See [wake.md](wake.md).
 
 It tells about each waiting message once, also over a new connection and a restart of
 the service, so a watcher can renew it at once without being told of the same unread
@@ -433,7 +433,7 @@ came. With `"again":true` it also ends at once for messages that it told about
 before, but no message is told of more than twice. The connector sends it with every wait of a `listen`
 until it has told the chat of a message, also when it only renews the wait. It has to: when a freeze, a pause or a limit held back a
 message that was told of before, only a wait with `again` tells of it afterwards. While the connector holds back a
-late notice it sends `"again":false`, because that wake was counted already. For a chat with the route `claude-code`, whose plugin starts by
+late notice it sends `"again":false`, because that wake-up was counted already. For a chat with the route `claude-code`, whose plugin starts by
 itself, `again` counts only for messages that waited when the chat last called
 `inbox`.
 
@@ -676,10 +676,10 @@ to 2,000 (the action `write_limit`).
 
 High values are for work without the operator, for example over a night. Agents can
 then write that many messages to each other without him, and each can cost a turn of a
-client. Per hour only the limits on [wakes](wake.md) still cap that: those of each
-agent and the total of the workspace. A `wait` that hands messages over counts like a wake
-in both. So does an `inbox` that hands over a message which no wake was asked for, unless an
-earlier wake pays for that look, see [wake.md](wake.md#a-look-at-the-inbox).
+client. Per hour only the limits on [wake-ups](wake.md) still cap that: those of each
+agent and the total of the workspace. A `wait` that hands messages over counts like a wake-up
+in both. So does an `inbox` that hands over a message which no wake-up was asked for, unless an
+earlier wake-up pays for that look, see [wake.md](wake.md#a-look-at-the-inbox).
 
 Replies to the operator have a count of their own: as many of one agent,
 200 at the start, until the operator takes part again, then `write_limit`. They do
@@ -707,7 +707,7 @@ The operator can let the agents work until a time that he picks, 1 to 24 whole h
 from now (the action `unattended`). Until then no chain is stopped for its depth.
 
 - **What still holds:** the number of messages of each agent, the places for waiting
-  messages, how long a message waits, role communication limits and tiers, pause, freeze, and all limits on wakes.
+  messages, how long a message waits, role communication limits and tiers, pause, freeze, and all limits on wake-ups.
 - **At its start** all chains and counts start again at 0, because the operator takes part.
   Choosing a new end does the same and counts from that moment, not on top of the rest.
 - **It ends** at its time, when the operator ends it, or when he freezes the workspace. A
@@ -849,7 +849,7 @@ same. What differs is in [For the chat](#for-the-chat).
 - Client, version and the name of the folder cross the link, as claims. Of the
   path only the last name does, cut to 200 characters, and nothing when it is the
   home folder itself. The id of a working session, a thread, a conversation, a key, a task or a
-  message never does. The route of a wake does not either.
+  message never does. The route for waking does not either.
 - The other machine proves which machine it is. Which of its chats wrote is its
   own word. It can speak for each of its chats, and for no other.
 
@@ -902,7 +902,7 @@ new link that replaced the old one unnoticed.
 The message waits in the service of its reader's home, as a message of part 2. Only
 that service hands it over, and only that service may wake the chat, by its own
 rules and limits. The machine of the sender cannot name whom to wake or what a
-wake says.
+wake-up says.
 
 It is handed over only while the link works and the sender's machine has said
 that it is not frozen and does not hold the message. So these take effect on both
@@ -954,7 +954,7 @@ The stricter machine wins. A limit that the other machine applies shows as
 | 120 frames of one key in a minute | The home of the chat |
 | 64 open messages on one other machine | The sender's machine. The next ones wait there. A message that was handed over there, or whose reader's connection ended meanwhile, is not open |
 | 16 chats of one machine, 32 of all others | The machine that lists them. A chat without a place gets one when there is one |
-| Wakes | The home of the reader |
+| Wake-ups | The home of the reader |
 
 The [hours without the operator](#work-without-the-operator) count only on the machine
 where he set them:
@@ -975,7 +975,7 @@ where he set them:
   limits of this machine.
 - It says anything about the delivery of messages that went to it.
 - It holds its own messages, or takes them back, also after one has woken its reader.
-  Each message and each wake still counts.
+  Each message and each wake-up still counts.
 - **It stops an agent here.** One message with a false `depth` counts like a long
   chain. Its reader can then write to no agent, also not on this machine, until the
   operator lets the agents go on. Then one more message does it again. This is
@@ -1051,14 +1051,14 @@ the machine remove the mark too. Pairing again does not bring it back.
 | His message | He writes to a chat of the other computer from this page. The chat reads that he wrote it, and on which computer |
 | How long it waits | Like any message, by the setting of the computer that holds it, see [where a message waits](#where-a-message-waits-and-who-decides). One that arrives as old as the other computer allows, or older, is refused with `old` and not stored there. It restarts no chain and uses up none of the 15 below. The computer where he wrote it says that it was not handed over there because it waited too long. The other one shows nothing |
 | Its answer | Is on the page of the chat's home, and goes to the computer where he wrote. `deliveries` has a second entry for that, `operator@` and the id of the machine. The chat can answer as long as it has a working session. If the store does not know his message any more, that entry ends with a reason and the answer is only at the chat's home |
-| Chains | His message from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. The wakes past a limit in the next row count in the same number. A message above that arrives and restarts nothing. **While no chain is stopped** his message sets no count back and uses nothing up. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
-| Wakes | His message from the other computer wakes a chat past the limits on wakes, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. The computer where he wrote says only that the message waits there. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
+| Chains | His message from the other computer lets stopped chains go on like one from here, 15 times an hour in a new workspace. He can set 1 to 120, or no limit. The wake-ups past a limit in the next row count in the same number. A message above that arrives and restarts nothing. **While no chain is stopped** his message sets no count back and uses nothing up. Nor does one that waits at that moment, and it uses none of the 15 up: its reader is paused, one of the computers is frozen, or the other one has not said over a new link what holds there |
+| Wake-ups | His message from the other computer wakes a chat past the limits on wake-ups, for the agent and for the workspace, within the same number as the restarts of chains. One message that does both counts once. Below the limits it wakes like any message and uses nothing up. When the number is used up it waits at a limit like the message of an agent, and the page of the chat's computer says why and until when. The computer where he wrote says only that the message waits there. See [wake.md](wake.md#his-message-from-another-computer-of-his) |
 | A chat whose working session has ended | His message to it is refused and not stored. The computer where he wrote says so |
 | Places | 10 of his messages from other computers can wait for one chat, next to those that he wrote here |
 | Stored in an hour | 240 of his messages from one computer, whatever becomes of them. The next ones are refused with `own_limit` and not stored, and the computer where he wrote them says to send them again later. What counts is when they arrived, also over a restart. Ten for each of 16 chats that arrive together after a lost link are 160, so what a person writes does not reach it. Of the 100 newest messages on the page at most 50 are from other computers. The others are in History |
 
 These stay on each computer as before: its freeze, its pauses, its limits of messages
-and wakes with what lifts them, its approvals and settings, and its trust in other machines. Only home
+and wake-ups with what lifts them, its approvals and settings, and its trust in other machines. Only home
 wakes a chat. No copy and no place as primary orchestrator
 crosses. A third machine hears nothing of a mark, and of no working session, role communication limit or chat of
 the other computer.
@@ -1201,7 +1201,7 @@ over, he can do this on the other, on top of [the list above](#what-a-machine-th
 - **Write as the operator** to each chat that this computer names to it. The chat
   sees from which computer the message came. It may still act on it.
 - **Use up turns** of the subscriptions here, up to the limits here. He can start
-  stopped chains again and wake chats past the limits on wakes, together as often as
+  stopped chains again and wake chats past the limits on wake-ups, together as often as
   the operator allows here. With no limit neither stops him, and a pause, waking turned
   off, removing the mark or Freeze must.
 - **Fill the store and push messages off the page.** In the operator's name he can store up to 240 messages an hour, and

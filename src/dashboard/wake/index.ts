@@ -50,7 +50,7 @@ const reasons = {
   shared: "Another agent named the same chat, so nobody knows whose it is.",
   contested: "It is not clear whose chat this is. Another agent has named it too, or this agent named another chat before. " +
     "Revoke the access of the agent that is false or old.",
-  ignored: "This chat did not read its last two wakes. It gets no further notice before it looks at its inbox itself.",
+  ignored: "This chat did not read its last two wake-ups. It gets no further notice before it looks at its inbox itself.",
   program: "The Codex program could not be started on this computer.",
   noProgram: "No Codex program that AgentRelay may start was found on this computer. Install Codex, or name its program " +
     "when you start the dashboard.",
@@ -123,10 +123,10 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // The limits on wakes. They hold back texts of agents only. See barred().
   function overLimit(agent: string): string | null {
     const { perHour } = store.setting(agent);
-    if (store.lastHour(agent, clock()) >= perHour) return `It had ${perHour} ${perHour === 1 ? "wake" : "wakes"} in the last hour, which is its limit.`;
+    if (store.lastHour(agent, clock()) >= perHour) return `It had ${perHour} ${perHour === 1 ? "wake-up" : "wake-ups"} in the last hour, which is its wake limit.`;
     const total = store.total(clock());
     return total.roomAt === null ? null
-      : `The whole workspace had ${total.lastHour} ${total.lastHour === 1 ? "wake" : "wakes"} in the last hour, and its limit is ${total.perHour}. ` +
+      : `The whole workspace had ${total.lastHour} ${total.lastHour === 1 ? "wake-up" : "wake-ups"} in the last hour, and its limit is ${total.perHour}. ` +
         `There is room again at ${clockOf(total.roomAt)}.`;
   }
   // Texts of the operator that no wake was asked for yet. A limit does not hold them

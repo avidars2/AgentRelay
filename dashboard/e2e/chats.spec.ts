@@ -38,7 +38,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const dialog = page.getByRole("dialog", { name: "Start a working session" });
     await dialog.getByLabel("Name").fill("Juniper");
     await expect(dialog.getByRole("checkbox", { name: /Wake this chat/ })).toBeChecked();
-    await dialog.getByLabel(/Most wakes in one hour/).fill("12");
+    await dialog.getByLabel(/Most wake-ups in one hour/).fill("12");
     await sound(page);
     await look(page, `${design}-grant`);
     await look(page, `${design}-grant-full`, true);
@@ -62,7 +62,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Juniper/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Juniper" });
     await expect(detail).toContainText("Wakes while it listens");
-    await expect(detail).toContainText("On, up to 12 wakes an hour");
+    await expect(detail).toContainText("On, up to 12 wake-ups an hour");
     expect(seen).toEqual({ problems: [], outside: [] });
   });
 
@@ -171,7 +171,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await expect(text).toContainText("to Iris");
     await expect(text).toContainText("Delivered");
 
-    await simulate(page, /^Use up the wakes of Iris/);
+    await simulate(page, /^Use up the wake-ups of Iris/);
     await expect(page.getByRole("article").last()).toContainText("Waiting to be sent");
     await expect(page.getByRole("article").last()).toContainText("It waits until this agent looks for its messages.");
     await sound(page);
@@ -180,20 +180,20 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await expect(detail).toContainText("On request");
-    await expect(detail).toContainText("Not woken for messages of agents: It had 30 wakes in the last hour, which is its limit.");
-    await expect(detail.getByRole("list", { name: "Wakes of Iris by day" })).toContainText("14 Sept 30 wakes: 30 read, 1 refused");
+    await expect(detail).toContainText("Not woken for messages of agents: It had 30 wake-ups in the last hour, which is its wake limit.");
+    await expect(detail.getByRole("list", { name: "Wake-ups of Iris by day" })).toContainText("14 Sept 30 wake-ups: 30 read, 1 refused");
     await sound(page);
     await look(page, `${design}-refused`, true);
     // One that is not read twice in a row, and one that reached a low limit.
-    for (const [name, why] of [["Sable", "Cannot be woken: This chat did not read its last two wakes."], ["Flint", "Not woken for messages of agents: It had 2 wakes in the last hour"]] as const) {
+    for (const [name, why] of [["Sable", "Cannot be woken: This chat did not read its last two wake-ups."], ["Flint", "Not woken for messages of agents: It had 2 wake-ups in the last hour"]] as const) {
       await page.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
       await expect(page.getByRole("region", { name: `Details of ${name}` })).toContainText(why);
-      await expect(page.getByRole("list", { name: `Wakes of ${name} by day` })).toContainText(/2 wakes: 2 (not read within an hour|read), 1 refused/);
+      await expect(page.getByRole("list", { name: `Wake-ups of ${name} by day` })).toContainText(/2 wake-ups: 2 (not read within an hour|read), 1 refused/);
       await sound(page);
       await look(page, `${design}-${name.toLowerCase()}`, true);
     }
     await goTo(page, "History");
-    await expect(page.getByText(/Wake refused$/).first()).toBeVisible();
+    await expect(page.getByText(/Wake-up refused$/).first()).toBeVisible();
     await expect(page.getByText(/^Iris: Asked for a turn through the Claude Code plugin\./).first()).toBeVisible();
     await sound(page);
     await look(page, `${design}-history`, true);
@@ -223,10 +223,10 @@ for (const design of variations) test.describe(`${design} with chats that joined
     const detail = page.getByRole("region", { name: "Details of Iris" });
     await detail.getByRole("button", { name: "Change waking" }).click();
     const waking = page.getByRole("dialog", { name: "Change waking of Iris" });
-    await waking.getByLabel(/Most wakes in one hour/).fill("900");
+    await waking.getByLabel(/Most wake-ups in one hour/).fill("900");
     await waking.getByRole("button", { name: "Save waking" }).click();
     // The service decides, the page only shows its answer.
-    await expect(waking.getByRole("alert")).toContainText("Choose at most 120 wakes an hour.");
+    await expect(waking.getByRole("alert")).toContainText("Choose at most 120 wake-ups an hour.");
     // Off depends on no number, so the refused one does not matter any more.
     await waking.getByRole("checkbox").uncheck();
     await look(page, `${design}-waking`);
@@ -334,48 +334,48 @@ for (const design of variations) test.describe(`${design} with chats that joined
   test("the total of the workspace stops all chats, says until when, and is changed here", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
-    await expect(panel).toContainText("The whole workspace had 3 of its 100 wakes in the last hour");
+    await expect(panel).toContainText("The whole workspace had 3 of its 100 wake-ups in the last hour");
     await expect(panel).toContainText("Found in the Codex extension of VS Code. Version 0.180.0.");
-    await simulate(page, /^Use up the wakes of the workspace/);
+    await simulate(page, /^Use up the wake-ups of the workspace/);
     await simulate(page, /^Send a message from Sable to Iris/);
-    await expect(panel).toContainText(/reached its wakes for this hour\..* There is room again at \d\d:\d\d\. Your own message still wakes its chat/);
+    await expect(panel).toContainText(/reached its total of wake-ups for this hour\..* There is room again at \d\d:\d\d\. Your own message still wakes its chat/);
     await page.getByRole("button", { name: /^Iris/ }).first().click();
     const detail = page.getByRole("region", { name: "Details of Iris" });
-    await expect(detail).toContainText(/No wake for a message of an agent now: The whole workspace had 100 wakes in the last hour, and its limit is 100\./);
+    await expect(detail).toContainText(/No wake-up for a message of an agent now: The whole workspace had 100 wake-ups in the last hour, and its limit is 100\./);
     await sound(page);
     await look(page, `${design}-total`, true);
     await goTo(page, "Messages");
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();
-    await expect(page.getByRole("article").last()).toContainText("The whole workspace had 100 wakes in the last hour");
+    await expect(page.getByRole("article").last()).toContainText("The whole workspace had 100 wake-ups in the last hour");
     await sound(page);
     await look(page, `${design}-total-messages`);
     await goTo(page, "Agents");
     await panel.getByRole("button", { name: "Change the total" }).click();
-    const dialog = page.getByRole("dialog", { name: "Change the total of wakes" });
-    const field = dialog.getByLabel(/Most wakes in one hour, all agents together/);
+    const dialog = page.getByRole("dialog", { name: "Change the total of wake-ups" });
+    const field = dialog.getByLabel(/Most wake-ups in one hour, all agents together/);
     await field.fill("9000");
     await expect(dialog).toContainText("This total stops nothing now");
     await dialog.getByRole("button", { name: "Save the total" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("Choose at most 600 wakes an hour for the whole workspace.");
+    await expect(dialog.getByRole("alert")).toContainText("Choose at most 600 wake-ups an hour for the whole workspace.");
     await field.fill("110");
     await sound(page);
     await look(page, `${design}-total-dialog`);
     await dialog.getByRole("button", { name: "Save the total" }).click();
     await expect(dialog).toHaveCount(0);
     // There is room now, so the text that waited wakes its chat.
-    await expect(panel).toContainText("The whole workspace had 101 of its 110 wakes in the last hour");
-    await expect(panel).not.toContainText("reached its wakes");
+    await expect(panel).toContainText("The whole workspace had 101 of its 110 wake-ups in the last hour");
+    await expect(panel).not.toContainText("reached its total of wake-ups");
   });
 
   test("a chat that looks at a limit gets texts once in the time that is set here", async ({ page }) => {
     await open(page, design, "Agents", scenario);
     const panel = page.getByRole("region", { name: "Waking and chains" });
     await expect(panel).toContainText("Once in 10 minutes for each chat");
-    await simulate(page, /^Use up the wakes of the workspace/);
+    await simulate(page, /^Use up the wake-ups of the workspace/);
     for (const [count, waits] of [["101", "None"], ["101", "1 message"]] as const) {
       await simulate(page, /^Send a message from Sable to Iris/);
       await simulate(page, /^Ask Iris to look/);
-      await expect(panel).toContainText(`The whole workspace had ${count} of its 100 wakes`);
+      await expect(panel).toContainText(`The whole workspace had ${count} of its 100 wake-ups`);
       await page.getByRole("button", { name: /^Iris/ }).first().click();
       if (waits !== "None") await expect(page.getByRole("list", { name: "Messages that wait for Iris" })).toBeVisible();
       else await expect(page.getByRole("list", { name: "Messages that wait for Iris" })).toHaveCount(0);
@@ -473,7 +473,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await open(page, design, "Approvals", scenario);
     await page.getByRole("button", { name: "Freeze all" }).first().click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Messages and wakes stop too.");
+    await expect(dialog).toContainText("Messages and wake-ups stop too.");
     await sound(page);
     await look(page, `${design}-freeze`);
     await dialog.getByRole("button", { name: "Freeze all" }).click();
@@ -608,7 +608,7 @@ for (const design of variations) test.describe(`${design} with chats that joined
     await sound(page);
     await look(page, `${design}-own-restarts`);
     await often.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("let stopped chains go on and wake chats past the limits on wakes every time, without a limit")).toBeVisible();
+    await expect(page.getByText("let stopped chains go on and wake chats past the limits on wake-ups every time, without a limit")).toBeVisible();
 
     await goTo(page, "Messages");
     await page.getByRole("navigation", { name: "Conversations" }).getByRole("button", { name: /^Iris/ }).click();
