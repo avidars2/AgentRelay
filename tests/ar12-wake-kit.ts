@@ -1,6 +1,6 @@
 // A stand-in for the Codex program, and chats that can be woken. No real
 // client is started and no model answers.
-import "./no-client.js";
+import { nodeProgram } from "./no-client.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,7 +28,7 @@ export function fakeCodex(t: TestContext, body = "") {
   const folder = mkdtempSync(join(tmpdir(), "ar-codex-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const [program, log] = [join(folder, "codex"), join(folder, "runs")];
-  writeFileSync(program, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, ` +
+  writeFileSync(program, `#!${nodeProgram}\nrequire("node:fs").appendFileSync(${JSON.stringify(log)}, ` +
     `JSON.stringify({ args: process.argv.slice(2), env: process.env }) + "\\n");\n${body}\n`, { mode: 0o700 });
   const runs = () => wholeLines(log).map(line => JSON.parse(line) as Run);
   return { program, runs, threads: () => runs().map(run => run.args[2]!),
@@ -49,9 +49,13 @@ export const listenHello = { client: "antigravity", wake: { route: "listen" } };
 export const reported = (f: Service, name: string) => f.agent(name) as unknown as Report;
 // Until no call of a chat is recent any more. A Codex chat is not woken before.
 export const quiet = (f: Service) => f.time.advance(20_000);
-// Outcomes with their counts, for the one day of a test.
-export const counts = (f: Service, name: string) =>
-  Object.fromEntries(reported(f, name).wakes!.days.map(({ route, outcome, count }) => [`${route} ${outcome}`, count]));
+// Outcomes with their counts, over all days. The service keeps them by the calendar day of
+// the computer, and the clock of a test can pass a midnight, depending on the time zone.
+export function counts(f: Service, name: string) {
+  const sums: Record<string, number> = {};
+  for (const { route, outcome, count } of reported(f, name).wakes!.days) sums[`${route} ${outcome}`] = (sums[`${route} ${outcome}`] ?? 0) + count;
+  return sums;
+}
 export const wayOf = (f: Service, name: string) => reported(f, name).reach!;
 
 // The program of a chat that listens for it, as the connector does.
