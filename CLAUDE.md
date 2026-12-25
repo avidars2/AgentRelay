@@ -6,7 +6,7 @@ assigned role with the handoff before acting.
 
 When resuming orchestration, reconcile active owners, pending approvals,
 local commits and verification evidence. Treat historical instructions
-as context. A replacement session requires confirmation before restoring
+as context. A replacement chat requires confirmation before restoring
 Tier C. Preserve pending human checks and uncertain operation outcomes.
 
 When evaluating Claude integration, record which client and version were
