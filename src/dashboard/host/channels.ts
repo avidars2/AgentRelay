@@ -51,6 +51,9 @@ export type Ways = {
 // limits.intentBytes whose every character is escaped. A longer frame ends the
 // channel, as a longer message ends the event socket of the local page.
 export const requestFrameSize = 2 * limits.intentBytes + 1_024;
+// Of the places for running actions, the most that one session has. The other places are for
+// other browsers, so that one whose actions hang cannot keep the freeze of another waiting.
+export const sessionRunning = 2;
 // The number only joins a reply to its request.
 const id = z.int().nonnegative();
 const clientFrame = z.discriminatedUnion("type", [
@@ -107,8 +110,9 @@ export function createChannels(options: {
   // Every channel still open.
   const clients = new Set<Client>();
   // Actions from frames that still run, also when their channel is gone. Hanging
-  // up frees no place, or a client could start more than its share.
-  const running = new Set<{ transport: string; stop(): void }>();
+  // up frees no place, or a client could start more than its share. The session is known by
+  // its id, so one that signs in again under the same id does not begin anew either.
+  const running = new Set<{ transport: string; session: string; stop(): void }>();
   const asked = new WeakMap<Session, { since: number; pages: number }>();
   let wakeDrained: (() => void)[] = [];
   const live = () => [...clients].filter(client => client.phase === "live");
@@ -232,11 +236,12 @@ export function createChannels(options: {
       return reply(answer);
     }
     const { transport } = client.ways;
-    if ([...running].filter(action => action.transport === transport).length >= options.maxRunning) {
+    const near = [...running].filter(action => action.transport === transport);
+    if (near.length >= options.maxRunning || near.filter(action => action.session === client.session.id).length >= sessionRunning) {
       return reply({ status: 429, body: { status: "denied", code: "failed",
         message: "Too many actions wait for an answer. Nothing was sent. Try again in a moment." } });
     }
-    const action = { transport, stop() {} };
+    const action = { transport, session: client.session.id, stop() {} };
     running.add(action);
     client.ways.submit!(client.session, frame.body, give => { action.stop = give; })
       .catch(() => internal).then(answer => {

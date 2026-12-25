@@ -7,12 +7,13 @@ dashboard service. A relay forwards every byte and can read none of the content.
 Follow the [AR11 brief](../milestones/AR11.md) and the
 [decision record](../adr/0003-remote-operator-access.md).
 
-Nothing in the product uses this yet. There are this document, the shared values in
+The shipped program does not use this yet. There are this document, the shared values in
 [`channel.ts`](../../dashboard/src/live/contracts/channel.ts), the
 [test vectors](#test-vectors), the code of both ends without a network, and the relay: the
 browser's end in `dashboard/src/live/remote/`, the service's in `src/dashboard/remote/` and the
-relay in `relay/`. The relay can run [as its own app](#the-relay-as-its-own-app). No code joins the
-two ends to it yet, and nothing in the product starts it.
+relay in `relay/`. The relay can run [as its own app](#the-relay-as-its-own-app). On the service's side
+`link.ts` and `index.ts` join its end to the relay and to the host. No option of the shipped
+program starts them, and they are not loaded without one. Nothing joins the browser's end yet.
 
 **P1** to **P12** mark places where the design allowed two readings or said nothing. All are
 decided. They are listed under [decided points](#decided-points).
@@ -530,14 +531,15 @@ most 14 challenges of one room are remembered at any time, and one place taken m
 | 403 | C0, C1 or C4 failed | Reports that the room was refused, and waits a minute |
 | 401 | C2, C3 or C5 failed | Asks for a new challenge after its usual wait, which begins at one second |
 | 409 | All checks passed, but another process holds the room and the claim has no takeover | Waits as a replaced service does |
-| 429 | All checks passed, but there were too many right claims for this room | Asks for a new challenge after its usual wait |
+| 429 | All checks passed, but there were too many right claims for this room | Asks for a new challenge after its usual wait, and after 5 seconds at the earliest |
 
 A 401 carries the line `WWW-Authenticate: AgentRelay-Claim`, because HTTP asks for one.
 
 **Any other answer**, such as 301, 404, 421, 429, 502 or 503, can come from a proxy or the host.
 The service then waits its usual wait, and does the same if the connection fails. It follows no
 redirect with a claim, as with the request for a challenge. A redirect could carry a fresh claim
-to another host, which could use it once at the real relay.
+to another host, which could use it once at the real relay. An answer that is not there 10,000 ms after
+the service began to connect for the claim counts as a failed connection.
 
 The *usual wait* is 1 second, doubled up to 60, each with a random part of up to half. It begins
 at 1 again after a connection to the relay has held for 60 seconds.
@@ -752,6 +754,33 @@ gets no code. Neither does one that goes on sending after its end, beyond its ra
 after [too many pings](#limits-of-the-app).
 Where a code is sent, the relay cuts the socket if it is still open 5,000 ms later, or 30,000 ms
 later after a `close` of the service, because a goodbye may still be on its way on a slow line.
+
+### What the service allows a relay
+
+The service trusts the relay with nothing but the delivery. A relay that keeps to none of these rules
+costs it no more than this:
+
+| What | Bound | Beyond it |
+| --- | --- | --- |
+| Handshakes that are not finished, for one digest | 4 | The new `open` is answered with `close` |
+| `open` for one digest | 8 at once, one more each second. A new link begins with 8 | The same |
+| `open` that names an unknown digest or an enrolment, or is refused by the two rows above | 200 in 10 seconds | The link ends |
+| `data` and `closed` for a browser that has ended | 1,000 in 10 seconds | The link ends |
+| A number that does not follow the last one, or one that was never told | none | The link ends |
+| One message of the relay | 33,818 bytes, in at most 64 fragments | The link ends |
+| Bytes of `data` that wait in the socket | 262,144. Beyond that nothing is sealed | The browsers' messages wait in front of the seal |
+| Bytes of all other messages that wait there | 1,048,576 | The link ends |
+| Time in which no whole message leaves, while one waits | 60,000 ms | The link ends |
+| Bytes that wait for one browser's page, and for all together | 2 MiB, and 64 MiB | That page is told `slow`. For all together, the page with most is cut |
+| A goodbye behind a full window | 10,000 ms | The page is cut |
+| Goodbyes to the browsers of digests that are gone, before the new list leaves | 2,000 ms | They are cut, and the list leaves |
+
+Each waiting message counts 128 bytes more than its length. While a digest is on its way out, an `open` for
+it is refused at once, before the relay has the new list. Enrolments are refused for now, whoever
+asks.
+
+The service lets in 8 browsers with 4 pages each. A fifth page takes the place of the page that has been silent
+longest, if that is more than 30,000 ms, and is told `tabs` otherwise.
 
 ### Limits of the relay
 
@@ -1061,4 +1090,4 @@ above.
 | P9 | Where the shared values live. The relay's package imports nothing from `src/` | One file without imports in `dashboard/src/live/contracts/`, for all three | A copy in the relay's package |
 | P10 | N5 while the browser's longer bound holds | 60,000 ms, as always | The bound of that moment, so 120,000 ms |
 | P11 | Path and form of the answer that gives a challenge, and the target of an upgrade | `/challenge`, 56 raw bytes, and `/` | The design said nothing |
-| P12 | What a refused claim is told | 403, 401, 409 or 429. After 429 the service asks for a new challenge after its usual wait | One status for all. A service would then wait a minute after a restart of the relay |
+| P12 | What a refused claim is told | 403, 401, 409 or 429. After 429 the service asks for a new challenge after its usual wait, and after 5 seconds at the earliest | One status for all. A service would then wait a minute after a restart of the relay |

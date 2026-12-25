@@ -1,6 +1,6 @@
 // The service's end of the sealed channel, without a network: handshake, frames, parts,
 // the window and the rules on delay of docs/ar11/channel.md. Whoever uses it gives it
-// sockets, both clocks and timers. Nothing uses it yet.
+// sockets, both clocks and timers. index.ts does.
 import { createHash, type KeyObject } from "node:crypto";
 import {
   ageMs, beatText, earlyBeats, earlyTexts, handshakeMs, headerBytes, kinds, labels, lastFrame, pauseMs, rememberedKeys, sizes
@@ -63,8 +63,11 @@ export type ServiceEnd = {
   cut(): void;
   // The socket closed.
   closed(): void;
-  // Bytes of texts that have not been sealed.
+  // Bytes of texts that have not been sealed, and the messages they belong to.
   readonly waiting: number;
+  readonly queued: number;
+  // Messages that have left whole, the welcome too.
+  readonly done: number;
   // Frames of the browser that were opened. A beat was answered if this has grown.
   readonly opened: number;
   readonly ending: Ending | null;
@@ -137,6 +140,8 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
     const left = new Map<number, { sealed: number; at: Moment }>();
     let unreported = 0;
     const queue: Waiting[] = [];
+    let waiting = 0;
+    let done = 0;
     let closing: Ending | null = null;
 
     // Frames from the browser.
@@ -155,7 +160,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       ending = why;
       responder?.drop();
       responder = keys = null;
-      queue.length = 0;
+      queue.length = waiting = 0;
       left.clear();
       timers.clear(timer);
       live.delete(end);
@@ -273,6 +278,7 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       if (!body.length || body.length > sizes.messageBytes) throw RangeError(`A message of the service has 1 to ${sizes.messageBytes} bytes`);
       if (text.startsWith("\uFEFF")) throw RangeError("A message begins without a byte order mark");
       queue.push({ body, seen: opened, offset: 0, welcome: false });
+      waiting += body.length;
       return true;
     }
     function step() {
@@ -296,7 +302,11 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       left.set(number, { sealed: sealedBytes, at: lastSent = now() });
       unreported += sealedBytes;
       item.offset += body.length;
-      if (item.offset >= item.body.length) queue.shift();
+      waiting -= body.length;
+      if (item.offset >= item.body.length) {
+        queue.shift();
+        done++;
+      }
       give(sealed);
       // A goodbye that is the last frame is still a goodbye.
       if (closing && !queue.length) stop(closing);
@@ -343,7 +353,9 @@ export function createServiceEnds(options: ServiceEndsOptions, seams: ServiceSea
       finish: () => close({ by: "own" }),
       cut: () => stop({ by: "own" }),
       closed: () => stop({ by: "closed" }),
-      get waiting() { return queue.reduce((sum, item) => sum + item.body.length - item.offset, 0); },
+      get waiting() { return waiting; },
+      get queued() { return queue.length; },
+      get done() { return done; },
       get opened() { return opened; },
       get ending() { return ending; }
     };

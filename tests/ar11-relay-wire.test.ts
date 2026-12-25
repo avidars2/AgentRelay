@@ -191,7 +191,7 @@ const app: Record<string, { modules: string[]; names: string[] }> = {
   "websocket.ts": { modules: ["node:http", "node:net", "ws"], names: ["clearTimeout", "queueMicrotask", "setTimeout"] }
 };
 
-test("the relay takes in one file from outside, each of its files uses only what it may, and the product does not use it", () => {
+test("the relay takes in one file from outside, each of its files uses only what it may, and the product uses only its messages", () => {
   const shared = "../../dashboard/src/live/contracts/channel.js";
   const files = sources(join("relay", "src"));
   assert.deepEqual(files.map(({ file }) => file).sort(), [...core, ...Object.keys(app)].sort().map(file => join("relay", "src", file)));
@@ -216,7 +216,10 @@ test("the relay takes in one file from outside, each of its files uses only what
   for (const field of ["version", "resolved", "integrity", "hasInstallScript"] as const) assert.equal(own!.packages["node_modules/ws"]![field], whole!.packages["node_modules/ws"]![field]);
   for (const field of ["devDependencies", "peerDependencies", "optionalDependencies", "bundleDependencies", "bin", "gypfile", "imports"]) assert.equal(manifest[field], undefined);
   for (const { file, text } of [...sources("src"), ...sources(join("dashboard", "src"))]) {
-    assert.ok(!importsOf(text).some(name => /(^|\/)relay\/src\/|agentrelay-relay/.test(name)), file);
+    const used = importsOf(text).filter(name => /(^|\/)relay\/src\/|agentrelay-relay/.test(name));
+    // The two files of the link read and write the relay's messages. Nothing else of it is used.
+    const link = ["index.ts", "link.ts"].map(name => join("src", "dashboard", "remote", name)).includes(file);
+    assert.deepEqual([...new Set(used)], link ? ["../../../relay/src/wire.js"] : [], file);
   }
 });
 
