@@ -204,21 +204,30 @@ LAN, WireGuard and a self-hosted coordinator connect machines with each other. A
 relay is one more optional route, only for the operator's browser away from home.
 The local service and the browser both connect outward to it, and it forwards
 sealed frames between them. It carries nothing between machines and has no say in
-ownership or permissions. The service stays bound to loopback and decides what a
+ownership or permissions. The dashboard page stays on loopback, and the service decides what a
 remote browser may do. Remote access is off by default, and the core works
 without it.
 
-The operator runs the relay, and there are three ways to deploy it. Whoever
-serves the page's code can read the view and alter what is approved.
+The operator runs the relay, and there are three ways to deploy it. In each one a
+server serves the page's code, and whoever controls that code controls the page
+in an enrolled browser. It can read the view, alter what is approved and use the
+browser's key for all that the remote role allows without a proof. It can take a
+password that is typed, and with it give the proofs too. It can also show "Revoke
+all remote access" as done when it was not.
 
 | Way | The page host is trusted with | The relay is trusted with |
 | --- | --- | --- |
-| Attached to a Node app that already runs | The view and what is approved. That includes the app's code, its dependencies and everyone who can deploy it | The same, because it is the same server |
-| Alone, one small app for both | The view and what is approved | The same, because it is the same server |
-| Apart, the page on a static host | The view and what is approved | Nothing that it could read or alter. It learns sizes and times, and can drop the connection |
+| Attached to a Node app that already runs | All of the above. That includes the app's code, its dependencies and everyone who can deploy it | The same, because it is the same server |
+| Alone, one small app for both | All of the above | The same, because it is the same server |
+| Apart, the page on a static host | All of the above | By design, to be shown in 11.3: nothing that it could read or alter. It sees sizes, times, network addresses and the workspace id, and can delay frames or drop the connection |
 
-In each way the page and the relay have a hostname of their own. The sealed
-channel keeps the view from anyone who reads the traffic or a server's logs.
+What holds in each way is the remote role, because the service at home enforces
+it. Revoking at the machine holds as long as the password was not taken, because
+the password brings access back in a browser that was enrolled before.
+
+In each way the page and the relay have a hostname of their own. By design the
+sealed channel keeps the view from anyone who reads the traffic or a server's
+logs, which is also to be shown in 11.3.
 
 ## AR1 implementation notes
 
