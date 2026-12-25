@@ -342,11 +342,13 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
   };
   // Keeps what he set here for a chat whose session here ends, also for one that he started
   // himself. Call it before the revoke. Never a tier C: he confirms it again.
-  function setAside(machine: string, session: string) {
+  // stricter: what is stored for the chat already counts as well.
+  function setAside(machine: string, session: string, stricter = false) {
     const grant = keyOf.get(session), row = rowOf(session);
     if (!grant) return;
-    const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A";
-    const held = pausedHere.get(session) !== undefined;
+    const before = stricter ? facts().aside.get(String(grant.fingerprint)) : undefined;
+    const lowered = (row && grant.tier === row.tier ? row.choice : grant.tier) === "A" || before?.lowered === 1;
+    const held = pausedHere.get(session) !== undefined || before?.held === 1;
     read = null;
     // What he chose last counts.
     dropAside.run(grant.fingerprint!);
@@ -617,9 +619,9 @@ export function createOwnComputers({ db, devices, tasks, sessions, rules, sessio
     roomAt,
 
     // He removes the mark here, or the approval of that computer was lost, and these sessions
-    // of its chats end with it. Inside the transaction that ends them.
-    leave(machine: string, ids: string[]) {
-      for (const session of ids) setAside(machine, session);
+    // of its chats end with it. Inside the transaction that ends them. lost: he decided nothing.
+    leave(machine: string, ids: string[], lost = false) {
+      for (const session of ids) setAside(machine, session, lost);
       unsettled();
       return ids;
     },

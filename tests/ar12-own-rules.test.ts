@@ -280,6 +280,32 @@ for (const lost of ["missing", "damaged"]) test(`a lower tier and a pause stay w
   assert.deepEqual(now(), [["A", false], ["B", true], ["A", true], ["B", false], ["B", true], ["B", false]]);
 });
 
+test("a lost approval never keeps less than what was stored before a session that he started by hand", slow, async t => {
+  const { f, other, line } = await marked(t);
+  const names = ["Both", "Lower", "Paused"], named = names.map((name, at) => grant(`a${at}`.repeat(16), { name, tier: "C", left: 8 * hour }));
+  await line.does({ grants: named });
+  for (const name of ["Both", "Lower"]) confirmed(await f.submit({ kind: "tier", agentId: f.agent(name).id, tier: "A", confirmed: false }));
+  for (const name of ["Both", "Paused"]) confirmed(await f.submit({ kind: "pause", agentId: f.agent(name).id, paused: true }));
+  await line.does({ grants: [] });
+  // One at a time, so that each is known by its place in the list.
+  for (const [at, name] of names.entries()) {
+    line.list(names.slice(0, at + 1).map((_, place) => `a${place}`.repeat(16)));
+    await until(() => f.view().clients.length === 1, "the chat");
+    await f.start(f.view().clients[0]!, name, "builder");
+  }
+  const now = () => names.map(name => [f.agent(name).tier, f.agent(name).session!.paused]);
+  assert.deepEqual(now(), [["B", false], ["B", false], ["B", false]]);
+  // The other half of what is kept can come from the session of now, but no tier C.
+  confirmed(await f.submit({ kind: "pause", agentId: f.agent("Lower").id, paused: true }));
+  confirmed(await f.submit({ kind: "tier", agentId: f.agent("Paused").id, tier: "C", confirmed: true }));
+  await f.restart(() => loses(f, other.id, "missing"));
+  confirmed(await f.submit({ kind: "device", machineId: other.id, action: "accept_change", fingerprint: await other.shows() }));
+  const next = await open(f, other);
+  await next.agree(async () => { confirmed(await mark(f, other.id)); });
+  await next.inTime({ grants: named });
+  assert.deepEqual(now(), [["A", true], ["A", true], ["B", true]]);
+});
+
 test("another key in place of one whose approval was lost gets nothing that he set, and nothing of it outlasts the pairing", slow, async t => {
   const { f, other, line } = await marked(t);
   const named = { grants: [grant(mallory, { left: 8 * hour })] };

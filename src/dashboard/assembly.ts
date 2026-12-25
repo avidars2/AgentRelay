@@ -182,7 +182,7 @@ export async function assemble(options: AssemblyOptions) {
     });
     // Only once trust is known. Without it nobody there can work anyway. An approval that was
     // lost can be given again for the same key, so what he set for the chats there is kept.
-    if (devices.capability().available) sessions.endUntrusted(tasks, machine => { own.leave(machine, chats.sessionsOf(machine)); });
+    if (devices.capability().available) sessions.endUntrusted(tasks, machine => { own.leave(machine, chats.sessionsOf(machine), true); });
     const clients = createClientTransport({ stopOf, barrierOf: route => standingOf(route) ?? chats.arrival(route) });
     const text = createTextLinks({
       transport: createCoordinationTransport({ db, clock, timers }), clock, timers,
