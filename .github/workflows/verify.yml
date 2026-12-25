@@ -22,9 +22,10 @@ jobs:
             check: Linux portability
     if: github.event.repository.private == false
     runs-on: ${{ matrix.runner }}
-    # The Intel Mac runner needs more than 10 minutes for the dashboard unit
-    # tests. Only a pull request from a fork runs them there, see below.
-    timeout-minutes: ${{ (matrix.runner == 'macos-26-intel' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 25 || 10 }}
+    # With the tests of AR12 a job takes more than 9 minutes on either runner. The
+    # Intel Mac runner needs longer still for the dashboard unit tests. Only a pull
+    # request from a fork runs them there, see below.
+    timeout-minutes: ${{ (matrix.runner == 'macos-26-intel' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 35 || 20 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
