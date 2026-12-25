@@ -1,0 +1,126 @@
+// The service's half of Noise_XK_25519_AESGCM_SHA256 over node:crypto, and the seal of a
+// frame. docs/ar11/channel.md has every step. This file knows no socket and no clock, and
+// shares no code with the browser's half.
+import {
+  createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, createSecretKey, diffieHellman,
+  generateKeyPairSync, hkdfSync, type KeyObject
+} from "node:crypto";
+import { handshakeSizes, noiseName, tagBytes } from "../../../dashboard/src/live/contracts/channel.js";
+import { Refusal } from "../../../dashboard/src/live/contracts/ends.js";
+
+export type TransportKeys = { toService: KeyObject; toBrowser: KeyObject };
+
+const keyBytes = 32;
+// A name is sealed with its tag.
+const nameBytes = keyBytes + tagBytes;
+const nothing = Buffer.alloc(0);
+
+// RFC 8410 writes a key of X25519 as these bytes and then the 32 of the key.
+const privateStart = Buffer.from("302e020100300506032b656e04220420", "hex");
+const publicStart = Buffer.from("302a300506032b656e032100", "hex");
+export function privateKeyOf(raw: Uint8Array): KeyObject {
+  if (raw.length !== keyBytes) throw TypeError("A private key has 32 bytes");
+  const der = Buffer.concat([privateStart, raw]);
+  try { return createPrivateKey({ key: der, format: "der", type: "pkcs8" }); } finally { der.fill(0); }
+}
+export const publicBytesOf = (key: KeyObject): Buffer =>
+  Buffer.from(createPublicKey(key).export({ format: "der", type: "spki" }).subarray(-keyBytes));
+export const newEphemeral = (): KeyObject => generateKeyPairSync("x25519").privateKey;
+
+// 4 zero bytes and the counter in 8.
+function nonce(counter: number) {
+  const iv = Buffer.alloc(12);
+  iv.writeBigUInt64BE(BigInt(counter), 4);
+  return iv;
+}
+function encrypt(key: KeyObject, counter: number, plain: Uint8Array, extra: Uint8Array = nothing) {
+  const cipher = createCipheriv("aes-256-gcm", key, nonce(counter), { authTagLength: tagBytes }).setAAD(extra);
+  return Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+}
+// Null when the tag does not match.
+function decrypt(key: KeyObject, counter: number, sealed: Uint8Array, extra: Uint8Array = nothing) {
+  const cipher = createDecipheriv("aes-256-gcm", key, nonce(counter), { authTagLength: tagBytes }).setAAD(extra);
+  cipher.setAuthTag(sealed.subarray(-tagBytes));
+  const plain = cipher.update(sealed.subarray(0, -tagBytes));
+  try { cipher.final(); } catch { return null; }
+  return plain;
+}
+// The first frame of a direction is number 1 and has counter 0.
+export const sealFrame = (key: KeyObject, number: number, plain: Uint8Array) => encrypt(key, number - 1, plain);
+export const openFrame = (key: KeyObject, number: number, sealed: Uint8Array) => decrypt(key, number - 1, sealed);
+
+export function createResponder(options: { prologue: Uint8Array; key: KeyObject }) {
+  let h: Buffer = Buffer.alloc(keyBytes);
+  h.write(noiseName, "latin1");
+  let ck: Buffer = Buffer.from(h);
+  let k: KeyObject | null = null;
+  let n = 0;
+  let ephemeral: KeyObject | null = null;
+  let peer: Buffer = nothing;
+
+  const mixHash = (data: Uint8Array) => { h = createHash("sha256").update(h).update(data).digest(); };
+  // The two results as one buffer. Whoever takes them overwrites it.
+  const expand = (input: Uint8Array) => Buffer.from(hkdfSync("sha256", input, ck, nothing, 2 * keyBytes));
+  function agree(mine: KeyObject, theirs: Uint8Array) {
+    let shared: Buffer;
+    try {
+      const publicKey = createPublicKey({ key: Buffer.concat([publicStart, theirs]), format: "der", type: "spki" });
+      shared = diffieHellman({ privateKey: mine, publicKey });
+    } catch { throw new Refusal("zero", "H2"); }
+    // Node refuses this by itself today.
+    if (shared.every(byte => byte === 0)) throw new Refusal("zero", "H2");
+    const both = expand(shared);
+    shared.fill(0);
+    ck.fill(0);
+    ck = Buffer.from(both.subarray(0, keyBytes));
+    k = createSecretKey(both.subarray(keyBytes));
+    both.fill(0);
+    n = 0;
+  }
+  function open(sealed: Uint8Array) {
+    const plain = decrypt(k!, n++, sealed, h);
+    if (!plain) throw new Refusal("tag", "H3");
+    mixHash(sealed);
+    return plain;
+  }
+  function checkLength(message: Uint8Array, number: 1 | 3, payloadBytes: number) {
+    if (message.length !== handshakeSizes[number - 1]! + payloadBytes) throw new Refusal("length", "H1");
+  }
+
+  // Each function is called once, in this order. A payload is empty in this protocol. The
+  // published vectors have some.
+  return {
+    first(message: Uint8Array, payloadBytes = 0) {
+      checkLength(message, 1, payloadBytes);
+      mixHash(options.prologue);
+      mixHash(publicBytesOf(options.key));
+      peer = Buffer.from(message.subarray(0, keyBytes));
+      mixHash(peer);
+      agree(options.key, peer);
+      return open(message.subarray(keyBytes));
+    },
+    // The key is made for this message, after message 1 has passed.
+    second(fresh: KeyObject, payload: Uint8Array = nothing) {
+      ephemeral = fresh;
+      const shown = publicBytesOf(fresh);
+      mixHash(shown);
+      agree(fresh, peer);
+      const sealed = encrypt(k!, n++, payload, h);
+      mixHash(sealed);
+      return Buffer.concat([shown, sealed]);
+    },
+    third(message: Uint8Array, payloadBytes = 0): { browserKey: Buffer; payload: Buffer; hash: Buffer; keys: TransportKeys } {
+      checkLength(message, 3, payloadBytes);
+      const browserKey = open(message.subarray(0, nameBytes));
+      agree(ephemeral!, browserKey);
+      ephemeral = null;
+      const payload = open(message.subarray(nameBytes));
+      const both = expand(nothing);
+      const keys = { toService: createSecretKey(both.subarray(0, keyBytes)), toBrowser: createSecretKey(both.subarray(keyBytes)) };
+      both.fill(0);
+      ck.fill(0);
+      k = null;
+      return { browserKey, payload, hash: Buffer.from(h), keys };
+    }
+  };
+}

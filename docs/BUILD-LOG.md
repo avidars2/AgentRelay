@@ -802,3 +802,36 @@ envelope between relay and service, the close codes, the relay's limits and the 
 between the two.
 
 Next permitted step: step 2 of #48, the channel itself.
+
+## 2026-12-25 · AR11.3 step 2: the two ends of the sealed channel
+
+Scope: the second step of #48, on `feat/ar11-step2-channel` for `epic/ar11`. Both ends of
+the channel, without a network. Nothing in the product imports them yet, and a test
+reads the sources to keep it so until the step that joins them.
+
+- The browser's end is in `dashboard/src/live/remote/` and uses Web Crypto alone. The
+  service's end is in `src/dashboard/remote/` and uses `node:crypto`. They share the
+  values of step 1 and, new, the names of the reasons for which a connection ends
+  (`dashboard/src/live/contracts/ends.ts`). They share no cryptographic code.
+- Each is given a socket, a wall clock, a steady clock and timers. Neither reads the
+  time by itself.
+- The browser seals one frame at a time, and a number is taken when the frame before
+  has left. The service seals one frame for each call of `step()`, so the part that
+  will own the line to the relay decides whose turn it is.
+- A repeated ephemeral key ends every connection of the service, and no new one opens.
+
+Tests: `tests/ar11-ends-vectors.test.ts` puts the product's code in the place of the
+models of step 1, for the published vectors, the handshake, the frames and the 87
+sequences. `tests/ar11-ends.test.ts` covers what the vectors leave out. One test runs in
+the dashboard's own suite. Each protection was taken out once in a copy, and a test
+failed each time. Two checks stand behind another one and have no test of their own: a
+shared secret of zeros, which both libraries refuse first, and a number above the last
+frame, which the end at the last frame prevents.
+
+Left for the step that joins the service: the times of the service's beats, the end after
+two without an answer, the 32 texts, the 8,192 bytes and the kinds before the first view.
+Until then the service's end refuses every such text unless its owner allows it.
+
+Not run: any browser. Web Crypto was the one of Node.
+
+Next permitted step: the review of this step, then step 3 of #48, the relay.
