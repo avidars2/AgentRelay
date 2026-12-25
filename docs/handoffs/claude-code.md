@@ -34,7 +34,7 @@ read-only. Give it the base and head revisions, acceptance criteria and
 test results. Request concrete findings with file references, regression
 risks and missing tests. Keep it out of implementation, posting and merge
 operations. Reviewers consume the same usage allowance. Do not start
-extra paid chats. Record the reviewed revision, findings and fixes.
+extra paid sessions. Record the reviewed revision, findings and fixes.
 Recheck the final revision independently after changes. If no independent
 review is available, open a draft from the issue branch and leave it out
 of the integrated epic until reviewed.

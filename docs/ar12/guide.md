@@ -170,7 +170,7 @@ name, or delete the entry as [connector.md](connector.md#the-name-and-the-key) s
    | no way to wake it | The client is not known, or Claude Code gave itself another name. The chat reads when you ask it |
    | did not read its last two wakes | Codex: write in the chat and ask it to look at its inbox |
    | not clear whose chat this is, or the same chat | [A contested Codex chat](#two-agents-name-one-codex-chat) |
-   | every agent with a running working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
+   | every agent with an active working session | Wait for ten minutes at most, or revoke the agent whose chat is closed for good |
    | the Codex program could not be started | Start the dashboard with `--codex "<absolute path>"`. It tries again after 10 minutes |
    | wakes in the last hour, of this agent | Its limit, 30 at the start. Wait, or raise it, to 120 at most |
    | wakes in the last hour, of the whole workspace | The total of all agents, 100 at the start. Wait, or raise it, to 600 at most. Your own message still wakes the chat |

@@ -280,7 +280,7 @@ prompt or the place shortly before the restart and the chat had not heard of it.
 The operator cannot be addressed with `send`. Use `reply` to answer a message of
 the operator. There are no groups.
 
-A message to a role goes to its primary working session. While nobody holds the role, the
+A message to a role goes to its primary chat. While nobody holds the role, the
 message waits for the next one.
 
 Whether a message is allowed is decided in this order:
@@ -817,7 +817,7 @@ same. What differs is in [For the chat](#for-the-chat).
 - Client, version and the name of the folder cross the link, as claims. Of the
   path only the last name does, cut to 200 characters, and nothing when it is the
   home folder itself. The id of a working session, a thread, a conversation, a key, a task or a
-  message never does. The way of a wake does not either.
+  message never does. The route of a wake does not either.
 - The other machine proves which machine it is. Which of its chats wrote is its
   own word. It can speak for each of its chats, and for no other.
 

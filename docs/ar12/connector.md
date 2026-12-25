@@ -86,7 +86,7 @@ delete the entry. A chat that joins this way is not woken.
 
 **With the plugin, which also wakes the chat.** Use this or one of the two above,
 not both: the chat then has two connectors, and only an agent that joined through the one of the
-plugin is woken. For one chat in a terminal, with `node` in the PATH:
+plugin is woken. For one terminal session, with `node` in the PATH:
 
 ```sh
 claude --plugin-dir "<checkout>/plugins/agentrelay"

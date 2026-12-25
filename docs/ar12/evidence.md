@@ -773,7 +773,7 @@ The third try had both.
 
 **A third try at `a6dcc10`**, on 24 December 2026, again only in terminal sessions on one Mac and not in the VS Code panel. Claude Code
 2.1.358, signed in by subscription, had two orchestrator chats and 12 turns. Codex 0.180.0-alpha.5.1 had one builder and one reviewer and
-6 turns. Each client used a small model at low effort.
+6 turns. Each client used a small model at low effort. Most points were seen only once.
 
 | Point | Result |
 | --- | --- |
@@ -781,11 +781,11 @@ The third try had both.
 | A request of a supporting orchestrator, after a wake | Seen. With the default role prompt the builder answered its question and declined its work |
 | The role prompt of the builder edited to work for any orchestrator | Seen, after a wake. The builder then did the work |
 | The limit that comes with a request | Seen, after a wake. A reviewer at tier C named the lower limit, B. The message had asked it to name the limit |
-| The primary orchestrator replaced | Seen in the chat's own turn. Each chat was told its new place with its next answer, and the former primary stopped directing |
+| The primary orchestrator replaced | Seen. Each chat was told its new place with its next answer: the former primary after a wake, the new one in its own turn. The former primary then stopped directing, seen in its own turn |
 | The chat that became primary | **It was told so and went on as a supporting one** |
 | What a chat says about its working session | **One orchestrator told the operator that it had no working session**, while its tools worked |
 | Work sent by a supporting orchestrator | It happened once, when the person at its chat asked for it. The builder declined |
-| The automatic review of tool calls in Codex | It let all four `reply` calls through. In the first two tries it had refused one |
+| The automatic review of tool calls in Codex | It let all four `reply` calls through. In each of the first two tries it had refused one |
 | A reviewer that names the limit unasked, a promoted orchestrator that directs work, the page's own form for role prompts by clicks, the VS Code panel | Not reached |
 
 The chat that went on as a supporting one and the one that denied its working session led to #95. A chat is now told that its place has changed, and
