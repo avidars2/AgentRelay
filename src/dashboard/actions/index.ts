@@ -226,12 +226,15 @@ export function createActionProvider(options: ActionOptions): Pick<ActionProvide
   // What the message service does after the commit. A repeat can come after another action.
   // A freeze, the waiting time and a role then go by what is stored. Chains have nothing
   // stored to go by, so forgive() drops what a later action has overtaken.
+  // A resume from a remote browser starts no chain again that a limit has stopped. A freeze
+  // from there says so too, because its repeat can turn out as a resume.
   function effectOf(intent: Local, primary: Done["primary"]): Effect | null {
+    const fromAfar = intent.operationId.startsWith("relay:");
     switch (intent.kind) {
-      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0) };
+      case "freeze": return { run: () => messages?.freeze(isFrozen.get()!.frozen !== 0, ...fromAfar ? [true] : []) };
       // The operator takes part again: agents may write to each other from the start.
       case "chain_resume": return { run: () => messages!.letGoOn!(), goesOn: null };
-      case "pause": return intent.paused ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
+      case "pause": return intent.paused || fromAfar ? null : { run: () => messages?.letGoOn?.(), goesOn: intent.agentId };
       case "text_wait": return { run: () => messages!.followTextWait!() };
       default: return primary ? { run: () => messages?.primaryChanged?.(primary.role, primary.from, primary.to) } : null;
     }

@@ -1693,3 +1693,42 @@ The view has no field for a frozen computer yet, so the page calls such a handof
 refuses it. Step 2 adds the field.
 
 Next permitted step: a look at these fixes, then step 2.
+
+## 2026-12-25 · AR11.5 step 3: messages and resumes from a remote browser
+
+Scope: the third step of #50, on `feat/ar11-50-step3-messages`, for `epic/ar11`. Step 2 is built at the
+same time on another branch. Nothing in the shipped program turns remote access on.
+
+- A message that the operator writes in a remote browser starts no stopped chain again. It gives no
+  agent more messages, to other agents or to the operator, and wakes nobody past a wake limit. Within
+  the limits it wakes a chat like any other message.
+- A resume from a remote browser, of one agent or of everything, starts no stopped chain again. Messages
+  that waited for the resume leave as before. At the machine messages and resumes do what they did.
+- The service tells the two apart by the id of the action, which begins with `relay:` for a remote
+  browser. The stored message keeps it, so this also holds after a restart. No table has changed.
+- A plain message is free in the rule now. It stays at the machine when one of its readers is a chat on
+  another computer, when nobody knows where a reader is, and for a role that no agent with a running
+  working session holds.
+- A role can move while a message waits for it. When it moves to a chat on the operator's other
+  computer, the message ends as "unsupported" with the reason. It would arrive there as his own message and
+  lift limits.
+- `role.ts` reads from the store where an agent is. Before, its caller had to say it.
+
+An agent that has written to the operator as often as it may cannot answer a message from a remote
+browser. He has to write to an agent at the machine, resume one there or let the agents go on.
+
+A message from afar can stand behind one that waits for the link to the other computer. Then it is
+shown as waiting too, and ends when its turn comes. It never leaves.
+
+Checks: both typechecks pass, all 573 `ar11` tests and all 1,236 unit tests of the dashboard. In the full
+root suite 1,817 of 1,818 passed, none skipped. The one that failed, "at most 64 texts are open on one
+machine, and the next ones wait here", reached its time limit. Its file alone passes, 25 of 25. After these runs only a comment
+in `provider.ts` changed. 27 planted faults, one at a time in a copy of the built files, each made a test fail.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the rule in the assembled program,
+because nothing joins them yet.
+
+The page does not know yet that a role whose holder has ended counts as held by nobody. It calls such a
+message free, and the service refuses it. That line is in the part of the shared file that step 2 changes.
+
+Next permitted step: the security review of this revision.

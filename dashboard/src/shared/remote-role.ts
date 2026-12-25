@@ -41,8 +41,9 @@ export const remoteNeeds = {
   later_end: "proof", earlier_end: "machine", session_unknown: "machine",
   revoke: "nothing", create: "nothing", correct: "nothing", cancel: "nothing",
   handoff_same: "nothing", handoff_stopped: "proof", handoff_looser: "proof", handoff_unknown: "machine",
-  // At the machine until a message from afar lifts no limit any more.
-  message: "machine", message_elsewhere: "machine", message_secret: "machine",
+  // A message from afar lifts no limit here. On another computer of the operator it could, so
+  // one to an agent there stays at the machine, and so does one to a role that nobody holds.
+  message: "nothing", message_elsewhere: "machine", message_secret: "machine",
   grant: "machine", tier_higher: "machine", tier_lower: "machine", route_looser: "machine", route_stricter: "machine",
   role_primary: "machine", role_other: "machine", replace: "machine",
   deliver: "machine", interrupt: "machine", retire: "machine",

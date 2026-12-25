@@ -49,7 +49,10 @@ export type Carried = { ageMs: number; heard: Depth; reported: number };
 type Extra = { carried?: Carried; named?: string[]; mayRestart?: (message: string) => boolean };
 // A stored text, for the transport that hands it over. As in the view, so only one
 // that the operator confirmed is not masked.
-export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn">;
+export type Stored = Pick<Message, "id" | "sender" | "kind" | "text" | "at" | "taskId" | "replyTo" | "ackRequested" | "writtenOn"> & {
+  // The operator wrote it in a remote browser. Such a text lifts no limit.
+  fromAfar: boolean;
+};
 // A text that the operator wrote on another computer of his, as that one brought it.
 export type OwnMessage = { machine: string; id: string; reader: string; text: string; replyTo: string | null; ackRequested: boolean; ageMs: number };
 
@@ -89,8 +92,9 @@ export type MessageService = MessageProvider & {
   received(messageId: string, agent: string): Delivery;
   // The texts that this agent could be handed now, oldest first. Nothing is offered.
   waitingFor(agent: string): string[];
-  // Those of them that the operator wrote on the signed-in page. No text that came
-  // over any other way is one, whatever name its sender has.
+  // Those of them that the operator wrote on the signed-in page of this computer. No text
+  // that came over any other way is one, whatever name its sender has. One that he wrote
+  // in a remote browser is not here either, because these pass the limits on wakes.
   waitingFromOperator(agent: string): string[];
   // Those of them that he wrote on another computer of his.
   waitingFromOwn(agent: string): string[];
@@ -156,6 +160,12 @@ export const longestHoldMs = textLimits.wait.most * hourMs;
 export const mostSince = 500;
 // How the record names what send() stored. What post() and write() store begins with "post:".
 const sentPrefix = "send:";
+// The same for what he wrote in a remote browser. The action layer takes an id that begins
+// with "relay:" from there and from nowhere else. See ActionOrigin.
+// That it lifts no limit is decided in one place for each: send() for the chains here,
+// waitingFromOperator() for the limits on wakes, and submit() in text/chats.ts for the
+// operator's other computer.
+const isFromAfar = (operation: string) => operation.startsWith(`${sentPrefix}relay:`);
 const reasons = {
   frozen: "Everything is frozen. It is sent after you resume.",
   sent: "Sent. No answer has arrived yet.",
@@ -711,7 +721,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     async send(input: Extract<Intent, { kind: "message" }>, recipients: string[]): Promise<Delivery[]> {
       const { kind: _, expectedVersion: __, secretConfirmedFor, ...body } = parse(intent, input, "The message");
       const to = parse(recipientList, recipients, "The list of recipients");
-      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, sentPrefix + body.operationId, { named: secretConfirmedFor }).deliveries;
+      const operation = sentPrefix + body.operationId;
+      return take({ ...body, sender: "operator", kind: "instruction" }, () => to, operation,
+        { named: secretConfirmedFor, ...isFromAfar(operation) && { mayRestart: () => false } }).deliveries;
     },
 
     post(input: Posted, recipients: string[]) {
@@ -750,7 +762,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
       const row = store.bySeq(seqOf(id));
       if (!row) return null;
       const { to: _, deliveries: __, secretConfirmed: ___, ...text } = toMessage(row, []);
-      return text;
+      return { ...text, fromAfar: isFromAfar(row.operation) };
     },
 
     wasHanded(id: string, agent: string) {
@@ -774,7 +786,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     received: (id: string, agent: string) => confirm(id, agent, "delivered"),
     waitingFor: (agent: string) => openFor(agent).map(row => idOf(row.message)),
     waitingFromOperator: (agent: string) => openFor(agent)
-      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix)).map(row => idOf(row.message)),
+      .filter(row => row.sender === "operator" && row.operation.startsWith(sentPrefix) && !isFromAfar(row.operation)).map(row => idOf(row.message)),
     waitingFromOwn: (agent: string) => openFor(agent).filter(isFromOwn).map(row => idOf(row.message)),
     waiting: () => waitingTexts().counts,
     waitingTexts,
@@ -852,8 +864,9 @@ export function createMessageProvider(options: MessageOptions): MessageService {
     // Frozen: new text is recorded and waits, nothing leaves. Outcomes and
     // confirmations of text that already left are still recorded. Resuming
     // sends, so it is refused inside a transaction. Freezing never is: after a
-    // rollback it only holds text until the next resume.
-    freeze(enabled: boolean) {
+    // rollback it only holds text until the next resume. keepChains: a resume from a
+    // remote browser starts no chain again that a limit has stopped.
+    freeze(enabled: boolean, keepChains = false) {
       unit(() => {
         if (!enabled) outsideTransaction();
         if (enabled === frozen && !halfDone) return;
@@ -864,7 +877,7 @@ export function createMessageProvider(options: MessageOptions): MessageService {
           if (enabled) {
             if (store.explain(reasons.frozen, clock(), null)) dirty = true;
           } else {
-            letGoOn();
+            if (!keepChains) letGoOn();
             offer(store.waitingAgents());
           }
           halfDone = false;
