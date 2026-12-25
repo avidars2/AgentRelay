@@ -327,6 +327,8 @@ for (const [how, end] of [
     await until(() => host.agent("Heron")?.session === null, "the end of the session");
     assert.deepEqual([host.row(running).phase, host.row(taken).phase, host.row(offered).phase], ["uncertain", "accepted", "delivered"]);
     assert.equal(host.agent("Heron").primary, false);
+    // Home can hear of it a moment later. A command that is on its way then gets no_answer.
+    await until(() => !ownOf(pair.away, hostId).counts, "home to know");
     assert.match(String((await asks(heron, hostId, { op: "list" })).error), /^(not_own|away|no_session|untrusted)$/);
     assert.deepEqual([host.row(running).owner, host.row(taken).owner], [heronThere, heronThere]);
     // Nothing moved by itself. The operator moves what is left.
