@@ -479,9 +479,9 @@ it again afterwards with the same agents, messages and tasks.
   waited at the stop, such as a copy for the orchestrator, was still shown as waiting
   there, although nobody can read it. The older version always fails a waiting message after two hours, whatever you
   had set, so older ones fail at its start. *That follows from its code.* A new message to such an agent is refused as not supported.
-- **Thirty-one tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
+- **Thirty-two tables are left over and are not used**: `dash_confirmed`, `dash_copies_full`, `dash_role_prompts`,
   `dash_text_kinds`, `dash_text_limits`, six that begin with `dash_chain_`, eleven that begin with `dash_wake`, three
-  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and five that begin with `dash_own_`. They hold settings, counts, times and ids of
+  that begin with `dash_link_`, and for a computer that is marked as your own `dash_device_own` and six that begin with `dash_own_`. They hold settings, counts, times and ids of
   agents, machines and messages, and no word of a message and no secret key. Three hold more: `dash_role_prompts` the role prompts that you edited,
   `dash_wake_folders` the paths of the folders where chats said they work, and `dash_own_kept_keys` the names of chats whose working session you
   started with a choice about keeping them on this computer. Leave them. When you come back, the counts
