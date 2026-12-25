@@ -52,8 +52,9 @@ export type ProofResult = Refused
   // at is stored already. Whoever begins the session asks holds() in the same turn. It says
   // no as well once the time of the request is up.
   | { ok: true; purpose: "sign_in"; at: number; holds(): boolean; send: { type: "proved"; ref: string } }
-  // For the door, exactly these three objects. The page gets the door's answer.
-  | { ok: true; purpose: "action"; at: number; action: object; session: Session; given: Proof; send: null };
+  // For the door, exactly these three objects. The page gets the door's answer. holds() is
+  // for the end of the sign-in, which this proof moves too.
+  | { ok: true; purpose: "action"; at: number; holds(): boolean; action: object; session: Session; given: Proof; send: null };
 
 // The one place that says what a proof is bound to: 32 bytes, whose request it is, and what
 // has to go on for it. Should connections break while the operator looks at the prompt of a
@@ -217,7 +218,7 @@ export function createProofs({ state, read, working, clock, steady }: ProofOptio
       if (!wanted) return { ok: true, purpose: "sign_in", at, holds: still, send: { type: "proved", ref } };
       const given = Object.freeze({ method: "passkey" in data ? "passkey" : "password", at }) as Proof;
       made.set(given, { ...wanted, still });
-      return { ok: true, purpose: "action", at, ...wanted, given, send: null };
+      return { ok: true, purpose: "action", at, holds: still, ...wanted, given, send: null };
     },
 
     // The rule for the door of the relay. The door asks it directly before the action runs.

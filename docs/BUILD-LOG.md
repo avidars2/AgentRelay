@@ -1177,3 +1177,58 @@ Owed by later steps of #49:
 - Step 7: the full credential store for a service without pairing.
 
 Next permitted step: a look at the changes after the review, then step 3.
+
+## 2026-12-25 · AR11.4 step 3: the sign-in
+
+Scope: the third step of #49, on `feat/ar11-49-step3-sign-in`, for `epic/ar11`. Nothing in the
+product calls it. The test that reads the sources now names `browsers.ts` as the one file of
+`src/dashboard/remote/` that is given the door of the host.
+
+- `standing.ts` says whether a browser is signed in: 30 days from its last good proof, by the
+  wall clock and by the steady clock. Using the browser adds nothing. It is asked anew each time
+  and never concluded from a session that is still there.
+- `browsers.ts` has the connections. A signed-in browser has one session for all its pages. A
+  locked page has none, so nothing leads from it to a view. A good proof begins the session and
+  the same connection goes on to the door. Any later proof, also one for an action, moves the
+  end of the session.
+- The door's rule for actions is the one of `proofs.ts` itself, without anything in between.
+- `waiting.ts` has the one list of what may come before the first view, compared by a test with
+  the list of the channel. A locked page may ask for a sign-in, prove it and revoke all access.
+  It lasts ten minutes.
+- `wrapper.ts` stands between the door and a connection. So a page hears why it ended, and the
+  page that asks for a sign-out or a revoke can still get its answer.
+- When the state loses a browser, its session, pages and open requests end in that turn. A stop
+  ends the sessions first, because the state tells nobody of a stop.
+- The first message on each connection says the state, the end of the sign-in and the epoch.
+
+Two changes in the state. A proof also counts as the last use. Otherwise a clock that was set back
+would ask for one proof after another. And the log keeps the five newest entries of a kind for
+each browser, when a browser can cause that kind from far away. Those entries have places of their
+own, so they push out no lock, revoke or removal. The same bound holds in memory while the
+database fails.
+
+A right password that is not looked at, because another one of that browser waits or five wait
+already, gets the same refusal as a wrong one. The page cannot tell the two apart. Step 6 has
+to choose its words for that.
+
+In copies of the built files, 141 protections were taken out or weakened, one at a time. A test
+failed for 96, and for 19 more after tests were added. Four of the other 26 are caught by the
+tests that read the sources. The remaining 22 have a second check behind them, only free
+memory, or cannot be reached. The report of the step names them.
+
+Root typecheck passed. The full root suite ran once and all 1,612 tests passed. The two new test
+files of this step have 41 tests. The dashboard was not touched and its tests were not run.
+
+Not run: a browser, a real passkey, the real credential store, Windows, and a hostile relay,
+which does not exist before step 7. No one has reviewed this step yet.
+
+Owed by later steps of #49:
+
+- Part 3: the connection that `browsers.ts` is given. It starts the first view when it is that
+  page's turn, and closes the old page before a new one takes its place.
+- Step 4a: enrolment has its own way in and adds its messages to the list in `waiting.ts`.
+- Step 4b: the answer to "Revoke all" from a page, for which there is a place now, and removal.
+- Step 6: the pages for a locked browser and for each reason that ends a page.
+- Steps 7 and 8: the same ends of access against a hostile relay.
+
+Next permitted step: a security review of step 3.

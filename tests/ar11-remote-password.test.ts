@@ -792,7 +792,7 @@ test("whoever is told of a lost browser cannot undo it, and what fails there is 
   assert.deepEqual(events(later), ["session_not_ended", "wrong_password"]);
 });
 
-test("while nothing can be written at most 200 events wait", async t => {
+test("while nothing can be written only those events wait that the log would keep", async t => {
   const of = await kit(t);
   of.failing.add("database");
   for (let count = 1; count <= 250; count++) {
@@ -803,10 +803,9 @@ test("while nothing can be written at most 200 events wait", async t => {
   of.failing.clear();
   of.onLost = null;
   of.state.signOut(phone);
-  const log = of.state.log();
-  assert.deepEqual([log.length, log[0]!.at, log.at(-1)!.at], [200, 1_800_000_000_051, 1_800_000_000_250]);
+  assert.deepEqual(of.state.log().map(({ at }) => at), [246, 247, 248, 249, 250].map(count => 1_800_000_000_000 + count));
   // The older ones were dropped in memory, not written and then deleted.
-  assert.equal(of.db.prepare("SELECT MAX(sequence) AS last FROM dash_remote_log").get()!.last, 200);
+  assert.equal(of.db.prepare("SELECT MAX(sequence) AS last FROM dash_remote_log").get()!.last, 5);
 });
 
 test("a new password is written over the state as it is after each wait", async t => {
