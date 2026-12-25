@@ -209,8 +209,7 @@ export function describe(view: WorkspaceView, intent: Intent): string | null {
     case "unattended": return intent.hours === null ? "Stop chains at their limit again" : `Let agents work without you for ${count(intent.hours, "hour")}`;
     case "write_limit": return `Let one agent write up to ${count(intent.limit, "message")}`;
     case "text_wait": return `Let a message wait up to ${count(intent.hours, "hour")}`;
-    case "grant": return `Start a working session for ${intent.name}`;
-    case "role_prompt": case "role_reminder": return describeIntent(view, intent);
+    case "grant": case "role_prompt": case "role_reminder": return describeIntent(view, intent);
     default: return null;
   }
 }

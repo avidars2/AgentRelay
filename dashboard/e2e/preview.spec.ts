@@ -14,3 +14,17 @@ test("preview can show an uncertain outcome without external traffic", { tag: "@
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   expect(outside).toEqual([]);
 });
+
+test("a task shows characters that hide or turn text around as escapes", { tag: "@smoke" }, async ({ page }) => {
+  await page.goto("/#/A/tasks/normal-day");
+  await page.getByRole("button", { name: "New task", exact: true }).click();
+  const form = page.getByRole("form", { name: "New task" });
+  await form.getByLabel("Title").fill("Open \u202egnp.exe\u200b\u2067");
+  await form.getByLabel("Instruction").fill("Look at it.");
+  await form.getByRole("button", { name: "Review and create" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Create task" }).click();
+  // The page finds the new task by the title as it was typed, and shows it drawn.
+  const detail = page.getByRole("region", { name: "Task: Open \\u202egnp.exe\\u200b\\u2067" });
+  await expect(detail.getByRole("heading", { level: 2 })).toHaveText("Open \\u202egnp.exe\\u200b\\u2067");
+  expect(await page.evaluate(() => /[\u202e\u200b\u2067]/.test(document.body.innerText))).toBe(false);
+});

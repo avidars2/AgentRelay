@@ -5,6 +5,7 @@ import { Button, Chip, Empty, Facts, Field } from "../../components/ui";
 import { elsewhere } from "../../shared/elsewhere";
 import { everyOf, promptKey, reminderKey, stored, type Often, type PromptDraft, type ReminderDraft } from "../../shared/role-prompt-drafts";
 import { defaultPrompts, defaultReminder, promptProblem, tidyPrompt } from "../../shared/role-prompts";
+import { plainText } from "../../shared/plain-text";
 import { textChanges } from "../../shared/text-changes";
 import { useDraft, useWorkspace } from "../../shared/workspace";
 import { capital, hasActiveSession } from "./model";
@@ -76,7 +77,7 @@ function Changes({ before, after }: { before: string; after: string }) {
   return <>
     <ul className="agent-diff" aria-label="Changed lines">{changes.map(({ kind, text }, index) => <li key={index} data-kind={kind}>
       <span className="agent-diff-kind">{kind === "removed" ? "Removed" : "Added"}</span>{" "}
-      {kind === "removed" ? <del>{text}</del> : <ins>{text}</ins>}</li>)}</ul>
+      {kind === "removed" ? <del>{plainText(text)}</del> : <ins>{plainText(text)}</ins>}</li>)}</ul>
     <p className="text-muted">{same === 0 ? "No line stays as it is." : same === 1 ? "1 line stays as it is." : `${same} lines stay as they are.`}</p>
   </>;
 }
