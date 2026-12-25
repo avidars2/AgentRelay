@@ -46,8 +46,9 @@ export type SessionFacts = {
 
 type Guardable = Pick<DeviceProvider, "capability"> & {
   list(): Machine[];
-  // See DeviceService. approve holds the commit of another key for a machine.
-  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit): Promise<Outcome>;
+  // See DeviceService. approve holds the commit of another key for a machine, and
+  // settle runs in the commit of an approval with currentSettings.
+  act(intent: Parameters<DeviceProvider["act"]>[0], approve?: Commit, settle?: (version: string) => string): Promise<Outcome>;
 };
 
 export type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -378,12 +379,16 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
     // commit that accepts it, so a decision that is refused changes nothing.
     // chatsOf: the sessions of the chats of that machine. They end with its mark as
     // the operator's own computer, and those of its guests do not.
-    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => []):
+    // approved: the operator chose the settings of now. See settle in devices/provider.ts.
+    guardDevices(tasks: Pick<TaskService, "batch">, devices: Guardable, chatsOf: (machine: string) => string[] = () => [],
+      approved?: (machine: string, version: string) => string):
       Pick<DeviceProvider, "act" | "capability"> {
       const guard: Pick<DeviceProvider, "act" | "capability"> = {
         capability: () => devices.capability(),
         async act(intent) {
           const { machineId, action } = intent;
+          // Refused here as well, before a session ends and whatever the provider would say.
+          if (intent.currentSettings && action !== "accept_change") return { status: "denied", code: "invalid", message: "This action is not valid." };
           // The provider refuses to change the machine that runs the service.
           const machine = devices.list().find(item => item.id === machineId);
           if (machine?.host) return devices.act(intent);
@@ -415,7 +420,7 @@ export function createWorkingSessions({ db, clock: source, timers = systemTimers
           try {
             if (action === "revoke" || (action === "trust" && !trusted(machineId))) ended = endOn(tasks, [machineId]);
             if (action === "revoke") dropFrom(machineId);
-            const outcome = await devices.act(intent, approve);
+            const outcome = await devices.act(intent, approve, approved && (version => approved(machineId, version)));
             // Who arrived while the provider was still at work.
             if (action === "revoke" && !trusted(machineId)) dropFrom(machineId);
             // Nothing of a commit that failed has happened.

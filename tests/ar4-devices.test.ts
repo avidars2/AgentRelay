@@ -1,5 +1,6 @@
 // Device trust lifecycle between providers on loopback. Every credential
 // store here is the disposable in-memory one from the kit.
+import "./no-store.js";
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";

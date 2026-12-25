@@ -1,4 +1,5 @@
-import type { Machine, WorkspaceView } from "../../contracts";
+import { useId, useState } from "react";
+import type { DifferingSetting, Machine, WorkspaceView } from "../../contracts";
 import { identityOpen } from "../../shared/attention";
 import { ago, clock } from "../../shared/format";
 import { useWorkspace } from "../../shared/workspace";
@@ -75,15 +76,52 @@ function Ended({ seen, machine }: { seen: WorkspaceView; machine: Machine }) {
   </>;
 }
 
+const setting = (tier: string, paused: boolean) => `${tier}, ${paused ? "paused" : "not paused"}`;
+const settingKept = ({ before }: DifferingSetting) => [...before.tierA ? ["tier A"] : [], ...before.paused ? ["paused"] : []].join(", ");
+// What the chat gets at most when it comes back. Tier C never does.
+const settingThen = ({ before, now }: DifferingSetting, current: boolean) =>
+  setting(now.tier === "A" || (before.tierA && !current) ? "tier A" : "tier B at most", now.paused || (before.paused && !current));
+
+// Chats for which something stricter is kept from before than what held when the approval
+// was lost. The page sends the version of this list. The service reads the chats from its store.
+// moved: he had ticked the box for another list.
+function CurrentSettings({ name, chats, current, moved, change }: {
+  name: string; chats: DifferingSetting[]; current: boolean; moved: boolean; change: (current: boolean) => void;
+}) {
+  const hint = useId();
+  if (!chats.length) return <p className="callout" role="status">No chat of {name} has settings that differ any more, so there is nothing to choose.</p>;
+  return <section className="callout" aria-label="Settings that differ">
+    <p>For {chats.length === 1 ? "this chat" : "these chats"} of {name} a stricter setting is kept from before than the one that held when
+      the approval was lost:</p>
+    <ul>
+      {chats.map((chat, at) => <li key={at}><strong>{chat.name ?? "A chat without a name"}</strong>. Kept from
+        before: {settingKept(chat)}. Current: {setting(`tier ${chat.now.tier}`, chat.now.paused)}. With the box
+        clear it comes back with {settingThen(chat, false)}. With the box ticked: {settingThen(chat, true)}.</li>)}
+    </ul>
+    <label className="check"><input type="checkbox" checked={current} aria-describedby={hint} onChange={event => change(event.target.checked)} />
+      Use the current settings</label>
+    {moved && <p role="status">This list changed while the dialog was open, so the box is clear again.</p>}
+    <p id={hint}>{current ? `The stricter ${chats.length === 1 ? "setting" : "settings"} from before ${chats.length === 1 ? "is" : "are"} dropped with this approval.`
+      : "The stricter of the two holds for each chat."} This counts once {name} is marked as your own computer on both sides again and
+      the chat gets a working session from there. Tier C never comes back by itself. For a chat
+      that is not listed the stricter setting holds as well. If its working session had ended by then, that may not be the last one you set.</p>
+  </section>;
+}
+
 // All of these need the operator to compare the presented fingerprint. The
 // intent carries exactly the one that was shown.
 function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof approvals; offered: boolean }) {
   const { action, fits } = approvals[as];
   const { name } = machine;
   const change = as === "new";
+  // The list of now, also while the dialog is open, and the version for which he ticked the
+  // box. So the box is clear when the dialog opens and after each change of the list.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const differing = as === "again" && fits(machine) ? machine.own?.differing : undefined;
+  const current = differing !== undefined && chosen === differing.version;
   // The provider approves only the key that the machine shows now.
   const hidden = machine.identityWarning && machine.presentedFingerprint !== machine.identityWarning.fingerprint;
-  return <GatedAction kind="device" triggerTone={change ? "plain" : "primary"} offered={offered}
+  return <GatedAction kind="device" triggerTone={change ? "plain" : "primary"} offered={offered} onOpen={() => setChosen(null)}
     label={change ? `Review the new identity of ${name}` : as === "again" ? `Approve ${name} again` : `Trust ${name}`}
     gate={hidden ? { available: false, reason: `${name} does not show the other key now. It can be accepted only while it is shown.` }
       : machine.presentedFingerprint ? undefined
@@ -120,12 +158,14 @@ function Approve({ machine, as, offered }: { machine: Machine; as: keyof typeof 
           <Ended seen={seen} machine={now} />
           <li>Trust never grants or renews a working session. Each agent on it still needs its own.</li>
         </ul>
+        {(differing || chosen !== null) && <CurrentSettings name={now.name} chats={differing?.chats ?? []} current={current}
+          moved={chosen !== null && !current} change={on => setChosen(on && differing ? differing.version : null)} />}
       </>;
     }}
     body={seen => {
       const now = find(seen, machine);
       return now?.presentedFingerprint && fits(now) ? { kind: "device", machineId: now.id, action,
-        fingerprint: now.presentedFingerprint, ...answer(now) } : null;
+        fingerprint: now.presentedFingerprint, ...answer(now), ...current && { currentSettings: differing.version } } : null;
     }} />;
 }
 
