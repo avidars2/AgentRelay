@@ -16,3 +16,7 @@
 /dashboard/test-results/
 /dashboard/playwright-report/
 /dashboard/.vite/
+
+# The relay, a package of its own
+/relay/node_modules/
+/relay/dist/
