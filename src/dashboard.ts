@@ -9,7 +9,7 @@ import { createHost, defaults } from "./dashboard/host/index.js";
 import { createPlaceholderProviders } from "./dashboard/host/placeholders.js";
 import { linkRequests, requestLink } from "./dashboard/host/relaunch.js";
 import { runsFrom } from "./dashboard/program.js";
-import { codexNamed } from "./dashboard/wake/programs.js";
+import { badName, codexNamed } from "./dashboard/wake/programs.js";
 import { discover } from "./lan-discovery.js";
 import { taskDirectory } from "./task-socket.js";
 
@@ -99,6 +99,8 @@ if (options.help) {
   console.log(usage);
   process.exit(0);
 }
+const wrong = options.codex === undefined ? null : badName(options.codex);
+if (wrong) refuse(wrong);
 if (options.link) {
   const shown = await requestLink(taskDirectory).catch(error => refuse(messageOf(error)));
   if (!shown) refuse(`A new link was printed less than ${linkRequests.everyMs / 1000} seconds ago. Use that one, or try again soon.`);

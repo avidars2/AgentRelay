@@ -4,7 +4,7 @@
 // version. It starts nothing, changes nothing and reads no state of Codex.
 import { accessSync, closeSync, constants, lstatSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, parse, relative, resolve, sep, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CodexProgram, CodexSearch } from "../../../dashboard/src/contracts.js";
 
@@ -28,6 +28,7 @@ const problems = {
   runnerOpen: "It is a script, and the program that runs it could be changed by somebody else, or is where chats or temporary files are written.",
   script: "It is a script, and AgentRelay cannot tell from its first line which program runs it.",
   read: "AgentRelay cannot read it, or a program that runs it, so it cannot tell what would run.",
+  launcher: "It is the launcher of npm. It needs a shell, and AgentRelay uses none. Start the dashboard with --codex and the full path of the codex.exe inside the package.",
   path: "No safe folder is left where it could look for other programs."
 };
 const checkout = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -287,12 +288,25 @@ export function findCodex({ env = process.env, home = homedir(), platform = proc
   // A .cmd file of Windows needs a shell, and none is used.
   const file = platform === "win32" && !/\.exe$/i.test(name) ? `${name}.exe` : name;
   for (const folder of folders) if (exists(join(folder, file)) && add(join(folder, file), "path")) break;
+  // The launcher that npm writes is named, so that nobody is told to install what is there.
+  if (platform === "win32" && !folders.some(folder => exists(join(folder, file)))) {
+    const launcher = folders.map(folder => join(folder, name.replace(/\.(exe|cmd)$/i, "") + ".cmd")).find(exists);
+    if (launcher) refused.push({ program: launcher, from: "path", why: problems.launcher, launcher: true });
+  }
   if (!onlyPath) for (const [from, place] of editors) {
     const program = inExtensions(join(home, place, "extensions"), platform, arch);
     if (program) add(program, from);
   }
   return { programs, refused, path: safeFolders(env.PATH ?? "", [platform === "win32" ? "node.exe" : "node"], { home, written, platform, user }).join(delimiter), ...platform === "win32" && { unchecked: true as const } };
 }
+
+// Why a full path cannot be what --codex names, or null. Without a shell Windows starts
+// no .cmd or .ps1, and the wake would fail only when a message waits.
+export const badName = (codex: string, platform = process.platform): string | null =>
+  platform === "win32" && win32.isAbsolute(codex) && !/\.exe$/i.test(codex)
+    ? "On Windows --codex needs the full path of a program that ends in .exe. AgentRelay uses no shell, so it cannot start a file such as codex.cmd. " +
+      "With Codex from npm, name the codex.exe inside the package."
+    : null;
 
 // What --codex says. A full path is the word of the operator. A plain name is looked
 // for on the PATH, with the checks of a program that was found.

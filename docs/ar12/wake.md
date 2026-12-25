@@ -297,7 +297,8 @@ from being used, for all Codex chats.
 - **What is not noticed:** a folder that was moved or renamed after the chat worked there.
 - **Chats from before this version:** a chat whose access was revoked before the update is not covered, because its folder was never stored. One that still has access is
   covered from its next connection.
-- **A chat in `/`:** the connector names no folder when it runs there, so nothing is protected for such a chat.
+- **A chat in `/`:** the connector names no folder when it runs there, so nothing is protected for such a chat. On Windows the same holds for
+  the root of the drive with the home folder, such as `C:\`. The root of another drive counts as a folder.
 
 **A program named with its full path** gets no check itself. It is the operator's word. That word does not cover what the PATH leads
 to: it is filtered as for a found program, and what runs a script gets the same checks. So also right after a restart, before any
@@ -317,7 +318,9 @@ remote computer. Name the path there. An update can move the program inside the 
 and an older extension that is still on the disk does not take its place.
 
 **Windows.** Built and never run there: `codex.exe` on the PATH and in the extension, whose folder name
-`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. **Owner and
+`windows-x86_64` is a guess from the names on macOS. The `.cmd` of npm is not used, because it needs a shell. When it is on the
+PATH and no `codex.exe` is, the page lists it as not used and says to name the `codex.exe` inside the package. A full path with `--codex` that
+does not end in `.exe` is refused at the start of the dashboard. **Owner and
 permissions of a file are not checked there**, because Node does not tell them. So another user of the computer could place a
 `codex.exe` in a folder of the PATH that is open to all, for example one directly under `C:\`, and it would run with the
 rights of the operator. It was so before the search too. The page says it there. A full path with `--codex` avoids it. On Linux the folder names in the extension are a guess too.

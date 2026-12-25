@@ -35,6 +35,18 @@ test("the launch refuses to start away from a terminal", () => {
   for (const run of [plain, piped, unknown]) assert.equal(run.stdout, "");
 });
 
+test("on Windows a full path for --codex that is no .exe is refused at the start, with the reason", () => {
+  // Only the name of the system is pretended. Without a terminal nothing starts either way.
+  const windows = (program: string) => spawnSync(process.execPath, ["--import", "data:text/javascript,Object.defineProperty(process,'platform',{value:'win32'})",
+    "dist/src/dashboard.js", "--codex", program], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LOCALAPPDATA: "C:\\none" } });
+  for (const program of ["/no/such/codex.cmd", "/no/such/codex"]) {
+    const { status, stderr } = windows(program);
+    assert.equal(status, 1);
+    assert.match(stderr, /^On Windows --codex needs the full path of a program that ends in \.exe\./, program);
+  }
+  for (const program of ["/no/such/codex.EXE", "codex"]) assert.match(windows(program).stderr, /^Run this in a terminal/, program);
+});
+
 test("a second Ctrl+C during the stop changes nothing and the lock is removed", async t => {
   // The real command from a copy of the build, with a small page next to it,
   // so the test does not depend on a built dashboard.

@@ -21,7 +21,7 @@ two real computers.
 
 ## Install
 
-Do the first four steps once. They are the same for every client.
+Do the first four steps once. They are the same for every client. On Windows read [this part](#on-windows) first.
 
 1. In the checkout of AgentRelay, with Node 24.19.0: `npm ci`, `npm run build`,
    and the page with `npm --prefix dashboard ci --ignore-scripts` and
@@ -97,6 +97,25 @@ For a chat on another computer, go on with [two computers](#chats-on-two-compute
 To undo the install, see the end of each client's part in
 [connector.md](connector.md#before). For the connector in one folder that was *seen* in all
 three clients. For the plugin it was *not tried*.
+
+### On Windows
+
+**Written from reading the code. Nobody has tried AR12 on Windows yet.**
+
+- PowerShell can refuse to run `npm`, because its script policy blocks `npm.ps1`. Type `npm.cmd` in its place, or use
+  cmd.exe.
+- PowerShell can swallow the first `--` of a command, and then the options after it do not arrive. To name the Codex program, start
+  the dashboard without npm:
+
+  ```powershell
+  node dist/src/dashboard.js --codex "C:\...\codex.exe"
+  ```
+
+  The path has to be a full one and end in `.exe`. The service does not start the `codex.cmd` that npm installs. Name the `codex.exe`
+  inside that package.
+- Copy the JSON or TOML for a client from the page, under Agents, "Add an agent". A path of Windows needs each backslash doubled there, and
+  the page writes it so.
+- Start the dashboard and the client as the same normal user, neither of them as administrator.
 
 ## When something does not work
 

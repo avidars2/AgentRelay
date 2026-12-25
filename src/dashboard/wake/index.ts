@@ -54,6 +54,8 @@ const reasons = {
   program: "The Codex program could not be started on this computer.",
   noProgram: "No Codex program that AgentRelay may start was found on this computer. Install Codex, or name its program " +
     "when you start the dashboard.",
+  launcher: "Only the launcher of npm for Codex was found on this computer, and AgentRelay does not start it. " +
+    "Under Waking and chains on the page you see what to do.",
   inFolder: "The Codex program, or the one that runs it, is in a folder where a chat works or has worked, so AgentRelay does not start it. " +
     "Under Waking and chains on the page you see which folder. Name another program when you start the dashboard, or look at this one and remove the folder there.",
   runner: "AgentRelay does not start the Codex program or what runs it. Under Waking and chains on the page you see why.",
@@ -187,7 +189,7 @@ export function createWakes({ db, clock, timers, messages, own, transport, kinds
   // chat says only chooses between those that were found. Without one that fits,
   // the first is used, and the page says so. One that is blocked gives way.
   function programFor({ version }: Chat, places: readonly Place[]): { program: CodexProgram; path: string; fits: boolean; insteadOf?: string } | string {
-    if (!found.programs.length) return codex === undefined ? reasons.program : reasons.noProgram;
+    if (!found.programs.length) return codex === undefined ? reasons.program : found.refused.some(item => item.launcher) ? reasons.launcher : reasons.noProgram;
     const fits = (program: CodexProgram) => version !== null && program.version === version;
     let reason = reasons.runner;
     const inOrder = [...found.programs.filter(fits), ...found.programs.filter(program => !fits(program))];

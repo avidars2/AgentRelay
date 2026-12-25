@@ -46,7 +46,8 @@ export function CodexPrograms({ search: { programs, refused, unchecked, folders 
   const named = programs[0]?.from === "named";
   return <span className="agent-stack">
     {programs.length === 0 && <span className="agent-why">No Codex program that AgentRelay may start was found, so no
-      Codex chat can be woken. Install Codex, or start the dashboard with <code>--codex</code> and the full path of the program.</span>}
+      Codex chat can be woken. {refused.some(item => item.launcher) ? "Start" : "Install Codex, or start"} the dashboard
+      with <code>--codex</code> and the full path of the program.</span>}
     {programs.length > 0 && <ul className="agent-texts" aria-label="Codex programs that wake chats">{programs.map(item =>
       <li key={item.program}><code>{visible(item.program)}</code>
         <span className="text-muted">{places[item.from]}. {named ? "Its version was not looked up." : item.version === null ? "Version not known." : `Version ${item.version}.`}</span>

@@ -145,7 +145,8 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
   const server = { command: node, args: [program] };
   // For a command that a person pastes. PowerShell runs a line that starts with a
   // quoted path only with & in front, and a path of Windows has a backslash.
-  const byHand = known && !node.includes("\\") ? `"${node}"` : "node";
+  const inShell = node.includes("\\") ? "node" : `"${node}"`;
+  const byHand = known ? inShell : "node";
   const forClaude = json({ mcpServers: { agentrelay: { type: "stdio", ...server } } });
   // A string of JSON is a string of TOML too, also with the backslashes of Windows.
   const forCodex = `[mcp_servers.agentrelay]\ncommand = ${JSON.stringify(node)}\nargs = [${JSON.stringify(program)}]`;
@@ -157,7 +158,7 @@ export function setupsFor(runsFrom?: WorkspaceView["runsFrom"]): Record<SetupCli
       chat: chatOf("Claude Code", known, "run one command, which writes the folder .claude/skills/agentrelay there", ".mcp.json", [
         `${lookAt(".mcp.json")} If it already has a server named agentrelay, change nothing, tell me, and stop.`,
         "Run this one command in that folder. It writes the folder .claude/skills/agentrelay and changes nothing else:\n\n" +
-          `"${node}" "${checkout}/plugins/install.mjs" --out ".claude/skills/agentrelay"\n`
+          `${inShell} "${checkout}/plugins/install.mjs" --out ".claude/skills/agentrelay"\n`
       ], "reload this window, or start Claude Code again in a terminal, and trust the folder if it asks"),
       once: [prepare, run, {
         text: "To have the chat woken, add the plugin to the folder that you open. It brings the connector. Replace <folder> " +

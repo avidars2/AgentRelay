@@ -403,6 +403,10 @@ test("without the paths the prompt keeps its placeholders and says so, and Windo
     .toBe('"/opt/node/bin/node" "/work/agentrelay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
   // PowerShell does not run a line that starts with a quoted path.
   expect(plugin(windows)).toBe('node "C:\\work\\new relay/plugins/install.mjs" --out "<folder>/.claude/skills/agentrelay"');
+  // The chat runs its command in one of two shells there, and this form works in both.
+  const asked = (setups: typeof windows) => setups["claude-code"].chat.snippet.text.split("\n").find(line => line.includes("install.mjs"));
+  expect(asked(windows)).toBe('node "C:\\work\\new relay/plugins/install.mjs" --out ".claude/skills/agentrelay"');
+  expect(asked(setupsFor())).toBe('"<node>" "<checkout>/plugins/install.mjs" --out ".claude/skills/agentrelay"');
 });
 
 test("no text to copy holds a path of a home folder or a key", () => {
@@ -584,6 +588,12 @@ test("the page names the Codex programs, where they are, and which one wakes a c
   expect(panelText()).toHaveTextContent("No Codex program that AgentRelay may start was found, so no Codex chat can be woken. Install Codex, or start the dashboard with --codex");
   expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/not used\. It is no program file/)).toBeVisible();
   expect(details("Sable").queryByText(/^Codex program for its wakes:/)).toBeNull();
+  // The launcher of npm is there, so nobody is told to install Codex.
+  const why = "It is the launcher of npm.";
+  later(view => { view.waking!.codex = { unchecked: true, programs: [], refused: [{ program: "C:\\npm\\codex.cmd", from: "path", why, launcher: true }] }; });
+  expect(panelText()).toHaveTextContent("so no Codex chat can be woken. Start the dashboard with --codex and the full path of the program.");
+  expect(panelText()).not.toHaveTextContent("Install Codex");
+  expect(within(screen.getByRole("list", { name: "Codex programs that are not used" })).getByText(/on the PATH, but not used\. It is the launcher of npm\./)).toBeVisible();
   // Blocked by a chat: the list names it, and the details say why another one is used.
   later(view => {
     view.waking!.codex = { unchecked: true, refused: [], programs: [{ ...path!, blockedBy: ["/work/iris"] }, code!],

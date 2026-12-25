@@ -10,7 +10,7 @@ import { delimiter, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { Agent, CodexSearch } from "../dashboard/src/contracts.js";
-import { codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type FindCodex, type Found } from "../src/dashboard/wake/programs.js";
+import { badName, codexNamed, findCodex, inOneOf, placeOf, refusalOf, startOf, trail, type FindCodex, type Found } from "../src/dashboard/wake/programs.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
 import { assembled, hour, minute } from "./ar4-assembly-fixture.js";
 import { until } from "./ar4-devices-kit.js";
@@ -221,6 +221,35 @@ test("a full path is taken at its word, and a plain name is looked for with all 
   put("bin/codex");
   const free = codexNamed("mine", { home, platform, arch: "arm64", written: [] });
   assert.deepEqual(typeof free === "function" && free().programs.map(item => item.program), [mine]);
+});
+
+test("on Windows the launcher of npm is named with what to do, and is never a program to start", slow, t => {
+  const { home, put } = place(t);
+  const look = (options: Parameters<typeof findCodex>[0] = {}) => findCodex({ env: { PATH: ["npm", "tools"].map(folder => join(home, folder)).join(delimiter) },
+    home, platform: "win32", arch: "x64", written: [], ...options });
+  put("tools/node.exe");
+  for (const name of ["codex", "codex.ps1"]) put(`npm/${name}`);
+  assert.deepEqual([look().programs, look().refused], [[], []]);
+  const launcher = put("npm/codex.cmd");
+  for (const options of [{}, { name: "codex.cmd", onlyPath: true }, { name: "codex.exe", onlyPath: true }]) {
+    const { programs, refused } = look(options);
+    assert.deepEqual([programs, refused.map(({ why, ...item }) => item)], [[], [{ program: launcher, from: "path", launcher: true }]]);
+    assert.match(refused[0]!.why, /launcher of npm.*--codex and the full path of the codex\.exe inside the package\.$/);
+  }
+  // Nothing about it where codex.exe is on the PATH, or on another system.
+  const program = put("tools/codex.exe");
+  assert.deepEqual([look().programs.map(item => item.program), look().refused], [[program], []]);
+  rmSync(join(home, "npm/codex"));
+  rmSync(program);
+  assert.deepEqual(look({ platform }).refused, []);
+});
+
+test("on Windows a full path has to name an .exe", () => {
+  for (const path of ["C:\\npm\\codex.cmd", "C:\\npm\\codex", "C:/npm/codex.ps1", "C:\\a.exe\\codex"]) {
+    assert.match(badName(path, "win32")!, /ends in \.exe/, path);
+    for (const system of ["darwin", "linux"] as const) assert.equal(badName(path, system), null);
+  }
+  for (const path of ["C:\\tools\\codex.exe", "C:\\tools\\CODEX.EXE", "codex", "codex.cmd"]) assert.equal(badName(path, "win32"), null, path);
 });
 
 test("the folder of a chat counts for a program, for what runs it, and for the whole home folder", slow, t => {
@@ -458,6 +487,11 @@ test("without a program the page says what to do, and one that is installed late
   await first.ran(0);
   assert.match(wayOf(f, "Sable").reason!, /^No Codex program that AgentRelay may start was found/);
   assert.deepEqual([search(f), counts(f, "Sable")], [{ programs: [], refused: none.refused }, { "codex refused": 1 }]);
+  // With only the launcher of npm there, Codex is installed.
+  now.found = { ...none, refused: [{ ...none.refused[0]!, launcher: true }] };
+  f.time.advance(10 * minute);
+  f.settled("a launcher that was found");
+  assert.match(wayOf(f, "Sable").reason!, /^Only the launcher of npm for Codex was found on this computer/);
   now.found = all;
   f.time.advance(10 * minute);
   f.settled("a program that was found later");
