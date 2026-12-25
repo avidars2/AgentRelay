@@ -8,6 +8,7 @@ import { connect, Server, Socket } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import type { Outcome } from "../dashboard/src/contracts.js";
 import type { AssemblyOptions } from "../src/dashboard/assembly.js";
 import { platformCredentialStore, removalStore } from "../src/dashboard/devices/credentials.js";
 import { confirmed, refused } from "./ar4-actions-fixture.js";
@@ -368,15 +369,27 @@ test("a store that answers too late still forgets the machine, and the history s
   assert.equal((await told()).filter(([action]) => action === "forget").length, 1);
 });
 
-test("the same action twice at once is done once", slow, async t => {
-  const { f, laptop, act } = await paired(t);
-  await close(f);
-  for (const [action, code] of [["revoke", "unavailable"], ["forget", "unknown_target"]] as const) {
-    const both = await Promise.all([act(action), act(action)]);
+test("the same action twice at once is done once, also while the store keeps the first one waiting", slow, async t => {
+  const { f, laptop, act, told } = await paired(t);
+  const { calls } = await close(f);
+  const once = (both: Outcome[], code: string) => {
     assert.deepEqual(both.map(item => item.status).sort(), ["confirmed", "denied"]);
     refused(both.find(item => item.status === "denied")!, code);
-  }
+  };
+  once(await Promise.all([act("revoke"), act("revoke")]), "unavailable");
+  const asked = calls.length;
+  const release = f.vault.hold();
+  const both = ["first", "second"].map(operationId => f.app.actions.submit({ kind: "device", machineId: laptop.id, action: "forget",
+    fingerprint: null, operationId, expectedVersion: f.view().version }));
+  await until(() => f.vault.state.waiting > 0, "the busy store");
+  await settle();
+  // The second one waits for its turn and does not reach the store.
+  assert.equal(calls.length, asked + 1);
+  release();
+  once(await Promise.all(both), "unknown_target");
+  assert.equal(calls.length, asked + 1);
   assert.equal(f.machine(laptop.id), undefined);
+  assert.equal((await told()).filter(([action]) => action === "forget").length, 1);
 });
 
 test("with --lan and a store that is locked at the start trust can be removed, and forgetting waits for the store", slow, async t => {
