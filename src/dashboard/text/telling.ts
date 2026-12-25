@@ -11,13 +11,23 @@ import type { Placed } from "./rules.js";
 // key: what this connection was last told in full. since: messages handed over
 // after that, or after the last reminder.
 // prompt: its words then. replaced: this connection was told other words before.
-export type Told = { key: string | null; since: number; prompt: string | null; replaced: boolean };
-export const nothingTold = (): Told => ({ key: null, since: 0, prompt: null, replaced: false });
+// place: what it was told about its place. moved: it was told another one before.
+export type Told = { key: string | null; since: number; prompt: string | null; replaced: boolean; place: string | null; moved: boolean };
+export const nothingTold = (): Told => ({ key: null, since: 0, prompt: null, replaced: false, place: null, moved: false });
 
 // A chat keeps following a sentence that it was told once, also when the prompt of now
 // leaves it out. It stays with the prompt from the first change on, so that a chat
 // that lost the answer with the change still hears it.
 const replaces = "This role prompt replaces every role prompt that you were told before. Whatever an earlier one asked for and this one does not no longer holds.";
+
+// The same for its place. A chat that became the primary one read what it is now, held it
+// against the earlier words and went on as before.
+const moves = " Your place has changed. This replaces what you were told about it before, so work by it from now on.";
+
+// A chat that joined before it had a session was told that the tools are refused until
+// then, and no other answer says in words that this is over. It stays with every full
+// prompt, so that a chat that lost the first one still hears it.
+const started = "The operator has started a working session for this agent, and it has not ended. If you were told before that there is none, that no longer holds.";
 
 // A task to spend or upload never starts without a profile, at any tier. A request in a
 // message has no such check, so the words name the operator also where the tier does not.
@@ -48,7 +58,10 @@ export function createTelling(prompts: Pick<RolePrompts, "of">) {
       state.since = 0;
       state.replaced ||= state.prompt !== null && state.prompt !== prompt;
       state.prompt = prompt;
-      return { ...about(grant), prompt, ...state.replaced && { replaces } };
+      const told = about(grant);
+      state.moved ||= state.place !== null && state.place !== told.standing;
+      state.place = told.standing;
+      return { ...told, standing: told.standing + (state.moved ? moves : ""), workingSession: started, prompt, ...state.replaced && { replaces } };
     },
     // For an answer that hands no message over: the full prompt when it is due, else null.
     due(state: Told, grant: Placed): RolePart | null {
