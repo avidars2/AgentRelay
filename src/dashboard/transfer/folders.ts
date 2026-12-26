@@ -35,10 +35,11 @@ export function openFolders(db: DatabaseSync, system: System) {
   const size = (rows: readonly FolderEntry[]) => Buffer.byteLength(JSON.stringify(rows)) + rows.length * 64;
   const fits = (rows: readonly FolderEntry[]) => size(rows) <= askLimits.folderBytes;
 
+  const has = (item: Pick<FolderEntry, "path">, path: string) => item.path === path || holds(item.path, path, system);
   return {
-    all, get,
+    all, get, has,
     // The entries for this chat that hold a path by its text, or are it.
-    around: (chat: Chat, path: string) => all().filter(item => lends(item, chat) && (item.path === path || holds(item.path, path, system))),
+    around: (chat: Chat, path: string) => all().filter(item => lends(item, chat) && has(item, path)),
     // One path can have several entries for different users. Two that say the same are one too many.
     add(path: string, users: FolderUsers, at: number): string | "known" | "known_unchecked" | "full" {
       const rows = all();

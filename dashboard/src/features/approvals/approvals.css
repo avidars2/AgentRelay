@@ -21,6 +21,8 @@
   .ap-row-top { display: flex; justify-content: space-between; gap: .5rem; font-size: .8125rem; }
   .ap-row > .text-muted { font-size: .8125rem; }
   .ap-request-head { display: grid; gap: .25rem; }
+  .ap-places, .dialog-body .ap-places { display: grid; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+  .ap-places li { display: grid; }
   .ap-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
   .ap-result { display: flex; align-items: start; justify-content: space-between; gap: .75rem; }
 

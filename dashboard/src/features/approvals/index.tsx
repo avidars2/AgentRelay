@@ -11,6 +11,8 @@
 //                     scope, revision, tier and impact, then Approve and
 //                     Reject with a note. With nothing selected it selects
 //                     the longest waiting request.
+//   QuestionDetail    One transfer that asks (AR7): what, where, from whom and
+//                     why, then Allow once, Allow and add the folder, and Refuse.
 //   FreezeControl     Freeze all, or the frozen state with Resume work.
 //   FrozenWork        Only while frozen: work in flight and work held back.
 //   PermissionsPanel  Tier A, B or C for each agent and the limits between
@@ -22,15 +24,17 @@ import "./approvals.css";
 import type { FeatureModule } from "../../shared/registry";
 import { useWorkspace } from "../../shared/workspace";
 import { FreezeControl, FreezeSwitch, FrozenWork } from "./freeze";
-import { ApprovalDetail, ApprovalQueue, OtherDecisions } from "./inbox";
+import { ApprovalDetail, ApprovalQueue, DecisionDetail, OtherDecisions } from "./inbox";
 import { count } from "./model";
 import { PermissionsPanel } from "./permissions";
+import { QuestionDetail } from "./questions";
+import { waitingCount } from "../../shared/questions";
 
-export { ApprovalDetail, ApprovalQueue, FreezeControl, FrozenWork, PermissionsPanel };
+export { ApprovalDetail, ApprovalQueue, FreezeControl, FrozenWork, PermissionsPanel, QuestionDetail };
 
 function Approvals() {
   const { view } = useWorkspace();
-  const waiting = view.approvals.length;
+  const waiting = waitingCount(view);
   return <div className="ap-page">
     <div className="ap-head">
       <div><h1 className="ap-title">Approvals</h1>
@@ -43,7 +47,7 @@ function Approvals() {
       <h2 className="ap-heading">Waiting for your decision</h2>
       <div className="ap-inbox">
         <div className="ap-side"><ApprovalQueue /><OtherDecisions /></div>
-        <ApprovalDetail />
+        <DecisionDetail />
       </div>
     </section>
     <PermissionsPanel />

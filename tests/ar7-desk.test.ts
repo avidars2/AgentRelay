@@ -476,7 +476,7 @@ test("more than 50 files are sent without a question or not at all", long, async
   assert.deepEqual([f.questions().length, f.sent.length], [0, 1]);
 });
 
-test("a refused place stays refused when the tier is raised or the folder is approved", long, async t => {
+test("a refused place stays refused when the tier is raised, and goes once its folder is approved after that", long, async t => {
   const f = world(t), rock = join(f.game, "rock.txt"), path = outside(f);
   await f.approve(f.game);
   f.control.tier = "A";
@@ -492,7 +492,7 @@ test("a refused place stays refused when the tier is raised or the folder is app
   f.refuse(await question(f, path));
   await f.approve(join(f.home, "work", "art"));
   for (let turn = 0; turn < 2; turn++) {
-    assert.equal(state(await f.ask(f.sable, path)), "refused_before");
+    assert.equal(state(await f.ask(f.sable, path)), "started");
     f.restart();
   }
   // What is beside it goes, and another chat was refused nothing.
@@ -510,7 +510,7 @@ test("a refused place stays refused when the tier is raised or the folder is app
   f.refuse(asked.id);
   f.control.ready = true;
   assert.equal(await f.desk.begin(waits.id), "over");
-  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent.length, 4);
 });
 
 test("a chat that may not ask gets the same answer whatever lies there, and no look at the disk", long, async t => {
@@ -1000,4 +1000,210 @@ test("a file in a refused folder gets one answer whether it is there or not", lo
   for (const path of [there, join(folder, "nothing")]) for (const what of [path, { kind: "folder", path }, { kind: "files", paths: [path] }])
     assert.deepEqual(await f.ask(f.sable, what), { ok: false, code: "refused_before", words: askRefusals.refused_before });
   assert.equal(f.looks, looks);
+});
+
+// What the chat gets for a file, without the time limits of the questions in the way.
+const again = async (f: World, what: string | object, from = f.sable) => state(await f.ask(from, what));
+
+test("a folder that is added after a refusal, or one above it, lifts it for what lies in it", long, async t => {
+  for (const above of [false, true]) {
+    const f = world(t), path = outside(f), art = join(f.home, "work", "art"), line = () => f.desk.record.page().at(-1);
+    f.refuse(await question(f, path));
+    const before = line(), row = () => ({ ...f.db.prepare("SELECT * FROM dash_transfer_requests WHERE state='refused'").get() });
+    f.desk.review();
+    const stored = row();
+    const id = await f.approve(above ? join(f.home, "work") : art);
+    for (const what of [path, { kind: "folder", path: art }, { kind: "files", paths: [path] }]) assert.equal(await again(f, what), "started");
+    f.restart();
+    assert.equal(await again(f, path), "started");
+    // The rules of the tier still hold.
+    f.control.tier = "A";
+    assert.equal(await again(f, path), "asked");
+    f.control.tier = "B";
+    assert.deepEqual([line(), row()], [before, stored]);
+    // Without the folder the refusal is back, and one that is added once more lifts it once more.
+    assert.equal(f.desk.actions.remove(id), null);
+    assert.equal(await again(f, path), "refused_before");
+    f.restart();
+    assert.equal(await again(f, { kind: "folder", path: art }), "refused_before");
+    await f.approve(art);
+    assert.equal(await again(f, path), "started");
+  }
+});
+
+test("a folder that the chat had at the refusal lifts nothing", long, async t => {
+  const f = world(t), rock = join(f.game, "rock.txt"), id = await f.approve(f.game, only("builder"));
+  f.control.tier = "A";
+  f.refuse(await question(f, rock));
+  f.control.tier = "B";
+  const holds = async (what: string) => assert.equal(await again(f, rock), "refused_before", what);
+  await holds("tier raised");
+  assert.equal(f.desk.actions.setSecrets(id, 1, false, f.now), null);
+  assert.equal(f.desk.actions.setSecrets(id, 2, true, f.now), null);
+  await holds("check switched");
+  assert.equal(f.desk.actions.setUsers(id, 3, every, f.now), null);
+  await holds("for others too");
+  const twice = await f.approve(f.game, only("builder", "reviewer"));
+  await holds("added once more");
+  assert.equal(f.desk.actions.remove(id), null);
+  await holds("the older one removed");
+  // Now it was gone for this chat in between.
+  assert.equal(f.desk.actions.remove(twice), null);
+  await f.approve(f.game);
+  assert.equal(await again(f, rock), "started");
+});
+
+test("a folder lifts a refusal only for the chats that he gives it to", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art"), id = await f.approve(art, only("reviewer"));
+  for (const chat of [f.sable, f.moss]) f.refuse(await question(f, path, chat));
+  assert.equal(await again(f, path), "refused_before");
+  // Another role that comes later is no word of his about this folder.
+  f.roles.set(f.sable, "reviewer");
+  assert.equal(await again(f, path), "refused_before");
+  f.roles.set(f.sable, "builder");
+  assert.equal(f.desk.actions.setUsers(id, 1, { kind: "named", roles: [], agents: [f.sable] }, f.now), null);
+  assert.equal(await again(f, path), "started");
+  assert.equal(await again(f, path, f.moss), "refused_before");
+  // A second entry for more chats takes the place of the first for this one.
+  const more = await f.approve(art, only("builder"));
+  assert.equal(await again(f, path, f.moss), "started");
+  assert.equal(f.desk.actions.remove(id), null);
+  assert.equal(await again(f, path), "started");
+  assert.equal(f.desk.actions.setUsers(more, 1, only("reviewer"), f.now), null);
+  assert.equal(await again(f, path), "refused_before");
+  // Taken away is taken away, also when the role changes after it.
+  f.roles.set(f.sable, "reviewer");
+  assert.equal(await again(f, path), "refused_before");
+  // The other way round: it had the folder, and with another role it has it no more.
+  assert.equal(f.desk.actions.setUsers(more, 2, only("builder"), f.now), null);
+  assert.equal(await again(f, path, f.moss), "started");
+  f.roles.set(f.moss, "reviewer");
+  assert.equal(await again(f, path, f.moss), "refused_before");
+  f.roles.set(f.moss, "builder");
+  assert.equal(await again(f, path, f.moss), "started");
+  // A chat that does not run while he changes the users has no part in that.
+  f.roles.delete(f.moss);
+  assert.equal(f.desk.actions.setUsers(more, 3, every, f.now), null);
+  f.roles.set(f.moss, "builder");
+  assert.equal(await again(f, path, f.moss), "refused_before");
+});
+
+test("a refusal after the approval holds, and one approval lifts only what lies in it", long, async t => {
+  const f = world(t), art = join(f.home, "work", "art"), one = outside(f), two = outside(f, "plan.txt", "notes");
+  f.refuse(await question(f, { kind: "files", paths: [one, two] }));
+  await f.approve(art);
+  assert.equal(await again(f, one), "started");
+  assert.equal(await again(f, two), "refused_before");
+  assert.equal(await again(f, { kind: "files", paths: [one, two] }), "refused_before");
+  f.control.tier = "A";
+  f.refuse(await question(f, one));
+  f.control.tier = "B";
+  assert.equal(await again(f, one), "refused_before");
+  // He refused a whole folder, and a part of it is no answer to that.
+  const g = world(t), deep = g.put("users/me/work/art/deep/a.txt", "a");
+  g.refuse(await question(g, { kind: "folder", path: join(g.home, "work", "art") }));
+  await g.approve(join(g.home, "work", "art", "deep"));
+  assert.equal(await again(g, deep), "refused_before");
+});
+
+test("a yes for another file lifts nothing, unless he adds the folder with it", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art");
+  f.refuse(await question(f, path));
+  assert.equal(await f.allow(await question(f, outside(f, "b.png"))), "started");
+  assert.equal(await again(f, path), "refused_before");
+  assert.equal(await f.allow(await question(f, outside(f, "c.png")), art), "started");
+  assert.equal(await again(f, path), "started");
+});
+
+test("a chat cannot lift a refusal by moving the file or by asking on", long, async t => {
+  const f = world(t), path = outside(f), other = join(f.home, "work", "other");
+  f.refuse(await question(f, path));
+  mkdirSync(other);
+  await f.approve(other);
+  assert.equal(await again(f, path), "refused_before");
+  renameSync(path, join(other, "river.png"));
+  assert.equal(await again(f, join(other, "river.png")), "refused_before");
+  // The first path leads to an approved folder now, and it is still what he refused.
+  symlinkSync(join(other, "river.png"), path);
+  assert.equal(await again(f, path), "refused_before");
+  assert.equal(f.sent.length, 0);
+});
+
+test("an approval lifts neither the secret check nor the end of all questions", long, async t => {
+  const f = world(t), path = outside(f), key = f.put("users/me/work/art/.env", "A=1"), art = join(f.home, "work", "art");
+  assert.equal(await again(f, key), "secret");
+  f.refuse(await question(f, path), true);
+  await f.approve(art);
+  assert.equal(await again(f, path), "started");
+  assert.equal(await again(f, key), "secret");
+  assert.equal(await again(f, outside(f, "plan.txt", "notes")), "silenced");
+});
+
+test("what lifted a refusal goes with it", long, async t => {
+  const f = world(t), lifts = () => f.db.prepare("SELECT count(*) AS n FROM dash_transfer_lifted").get()!.n;
+  f.refuse(await question(f));
+  await f.approve(join(f.home, "work", "art"));
+  assert.equal(lifts(), 1);
+  f.pass(2 * askLimits.waits);
+  assert.equal(lifts(), 1);
+  f.db.prepare("DELETE FROM task_grants WHERE session=?").run(f.sable);
+  f.pass(2 * 60 * minute);
+  assert.equal(lifts(), 0);
+});
+
+test("a refused file that was moved away before its folder was approved stays refused", long, async t => {
+  const f = world(t), path = outside(f), art = join(f.home, "work", "art"), away = join(f.game, "river.png"), loose = join(f.home, "work", "loose.png");
+  await f.approve(f.game);
+  f.refuse(await question(f, path));
+  renameSync(path, away);
+  assert.equal(await again(f, away), "refused_before");
+  await f.approve(art);
+  assert.equal(await again(f, away), "refused_before");
+  assert.equal(await again(f, { kind: "files", paths: [join(f.game, "rock.txt"), away] }), "refused_before");
+  // In no approved folder it is no new question either.
+  renameSync(away, loose);
+  assert.equal(await again(f, loose), "refused_before");
+  assert.deepEqual([f.sent.length, f.questions().length], [0, 0]);
+  // In the folder that he approved it goes, wherever it lies there.
+  mkdirSync(join(art, "sub"));
+  renameSync(loose, join(art, "sub", "other.png"));
+  assert.equal(await again(f, join(art, "sub", "other.png")), "started");
+});
+
+test("many refusals do not make the service stand still", { timeout: 240_000 }, async t => {
+  const f = world(t), ids: string[] = [];
+  for (let at = 0; at < 42; at++) { mkdirSync(join(f.home, "work", "many", `d${at}`), { recursive: true }); ids.push(await f.approve(join(f.home, "work", "many", `d${at}`))); }
+  await f.approve(f.game);
+  f.refuse(await question(f));
+  f.control.ready = false;
+  for (let at = 0; at < 5; at++) assert.equal(await again(f, f.put(`users/me/work/game/w${at}.txt`)), "waiting");
+  // How often the database is asked by one look after a commit, by a wish and by a change of the list.
+  const { db } = f, prepare = db.prepare.bind(db);
+  let asked = 0;
+  db.prepare = text => { asked++; return prepare(text); };
+  const cost = async (work: () => unknown) => { asked = 0; const start = performance.now(); await work(); return { asked, ms: performance.now() - start }; };
+  const all = async (n: number) => [await cost(() => f.desk.review()), await cost(() => again(f, join(f.game, "rock.txt"))), await cost(() => f.desk.actions.setUsers(ids[0]!, n, every, f.now))];
+  const few = await all(1);
+  // 80 refused questions of 50 files each, all lifted, as after a very long day.
+  const row = prepare("SELECT * FROM dash_transfer_requests WHERE state='refused'").get()!, facts = JSON.parse(String(row.facts)) as { places: object[] };
+  db.exec("BEGIN");
+  for (let n = 0; n < 80; n++) {
+    const places = Array.from({ length: 50 }, (_, at) => { const real = join(f.home, "work", "many", `d${(n + at) % 42}`, `${n}-${at}.png`); return { ...facts.places[0], given: real, real, file: `9${n}00${at}` }; });
+    prepare("INSERT INTO dash_transfer_requests SELECT ?, session, state, version, under, made, asked, ends, over, notice, told, ? FROM dash_transfer_requests WHERE id=?").run(`many-${n}`, JSON.stringify({ ...facts, places }), row.id!);
+    places.forEach((_, at) => prepare("INSERT INTO dash_transfer_lifted VALUES (?,?,?)").run(`many-${n}`, at, ids[(n + at) % 42]!));
+  }
+  db.exec("COMMIT");
+  const many = await all(2);
+  assert.equal(await again(f, f.put("users/me/work/many/d1/0-1.png")), "waiting");
+  // A wish for the folder around all of it has to look at every lift.
+  await f.approve(join(f.home, "work", "many"));
+  many.push(await cost(async () => assert.equal(await again(f, { kind: "folder", path: join(f.home, "work", "many") }), "waiting")));
+  t.diagnostic(JSON.stringify({ few, many }));
+  // The number of queries does not grow with the refusals. One more wait is there after the first round, and each place that changes is one write.
+  assert.ok(many[0]!.asked <= few[0]!.asked + 5, JSON.stringify({ few, many }));
+  assert.ok(many[1]!.asked <= few[1]!.asked + 10, JSON.stringify({ few, many }));
+  // This one was about 110. One query for each lift would be 4,000.
+  assert.ok(many[3]!.asked <= 200, JSON.stringify({ few, many }));
+  // At most 0.8 s each on a Mac. Before, one look took 1.5 s and a wish up to 5 s.
+  for (const { ms } of many) assert.ok(ms < 3_000, JSON.stringify(many));
 });
