@@ -154,7 +154,7 @@ function perform(state: State, body: IntentBody): string {
     case "role_reminder": return setRoleReminder(state, body);
     case "remote_view":
       view.remoteView = { stricter: body.stricter };
-      return people.recordAuthority(state, "remote_view", remoteViewSummary(body.stricter), null);
+      return people.recordAuthority(state, "remote_view", remoteViewSummary(body.stricter, false), null);
     case "device": return people.device(state, body);
     default:
       if (body.kind === "handoff" && state.away[body.target]) people.checkTaker(state, activeAgent(state.view, body.target), findTask(state, body.taskId));

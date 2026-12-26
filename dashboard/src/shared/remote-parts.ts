@@ -22,7 +22,8 @@ export function partsOf(view: Pick<WorkspaceView, "agents">, task: Texts & Pick<
 }
 
 // The receipt of the switch at the machine.
-const from = "It counts from now on. Their open pages connect again. A page that is not connected may still show what it got before.";
-export const remoteViewSummary = (stricter: boolean) => stricter
-  ? `Remote browsers now get the stricter view: no full folder paths, no search, and likely secrets hidden in every text. ${from}`
-  : `Remote browsers now get what this computer shows, with full folder paths and the search in the history. ${from}`;
+// open: whether a remote page is open now, which the change ends.
+export const remoteViewSummary = (stricter: boolean, open: boolean) => `${stricter
+  ? "Remote browsers now get the stricter view: no full folder paths, no search, and likely secrets hidden in every text."
+  : "Remote browsers now get what this computer shows, with full folder paths and the search in the history."} It counts from now on. ${
+  open ? "Their open pages connect again. " : ""}A page that is not connected may still show what it got before.`;

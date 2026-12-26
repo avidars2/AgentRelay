@@ -146,6 +146,45 @@ test("a session that cannot be ended stops neither the change nor the end of the
   assert.deepEqual(open(kit, 2).last("snapshot")!.view, seenBy(kit, true));
 });
 
+test("when one page of a browser cannot be ended, its other page and a proof that was asked there carry out nothing", async t => {
+  for (const how of ["line", "door"] as const) for (const number of [1, 2]) {
+    let broken = false;
+    const { kit, ...of } = await pages(t, false, { doorHas: door => ({ ...door, end(session) { if (broken) throw Error("SECRET"); door.end(session); } }) });
+    const stuck = open(kit, number, how === "line" ? { noBye: true, uncut: true } : {}), beside = open(kit, number), body = thaw();
+    kit.ask(beside, body);
+    const answer = kit.answer(beside, body), kept = json([stuck.frames, beside.frames]);
+    broken = how === "door";
+    of.store(true);
+    assert.throws(() => of.shown.changed(), /could not be ended/);
+    commit(kit);
+    for (const page of [stuck, beside]) for (const text of [answer, { type: "intent", id: 7, body: freeze() }, { type: "history", id: 8, query: "search=a" }]) page.page!.onText(JSON.stringify(text));
+    await kit.of.idle();
+    kit.pass(2_000);
+    assert.deepEqual([kit.acts.calls.length, kit.view.queries.length, stuck.late, beside.late], [0, 0, 0, 0], `${how} ${number}`);
+    assert.deepEqual([[stuck.frames, beside.frames], stuck.ends[0], beside.ends[0]], [kept, "view_changed", "view_changed"], `${how} ${number}`);
+  }
+});
+
+test("only one place can hold the pages, and it says whether one is open", async t => {
+  const alone = createShown({ db: memory(t) }), heard: string[] = [];
+  assert.equal(alone.hasPages(), false);
+  alone.onChange(() => { heard.push("first"); }, () => true);
+  assert.throws(() => { alone.onChange(() => { heard.push("second"); }, () => false); }, /already/);
+  alone.changed();
+  assert.deepEqual([heard, alone.hasPages()], [["first"], true]);
+  const { kit, shown, choose: turnTo } = await pages(t, false);
+  assert.equal(shown.hasPages(), false);
+  // A locked page shows nothing, so the change does not end it.
+  kit.of.state.signOut(id(2));
+  assert.equal(kit.tab(2).open, true);
+  assert.equal(shown.hasPages(), false);
+  open(kit, 1, { stuck: true });
+  assert.equal(shown.hasPages(), true);
+  // Its goodbye still waits behind a full window.
+  turnTo(true);
+  assert.equal(shown.hasPages(), false);
+});
+
 // 6. A store that cannot be read.
 test("a store that cannot be read at the change leaves the stricter view and no page", async t => {
   const { kit, ...of } = await pages(t, true), page = open(kit);
@@ -190,7 +229,7 @@ test("a proof from before the change carries out nothing after it, at any turn a
     back.send(answer);
     await kit.of.idle();
     assert.equal(kit.acts.calls.length, 0);
-    assert.equal(back.last("reply")?.status ?? back.last("refused")?.status ?? 403, 403);
+    assert.deepEqual([back.types().at(-1), back.last("refused")?.status], ["refused", 403]);
     // A new one works.
     await kit.prove(back, body);
     assert.equal(kit.acts.calls.length, 1);
@@ -260,7 +299,7 @@ test("only a new store that never had remote access starts plain, and whatever c
     assert.throws(() => shown.set(false), /outside a transaction/);
     // The table without its checks, so that anything can stand in it.
     const loose = (value: string) => `DROP TABLE ${table}; CREATE TABLE ${table} (slot INTEGER PRIMARY KEY, stricter); INSERT INTO ${table} VALUES (1, ${value})`;
-    for (const damage of [`DELETE FROM ${table}`, loose("2"), loose("NULL"), loose("'0'"), loose("'plain'"), loose("0.5"), loose("x'00'"), `DROP TABLE ${table}; CREATE TABLE ${table} (slot INTEGER PRIMARY KEY)`]) {
+    for (const damage of [`DELETE FROM ${table}`, loose("2"), loose("NULL"), loose("'0'"), loose("'plain'"), loose("0.5"), loose("x'00'"), ...["slot INTEGER PRIMARY KEY", "slot INTEGER, stricter INTEGER", "other TEXT"].map(columns => `DROP TABLE ${table}; CREATE TABLE ${table} (${columns})`)]) {
       db.exec(damage);
       // What counts now goes on until somebody reads it again.
       assert.deepEqual(shown.view(), { stricter });
@@ -268,7 +307,6 @@ test("only a new store that never had remote access starts plain, and whatever c
       assert.deepEqual([next.view(), next.sent.search], [damaged, false], damage);
       assert.throws(() => shown.changed(), /could not be read/, damage);
       assert.deepEqual([shown.view(), shown.sent.search], [damaged, false], damage);
-      if (damage.endsWith("(slot INTEGER PRIMARY KEY)")) db.exec(`DROP TABLE ${table}`);
       choose(db, shown, stricter);
       assert.deepEqual([shown.view(), createShown({ db }).view()], [{ stricter }, { stricter }], damage);
     }
@@ -398,6 +436,16 @@ test("the search finds a message only by what is shown of it, and a right guess 
     }
     assert.deepEqual(all, ["Third token.", near, "First token.", `One token is ${secret}.`]);
   }
+  // The mark has letters of its own. These two look the same and differ only in the hidden part.
+  const [withThem, without] = [`ghp_${"redacted".repeat(5)}`, `ghp_${"xyz9".repeat(10)}`];
+  for (const [text, token] of [["Fourth.", withThem], ["Fifth.", without]] as const) {
+    confirmed(await f.submit(message(sable, text)));
+    rewrite(db, text, `Is ${token}`);
+  }
+  for (const ask of [phone.history, async (query: string) => here(query)]) for (const part of ["d", "re", "act", "[redacted]", "xyz9", "z", "ghp_", "redactedred"]) {
+    const found = texts(await ask(search(part, "&limit=50"))).filter(text => text === `Is ${maskMark}`);
+    assert.equal(found.length, "is [redacted]".includes(part) ? 2 : 0, part);
+  }
   // Asked anew at each request, also with a cursor from before the change.
   choose(db, shown, true);
   for (const query of [search(secret), search(other), search("zzzz"), search("token", `&cursor=${encodeURIComponent(next)}`), "search="]) {
@@ -405,6 +453,26 @@ test("the search finds a message only by what is shown of it, and a right guess 
   }
   assert.ok(!JSON.stringify(far.door.history(far.session, `limit=9&cursor=${encodeURIComponent(next)}`)).includes(secret));
   assert.deepEqual(texts(here(search(secret))), [`One token is ${secret}.`]);
+});
+
+test("in the tasks and the operator's actions nothing is hidden at the machine, so whatever a part of a token finds shows it", slow, async t => {
+  const f = await assembled(t), { builder, builderId } = await f.team(), { shown } = switchOf(t, f, false), far = await doors(t, f, { sent: shown.sent }), phone = follow(far.door, far.session);
+  const id = await f.delivered({ title: `Use ${secret}`, instruction: `Take ${other}` });
+  await f.step(builder, "accept", id);
+  await f.step(builder, "start", id);
+  confirmed(await f.operate("interrupt", id));
+  confirmed(await f.operate("reconcile", id, { outcome: "partial", evidence: `It was ${other}` }));
+  confirmed(await f.submit({ kind: "pause", agentId: builderId, paused: true }));
+  let hits = 0;
+  for (const ask of [phone.history, async (query: string) => far.local.history(far.home, query)]) for (const token of [secret, other]) for (let end = 5; end <= token.length; end++) {
+    const { entries } = (await ask(`limit=50&search=${encodeURIComponent(token.slice(0, end))}`)).body as HistoryPage;
+    for (const entry of entries) assert.ok(`${entry.summary} ${entry.evidence}`.includes(token), `${entry.id} ${end}`);
+    hits += entries.length;
+    // No mark stands in any of them, so none is found by one.
+    assert.deepEqual(((await ask(`search=${encodeURIComponent(maskMark)}`)).body as HistoryPage).entries, []);
+  }
+  assert.ok(hits > 100, String(hits));
+  assert.ok(f.app.state.history({ limit: 50 }).entries.some(entry => entry.category === "authority"));
 });
 
 // 10. The confirmation belongs to the machine.
@@ -493,6 +561,10 @@ test("hidden means not sent whole, and the page and the service say the same in 
     const facts = (view: () => WorkspaceView) => createRoleFacts({ db, clock: far.clock, view, shown, trusted: () => true, frozenAt: () => false, wakeOf: () => null, numberOf: () => null, restarts: () => undefined }).facts();
     const now = f.view(), row = f.row(taskId);
     assert.equal(facts(() => ({ ...now, agents: [] })).taskOf(taskId)!.hidden, false);
+    // A name that was cut, for the page as well.
+    const cut = { ...now, agents: now.agents.map(item => item.id === sable ? { ...item, name: "Sa… [12 more characters are not shown]" } : item) };
+    assert.deepEqual(facts(() => cut).taskOf(taskId), { version, owner: sable, hidden: true, cut: true });
+    assert.deepEqual(factsOfView(json(shown.sent.view(cut)), now.now).taskOf(taskId), { version, owner: sable, hidden: true, cut: true });
     // The view has left the task out, has it in another version, or cannot be made.
     const known = { version, owner: sable, hidden: true };
     assert.deepEqual(facts(() => ({ ...now, tasks: [] })).taskOf(taskId), known);
@@ -604,13 +676,13 @@ test("the largest view fits for eight browsers in both positions, and one that c
 
 // The action at the machine. 9 is in here.
 function withAction(t: TestContext) {
-  const path: { shown?: Shown; fails: boolean; ended: number; toldBefore: number } = { fails: false, ended: 0, toldBefore: -1 };
+  const path: { shown?: Shown; fails: boolean; open: boolean; ended: number; toldBefore: number } = { fails: false, open: true, ended: 0, toldBefore: -1 };
   // The switch of this store, made as soon as there is one.
   const f = workspace(t, { remoteView: {
     set(stricter: boolean) { path.shown!.set(stricter); },
-    changed() { if (path.fails) throw Error("SECRET pages"); path.shown!.changed(); }
+    changed() { path.shown!.changed(); }, hasPages: () => path.shown!.hasPages()
   } });
-  const start = () => { path.shown = createShown({ db: f.db }); path.shown.onChange(() => { path.ended++; path.toldBefore = f.view.invalidated; }); };
+  const start = () => { path.shown = createShown({ db: f.db }); path.shown.onChange(() => { if (path.fails) throw Error("SECRET pages"); path.ended++; path.toldBefore = f.view.invalidated; }, () => path.open); };
   start();
   const choose = (stricter: boolean, extra: object = {}, operationId?: string) => f.submit({ kind: "remote_view", stricter, policyVersion: f.policy(), ...extra }, operationId);
   return { f, path, start, choose };
@@ -621,8 +693,8 @@ test("the action stores the value with its receipt, says from when it counts, an
   assert.deepEqual(path.shown!.view(), { stricter: false });
   for (const stricter of [true, false]) {
     const outcome = confirmed(await choose(stricter));
-    assert.equal(outcome.summary, remoteViewSummary(stricter));
-    assert.match(outcome.summary, /It counts from now on\. .* not connected may still show what it got before\.$/);
+    assert.equal(outcome.summary, remoteViewSummary(stricter, true));
+    assert.match(outcome.summary, /It counts from now on\. Their open pages connect again\. .* not connected may still show what it got before\.$/);
     assert.deepEqual([path.shown!.view(), path.ended], [{ stricter }, stricter ? 1 : 2]);
     // The pages end first. Whoever is told of the new view after that is no page of the old one.
     assert.equal(f.view.invalidated, path.toldBefore + 1);
@@ -644,8 +716,15 @@ test("the action stores the value with its receipt, says from when it counts, an
   // A store that refuses the row changes nothing at all.
   f.db.exec("CREATE TRIGGER refuse BEFORE UPDATE ON dash_remote_shown BEGIN SELECT RAISE(ABORT, 'no'); END");
   const before = f.stored(), { ended } = path;
-  assert.notEqual((await choose(false)).status, "confirmed");
+  assert.equal(refused(await choose(false), "failed").message, "The choice for remote browsers could not be stored. Nothing changed.");
   assert.deepEqual([f.stored(), path.shown!.view(), path.ended], [before, { stricter: true }, ended]);
+  // Nobody is told of pages when none is open. A table that can hold no value is made anew by the same action.
+  path.open = false;
+  f.db.exec("DROP TABLE dash_remote_shown; CREATE TABLE dash_remote_shown (other TEXT)");
+  const alone = confirmed(await choose(false));
+  assert.equal(alone.summary, remoteViewSummary(false, false));
+  assert.doesNotMatch(alone.summary, /connect again/);
+  assert.deepEqual([path.shown!.view(), createShown({ db: f.db }).view()], [{ stricter: false }, { stricter: false }]);
 });
 
 test("an action whose pages did not follow says so, and its repeat goes by what is stored now", async t => {
@@ -653,10 +732,10 @@ test("an action whose pages did not follow says so, and its repeat goes by what 
   confirmed(await choose(true));
   path.fails = true;
   const first = confirmed(await choose(false, {}, "op-first"));
-  assert.equal(first.summary, remoteViewSummary(false) + remoteViewNotFollowed);
+  assert.equal(first.summary, remoteViewSummary(false, true) + remoteViewNotFollowed);
   assert.match(remoteViewNotFollowed, /remote page/);
-  // Stored, and not in use yet.
-  assert.deepEqual([path.shown!.view(), createShown({ db: f.db }).view()], [{ stricter: true }, { stricter: false }]);
+  // It is stored and it counts. Only a page may still be open.
+  assert.deepEqual([path.shown!.view(), createShown({ db: f.db }).view()], [{ stricter: false }, { stricter: false }]);
   path.fails = false;
   confirmed(await choose(true));
   assert.deepEqual(path.shown!.view(), { stricter: true });
@@ -667,8 +746,21 @@ test("an action whose pages did not follow says so, and its repeat goes by what 
   path.fails = true;
   confirmed(await choose(false, {}, "op-second"));
   path.fails = false;
-  assert.equal(confirmed(await choose(false, {}, "op-second")).summary, remoteViewSummary(false));
+  assert.equal(confirmed(await choose(false, {}, "op-second")).summary, remoteViewSummary(false, true));
   assert.deepEqual(path.shown!.view(), { stricter: false });
+});
+
+test("the action service refuses the switch from afar by itself, in both directions", async t => {
+  const { f, path, choose } = withAction(t), origin = { transport: "relay", session: "s", proven: true } as never;
+  for (const now of both) {
+    confirmed(await choose(now));
+    const before = [f.stored(), path.ended];
+    for (const stricter of both) {
+      const body = { operationId: `relay:${now}${stricter}`, expectedVersion: f.view.version, kind: "remote_view", stricter, policyVersion: f.policy() };
+      assert.match(refused(await f.actions.submit(body, origin), "forbidden").message, /only at the machine/);
+    }
+    assert.deepEqual([[f.stored(), path.ended], path.shown!.view(), createShown({ db: f.db }).view()], [before, { stricter: now }, { stricter: now }]);
+  }
 });
 
 test("without the switch the action is not available, and from afar it is refused with a proof too", slow, async t => {

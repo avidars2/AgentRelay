@@ -134,13 +134,14 @@ export function openStore(db: DatabaseSync) {
         WHERE operation < 'own:' OR operation >= 'own;' ORDER BY seq DESC LIMIT ?1))
       ORDER BY m.seq DESC LIMIT ?1) ORDER BY seq`);
   // The search finds a message only by what a page shows of it, as textOf() in views.ts makes it. Or
-  // its hits would spell out letter by letter what is masked there. Both are asked in this one
+  // its hits would spell out letter by letter what is masked there. It is asked in this one
   // statement: rows that are taken out later would leave an empty page with a cursor behind, and
-  // that tells of the hit too. The shown text is only made for rows whose stored text has the words.
+  // that tells of the hit too. Of a text that nobody confirmed the stored one is never asked, not even
+  // first: the mark has letters of its own, and "d" would find it only beside a hidden "d".
   db.function("dash_masked", { deterministic: true }, text => redact(String(text)));
   const page = prepare<MessageRow>(`SELECT ${row} FROM dash_messages m
     WHERE (?1 IS NULL OR m.seq < ?1) AND (?2 IS NULL OR m.task = ?2)
-      AND (?3 IS NULL OR CASE WHEN m.body LIKE ?3 ESCAPE '\\' THEN confirmed OR dash_masked(m.body) LIKE ?3 ESCAPE '\\' END OR m.sender LIKE ?3 ESCAPE '\\'
+      AND (?3 IS NULL OR (CASE WHEN confirmed THEN m.body ELSE dash_masked(m.body) END) LIKE ?3 ESCAPE '\\' OR m.sender LIKE ?3 ESCAPE '\\'
         OR m.kind LIKE ?3 ESCAPE '\\' OR m.task LIKE ?3 ESCAPE '\\')
       AND (?4 = 0 OR EXISTS (SELECT 1 FROM dash_deliveries d
         WHERE d.message = m.seq AND d.state IN ${problem}))

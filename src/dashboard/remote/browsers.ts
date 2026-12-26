@@ -158,7 +158,7 @@ export function createBrowsers(options: BrowsersOptions) {
     let failed = false;
     for (const browser of [...sessions.keys()]) try { endAll(browser, "view_changed"); } catch { failed = true; }
     if (failed) throw Error("A page could not be ended.");
-  });
+  }, () => [...tabs].some(tab => tab.session !== null && !tab.over));
 
   // The state says whom and not why. It is written by now, so it can be asked. A suspended
   // browser hears "signed_out", because the page takes "revoked" as the answer to its own

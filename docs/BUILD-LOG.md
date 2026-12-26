@@ -2170,3 +2170,29 @@ caught by a failed assertion, two of them only after assertions were added.
 Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
 
 Next permitted step: the review of this revision.
+
+## 2026-12-25 · AR11.5, question 8: the fixes after the review
+
+Scope: the security review of `86de0b5`, which found one thing to fix before the merge, and a second reading by
+another model. `epic/ar11` with the quieter test stores and decisions 15 to 21 is merged into the branch.
+
+- The search no longer asks the stored text of a message that nobody confirmed. Before, a piece of the word
+  "redacted" found a masked message only when the hidden part had that piece too. The time of a search depends on
+  the hidden text no more either. The entries about tasks, the operator's actions, paired machines and wake-ups
+  mask nothing at the machine, so their search has nothing to give away.
+- The action service itself refuses the switch from a remote browser, in both directions.
+- Only one place can hold the remote pages for the switch, and a second one is an error. The receipt says that open
+  pages connect again only when one is open.
+- A stored table without the right columns is made anew by the switch. When the value still cannot be stored, the
+  refusal says so.
+- New tests: a name that was cut, two pages of one browser of which one cannot be ended, and a refusal that was
+  assumed before and is now asked for.
+
+Checks: both typechecks pass, all 1,242 unit tests of the dashboard and all 2,067 tests of the full root suite, 810
+of them `ar11`, none skipped. 55 files of AR4 and AR12, run one at a time, pass with 1,030 of 1,030. 15 planted faults,
+one at a time in a copy of the built files, were each caught by a failed assertion, one of them only after a case was
+added.
+
+Not run: a browser, a real passkey, the browser checks, Windows, and the switch in the assembled program.
+
+Next permitted step: the merge into `epic/ar11`.

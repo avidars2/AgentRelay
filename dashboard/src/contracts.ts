@@ -470,7 +470,8 @@ export type WorkspaceView = {
   // most characters of a prompt and of a reminder, and the highest value of every.
   rolePrompts?: { prompts: RolePrompt[]; bounds: { prompt: number; reminder: number; mostEvery: number } };
   // The Node and the checkout that the service runs from, for the setup steps.
-  // Only this page gets them: no chat, no other machine, no history and no log.
+  // Only this page gets them, and a remote browser unless remoteView is stricter: no chat, no
+  // other machine, no history and no log.
   runsFrom?: { node: string; checkout: string };
   // What a remote browser gets. false: what this page shows. true: the stricter view of
   // shared/remote-view.ts. damaged: what was stored about it could not be read, so the stricter
