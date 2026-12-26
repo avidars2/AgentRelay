@@ -95,6 +95,14 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
     return { kind: answer && notTaken.includes(answer.status) ? "nothing" : "unknown" };
   }
 
+  // The two requests of an open "Add a browser" that change nothing of what is kept here. They stand
+  // beside all others: they wait for none, hold none back and count as no change, and what comes with
+  // the answer about remote access is left out. Null when no answer came.
+  async function aside<K extends "enrol_show" | "enrol_cancel">(wanted: RemoteAsk<K>): Promise<RemoteAnswer<K> | null> {
+    const answer = await send(wanted), told = answer?.status === 200 ? fields(fields(answer.body)?.answer) : null;
+    return typeof told?.ok === "boolean" ? told as RemoteAnswer<K> : null;
+  }
+
   function begin() {
     void read();
     if (watch) return watch(() => { turn++; void read(); });
@@ -110,7 +118,7 @@ export function createRemoteAccess(send: SendRemote, watch?: (changed: () => voi
       if (listeners.size === 1) stop = begin();
       return () => { listeners.delete(call); if (!listeners.size) stop(); };
     },
-    read, ask
+    read, ask, aside
   };
 }
 export type RemoteStore = ReturnType<typeof createRemoteAccess>;
@@ -132,7 +140,7 @@ const nobody = () => () => {};
 export function useRemoteAccess() {
   const { source, view } = useWorkspace(), store = remoteStoreOf(source, view);
   const state = useSyncExternalStore(store?.subscribe ?? nobody, store?.state ?? (() => none));
-  return store && { ...state, ask: store.ask, read: store.read, latest: () => store.state().now };
+  return store && { ...state, ask: store.ask, aside: store.aside, read: store.read, latest: () => store.state().now };
 }
 
 export type RemoteProblem = { key: string; text: string };

@@ -3,6 +3,7 @@
 import type { ManagedBrowser, RemoteAccess, RemoteAddresses, RemoteAnswer, RemoteRequest } from "../live/contracts/remote";
 import type { RemoteSituations } from "../shared/preview";
 import type { SendRemote } from "../shared/remote-access";
+import { enrolDouble, enrolScripts, phoneShows, type EnrolScript } from "./enrol";
 
 const day = 86_400_000, start = Date.UTC(2026, 0, 12, 9);
 const browser = (id: number, name: string, more: Partial<ManagedBrowser> = {}): ManagedBrowser => ({
@@ -20,7 +21,7 @@ const closed: Partial<RemoteAccess> = { open: false, link: "none", workspace: nu
 const suspended = () => usual().browsers.map(row => ({ ...row, state: "suspended" as const }));
 const ended = (more: Partial<RemoteAccess> = {}): Partial<RemoteAccess> => ({ ...closed, mode: "revoked", browsers: suspended(), ...more });
 // lost: the next request is carried out and its answer gets lost.
-type Situation = Partial<RemoteAccess> & { lost?: true };
+type Situation = Partial<RemoteAccess> & { lost?: true; enrol?: EnrolScript };
 const situations: Record<string, () => Situation> = {
   "On and connected": () => ({}),
   "Not set up": () => ({ ...closed, mode: "off", epoch: 0, addresses: null, password: { set: false, works: false }, browsers: [] }),
@@ -43,7 +44,9 @@ const situations: Record<string, () => Situation> = {
   "Damaged numbers and no addresses": () => ({ ...closed, damaged: "numbers", addresses: null }),
   "Stored addresses that are refused": () => ({ addresses: { ...addresses, relayAddress: "ws://agents.example.com" } }),
   "The password does not work": () => ({ password: { set: true, works: false } }),
-  "The next answer gets lost": () => ({ ...closed, mode: "off", lost: true })
+  "The next answer gets lost": () => ({ ...closed, mode: "off", lost: true }),
+  "As many browsers as can be added": () => ({ browsers: Array.from({ length: 8 }, (_, at) => browser(at + 1, `Browser ${at + 1}`)) }),
+  ...Object.fromEntries(Object.entries(enrolScripts).map(([name, enrol]) => [name, () => ({ enrol })]))
 };
 
 const good = ({ page, relayAddress }: RemoteAddresses): "address" | "relay" | null => {
@@ -56,12 +59,16 @@ const good = ({ page, relayAddress }: RemoteAddresses): "address" | "relay" | nu
 export function remoteDouble(isOnline: () => boolean) {
   let name = Object.keys(situations)[0]!, lost = false, now = usual();
   const watchers = new Set<() => void>();
+  const enrolments = enrolDouble(() => now, (added, replaces) => {
+    now = { ...now, browsers: [...now.browsers.map(row => row.id === replaces ? { ...row, state: "removed" as const, removedAt: added.enrolledAt } : row), added] };
+  });
   function show(next: string) {
     if (!Object.hasOwn(situations, next)) return;
-    const { lost: loses = false, ...more } = situations[next]!();
+    const { lost: loses = false, enrol = {}, ...more } = situations[next]!();
     name = next;
     lost = loses;
     now = { ...usual(), ...more };
+    enrolments.show(enrol);
     for (const call of [...watchers]) call();
   }
   const end = (mode: RemoteAccess["mode"], removed: boolean) => {
@@ -69,7 +76,7 @@ export function remoteDouble(isOnline: () => boolean) {
       browsers: now.browsers.map(row => removed ? { ...row, state: "removed", removedAt: row.removedAt ?? start } : row.state === "active" ? { ...row, state: "suspended" } : row) };
   };
   const no = (why: Extract<RemoteAnswer, { ok: false }>["why"], more: object = {}): RemoteAnswer => ({ ok: false, why, ...more });
-  function act(wanted: RemoteRequest): RemoteAnswer {
+  function act(wanted: RemoteRequest): RemoteAnswer | null {
     const ok = { ok: true } as RemoteAnswer, given = "addresses" in wanted ? wanted.addresses : undefined;
     if (now.damaged && wanted.do !== "off" && wanted.do !== "start_over") return no("damaged");
     switch (wanted.do) {
@@ -113,6 +120,7 @@ export function remoteDouble(isOnline: () => boolean) {
         if (!now.password.set) return no("no_password");
         now = { ...now, password: { set: false, works: false }, browsers: now.browsers.map(row => row.method === "password" && row.state === "active" ? { ...row, state: "suspended" } : row) };
         return ok;
+      case "enrol": case "enrol_show": case "enrol_cancel": case "enrol_confirm": return enrolments.act(wanted);
       // The parts of the page that ask for the others are not built.
       default: return no("not_now");
     }
@@ -121,13 +129,13 @@ export function remoteDouble(isOnline: () => boolean) {
     if (!isOnline()) return null;
     // As the real one answers it: nothing of it is shared with the page.
     if (!wanted) return { status: 200, body: structuredClone(now) };
-    const answer = act(wanted), isLost = lost;
+    const answer = act(wanted), isLost = lost || !answer;
     lost = false;
     return isLost ? { status: 500, body: { error: "internal" } } : { status: 200, body: structuredClone({ answer, now }) };
   };
   return {
     send, reset: () => show(Object.keys(situations)[0]!),
-    situations: { names: Object.keys(situations), get name() { return name; }, show,
+    situations: { names: Object.keys(situations), get name() { return name; }, show, phone: phoneShows,
       watch(changed) { watchers.add(changed); return () => { watchers.delete(changed); }; } } satisfies RemoteSituations
   };
 }

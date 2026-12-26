@@ -6,6 +6,7 @@ import { Button, Chip, Facts } from "../../components/ui";
 import type { Capability } from "../../contracts";
 import { remoteProblems, useRemoteAccess, type Known } from "../../shared/remote-access";
 import { useWorkspace } from "../../shared/workspace";
+import { AddBrowser } from "./add-browser";
 import { AddressDialog, PasswordDialog, RemoteDialog, StartOverDialog, unfinished, type Remote } from "./remote-forms";
 import { linkText, notHere, saidOf, stateText, synchronised, trust, weaker, type Said } from "./remote-words";
 
@@ -86,7 +87,7 @@ function Managed({ remote, now }: { remote: Remote; now: Known }) {
           {now.password.set && <RemoteDialog trigger="Remove the password" title="Remove the password" confirm="Remove it" tone="danger" gate={whole}
             send={async () => saidOf("remove_password", await remote.ask({ do: "remove_password" }))}>
             <p>Remote browsers that use it are suspended. They need a new password, and then you let them back in. Those with a passkey stay.</p></RemoteDialog>}</div></div>],
-      ["Remote browsers", <BrowsersPlace now={now} />]
+      ["Remote browsers", <BrowsersPlace remote={remote} now={now} gate={whole} />]
     ]} />
   </>;
 }
@@ -106,13 +107,14 @@ function Problems({ now, again }: { now: Known; again: ReactNode }) {
   </>;
 }
 
-// Named places for the steps after this one: the list, “Revoke all” and “Add a browser”, and the return.
-function BrowsersPlace({ now }: { now: Known }) {
+// Named places for the steps after this one: the list and “Revoke all”, and the return.
+function BrowsersPlace({ remote, now, gate }: { remote: Remote; now: Known; gate: Capability | undefined }) {
   const here = now.browsers.filter(row => row.state !== "removed"), keys = here.filter(row => row.method === "passkey");
   return <div className="settings-control">
     <p>{here.length ? `${here.length} of up to ${now.mostBrowsers} added, ${keys.length} with a passkey and ${here.length - keys.length} with the password.` : "None is added."}</p>
     {keys.some(row => row.synchronised) && <p className="text-muted">A passkey: {synchronised}</p>}
-    <p className="text-muted">The list and “Add a browser” are not part of this version yet.</p>
+    <AddBrowser remote={remote} now={now} gate={gate} />
+    <p className="text-muted">The list is not part of this version yet.</p>
   </div>;
 }
 const LetBackInPlace = () => <p>Only “Let back in” opens it again, for the browsers that you choose. It is not part of this version yet.</p>;
