@@ -3378,3 +3378,50 @@ The test of the request frames is again as it was before the limit, since 14 bod
 Not run: a browser, a phone, a real passkey, the real credential store, a real relay and Windows.
 
 Next permitted step: the merge into `epic/ar11`.
+
+## 2026-12-26 · AR11.4, step 7d, second half: the whole path by clicks
+
+Scope: the rest of the practice try and of its browser run, [issue #49](https://github.com/avidars2/AgentRelay/issues/49).
+
+- **Addresses at localhost in the form.** The service tells the page at the machine that they are allowed. It does so only
+  when the assembly was given `localPage`, which only the starter gives. The form then takes `http://localhost` and
+  `ws://localhost`. The service still decides by itself, and the shipped program refuses them as before.
+- **The browser run** goes the whole way by clicks: set up, turn on, the link and its QR code, the passkey, the groups, an
+  approval with a proof, a button that is off with its reason, the relay away and back, "Revoke all", "Let back in".
+  One stand-in stays, for a computer whose cryptography fails.
+- **A sign-out through a relay that drops the answer** ends in the sign-in screen, in three tests. A relay that also keeps the
+  connection open delays it by up to a minute.
+- **`node dist/try/main.js remove`** removes the practice folder and its entries in the credential store. The practice
+  notes the name of each entry before it makes it. Only those names are deleted, and only with the id of this practice in
+  them. It lists them, asks once, and refuses while the practice runs. It touches no passkey. It cannot
+  reach a real entry, because the store of the practice has another service name.
+
+Found, and not changed here:
+
+- When no answer to a sign-out comes and the relay lets no new connection through, the page keeps the old view on the
+  screen, with buttons that are off. The service has ended the sign-in.
+- On a phone of 390 points the design "Catch-up" is 1004 wide. A high dialog then ends below the screen until one zooms
+  out. "Workspace" and "Mission Control" fit.
+- In "Command Center" the page Overview has three columns side by side. On a phone only the first is seen in full.
+
+After the security review:
+
+- `remove` works after a crash. It passes a lock that a crash left with two names, and it repairs the database. When a
+  lock is left whose process number belongs to a program that runs, it says so and names the file to delete. The lock
+  of the service is not changed.
+- It takes the lock first and reads the names under it, and again after the yes. A practice without a state folder gets
+  one for the lock, so no other start gets a folder that is going.
+- A copy of a practice folder is refused, because its entries belong to the original too. The practice notes the number
+  of its folder in `origin.json` before it has an id. A copy brings the file along and has another number.
+- Only what the practice made is deleted. Everything else stays and is named, also inside `state`, and also when it came
+  while the question stood. The mark goes last, so the next `remove` finishes what one before it began.
+- When something stops it, it says how many entries are deleted already.
+- "Command Center" fits a phone of 390 points: its readings in the top strip now scroll inside the strip. The browser run
+  needs no zoom any more and checks the width of every page.
+- The test that lists who names the fact about localhost also finds the name when it is put together from parts.
+
+The planted faults and the runs are in the pull request, because they were made on the merged revision.
+
+Not run: the real credential store, a real passkey, a camera, Safari, Firefox, a phone, Windows.
+
+Next permitted step: the review of this half. Then the owner's first try.

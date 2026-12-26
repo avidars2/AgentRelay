@@ -94,7 +94,7 @@ export async function startTry({ folder, assets, credentials, say, log, ending }
   const name = `localhost:${place.port}`;
   const app = await assemble({
     stateDirectory: place.stateDirectory, assets, name: "Practice workspace", machine: { name: "Practice computer", platform: systems[process.platform] ?? null },
-    remoteAccess: { credentials, ...log && { log } }
+    remoteAccess: { credentials: place.noting(credentials), ...log && { log } }
   }, { remote: { localPage: true } }).catch(error => {
     // That sentence names an option which this command does not have.
     throw error instanceof Error && error.message.includes("already running") ? Error("This try is already running in another terminal. Use it there, or stop it there first.") : error;
